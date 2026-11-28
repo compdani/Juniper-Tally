@@ -107,6 +107,9 @@ func run() error {
 		closeAssets = close
 
 		web.RegisterSessionRoutes(se.Router, policy)
+		web.RegisterWorkspaceRoutes(se.Router, policy)
+		web.RegisterGlobalSearchRoute(se.Router, policy)
+		web.RegisterReminderRoutes(se.Router, policy)
 		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))
 		web.RegisterInvitationRoutes(se.Router, policy)
 		web.RegisterProtectedFileRoutes(se.Router, policy)

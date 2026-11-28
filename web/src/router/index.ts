@@ -70,6 +70,7 @@ const COMPANY_ROUTES = new Set([
   'reports-trial-balance',
   'settings-currencies',
   'settings-company',
+  'reminders',
 ])
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {

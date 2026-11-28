@@ -77,6 +77,56 @@ payload with the same key to recover the committed result. The response includes
 Locked periods return `423`. A warning requires resubmission with
 `confirm_warnings: true` before posting can proceed.
 
+### Staff workspace, search and reminders
+
+`GET /api/lineledger/companies/{slug}/dashboard` returns the staff dashboard
+widgets. The route itself is ungated like Laravel's dashboard, but each widget
+is filtered by live section access: cash balances need Banking, AR needs
+Customers, AP needs Vendors, and the profit summary needs Reports. The figures
+come from the existing `internal/reporting` builders rather than new accounting
+math. `POST .../dashboard/actions/dismiss-import-banner` records the per-company
+QuickBooks banner dismissal in `companies.settings`.
+
+`GET .../navigation` returns the section-gated navigation groups in Laravel's
+order. `GET .../search?q=` searches invoices, credit memos, bills, bill payments,
+receipts, cheques, deposits, journal entries, contacts, accounts and items, five
+rows per group, scoped to the route company with soft-deleted rows excluded.
+
+`GET .../reminders` lists the single current reminder tier for each open invoice
+that is not already present in the durable `ll_outbox` history. `POST
+.../reminders/{invoice}/send` enqueues the existing `invoice.reminder` outbox
+intent, `POST .../reminders/{invoice}/snooze` sets `reminders_muted`, and `POST
+.../reminders/contacts/{contact}/disable` clears the customer's reminder
+consent. All reminder routes require Customers access.
+
+### Customer payment portal
+
+`GET /api/lineledger/portal/customer/{slug}/invoices` returns the signed-in
+portal contact's open and paid invoices, each with its exact `balance_cents`
+(`total - paid - reconciled`), plus the customer, company and open total due.
+`GET .../invoices/{id}` returns the invoice lines, totals, balance, customer PO
+and the company's payment instructions. `GET .../statement?start=&end=` returns
+the AR activity statement for the date range, defaulting to 1 January of the
+company's current year through today. Draft and voided invoices, another
+contact's invoice and another company's portal all return `404`.
+
+`GET .../invoices/{id}/pdf` streams the staff invoice layout inline and
+`GET .../statement/pdf` downloads the staff activity-statement layout, both
+through loaders scoped to the signed-in portal contact. Deactivating the contact
+stops the next portal request even while its session token remains valid;
+revoking the last active link rotates the token so the next request is `401`.
+
+Staff with Customers access manage enrollment at
+`GET/POST/DELETE /api/lineledger/companies/{slug}/contacts/{id}/portal` (status,
+invite, revoke). The invitation email uses PocketBase's mail path and points at
+the portal sign-in page; no magic-link token is minted. Sending an invoice
+(`POST .../invoices/{id}/actions/send-portal`) or statement
+(`POST .../customers/{id}/statement/email`) prepares the eligible customer's
+portal identity, emails the portal deep link and attaches the PDF. Callback
+recipients and messages are validated. The portal reports
+`payments_enabled: false`; no Stripe or card control exists, so every Pay now
+action is omitted until the separate Stripe Connect task enables it.
+
 ### Reserved PocketBase namespaces
 
 The application prefix is deliberately disjoint from PocketBase's reserved

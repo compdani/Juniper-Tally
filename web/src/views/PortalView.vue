@@ -24,13 +24,17 @@ import { failureMessageKey } from '@/i18n/failure'
 import {
   createPortalApi,
   type PortalApi,
-  type PortalInvoice,
   type PortalPayStub,
 } from '@/portal/api'
+import PortalDashboard from '@/portal/PortalDashboard.vue'
+import PortalInvoiceView from '@/portal/PortalInvoiceView.vue'
+import PortalStatementView from '@/portal/PortalStatementView.vue'
 
 const props = defineProps<{
   audience: PortalAudience
   login: boolean
+  /** Customer portal screen mounted by the router; unused for employees. */
+  screen?: 'dashboard' | 'invoice' | 'statement'
   api?: PortalApi
 }>()
 
@@ -48,7 +52,6 @@ const challenge = ref<PortalChallenge | null>(null)
 const me = ref<Me | null>(null)
 const now = ref(Date.now())
 const codeInput = ref<HTMLInputElement | null>(null)
-const invoices = ref<PortalInvoice[]>([])
 const payStubs = ref<PortalPayStub[]>([])
 const selfServiceLoading = ref(false)
 const selfServiceError = ref('')
@@ -70,7 +73,9 @@ watch(() => [route.fullPath, props.audience, props.login], () => {
 
 watch(mode, async (value) => {
   if (value === 'home') {
-    void loadSelfService()
+    if (props.audience === 'employee') {
+      void loadSelfService()
+    }
     return
   }
   if (value !== 'code') {
@@ -82,7 +87,6 @@ watch(mode, async (value) => {
 
 async function loadSelfService(): Promise<void> {
   const current = ++selfServiceGeneration
-  invoices.value = []
   payStubs.value = []
   selfServiceError.value = ''
   if (!slug.value) {
@@ -92,16 +96,9 @@ async function loadSelfService(): Promise<void> {
   selfServiceLoading.value = true
   try {
     const api = props.api ?? createPortalApi(props.audience)
-    if (props.audience === 'customer') {
-      const page = await api.listCustomerInvoices(slug.value)
-      if (current === selfServiceGeneration) {
-        invoices.value = page.items
-      }
-    } else {
-      const page = await api.listEmployeePayStubs(slug.value)
-      if (current === selfServiceGeneration) {
-        payStubs.value = page.items
-      }
+    const page = await api.listEmployeePayStubs(slug.value)
+    if (current === selfServiceGeneration) {
+      payStubs.value = page.items
     }
   } catch {
     if (current === selfServiceGeneration) {
@@ -420,76 +417,17 @@ onBeforeUnmount(() => {
         <p class="mt-2 text-sm">{{ t('portalHome', { company: requested?.name ?? slug }) }}</p>
         <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
 
-        <section v-if="audience === 'customer'" class="mt-8" data-testid="portal-invoices">
-          <h2 class="text-lg font-semibold">{{ t('portalInvoicesHeading') }}</h2>
-          <p
-            v-if="selfServiceLoading"
-            class="mt-3 text-sm text-muted-foreground"
-            data-testid="portal-invoices-loading"
-          >
-            {{ t('portalSelfServiceLoading') }}
-          </p>
-          <template v-else>
-            <p
-              v-if="selfServiceError"
-              class="mt-3 rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm"
-              role="alert"
-              data-testid="portal-invoices-error"
-            >
-              {{ selfServiceError }}
-            </p>
-            <p
-              v-else-if="!invoices.length"
-              class="mt-3 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
-              data-testid="portal-invoices-empty"
-            >
-              {{ t('portalInvoicesEmpty') }}
-            </p>
-            <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-              <table class="w-full text-left text-sm" data-testid="portal-invoices-table">
-                <thead class="bg-muted">
-                  <tr>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColInvoiceNo') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColInvoiceDate') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColDueDate') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColStatus') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColSubtotal') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColTax') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColTotal') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColPaid') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColMemo') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="invoice in invoices"
-                    :key="invoice.id"
-                    class="border-t border-border align-top"
-                    :data-testid="`portal-invoice-row-${invoice.id}`"
-                  >
-                    <td class="px-3 py-2 font-medium">{{ invoice.invoice_no }}</td>
-                    <td class="px-3 py-2">{{ invoice.invoice_date }}</td>
-                    <td class="px-3 py-2">{{ invoice.due_date }}</td>
-                    <td class="px-3 py-2">{{ invoice.status }}</td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(invoice.subtotal_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(invoice.tax_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(invoice.total_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(invoice.amount_paid_cents) }}
-                    </td>
-                    <td class="px-3 py-2">{{ invoice.memo || '—' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </section>
+        <PortalDashboard v-if="audience === 'customer' && (screen ?? 'dashboard') === 'dashboard'" :slug="slug" :api="props.api" />
+        <PortalInvoiceView
+          v-else-if="audience === 'customer' && screen === 'invoice'"
+          :slug="slug"
+          :api="props.api"
+        />
+        <PortalStatementView
+          v-else-if="audience === 'customer' && screen === 'statement'"
+          :slug="slug"
+          :api="props.api"
+        />
 
         <section
           v-else-if="audience === 'employee'"

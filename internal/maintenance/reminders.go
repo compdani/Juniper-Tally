@@ -22,6 +22,10 @@ const (
 type ReminderEmail struct {
 	InvoiceID string `json:"invoice_id"`
 	TierID    string `json:"tier_id"`
+	// BypassOptIn is set only by a human "send now" action from the reminders
+	// worklist. The scheduled run leaves it false and never contacts a customer
+	// who turned automated reminders off.
+	BypassOptIn bool `json:"bypass_opt_in,omitempty"`
 }
 
 func (s *Service) fanOutReminders(ctx context.Context, lease *jobs.Lease) error {
@@ -108,6 +112,13 @@ var defaultTiers = []struct {
 	{1, "Invoice :invoice is past due", "Invoice :invoice for :amount was due on :due. If you have already paid, please disregard this notice."},
 	{7, "Second reminder: invoice :invoice", "Invoice :invoice for :amount is now overdue. We would appreciate payment at your earliest convenience."},
 	{14, "Final notice: invoice :invoice", "Invoice :invoice for :amount remains unpaid and is significantly overdue. Please arrange payment promptly."},
+}
+
+// EnsureReminderTiers seeds a company's four default reminder tiers when it has
+// none. The staff worklist calls it on load so the ladder exists before the
+// first scheduled run, matching ReminderTier::ensureDefaultsFor.
+func EnsureReminderTiers(tx core.App, companyID string) error {
+	return ensureReminderTiers(tx, companyID)
 }
 
 func ensureReminderTiers(tx core.App, companyID string) error {

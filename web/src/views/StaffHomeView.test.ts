@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { clearRememberedMe, rememberMe } from '@/auth/session'
+import { resetClients } from '@/auth/clients'
+import { en } from '@/i18n/en'
+import type { Dashboard, WorkspaceApi } from '@/workspace/api'
+import StaffHomeView from './StaffHomeView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+  clearRememberedMe()
+  resetClients()
+})
+
+const FULL: Dashboard = {
+  as_of: '2026-11-28',
+  currency_code: 'USD',
+  sections: { banking: true, customers: true, vendors: true, reports: true },
+  quickbooks_import: { id: 'run-1', current_step: 3, status: 'in_progress' },
+  cash: {
+    cents: 24891000,
+    change_pct: 4.2,
+    accounts: [
+      { id: 1, code: '1010', name: 'Checking', subtype: 'Bank', balance_cents: 20000000, active: true },
+    ],
+  },
+  accounts_receivable: { cents: 1200000, count: 3, overdue_cents: 25000 },
+  accounts_payable: { cents: 800000, overdue_cents: 0, due_this_week: 2 },
+  profit: {
+    mtd_income_cents: 500000,
+    mtd_expense_cents: 300000,
+    mtd_net_cents: 200000,
+    mtd_change_pct: -1.5,
+    ytd_income_cents: 6000000,
+    ytd_expense_cents: 4000000,
+    ytd_net_cents: 2000000,
+    ytd_start: '2026-01-01',
+  },
+  recent: [
+    { kind: 'invoice', id: 9, label: 'Invoice INV-1 — Acme', date: '2026-11-27', cents: 120000, direction: 'in', url: '/acme/sales/invoices' },
+  ],
+  shortcuts: [
+    { key: 'invoice', label: 'New invoice', path: '/acme/sales/invoices' },
+    { key: 'bill', label: 'New bill', path: '/acme/purchases/bills' },
+  ],
+}
+
+function makeFake(dashboard: Dashboard = FULL) {
+  const getDashboard = vi.fn(async () => dashboard)
+  const dismiss = vi.fn(async () => undefined)
+  const api = {
+    dashboard: getDashboard,
+    dismissImportBanner: dismiss,
+    navigation: vi.fn(),
+    search: vi.fn(),
+  } as unknown as WorkspaceApi
+  return { api, getDashboard, dismiss }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  rememberMe({
+    id: 'user-1',
+    email: 'ada@example.test',
+    name: 'Ada',
+    locale: 'en',
+    audience: 'staff',
+    companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/dashboard', name: 'staff-home', component: StaffHomeView },
+      { path: '/:company/import-from-quickbooks', name: 'quickbooks-import', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/acme/dashboard')
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(StaffHomeView, {
+    props: { api: fake.api },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('StaffHomeView dashboard', () => {
+  it('shows the accessible KPI widgets, profit summary, activity and shortcuts', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.getDashboard).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('248,910.00')
+    expect(wrapper.get('[data-testid="dashboard-receivable"]').text()).toContain('12,000.00')
+    expect(wrapper.get('[data-testid="dashboard-payable"]').text()).toContain('8,000.00')
+    expect(wrapper.get('[data-testid="dashboard-profit"]').text()).toContain('2,000.00')
+    expect(wrapper.get('[data-testid="dashboard-profit-summary"]').text()).toContain('60,000.00')
+    expect(wrapper.get('[data-testid="dashboard-bank-balances"]').text()).toContain('Checking')
+    expect(wrapper.get('[data-testid="dashboard-recent"]').text()).toContain('Invoice INV-1')
+    expect(wrapper.get('[data-testid="dashboard-shortcuts"]').text()).toContain('New invoice')
+  })
+
+  it('omits widgets the member cannot access', async () => {
+    const fake = makeFake({
+      ...FULL,
+      quickbooks_import: undefined,
+      cash: undefined,
+      accounts_payable: undefined,
+      profit: undefined,
+      shortcuts: [{ key: 'invoice', label: 'New invoice', path: '/acme/sales/invoices' }],
+    })
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.find('[data-testid="dashboard-cash"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-payable"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-profit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-bank-balances"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-receivable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
+  })
+
+  it('shows and dismisses the QuickBooks resume banner', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.get('[data-testid="dashboard-import-banner"]').text()).toContain('Finish setting up your company')
+    await wrapper.get('[data-testid="dashboard-dismiss-import"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.dismiss).toHaveBeenCalledWith('acme')
+    expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
+  })
+})

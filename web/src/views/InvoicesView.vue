@@ -21,6 +21,11 @@ import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
+  createPortalStaffApi,
+  PortalStaffApiError,
+  type PortalStaffApi,
+} from '@/portal/staffApi'
+import {
   DocumentsApiError,
   documentsApi,
   lineSubtotalCents,
@@ -49,6 +54,7 @@ const props = defineProps<{
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
   catalog?: Pick<InventoryApi, 'listAllItems'>
   taxCodesApi?: Pick<ReferenceListsApi, 'get'>
+  portalEmail?: PortalStaffApi
 }>()
 
 const api = props.api ?? documentsApi
@@ -56,6 +62,7 @@ const directory = props.contacts ?? contactsApi
 const ledger = props.accounts ?? accountingApi
 const catalog = props.catalog ?? inventoryApi
 const taxCodeLists = props.taxCodesApi ?? referenceListsApi
+const portalEmailApi = props.portalEmail ?? createPortalStaffApi()
 const { t } = useI18n()
 const route = useRoute()
 
@@ -142,6 +149,13 @@ const receiptAccount = ref<number | null>(null)
 const receiptReference = ref('')
 const receiptMemo = ref('')
 const receiptError = ref('')
+const emailInvoice = ref<InvoiceSummary | null>(null)
+const emailTo = ref('')
+const emailCc = ref('')
+const emailMessage = ref('')
+const emailBusy = ref(false)
+const emailError = ref('')
+const emailNotice = ref('')
 
 const selectableAccounts = computed(() =>
   [...accounts.value].sort(
@@ -608,6 +622,44 @@ function openReceipt(invoice: InvoiceSummary): void {
 function closeReceipt(): void {
   paymentFor.value = null
   receiptError.value = ''
+}
+
+function openInvoiceEmail(invoice: InvoiceSummary): void {
+  errorText.value = ''
+  statusText.value = ''
+  emailError.value = ''
+  emailNotice.value = ''
+  emailTo.value = ''
+  emailCc.value = ''
+  emailMessage.value = ''
+  emailInvoice.value = invoice
+}
+
+function closeInvoiceEmail(): void {
+  emailInvoice.value = null
+  emailError.value = ''
+}
+
+async function sendInvoiceEmail(): Promise<void> {
+  const invoice = emailInvoice.value
+  if (!invoice) {
+    return
+  }
+  emailBusy.value = true
+  emailError.value = ''
+  emailNotice.value = ''
+  try {
+    const result = await portalEmailApi.sendInvoice(slug.value, invoice.id, {
+      to: emailTo.value,
+      cc: emailCc.value,
+      message: emailMessage.value,
+    })
+    emailNotice.value = result.sent ? t('invoicesEmailSent') : t('invoicesEmailSkipped')
+  } catch (err) {
+    emailError.value = err instanceof PortalStaffApiError ? err.message : t('invoicesEmailError')
+  } finally {
+    emailBusy.value = false
+  }
 }
 
 async function submitReceipt(): Promise<void> {
@@ -1098,6 +1150,71 @@ onMounted(loadInitial)
       </div>
     </form>
 
+    <form
+      v-if="emailInvoice"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="invoice-email-form"
+      @submit.prevent="sendInvoiceEmail"
+    >
+      <h2 class="text-lg font-semibold">{{ t('invoicesEmailTitle') }}</h2>
+      <Notice v-if="emailError" kind="error" :message="emailError" class="mt-3" />
+      <Notice v-if="emailNotice" kind="status" :message="emailNotice" class="mt-3" />
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="text-sm font-medium" for="invoice-email-to">{{ t('invoicesEmailTo') }}</label>
+          <input
+            id="invoice-email-to"
+            v-model="emailTo"
+            data-testid="invoice-email-to"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+            :placeholder="emailInvoice.invoice_no"
+          />
+          <p class="mt-1 text-xs text-muted-foreground">{{ t('invoicesEmailToHint') }}</p>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="invoice-email-cc">{{ t('invoicesEmailCc') }}</label>
+          <input
+            id="invoice-email-cc"
+            v-model="emailCc"
+            data-testid="invoice-email-cc"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="invoice-email-message">{{ t('invoicesEmailMessage') }}</label>
+          <textarea
+            id="invoice-email-message"
+            v-model="emailMessage"
+            data-testid="invoice-email-message"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            rows="3"
+          />
+        </div>
+      </div>
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          data-testid="send-invoice-email"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="emailBusy"
+        >
+          {{ t('invoicesEmailSend') }}
+        </button>
+        <button
+          type="button"
+          data-testid="cancel-invoice-email"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="closeInvoiceEmail"
+        >
+          {{ t('invoicesEmailCancel') }}
+        </button>
+      </div>
+    </form>
+
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('invoicesLoading') }}</p>
 
     <template v-else>
@@ -1180,6 +1297,16 @@ onMounted(loadInitial)
                     @click="openReceipt(invoice)"
                   >
                     {{ t('invoicesReceive') }}
+                  </button>
+                  <button
+                    v-if="invoice.status === 'posted' || invoice.status === 'partial' || invoice.status === 'paid'"
+                    type="button"
+                    :data-testid="`email-invoice-${invoice.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium disabled:opacity-60"
+                    :disabled="busy"
+                    @click="openInvoiceEmail(invoice)"
+                  >
+                    {{ t('invoicesEmail') }}
                   </button>
                   <button
                     v-if="invoice.status === 'posted' || invoice.status === 'partial'"

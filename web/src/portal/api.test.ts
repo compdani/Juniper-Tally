@@ -51,6 +51,10 @@ describe('portal API client', () => {
       tax_cents: 14975,
       total_cents: 114975,
       amount_paid_cents: 50000,
+      reconciled_cents: 1000,
+      balance_cents: 63975,
+      currency_code: 'USD',
+      open: true,
       memo: 'March services',
     }
     const { calls, fetchImpl } = installFetch(() => jsonResponse({ items: [invoice] }))
@@ -60,6 +64,8 @@ describe('portal API client', () => {
 
     expect(page.items[0].invoice_no).toBe('INV-1001')
     expect(page.items[0].amount_paid_cents).toBe(50000)
+    expect(page.items[0].reconciled_cents).toBe(1000)
+    expect(page.items[0].balance_cents).toBe(63975)
     expect(calls[0].url).toBe(`${BASE}/customer/acme/invoices`)
     expect(calls[0].method).toBe('GET')
     expect(calls[0].headers.get('accept')).toBe('application/json')
@@ -130,5 +136,40 @@ describe('portal API client', () => {
     const networkError = await offline.listEmployeePayStubs('acme').catch((err: unknown) => err)
     expect(networkError).toBeInstanceOf(PortalApiError)
     expect((networkError as PortalApiError).status).toBe(0)
+  })
+
+  it('loads an invoice detail, the statement and their PDFs', async () => {
+    const { calls, fetchImpl } = installFetch((call) => {
+      if (call.url.includes('/pdf')) {
+        return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        })
+      }
+      return jsonResponse({ id: 41, invoice_no: 'INV-1001', lines: [], start: '2026-01-01', end: '2026-12-31' })
+    })
+    const api = createPortalApi('customer', { fetchImpl, token: () => 'customer-token' })
+
+    await api.getCustomerInvoice('acme', 41)
+    await api.getCustomerStatement('acme', '2026-01-01', '2026-12-31')
+    const invoicePDF = await api.customerInvoicePDF('acme', 41)
+    const statementPDF = await api.customerStatementPDF('acme', '2026-01-01', '2026-12-31')
+
+    expect(calls[0].url).toBe(`${BASE}/customer/acme/invoices/41`)
+    expect(calls[1].url).toBe(`${BASE}/customer/acme/statement?start=2026-01-01&end=2026-12-31`)
+    expect(calls[2].url).toBe(`${BASE}/customer/acme/invoices/41/pdf`)
+    expect(calls[2].headers.get('accept')).toBe('application/pdf')
+    expect(calls[3].url).toBe(`${BASE}/customer/acme/statement/pdf?start=2026-01-01&end=2026-12-31`)
+    expect(invoicePDF.type).toBe('application/pdf')
+    expect(statementPDF.type).toBe('application/pdf')
+  })
+
+  it('defaults the statement range by omitting empty query values', async () => {
+    const { calls, fetchImpl } = installFetch(() => jsonResponse({ lines: [] }))
+    const api = createPortalApi('customer', { fetchImpl, token: () => 'customer-token' })
+
+    await api.getCustomerStatement('acme')
+
+    expect(calls[0].url).toBe(`${BASE}/customer/acme/statement`)
   })
 })

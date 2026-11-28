@@ -21,7 +21,6 @@ const (
 	taxCodesPath    = APIPrefix + "/companies/{slug}/tax-codes"
 	taxReturnsPath  = APIPrefix + "/companies/{slug}/tax-returns"
 
-	portalCustomerInvoicesPath = APIPrefix + "/portal/customer/{slug}/invoices"
 	portalEmployeePayStubsPath = APIPrefix + "/portal/employee/{slug}/pay-stubs"
 )
 
@@ -52,9 +51,7 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 	r.POST(taxReturnsPath+"/{id}/actions/void", func(e *core.RequestEvent) error {
 		return voidTaxReturn(e, policy, service)
 	})
-	r.GET(portalCustomerInvoicesPath, func(e *core.RequestEvent) error {
-		return portalCustomerInvoices(e, policy)
-	})
+	registerPortalRoutes(r, policy)
 	r.GET(portalEmployeePayStubsPath, func(e *core.RequestEvent) error {
 		return portalEmployeePayStubs(e, policy)
 	})
@@ -279,19 +276,6 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 	}{items})
 }
 
-type portalInvoice struct {
-	ID              int64  `json:"id"`
-	InvoiceNo       string `json:"invoice_no"`
-	InvoiceDate     string `json:"invoice_date"`
-	DueDate         string `json:"due_date"`
-	Status          string `json:"status"`
-	SubtotalCents   int64  `json:"subtotal_cents"`
-	TaxCents        int64  `json:"tax_cents"`
-	TotalCents      int64  `json:"total_cents"`
-	AmountPaidCents int64  `json:"amount_paid_cents"`
-	Memo            string `json:"memo"`
-}
-
 type portalPayStub struct {
 	TaxWithheldCents        int64  `json:"tax_withheld_cents"`
 	EmployeeDeductionsCents int64  `json:"employee_deductions_cents"`
@@ -306,51 +290,6 @@ type portalPayStub struct {
 	VacationPayCents        int64  `json:"vacation_pay_cents"`
 	GrossCents              int64  `json:"gross_cents"`
 	NetPayCents             int64  `json:"net_pay_cents"`
-}
-
-func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizePortal(e, policy, access.ActorCustomer)
-	if err != nil {
-		return err
-	}
-	contact, err := portalLinkedContact(e.App, tenant)
-	if err != nil {
-		return access.ToAPIError(e, err)
-	}
-	records, err := e.App.FindRecordsByFilter(
-		ledger.CollectionInvoices,
-		"company = {:company} && contact = {:contact} && deleted_at = ''",
-		"invoice_date,public_id",
-		200,
-		0,
-		dbx.Params{"company": tenant.Company.Id, "contact": contact.Id},
-	)
-	if err != nil {
-		return e.InternalServerError("Couldn't load invoices.", err)
-	}
-	items := make([]portalInvoice, 0)
-	for _, rec := range records {
-		switch rec.GetString("status") {
-		case "posted", "partial", "paid":
-		default:
-			continue
-		}
-		items = append(items, portalInvoice{
-			ID:              int64(rec.GetFloat("public_id")),
-			InvoiceNo:       rec.GetString("invoice_no"),
-			InvoiceDate:     rec.GetString("invoice_date"),
-			DueDate:         rec.GetString("due_date"),
-			Status:          rec.GetString("status"),
-			SubtotalCents:   int64(rec.GetFloat("subtotal_cents")),
-			TaxCents:        int64(rec.GetFloat("tax_cents")),
-			TotalCents:      int64(rec.GetFloat("total_cents")),
-			AmountPaidCents: int64(rec.GetFloat("amount_paid_cents")),
-			Memo:            rec.GetString("memo"),
-		})
-	}
-	return e.JSON(http.StatusOK, struct {
-		Items []portalInvoice `json:"items"`
-	}{items})
 }
 
 func portalEmployeePayStubs(e *core.RequestEvent, policy *access.Access) error {

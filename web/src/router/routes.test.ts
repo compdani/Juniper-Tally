@@ -77,6 +77,7 @@ describe('canonical routes', () => {
       '/:company/expenses/:id',
       '/:company/expenses/:id/edit',
       '/:company/reports/aging',
+      '/:company/reminders',
       '/:company/reports/financial-statements',
       '/:company/reports/trial-balance',
       '/:company/reports/memorized',
@@ -84,6 +85,8 @@ describe('canonical routes', () => {
       '/settings/report-groups/:group/edit',
       '/pay/:company',
       '/pay/:company/login',
+      '/pay/:company/invoices/:invoice',
+      '/pay/:company/statement',
       '/my-pay/:company',
       '/my-pay/:company/login',
       '/settings/profile',
@@ -96,6 +99,8 @@ describe('canonical routes', () => {
     const router = createAppRouter(createMemoryHistory())
     expect(router.resolve('/auth/confirm-verification').fullPath).toBe('/auth/confirm-verification')
     expect(router.resolve('/pay/acme').fullPath).toBe('/pay/acme')
+    expect(router.resolve('/pay/acme/invoices/41').name).toBe('customer-invoice')
+    expect(router.resolve('/pay/acme/statement').name).toBe('customer-statement')
     expect(router.resolve('/my-pay/acme/login').fullPath).toBe('/my-pay/acme/login')
   })
 

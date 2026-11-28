@@ -50,12 +50,18 @@ func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
 
 func (s *Service) reminderMessage(ctx context.Context, company string, payload ReminderEmail) (Alert, bool, error) {
 	var invoice invoiceMailData
-	err := s.app.DB().NewQuery(`SELECT ` + invoiceMailColumns + `, t.subject, t.body` + invoiceMailJoin + `
+	query := `SELECT ` + invoiceMailColumns + `, t.subject, t.body` + invoiceMailJoin + `
 		JOIN reminder_tiers t ON t.id = {:tier} AND t.company = i.company AND t.is_active = 1
 		WHERE i.company = {:company} AND i.id = {:invoice} AND i.deleted_at = ''
-			AND i.reminders_muted = 0 AND contact.reminder_emails_enabled = 1
+			AND i.reminders_muted = 0
 			AND i.status IN ('posted', 'partial') AND i.total_cents > i.amount_paid_cents + i.reconciled_cents
-	`).WithContext(ctx).Bind(dbx.Params{"company": company, "invoice": payload.InvoiceID, "tier": payload.TierID}).One(&invoice)
+	`
+	// The scheduled path requires consent; a human-initiated "send now" passes
+	// BypassOptIn and skips only this clause, leaving every other guard.
+	if !payload.BypassOptIn {
+		query += ` AND contact.reminder_emails_enabled = 1`
+	}
+	err := s.app.DB().NewQuery(query).WithContext(ctx).Bind(dbx.Params{"company": company, "invoice": payload.InvoiceID, "tier": payload.TierID}).One(&invoice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Alert{}, false, nil
 	}

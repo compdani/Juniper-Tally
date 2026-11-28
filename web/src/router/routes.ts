@@ -39,6 +39,7 @@ import PayrollView from '@/views/PayrollView.vue'
 import PayRunsView from '@/views/PayRunsView.vue'
 import PurchaseOrdersView from '@/views/PurchaseOrdersView.vue'
 import RegisterView from '@/views/RegisterView.vue'
+import RemindersView from '@/views/RemindersView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
@@ -472,6 +473,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'taxTitle' },
   },
   {
+    path: '/:company/reminders',
+    name: 'reminders',
+    component: RemindersView,
+    meta: { audience: 'staff', title: 'remindersTitle' },
+  },
+  {
     path: '/:company/sales/invoices',
     name: 'sales-invoices',
     component: InvoicesView,
@@ -723,6 +730,20 @@ export const routes: RouteRecordRaw[] = [
     name: 'customer-home',
     component: PortalView,
     props: { audience: 'customer', login: false },
+    meta: { portal: 'customer', title: 'customerPortal' },
+  },
+  {
+    path: '/pay/:company/invoices/:invoice',
+    name: 'customer-invoice',
+    component: PortalView,
+    props: { audience: 'customer', login: false, screen: 'invoice' },
+    meta: { portal: 'customer', title: 'customerPortal' },
+  },
+  {
+    path: '/pay/:company/statement',
+    name: 'customer-statement',
+    component: PortalView,
+    props: { audience: 'customer', login: false, screen: 'statement' },
     meta: { portal: 'customer', title: 'customerPortal' },
   },
   {

@@ -70,7 +70,8 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Tax code catalog prefill and automatic payable-account setup remain in progress. Item categories stay create-only until the inventory schema gains parent and active fields.
 - [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
-- [ ] Dashboard, section-aware global search, navigation and insights (`web.dashboard.*`, `web.insights.*`, `web.navigation.*`).
+- [x] Dashboard widgets, section-aware global search and shell navigation (`web.dashboard.*`, `web.navigation.*`; `internal/web/workspace.go`, `web/src/views/StaffHomeView.vue`, `web/src/components/AppShell.vue`). The dashboard renders cash/bank balances, AR and AP totals with overdue counts, month- and fiscal-year-to-date profit, recent activity, shortcuts and the QuickBooks resume banner, each gated by live section access. Search covers contacts, document numbers, accounts and items, capped at five per group with soft-deleted and cross-company rows excluded. The navigation hides sections the member cannot open, in Laravel's group order.
+- [ ] Insights card and history (`web.insights.*`).
 - [x] Recurring journal staff CRUD, journal-template snapshots, and scheduled draft generation.
 - [x] Recurring journal screens (`web.recurring-journal.*`): list, create (including copy from a journal-entry template), edit, show, pause/resume and delete.
 - [ ] Account history/register.
@@ -193,7 +194,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 
 ## 12. Portals, public pages and completion (item 40)
 
-- [ ] Customer portal: invoices, statements and payments (`web.portal.*` 9, `export.statement-portal-pdf`, `export.document-portal-invoice-pdf`).
+- [x] Customer portal: invoices, statements and PDFs (`web.portal.*` 9, `export.statement-portal-pdf`, `export.document-portal-invoice-pdf`). Online card payments stay blocked on the separate Stripe Connect task; the portal omits every Pay now action until `payments_enabled` is true.
 - [ ] 36 public docs and manual pages, the welcome and home pages, and the CSP report endpoint (`web.docs.*`, `web.welcome`, `web.csp-report`).
 - [x] Public docs render tables, figures and callouts from the Blade source. An authenticated `/` sends a single-company member to that dashboard and a multi-company member to the picker; Laravel's session current-company choice is not in `/me` yet, so the home row stays `in_progress`. `/welcome` still waits on company setup.
 - [ ] Bilingual notification copy and support tickets.

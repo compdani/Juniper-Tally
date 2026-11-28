@@ -8,6 +8,7 @@ import type { ContactRecord } from '@/contacts/api'
 import type { DocumentsApi, InvoiceSummary } from '@/documents/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
+import type { PortalStaffApi } from '@/portal/staffApi'
 import InvoicesView from './InvoicesView.vue'
 
 afterEach(() => {
@@ -162,7 +163,7 @@ function makeFake(invoices: InvoiceSummary[] = [DRAFT, POSTED, VOIDED]) {
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, portalEmail?: PortalStaffApi) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -175,7 +176,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(InvoicesView, {
-    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts },
+    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts, portalEmail },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -397,6 +398,33 @@ describe('InvoicesView', () => {
     expect(fake.listInvoices).toHaveBeenCalledTimes(2)
   })
 })
+
+  it('emails a posted invoice with an optional message and CC', async () => {
+    const fake = makeFake()
+    const sendInvoice = vi.fn(async () => ({ sent: true }))
+    const portalEmail = {
+      status: vi.fn(),
+      invite: vi.fn(),
+      revoke: vi.fn(),
+      sendInvoice,
+      sendStatement: vi.fn(),
+    } as unknown as PortalStaffApi
+    const { wrapper } = await mountView(fake, portalEmail)
+
+    await wrapper.get('[data-testid="email-invoice-2"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-email-to"]').setValue('buyer@client.test')
+    await wrapper.get('[data-testid="invoice-email-cc"]').setValue('cc@client.test')
+    await wrapper.get('[data-testid="invoice-email-message"]').setValue('Thanks for your business.')
+    await wrapper.get('[data-testid="invoice-email-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(sendInvoice).toHaveBeenCalledWith('acme', 2, {
+      to: 'buyer@client.test',
+      cc: 'cc@client.test',
+      message: 'Thanks for your business.',
+    })
+    expect(wrapper.text()).toContain('Invoice email sent.')
+  })
 
 describe('InvoicesView edit lease', () => {
   async function mountWithLocks(fake: ReturnType<typeof makeFake>, locks: EditLocksApi) {

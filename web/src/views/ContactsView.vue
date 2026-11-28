@@ -24,6 +24,7 @@ import {
 } from '@/currencies/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
+import PortalStaffPanel from '@/portal/PortalStaffPanel.vue'
 
 const props = defineProps<{
   api?: ContactsApi
@@ -160,6 +161,7 @@ const lock = useServerEditLock({
 const pendingContact = ref<ContactRecord | null>(null)
 
 const formOpen = ref(false)
+const portalContact = ref<ContactRecord | null>(null)
 const editing = ref<ContactRecord | null>(null)
 const formError = ref('')
 const form = reactive<ContactFormState>(blankForm())
@@ -1085,6 +1087,15 @@ async function loadCurrencies(): Promise<void> {
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" label="Print statement" />
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" download label="Download statement" />
                   <button
+                    v-if="contact.is_customer"
+                    type="button"
+                    data-testid="portal-contact"
+                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                    @click="portalContact = contact"
+                  >
+                    {{ t('portalStaffTitle') }}
+                  </button>
+                  <button
                     type="button"
                     data-testid="edit-contact"
                     class="text-sm font-medium text-primary underline-offset-2 hover:underline"
@@ -1119,6 +1130,13 @@ async function loadCurrencies(): Promise<void> {
         </button>
       </div>
     </template>
+
+    <PortalStaffPanel
+      v-if="portalContact"
+      :slug="slug"
+      :contact="portalContact"
+      @close="portalContact = null"
+    />
 
     <div
       v-if="mergeOpen"
