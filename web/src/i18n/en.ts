@@ -228,6 +228,7 @@ export const en = {
   contactsColActions: 'Actions',
   contactsRoleCustomer: 'Customer',
   contactsRoleVendor: 'Vendor',
+  contactsTrack1099: 'Track for 1099-NEC',
   contactsRoleEmployee: 'Employee',
   contactsActiveBadge: 'Active',
   contactsInactiveBadge: 'Inactive',

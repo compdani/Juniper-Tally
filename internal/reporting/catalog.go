@@ -84,6 +84,8 @@ func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bo
 	switch key {
 	case "reports.audit-log":
 		return tenant.Principal.Role == auth.RoleOwner
+	case "reports.form-1099":
+		return company.GetString("address_country") == "US"
 	case "reports.inventory-stock-status", "reports.inventory-valuation":
 		return company.Collection().Fields.GetByName("features_inventory") == nil || company.GetBool("features_inventory")
 	case "reports.open-purchase-orders":
@@ -117,8 +119,12 @@ func reportParameters(key string) []string {
 		return []string{"start", "end", "range", "compare", "basis", "class", "location", "fund"}
 	case "reports.statement-of-operations":
 		return []string{"start", "end", "range", "compare", "class", "location", "fund"}
-	case "reports.cash-flow", "reports.profit-insights":
+	case "reports.cash-flow":
 		return []string{"start", "end", "range", "compare"}
+	case "reports.cash-flow-forecast":
+		return []string{"as_of", "granularity", "floor", "doubtfulDays"}
+	case "reports.profit-insights":
+		return []string{"start", "end", "range", "compare", "class", "location"}
 	case "reports.balance-sheet", "reports.statement-of-financial-position":
 		return []string{"as_of", "period", "compare"}
 	case "reports.trial-balance":
@@ -135,10 +141,16 @@ func reportParameters(key string) []string {
 		return []string{"start", "end", "range", "compare", "class", "location", "view"}
 	case "reports.budget-vs-actual":
 		return []string{"start", "end", "range", "budget", "class", "location"}
+	case "reports.budget-overview":
+		return []string{"budget"}
+	case "reports.budget-vs-actual-by-month":
+		return []string{"budget", "metric"}
 	case "reports.cash-on-hand":
 		return []string{"as_of", "period"}
 	case "reports.account-list":
 		return []string{"as_of", "period", "inactive", "sort", "dir"}
+	case "reports.audit-log":
+		return []string{"start", "end", "view", "action", "event", "q", "page"}
 	case "reports.customer-contact-list", "reports.vendor-contact-list":
 		return []string{"inactive", "sort", "dir", "q"}
 	case "reports.ar-aging", "reports.ap-aging":
@@ -155,10 +167,12 @@ func reportParameters(key string) []string {
 		return []string{"start", "end", "agency", "bucket"}
 	case "reports.inventory-valuation":
 		return []string{"as_of"}
+	case "reports.inventory-movement":
+		return []string{"item", "from", "through"}
 	case "reports.contact-statement":
-		return []string{"start", "end"}
+		return []string{"start", "end", "contact", "kind"}
 	case "reports.form-1099":
-		return []string{"year"}
+		return []string{"year", "all"}
 	default:
 		return nil
 	}

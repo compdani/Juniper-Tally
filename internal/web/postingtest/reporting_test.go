@@ -49,12 +49,13 @@ func newReportTest(t *testing.T) reportTest {
 	}
 	web.RegisterReportingRoutes(router, policy)
 	web.RegisterInventoryRoutes(router, policy, ledger.NewService(app, policy))
+	web.RegisterContactRoutes(router, policy, ledger.NewService(app, policy))
 	handler, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
 	}
 	company := saveJournalRouteRecord(t, app, "companies", map[string]any{
-		"name": "Report fixture", "slug": "report-fixture", "active": true, "address_country": "CA",
+		"name": "Report fixture", "slug": "report-fixture", "active": true, "address_country": "US",
 		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
 		"setup_completed_at": time.Now().UTC(),
 	})
@@ -577,6 +578,79 @@ func TestStaffFinancialReportsMatchLaravel(t *testing.T) {
 		}
 		assertReportOracle(t, "cash_on_hand", want, reportRowValues(result.Tables[0].Rows))
 	})
+	t.Run("profit_insights", func(t *testing.T) {
+		var result reporting.Result
+		if err := json.Unmarshal(env.get(t, "/profit-insights?"+query.Encode(), http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]any{"prior_start": result.Parameters.Prior.Start, "prior_end": result.Parameters.Prior.End}
+		for _, table := range result.Tables {
+			if table.Key == "summary" {
+				for _, row := range table.Rows {
+					key := row.Values["metric"].(string)
+					delete(row.Values, "metric")
+					got[key] = row.Values
+				}
+			} else {
+				got[table.Key] = reportRowValues(table.Rows)
+			}
+		}
+		var expected any
+		if err := json.Unmarshal(evidence["profit_insights"], &expected); err != nil {
+			t.Fatal(err)
+		}
+		assertReportOracle(t, "profit insights", expected, got)
+	})
+	t.Run("cash_forecast", func(t *testing.T) {
+		var result reporting.Result
+		if err := json.Unmarshal(env.get(t, "/cash-flow-forecast?as_of=2025-02-01&floor=12000", http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		var want map[string]any
+		if err := json.Unmarshal(evidence["cash_forecast"], &want); err != nil {
+			t.Fatal(err)
+		}
+		for key := range result.Tables[0].Totals {
+			assertReportOracle(t, key, want[key], result.Tables[0].Totals[key])
+		}
+		expectedPeriods := want["periods"].([]any)
+		for i, row := range result.Tables[0].Rows {
+			period := expectedPeriods[i].(map[string]any)
+			delete(period, "items_in")
+			delete(period, "items_out")
+			assertReportOracle(t, "forecast period", period, row.Values)
+		}
+		assertReportOracle(t, "cash position", want["cash_position"], result.Tables[3].Rows[0].Values)
+	})
+	t.Run("nonprofit_statements", func(t *testing.T) {
+		env.get(t, "/statement-of-operations?"+query.Encode(), http.StatusForbidden)
+		env.company.Set("organization_type", "non_profit")
+		if err := env.app.Save(env.company); err != nil {
+			t.Fatal(err)
+		}
+		env.get(t, "/statement-of-operations?"+query.Encode(), http.StatusOK)
+		env.get(t, "/statement-of-financial-position?as_of="+period.End, http.StatusOK)
+		var result reporting.Result
+		if err := json.Unmarshal(env.get(t, "/statement-of-changes-in-net-assets?start="+period.Start+"&end="+period.End, http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		table := result.Tables[0]
+		classes := map[string]any{}
+		for _, row := range table.Rows {
+			key := row.Values["class"].(string)
+			delete(row.Values, "class")
+			classes[key] = row.Values
+		}
+		reconciles := table.Totals["reconciles"]
+		delete(table.Totals, "reconciles")
+		var expected any
+		if err := json.Unmarshal(evidence["net_asset_roll_forward"], &expected); err != nil {
+			t.Fatal(err)
+		}
+		assertReportOracle(t, "net asset roll forward", expected, map[string]any{
+			"classes": classes, "total": table.Totals, "reconciles": reconciles,
+		})
+	})
 }
 
 func TestStaffAgingAndOpenDocumentsMatchLaravel(t *testing.T) {
@@ -644,6 +718,7 @@ func TestStaffInventoryReportsMatchLaravel(t *testing.T) {
 			Inventory struct {
 				Stock     any `json:"stock"`
 				Valuation any `json:"valuation"`
+				Movements any `json:"movements"`
 			} `json:"inventory_reports"`
 		} `json:"evidence"`
 	}
@@ -692,10 +767,134 @@ func TestStaffInventoryReportsMatchLaravel(t *testing.T) {
 	}
 	assertReportOracle(t, "valuation", snapshot.Evidence.Inventory.Valuation,
 		map[string]any{"rows": rows, "total_value_cents": valuation.TotalValuationCents})
+
+	var history struct {
+		Movements []ledger.StockMovementView `json:"items"`
+	}
+	if err := json.Unmarshal(env.getCompany(t, "/inventory/items/1/stock-history?through="+date, http.StatusOK), &history); err != nil {
+		t.Fatal(err)
+	}
+	movements := make([]map[string]any, 0, len(history.Movements))
+	for _, movement := range history.Movements {
+		movements = append(movements, map[string]any{"movement_date": movement.Date, "qty_change": movement.Quantity,
+			"unit_cost_cents": movement.UnitCost, "value_cents": movement.Value})
+	}
+	assertReportOracle(t, "movements", snapshot.Evidence.Inventory.Movements, movements)
+	var itemHistory reporting.Result
+	if err := json.Unmarshal(env.getCompany(t, "/inventory/items/1?through="+date, http.StatusOK), &itemHistory); err != nil {
+		t.Fatal(err)
+	}
+	tabularMovements := make([]map[string]any, 0, len(movements))
+	for _, row := range itemHistory.Tables[0].Rows {
+		tabularMovements = append(tabularMovements, map[string]any{
+			"movement_date": row.Values["date"], "qty_change": row.Values["qty"],
+			"unit_cost_cents": row.Values["unit_cost"], "value_cents": row.Values["value"],
+		})
+	}
+	assertReportOracle(t, "item history", snapshot.Evidence.Inventory.Movements, tabularMovements)
+}
+
+func TestStaffBudgetReportsMatchLaravel(t *testing.T) {
+	env := newReportTest(t)
+	accounts := replayReportJournal(t, env)
+	var snapshot struct {
+		Evidence struct {
+			Period reporting.Period `json:"range"`
+			Budget struct {
+				Lines   map[string]map[string]int64 `json:"lines"`
+				Outputs map[string]any              `json:"outputs"`
+			} `json:"budgets"`
+		} `json:"evidence"`
+	}
+	readReportOracle(t, "staff-reports", &snapshot)
+	lines := make([]map[string]any, 0, 2)
+	for _, code := range []string{"4000", "6000"} {
+		months := make([]int64, 12)
+		for i := range months {
+			months[i] = snapshot.Evidence.Budget.Lines[code][fmt.Sprintf("month_%d_cents", i+1)]
+		}
+		lines = append(lines, map[string]any{"account": accounts[code], "months": months})
+	}
+	const budgetPath = "/companies/report-fixture/budgets"
+	var budget struct{ ID int64 }
+	env.request(t, http.MethodPost, budgetPath, map[string]any{"name": "Oracle 2025", "fiscal_year": 2025, "lines": lines}, http.StatusCreated, &budget)
+	itemPath := fmt.Sprintf("%s/%d", budgetPath, budget.ID)
+	env.request(t, http.MethodGet, itemPath, nil, http.StatusOK, nil)
+	for _, name := range []string{"budget-vs-actual", "budget-overview", "budget-vs-actual-by-month"} {
+		t.Run(name, func(t *testing.T) {
+			var result reporting.Result
+			p := snapshot.Evidence.Period
+			if err := json.Unmarshal(env.get(t, "/"+name+"?start="+p.Start+"&end="+p.End, http.StatusOK), &result); err != nil {
+				t.Fatal(err)
+			}
+			want := snapshot.Evidence.Budget.Outputs[name]
+			if name == "budget-overview" {
+				table := result.Tables[0]
+				rows := reportRowValues(table.Rows)
+				for _, row := range rows {
+					row["months"] = extractBudgetMonths(row)
+				}
+				assertReportOracle(t, name, want, map[string]any{"rows": rows, "column_totals": extractBudgetMonths(table.Totals),
+					"grand_total": table.Totals["total"]})
+				return
+			}
+			groups := map[string]any{}
+			got := map[string]any{}
+			for _, table := range result.Tables {
+				if table.Key == "summary" {
+					got["has_budget"] = table.Totals["has_budget"]
+					for _, row := range table.Rows {
+						key := row.Values["metric"].(string)
+						delete(row.Values, "metric")
+						got[key] = row.Values
+					}
+					continue
+				}
+				rows := reportRowValues(table.Rows)
+				group := map[string]any{"rows": rows, "label": table.Label}
+				if name == "budget-vs-actual" {
+					group["actual"], group["budget"] = table.Totals["actual"], table.Totals["budget"]
+				} else {
+					for _, row := range rows {
+						row["cells"] = extractBudgetMonths(row)
+					}
+				}
+				groups[table.Key] = group
+			}
+			if name == "budget-vs-actual" {
+				got["groups"] = groups
+				assertReportOracle(t, name, want, got)
+			} else {
+				assertReportOracle(t, name, want, groups)
+			}
+		})
+	}
+	env.request(t, http.MethodDelete, itemPath, nil, http.StatusNoContent, nil)
+	env.request(t, http.MethodGet, itemPath, nil, http.StatusNotFound, nil)
+	if body := env.get(t, "/budget-vs-actual", http.StatusOK); !strings.Contains(string(body), `"has_budget":false`) {
+		t.Fatalf("deleted budget included: %s", body)
+	}
+}
+
+func extractBudgetMonths(row map[string]any) map[string]any {
+	months := make(map[string]any, 12)
+	for i := 1; i <= 12; i++ {
+		index := strconv.Itoa(i)
+		key := "month_" + index
+		months[index] = row[key]
+		delete(row, key)
+	}
+	return months
 }
 
 func TestStaffPayrollRegister(t *testing.T) {
 	env := newReportTest(t)
+	var snapshot struct {
+		Evidence struct {
+			Register any `json:"payroll_register"`
+		} `json:"evidence"`
+	}
+	readReportOracle(t, "staff-reports", &snapshot)
 	employee := saveJournalRouteRecord(t, env.app, ledger.CollectionContacts, map[string]any{
 		"company": env.company.Id, "public_id": 1, "display_name": "Oracle Employee", "is_active": true, "is_employee": true,
 	})
@@ -708,8 +907,8 @@ func TestStaffPayrollRegister(t *testing.T) {
 		saveJournalRouteRecord(t, env.app, ledger.CollectionPayRunItems, map[string]any{
 			"company": env.company.Id, "public_id": i + 1, "pay_run": run.Id, "contact": employee.Id,
 			"gross_cents": 123456, "net_pay_cents": 123333,
-			"employee_deductions_cents": 123, "employer_contributions_cents": 200,
-			"recurring_deductions": []ledger.PayrollRecurringAmount{{Code: "union", Name: "Union", AmountCents: 123}},
+			"employee_deductions_cents": 123,
+			"recurring_deductions":      []ledger.PayrollRecurringAmount{{Code: "union", Name: "Union", AmountCents: 123}},
 		})
 	}
 	path := "/payroll/reports/register?from=2025-01-01&to=2025-12-31"
@@ -718,11 +917,9 @@ func TestStaffPayrollRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := result.Tables[0]
-	if len(table.Rows) != 2 || table.Totals["gross_cents"] != float64(246912) ||
-		table.Totals["deductions_cents"] != float64(246) || table.Totals["net_cents"] != float64(246666) ||
-		table.Totals["employer_cents"] != float64(400) || table.Totals["tax_cents"] != float64(0) {
-		t.Fatalf("payroll register = %+v", table)
-	}
+	assertReportOracle(t, "payroll register", snapshot.Evidence.Register, map[string]any{
+		"rows": reportRowValues(table.Rows), "totals": table.Totals,
+	})
 
 	env.member.Set("role", auth.RoleCustom)
 	env.member.Set("sections", []string{string(auth.SectionReports)})
@@ -817,4 +1014,87 @@ func TestStaffListReportsMatchLaravel(t *testing.T) {
 			assertReportOracle(t, report, snapshot.Evidence.Lists[report], rows)
 		})
 	}
+}
+
+func TestStaffSupportingReportsMatchLaravel(t *testing.T) {
+	env := newReportTest(t)
+	replayReportJournal(t, env)
+	var snapshot struct {
+		Evidence struct {
+			Period     reporting.Period `json:"range"`
+			Supporting struct {
+				Entries []struct {
+					Number string
+					Date   string
+					Posted bool
+					Lines  []struct {
+						Account string
+						Party   string
+						Debit   int64
+						Credit  int64
+					}
+				}
+				Statements   map[string]any `json:"contact_statements"`
+				Vendors      any            `json:"vendor_activity"`
+				Unattributed any            `json:"unattributed_ar"`
+			} `json:"supporting_reports"`
+		} `json:"evidence"`
+	}
+	readReportOracle(t, "staff-reports", &snapshot)
+	contacts := map[string]*core.Record{
+		"vendor": saveJournalRouteRecord(t, env.app, ledger.CollectionContacts, map[string]any{
+			"company": env.company.Id, "public_id": 701, "display_name": "Oracle statement vendor", "is_vendor": true,
+		}),
+		"customer": saveJournalRouteRecord(t, env.app, ledger.CollectionContacts, map[string]any{
+			"company": env.company.Id, "public_id": 702, "display_name": "Oracle statement customer", "is_customer": true,
+		}),
+	}
+	fixture := snapshot.Evidence.Supporting
+	for i, entry := range fixture.Entries {
+		record := saveJournalRouteRecord(t, env.app, ledger.CollectionJournalEntries, map[string]any{
+			"company": env.company.Id, "public_id": 700 + i, "entry_no": entry.Number, "entry_date": entry.Date,
+			"memo": entry.Number, "is_posted": entry.Posted, "revision": 1,
+		})
+		for j, line := range entry.Lines {
+			account, err := env.app.FindFirstRecordByData(ledger.CollectionAccounts, "code", line.Account)
+			if err != nil {
+				t.Fatal(err)
+			}
+			values := map[string]any{
+				"company": env.company.Id, "public_id": 700 + i*10 + j, "journal_entry": record.Id, "account": account.Id,
+				"line_order": j, "entry_date": entry.Date, "debit_cents": line.Debit, "credit_cents": line.Credit, "is_posted": entry.Posted,
+			}
+			if contact := contacts[line.Party]; contact != nil {
+				values["contact"] = contact.Id
+			}
+			saveJournalRouteRecord(t, env.app, ledger.CollectionJournalLines, values)
+		}
+	}
+	period := snapshot.Evidence.Period
+	dates := "start=" + period.Start + "&end=" + period.End
+	table := func(path string) reporting.Table {
+		t.Helper()
+		var result reporting.Result
+		if err := json.Unmarshal(env.get(t, path, http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Tables[0]
+	}
+	for kind, id := range map[string]string{"ar": "702", "ap": "701"} {
+		result := table("/contact-statement/" + id + "?kind=" + kind + "&" + dates)
+		delete(result.Totals, "kind")
+		result.Totals["lines"] = reportRowValues(result.Rows)
+		assertReportOracle(t, kind+" statement", fixture.Statements[kind], result.Totals)
+	}
+	activity := table("/vendor-activity?contact=701&" + dates)
+	for _, row := range activity.Rows {
+		delete(row.Values, "contact_id")
+		delete(row.Values, "entry_id")
+	}
+	assertReportOracle(t, "vendor activity", fixture.Vendors, reportRowValues(activity.Rows))
+	ar := table("/unattributed-ar?q=ORACLE-AR")
+	for _, row := range ar.Rows {
+		delete(row.Values, "id")
+	}
+	assertReportOracle(t, "unattributed AR", fixture.Unattributed, map[string]any{"lines": reportRowValues(ar.Rows), "net": ar.Totals["net"]})
 }

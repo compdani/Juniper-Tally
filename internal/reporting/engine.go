@@ -3,6 +3,7 @@ package reporting
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -23,28 +24,36 @@ type Period struct {
 
 type Parameters struct {
 	Period
-	Prior     *Period `json:"prior,omitempty"`
-	Preset    string  `json:"preset,omitempty"`
-	Compare   string  `json:"compare,omitempty"`
-	Basis     string  `json:"basis,omitempty"`
-	Account   int64   `json:"account,omitempty"`
-	Contact   int64   `json:"contact,omitempty"`
-	Class     int64   `json:"class,omitempty"`
-	Location  int64   `json:"location,omitempty"`
-	Fund      int64   `json:"fund,omitempty"`
-	Rep       int64   `json:"rep,omitempty"`
-	View      string  `json:"view,omitempty"`
-	OpenOnly  bool    `json:"open_only,omitempty"`
-	Sort      string  `json:"sort,omitempty"`
-	Direction string  `json:"dir,omitempty"`
-	Agency    int64   `json:"agency,omitempty"`
-	Bucket    string  `json:"bucket,omitempty"`
-	Inactive  bool    `json:"inactive,omitempty"`
-	Search    string  `json:"q,omitempty"`
-	Source    string  `json:"source,omitempty"`
-	Group     string  `json:"group,omitempty"`
-	Page      int     `json:"page,omitempty"`
-	PerPage   int     `json:"per_page,omitempty"`
+	Prior        *Period      `json:"prior,omitempty"`
+	Preset       string       `json:"preset,omitempty"`
+	Compare      string       `json:"compare,omitempty"`
+	Basis        string       `json:"basis,omitempty"`
+	Account      int64        `json:"account,omitempty"`
+	Contact      int64        `json:"contact,omitempty"`
+	Item         int64        `json:"item,omitempty"`
+	Class        int64        `json:"class,omitempty"`
+	Location     int64        `json:"location,omitempty"`
+	Fund         int64        `json:"fund,omitempty"`
+	Rep          int64        `json:"rep,omitempty"`
+	View         string       `json:"view,omitempty"`
+	OpenOnly     bool         `json:"open_only,omitempty"`
+	Sort         string       `json:"sort,omitempty"`
+	Direction    string       `json:"dir,omitempty"`
+	Agency       int64        `json:"agency,omitempty"`
+	Bucket       string       `json:"bucket,omitempty"`
+	Inactive     bool         `json:"inactive,omitempty"`
+	Search       string       `json:"q,omitempty"`
+	Source       string       `json:"source,omitempty"`
+	Group        string       `json:"group,omitempty"`
+	Budget       int64        `json:"budget,omitempty"`
+	Metric       string       `json:"metric,omitempty"`
+	Kind         string       `json:"kind,omitempty"`
+	Year         int          `json:"year,omitempty"`
+	ShowAll      bool         `json:"show_all,omitempty"`
+	FloorCents   ledger.Cents `json:"floor_cents,omitempty"`
+	DoubtfulDays int          `json:"doubtful_days,omitempty"`
+	Page         int          `json:"page,omitempty"`
+	PerPage      int          `json:"per_page,omitempty"`
 }
 
 type CellType string
@@ -106,37 +115,65 @@ func (engine *Engine) Available(key string) bool {
 }
 
 func (engine *Engine) Run(ctx context.Context, app core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time) (Result, error) {
+	var result Result
+	err := app.RunInTransaction(func(tx core.App) error {
+		var err error
+		result, err = engine.RunInTx(ctx, tx, actor, companyID, key, query, now, false)
+		return err
+	})
+	return result, err
+}
+
+func (engine *Engine) RunInTx(ctx context.Context, tx core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time, allRows bool) (Result, error) {
+	tenant, params, err := engine.Prepare(tx, actor, companyID, key, query, now)
+	if err != nil {
+		return Result{}, err
+	}
+	if allRows {
+		params.Page, params.PerPage = 0, 0
+	}
+	tables, err := engine.builders[key](ctx, tx, tenant, params)
+	if err != nil {
+		return Result{}, err
+	}
+	switch key {
+	case "reports.income-statement", "reports.statement-of-operations":
+		tables, err = applyStatementSections(ctx, tx, companyID, "income-statement", tables)
+	case "reports.balance-sheet", "reports.statement-of-financial-position":
+		tables, err = applyStatementSections(ctx, tx, companyID, "balance-sheet", tables)
+	case "reports.cash-flow":
+		tables, err = applyStatementSections(ctx, tx, companyID, "cash-flow", tables)
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Key: key, Parameters: params, Currency: tenant.Company.GetString("currency_code"), Tables: tables}, nil
+}
+
+func (engine *Engine) Prepare(tx core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time) (*access.AuthorizedTenant, Parameters, error) {
 	builder := engine.builders[key]
 	if builder == nil {
-		return Result{}, fmt.Errorf("%w: unknown report", ledger.ErrInvalidCommand)
+		return nil, Parameters{}, fmt.Errorf("%w: unknown report", ledger.ErrInvalidCommand)
 	}
 	section := auth.SectionReports
 	if strings.HasPrefix(key, "payroll.reports.") {
 		section = auth.SectionPayroll
 	}
-	var result Result
-	err := app.RunInTransaction(func(tx core.App) error {
-		tenant, err := engine.policy.AuthorizeInTx(tx, actor, companyID, access.CompanyAuthOptions{
-			AllSections: []auth.Section{section},
-		})
-		if err != nil {
-			return err
-		}
-		if !visibleReport(tenant, key, true) {
-			return access.ErrSectionForbidden
-		}
-		params, err := ParseParameters(key, query, tenant.Company, now)
-		if err != nil {
-			return err
-		}
-		tables, err := builder(ctx, tx, tenant, params)
-		if err != nil {
-			return err
-		}
-		result = Result{Key: key, Parameters: params, Currency: tenant.Company.GetString("currency_code"), Tables: tables}
-		return nil
+	if key == "reports.inventory-movement" {
+		section = auth.SectionInventory
+	}
+	tenant, err := engine.policy.AuthorizeInTx(tx, actor, companyID, access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{section},
 	})
-	return result, err
+	if err != nil {
+		return nil, Parameters{}, err
+	}
+	if !visibleReport(tenant, key, true) {
+		return nil, Parameters{}, access.ErrSectionForbidden
+	}
+	params, err := ParseParameters(key, query, tenant.Company, now)
+	return tenant, params, err
 }
 
 func ParseParameters(key string, query url.Values, company *core.Record, now time.Time) (Parameters, error) {
@@ -160,7 +197,14 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 		if key == "reports.sales-tax" {
 			preset, startMonth = "this_fiscal_quarter_to_date", 1
 		}
-		from, to, err := rangeDates(preset, get("start"), get("end"), today, startMonth)
+		if key == "reports.contact-statement" {
+			startMonth = 1
+		}
+		start := get("start")
+		if key == "reports.audit-log" && start == "" {
+			start = today.AddDate(0, 0, -30).Format(time.DateOnly)
+		}
+		from, to, err := rangeDates(preset, start, get("end"), today, startMonth)
 		if err != nil {
 			return Parameters{}, err
 		}
@@ -196,6 +240,9 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 	}
 	if slices.Contains(allowed, "compare") {
 		p.Compare = get("compare")
+		if key == "reports.profit-insights" && (p.Compare == "" || p.Compare == "off") {
+			p.Compare = "prior_period"
+		}
 		p.Prior, err = comparison(p.Period, p.Compare, p.Preset, periodStart)
 		if err != nil {
 			return Parameters{}, err
@@ -219,11 +266,16 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 	}{
 		{"account", &p.Account, true},
 		{"contact", &p.Contact, true},
+		{"item", &p.Item, true},
+		{"budget", &p.Budget, true},
 		{"class", &p.Class, company.GetBool("features_classes")},
 		{"location", &p.Location, company.GetBool("features_locations")},
 		{"fund", &p.Fund, tracksFunds(company)},
 	} {
 		value := get(filter.name)
+		if filter.name == "budget" && value == "" {
+			value = get("budgetId")
+		}
 		if !filter.enabled || !slices.Contains(allowed, filter.name) || value == "" ||
 			(filter.name == "account" && value == "all" && key == "reports.general-ledger") {
 			continue
@@ -267,6 +319,46 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 		}
 	}
 	switch key {
+	case "reports.audit-log":
+		p.View, p.Source = "accounting", get("action")
+		if get("view") == "security" {
+			p.View, p.Source = "security", get("event")
+		}
+		p.Search = get("q")
+	case "reports.cash-flow-forecast":
+		p.Kind = "week"
+		if get("granularity") == "month" {
+			p.Kind = "month"
+		}
+		p.FloorCents, _ = ledger.Cents(100).MultiplyDecimal(strings.ReplaceAll(get("floor"), ",", ""), ledger.RoundHalfAwayFromZero)
+		p.DoubtfulDays = 90
+		if days, err := strconv.ParseFloat(get("doubtfulDays"), 64); err == nil && !math.IsNaN(days) && !math.IsInf(days, 0) {
+			p.DoubtfulDays = int(min(3650, max(0, days)))
+		}
+	case "reports.trial-balance":
+		p.View = get("type")
+	case "reports.inventory-movement":
+		p.Start, p.End = get("from"), get("through")
+		if p.End == "" {
+			p.End = "9999-12-31"
+		}
+	case "reports.form-1099":
+		p.Year, err = positiveInt(get("year"), local.Year()-1)
+		if err != nil || p.Year > 9999 {
+			return Parameters{}, fmt.Errorf("%w: invalid reporting year", ledger.ErrInvalidDate)
+		}
+		p.ShowAll = get("all") == "1" || get("all") == "true"
+	case "reports.budget-vs-actual-by-month":
+		p.Metric = get("metric")
+		switch p.Metric {
+		case "":
+			p.Metric = "variance"
+		case "actual", "budget", "variance":
+		default:
+			return Parameters{}, fmt.Errorf("%w: invalid budget metric", ledger.ErrInvalidCommand)
+		}
+	case "reports.contact-statement":
+		p.Kind = get("kind")
 	case "reports.ar-aging", "reports.ap-aging":
 		p.OpenOnly = get("open_only") == "" || get("open_only") == "1" || get("open_only") == "true"
 		p.View = get("view")

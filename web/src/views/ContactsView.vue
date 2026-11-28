@@ -84,6 +84,7 @@ interface ContactFormState {
   taxNumber: string
   isCustomer: boolean
   isVendor: boolean
+  track1099: boolean
   isEmployee: boolean
   billingLine1: string
   billingLine2: string
@@ -113,6 +114,7 @@ function blankForm(): ContactFormState {
     taxNumber: '',
     isCustomer: false,
     isVendor: false,
+    track1099: false,
     isEmployee: false,
     billingLine1: '',
     billingLine2: '',
@@ -325,6 +327,7 @@ async function openEdit(contact: ContactRecord, leaseHeld = false): Promise<void
     taxNumber: contact.tax_number,
     isCustomer: contact.is_customer,
     isVendor: contact.is_vendor,
+    track1099: contact.track_1099 ?? false,
     isEmployee: contact.is_employee,
     billingLine1: contact.billing_line1,
     billingLine2: contact.billing_line2,
@@ -378,6 +381,7 @@ function buildPayload(): ContactSavePayload {
     tax_number: form.taxNumber.trim(),
     is_customer: form.isCustomer,
     is_vendor: form.isVendor,
+    ...(form.isVendor ? { track_1099: form.track1099 } : {}),
     is_employee: form.isEmployee,
     billing_line1: form.billingLine1.trim(),
     billing_line2: form.billingLine2.trim(),
@@ -715,6 +719,11 @@ async function loadCurrencies(): Promise<void> {
           </label>
         </div>
       </fieldset>
+
+      <label v-if="form.isVendor" class="mt-4 flex items-center gap-2 text-sm">
+        <input v-model="form.track1099" data-testid="contact-track-1099" type="checkbox" />
+        {{ t('contactsTrack1099') }}
+      </label>
 
       <div class="mt-5 grid gap-5 sm:grid-cols-2">
         <fieldset class="rounded-md border border-border p-4">

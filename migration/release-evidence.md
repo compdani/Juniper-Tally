@@ -635,11 +635,51 @@ created zero on the second backfill.
 
 ### Staff Report Center and report engine
 
-The Go Report Center embeds the 59 entries from Laravel's ReportCatalog, including payroll and cross-company navigation, and identifies the available staff APIs. The report engine resolves company-local fiscal dates, prior periods, and report filters in the same read transaction that rechecks staff access and computes the rows. The PocketBase schema lacks the Laravel inventory and payroll opt-in fields, so those catalog entries use the PocketBase module availability and live section grants. Class, location and fund filtering requires the corresponding feature flags and line relations.
+The Go Report Center embeds Laravel's US report catalog, including payroll and cross-company navigation, and identifies the available staff APIs. The report engine resolves company-local fiscal dates, prior periods, and report filters in the same read transaction that rechecks staff access and computes the rows. The PocketBase schema lacks the Laravel inventory and payroll opt-in fields, so those catalog entries use the PocketBase module availability and live section grants. Class, location and fund filtering requires the corresponding feature flags and line relations.
 
 `TestCatalogMatchesLaravel` runs the PHP catalog exporter. `TestReportParameters` covers the fiscal presets, basis and dimensions. `TestStaffReportCatalogAccess` exercises live membership changes and the US and owner-only entries. The `staff-reports` Laravel oracle and the Go posting tests compare journal reports, sales and purchases, cash and accrual statements, open documents and aging, inventory, Payroll Register, and Sales Tax on the same synthetic records. The sales and purchase evidence covers invoices, credit memos, bills and the existing expense path. Sales receipts and vendor credits require PocketBase document storage.
 
-Budget and purchase-order reporting also require their PocketBase data models. The remaining statutory, nonprofit, list, and supporting report routes, saved reports, management packages, consolidation, and shared exports remain open.
+### US staff reports and exports
+
+The staff API serves the three budget reports from locked company budget and
+monthly target records. Staff can enter those targets under `/budgets`.
+`TestStaffBudgetReportsMatchLaravel` verifies month inclusion for a mid-month
+start, variance sign and rounding, and exclusion after budget deletion.
+`TestStaffSupportingReportsMatchLaravel` compares both contact statements,
+Vendor Activity and Unattributed AR. `TestStaffListReportsMatchLaravel` covers
+account and contact lists. The financial oracle now includes Profit Insights,
+the cash forecast's cash position and weekly balances, and the net-asset
+roll-forward. Inventory movement and the generic Payroll Register also have
+Laravel comparisons.
+
+`TestStaffForm1099MatchesLaravel` compares the `us-1099` fixture at the 2025
+and 2026 thresholds, including payments one cent below and above each
+threshold, home-currency amounts, and card exclusions. The report marks
+an unpublished threshold year as provisional. The contact API and Vue
+contact form retain the vendor tracking flag. `TestStaffVendor1099TrackingContactAPI`
+also covers an update from a client that omits the field.
+
+`TestStaffSavedReportsRecheckAccess` exercises memorized reports, groups,
+favourites and management packages. `TestStaffCombinedReportsRecheckEveryCompany`
+verifies the combined trial balance, income statement, balance sheet and cash
+flow, with a shared viewer, an owner-only edit and membership revocation.
+Company report APIs expose private resources at `/reports/memorized`,
+`/reports/memorized-groups`, `/reports/favorites`, and `/reports/management`.
+Combined configurations are at `/settings/report-groups` and their statements
+are under `/report-groups/{group}` within the staff API.
+Company statement sections can be configured on the three Laravel-equivalent
+section paths. `TestStaffStatementSectionsPreserveTotals` verifies anchor
+validation, duplicate assignment rejection, and unchanged statement totals.
+Report and bundle endpoints expose `/export/csv` and `/export/xlsx` with the
+same filters and access checks. The export tests cover full-result downloads,
+exact decimal text, workbook numeric cells and formula-like source text.
+
+The remaining catalog work includes open purchase orders, fundraising and
+membership reports, and the print route. Sales and purchase totals still need
+their sales receipt and vendor credit sources. Remaining evidence includes nonprofit statement
+presentation, forecast detail and Laravel audit-log comparisons. Management
+package PDF, memorized group ZIP, scheduled report email and full Vue report
+screens remain open.
 
 ## Medium-tier review remediation
 

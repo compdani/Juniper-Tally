@@ -29,6 +29,7 @@ export interface ContactRecord {
   tax_number: string
   is_customer: boolean
   is_vendor: boolean
+  track_1099?: boolean
   is_employee: boolean
   billing_line1: string
   billing_line2: string
@@ -68,6 +69,7 @@ export interface ContactSavePayload {
   tax_number: string
   is_customer: boolean
   is_vendor: boolean
+  track_1099?: boolean
   is_employee: boolean
   billing_line1: string
   billing_line2: string

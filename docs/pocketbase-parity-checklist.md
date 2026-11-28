@@ -150,19 +150,24 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 - [x] REST v1 `tax-returns` and `tax-return-payments` lifecycle, including prepared and filed snapshots, adjustments, exclusions, overlap checks, locks, remittance and refund accounting, and reversal.
 - [ ] Align the staff sales tax return workflow and verify the REST lifecycle against the Laravel oracle.
 - [x] Allow the staff tax-code editor five decimal places to match storage.
-- [ ] US vendor 1099 reporting.
+- [x] US vendor 1099 tracking, payment totals and threshold boundaries.
 
 ## 11. Reports, documents and inbox (item 39)
 
 Trial balance, aging and accrual financial statements are available. Staff Profit and Loss and Balance Sheet APIs support prior-period and prior-year comparisons.
 
 - [x] Staff Report Center catalog and shared report parameters, table output, and drill-through.
-- [x] Staff General Ledger, Transactions, cash and accrual Income Statement, Cash Flow, Cash on Hand, AR/AP aging and open documents, Inventory Stock Status, and Sales Tax report APIs with Laravel golden comparisons. The same oracle verifies the existing Inventory Valuation API. Go fixtures verify the Payroll Register.
+- [x] Staff General Ledger, Transactions, cash and accrual Income Statement, Cash Flow, Cash on Hand, AR/AP aging and open documents, Inventory Stock Status, and Sales Tax report APIs with Laravel golden comparisons. The same oracle verifies Inventory Valuation, stock movement and the generic Payroll Register.
 - [x] Staff Sales by Rep and its account/document drill-through. The Laravel oracle also covers the available document types in customer, item, and vendor reports.
-- [ ] Port the remaining report routes covering sales, purchases, GL, cash flow, budget, inventory, payroll and statutory. Include comparisons, filters, cash/accrual modes and drill-through (`web.reports.*`; `fixtures.reports-golden`).
-- [ ] Memorized reports, favourites, report groups, management packages and consolidated multi-company groups (`web.report-groups.*`, `export.management-package-pdf`, `export.memorized-group-zip`).
+- [x] Staff Budget Overview, Budget vs. Actual and monthly comparison, with budget setup through the staff API and Laravel golden comparisons.
+- [x] Staff contact statements, Vendor Activity, Unattributed AR, directory lists and Profit Insights with Laravel golden comparisons.
+- [x] Staff saved reports, favourites, management package execution and combined statements with live access checks.
+- [x] CSV and XLSX downloads for staff reports available through the report engine, including saved and combined reports.
+- [ ] Complete the catalog with open purchase orders, membership and fundraising reports, and sales receipt and vendor credit activity in the sales and purchase reports.
+- [ ] Complete the report and group screens and their remaining Laravel parity cases (`web.reports.*`, `web.report-groups.*`).
+- [ ] Download management packages as PDF and memorized groups as ZIP (`export.management-package-pdf`, `export.memorized-group-zip`).
 - [ ] Scheduled report email (`job.*.reports.send-scheduled`).
-- [ ] Report export to PDF, XLSX and CSV (`export.report-*`), and all 16 document PDFs (`export.document-*`).
+- [ ] Report PDFs, CSV and XLSX coverage for pending reports, and document PDFs (`export.report-*`, `export.document-*`).
 - [ ] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
 - [ ] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
 
@@ -199,9 +204,11 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 Each family must be marked `available` before the release check passes:
 
 - [ ] `public-smoke`, `identity`, `role-matrix`
-- [ ] `mixed-currency-us`, `us-payroll`, `us-1099`
+- [ ] `mixed-currency-us`, `us-payroll`
+- [x] `us-1099`
 - [ ] `restricted-funds-cross-company`, `portal-customer`
-- [ ] `large-qb-import`, `tenant-bundle`, `reports-golden`
+- [ ] `large-qb-import`, `tenant-bundle`
+- [x] `reports-golden` for the staff reports covered by the oracle.
 - [ ] `api-v1`, `mcp`, `jobs`, `files-inbox`
 
 ## 16. Package and framework retirements

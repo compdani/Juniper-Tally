@@ -16,6 +16,7 @@ import (
 )
 
 type statementAccount struct {
+	RecordID string       `db:"record_id"`
 	ID       int64        `db:"account_id"`
 	Code     string       `db:"code"`
 	Name     string       `db:"name"`
@@ -52,7 +53,7 @@ func accountActivity(ctx context.Context, app core.App, company string, p Parame
 	}
 	var accounts []statementAccount
 	err = app.DB().NewQuery(`
-		SELECT a.public_id AS account_id, a.code, a.name, a.type, a.subtype, a.normal_balance, a.is_active, a.cash_flow_activity, a.currency_code,
+		SELECT a.id AS record_id, a.public_id AS account_id, a.code, a.name, a.type, a.subtype, a.normal_balance, a.is_active, a.cash_flow_activity, a.currency_code,
 		       COALESCE(activity.raw, 0) AS raw
 		FROM accounts a
 		LEFT JOIN (

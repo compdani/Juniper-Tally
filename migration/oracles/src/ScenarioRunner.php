@@ -5,12 +5,18 @@ declare(strict_types=1);
 namespace LineLedger\MigrationOracle;
 
 use App\Enums\AccountType;
+use App\Enums\AccountSubtype;
+use App\Enums\Country;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
+use App\Models\Budget;
+use App\Models\BillPayment;
+use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DataMigrationRun;
+use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\JournalEntry;
@@ -18,6 +24,9 @@ use App\Models\StockLayer;
 use App\Models\StockMovement;
 use App\Models\TaxAgency;
 use App\Models\User;
+use App\Models\EmployeePayrollProfile;
+use App\Models\PayRun;
+use App\Models\PaymentMethod;
 use App\Services\Migration\ContactLinkBackfiller;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\Importers\ChartOfAccountsImporter;
@@ -36,10 +45,15 @@ use App\Services\Migration\SystemAccountMapper;
 use App\Services\Proof\ProofValidator;
 use App\Services\Proof\ScenarioBuilder;
 use App\Services\Reporting\CashBasisCalculator;
+use App\Services\Reporting\CashflowForecaster;
+use App\Services\Reporting\ContactStatementBuilder;
 use App\Services\Reporting\InventoryReportBuilder;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
+use App\Services\Reporting\PayrollRegisterCalculator;
 use App\Services\Reporting\ReportCalculator;
 use App\Services\Reporting\SalesPurchaseReportBuilder;
+use App\Services\Reporting\VendorActivityBuilder;
+use App\Support\Tax\Form1099Threshold;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +82,8 @@ final class ScenarioRunner
     private const REPRESENTATIVE_LEDGER = 'representative-ledger';
 
     private const STAFF_REPORTS = 'staff-reports';
+
+    private const US_1099 = 'us-1099';
 
     private const LARGE_IMPORT = 'quickbooks-large-import';
 
@@ -139,6 +155,10 @@ final class ScenarioRunner
             'description' => 'Staff report rows and totals generated from the representative synthetic ledger.',
             'fixtures' => [],
         ],
+        self::US_1099 => [
+            'description' => 'US 1099 threshold boundaries, disbursement sources, card exclusions and year-end date cutoffs.',
+            'fixtures' => [],
+        ],
         self::REPRESENTATIVE_LEDGER => [
             'description' => 'Representative three-year ledger built through the existing Save/Post pipeline and validated by the existing ProofValidator, with cash-basis and aging evidence.',
             'fixtures' => [],
@@ -185,6 +205,7 @@ final class ScenarioRunner
                 self::FULL_HISTORY_IIF_RECONSTRUCTION => self::quickBooksFullHistoryReconstruction($key, 'iif'),
                 self::REPRESENTATIVE_LEDGER => self::representativeLedger(),
                 self::STAFF_REPORTS => self::staffReports(),
+                self::US_1099 => self::us1099(),
                 self::LARGE_IMPORT => self::largeQuickBooksImport(),
             };
         } finally {
@@ -683,6 +704,95 @@ final class ScenarioRunner
     /**
      * @return array<string, mixed>
      */
+    private static function us1099(): array
+    {
+        $company = Company::factory()->forCountry(Country::UnitedStates)->create();
+        app()->instance('current_company', $company);
+        $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+        $card = Account::query()->where('subtype', AccountSubtype::CreditCard->value)->orderBy('code')->firstOrFail();
+        $method = PaymentMethod::create(['company_id' => $company->id, 'name' => 'Oracle Pay App', 'is_card' => true]);
+        $vendors = [
+            'At threshold' => [true, true, '00-0000001'],
+            'Below threshold' => [true, true, null],
+            'Over threshold' => [true, true, '00-0000002'],
+            'Unflagged' => [true, false, null],
+            'Non-vendor' => [false, true, null],
+            'Zero payments' => [true, true, null],
+        ];
+        $contacts = [];
+        foreach ($vendors as $name => [$vendor, $track, $tax]) {
+            $contacts[$name] = Contact::create([
+                'company_id' => $company->id, 'display_name' => $name, 'is_vendor' => $vendor, 'is_customer' => ! $vendor,
+                'track_1099' => $track, 'tax_number' => $tax,
+            ]);
+        }
+        $payments = [
+            ['At threshold', 'bill', '2025-01-01', 60000],
+            ['Below threshold', 'cheque', '2025-12-31', 59999],
+            ['Over threshold', 'expense', '2025-12-31', 60001],
+            ['At threshold', 'bill', '2026-01-01', 100000, 'bank', 110000],
+            ['At threshold', 'expense', '2026-12-31', 49000, 'bank', 50000],
+            ['At threshold', 'cheque', '2026-12-31', 40000],
+            ['Below threshold', 'bill', '2026-03-01', 199999],
+            ['Over threshold', 'expense', '2026-04-01', 200001],
+            ['Below threshold', 'bill', '2026-05-01', 111, 'card'],
+            ['Below threshold', 'bill', '2026-05-01', 222, 'app'],
+            ['Below threshold', 'expense', '2026-05-01', 333, 'card'],
+            ['Below threshold', 'expense', '2026-05-01', 444, 'app'],
+            ['Below threshold', 'cheque', '2026-05-01', 555, 'bank', null, 'void'],
+            ['Below threshold', 'bill', '2026-05-01', 666, 'bank', null, 'draft'],
+            ['Below threshold', 'expense', '2026-05-01', 777, 'bank', null, 'deleted'],
+            ['Unflagged', 'cheque', '2026-05-01', 999999],
+            ['Non-vendor', 'cheque', '2026-05-01', 999999],
+        ];
+        foreach ($payments as $index => $payment) {
+            [$name, $kind, $date, $cents] = $payment;
+            $funding = $payment[4] ?? 'bank';
+            $home = $payment[5] ?? null;
+            $status = $payment[6] ?? 'posted';
+            $account = $funding === 'card' ? $card : $bank;
+            $paymentMethod = $funding === 'app' ? $method->id : null;
+            $contact = $contacts[$name];
+            $common = [
+                'company_id' => $company->id, 'amount_cents' => $cents, 'home_amount_cents' => $home,
+                'status' => $status === 'deleted' ? 'posted' : $status,
+            ];
+            $record = match ($kind) {
+                'bill' => BillPayment::create($common + [
+                    'contact_id' => $contact->id, 'paid_from_account_id' => $account->id, 'payment_method_id' => $paymentMethod,
+                    'payment_no' => 'ORACLE-'.($index + 1), 'payment_date' => $date,
+                ]),
+                'cheque' => Cheque::create($common + [
+                    'payee_contact_id' => $contact->id, 'payee_name' => $name, 'bank_account_id' => $account->id,
+                    'cheque_no' => 'ORACLE-'.($index + 1), 'cheque_date' => $date,
+                ]),
+                'expense' => Expense::create($common + [
+                    'payee_contact_id' => $contact->id, 'payee_name' => $name, 'payment_account_id' => $account->id,
+                    'payment_method_id' => $paymentMethod, 'expense_date' => $date,
+                ]),
+            };
+            if ($status === 'deleted') {
+                $record->delete();
+            }
+        }
+        $reports = [];
+        foreach ([2025, 2026, 2027] as $year) {
+            $page = \Livewire\Livewire::new('pages::reports.form-1099');
+            $page->company = $company;
+            $page->year = $year;
+            $omitID = fn (array $row) => array_diff_key($row, ['contact_id' => true]);
+            $fileable = array_map($omitID, $page->rows());
+            $page->showAll = true;
+            $reports[$year] = [
+                'threshold_cents' => Form1099Threshold::centsFor($year),
+                'threshold_published' => Form1099Threshold::isPublished($year),
+                'rows' => array_map($omitID, $page->rows()), 'fileable' => $fileable,
+            ];
+        }
+
+        return ['vendors' => $vendors, 'payments' => $payments, 'reports' => $reports];
+    }
+
     private static function staffReports(): array
     {
         $scenario = app(ScenarioBuilder::class)->buildThreeYearScenario(perYear: 10);
@@ -716,6 +826,7 @@ final class ScenarioRunner
         $summary = fn (string $group) => $sales->salesByDimension($company, $start, $end, $group);
         $purchases = fn (string $group) => $sales->purchasesByDimension($company, $start, $end, $group)->map($withoutKey);
         $cashFlow = $calculator->cashFlow($company, $start, $end, comparison: true);
+        $forecast = app(CashflowForecaster::class)->forecast($company, 'week', asOf: CarbonImmutable::parse('2025-02-01'), floorCents: 1200000);
         $cashOnHand = \Livewire\Livewire::new('pages::reports.cash-on-hand');
         $cashOnHand->company = $company;
         $cashOnHand->asOf = $end->toDateString();
@@ -727,6 +838,18 @@ final class ScenarioRunner
         $incomeAccrual = $income->report();
         $income->reportBasis = 'cash';
         $incomeCash = $income->report();
+        $profit = \Livewire\Livewire::new('pages::reports.profit-insights');
+        $profit->company = $company;
+        $profit->startDate = $start->toDateString();
+        $profit->endDate = $end->toDateString();
+        $profit->comparisonBasis = 'prior_year';
+        $insights = $profit->insights();
+        foreach (['customer_movers', 'vendor_movers'] as $key) {
+            $insights[$key] = $insights[$key]->map(fn ($row) => [
+                'label' => $row->label, 'current' => $row->amountCents,
+                'prior' => $row->priorAmountCents, 'change' => $row->changeCents(),
+            ]);
+        }
         $aging = [];
         foreach (['ar', 'ap'] as $kind) {
             $page = \Livewire\Livewire::new('pages::reports.'.$kind.'-aging');
@@ -792,12 +915,18 @@ final class ScenarioRunner
             'purchases_by_vendor' => $purchases('contact'),
             'purchases_by_item' => $purchases('item'),
             'cash_flow' => self::statementEvidence($cashFlow),
+            'cash_forecast' => $forecast,
             'cash_on_hand' => array_map(fn (array $row) => array_diff_key($row, ['id' => true]), $cashOnHand->rows()),
             'income_accrual' => self::statementEvidence($incomeAccrual),
             'income_cash' => self::statementEvidence($incomeCash),
+            'profit_insights' => $insights,
+            'net_asset_roll_forward' => $calculator->netAssetRollForward($company, $start, $end),
             'aging' => $aging,
             'open_documents' => $open,
             'inventory_reports' => self::inventoryReportEvidence($company, $end),
+            'budgets' => self::budgetReportEvidence($company, $start, $end),
+            'supporting_reports' => self::supportingReportEvidence($company, $start, $end),
+            'payroll_register' => self::payrollReportEvidence($company),
             'sales_tax' => self::salesTaxEvidence($company, $start, $end),
             'lists' => $lists,
         ];
@@ -805,6 +934,115 @@ final class ScenarioRunner
         // Laravel reports contain Collections and quantities typed as float
         // even when their wire representation is an integer.
         return json_decode(json_encode($reports, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private static function payrollReportEvidence(Company $company): array
+    {
+        $employee = Contact::create(['company_id' => $company->id, 'display_name' => 'Oracle Employee', 'is_employee' => true]);
+        $profile = EmployeePayrollProfile::factory()->create(['company_id' => $company->id, 'contact_id' => $employee->id]);
+        foreach (['posted', 'paid', 'draft'] as $i => $status) {
+            $run = PayRun::create([
+                'company_id' => $company->id, 'run_no' => 'ORACLE-'.($i + 1), 'status' => $status,
+                'period_start_date' => '2025-06-01', 'period_end_date' => '2025-06-14', 'pay_date' => '2025-06-'.(20 + $i),
+            ]);
+            $line = $run->lines()->create([
+                'company_id' => $company->id, 'contact_id' => $employee->id, 'employee_payroll_profile_id' => $profile->id,
+                'province_of_employment' => 'NY', 'pay_basis' => 'salary', 'gross_cents' => 123456, 'net_cents' => 123333,
+            ]);
+            $line->deductions()->create([
+                'company_id' => $company->id, 'code' => 'union', 'name' => 'Union', 'amount_cents' => 123,
+            ]);
+        }
+        $start = CarbonImmutable::parse('2025-01-01');
+        $end = CarbonImmutable::parse('2025-12-31');
+        $register = app(PayrollRegisterCalculator::class);
+        $omit = fn (array $row) => array_diff_key($row, ['cpp_cents' => true, 'ei_cents' => true]);
+
+        return ['rows' => array_map($omit, $register->rows($company, $start, $end)),
+            'totals' => $omit($register->summary($company, $start, $end))];
+    }
+
+    private static function supportingReportEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $vendor = Contact::create(['company_id' => $company->id, 'display_name' => 'Oracle statement vendor', 'is_vendor' => true]);
+        $customer = Contact::create(['company_id' => $company->id, 'display_name' => 'Oracle statement customer', 'is_customer' => true]);
+        $entries = [
+            ['ORACLE-AP-OPEN', '2025-01-10', true, [[AccountSubtype::AccountsPayable, 'vendor', 0, 100], [AccountSubtype::Bank, null, 100, 0]]],
+            ['ORACLE-AP-PAY', '2025-02-01', true, [[AccountSubtype::AccountsPayable, 'vendor', 90, 0], [AccountSubtype::Bank, null, 0, 90]]],
+            ['ORACLE-AR-OPEN', '2025-01-10', true, [[AccountSubtype::AccountsReceivable, 'customer', 105, 0], [AccountSubtype::Bank, null, 0, 105]]],
+            ['ORACLE-AR-PAY', '2025-02-01', true, [[AccountSubtype::AccountsReceivable, 'customer', 0, 65], [AccountSubtype::Bank, null, 65, 0]]],
+            ['ORACLE-AR-UNKNOWN', '2025-02-01', true, [[AccountSubtype::AccountsReceivable, null, 53, 0], [AccountSubtype::Bank, null, 0, 53]]],
+            ['ORACLE-AR-DRAFT', '2025-02-01', false, [[AccountSubtype::AccountsReceivable, null, 424, 0], [AccountSubtype::Bank, null, 0, 424]]],
+        ];
+        $accounts = [];
+        foreach ([AccountSubtype::AccountsPayable, AccountSubtype::AccountsReceivable, AccountSubtype::Bank] as $subtype) {
+            $accounts[$subtype->value] = Account::query()->where('subtype', $subtype->value)->orderBy('code')->firstOrFail();
+        }
+        $records = [];
+        foreach ($entries as [$number, $date, $posted, $lines]) {
+            $entry = JournalEntry::create([
+                'company_id' => $company->id, 'entry_no' => $number, 'entry_date' => $date, 'is_posted' => $posted, 'memo' => $number,
+            ]);
+            $record = ['number' => $number, 'date' => $date, 'posted' => $posted, 'lines' => []];
+            foreach ($lines as $i => [$subtype, $party, $debit, $credit]) {
+                $account = $accounts[$subtype->value];
+                $entry->lines()->create(['account_id' => $account->id, 'line_order' => $i, 'contact_id' => match ($party) {
+                    'customer' => $customer->id,
+                    'vendor' => $vendor->id,
+                    default => null,
+                }, 'debit_cents' => $debit, 'credit_cents' => $credit, 'is_posted' => $posted]);
+                $record['lines'][] = ['account' => $account->code, 'party' => $party, 'debit' => $debit, 'credit' => $credit];
+            }
+            $records[] = $record;
+        }
+        $statementBuilder = app(ContactStatementBuilder::class);
+        $statements = [];
+        foreach (['ar' => [$customer, AccountSubtype::AccountsReceivable], 'ap' => [$vendor, AccountSubtype::AccountsPayable]] as $key => [$contact, $subtype]) {
+            $statement = $statementBuilder->build($company, $contact, $subtype, $start, $end);
+            $statement['lines'] = array_map(fn (array $line) => array_diff_key($line, array_flip(['route_name', 'route_param', 'route_value'])), $statement['lines']);
+            $statements[$key] = $statement;
+        }
+        $activity = array_map(
+            fn (array $row) => array_diff_key($row, array_flip(['contact_id', 'entry_id', 'url'])),
+            iterator_to_array(app(VendorActivityBuilder::class)->rows($company, $start, $end, $vendor->id), false),
+        );
+        $page = \Livewire\Livewire::new('pages::reports.unattributed-ar');
+        $page->company = $company;
+        $page->search = 'ORACLE-AR';
+
+        return [
+            'entries' => $records, 'contact_statements' => $statements, 'vendor_activity' => $activity,
+            'unattributed_ar' => [
+                'lines' => $page->lines()->map(fn ($line) => array_diff_key((array) $line, ['id' => true])),
+                'net' => $page->totalUnattributed(),
+            ],
+        ];
+    }
+
+    private static function budgetReportEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $budget = Budget::create(['company_id' => $company->id, 'name' => 'Oracle 2025', 'fiscal_year' => 2025]);
+        $lines = [
+            '4000' => ['month_1_cents' => 23456, 'month_2_cents' => 123456, 'month_12_cents' => 654321],
+            '6000' => ['month_1_cents' => 11223, 'month_2_cents' => 44556, 'month_12_cents' => -123],
+        ];
+        foreach ($lines as $code => $months) {
+            $account = Account::query()->where('code', (string) $code)->sole();
+            $budget->lines()->create(['company_id' => $company->id, 'account_id' => $account->id, ...$months]);
+        }
+        $outputs = [];
+        foreach (['budget-vs-actual', 'budget-overview', 'budget-vs-actual-by-month'] as $key) {
+            $page = \Livewire\Livewire::new('pages::reports.'.$key);
+            $page->company = $company;
+            $page->budgetId = $budget->id;
+            if ($key === 'budget-vs-actual') {
+                $page->startDate = $start->toDateString();
+                $page->endDate = $end->toDateString();
+            }
+            $outputs[$key] = $key === 'budget-overview' ? $page->table() : $page->report();
+        }
+
+        return ['lines' => $lines, 'outputs' => $outputs];
     }
 
     private static function salesTaxEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
@@ -868,7 +1106,14 @@ final class ScenarioRunner
         $valuation = $report->valuationSummary($company);
         $valuation['rows'] = $valuation['rows']->map($withoutId);
 
-        return ['stock' => $report->stockStatus($company)->map($withoutId), 'valuation' => $valuation];
+        $movements = StockMovement::query()->where('item_id', $item->id)->orderBy('id')->get()->map(fn (StockMovement $movement) => [
+            'movement_date' => $date->toDateString(),
+            'qty_change' => (string) (int) $movement->qty_change,
+            'unit_cost_cents' => (int) $movement->unit_cost_cents,
+            'value_cents' => (int) $movement->total_cost_cents,
+        ]);
+
+        return ['stock' => $report->stockStatus($company)->map($withoutId), 'valuation' => $valuation, 'movements' => $movements];
     }
 
     private static function statementEvidence(array $report): array

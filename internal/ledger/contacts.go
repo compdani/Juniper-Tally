@@ -90,6 +90,7 @@ type ContactInput struct {
 	TaxNumber          string  `json:"tax_number"`
 	IsCustomer         bool    `json:"is_customer"`
 	IsVendor           bool    `json:"is_vendor"`
+	Track1099          *bool   `json:"track_1099,omitempty"`
 	IsEmployee         bool    `json:"is_employee"`
 	BillingLine1       string  `json:"billing_line1"`
 	BillingLine2       string  `json:"billing_line2"`
@@ -122,6 +123,7 @@ type ContactResult struct {
 	TaxNumber          string `json:"tax_number"`
 	IsCustomer         bool   `json:"is_customer"`
 	IsVendor           bool   `json:"is_vendor"`
+	Track1099          bool   `json:"track_1099"`
 	IsEmployee         bool   `json:"is_employee"`
 	BillingLine1       string `json:"billing_line1"`
 	BillingLine2       string `json:"billing_line2"`
@@ -171,6 +173,7 @@ type normalizedContact struct {
 	taxNumber          string
 	isCustomer         bool
 	isVendor           bool
+	track1099          *bool
 	isEmployee         bool
 	billingLine1       string
 	billingLine2       string
@@ -328,6 +331,10 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	norm, err := normalizeContactInput(input)
 	if err != nil {
 		return ContactResult{}, err
+	}
+	if !norm.isVendor || tenant.Company.GetString("address_country") != "US" {
+		disabled := false
+		norm.track1099 = &disabled
 	}
 	// Laravel normalizes the company's own currency (and blank input) to the
 	// home currency before storing it.
@@ -644,6 +651,7 @@ func normalizeContactInput(input ContactInput) (normalizedContact, error) {
 		taxNumber:          strings.TrimSpace(input.TaxNumber),
 		isCustomer:         input.IsCustomer,
 		isVendor:           input.IsVendor,
+		track1099:          input.Track1099,
 		isEmployee:         input.IsEmployee,
 		billingLine1:       strings.TrimSpace(input.BillingLine1),
 		billingLine2:       strings.TrimSpace(input.BillingLine2),
@@ -760,6 +768,7 @@ func contactInputMatches(rec *core.Record, norm normalizedContact) bool {
 		strings.TrimSpace(rec.GetString("tax_number")) == norm.taxNumber &&
 		rec.GetBool("is_customer") == norm.isCustomer &&
 		rec.GetBool("is_vendor") == norm.isVendor &&
+		(norm.track1099 == nil || rec.GetBool("track_1099") == *norm.track1099) &&
 		rec.GetBool("is_employee") == norm.isEmployee &&
 		strings.TrimSpace(rec.GetString("billing_line1")) == norm.billingLine1 &&
 		strings.TrimSpace(rec.GetString("billing_line2")) == norm.billingLine2 &&
@@ -788,6 +797,9 @@ func applyContactMutation(rec *core.Record, norm normalizedContact) {
 	rec.Set("tax_number", norm.taxNumber)
 	rec.Set("is_customer", norm.isCustomer)
 	rec.Set("is_vendor", norm.isVendor)
+	if norm.track1099 != nil {
+		rec.Set("track_1099", *norm.track1099)
+	}
 	rec.Set("is_employee", norm.isEmployee)
 	rec.Set("billing_line1", norm.billingLine1)
 	rec.Set("billing_line2", norm.billingLine2)
@@ -823,7 +835,7 @@ func absorbContact(target, source *core.Record) bool {
 		target.Set(field, value)
 		changed = true
 	}
-	for _, field := range []string{"is_customer", "is_vendor", "is_employee"} {
+	for _, field := range []string{"is_customer", "is_vendor", "is_employee", "track_1099"} {
 		if source.GetBool(field) && !target.GetBool(field) {
 			target.Set(field, true)
 			changed = true
@@ -882,6 +894,7 @@ func contactResult(rec *core.Record) (ContactResult, error) {
 		TaxNumber:          rec.GetString("tax_number"),
 		IsCustomer:         rec.GetBool("is_customer"),
 		IsVendor:           rec.GetBool("is_vendor"),
+		Track1099:          rec.GetBool("track_1099"),
 		IsEmployee:         rec.GetBool("is_employee"),
 		BillingLine1:       rec.GetString("billing_line1"),
 		BillingLine2:       rec.GetString("billing_line2"),
@@ -915,6 +928,7 @@ func snapshotContact(rec *core.Record) map[string]any {
 		"tax_number":    rec.GetString("tax_number"),
 		"is_customer":   rec.GetBool("is_customer"),
 		"is_vendor":     rec.GetBool("is_vendor"),
+		"track_1099":    rec.GetBool("track_1099"),
 		"is_employee":   rec.GetBool("is_employee"),
 		"active":        rec.GetBool("is_active"),
 		"currency_code": strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))),

@@ -338,6 +338,7 @@ describe('ContactsView', () => {
       'Parts Supplier',
     )
     await wrapper.get('#contact-display-name').setValue('Parts Supplier Ltd.')
+    await wrapper.get('[data-testid="contact-track-1099"]').setValue(true)
     await wrapper.get('[data-testid="contact-form"]').trigger('submit')
     await flushPromises()
 
@@ -348,6 +349,7 @@ describe('ContactsView', () => {
         expected_updated: '2026-01-02 03:04:05.000Z',
         display_name: 'Parts Supplier Ltd.',
         is_vendor: true,
+        track_1099: true,
       }),
     )
     expect(wrapper.text()).toContain('Contact Parts Supplier Ltd. updated.')

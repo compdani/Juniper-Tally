@@ -224,6 +224,190 @@
                 }
             }
         },
+        "budgets": {
+            "lines": {
+                "4000": {
+                    "month_12_cents": 654321,
+                    "month_1_cents": 23456,
+                    "month_2_cents": 123456
+                },
+                "6000": {
+                    "month_12_cents": -123,
+                    "month_1_cents": 11223,
+                    "month_2_cents": 44556
+                }
+            },
+            "outputs": {
+                "budget-overview": {
+                    "column_totals": {
+                        "1": 34679,
+                        "10": 0,
+                        "11": 0,
+                        "12": 654198,
+                        "2": 168012,
+                        "3": 0,
+                        "4": 0,
+                        "5": 0,
+                        "6": 0,
+                        "7": 0,
+                        "8": 0,
+                        "9": 0
+                    },
+                    "grand_total": 856889,
+                    "rows": [
+                        {
+                            "code": "4000",
+                            "months": {
+                                "1": 23456,
+                                "10": 0,
+                                "11": 0,
+                                "12": 654321,
+                                "2": 123456,
+                                "3": 0,
+                                "4": 0,
+                                "5": 0,
+                                "6": 0,
+                                "7": 0,
+                                "8": 0,
+                                "9": 0
+                            },
+                            "name": "Sales",
+                            "total": 801233
+                        },
+                        {
+                            "code": "6000",
+                            "months": {
+                                "1": 11223,
+                                "10": 0,
+                                "11": 0,
+                                "12": -123,
+                                "2": 44556,
+                                "3": 0,
+                                "4": 0,
+                                "5": 0,
+                                "6": 0,
+                                "7": 0,
+                                "8": 0,
+                                "9": 0
+                            },
+                            "name": "Advertising",
+                            "total": 55656
+                        }
+                    ]
+                },
+                "budget-vs-actual": {
+                    "gross_profit": {
+                        "actual": 112500,
+                        "budget": 777777,
+                        "favorable": false,
+                        "variance": -665277,
+                        "variance_pct": -85.5
+                    },
+                    "groups": {
+                        "cogs": {
+                            "actual": 0,
+                            "budget": 0,
+                            "label": "Cost of Goods Sold",
+                            "rows": []
+                        },
+                        "expense": {
+                            "actual": 61000,
+                            "budget": 44433,
+                            "label": "Expenses",
+                            "rows": [
+                                {
+                                    "actual": 61000,
+                                    "budget": 44433,
+                                    "code": "6000",
+                                    "favorable": false,
+                                    "name": "Advertising",
+                                    "variance": 16567,
+                                    "variance_pct": 37.3
+                                }
+                            ]
+                        },
+                        "income": {
+                            "actual": 112500,
+                            "budget": 777777,
+                            "label": "Income",
+                            "rows": [
+                                {
+                                    "actual": 112500,
+                                    "budget": 777777,
+                                    "code": "4000",
+                                    "favorable": false,
+                                    "name": "Sales",
+                                    "variance": -665277,
+                                    "variance_pct": -85.5
+                                }
+                            ]
+                        }
+                    },
+                    "has_budget": true,
+                    "net_income": {
+                        "actual": 51500,
+                        "budget": 733344,
+                        "favorable": false,
+                        "variance": -681844,
+                        "variance_pct": -93
+                    }
+                },
+                "budget-vs-actual-by-month": {
+                    "cogs": {
+                        "label": "Cost of Goods Sold",
+                        "rows": []
+                    },
+                    "expense": {
+                        "label": "Expenses",
+                        "rows": [
+                            {
+                                "cells": {
+                                    "1": 14777,
+                                    "10": 0,
+                                    "11": 0,
+                                    "12": 123,
+                                    "2": -17056,
+                                    "3": 7500,
+                                    "4": 0,
+                                    "5": 0,
+                                    "6": 0,
+                                    "7": 0,
+                                    "8": 0,
+                                    "9": 0
+                                },
+                                "code": "6000",
+                                "name": "Advertising",
+                                "total": 5344
+                            }
+                        ]
+                    },
+                    "income": {
+                        "label": "Income",
+                        "rows": [
+                            {
+                                "cells": {
+                                    "1": 191544,
+                                    "10": 0,
+                                    "11": 0,
+                                    "12": -654321,
+                                    "2": -123456,
+                                    "3": 0,
+                                    "4": 0,
+                                    "5": 0,
+                                    "6": 0,
+                                    "7": 0,
+                                    "8": 0,
+                                    "9": 0
+                                },
+                                "code": "4000",
+                                "name": "Sales",
+                                "total": -586233
+                            }
+                        ]
+                    }
+                }
+            }
+        },
         "cash_flow": {
             "cash_beginning": 10146500,
             "cash_ending": 10215500,
@@ -256,6 +440,326 @@
             "total_financing": 0,
             "total_investing": 0,
             "total_operating": 69000
+        },
+        "cash_forecast": {
+            "breaches_floor": false,
+            "cash_position": {
+                "cleared_cents": 0,
+                "deposits_in_transit_cents": 0,
+                "deposits_in_transit_count": 0,
+                "other_cash_cents": 10146500,
+                "outstanding_payments_cents": 0,
+                "outstanding_payments_count": 0,
+                "tracked": false
+            },
+            "collection_delay_days": 0,
+            "doubtful_after_days": 90,
+            "doubtful_receivables": [
+                {
+                    "amount_cents": 55000,
+                    "date": "2024-01-16",
+                    "detail": "due Jan 16, 382 days overdue — not counted",
+                    "kind": "invoice",
+                    "label": "Invoice INV-000007 · Customer 3"
+                },
+                {
+                    "amount_cents": 57500,
+                    "date": "2024-01-23",
+                    "detail": "due Jan 23, 375 days overdue — not counted",
+                    "kind": "invoice",
+                    "label": "Invoice INV-000008 · Customer 4"
+                }
+            ],
+            "doubtful_receivables_cents": 112500,
+            "first_breach_date": null,
+            "first_breach_index": null,
+            "floor_cents": 1200000,
+            "granularity": "week",
+            "lowest_committed_cents": 10146500,
+            "lowest_committed_index": -1,
+            "opening_cents": 10146500,
+            "periods": [
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10280500,
+                    "committed_net_cents": 134000,
+                    "end": "2025-02-07",
+                    "index": 0,
+                    "items_in": [
+                        {
+                            "amount_cents": 57500,
+                            "date": "2025-01-23",
+                            "detail": "due Jan 23 · 9 days overdue · counted now",
+                            "kind": "invoice",
+                            "label": "Invoice INV-000012 · Customer 4"
+                        },
+                        {
+                            "amount_cents": 55000,
+                            "date": "2025-01-16",
+                            "detail": "due Jan 16 · 16 days overdue · counted now",
+                            "kind": "invoice",
+                            "label": "Invoice INV-000011 · Customer 3"
+                        },
+                        {
+                            "amount_cents": 52500,
+                            "date": "2025-01-09",
+                            "detail": "due Jan 9 · 23 days overdue · counted now",
+                            "kind": "invoice",
+                            "label": "Invoice INV-000010 · Customer 2"
+                        },
+                        {
+                            "amount_cents": 50000,
+                            "date": "2025-01-02",
+                            "detail": "due Jan 2 · 30 days overdue · counted now",
+                            "kind": "invoice",
+                            "label": "Invoice INV-000009 · Customer 1"
+                        }
+                    ],
+                    "items_out": [
+                        {
+                            "amount_cents": 27500,
+                            "date": "2024-02-06",
+                            "detail": "due Feb 6 · 361 days overdue · counted now",
+                            "kind": "bill",
+                            "label": "Bill BILL-000004 · Vendor 3"
+                        },
+                        {
+                            "amount_cents": 27500,
+                            "date": "2025-02-06",
+                            "detail": "due Feb 6",
+                            "kind": "bill",
+                            "label": "Bill BILL-000006 · Vendor 3"
+                        },
+                        {
+                            "amount_cents": 26000,
+                            "date": "2025-01-30",
+                            "detail": "due Jan 30 · 2 days overdue · counted now",
+                            "kind": "bill",
+                            "label": "Bill BILL-000005 · Vendor 2"
+                        }
+                    ],
+                    "label": "Wk of Feb 1",
+                    "projected_closing_cents": 10280500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 215000,
+                    "scheduled_out_cents": 81000,
+                    "start": "2025-02-01"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10330500,
+                    "committed_net_cents": 50000,
+                    "end": "2025-02-14",
+                    "index": 1,
+                    "items_in": [
+                        {
+                            "amount_cents": 50000,
+                            "date": "2025-02-13",
+                            "detail": "CustomerReceipt dated Feb 13",
+                            "kind": "scheduled",
+                            "label": "Receipt REC-000005 — Customer 1"
+                        }
+                    ],
+                    "items_out": [],
+                    "label": "Wk of Feb 8",
+                    "projected_closing_cents": 10330500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 50000,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-02-08"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10383000,
+                    "committed_net_cents": 52500,
+                    "end": "2025-02-21",
+                    "index": 2,
+                    "items_in": [
+                        {
+                            "amount_cents": 52500,
+                            "date": "2025-02-20",
+                            "detail": "CustomerReceipt dated Feb 20",
+                            "kind": "scheduled",
+                            "label": "Receipt REC-000006 — Customer 2"
+                        }
+                    ],
+                    "items_out": [],
+                    "label": "Wk of Feb 15",
+                    "projected_closing_cents": 10383000,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 52500,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-02-15"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10357000,
+                    "committed_net_cents": -26000,
+                    "end": "2025-02-28",
+                    "index": 3,
+                    "items_in": [],
+                    "items_out": [
+                        {
+                            "amount_cents": 26000,
+                            "date": "2025-02-27",
+                            "detail": "BillPayment dated Feb 27",
+                            "kind": "scheduled",
+                            "label": "Payment PAY-000003 — Vendor 2"
+                        }
+                    ],
+                    "label": "Wk of Feb 22",
+                    "projected_closing_cents": 10357000,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 26000,
+                    "start": "2025-02-22"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": -7500,
+                    "end": "2025-03-07",
+                    "index": 4,
+                    "items_in": [],
+                    "items_out": [
+                        {
+                            "amount_cents": 7500,
+                            "date": "2025-03-06",
+                            "detail": "Journal entry dated Mar 6",
+                            "kind": "scheduled",
+                            "label": "Monthly depreciation"
+                        }
+                    ],
+                    "label": "Wk of Mar 1",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 7500,
+                    "start": "2025-03-01"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-03-14",
+                    "index": 5,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Mar 8",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-03-08"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-03-21",
+                    "index": 6,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Mar 15",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-03-15"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-03-28",
+                    "index": 7,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Mar 22",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-03-22"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-04-04",
+                    "index": 8,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Mar 29",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-03-29"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-04-11",
+                    "index": 9,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Apr 5",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-04-05"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-04-18",
+                    "index": 10,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Apr 12",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-04-12"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-04-25",
+                    "index": 11,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Apr 19",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-04-19"
+                },
+                {
+                    "below_floor": false,
+                    "committed_closing_cents": 10349500,
+                    "committed_net_cents": 0,
+                    "end": "2025-05-02",
+                    "index": 12,
+                    "items_in": [],
+                    "items_out": [],
+                    "label": "Wk of Apr 26",
+                    "projected_closing_cents": 10349500,
+                    "runrate_net_cents": 0,
+                    "scheduled_in_cents": 0,
+                    "scheduled_out_cents": 0,
+                    "start": "2025-04-26"
+                }
+            ],
+            "runrate_daily_cents": 0,
+            "start": "2025-02-01"
         },
         "cash_on_hand": [
             {
@@ -531,6 +1035,20 @@
             "total_income": 102500
         },
         "inventory_reports": {
+            "movements": [
+                {
+                    "movement_date": "2025-12-31",
+                    "qty_change": "4",
+                    "unit_cost_cents": 250,
+                    "value_cents": 1000
+                },
+                {
+                    "movement_date": "2025-12-31",
+                    "qty_change": "2",
+                    "unit_cost_cents": 300,
+                    "value_cents": 600
+                }
+            ],
             "stock": [
                 {
                     "below_reorder": true,
@@ -1163,6 +1681,31 @@
                 }
             ]
         },
+        "net_asset_roll_forward": {
+            "classes": {
+                "restricted": {
+                    "closing": 0,
+                    "excess": 0,
+                    "label": "Restricted net assets",
+                    "opening": 0,
+                    "other": 0
+                },
+                "unrestricted": {
+                    "closing": 10462000,
+                    "excess": 51500,
+                    "label": "Unrestricted net assets",
+                    "opening": 10410500,
+                    "other": 0
+                }
+            },
+            "reconciles": true,
+            "total": {
+                "closing": 10462000,
+                "excess": 51500,
+                "opening": 10410500,
+                "other": 0
+            }
+        },
         "open_documents": {
             "open-bills": {
                 "rows": [
@@ -1287,6 +1830,90 @@
                     "total": 327500
                 }
             }
+        },
+        "payroll_register": {
+            "rows": [
+                {
+                    "deductions_cents": 123,
+                    "employer_cents": 0,
+                    "gross_cents": 123456,
+                    "name": "Oracle Employee",
+                    "net_cents": 123333,
+                    "pay_date": "2025-06-20",
+                    "run_no": "ORACLE-1",
+                    "tax_cents": 0
+                },
+                {
+                    "deductions_cents": 123,
+                    "employer_cents": 0,
+                    "gross_cents": 123456,
+                    "name": "Oracle Employee",
+                    "net_cents": 123333,
+                    "pay_date": "2025-06-21",
+                    "run_no": "ORACLE-2",
+                    "tax_cents": 0
+                }
+            ],
+            "totals": {
+                "deductions_cents": 246,
+                "employer_cents": 0,
+                "gross_cents": 246912,
+                "line_count": 2,
+                "net_cents": 246666,
+                "tax_cents": 0
+            }
+        },
+        "profit_insights": {
+            "customer_movers": [
+                {
+                    "change": 0,
+                    "current": 57500,
+                    "label": "Customer 4",
+                    "prior": 57500
+                },
+                {
+                    "change": 0,
+                    "current": 55000,
+                    "label": "Customer 3",
+                    "prior": 55000
+                }
+            ],
+            "expense": {
+                "current": 61000,
+                "prior": 61000
+            },
+            "expense_movers": [
+                {
+                    "change": 0,
+                    "current": 61000,
+                    "label": "Advertising",
+                    "prior": 61000
+                }
+            ],
+            "income": {
+                "current": 112500,
+                "prior": 112500
+            },
+            "prior_end": "2024-12-31",
+            "prior_start": "2024-01-15",
+            "profit": {
+                "current": 51500,
+                "prior": 51500
+            },
+            "vendor_movers": [
+                {
+                    "change": 0,
+                    "current": 27500,
+                    "label": "Vendor 3",
+                    "prior": 27500
+                },
+                {
+                    "change": 0,
+                    "current": 26000,
+                    "label": "Vendor 2",
+                    "prior": 26000
+                }
+            ]
         },
         "purchases_by_item": [
             {
@@ -1415,6 +2042,193 @@
             ],
             "opening": 102500,
             "page_opening": 102500
+        },
+        "supporting_reports": {
+            "contact_statements": {
+                "ap": {
+                    "closing": -10,
+                    "lines": [
+                        {
+                            "credit": 0,
+                            "customer_po": "",
+                            "date": "2025-02-01",
+                            "debit": 90,
+                            "doc_no": "ORACLE-AP-PAY",
+                            "memo": "ORACLE-AP-PAY",
+                            "running": -10,
+                            "sales_rep": "",
+                            "type": "Journal"
+                        }
+                    ],
+                    "opening": -100,
+                    "period_credit": 0,
+                    "period_debit": 90
+                },
+                "ar": {
+                    "closing": 40,
+                    "lines": [
+                        {
+                            "credit": 65,
+                            "customer_po": "",
+                            "date": "2025-02-01",
+                            "debit": 0,
+                            "doc_no": "ORACLE-AR-PAY",
+                            "memo": "ORACLE-AR-PAY",
+                            "running": 40,
+                            "sales_rep": "",
+                            "type": "Journal"
+                        }
+                    ],
+                    "opening": 105,
+                    "period_credit": 65,
+                    "period_debit": 0
+                }
+            },
+            "entries": [
+                {
+                    "date": "2025-01-10",
+                    "lines": [
+                        {
+                            "account": "2000",
+                            "credit": 100,
+                            "debit": 0,
+                            "party": "vendor"
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 0,
+                            "debit": 100,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AP-OPEN",
+                    "posted": true
+                },
+                {
+                    "date": "2025-02-01",
+                    "lines": [
+                        {
+                            "account": "2000",
+                            "credit": 0,
+                            "debit": 90,
+                            "party": "vendor"
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 90,
+                            "debit": 0,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AP-PAY",
+                    "posted": true
+                },
+                {
+                    "date": "2025-01-10",
+                    "lines": [
+                        {
+                            "account": "1100",
+                            "credit": 0,
+                            "debit": 105,
+                            "party": "customer"
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 105,
+                            "debit": 0,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AR-OPEN",
+                    "posted": true
+                },
+                {
+                    "date": "2025-02-01",
+                    "lines": [
+                        {
+                            "account": "1100",
+                            "credit": 65,
+                            "debit": 0,
+                            "party": "customer"
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 0,
+                            "debit": 65,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AR-PAY",
+                    "posted": true
+                },
+                {
+                    "date": "2025-02-01",
+                    "lines": [
+                        {
+                            "account": "1100",
+                            "credit": 0,
+                            "debit": 53,
+                            "party": null
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 53,
+                            "debit": 0,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AR-UNKNOWN",
+                    "posted": true
+                },
+                {
+                    "date": "2025-02-01",
+                    "lines": [
+                        {
+                            "account": "1100",
+                            "credit": 0,
+                            "debit": 424,
+                            "party": null
+                        },
+                        {
+                            "account": "1000",
+                            "credit": 424,
+                            "debit": 0,
+                            "party": null
+                        }
+                    ],
+                    "number": "ORACLE-AR-DRAFT",
+                    "posted": false
+                }
+            ],
+            "unattributed_ar": {
+                "lines": [
+                    {
+                        "credit_cents": 0,
+                        "debit_cents": 53,
+                        "entry_date": "2025-02-01",
+                        "entry_memo": "ORACLE-AR-UNKNOWN",
+                        "entry_no": "ORACLE-AR-UNKNOWN",
+                        "line_memo": null,
+                        "source_type": null
+                    }
+                ],
+                "net": 53
+            },
+            "vendor_activity": [
+                {
+                    "account": "1000 — Chequing",
+                    "amount": 90,
+                    "date": "2025-02-01",
+                    "doc_no": "ORACLE-AP-PAY",
+                    "is_void": false,
+                    "memo": "ORACLE-AP-PAY",
+                    "split": [
+                        "2000 — Accounts Payable"
+                    ],
+                    "type": "Journal entry",
+                    "vendor": "Oracle statement vendor"
+                }
+            ]
         },
         "transactions": [
             {
