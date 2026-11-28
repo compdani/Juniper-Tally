@@ -25,10 +25,22 @@ import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
+import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+} from '@/reference/api'
 
-const props = defineProps<{ api?: AccountingApi; locks?: EditLocksApi }>()
+const props = defineProps<{
+  api?: AccountingApi
+  locks?: EditLocksApi
+  references?: Pick<ReferenceListsApi, 'get'>
+}>()
 
 const api = props.api ?? accountingApi
+const references = props.references ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
 
@@ -42,16 +54,25 @@ interface LineDraft {
   debit: string
   credit: string
   memo: string
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
 }
 
 let nextLineKey = 0
 
 function blankLine(): LineDraft {
   nextLineKey += 1
-  return { key: nextLineKey, account_id: null, debit: '', credit: '', memo: '' }
+  return {
+    key: nextLineKey, account_id: null, debit: '', credit: '', memo: '',
+    class_id: null, location_id: null, fund_id: null,
+  }
 }
 
 const accounts = ref<AccountSummary[]>([])
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
 const journals = ref<JournalSummary[]>([])
 const nextBefore = ref<number | null>(null)
 const loading = ref(true)
@@ -191,6 +212,7 @@ async function loadInitial(): Promise<void> {
   loadError.value = ''
   try {
     accounts.value = await api.listAllAccounts(slug.value)
+    void loadDimensions()
     await refreshList()
     const entry = route.params.entry
     if (typeof entry === 'string' && /^\d+$/.test(entry)) await selectEntry(Number(entry))
@@ -198,6 +220,27 @@ async function loadInitial(): Promise<void> {
     loadError.value = describe(err)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadDimensions(): Promise<void> {
+  try {
+    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await references.get<LocationRow>(slug.value, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await references.get<FundRow>(slug.value, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
   }
 }
 
@@ -276,6 +319,9 @@ async function openEdit(): Promise<void> {
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
       memo: line.memo,
+      class_id: line.class_id || null,
+      location_id: line.location_id || null,
+      fund_id: line.fund_id || null,
     }
   })
   if (lines.value.length < 2) {
@@ -317,6 +363,9 @@ async function takeOverJournalLock(): Promise<void> {
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
       memo: line.memo,
+      class_id: line.class_id || null,
+      location_id: line.location_id || null,
+      fund_id: line.fund_id || null,
     }
   })
   editorOpen.value = true
@@ -415,12 +464,16 @@ function buildPayload(confirmWarnings: boolean): JournalWritePayload | null {
       editorError.value = t('journalSingleSide')
       return null
     }
-    inputs.push({
+    const input: JournalLineInput = {
       account_id: line.account_id,
       debit_cents: amount.debit,
       credit_cents: amount.credit,
       memo: line.memo.trim(),
-    })
+    }
+    if (line.class_id) input.class_id = line.class_id
+    if (line.location_id) input.location_id = line.location_id
+    if (line.fund_id) input.fund_id = line.fund_id
+    inputs.push(input)
   }
   if (inputs.length < 2) {
     editorError.value = t('journalMinimumLines')
@@ -680,6 +733,20 @@ onMounted(loadInitial)
           class="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[minmax(0,1.6fr)_7rem_7rem_minmax(0,1fr)_auto]"
           data-testid="journal-line"
         >
+          <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
+            <select v-model.number="line.class_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
+              <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select v-model.number="line.location_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
+              <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select v-model.number="line.fund_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineFund')" data-testid="journal-line-fund">
+              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+          </div>
           <select
             v-model.number="line.account_id"
             data-testid="journal-line-account"

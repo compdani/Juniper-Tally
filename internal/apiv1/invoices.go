@@ -45,6 +45,7 @@ const invoiceSelect = `
 	       i.tax_cents,
 	       i.total_cents,
 	       i.amount_paid_cents,
+	       i.reconciled_cents,
 	       NULLIF(i.memo, '') AS memo,
 	       NULLIF(i.customer_po, '') AS customer_po,
 	       so.public_id AS sales_order_id,
@@ -113,6 +114,7 @@ type invoiceRow struct {
 	TaxCents        int64   `db:"tax_cents"`
 	TotalCents      int64   `db:"total_cents"`
 	AmountPaidCents int64   `db:"amount_paid_cents"`
+	ReconciledCents int64   `db:"reconciled_cents"`
 	Memo            *string `db:"memo"`
 	CustomerPO      *string `db:"customer_po"`
 	SalesOrderID    *int64  `db:"sales_order_id"`
@@ -133,7 +135,7 @@ func (row invoiceRow) resource(lines []invoiceLineResource) (invoiceResource, er
 		SalesRepID: row.SalesRepID, TermsID: row.TermsID,
 		InvoiceDate: row.InvoiceDate, DueDate: row.DueDate, Status: apiInvoiceStatus(row.Status),
 		SubtotalCents: row.SubtotalCents, TaxCents: row.TaxCents, TotalCents: row.TotalCents,
-		AmountPaidCents: row.AmountPaidCents, BalanceCents: row.TotalCents - row.AmountPaidCents,
+		AmountPaidCents: row.AmountPaidCents, BalanceCents: row.TotalCents - row.AmountPaidCents - row.ReconciledCents,
 		Memo: row.Memo, CustomerPO: row.CustomerPO, SalesOrderID: row.SalesOrderID,
 		PostedAt: postedAt, JournalEntryID: row.JournalEntryID,
 		Lines: lines,

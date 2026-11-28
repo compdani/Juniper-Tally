@@ -871,6 +871,12 @@ The new read-only `internal/web/payroll_profiles.go` projects `GET /payroll/prof
 
 
 
+**Saved reports, combined report groups and report email schedules.** The Vue screens now cover the report-administration APIs in `internal/web/saved_reports.go`, `report_groups.go` and `report_email.go`. `SavedReportsView` lives at the Laravel path `/:company/reports/memorized` and lists memorized reports, saved report groups, favourites and email schedules. It creates, edits and deletes memorized reports (name, catalog report key, saved query parameters as JSON, group membership), toggles favourites against `/reports/favorites`, creates and deletes saved groups, and creates/edits/deletes report email schedules with recipients, subject, message, frequency, start date, day-of-month anchor, end rule and XLSX attachment. Each schedule can reveal its durable send history from `/reports/email-schedules/{id}/history`, including scheduled date, state, sent flag, finish time and error. `ReportGroupsView` lives at the Laravel cross-company paths `/settings/report-groups` and `/settings/report-groups/:group/edit`; it lists groups with currency and member companies, creates a group from two or more companies, edits group name and company membership with the revision check, and deletes a group. The report catalog links to both screens, adds favourite toggles to every available report card (against `/reports/favorites`), and the existing catalog test targets the report links explicitly. All strings are English. `web/src/reports/saved.ts` and `web/src/reports/groups.ts` hold the bearer-token API clients; `SavedReportsView.test.ts` (5 cases) and `ReportGroupsView.test.ts` (4 cases) cover list, create, edit, favourite toggle, group membership and send history. Management-package screens remain open; the API already exists.
+
+Verification: `npm test` passed 73 files / 411 tests, `npm run typecheck` and `npm run build` passed, and `python3 migration/check_parity_manifest.py` passed. `go build ./...` and `go vet ./...` passed. The full Go suite also exposed that migrations `1795700300`/`1795700301` create `journal_entry_template_lines` and `estimate_lines` after `1795700210` had already added the dimension fields, so the template-line projection queried a missing `class` column. Migration `1795700302_late_reporting_dimension_lines` re-applies the optional class/location/fund fields idempotently to those late collections. `go test ./... -count=1` then passed, including `internal/web/postingtest` and `migrations`.
+
+**Flaky portal OTP and auth-concurrency tests.** Both intermittent failures had the same timing dependency, in test synchronization around PocketBase's background mailer rather than in product auth logic. `request-otp` creates the OTP, then hands the message to `routine.FireAndForget`; `mails.SendRecordOTP` makes the captured message visible first and only then saves the OTP's `sentTo` field. Native `recordAuthWithOTP` marks the record verified only when `otpSentTo` matches the record email, so redeeming a code as soon as the test mailer saw the message could read an OTP whose `sentTo` write had not committed. The auth then skipped the `verified = true` upgrade and the staff or portal AuthRule returned `403`. Under full-suite load the writer goroutine routinely lost the race; on an idle machine the 5 ms poll usually let it win, which is why focused reruns passed. A deterministic probe that delayed the OTP model update by 200 ms reproduced `good=0 bad=10` (ten 403 responses). Both test harnesses now make `requestOTP` wait until `FindOTPById(otpId).SentTo()` equals the requested email before returning, so the test waits on real persisted state instead of assuming the goroutine finished; the same probe then reported `good=10 bad=0`. No product code changed. Repeat runs after the fix: `go test ./internal/pbproof/ -run TestPortalOTPOnlyAndCollectionSeparation -count=20 -race` passed (111 s) and `go test ./internal/auth/ -run TestConcurrentSingleUseChallengeRedemption -count=20` passed (427 s), alongside a race-enabled run of the concurrency test (610 s, pass).
+
 ## Medium-tier progress
 
 The production binary embeds the Vue build. An empty `--webDir` serves that copy; a directory still overrides it for local development, and a missing directory still serves APIs only. The image build copies the Vite `dist` over the placeholder before `go build` and no longer passes `--webDir`. `TestEmptyWebDirServesEmbeddedAssets` reads the embedded `index.html`.
@@ -964,3 +970,71 @@ Tests: `TestPurchaseOrderLifecyclePartialReceiptAndStatus` mirrors `tests/Featur
 Not matched: there is no purchase-order or vendor-credit PDF print route (the manifest print/export rows stay planned), no explicit per-bill vendor-credit application or refund because Laravel has neither (its credit is GL-netted through `BillReconciler`, and the port has no `reconciled_cents` on bills), and no REST v1 resources because Laravel's `routes/api.php` exposes none. Purchase-order and vendor-credit lines do not carry class, location, fund or line-discount dimensions because those columns are absent from the shared document collections. The item picker stores the chosen item but does not prefill its purchase account, description or price because the reference-list projection only exposes SKU and name. Foreign vendor credits support a stored rate and home totals, but the Vue form has no currency override, matching the Laravel form's contact-currency rule.
 
 **Purchase-order and vendor-credit verification.** `go build ./...`, `go vet ./...`, and `gofmt -l` over the touched Go files passed. `go test ./... -count=1` passed, including `internal/ledger`, `internal/web/postingtest`, `internal/reporting`, `internal/apiv1`, `internal/access`, `internal/editlock` and `migrations`; the long-running ledger and posting suites were rerun after the concurrent sales-receipt and estimate work settled, and the one stale invoice-lock expectation from that run passed on rerun. In `web/`, `npm test` passed 70 files / 394 tests, `npm run typecheck` passed, and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=10, implemented=190, in_progress=177, planned=259, retired=39; release_blockers=625; unique_keys=675; planned_tests=675; fixtures=18`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`).
+
+### Invoice and bill reconciliation
+
+Migration `1795700130` adds integer `reconciled_cents` to invoices and bills.
+The staff action closes one document or closes a company's supported balances
+oldest first from Open Invoices and Open Bills. It compares tenant- and
+contact-scoped document balances with posted AR or AP control lines through the
+company's current date. It uses foreign memo cents for foreign contacts and
+includes both sides of a journal reversal. Closing and reopening each
+document records a signed delta in the audit chain. Cash applications keep
+their own paid amount.
+
+Credit memo, vendor credit, customer receipt, bill payment, cheque, and
+manual journal voids release unsupported amounts in their posting transaction.
+Posting or reposting a refund cheque also releases affected balances.
+QuickBooks full-history cleanup reconciles after tagging control lines and
+applying FIFO payments. The read-only ledger integrity check reports invalid
+or unsupported reconciliation. Staff balances, v1 projections, reports,
+aging, reminders, payment applications, and bank-statement bill selection
+use the revised open amount.
+
+`TestInvoiceAndBillReconciliationWriteOff`,
+`TestInvoiceAndBillReconciliationReleasesVoidedCredit`,
+`TestReconciliationReleasesVoidedReceiptAndControlCheque`,
+`TestIntegrityReportsUnsupportedDocumentReconciliation`, and
+`TestQuickBooksCleanupReconcilesImportedBalances` cover the posting, integrity
+and QuickBooks cleanup behavior. The tests cite the Laravel accounting cases they mirror.
+
+### Staff document PDFs
+
+Staff print handlers render invoice, credit memo, estimate, sales order,
+sales receipt, customer receipt, bill, reimbursement, bill payment,
+purchase order, vendor credit, and voucher cheque PDFs. Bill payments made by
+check have a separate voucher endpoint. Open-invoice and activity customer
+statements support inline and attachment responses, date bounds, and optional
+columns. The native handlers check the selected company, section, and live
+membership before loading content. Company print settings support the classic
+and airy invoice layouts, embedded company logo, display options, footer,
+and payment instructions. The Vue print buttons use the existing staff
+session. The invoice form-style editor, standalone receipt/payment and sales
+order screens, and customer portal PDF routes remain separate open items.
+
+`TestStaffDocumentPDFContentAndAccess` extracts the PDF text and verifies
+document numbers, amounts, line descriptions, tax, terms, addresses,
+company branding, statement dispositions, and tenant and section checks.
+
+Verification for the two entries above: `go build ./...`, the focused
+ledger and v1 suites, the migration suite, 394 Vue tests, the Vue typecheck
+and build, and both Python parity checkers passed. The reconciliation and
+PDF integration tests also passed with a temporary Go overlay that pointed
+the concurrent sales-receipt test assertions at the renamed discount
+fields. Plain `go vet ./...` and `go test ./... -count=1` hit those stale
+sales-receipt test fields in the shared tree. The full test run additionally
+reported stale estimate-conversion and expense-dimension expectations in
+the concurrent dimensions work. The formatting sweep flagged
+`internal/editlock/editlock.go` in that work.
+
+**Reporting dimensions and line discounts.** Migration `1795700210_reporting_dimensions.go` creates the locked `classifications`, `locations` and `funds` collections (public id, company, name, active; funds also carry `fund_type` and `is_default`) and adds optional `class`, `location` and `fund` relations to journal, invoice, bill, cheque, credit-memo, estimate, sales-order, stock-adjustment, deposit, purchase-order, vendor-credit, expense, sales-receipt and journal-entry-template lines. The journal-entry-template and estimate lines are created later by migrations `1795700300`/`1795700301`; migration `1795700302_late_reporting_dimension_lines.go` (concurrent work) repeats the idempotent field add after those collections exist, so a fresh database and an upgraded one converge. Migration `1795700211_document_line_discounts.go` adds the missing `line_discount_cents`/`line_discount_pct` columns to invoice, credit-memo, sales-order and bill lines, plus `line_markup_cents`/`line_markup_pct` on invoice lines. `classifications`, `locations` and `funds` joined the edit-lease allowlist, the access manifest and the reference-list routes; the Vue settings screen now has Classes, Locations and Funds tabs, and the per-list redirects work.
+
+`internal/ledger` resolves each line's class, location and fund inside `validateDocLineTotals` (and the credit-memo variant), stores the relation ids in `saveDocLinesInTx`, and projects them back through `DocumentLineResult`. The invoice, credit-memo, receipt, bill, vendor-credit, expense and cheque posters copy class and location onto the revenue or expense leg; AR, AP, tax and bank legs stay untagged, matching Laravel's posters. Manual journals and their templates carry fund because Laravel's SaveJournalEntry does; the document posters do not, and the deposit poster stays untagged like Laravel's. Manual journals, journal-entry templates, recurring journals and their draft generation carry all three dimensions. The report engine already grouped and filtered posted journal lines by class/location/fund through `lineDimensions`; no query change was needed now that the columns exist.
+
+Line adjustments live in `internal/ledger/line_adjustments.go` and mirror `TaxCalculator::line` exactly: the gross quantity × unit price truncates toward zero, markup raises the base, discount reduces it, both percentages round half away from zero, percent wins over a fixed amount, and the discount clamps to the base. `sales_line_tax.go`, `bill_taxes.go`, sales-receipt/credit-memo/sales-order/sales-order-fulfilment/estimate conversion, bill, purchase-order and vendor-credit saves all call it before tax, so the stored `line_subtotal_cents` is net and posting/repost/void need no special case. The estimate conversion refusal is gone; a discounted quote now carries its computed discount and percentage into the draft invoice or open sales order. REST v1 keeps Laravel's request and resource shapes (which do not carry these fields); the staff JSON routes accept them. Vue invoice, credit-memo, sales-receipt, estimate, bill, purchase-order, vendor-credit, expense, journal, journal-template and recurring forms expose the pickers, and the invoice/credit-memo/receipt/bill previews apply the same percentage math.
+
+Tests: `TestLineAdjustmentsMirrorTaxCalculator`, `TestLineAdjustmentRoundingBoundaries`, `TestInvoiceAndBillLineDiscountsAndDimensions` (invoice markup/discount and dimensions, repost of a posted discounted invoice, void, bill discount and dimension legs, discounted receipt and credit memo), `TestEstimateLineDiscountAndTruncation` (both conversions now succeed), `TestDimensionReferenceListsCRUD`, the updated `TestSalesReceipt...` discount assertions, `SettingsListsView.test.ts` dimension tabs, `InvoicesView.test.ts` discount/markup preview and payload, and `salesTax.test.ts` adjustment boundaries. Not matched: there is no Vue sales-order form, so its discount picker is missing; cheque and deposit staff forms do not exist, so their new line relations are reachable only from the schema/poster, not from a screen; Laravel's REST v1 resources do not return dimensions or discounts, so those endpoints stay unchanged; invoice-template lines have no Go collection.
+
+The earlier PDF/reconciliation note above listed stale expectations in the concurrent dimensions work; those were the old estimate-conversion refusal and expense feature-limit tests, and both were updated with the implementation (`TestEstimateLineDiscountAndTruncation`, `TestExpenseServiceExplicitFeatureLimits`), so the shared tree no longer needs an overlay.
+
+Verification for the dimensions and discount work: `go build ./...`, `go vet ./...`, and `gofmt -l` on the touched files were clean, and `go test ./... -count=1` passed every package (`internal/ledger` 577.958s, `internal/apiv1` 315.442s, `internal/web/postingtest` 261.824s, `migrations` 17.738s, `internal/editlock` 57.124s). In `web/`, `npm test` passed 73 files / 411 tests, `npm run typecheck` and `npm run build` passed, and both `python3 migration/check_parity_manifest.py` (`implemented=227, in_progress=174, planned=226`) and `python3 migration/check_schema_map.py` passed.

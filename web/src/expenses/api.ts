@@ -58,6 +58,9 @@ export interface ExpenseLineResult {
   secondary_tax_cents: number
   secondary_tax_override_cents?: number
   line_total_cents: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
   line_order: number
 }
 
@@ -132,6 +135,9 @@ export interface ExpenseWriteLine {
   tax_override_cents?: number
   secondary_tax_code_id?: number
   secondary_tax_override_cents?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface ExpenseWritePayload {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -20,7 +21,14 @@ import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { inventoryApi, type InventoryApi } from '@/inventory/api'
 import type { CatalogSalesItem } from '@/documents/salesLineDefaults'
-import { referenceListsApi, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
+import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+  type TaxCodeRow,
+} from '@/reference/api'
 import {
   EstimatesApiError,
   estimatesApi,
@@ -72,6 +80,9 @@ interface LineDraft {
   item_id: number | null
   tax_code_id: number | null
   secondary_tax_code_id: number | null
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
   description: string
   service_date: string
   quantity: string
@@ -89,6 +100,9 @@ function blankLine(): LineDraft {
     item_id: null,
     tax_code_id: null,
     secondary_tax_code_id: null,
+    class_id: null,
+    location_id: null,
+    fund_id: null,
     description: '',
     service_date: '',
     quantity: '1',
@@ -103,6 +117,9 @@ const customers = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const catalogItems = ref<CatalogSalesItem[]>([])
 const salesTaxCodes = ref<TaxCodeRow[]>([])
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
 
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -299,6 +316,7 @@ async function loadDirectory(): Promise<void> {
     ])
     customers.value = customerList
     accounts.value = accountList
+    void loadDimensionOptions()
     catalogItems.value = itemList
       .filter((item) => item.active)
       .map((item) => ({
@@ -360,6 +378,27 @@ async function refreshList(): Promise<void> {
   }
 }
 
+async function loadDimensionOptions(): Promise<void> {
+  try {
+    const classes = await taxCodeLists.get<ClassificationRow>(slug.value, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await taxCodeLists.get<LocationRow>(slug.value, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await taxCodeLists.get<FundRow>(slug.value, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
+  }
+}
+
 function populateForm(estimate: EstimateDetail): void {
   formCustomer.value = estimate.contact_id
   formNumber.value = estimate.estimate_no
@@ -382,6 +421,9 @@ function lineToDraft(line: EstimateLine): LineDraft {
     item_id: line.item_id || null,
     tax_code_id: line.tax_code_id || null,
     secondary_tax_code_id: line.secondary_tax_code_id || null,
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    fund_id: line.fund_id || null,
     description: line.description,
     service_date: line.service_date ?? '',
     quantity: line.quantity,
@@ -541,6 +583,15 @@ function buildPayload(): EstimateWritePayload | null {
     }
     if (line.tax_code_id) {
       row.tax_code_id = line.tax_code_id
+    }
+    if (line.class_id) {
+      row.class_id = line.class_id
+    }
+    if (line.location_id) {
+      row.location_id = line.location_id
+    }
+    if (line.fund_id) {
+      row.fund_id = line.fund_id
     }
     if (line.secondary_tax_code_id) {
       row.secondary_tax_code_id = line.secondary_tax_code_id
@@ -803,6 +854,27 @@ async function deleteEstimate(): Promise<void> {
                 <input v-model="line.discount_pct" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-discount' : undefined" />
               </label>
               <label class="block text-xs">
+                <span>{{ t('documentLineClass') }}</span>
+                <select v-model.number="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-class' : undefined">
+                  <option :value="null">{{ t('documentLineNone') }}</option>
+                  <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+              <label class="block text-xs">
+                <span>{{ t('documentLineLocation') }}</span>
+                <select v-model.number="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-location' : undefined">
+                  <option :value="null">{{ t('documentLineNone') }}</option>
+                  <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+              <label class="block text-xs">
+                <span>{{ t('documentLineFund') }}</span>
+                <select v-model.number="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-fund' : undefined">
+                  <option :value="null">{{ t('documentLineNone') }}</option>
+                  <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+              <label class="block text-xs">
                 <span>{{ t('estimatesLineTax') }}</span>
                 <select v-model="line.tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-tax' : undefined">
                   <option :value="null">{{ t('estimatesLineNoTax') }}</option>
@@ -859,6 +931,7 @@ async function deleteEstimate(): Promise<void> {
             <p class="mt-1 text-sm text-muted-foreground">{{ current.contact_name }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <DocumentPrintButton :company="slug" :path="`estimates/${current.id}/print`" />
             <button
               v-if="canConvert(current)"
               type="button"
@@ -916,6 +989,7 @@ async function deleteEstimate(): Promise<void> {
           <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesExpiresOn') }}:</span> {{ current.expires_on || '—' }}</p>
           <p v-if="current.customer_po" class="text-sm"><span class="text-muted-foreground">{{ t('estimatesCustomerPO') }}:</span> {{ current.customer_po }}</p>
           <p v-if="current.converted_invoice_id" class="text-sm">{{ t('estimatesLinkedInvoice') }} #{{ current.converted_invoice_id }}</p>
+          <DocumentPrintButton :company="slug" :path="`sales-orders/${current.converted_sales_order_id}/print`" v-if="current.converted_sales_order_id" label="Print sales order" />
           <p v-if="current.converted_sales_order_id" class="text-sm">{{ t('estimatesLinkedOrder') }} #{{ current.converted_sales_order_id }}</p>
         </div>
 

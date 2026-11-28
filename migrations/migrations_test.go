@@ -114,6 +114,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700127_report_email_schedules.go",
 		"1795700128_stock_movement_reversal_links.go",
 		"1795700129_sales_receipts.go",
+		"1795700130_document_reconciliation.go",
 		"1795700200_phase4_invoice_customer_po.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700202_phase4_credit_memo_edit_locks.go",
@@ -124,8 +125,11 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700207_phase4_draft_soft_deletes.go",
 		"1795700208_company_settings.go",
 		"1795700209_purchase_orders_vendor_credits.go",
+		"1795700210_reporting_dimensions.go",
+		"1795700211_document_line_discounts.go",
 		"1795700300_phase4_journal_entry_templates.go",
 		"1795700301_phase4_estimates.go",
+		"1795700302_late_reporting_dimension_lines.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -366,8 +370,11 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700302_late_reporting_dimension_lines.go",
 		"1795700301_phase4_estimates.go",
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700211_document_line_discounts.go",
+		"1795700210_reporting_dimensions.go",
 		"1795700209_purchase_orders_vendor_credits.go",
 		"1795700208_company_settings.go",
 		"1795700207_phase4_draft_soft_deletes.go",
@@ -378,6 +385,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700202_phase4_credit_memo_edit_locks.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700200_phase4_invoice_customer_po.go",
+		"1795700130_document_reconciliation.go",
 		"1795700129_sales_receipts.go",
 		"1795700128_stock_movement_reversal_links.go",
 		"1795700127_report_email_schedules.go",
@@ -748,9 +756,10 @@ func assertPhase2PostingSchema(t *testing.T, app *core.BaseApp) {
 		t.Fatal("journal_lines.bank_reconciliation must be an optional non-cascading reconciliation relation")
 	}
 	assertHasIndexContaining(t, lines, "idx_journal_lines_company_bank_reconciliation")
-	for _, absent := range []string{"class", "location", "fund"} {
-		if lines.Fields.GetByName(absent) != nil {
-			t.Fatalf("journal_lines.%s should stay deferred", absent)
+	for _, dimension := range []string{"class", "location", "fund"} {
+		field, ok := lines.Fields.GetByName(dimension).(*core.RelationField)
+		if !ok || field.Required || field.MaxSelect != 1 {
+			t.Fatalf("journal_lines.%s must be an optional single relation, got %#v", dimension, lines.Fields.GetByName(dimension))
 		}
 	}
 	assertHasIndexContaining(t, lines, "idx_journal_lines_public_id")

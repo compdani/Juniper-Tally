@@ -28,6 +28,13 @@ describe('credit memo line quantities', () => {
     expect(totals).toMatchObject({ subtotal: 86016, tax: 0, total: 86016, linesValid: true, totalError: '' })
   })
 
+  it('takes a percent discount off the line before tax', () => {
+    const totals = assessCreditMemoForm([
+      { quantity: '2', unitPrice: '100.00', tax: '', discountPct: '10', taxRate: '5' },
+    ])
+    expect(totals).toMatchObject({ subtotal: 18000, tax: 900, total: 18900, linesValid: true, totalError: '' })
+  })
+
   it('allows a zero quantity on a line when the memo still totals above zero', () => {
     const totals = assessCreditMemoForm([
       { quantity: '0', unitPrice: '100.00', tax: '' },

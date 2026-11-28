@@ -45,7 +45,6 @@ const (
 
 	// Explicit feature-limit identifiers where Laravel Expense supports
 	// capabilities that are not yet ported to Juniper Tally.
-	ExpenseFeatureDimensions  = "dimensions"
 	ExpenseFeatureAttachments = "attachments"
 
 	expenseMaxPayeeNameRunes = 255
@@ -59,14 +58,13 @@ var (
 	ErrExpenseNotFound = fmt.Errorf("%w: expense", ErrDocumentNotFound)
 
 	// ErrExpenseFeatureUnsupported is returned when a caller requests a Laravel
-	// Expense capability (dimensions or attachments) that is explicitly not yet
-	// ready in Juniper Tally.
+	// Expense capability (attachments) that is explicitly not yet ready.
 	ErrExpenseFeatureUnsupported = errors.New("expense feature not yet supported")
 )
 
 // ExpenseUnsupportedFeatureError identifies an explicit Laravel Expense feature
-// limit (dimensions or attachments) rejected fail-closed by Juniper Tally. It
-// unwraps to both ErrExpenseFeatureUnsupported and ErrInvalidDocument.
+// limit (attachments) rejected fail-closed by Juniper Tally. It unwraps to both
+// ErrExpenseFeatureUnsupported and ErrInvalidDocument.
 type ExpenseUnsupportedFeatureError struct {
 	Feature string
 	Reason  string
@@ -94,10 +92,6 @@ type ExpenseFeatureLimit struct {
 // that are not yet ready in Juniper Tally and are refused fail-closed.
 func ExpenseFeatureLimits() []ExpenseFeatureLimit {
 	return []ExpenseFeatureLimit{
-		{
-			Feature: ExpenseFeatureDimensions,
-			Reason:  "expense line dimensions (class_id, location_id, fund_id) are not yet supported",
-		},
 		{
 			Feature: ExpenseFeatureAttachments,
 			Reason:  "expense attachments are not yet supported",
@@ -284,6 +278,9 @@ type expenseLineSaveInput struct {
 	SecondaryTaxCodeID        *int64
 	SecondaryTaxOverrideCents *Cents
 	AmountIncludesTax         bool
+	ClassID                   *int64
+	LocationID                *int64
+	FundID                    *int64
 }
 
 type expenseSaveInput struct {
@@ -311,6 +308,9 @@ type resolvedExpenseLine struct {
 	secondaryTaxCents        Cents
 	hasSecondaryTaxOverride  bool
 	secondaryTaxOverrideCent Cents
+	classRecordID            string
+	locationRecordID         string
+	fundRecordID             string
 }
 
 type expensePostOptions struct {
@@ -680,6 +680,27 @@ func saveExpenseInTx(
 			secondaryTaxCode:  secondaryTax,
 			secondaryTaxCents: secondaryTaxCents,
 		}
+		for _, dimension := range []struct {
+			input      *int64
+			collection string
+			target     *string
+		}{
+			{ln.ClassID, CollectionClassifications, &item.classRecordID},
+			{ln.LocationID, CollectionLocations, &item.locationRecordID},
+			{ln.FundID, CollectionFunds, &item.fundRecordID},
+		} {
+			if dimension.input == nil || *dimension.input == 0 {
+				continue
+			}
+			if *dimension.input < 0 || *dimension.input > MaxSafeCents {
+				return nil, nil, fmt.Errorf("%w: expense line %d has an invalid dimension", ErrInvalidDocument, i+1)
+			}
+			record, lookupErr := findCompanyRecordByPublicID(txApp, dimension.collection, companyID, *dimension.input)
+			if lookupErr != nil {
+				return nil, nil, fmt.Errorf("%w: expense line %d has an invalid dimension", ErrInvalidDocument, i+1)
+			}
+			*dimension.target = record.Id
+		}
 		if override != nil {
 			item.hasTaxOverride = true
 			item.taxOverrideCents = *override
@@ -774,6 +795,18 @@ func saveExpenseInTx(
 		rec.Set("has_secondary_tax_override", ln.hasSecondaryTaxOverride)
 		rec.Set("secondary_tax_override_cents", int64(ln.secondaryTaxOverrideCent))
 		rec.Set("line_order", i)
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", ln.classRecordID},
+			{"location", ln.locationRecordID},
+			{"fund", ln.fundRecordID},
+		} {
+			if dimension.value != "" {
+				rec.Set(dimension.field, dimension.value)
+			}
+		}
 		if err := txApp.Save(rec); err != nil {
 			return nil, nil, fmt.Errorf("save expense line %d: %w", i, err)
 		}
@@ -889,6 +922,8 @@ func postExpenseInTx(
 		account      *core.Record
 		cents        Cents
 		descriptions []string
+		class        string
+		location     string
 	}
 	expenseLegOrder := make([]string, 0, len(lineRecs))
 	expenseLegsByAcc := make(map[string]*groupedExpenseLeg, len(lineRecs))
@@ -1031,11 +1066,11 @@ func postExpenseInTx(
 		if err != nil {
 			return postedExpenseResult{}, err
 		}
-		grp, exists := expenseLegsByAcc[acc.Id]
+		grp, exists := expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
 		if !exists {
-			grp = &groupedExpenseLeg{account: acc}
-			expenseLegsByAcc[acc.Id] = grp
-			expenseLegOrder = append(expenseLegOrder, acc.Id)
+			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
+			expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
+			expenseLegOrder = append(expenseLegOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
 		}
 		grp.cents, err = grp.cents.Add(legCents)
 		if err != nil {
@@ -1049,21 +1084,25 @@ func postExpenseInTx(
 	}
 
 	type expensePostingLeg struct {
-		account *core.Record
-		foreign Cents
-		home    Cents
-		memo    string
+		account  *core.Record
+		foreign  Cents
+		home     Cents
+		memo     string
+		class    string
+		location string
 	}
 	legs := make([]expensePostingLeg, 0, len(expenseLegOrder)+len(taxPayableOrder))
-	for _, accID := range expenseLegOrder {
-		grp := expenseLegsByAcc[accID]
+	for _, legKey := range expenseLegOrder {
+		grp := expenseLegsByAcc[legKey]
 		if grp.cents == 0 {
 			continue
 		}
 		legs = append(legs, expensePostingLeg{
-			account: grp.account,
-			foreign: grp.cents,
-			memo:    joinLineDescriptions(grp.descriptions),
+			account:  grp.account,
+			foreign:  grp.cents,
+			memo:     joinLineDescriptions(grp.descriptions),
+			class:    grp.class,
+			location: grp.location,
 		})
 	}
 	for _, payableAccID := range taxPayableOrder {
@@ -1140,11 +1179,13 @@ func postExpenseInTx(
 			credit = int64(-leg.home)
 		}
 		jLines = append(jLines, subledgerJournalLine{
-			account: leg.account,
-			debit:   debit,
-			credit:  credit,
-			memo:    leg.memo,
-			contact: payeeContactID,
+			account:  leg.account,
+			debit:    debit,
+			credit:   credit,
+			memo:     leg.memo,
+			contact:  payeeContactID,
+			class:    leg.class,
+			location: leg.location,
 		})
 		if isForeign {
 			var fDebit, fCredit int64

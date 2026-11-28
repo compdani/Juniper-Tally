@@ -278,6 +278,37 @@ describe('BillsView', () => {
     expect(wrapper.find('[data-testid="payment-form"]').exists()).toBe(false)
   })
 
+  it('previews and submits a per-line discount percentage', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-bill"]').trigger('click')
+    await wrapper.get('[data-testid="bill-vendor"]').setValue('4')
+    await wrapper.get('[data-testid="bill-line-account"]').setValue('5')
+    await wrapper.get('[data-testid="bill-line-description"]').setValue('Paper')
+    await wrapper.get('[data-testid="bill-line-quantity"]').setValue('2')
+    await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('50.00')
+    await wrapper.get('[data-testid="bill-line-discount-pct"]').setValue('10')
+    await wrapper.get('[data-testid="bill-line-tax"]').setValue('0')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="bill-subtotal"]').text()).toBe('90.00')
+
+    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createBill).toHaveBeenCalledWith('acme', expect.objectContaining({
+      lines: [
+        expect.objectContaining({
+          account_id: 5,
+          unit_price_cents: 5000,
+          line_discount_pct: '10',
+        }),
+      ],
+    }))
+  })
+
   it('creates a draft bill with exact integer-cent line totals', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

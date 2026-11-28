@@ -67,6 +67,9 @@ const (
 	CollectionCompanyCurrencies       = "company_currencies"
 	CollectionPaymentTerms            = "payment_terms"
 	CollectionPaymentMethods          = "payment_methods"
+	CollectionClassifications         = "classifications"
+	CollectionLocations               = "locations"
+	CollectionFunds                   = "funds"
 	CollectionBankReconciliations     = "bank_reconciliations"
 	CollectionEmployeePayrollProfiles = "employee_payroll_profiles"
 	CollectionPayRuns                 = "pay_runs"
@@ -488,6 +491,9 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy(CollectionCompanyCurrencies, "Enabled currencies and AR/AP control-account mappings stay server-controlled."),
 		lockedBasePolicy(CollectionPaymentTerms, "Payment terms stay server-controlled until a restricted read projection exists."),
 		lockedBasePolicy(CollectionPaymentMethods, "Payment methods stay server-controlled until a restricted read projection exists."),
+		lockedBasePolicy(CollectionClassifications, "Reporting classes are edited through the authorized reference-list route."),
+		lockedBasePolicy(CollectionLocations, "Reporting locations are edited through the authorized reference-list route."),
+		lockedBasePolicy(CollectionFunds, "Reporting funds are edited through the authorized reference-list route."),
 		lockedBasePolicy(CollectionBankReconciliations, "Bank reconciliation records and journal links stay server-controlled."),
 		lockedBasePolicy("bank_import_profiles", "Statement mapping profiles stay server-controlled."),
 		lockedBasePolicy("bank_statement_imports", "Statement file uploads and import state stay server-controlled."),

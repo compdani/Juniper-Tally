@@ -77,7 +77,7 @@ func queueDueReminders(ctx context.Context, tx core.App, company *core.Record, a
 			) AS tier_id
 			FROM invoices i JOIN contacts c ON c.id = i.contact AND c.company = i.company
 			WHERE i.company = {:company} AND i.deleted_at = '' AND i.reminders_muted = 0
-				AND i.status IN ('posted', 'partial') AND i.total_cents > i.amount_paid_cents
+				AND i.status IN ('posted', 'partial') AND i.total_cents > i.amount_paid_cents + i.reconciled_cents
 				AND c.deleted_at = '' AND c.reminder_emails_enabled = 1 AND trim(c.email) != ''
 		)
 		SELECT invoice_id, tier_id FROM choices WHERE tier_id IS NOT NULL ORDER BY invoice_id

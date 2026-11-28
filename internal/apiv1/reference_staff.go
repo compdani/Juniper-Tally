@@ -144,6 +144,12 @@ func persistStaffReferenceList(
 		return persistTaxCode(e, app, tenant, existing)
 	case "asset-categories":
 		return persistAssetCategory(e, app, tenant, existing)
+	case "classifications":
+		return persistClassification(e, app, tenant, existing)
+	case "locations":
+		return persistLocation(e, app, tenant, existing)
+	case "funds":
+		return persistFund(e, app, tenant, existing)
 	default:
 		return 0, nil, &clientError{status: http.StatusNotFound, text: "The requested reference list wasn't found."}
 	}
@@ -166,6 +172,18 @@ func deleteStaffReferenceList(
 		return deleteTaxCode(e, app, tenant, nil)
 	case "asset-categories":
 		return deleteAssetCategory(e, app, tenant, nil)
+	case "classifications":
+		return deleteDimensionReference(e, app, tenant, nil, dimensionSpec{
+			collection: collectionClassifications, resourceType: resourceTypeClassification,
+		})
+	case "locations":
+		return deleteDimensionReference(e, app, tenant, nil, dimensionSpec{
+			collection: collectionLocations, resourceType: resourceTypeLocation,
+		})
+	case "funds":
+		return deleteDimensionReference(e, app, tenant, nil, dimensionSpec{
+			collection: collectionFunds, resourceType: resourceTypeFund, fund: true,
+		})
 	default:
 		return 0, nil, &clientError{status: http.StatusNotFound, text: "The requested reference list wasn't found."}
 	}
@@ -190,6 +208,15 @@ func findStaffReferenceList(app core.App, companyID, kind string, id int64) (*co
 	case "asset-categories":
 		rec, err := assetCategoryRecord(app, companyID, id)
 		return rec, editlock.ResourceAssetCategories, err
+	case "classifications":
+		rec, err := classificationRecord(app, companyID, id)
+		return rec, editlock.ResourceClassifications, err
+	case "locations":
+		rec, err := locationRecord(app, companyID, id)
+		return rec, editlock.ResourceLocations, err
+	case "funds":
+		rec, err := fundRecord(app, companyID, id)
+		return rec, editlock.ResourceFunds, err
 	default:
 		return nil, "", access.ErrCrossTenantRecord
 	}
@@ -207,6 +234,8 @@ func staffReferenceListID(kind, raw string) (int64, error) {
 		return taxCodeID(raw)
 	case "asset-categories":
 		return assetCategoryID(raw)
+	case "classifications", "locations", "funds":
+		return dimensionReferenceID(raw)
 	default:
 		return 0, access.ErrCrossTenantRecord
 	}

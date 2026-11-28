@@ -43,6 +43,23 @@ function makeFake() {
             },
           ],
         }
+      case 'classifications':
+        return {
+          kind,
+          items: [{ id: 31, record_id: 'cls-31', name: 'East Region', is_active: true }],
+        }
+      case 'locations':
+        return {
+          kind,
+          items: [{ id: 41, record_id: 'loc-41', name: 'Chapel A', is_active: true }],
+        }
+      case 'funds':
+        return {
+          kind,
+          items: [
+            { id: 51, record_id: 'fund-51', name: 'General Fund', fund_type: 'general', is_default: true, is_active: true },
+          ],
+        }
       case 'items':
         return {
           kind,
@@ -110,6 +127,25 @@ describe('SettingsListsView', () => {
     expect(table).toContain('GST')
     expect(table).toContain('5.00000%')
     expect(table).toContain('Yes')
+  })
+
+  it('lists the reporting-dimension tabs and their fund type', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="list-tab-classifications"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="list-table"]').text()).toContain('East Region')
+
+    await wrapper.get('[data-testid="list-tab-locations"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="list-table"]').text()).toContain('Chapel A')
+
+    await wrapper.get('[data-testid="list-tab-funds"]').trigger('click')
+    await flushPromises()
+    const table = wrapper.get('[data-testid="list-table"]').text()
+    expect(table).toContain('General Fund')
+    expect(table).toContain('General fund')
   })
 
   it('shows an empty state for a list without rows', async () => {

@@ -31,12 +31,23 @@ import {
   type ExpenseLineForm,
 } from '@/expenses/draft'
 import { taxLabelWithRate } from '@/expenses/tax'
+import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+} from '@/reference/api'
 
 const PAGE_SIZE = 25
 
-const props = defineProps<{ api?: ExpensesApi; locks?: ExpenseEditLocks }>()
+const props = defineProps<{ api?: ExpensesApi; locks?: ExpenseEditLocks; references?: Pick<ReferenceListsApi, 'get'> }>()
 const api = props.api ?? expensesApi
 const locks = props.locks ?? expenseEditLocks
+const references = props.references ?? referenceListsApi
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -594,6 +605,27 @@ async function resumeExpenseLock(): Promise<void> {
   lockState.value = 'lost'
 }
 
+async function loadDimensions(company: string): Promise<void> {
+  try {
+    const classes = await references.get<ClassificationRow>(company, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await references.get<LocationRow>(company, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await references.get<FundRow>(company, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
+  }
+}
+
 async function load(): Promise<void> {
   const generation = ++loadGeneration
   const message = flash
@@ -611,6 +643,7 @@ async function load(): Promise<void> {
   pendingVoid.value = false
   attempts = new Map()
   const requestSlug = slug.value
+  void loadDimensions(requestSlug)
   try {
     if (mode.value !== 'edit') {
       await releaseHeldLock()
@@ -1229,6 +1262,7 @@ onBeforeUnmount(() => {
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineDescription') }}</th>
               <th class="px-2 py-2 text-right font-medium">{{ t('expensesAmount') }}</th>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineTax') }}</th>
+              <th class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
               <th class="px-2 py-2 text-right font-medium">{{ t('documentTotal') }}</th>
               <th class="px-2 py-2"></th>
             </tr>
@@ -1300,7 +1334,23 @@ onBeforeUnmount(() => {
               <td class="px-2 py-2 text-right align-top font-mono" data-testid="line-total">
                 {{ money(previews[index]?.totalCents) }}
               </td>
-              <td class="px-2 py-2 text-right align-top">
+                            <td class="px-2 py-2 align-top">
+                <div class="grid gap-1">
+                  <select v-model.number="line.classId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                  <select v-model.number="line.locationId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                  <select v-model.number="line.fundId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineFund')" data-testid="line-fund">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </div>
+              </td>
+<td class="px-2 py-2 text-right align-top">
                 <button type="button" class="text-sm underline-offset-2 hover:underline" data-testid="remove-line" :disabled="lines.length <= 1" @click="removeLine(line.key)">
                   {{ t('expensesRemoveLine') }}
                 </button>

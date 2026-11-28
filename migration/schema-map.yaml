@@ -259,9 +259,9 @@ posting:
         fx_rate: {target: fx_rate, kind: decimal_text, precision: 18, scale: 8, source_nullable: true}
         foreign_debit_cents: {target: foreign_debit_cents, kind: cents, signed: false, source_nullable: false, default: 0}
         foreign_credit_cents: {target: foreign_credit_cents, kind: cents, signed: false, source_nullable: false, default: 0}
-        class_id: {target: class, kind: relation, collection: classifications, source_nullable: true, native: deferred, deferred_reason: "classifications is not created in the posting foundations migration"}
-        location_id: {target: location, kind: relation, collection: locations, source_nullable: true, native: deferred, deferred_reason: "locations is not created in the posting foundations migration"}
-        fund_id: {target: fund, kind: relation, collection: funds, source_nullable: true, native: deferred, deferred_reason: "funds is not created in the posting foundations migration"}
+        class_id: {target: class, kind: relation, collection: classifications, source_nullable: true}
+        location_id: {target: location, kind: relation, collection: locations, source_nullable: true}
+        fund_id: {target: fund, kind: relation, collection: funds, source_nullable: true}
       derived_fields:
         company: {kind: relation, collection: companies, from: journal_entry.company}
       indexes:
@@ -284,9 +284,6 @@ phase2:
     - journal_lines.contact
     - journal_lines.tax_code
     - journal_lines.bank_reconciliation
-    - journal_lines.class
-    - journal_lines.location
-    - journal_lines.fund
   posting_source_kinds: [bank_reconciliation, bank_statement_import, bill, bill_payment, cheque, credit_memo, currency_revaluation, customer_receipt, deposit, donation, expense, grant, invoice, opening_balance, pay_run, payroll_cheque, qbd_import, sales_receipt, stock_adjustment, tax_return, tax_return_payment, transfer, vendor_credit]
   operations:
     ll_audit_rows: {status: extended, migration: 1795700006_phase2_audit.go}

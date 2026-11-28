@@ -59,6 +59,7 @@ const COMPANY_ROUTES = new Set([
   'expenses-edit',
   'reports',
   'report-viewer',
+  'reports-memorized',
   'report-print',
   'report-sales-rep-detail',
   'report-contact-statement',

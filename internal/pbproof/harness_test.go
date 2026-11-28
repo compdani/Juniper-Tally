@@ -484,7 +484,31 @@ func (e *proofEnv) requestOTP(t *testing.T, collection, email string) string {
 	if otpID == "" {
 		t.Fatalf("request OTP: response has no otpId: %s", string(res.body))
 	}
+
+	// PocketBase stamps the OTP's sentTo field from the background mailer
+	// goroutine, after the message has already been captured. Native OTP
+	// completion only marks the record verified when sentTo matches its
+	// email, so redeeming the code the instant the mail appears can race that
+	// write and leave the AuthRule (verified = true) denying with 403.
+	// Wait for the OTP record itself to reflect the delivery before returning.
+	e.waitForOTPSentTo(t, otpID, email, 3*time.Second)
 	return otpID
+}
+
+func (e *proofEnv) waitForOTPSentTo(t *testing.T, otpID, email string, timeout time.Duration) {
+	t.Helper()
+
+	deadline := time.Now().Add(timeout)
+	for {
+		otp, err := e.app.FindOTPById(otpID)
+		if err == nil && strings.EqualFold(otp.SentTo(), email) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for OTP %s sentTo %q to persist", otpID, email)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (e *proofEnv) waitForMail(t *testing.T, to string, timeout time.Duration) string {

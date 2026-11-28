@@ -706,6 +706,8 @@ func buildBillPostingPlanInTx(
 		account      *core.Record
 		cents        Cents
 		descriptions []string
+		class        string
+		location     string
 	}
 	legOrder := make([]string, 0, len(lineRecs))
 	legsByAcc := make(map[string]*groupedExpenseLeg, len(lineRecs))
@@ -772,11 +774,11 @@ func buildBillPostingPlanInTx(
 			return billPostingPlan{}, err
 		}
 
-		grp, ok := legsByAcc[acc.Id]
+		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
 		if !ok {
-			grp = &groupedExpenseLeg{account: acc}
-			legsByAcc[acc.Id] = grp
-			legOrder = append(legOrder, acc.Id)
+			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
+			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
+			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
 		}
 		gross, err := lineSub.Add(grossUp)
 		if err != nil {
@@ -798,22 +800,26 @@ func buildBillPostingPlanInTx(
 	}
 
 	type billPostingLeg struct {
-		account *core.Record
-		foreign Cents
-		home    Cents
-		memo    string
-		agency  string
+		account  *core.Record
+		foreign  Cents
+		home     Cents
+		memo     string
+		agency   string
+		class    string
+		location string
 	}
 	legs := make([]billPostingLeg, 0, len(legOrder)+len(taxLegs))
-	for _, accID := range legOrder {
-		grp := legsByAcc[accID]
+	for _, legKey := range legOrder {
+		grp := legsByAcc[legKey]
 		if grp.cents == 0 {
 			continue
 		}
 		legs = append(legs, billPostingLeg{
-			account: grp.account,
-			foreign: grp.cents,
-			memo:    joinLineDescriptions(grp.descriptions),
+			account:  grp.account,
+			foreign:  grp.cents,
+			memo:     joinLineDescriptions(grp.descriptions),
+			class:    grp.class,
+			location: grp.location,
 		})
 	}
 	for _, tax := range taxLegs {
@@ -892,6 +898,8 @@ func buildBillPostingPlanInTx(
 			credit:    credit,
 			taxAgency: leg.agency,
 			memo:      leg.memo,
+			class:     leg.class,
+			location:  leg.location,
 		})
 		if isForeign {
 			var fDebit, fCredit int64

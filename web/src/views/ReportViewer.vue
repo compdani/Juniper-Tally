@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import { documentsApi } from '@/documents/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { filterLabel, reportFilter } from '@/reports/filters'
@@ -23,6 +24,8 @@ const error = ref('')
 const fileError = ref('')
 const loading = ref(true)
 const exporting = ref(false)
+const reconciling = ref(false)
+const reconciliationStatus = ref('')
 let identified = ''
 let exportRequest: AbortController | undefined
 
@@ -53,6 +56,7 @@ watch(() => [route.fullPath, key.value] as const, async (_, __, onCleanup) => {
   result.value = undefined
   error.value = ''
   fileError.value = ''
+  reconciliationStatus.value = ''
   const query = currentQuery()
   form.value = { ...query }
   const slug = company.value
@@ -85,6 +89,29 @@ async function applyFilters(): Promise<void> {
     if (value) query[name] = value
   }
   await router.push({ path: route.path, query })
+}
+
+async function reconcileSettled(): Promise<void> {
+  const slug = company.value
+  const report = key.value
+  const currentPath = route.fullPath
+  const collection = report === 'reports.open-invoices' ? 'invoices' : 'bills'
+  reconciling.value = true
+  reconciliationStatus.value = ''
+  fileError.value = ''
+  try {
+    const closed = await documentsApi.reconcileSettled(slug, collection)
+    if (route.fullPath !== currentPath) return
+    reconciliationStatus.value = closed.cents > 0
+      ? `Closed ${formatCents(closed.cents)} across ${closed.documents} documents.`
+      : 'No ledger-settled balances to close.'
+    const refreshed = await api.run(slug, report, currentQuery())
+    if (route.fullPath === currentPath) result.value = refreshed
+  } catch (err) {
+    if (route.fullPath === currentPath) fileError.value = reportMessage(err)
+  } finally {
+    reconciling.value = false
+  }
 }
 
 function changePage(page: number): void {
@@ -158,6 +185,10 @@ function totalText(key: string, value: ReportCell) {
         </p>
       </div>
       <div v-if="result" class="flex flex-wrap gap-2">
+        <button v-if="key === 'reports.open-invoices' || key === 'reports.open-bills'" type="button" :disabled="reconciling"
+          class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="reconcileSettled">
+          Close settled balances
+        </button>
         <button type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('csv')">
           Export CSV
         </button>
@@ -192,6 +223,7 @@ function totalText(key: string, value: ReportCell) {
       <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Run report</button>
     </form>
 
+    <Notice v-if="reconciliationStatus" class="mt-4" kind="status" :message="reconciliationStatus" />
     <Notice class="mt-4" kind="error" :message="error || fileError" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading report…</p>
 

@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -102,6 +103,9 @@ type V1JournalLineInput struct {
 	Memo               string `json:"memo"`
 	ContactID          int64  `json:"contact_id"`
 	TaxCodeID          int64  `json:"tax_code_id"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
 	CurrencyCode       string `json:"currency_code"`
 	FXRate             string `json:"fx_rate"`
 	ForeignDebitCents  Cents  `json:"foreign_debit_cents"`
@@ -827,6 +831,9 @@ func (s *Service) v1DeleteOrVoidInTx(txApp core.App, actor *access.Principal, co
 			"reversal_entry_no":  reversalEntryNo,
 		}
 		attachWarningAudit(voidAuditPayload, warnCheck)
+		if err := releaseJournalReconciliation(context.Background(), txApp, tenant, reversal.Id, nowUTC); err != nil {
+			return V1JournalDeleteResult{}, err
+		}
 		if err := writeAuditRow(txApp, tenant, nowUTC, auditActionVoided, entry.Id, voidAuditPayload); err != nil {
 			return V1JournalDeleteResult{}, err
 		}
@@ -953,6 +960,9 @@ type v1ResolvedLine struct {
 	fxRate             string
 	foreignDebitCents  Cents
 	foreignCreditCents Cents
+	classRecordID      string
+	locationRecordID   string
+	fundRecordID       string
 	derived            bool
 	origIndex          int
 }
@@ -994,6 +1004,7 @@ func validateAndResolveV1Save(
 	accountsByPublicID := make(map[int64]*core.Record, len(input.Lines))
 	contactsByPublicID := make(map[int64]*core.Record)
 	taxCodesByPublicID := make(map[int64]*core.Record)
+	dimensionRecords := make(map[string]*core.Record)
 
 	for i, line := range input.Lines {
 		prefix := fmt.Sprintf("lines.%d.", i)
@@ -1075,6 +1086,43 @@ func validateAndResolveV1Save(
 				}
 			}
 		}
+
+		for _, dimension := range []struct {
+			name       string
+			input      int64
+			collection string
+			mapKey     string
+		}{
+			{"class_id", line.ClassID, CollectionClassifications, "class"},
+			{"location_id", line.LocationID, CollectionLocations, "location"},
+			{"fund_id", line.FundID, CollectionFunds, "fund"},
+		} {
+			if dimension.input == 0 {
+				continue
+			}
+			key := dimension.mapKey + ":" + strconv.FormatInt(dimension.input, 10)
+			if dimension.input < 0 || dimension.input > MaxSafeCents {
+				addErr(prefix+dimension.name, "The selected id is invalid.")
+				continue
+			}
+			if _, loaded := dimensionRecords[key]; loaded {
+				continue
+			}
+			record, lookupErr := txApp.FindFirstRecordByFilter(
+				dimension.collection,
+				"company = {:company} && public_id = {:public_id}",
+				dbx.Params{"company": tenant.Company.Id, "public_id": dimension.input},
+			)
+			if lookupErr != nil {
+				if errors.Is(lookupErr, sql.ErrNoRows) {
+					addErr(prefix+dimension.name, "The selected id is invalid.")
+				} else {
+					return "", "", nil, nil, fmt.Errorf("lookup %s %d: %w", dimension.name, dimension.input, lookupErr)
+				}
+			} else {
+				dimensionRecords[key] = record
+			}
+		}
 	}
 
 	if len(fields) > 0 {
@@ -1152,6 +1200,9 @@ func validateAndResolveV1Save(
 		if taxCode := taxCodesByPublicID[line.TaxCodeID]; taxCode != nil {
 			resLine.taxCodeRecordID = taxCode.Id
 		}
+		resLine.classRecordID = dimensionRecordID(dimensionRecords, "class", line.ClassID)
+		resLine.locationRecordID = dimensionRecordID(dimensionRecords, "location", line.LocationID)
+		resLine.fundRecordID = dimensionRecordID(dimensionRecords, "fund", line.FundID)
 		resolved = append(resolved, resLine)
 	}
 
@@ -1551,6 +1602,16 @@ func computeV1DeltaFromExistingAndNew(
 	return deltas, nil
 }
 
+func dimensionRecordID(records map[string]*core.Record, kind string, publicID int64) string {
+	if publicID == 0 {
+		return ""
+	}
+	if record := records[kind+":"+strconv.FormatInt(publicID, 10)]; record != nil {
+		return record.Id
+	}
+	return ""
+}
+
 func createV1JournalLines(
 	txApp core.App,
 	companyID string,
@@ -1594,6 +1655,18 @@ func createV1JournalLines(
 			rec.Set("fx_rate", line.fxRate)
 			rec.Set("foreign_debit_cents", int64(line.foreignDebitCents))
 			rec.Set("foreign_credit_cents", int64(line.foreignCreditCents))
+		}
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", line.classRecordID},
+			{"location", line.locationRecordID},
+			{"fund", line.fundRecordID},
+		} {
+			if dimension.value != "" && linesCol.Fields.GetByName(dimension.field) != nil {
+				rec.Set(dimension.field, dimension.value)
+			}
 		}
 		rec.Set("line_order", i)
 		rec.Set("is_posted", posted)

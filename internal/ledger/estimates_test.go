@@ -174,14 +174,36 @@ func TestEstimateLineDiscountAndTruncation(t *testing.T) {
 	if fixed.SubtotalCents != 7500 || fixed.TaxCents != 375 || fixed.TotalCents != 7875 {
 		t.Fatalf("fixed discount totals = %+v", fixed)
 	}
-	// The shared invoice and sales-order line inputs have no discount column, so
-	// a discounted quote fails conversion instead of overstating the customer's
-	// document.
-	if _, err := e.svc.ConvertEstimateToInvoice(ctx, e.actor, e.company.Id, fixed.ID); !errors.Is(err, ledger.ErrInvalidDocument) {
-		t.Fatalf("discounted conversion err = %v, want invalid document", err)
+	// A discounted quote converts without overstating the customer's document:
+	// the stored computed discount and percentage carry onto the invoice line.
+	invoice, err := e.svc.ConvertEstimateToInvoice(ctx, e.actor, e.company.Id, fixed.ID)
+	if err != nil {
+		t.Fatalf("discounted invoice conversion: %v", err)
 	}
-	if _, err := e.svc.ConvertEstimateToSalesOrder(ctx, e.actor, e.company.Id, fixed.ID); !errors.Is(err, ledger.ErrInvalidDocument) {
-		t.Fatalf("discounted order conversion err = %v, want invalid document", err)
+	if invoice.SubtotalCents != 7500 || invoice.TaxCents != 375 || invoice.TotalCents != 7875 {
+		t.Fatalf("converted invoice totals = %+v", invoice)
+	}
+	if len(invoice.Lines) != 1 || invoice.Lines[0].LineSubtotalCents != 7500 ||
+		invoice.Lines[0].LineDiscountCents != 2500 || invoice.Lines[0].LineDiscountPct != "" {
+		t.Fatalf("converted invoice line = %+v", invoice.Lines)
+	}
+
+	orderEstimate, err := e.svc.SaveEstimate(ctx, e.actor, e.company.Id, e.input([]ledger.EstimateLineInput{{
+		AccountID: e.income, Description: "Fixed discount order", Quantity: "1", UnitPriceCents: 10000,
+		LineDiscountCents: 2500, TaxCodeID: e.gst.ID,
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := e.svc.ConvertEstimateToSalesOrder(ctx, e.actor, e.company.Id, orderEstimate.ID)
+	if err != nil {
+		t.Fatalf("discounted order conversion: %v", err)
+	}
+	if order.SubtotalCents != 7500 || order.TaxCents != 375 || order.TotalCents != 7875 {
+		t.Fatalf("converted sales order totals = %+v", order)
+	}
+	if len(order.Lines) != 1 || order.Lines[0].LineSubtotal != 7500 {
+		t.Fatalf("converted sales order line = %+v", order.Lines)
 	}
 }
 

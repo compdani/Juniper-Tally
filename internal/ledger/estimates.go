@@ -69,8 +69,7 @@ func EstimateIsEditable(stored string) bool {
 	return stored != EstimateStatusConverted
 }
 
-// EstimateLineInput is one estimate line. Class, location, and fund
-// dimensions have no Go collections yet and are not accepted.
+// EstimateLineInput is one estimate line.
 type EstimateLineInput struct {
 	AccountID          int64  `json:"account_id"`
 	Description        string `json:"description"`
@@ -82,6 +81,9 @@ type EstimateLineInput struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
 }
 
 // EstimateInput creates (ID==0) or replaces an estimate (ID>0). The stored
@@ -114,6 +116,9 @@ type EstimateLineResult struct {
 	UnitPriceCents     Cents  `json:"unit_price_cents"`
 	LineDiscountCents  Cents  `json:"line_discount_cents"`
 	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
 	LineSubtotalCents  Cents  `json:"line_subtotal_cents"`
 	LineTaxCents       Cents  `json:"line_tax_cents"`
 	SecondaryTaxCents  Cents  `json:"secondary_tax_cents"`
@@ -167,6 +172,12 @@ type estimateStoredLine struct {
 	itemPublicID      int64
 	taxCodePublicID   int64
 	secondaryPublicID int64
+	classRecordID     string
+	locationRecordID  string
+	fundRecordID      string
+	classPublicID     int64
+	locationPublicID  int64
+	fundPublicID      int64
 	description       string
 	serviceDate       string
 	quantity          string
@@ -548,9 +559,6 @@ func (s *Service) ConvertEstimateToInvoice(ctx context.Context, actor *access.Pr
 		if err != nil {
 			return err
 		}
-		if err := refuseDiscountedEstimateConversion(stored); err != nil {
-			return err
-		}
 		lines := make([]DocumentLineInput, 0, len(stored))
 		for _, ln := range stored {
 			lines = append(lines, DocumentLineInput{
@@ -561,6 +569,11 @@ func (s *Service) ConvertEstimateToInvoice(ctx context.Context, actor *access.Pr
 				ItemID:             ln.itemPublicID,
 				TaxCodeID:          ln.taxCodePublicID,
 				SecondaryTaxCodeID: ln.secondaryPublicID,
+				ClassID:            ln.classPublicID,
+				LocationID:         ln.locationPublicID,
+				FundID:             ln.fundPublicID,
+				LineDiscountCents:  ln.discountCents,
+				LineDiscountPct:    ln.discountPct,
 			})
 		}
 		customerPO := strings.TrimSpace(rec.GetString("customer_po"))
@@ -620,9 +633,6 @@ func (s *Service) ConvertEstimateToSalesOrder(ctx context.Context, actor *access
 		if err != nil {
 			return err
 		}
-		if err := refuseDiscountedEstimateConversion(stored); err != nil {
-			return err
-		}
 		lines := make([]SalesOrderLineInput, 0, len(stored))
 		for _, ln := range stored {
 			lines = append(lines, SalesOrderLineInput{
@@ -633,6 +643,11 @@ func (s *Service) ConvertEstimateToSalesOrder(ctx context.Context, actor *access
 				ItemID:             ln.itemPublicID,
 				TaxCodeID:          ln.taxCodePublicID,
 				SecondaryTaxCodeID: ln.secondaryPublicID,
+				ClassID:            ln.classPublicID,
+				LocationID:         ln.locationPublicID,
+				FundID:             ln.fundPublicID,
+				LineDiscountCents:  ln.discountCents,
+				LineDiscountPct:    ln.discountPct,
 			})
 		}
 		txService := NewServiceWithTaxCalculator(txApp, s.authorizer, s.taxCalculator)
@@ -658,19 +673,6 @@ func (s *Service) ConvertEstimateToSalesOrder(ctx context.Context, actor *access
 		return SalesOrderResult{}, txErr
 	}
 	return out, nil
-}
-
-// refuseDiscountedEstimateConversion stops a discounted quote from becoming an
-// invoice or sales order whose line inputs have no discount column. Converting
-// as-is would overstate the customer's document, so the conversion fails with a
-// clear message until those shared inputs carry a line discount.
-func refuseDiscountedEstimateConversion(lines []estimateStoredLine) error {
-	for i, line := range lines {
-		if line.discountCents != 0 {
-			return fmt.Errorf("%w: line %d has a discount; invoice and sales-order lines cannot store a line discount yet", ErrInvalidDocument, i+1)
-		}
-	}
-	return nil
 }
 
 func validateEstimateLineInTx(txApp core.App, companyID string, index int, input EstimateLineInput) (estimateStoredLine, error) {
@@ -739,15 +741,27 @@ func validateEstimateLineInTx(txApp core.App, companyID string, index int, input
 	if err != nil {
 		return estimateStoredLine{}, err
 	}
+	dimensions, err := resolveDocumentDimensions(txApp, companyID, DocumentLineInput{
+		ClassID: input.ClassID, LocationID: input.LocationID, FundID: input.FundID,
+	})
+	if err != nil {
+		return estimateStoredLine{}, err
+	}
 	return estimateStoredLine{
 		accountRecordID:   acc.Id,
 		itemRecordID:      itemRecordID,
 		taxCodeRecordID:   taxCodeRecordID,
 		secondaryRecordID: secondaryRecordID,
+		classRecordID:     dimensions.classRecordID,
+		locationRecordID:  dimensions.locationRecordID,
+		fundRecordID:      dimensions.fundRecordID,
 		accountPublicID:   int64(acc.GetFloat("public_id")),
 		itemPublicID:      input.ItemID,
 		taxCodePublicID:   input.TaxCodeID,
 		secondaryPublicID: input.SecondaryTaxCodeID,
+		classPublicID:     dimensions.classPubID,
+		locationPublicID:  dimensions.locationPubID,
+		fundPublicID:      dimensions.fundPubID,
 		description:       strings.TrimSpace(input.Description),
 		serviceDate:       serviceDate,
 		quantity:          qty,
@@ -835,6 +849,18 @@ func saveEstimateLinesInTx(txApp core.App, companyID, estimateID string, lines [
 		rec.Set("secondary_tax_cents", int64(ln.secondaryTax))
 		rec.Set("line_total_cents", int64(ln.lineTotal))
 		rec.Set("line_order", ln.lineOrder)
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", ln.classRecordID},
+			{"location", ln.locationRecordID},
+			{"fund", ln.fundRecordID},
+		} {
+			if dimension.value != "" {
+				rec.Set(dimension.field, dimension.value)
+			}
+		}
 		if err := txApp.Save(rec); err != nil {
 			return fmt.Errorf("save estimate line: %w", err)
 		}
@@ -865,6 +891,9 @@ func loadEstimateStoredLinesInTx(txApp core.App, companyID, estimateID string) (
 			itemPublicID:      lookupRecordPublicID(txApp, CollectionItems, rec.GetString("item")),
 			taxCodePublicID:   lookupRecordPublicID(txApp, CollectionTaxCodes, rec.GetString("tax_code")),
 			secondaryPublicID: lookupRecordPublicID(txApp, CollectionTaxCodes, rec.GetString("secondary_tax_code")),
+			classPublicID:     lookupRecordPublicID(txApp, CollectionClassifications, rec.GetString("class")),
+			locationPublicID:  lookupRecordPublicID(txApp, CollectionLocations, rec.GetString("location")),
+			fundPublicID:      lookupRecordPublicID(txApp, CollectionFunds, rec.GetString("fund")),
 			description:       rec.GetString("description"),
 			serviceDate:       rec.GetString("service_date"),
 			quantity:          rec.GetString("quantity"),
@@ -899,6 +928,9 @@ func loadEstimateResultInTx(txApp core.App, company *core.Record, rec *core.Reco
 			ItemID:             ln.itemPublicID,
 			TaxCodeID:          ln.taxCodePublicID,
 			SecondaryTaxCodeID: ln.secondaryPublicID,
+			ClassID:            ln.classPublicID,
+			LocationID:         ln.locationPublicID,
+			FundID:             ln.fundPublicID,
 			Description:        ln.description,
 			ServiceDate:        ln.serviceDate,
 			Quantity:           ln.quantity,

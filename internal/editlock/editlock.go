@@ -38,6 +38,12 @@ const (
 	ResourcePaymentMethods  = "payment_methods"
 	ResourceTaxAgencies     = "tax_agencies"
 	ResourceTaxCodes        = "tax_codes"
+	// ResourceClassifications, ResourceLocations and ResourceFunds are the
+	// shared reference-list leases. The Vue settings tabs take them; there is
+	// no REST v1 route or machine write scope.
+	ResourceClassifications = "classifications"
+	ResourceLocations       = "locations"
+	ResourceFunds           = "funds"
 	// ResourceContacts is the shared Contact lease. Customers, vendors, and
 	// employees are role views of one row, so they take and block one lock.
 	ResourceContacts = "contacts"
@@ -147,6 +153,9 @@ func SupportedResources() []string {
 		ResourceCompanies,
 		ResourcePurchaseOrders,
 		ResourceVendorCredits,
+		ResourceClassifications,
+		ResourceLocations,
+		ResourceFunds,
 		ResourceEstimates,
 	}
 }
@@ -161,7 +170,8 @@ func Supports(resource string) bool {
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
 		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies,
-		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates:
+		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates,
+		ResourceClassifications, ResourceLocations, ResourceFunds:
 		return true
 	default:
 		return false
@@ -190,6 +200,12 @@ func Noun(resource string) string {
 		return "tax agency"
 	case ResourceTaxCodes:
 		return "tax code"
+	case ResourceClassifications:
+		return "class"
+	case ResourceLocations:
+		return "location"
+	case ResourceFunds:
+		return "fund"
 	case ResourceContacts:
 		return "contact"
 	case ResourceDeposits:
@@ -332,7 +348,8 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		// document_kind to one of these.
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors}, true
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
-		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems:
+		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems,
+		ResourceClassifications, ResourceLocations, ResourceFunds:
 		return []auth.Section{auth.SectionLists}, true
 	case ResourceCompanies:
 		return []auth.Section{auth.SectionSettings}, true

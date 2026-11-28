@@ -39,6 +39,7 @@ export interface InvoiceSummary {
   tax_cents: number
   total_cents: number
   amount_paid_cents: number
+  reconciled_cents?: number
   memo: string
   updated: string
 }
@@ -52,6 +53,13 @@ export interface DocumentLineInput {
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
+  line_markup_cents?: number
+  line_markup_pct?: string
 }
 
 export interface DocumentLineResult {
@@ -64,6 +72,13 @@ export interface DocumentLineResult {
   line_tax_cents: number
   line_total_cents: number
   line_order: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
+  line_markup_cents?: number
+  line_markup_pct?: string
 }
 
 export interface InvoiceWritePayload {
@@ -176,6 +191,9 @@ export interface SalesReceiptOptions {
   tax_codes: { id: number; code: string; rate: string; is_active: boolean }[]
   items: (CatalogSalesItem & { active: boolean })[]
   bundle_components: { bundle_id: number; item_id: number; quantity: string }[]
+  classes?: { id: number; name: string }[]
+  locations?: { id: number; name: string }[]
+  funds?: { id: number; name: string }[]
 }
 
 export interface SalesReceiptsApi {
@@ -234,6 +252,7 @@ export interface BillSummary {
   tax_cents: number
   total_cents: number
   amount_paid_cents: number
+  reconciled_cents?: number
   currency_code?: string
   memo: string
   updated: string
@@ -327,6 +346,11 @@ export interface PurchaseOrderLineInput {
   description: string
   quantity: string
   unit_price_cents: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
@@ -360,6 +384,11 @@ export interface PurchaseOrderLineResult {
   line_order: number
   qty_billed: string
   qty_backordered: string
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
 }
 
 export interface PurchaseOrderResult {
@@ -397,6 +426,11 @@ export interface VendorCreditLineInput {
   description: string
   quantity: string
   unit_price_cents: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
   service_date?: string
   item_id?: number
   tax_code_id?: number
@@ -429,6 +463,11 @@ export interface VendorCreditLineResult {
   secondary_tax_cents: number
   line_total_cents: number
   line_order: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
+  line_discount_cents?: number
+  line_discount_pct?: string
 }
 
 export interface VendorCreditResult {
@@ -460,6 +499,7 @@ export interface VendorCreditListResponse {
 export interface DocumentsApi {
   listInvoices(slug: string): Promise<InvoiceListResponse>
   createInvoice(slug: string, payload: InvoiceWritePayload): Promise<InvoiceResult>
+  reconcileSettled(slug: string, collection: 'invoices' | 'bills', id?: number): Promise<{ cents: number; documents: number }>
   runInvoiceAction(slug: string, id: number, action: DocumentAction): Promise<InvoiceResult>
   listCreditMemos(slug: string): Promise<CreditMemoListResponse>
   createCreditMemo(slug: string, payload: CreditMemoWritePayload): Promise<CreditMemoResult>
@@ -656,6 +696,13 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
 
     createInvoice(slug, payload) {
       return json<InvoiceResult>(documentPath(slug, 'invoices'), 'POST', payload)
+    },
+
+    reconcileSettled(slug, collection, id) {
+      const path = id === undefined
+        ? `${companyBase(slug)}/reports/open-${collection}/reconcile`
+        : `${documentPath(slug, collection, id)}/actions/reconcile`
+      return json<{ cents: number; documents: number }>(path, 'POST')
     },
 
     runInvoiceAction(slug, id, action) {

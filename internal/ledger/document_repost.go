@@ -215,18 +215,6 @@ func liveInvoiceAppliedCents(txApp core.App, companyID, invoiceID string) (int64
 	return paid, nil
 }
 
-func recomputeInvoiceStatus(inv *core.Record, paid, total int64) {
-	switch {
-	case paid <= 0:
-		inv.Set("status", "posted")
-	case paid >= total:
-		inv.Set("status", "paid")
-	default:
-		inv.Set("status", "partial")
-	}
-	inv.Set("amount_paid_cents", paid)
-}
-
 func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, lineRecs []*core.Record) ([]subledgerJournalLine, error) {
 	arAcc := book.systemBySubtype("accounts_receivable")
 	if arAcc == nil {
@@ -258,9 +246,9 @@ func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, li
 			return nil, fmt.Errorf("%w: invoice line account missing", ErrInvalidDocument)
 		}
 		if sub > 0 {
-			jLines = append(jLines, subledgerJournalLine{account: acc, credit: sub, memo: lr.GetString("description")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, credit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
 		} else {
-			jLines = append(jLines, subledgerJournalLine{account: acc, debit: -sub, memo: lr.GetString("description")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, debit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
 		}
 	}
 	taxLegs, err := salesTaxLegs(txApp, book, lineRecs, false)
@@ -291,9 +279,9 @@ func creditMemoJournalLines(txApp core.App, book *accountBook, cm *core.Record, 
 			return nil, fmt.Errorf("%w: credit memo line account missing", ErrInvalidDocument)
 		}
 		if sub > 0 {
-			jLines = append(jLines, subledgerJournalLine{account: acc, debit: sub, memo: lr.GetString("description")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, debit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
 		} else {
-			jLines = append(jLines, subledgerJournalLine{account: acc, credit: -sub, memo: lr.GetString("description")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, credit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
 		}
 	}
 	taxLegs, err := salesTaxLegs(txApp, book, lineRecs, true)
@@ -401,7 +389,8 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err := repostSubledgerJournal(txApp, tenant, journalID, invDate, "Invoice "+inv.GetString("invoice_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
-	recomputeInvoiceStatus(inv, applied, total)
+	inv.Set("amount_paid_cents", applied)
+	updateSettlementStatus(inv)
 	if err := txApp.Save(inv); err != nil {
 		return fmt.Errorf("save reposted invoice: %w", err)
 	}
@@ -632,7 +621,7 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 		if err != nil {
 			return err
 		}
-		if live > int64(invoice.GetFloat("total_cents")) {
+		if live+invoice.GetInt64("reconciled_cents") > invoice.GetInt64("total_cents") {
 			return fmt.Errorf("%w: application exceeds the remaining balance on invoice %s", ErrDocumentConflict, invoice.GetString("invoice_no"))
 		}
 	}

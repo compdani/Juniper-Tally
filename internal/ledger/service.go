@@ -788,6 +788,9 @@ func (s *Service) handleVoid(txApp core.App, tenant *access.AuthorizedTenant, cm
 		"reversal_entry_no":  reversalEntryNo,
 	}
 	attachWarningAudit(voidAuditPayload, warnCheck)
+	if err := releaseJournalReconciliation(context.Background(), txApp, tenant, reversal.Id, nowUTC); err != nil {
+		return Result{}, err
+	}
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionVoided, original.Id, voidAuditPayload); err != nil {
 		return Result{}, err
 	}
@@ -968,11 +971,14 @@ func (s *Service) handleReverse(txApp core.App, tenant *access.AuthorizedTenant,
 // ---------------------------------------------------------------------------
 
 type validatedLine struct {
-	accountPublicID int64
-	debit           Cents
-	credit          Cents
-	memo            string
-	contactRecordID string
+	accountPublicID  int64
+	debit            Cents
+	credit           Cents
+	memo             string
+	contactRecordID  string
+	classRecordID    string
+	locationRecordID string
+	fundRecordID     string
 }
 
 func parseRequiredDate(raw string) (DateOnly, error) {
@@ -1548,6 +1554,18 @@ func createJournalLinesFromInput(
 		if line.contactRecordID != "" {
 			rec.Set("contact", line.contactRecordID)
 		}
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", line.classRecordID},
+			{"location", line.locationRecordID},
+			{"fund", line.fundRecordID},
+		} {
+			if dimension.value != "" && linesCol.Fields.GetByName(dimension.field) != nil {
+				rec.Set(dimension.field, dimension.value)
+			}
+		}
 		rec.Set("line_order", i)
 		rec.Set("is_posted", posted)
 		rec.Set("entry_date", string(entryDate))
@@ -1657,6 +1675,9 @@ type canonicalLineInput struct {
 	CreditCents Cents  `json:"credit_cents"`
 	Memo        string `json:"memo"`
 	ContactID   int64  `json:"contact_id,omitempty"`
+	ClassID     int64  `json:"class_id,omitempty"`
+	LocationID  int64  `json:"location_id,omitempty"`
+	FundID      int64  `json:"fund_id,omitempty"`
 }
 
 func hashCanonicalCommand(cmd Command) (string, error) {
@@ -1668,6 +1689,9 @@ func hashCanonicalCommand(cmd Command) (string, error) {
 			CreditCents: l.CreditCents,
 			Memo:        l.Memo,
 			ContactID:   l.ContactID,
+			ClassID:     l.ClassID,
+			LocationID:  l.LocationID,
+			FundID:      l.FundID,
 		}
 	}
 	payload := canonicalCommand{

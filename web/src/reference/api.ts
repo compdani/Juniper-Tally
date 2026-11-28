@@ -18,6 +18,9 @@ export type ReferenceListKind =
   | 'payment-methods'
   | 'tax-agencies'
   | 'tax-codes'
+  | 'classifications'
+  | 'locations'
+  | 'funds'
   | 'item-categories'
   | 'asset-categories'
   | 'items'
@@ -64,6 +67,31 @@ export interface ItemCategoryRow {
   id: number
   record_id: string
   name: string
+}
+
+export interface ClassificationRow {
+  id: number
+  record_id: string
+  name: string
+  is_active: boolean
+}
+
+export interface LocationRow {
+  id: number
+  record_id: string
+  name: string
+  is_active: boolean
+}
+
+export type FundType = 'general' | 'restricted' | 'endowment'
+
+export interface FundRow {
+  id: number
+  record_id: string
+  name: string
+  fund_type: FundType
+  is_default: boolean
+  is_active: boolean
 }
 
 export interface AssetCategoryRow {

@@ -67,6 +67,9 @@ type journalTemplateLine struct {
 	DebitCents  ledger.Cents `db:"debit_cents" json:"debit_cents"`
 	CreditCents ledger.Cents `db:"credit_cents" json:"credit_cents"`
 	Memo        string       `db:"memo" json:"memo"`
+	ClassID     int64        `db:"class_id" json:"class_id,omitempty"`
+	LocationID  int64        `db:"location_id" json:"location_id,omitempty"`
+	FundID      int64        `db:"fund_id" json:"fund_id,omitempty"`
 }
 
 type journalTemplateDetail struct {
@@ -81,10 +84,13 @@ type journalTemplateInput struct {
 }
 
 type journalTemplateLineInput struct {
-	AccountID int64       `json:"account_id"`
-	Debit     interface{} `json:"debit"`
-	Credit    interface{} `json:"credit"`
-	Memo      string      `json:"memo"`
+	AccountID  int64       `json:"account_id"`
+	Debit      interface{} `json:"debit"`
+	Credit     interface{} `json:"credit"`
+	Memo       string      `json:"memo"`
+	ClassID    int64       `json:"class_id"`
+	LocationID int64       `json:"location_id"`
+	FundID     int64       `json:"fund_id"`
 }
 
 func listJournalTemplates(e *core.RequestEvent, policy *access.Access) error {
@@ -324,6 +330,9 @@ func createJournalFromTemplate(e *core.RequestEvent, policy *access.Access, serv
 			DebitCents:  line.DebitCents,
 			CreditCents: line.CreditCents,
 			Memo:        line.Memo,
+			ClassID:     line.ClassID,
+			LocationID:  line.LocationID,
+			FundID:      line.FundID,
 		})
 	}
 	if len(lines) < 2 {
@@ -358,6 +367,9 @@ type journalTemplateLineWrite struct {
 	debitCents  ledger.Cents
 	creditCents ledger.Cents
 	memo        string
+	classID     int64
+	locationID  int64
+	fundID      int64
 }
 
 func resolveJournalTemplate(app core.App, companyID string, body *journalTemplateInput) (journalTemplateWrite, map[string][]string) {
@@ -405,6 +417,34 @@ func resolveJournalTemplate(app core.App, companyID string, body *journalTemplat
 		line.memo = strings.TrimSpace(raw.Memo)
 		if len(line.memo) > 65535 || strings.ContainsRune(line.memo, 0) {
 			fields[prefix+".memo"] = []string{"The memo is invalid."}
+		}
+		for _, dimension := range []struct {
+			field      string
+			input      int64
+			collection string
+			target     *int64
+		}{
+			{"class_id", raw.ClassID, ledger.CollectionClassifications, &line.classID},
+			{"location_id", raw.LocationID, ledger.CollectionLocations, &line.locationID},
+			{"fund_id", raw.FundID, ledger.CollectionFunds, &line.fundID},
+		} {
+			if dimension.input == 0 {
+				continue
+			}
+			if dimension.input < 0 || dimension.input > ledger.MaxSafeCents {
+				fields[prefix+"."+dimension.field] = []string{"The selected value is invalid."}
+				continue
+			}
+			record, err := app.FindFirstRecordByFilter(dimension.collection,
+				"company = {:company} && public_id = {:id}",
+				dbx.Params{"company": companyID, "id": dimension.input})
+			if errors.Is(err, sql.ErrNoRows) || record == nil {
+				fields[prefix+"."+dimension.field] = []string{"The selected value is invalid."}
+			} else if err != nil {
+				fields[prefix+"."+dimension.field] = []string{"The selected value could not be checked."}
+			} else {
+				*dimension.target = dimension.input
+			}
 		}
 		write.lines = append(write.lines, line)
 	}
@@ -492,6 +532,26 @@ func replaceJournalTemplateLines(app core.App, companyID, templateID string, lin
 		rec.Set("credit_cents", int64(line.creditCents))
 		rec.Set("memo", line.memo)
 		rec.Set("line_order", index)
+		for _, dimension := range []struct {
+			field      string
+			publicID   int64
+			collection string
+		}{
+			{"class", line.classID, ledger.CollectionClassifications},
+			{"location", line.locationID, ledger.CollectionLocations},
+			{"fund", line.fundID, ledger.CollectionFunds},
+		} {
+			if dimension.publicID == 0 {
+				continue
+			}
+			related, err := app.FindFirstRecordByFilter(dimension.collection,
+				"company = {:company} && public_id = {:id}",
+				dbx.Params{"company": companyID, "id": dimension.publicID})
+			if err != nil {
+				return err
+			}
+			rec.Set(dimension.field, related.Id)
+		}
 		if err := app.Save(rec); err != nil {
 			return err
 		}
@@ -529,10 +589,19 @@ func projectJournalTemplate(app core.App, rec *core.Record) (journalTemplateDeta
 	detail.LineCount = count
 	err := app.DB().NewQuery(`
 		SELECT COALESCE(account.public_id, 0) AS account_id,
-		       line.debit_cents, line.credit_cents, line.memo
+		       line.debit_cents, line.credit_cents, line.memo,
+		       COALESCE(class.public_id, 0) AS class_id,
+		       COALESCE(location.public_id, 0) AS location_id,
+		       COALESCE(fund.public_id, 0) AS fund_id
 		FROM journal_entry_template_lines AS line
 		LEFT JOIN accounts AS account
 		  ON account.id = line.account AND account.company = line.company
+		LEFT JOIN classifications AS class
+		  ON class.id = line.class AND class.company = line.company
+		LEFT JOIN locations AS location
+		  ON location.id = line.location AND location.company = line.company
+		LEFT JOIN funds AS fund
+		  ON fund.id = line.fund AND fund.company = line.company
 		WHERE line.template = {:template}
 		ORDER BY line.line_order, line.id
 	`).Bind(dbx.Params{"template": rec.Id}).All(&detail.Lines)

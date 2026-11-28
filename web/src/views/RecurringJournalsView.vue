@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -22,6 +22,13 @@ import {
   type JournalTemplateSummary,
 } from '@/journalTemplates/api'
 import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+} from '@/reference/api'
+import {
   recurringApi,
   RecurringApiError,
   type RecurringApi,
@@ -34,6 +41,7 @@ import {
 } from '@/recurring/api'
 
 const props = defineProps<{
+  references?: Pick<ReferenceListsApi, 'get'>
   api?: RecurringApi
   accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
   templatesApi?: Pick<JournalTemplatesApi, 'list' | 'get'>
@@ -43,6 +51,7 @@ const props = defineProps<{
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const templatesApi = props.templatesApi ?? journalTemplatesApi
+const references = props.references ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -56,6 +65,35 @@ const lock = useServerEditLock({
   onError: (err) => {
     errorText.value = err instanceof Error ? err.message : t('recurringUnexpectedError')
   },
+})
+
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
+
+async function loadDimensions(): Promise<void> {
+  try {
+    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await references.get<LocationRow>(slug.value, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await references.get<FundRow>(slug.value, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
+  }
+}
+
+onMounted(() => {
+  void loadDimensions()
 })
 
 const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
@@ -82,6 +120,9 @@ interface LineState {
   debit: string
   credit: string
   memo: string
+  classId: number | null
+  locationId: number | null
+  fundId: number | null
 }
 
 const form = reactive({
@@ -106,7 +147,7 @@ function todayDay(): number {
 }
 
 function emptyLine(): LineState {
-  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '' }
+  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '', classId: null, locationId: null, fundId: null }
 }
 
 function resetForm(): void {
@@ -141,6 +182,9 @@ function fillForm(record: RecurringJournal): void {
         debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
         credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
         memo: line.memo ?? '',
+        classId: line.class_id ?? null,
+        locationId: line.location_id ?? null,
+        fundId: line.fund_id ?? null,
       }))
     : [emptyLine(), emptyLine()]
 }
@@ -339,6 +383,9 @@ async function copyTemplate(): Promise<void> {
           debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
           memo: line.memo ?? '',
+          classId: line.class_id ?? null,
+          locationId: line.location_id ?? null,
+          fundId: line.fund_id ?? null,
         }))
       : [emptyLine(), emptyLine()]
   } catch (err) {
@@ -419,6 +466,9 @@ function buildPayload(extra: Partial<RecurringJournalInput> = {}): RecurringJour
       debit_cents: parseDecimalToCents(line.debit) ?? 0,
       credit_cents: parseDecimalToCents(line.credit) ?? 0,
       memo: line.memo.trim(),
+      ...(line.classId ? { class_id: line.classId } : {}),
+      ...(line.locationId ? { location_id: line.locationId } : {}),
+      ...(line.fundId ? { fund_id: line.fundId } : {}),
     })),
     ...extra,
   }
@@ -806,6 +856,7 @@ watch(
                 <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsCredit') }}</th>
                 <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsLineMemo') }}</th>
+                <th class="px-3 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-3 py-2"></th>
               </tr>
             </thead>
@@ -855,6 +906,22 @@ watch(
                     type="text"
                     :data-testid="`recurring-journal-line-memo-${index}`"
                   />
+                </td>
+                <td class="px-3 py-2">
+                  <div class="grid gap-1">
+                    <select v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-journal-class-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-journal-location-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.fundId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-journal-fund-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                  </div>
                 </td>
                 <td class="px-3 py-2 text-right">
                   <button

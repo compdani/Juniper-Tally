@@ -417,9 +417,7 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		bill.Set("has_home_total_cents", true)
 		bill.Set("home_total_cents", int64(plan.controlHome))
 	}
-	paid := int64(bill.GetFloat("amount_paid_cents"))
-	total := int64(bill.GetFloat("total_cents"))
-	recomputeInvoiceStatus(bill, paid, total)
+	updateSettlementStatus(bill)
 	if err := txApp.Save(bill); err != nil {
 		return err
 	}
@@ -431,7 +429,7 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		"journal_before": before,
 		"journal_after":  after,
 		"bill_no":        bill.GetString("bill_no"),
-		"total_cents":    total,
+		"total_cents":    bill.GetInt64("total_cents"),
 	})
 }
 

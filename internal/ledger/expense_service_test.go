@@ -959,13 +959,14 @@ func TestExpenseServiceVoidReconciliationLocksTaxAndPeriodGuards(t *testing.T) {
 }
 
 // TestExpenseServiceExplicitFeatureLimits verifies that Laravel Expense
-// capabilities not yet ready (dimensions and attachments) are advertised via
+// capabilities not yet ready (attachments) are advertised via
 // ExpenseFeatureLimits and rejected fail-closed with typed
-// ExpenseUnsupportedFeatureError without mutating state.
+// ExpenseUnsupportedFeatureError without mutating state. Line dimensions are
+// now stored and posted.
 func TestExpenseServiceExplicitFeatureLimits(t *testing.T) {
 	limits := ledger.ExpenseFeatureLimits()
-	if len(limits) != 2 {
-		t.Fatalf("ExpenseFeatureLimits len = %d, want 2", len(limits))
+	if len(limits) != 1 {
+		t.Fatalf("ExpenseFeatureLimits len = %d, want 1", len(limits))
 	}
 	seen := map[string]bool{}
 	for _, l := range limits {
@@ -975,7 +976,6 @@ func TestExpenseServiceExplicitFeatureLimits(t *testing.T) {
 		seen[l.Feature] = true
 	}
 	for _, want := range []string{
-		ledger.ExpenseFeatureDimensions,
 		ledger.ExpenseFeatureAttachments,
 	} {
 		if !seen[want] {
@@ -992,32 +992,66 @@ func TestExpenseServiceExplicitFeatureLimits(t *testing.T) {
 	insertBankRecTestAccount(t, env, env.company, 8502, "1015", "USD Bank", "asset", "bank", "debit", "USD")
 	insertBankRecTestAccount(t, env, env.company, 8503, "6010", "Software", "expense", "expense", "debit", "")
 
-	// 1. Dimensions: class_id, location_id, fund_id each fail closed.
-	for name, line := range map[string]ledger.ExpenseLineInput{
-		"class_id":    {AccountID: 8503, AmountCents: 1000, ClassID: int64Ptr(1)},
-		"location_id": {AccountID: 8503, AmountCents: 1000, LocationID: int64Ptr(2)},
-		"fund_id":     {AccountID: 8503, AmountCents: 1000, FundID: int64Ptr(3)},
+	// 1. Dimensions: class, location and fund are stored on the expense line.
+	dimensionIDs := map[string]int64{}
+	for index, spec := range []struct{ collection, name string }{
+		{"classifications", "Field Ops"},
+		{"locations", "Downtown"},
+		{"funds", "General Fund"},
 	} {
-		t.Run("dimension_"+name, func(t *testing.T) {
-			_, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{
-				PaymentAccountID: 8501,
-				ExpenseDate:      "2026-06-15",
-				PayeeName:        "Dimension Vendor",
-				Lines:            []ledger.ExpenseLineInput{line},
-			})
-			assertExpenseFeatureLimitErr(t, err, ledger.ExpenseFeatureDimensions)
-		})
+		col, err := env.app.FindCollectionByNameOrId(spec.collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := core.NewRecord(col)
+		rec.Set("public_id", int64(9001+index))
+		rec.Set("company", env.company.Id)
+		rec.Set("name", spec.name)
+		rec.Set("is_active", true)
+		if spec.collection == "funds" {
+			rec.Set("fund_type", "general")
+		}
+		if err := env.app.Save(rec); err != nil {
+			t.Fatalf("save %s: %v", spec.collection, err)
+		}
+		dimensionIDs[spec.collection] = int64(9001 + index)
+	}
+	savedExpense, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{
+		PaymentAccountID: 8501,
+		ExpenseDate:      "2026-06-15",
+		PayeeName:        "Dimension Vendor",
+		Lines: []ledger.ExpenseLineInput{{
+			AccountID: 8503, AmountCents: 1000,
+			ClassID:    int64Ptr(dimensionIDs["classifications"]),
+			LocationID: int64Ptr(dimensionIDs["locations"]),
+			FundID:     int64Ptr(dimensionIDs["funds"]),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("dimensioned expense: %v", err)
+	}
+	if len(savedExpense.Lines) != 1 || savedExpense.Lines[0].ClassID != dimensionIDs["classifications"] ||
+		savedExpense.Lines[0].LocationID != dimensionIDs["locations"] || savedExpense.Lines[0].FundID != dimensionIDs["funds"] {
+		t.Fatalf("dimensioned expense line = %+v", savedExpense.Lines)
+	}
+	if rec, err := env.app.FindRecordById(ledger.CollectionExpenses, savedExpense.RecordID); err != nil {
+		t.Fatal(err)
+	} else if err := env.app.Delete(rec); err != nil {
+		t.Fatal(err)
 	}
 
 	// 2. Attachments fail closed.
-	_, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{
+	if _, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{
 		PaymentAccountID: 8501,
 		ExpenseDate:      "2026-06-15",
 		PayeeName:        "Receipt Vendor",
 		AttachmentIDs:    []int64{42},
 		Lines:            []ledger.ExpenseLineInput{{AccountID: 8503, AmountCents: 1000}},
-	})
-	assertExpenseFeatureLimitErr(t, err, ledger.ExpenseFeatureAttachments)
+	}); err == nil {
+		t.Fatal("expected attachments to stay refused")
+	} else {
+		assertExpenseFeatureLimitErr(t, err, ledger.ExpenseFeatureAttachments)
+	}
 
 	// 3. Mismatched CurrencyCode or FXRate on a home-currency payment account fail validation.
 	if _, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{

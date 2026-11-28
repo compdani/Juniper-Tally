@@ -36,6 +36,11 @@ type SalesOrderLineInput struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents,omitempty"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
 }
 
 // SalesOrderInput creates (ID==0) or replaces an open sales order (ID>0).
@@ -64,6 +69,9 @@ type SalesOrderLineResult struct {
 	LineSubtotal   Cents  `json:"line_subtotal_cents"`
 	LineTax        Cents  `json:"line_tax_cents"`
 	LineTotal      Cents  `json:"line_total_cents"`
+	ClassID        int64  `json:"class_id,omitempty"`
+	LocationID     int64  `json:"location_id,omitempty"`
+	FundID         int64  `json:"fund_id,omitempty"`
 }
 
 // SalesOrderResult is one sales order. Status is the stored value; callers
@@ -185,6 +193,16 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			if err != nil {
 				return fmt.Errorf("%w: sales order line amount overflow", ErrInvalidDocument)
 			}
+			if err := validateLineAdjustments(DocumentLineInput{
+				LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
+			}); err != nil {
+				return err
+			}
+			adjusted, err := applyLineAdjustments(sub, ln.LineDiscountCents, ln.LineDiscountPct, 0, "")
+			if err != nil {
+				return err
+			}
+			sub = adjusted.subtotal
 			var primary, secondary Cents
 			var taxID, secondaryID, itemID string
 			if ln.TaxCodeID != 0 {
@@ -222,6 +240,8 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			docLines = append(docLines, DocumentLineInput{
 				AccountID: ln.AccountID, Description: ln.Description,
 				Quantity: qty, UnitPriceCents: ln.UnitPriceCents, LineTaxCents: combined,
+				ClassID: ln.ClassID, LocationID: ln.LocationID, FundID: ln.FundID,
+				LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
 			})
 			taxes = append(taxes, lineTax{primary: primary, secondary: secondary, itemID: itemID, taxID: taxID, secondaryID: secondaryID})
 		}
@@ -493,6 +513,8 @@ func (s *Service) FulfillSalesOrder(ctx context.Context, actor *access.Principal
 			docLines = append(docLines, DocumentLineInput{
 				AccountID: ln.accountPublicID, Description: ln.description,
 				Quantity: qty, UnitPriceCents: ln.unitPrice, LineTaxCents: Cents(ln.lineTax + ln.secondaryTax),
+				ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
+				LineDiscountCents: ln.discountCents, LineDiscountPct: ln.discountPct,
 			})
 			links = append(links, ln.recordID)
 		}
@@ -655,17 +677,23 @@ func createDraftInvoiceInTx(txApp core.App, tenant *access.AuthorizedTenant, con
 }
 
 type salesOrderStoredLine struct {
-	recordID        string
-	publicID        int64
-	accountPublicID int64
-	description     string
-	quantity        string
-	unitPrice       Cents
-	lineTax         int64
-	secondaryTax    int64
-	itemID          string
-	taxCodeID       string
-	secondaryTaxID  string
+	recordID         string
+	publicID         int64
+	accountPublicID  int64
+	description      string
+	quantity         string
+	unitPrice        Cents
+	lineSubtotal     Cents
+	lineTax          int64
+	secondaryTax     int64
+	discountCents    Cents
+	discountPct      string
+	itemID           string
+	taxCodeID        string
+	secondaryTaxID   string
+	classPublicID    int64
+	locationPublicID int64
+	fundPublicID     int64
 }
 
 func lineRecordIDs(lines []salesOrderStoredLine) []string {
@@ -712,17 +740,23 @@ func loadSalesOrderLinesInTx(txApp core.App, companyID, orderID string) ([]sales
 			return nil, err
 		}
 		out = append(out, salesOrderStoredLine{
-			recordID:        rec.Id,
-			publicID:        int64(rec.GetFloat("public_id")),
-			accountPublicID: int64(acc.GetFloat("public_id")),
-			description:     rec.GetString("description"),
-			quantity:        rec.GetString("quantity"),
-			unitPrice:       Cents(rec.GetFloat("unit_price_cents")),
-			lineTax:         int64(rec.GetFloat("line_tax_cents")),
-			secondaryTax:    int64(rec.GetFloat("secondary_tax_cents")),
-			itemID:          rec.GetString("item"),
-			taxCodeID:       rec.GetString("tax_code"),
-			secondaryTaxID:  rec.GetString("secondary_tax_code"),
+			recordID:         rec.Id,
+			publicID:         int64(rec.GetFloat("public_id")),
+			accountPublicID:  int64(acc.GetFloat("public_id")),
+			description:      rec.GetString("description"),
+			quantity:         rec.GetString("quantity"),
+			unitPrice:        Cents(rec.GetFloat("unit_price_cents")),
+			lineSubtotal:     Cents(rec.GetFloat("line_subtotal_cents")),
+			lineTax:          int64(rec.GetFloat("line_tax_cents")),
+			secondaryTax:     int64(rec.GetFloat("secondary_tax_cents")),
+			discountCents:    Cents(rec.GetFloat("line_discount_cents")),
+			discountPct:      rec.GetString("line_discount_pct"),
+			itemID:           rec.GetString("item"),
+			taxCodeID:        rec.GetString("tax_code"),
+			secondaryTaxID:   rec.GetString("secondary_tax_code"),
+			classPublicID:    lookupRecordPublicID(txApp, CollectionClassifications, rec.GetString("class")),
+			locationPublicID: lookupRecordPublicID(txApp, CollectionLocations, rec.GetString("location")),
+			fundPublicID:     lookupRecordPublicID(txApp, CollectionFunds, rec.GetString("fund")),
 		})
 	}
 	return out, nil
@@ -778,14 +812,11 @@ func loadSalesOrderResultInTx(txApp core.App, companyID string, rec *core.Record
 	}
 	projected := make([]SalesOrderLineResult, 0, len(lines))
 	for _, ln := range lines {
-		sub, err := ln.unitPrice.MultiplyDecimal(ln.quantity, RoundTowardZero)
-		if err != nil {
-			return SalesOrderResult{}, err
-		}
 		projected = append(projected, SalesOrderLineResult{
 			ID: ln.publicID, RecordID: ln.recordID, Description: ln.description,
 			Quantity: ln.quantity, UnitPriceCents: ln.unitPrice, AccountID: ln.accountPublicID,
-			LineSubtotal: sub, LineTotal: sub,
+			LineSubtotal: ln.lineSubtotal, LineTax: Cents(ln.lineTax), LineTotal: ln.lineSubtotal + Cents(ln.lineTax),
+			ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
 		})
 	}
 	return SalesOrderResult{

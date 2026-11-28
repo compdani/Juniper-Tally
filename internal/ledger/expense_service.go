@@ -66,9 +66,8 @@ var (
 // exact rational arithmetic (SplitInclusiveTaxRates) and persisted as explicit
 // overrides so subsequent edits and postings reproduce the exact same cents.
 //
-// ClassID, LocationID, and FundID represent Laravel dimension fields that are
-// explicitly not yet supported in Juniper Tally; passing any non-nil value
-// fails closed with ExpenseUnsupportedFeatureError{Feature: ExpenseFeatureDimensions}.
+// ClassID, LocationID, and FundID tag the line with the reporting dimensions
+// Laravel's SaveExpense accepts.
 type ExpenseLineInput struct {
 	AccountID                 int64  `json:"account_id"`
 	Description               string `json:"description,omitempty"`
@@ -93,8 +92,6 @@ type ExpenseLineInput struct {
 //
 // Explicit Laravel feature limits rejected fail-closed:
 //   - AttachmentIDs (ExpenseFeatureAttachments): attachments storage is not ready.
-//   - Line ClassID / LocationID / FundID (ExpenseFeatureDimensions): dimensions
-//     are not ready.
 type ExpenseInput struct {
 	ID               int64              `json:"id,omitempty"`
 	PaymentAccountID int64              `json:"payment_account_id"`
@@ -184,6 +181,9 @@ type ExpenseLineResult struct {
 	SecondaryTaxCents         Cents  `json:"secondary_tax_cents"`
 	SecondaryTaxOverrideCents *Cents `json:"secondary_tax_override_cents,omitempty"`
 	LineTotalCents            Cents  `json:"line_total_cents"`
+	ClassID                   int64  `json:"class_id,omitempty"`
+	LocationID                int64  `json:"location_id,omitempty"`
+	FundID                    int64  `json:"fund_id,omitempty"`
 	LineOrder                 int    `json:"line_order"`
 }
 
@@ -492,6 +492,9 @@ func (s *Service) SaveExpense(
 				SecondaryTaxCodeID:        ln.SecondaryTaxCodeID,
 				SecondaryTaxOverrideCents: ln.SecondaryTaxOverrideCents,
 				AmountIncludesTax:         ln.AmountIncludesTax,
+				ClassID:                   ln.ClassID,
+				LocationID:                ln.LocationID,
+				FundID:                    ln.FundID,
 			})
 		}
 
@@ -856,15 +859,6 @@ func validateExpenseInputStandalone(input ExpenseInput) error {
 		}
 	}
 
-	for i, ln := range input.Lines {
-		if ln.ClassID != nil || ln.LocationID != nil || ln.FundID != nil {
-			return &ExpenseUnsupportedFeatureError{
-				Feature: ExpenseFeatureDimensions,
-				Reason:  fmt.Sprintf("expense line %d dimensions (class_id, location_id, fund_id) are not yet supported", i+1),
-			}
-		}
-	}
-
 	if utf8.RuneCountInString(strings.TrimSpace(input.PayeeName)) > expenseMaxPayeeNameRunes {
 		return fmt.Errorf("%w: payee_name exceeds %d characters", ErrInvalidDocument, expenseMaxPayeeNameRunes)
 	}
@@ -1059,6 +1053,9 @@ func buildExpenseResultInTx(app core.App, company *core.Record, rec *core.Record
 			SecondaryTaxCents:         lSecTax,
 			SecondaryTaxOverrideCents: secTaxOvr,
 			LineTotalCents:            lineTotal,
+			ClassID:                   lookupRecordPublicID(app, CollectionClassifications, lr.GetString("class")),
+			LocationID:                lookupRecordPublicID(app, CollectionLocations, lr.GetString("location")),
+			FundID:                    lookupRecordPublicID(app, CollectionFunds, lr.GetString("fund")),
 			LineOrder:                 lr.GetInt("line_order"),
 		})
 	}

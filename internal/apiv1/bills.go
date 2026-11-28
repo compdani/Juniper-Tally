@@ -44,6 +44,7 @@ const billSelect = `
 	       b.tax_cents,
 	       b.total_cents,
 	       b.amount_paid_cents,
+	       b.reconciled_cents,
 	       NULLIF(b.memo, '') AS memo,
 	       b.posted_at AS posted_at_raw,
 	       je.public_id AS journal_entry_id
@@ -84,6 +85,7 @@ type billResource struct {
 	TaxCents        int64              `json:"tax_cents"`
 	TotalCents      int64              `json:"total_cents"`
 	AmountPaidCents int64              `json:"amount_paid_cents"`
+	BalanceCents    int64              `json:"balance_cents"`
 	Memo            *string            `json:"memo"`
 	PostedAt        *string            `json:"posted_at"`
 	JournalEntryID  *int64             `json:"journal_entry_id"`
@@ -106,6 +108,7 @@ type billRow struct {
 	TaxCents        int64   `db:"tax_cents"`
 	TotalCents      int64   `db:"total_cents"`
 	AmountPaidCents int64   `db:"amount_paid_cents"`
+	ReconciledCents int64   `db:"reconciled_cents"`
 	Memo            *string `db:"memo"`
 	PostedAtRaw     string  `db:"posted_at_raw"`
 	JournalEntryID  *int64  `db:"journal_entry_id"`
@@ -124,7 +127,7 @@ func (row billRow) resource(lines []billLineResource) (billResource, error) {
 		ContactID: row.ContactID, VendorReference: row.VendorReference, BillDate: row.BillDate,
 		DueDate: row.DueDate, TermsID: row.TermsID, Status: apiInvoiceStatus(row.Status),
 		SubtotalCents: row.SubtotalCents, TaxCents: row.TaxCents, TotalCents: row.TotalCents,
-		AmountPaidCents: row.AmountPaidCents, Memo: row.Memo, PostedAt: postedAt,
+		AmountPaidCents: row.AmountPaidCents, BalanceCents: row.TotalCents - row.AmountPaidCents - row.ReconciledCents, Memo: row.Memo, PostedAt: postedAt,
 		JournalEntryID: row.JournalEntryID, Lines: lines,
 	}, nil
 }

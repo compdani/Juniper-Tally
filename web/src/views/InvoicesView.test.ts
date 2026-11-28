@@ -244,6 +244,47 @@ describe('InvoicesView', () => {
     expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(false)
   })
 
+  it('previews and submits per-line discount and markup percentages', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-invoice"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await wrapper.get('[data-testid="invoice-line-description"]').setValue('Adjusted')
+    await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
+    await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="invoice-line-markup-pct"]').setValue('5')
+    await wrapper.get('[data-testid="invoice-line-discount-pct"]').setValue('10')
+    await flushPromises()
+
+    // 100.00 + 5% = 105.00, less 10% = 94.50.
+    expect(wrapper.get('[data-testid="invoice-subtotal"]').text()).toBe('94.50')
+    expect(wrapper.get('[data-testid="invoice-total"]').text()).toBe('94.50')
+
+    await wrapper.get('[data-testid="invoice-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createInvoice).toHaveBeenCalledWith('acme', {
+      contact_id: 9,
+      invoice_date: todayDateString(),
+      due_date: todayDateString(),
+      memo: '',
+      lines: [
+        {
+          account_id: 3,
+          description: 'Adjusted',
+          quantity: '1',
+          unit_price_cents: 10000,
+          line_tax_cents: 0,
+          line_discount_pct: '10',
+          line_markup_pct: '5',
+        },
+      ],
+    })
+  })
+
   it('creates a draft invoice with exact integer-cent line totals', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

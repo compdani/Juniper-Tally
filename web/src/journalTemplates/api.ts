@@ -24,6 +24,9 @@ export interface JournalTemplateLine {
   debit_cents: number
   credit_cents: number
   memo: string
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface JournalTemplateSummary {
@@ -44,6 +47,9 @@ export interface JournalTemplateLinePayload {
   debit: string
   credit: string
   memo: string
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface JournalTemplatePayload {

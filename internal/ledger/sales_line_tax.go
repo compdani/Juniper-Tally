@@ -133,6 +133,10 @@ func applySalesLineExtras(vlines []validatedDocLine, extras []salesLineExtra) {
 }
 
 func salesLineSubtotal(ln DocumentLineInput, creditMemo bool) (Cents, error) {
+	if err := validateLineAdjustments(ln); err != nil {
+		return 0, err
+	}
+	var gross Cents
 	if creditMemo {
 		canonical, code := CreditMemoQuantity(ln.Quantity, false)
 		if code != "" {
@@ -146,13 +150,23 @@ func salesLineSubtotal(ln DocumentLineInput, creditMemo bool) (Cents, error) {
 		if err != nil {
 			return 0, err
 		}
-		return Cents(cents), nil
+		gross = Cents(cents)
+	} else {
+		qty := strings.TrimSpace(ln.Quantity)
+		if qty == "" {
+			qty = "1.0000"
+		}
+		var err error
+		gross, err = ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
+		if err != nil {
+			return 0, err
+		}
 	}
-	qty := strings.TrimSpace(ln.Quantity)
-	if qty == "" {
-		qty = "1.0000"
+	adjusted, err := applyLineAdjustments(gross, ln.LineDiscountCents, ln.LineDiscountPct, ln.LineMarkupCents, ln.LineMarkupPct)
+	if err != nil {
+		return 0, err
 	}
-	return ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
+	return adjusted.subtotal, nil
 }
 
 func requireSalesTaxCode(txApp core.App, companyID string, publicID int64) (*core.Record, error) {

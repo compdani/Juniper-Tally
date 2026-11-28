@@ -129,6 +129,19 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 				"is_active":                                   rec.GetBool("is_active"),
 			}
 		})
+	case "classifications":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "classifications", "", apiv1.ProjectDimensionReference)
+	case "locations":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "locations", "", apiv1.ProjectDimensionReference)
+	case "funds":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "funds", "", apiv1.ProjectDimensionReference)
+		sort.SliceStable(rows, func(i, j int) bool {
+			left, right := rows[i]["is_default"] == true, rows[j]["is_default"] == true
+			if left != right {
+				return left
+			}
+			return rowSortKey(rows[i]) < rowSortKey(rows[j])
+		})
 	case "tax-agencies":
 		rows, err = referenceRows(e.App, tenant.Company.Id, ledger.CollectionTaxAgencies, "", func(rec *core.Record) map[string]any {
 			return map[string]any{

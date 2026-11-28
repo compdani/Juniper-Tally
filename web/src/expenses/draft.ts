@@ -15,6 +15,9 @@ export interface ExpenseLineForm {
   taxOverride: string
   secondaryTaxCodeId: number | null
   secondaryTaxOverride: string
+  classId: number | null
+  locationId: number | null
+  fundId: number | null
 }
 
 export interface ExpenseDraftInput {
@@ -52,6 +55,9 @@ export interface ExpenseLineWrite {
   tax_override_cents?: number
   secondary_tax_code_id?: number
   secondary_tax_override_cents?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 /** Strict create/update body. Optional zeros are included; absent overrides are omitted. */
@@ -81,6 +87,9 @@ export function blankExpenseLine(key: number): ExpenseLineForm {
     taxOverride: '',
     secondaryTaxCodeId: null,
     secondaryTaxOverride: '',
+    classId: null,
+    locationId: null,
+    fundId: null,
   }
 }
 
@@ -94,6 +103,9 @@ export function expenseLineFromResult(line: ExpenseLineResult, key: number): Exp
     taxOverride: overrideField(line.tax_override_cents),
     secondaryTaxCodeId: line.secondary_tax_code_id ?? null,
     secondaryTaxOverride: overrideField(line.secondary_tax_override_cents),
+    classId: line.class_id ?? null,
+    locationId: line.location_id ?? null,
+    fundId: line.fund_id ?? null,
   }
 }
 
@@ -334,6 +346,9 @@ export function buildExpenseWrite(input: ExpenseDraftInput): ExpenseDraftResult 
     if (description) {
       written.description = description
     }
+    if (line.classId !== null) written.class_id = line.classId
+    if (line.locationId !== null) written.location_id = line.locationId
+    if (line.fundId !== null) written.fund_id = line.fundId
     if (taxes.primaryId !== null) {
       written.tax_code_id = taxes.primaryId
       const override = taxes.primaryId === line.taxCodeId ? taxes.primaryOverride : taxes.secondaryOverride

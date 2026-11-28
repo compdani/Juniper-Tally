@@ -39,6 +39,11 @@ type VendorCreditLineInput struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents,omitempty"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
 }
 
 // VendorCreditInput creates (ID==0) or replaces a draft or posted vendor
@@ -389,6 +394,8 @@ func vendorCreditLinesInTx(txApp core.App, companyID string, inputs []VendorCred
 			AccountID: ln.AccountID, Description: ln.Description, Quantity: qty,
 			UnitPriceCents: ln.UnitPriceCents, ItemID: ln.ItemID,
 			TaxCodeID: ln.TaxCodeID, SecondaryTaxCodeID: ln.SecondaryTaxCodeID,
+			ClassID: ln.ClassID, LocationID: ln.LocationID, FundID: ln.FundID,
+			LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
 		})
 		meta = append(meta, vendorCreditLineMeta{serviceDate: serviceDate})
 	}
@@ -644,6 +651,9 @@ func (s *Service) VoidVendorCredit(ctx context.Context, actor *access.Principal,
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
+		if err := billReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "vendor_credit.voided", "vendor_credit", rec.Id, map[string]any{
 			"vendor_credit_no": rec.GetString("vendor_credit_no"),
 			"voided_at":        nowUTC.Format("2006-01-02 15:04:05"),
@@ -737,6 +747,8 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		account      *core.Record
 		cents        Cents
 		descriptions []string
+		class        string
+		location     string
 	}
 	legOrder := make([]string, 0, len(lineRecs))
 	legsByAcc := make(map[string]*expenseLeg, len(lineRecs))
@@ -773,11 +785,11 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		if err != nil {
 			return vendorCreditPostingPlan{}, err
 		}
-		grp, ok := legsByAcc[acc.Id]
+		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
 		if !ok {
-			grp = &expenseLeg{account: acc}
-			legsByAcc[acc.Id] = grp
-			legOrder = append(legOrder, acc.Id)
+			grp = &expenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
+			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
+			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
 		}
 		grp.cents, err = grp.cents.Add(lineSub)
 		if err != nil {
@@ -829,18 +841,20 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 	}
 
 	type signedLeg struct {
-		account *core.Record
-		foreign Cents
-		home    Cents
-		memo    string
+		account  *core.Record
+		foreign  Cents
+		home     Cents
+		memo     string
+		class    string
+		location string
 	}
 	legs := make([]signedLeg, 0, len(legOrder)+len(taxLegs))
-	for _, accID := range legOrder {
-		grp := legsByAcc[accID]
+	for _, legKey := range legOrder {
+		grp := legsByAcc[legKey]
 		if grp.cents == 0 {
 			continue
 		}
-		legs = append(legs, signedLeg{account: grp.account, foreign: grp.cents, memo: joinLineDescriptions(grp.descriptions)})
+		legs = append(legs, signedLeg{account: grp.account, foreign: grp.cents, memo: joinLineDescriptions(grp.descriptions), class: grp.class, location: grp.location})
 	}
 	for _, tax := range taxLegs {
 		if tax.amount == 0 {
@@ -910,7 +924,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 			} else {
 				fxAmounts = append(fxAmounts, billFXSide{debit: int64(-leg.foreign)})
 			}
-			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo})
+			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location})
 		}
 		fxAmounts = append(fxAmounts, billFXSide{debit: int64(total)})
 		jLines = append(jLines, subledgerJournalLine{
@@ -925,7 +939,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 			} else {
 				debit = int64(-leg.home)
 			}
-			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo})
+			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location})
 		}
 		jLines = append(jLines, subledgerJournalLine{
 			account: apAcc, debit: int64(controlHome), memo: "AP — " + vendorCreditDisplayName(txApp, rec),

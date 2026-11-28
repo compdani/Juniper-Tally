@@ -58,6 +58,9 @@ export interface RecurringJournalLineInput {
   credit_cents: number
   memo: string
   contact_id?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface RecurringJournalInput extends RecurringScheduleInput {
@@ -85,6 +88,9 @@ export interface RecurringDocumentLineInput {
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface RecurringDocumentInput extends RecurringScheduleInput {

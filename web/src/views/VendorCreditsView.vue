@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -67,6 +68,9 @@ interface LineDraft {
   unit_price: string
   tax_code_id: number | null
   service_date: string
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
 }
 
 interface NamedRow {
@@ -90,6 +94,9 @@ function blankLine(): LineDraft {
     unit_price: '0.00',
     tax_code_id: null,
     service_date: '',
+    class_id: null,
+    location_id: null,
+    fund_id: null,
   }
 }
 
@@ -98,6 +105,9 @@ const vendors = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const taxCodes = ref<NamedRow[]>([])
 const items = ref<NamedRow[]>([])
+const classes = ref<NamedRow[]>([])
+const locations = ref<NamedRow[]>([])
+const funds = ref<NamedRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -187,6 +197,9 @@ async function load(): Promise<void> {
     await Promise.all([
       loadReference<NamedRow>('tax-codes', taxCodes),
       loadReference<NamedRow>('items', items),
+      loadReference<NamedRow>('classifications', classes),
+      loadReference<NamedRow>('locations', locations),
+      loadReference<NamedRow>('funds', funds),
     ])
     if (mode.value === 'show' || mode.value === 'edit') {
       const id = Number(route.params.id)
@@ -221,6 +234,9 @@ function fillForm(credit: VendorCreditResult): void {
       unit_price: (line.unit_price_cents / 100).toFixed(2),
       tax_code_id: line.tax_code_id ?? null,
       service_date: line.service_date ?? '',
+      class_id: line.class_id ?? null,
+      location_id: line.location_id ?? null,
+      fund_id: line.fund_id ?? null,
     }
   })
   if (formLines.value.length === 0) {
@@ -259,6 +275,9 @@ function linePayload(): VendorCreditLineInput[] | null {
       ...(line.service_date ? { service_date: line.service_date } : {}),
       ...(line.item_id ? { item_id: line.item_id } : {}),
       ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
+      ...(line.class_id ? { class_id: line.class_id } : {}),
+      ...(line.location_id ? { location_id: line.location_id } : {}),
+      ...(line.fund_id ? { fund_id: line.fund_id } : {}),
     })
   }
   return lines
@@ -464,6 +483,20 @@ onMounted(() => {
           class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_5rem_7rem_8rem_auto]"
           data-testid="vendor-credit-line"
         >
+          <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
+            <select v-model.number="line.class_id" class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm" :aria-label="t('documentLineClass')" data-testid="vendor-credit-line-class">
+              <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select v-model.number="line.location_id" class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm" :aria-label="t('documentLineLocation')" data-testid="vendor-credit-line-location">
+              <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select v-model.number="line.fund_id" class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm" :aria-label="t('documentLineFund')" data-testid="vendor-credit-line-fund">
+              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+          </div>
           <select
             v-model.number="line.account_id"
             data-testid="vendor-credit-line-account"
@@ -581,6 +614,7 @@ onMounted(() => {
             <p class="mt-2 text-sm font-medium" data-testid="vendor-credit-status">{{ statusLabel(current.status) }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <DocumentPrintButton :company="slug" :path="`vendor-credits/${current.id}/print`" />
             <button
               v-if="current.status === 'draft'"
               type="button"

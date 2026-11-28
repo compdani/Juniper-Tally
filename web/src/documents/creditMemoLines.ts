@@ -1,6 +1,6 @@
 import { lineSubtotalCents, parseQuantityToScaledUnits } from '@/documents/api'
 import { parseDecimalToCents } from '@/accounting/api'
-import { taxCentsFromPercent } from '@/documents/salesTax'
+import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 
 /** Staff credit-memo quantities, matching the Laravel form: -1,000,000 to 1,000,000, including zero. */
 export const CREDIT_MEMO_QUANTITY_MIN = -1_000_000
@@ -17,6 +17,8 @@ export interface CreditMemoMoneyLine {
   /** Percent text. When set, tax is calculated and the typed tax amount is ignored. */
   taxRate?: string
   secondaryTaxRate?: string
+  /** Per-line discount percentage, taken off the gross before tax. */
+  discountPct?: string
 }
 
 export interface CreditMemoLineAmounts {
@@ -54,8 +56,10 @@ export function creditMemoQuantityScaled(raw: string): number | null {
 export function assessCreditMemoLine(line: CreditMemoMoneyLine): CreditMemoLineAmounts {
   const quantity = creditMemoQuantityScaled(line.quantity)
   const unit = line.unitPrice.trim() === '' ? null : parseDecimalToCents(line.unitPrice)
-  const subtotal =
+  const gross =
     unit !== null && quantity !== null ? lineSubtotalCents(unit, line.quantity) : null
+  const adjusted = gross === null ? null : lineAdjustmentCents(gross, line.discountPct ?? '', '')
+  const subtotal = adjusted?.subtotal ?? null
   const coded = Boolean(line.taxRate || line.secondaryTaxRate)
   let tax: number | null
   if (coded) {
@@ -69,7 +73,11 @@ export function assessCreditMemoLine(line: CreditMemoMoneyLine): CreditMemoLineA
   } else {
     tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
   }
-  const valid = subtotal !== null && tax !== null && unit !== null && unit >= 0 && quantity !== null
+  const discountValid =
+    (line.discountPct ?? '').trim() === '' ||
+    (/^\d+(?:\.\d+)?$/.test((line.discountPct ?? '').trim()) && Number(line.discountPct) <= 100)
+  const valid =
+    subtotal !== null && adjusted !== null && tax !== null && unit !== null && unit >= 0 && quantity !== null && discountValid
   return {
     subtotal: subtotal ?? 0,
     tax: tax ?? 0,

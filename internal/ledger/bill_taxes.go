@@ -10,10 +10,18 @@ func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, l
 	for i, input := range inputs {
 		line := &lines[i]
 		if input.TaxCodeID != 0 || input.SecondaryTaxCodeID != 0 {
-			line.lineSubtotal, err = input.UnitPriceCents.MultiplyDecimal(line.quantity, RoundTowardZero)
+			gross, err := input.UnitPriceCents.MultiplyDecimal(line.quantity, RoundTowardZero)
 			if err != nil {
 				return 0, 0, 0, err
 			}
+			if err := validateLineAdjustments(input); err != nil {
+				return 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+			}
+			adjusted, err := applyLineAdjustments(gross, input.LineDiscountCents, input.LineDiscountPct, input.LineMarkupCents, input.LineMarkupPct)
+			if err != nil {
+				return 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+			}
+			line.lineSubtotal = adjusted.subtotal
 		}
 		if input.TaxCodeID != 0 {
 			line.taxCodeRecordID, line.lineTax, err = resolveBillLineTax(tx, company, input.TaxCodeID, line.lineSubtotal)

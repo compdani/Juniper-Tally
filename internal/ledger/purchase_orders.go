@@ -37,6 +37,11 @@ type PurchaseOrderLineInput struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents,omitempty"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
 }
 
 // PurchaseOrderInput creates (ID==0) or replaces an open purchase order (ID>0).
@@ -70,6 +75,9 @@ type PurchaseOrderLineResult struct {
 	LineTaxCents       Cents  `json:"line_tax_cents"`
 	SecondaryTaxCents  Cents  `json:"secondary_tax_cents"`
 	LineTotalCents     Cents  `json:"line_total_cents"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
 	LineOrder          int    `json:"line_order"`
 	QtyBilled          string `json:"qty_billed"`
 	QtyBackordered     string `json:"qty_backordered"`
@@ -395,6 +403,16 @@ func purchaseOrderLinesInTx(txApp core.App, companyID string, inputs []PurchaseO
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: purchase order line amount overflow", ErrInvalidDocument)
 		}
+		if err := validateLineAdjustments(DocumentLineInput{
+			LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
+		}); err != nil {
+			return nil, nil, err
+		}
+		adjusted, err := applyLineAdjustments(sub, ln.LineDiscountCents, ln.LineDiscountPct, 0, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		sub = adjusted.subtotal
 		var primary, secondary Cents
 		var taxID, secondaryID, itemID string
 		if ln.TaxCodeID != 0 {
@@ -438,6 +456,8 @@ func purchaseOrderLinesInTx(txApp core.App, companyID string, inputs []PurchaseO
 		docLines = append(docLines, DocumentLineInput{
 			AccountID: ln.AccountID, Description: ln.Description,
 			Quantity: qty, UnitPriceCents: ln.UnitPriceCents, LineTaxCents: combined,
+			ClassID: ln.ClassID, LocationID: ln.LocationID, FundID: ln.FundID,
+			LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
 		})
 		taxes = append(taxes, purchaseOrderLineTax{primary: primary, secondary: secondary, itemID: itemID, taxID: taxID, secondaryID: secondaryID})
 	}
@@ -604,6 +624,7 @@ func (s *Service) FulfillPurchaseOrder(ctx context.Context, actor *access.Princi
 			docLines = append(docLines, DocumentLineInput{
 				AccountID: req.stored.accountPublicID, Description: req.stored.description,
 				Quantity: req.qty, UnitPriceCents: req.stored.unitPrice,
+				ClassID: req.stored.classPublicID, LocationID: req.stored.locationPublicID, FundID: req.stored.fundPublicID,
 			})
 		}
 		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, docLines, false)
@@ -766,15 +787,18 @@ func (s *Service) FulfillPurchaseOrder(ctx context.Context, actor *access.Princi
 }
 
 type purchaseOrderStoredLine struct {
-	recordID        string
-	publicID        int64
-	accountPublicID int64
-	description     string
-	quantity        string
-	unitPrice       Cents
-	itemID          string
-	taxCodeID       string
-	secondaryTaxID  string
+	recordID         string
+	publicID         int64
+	accountPublicID  int64
+	description      string
+	quantity         string
+	unitPrice        Cents
+	itemID           string
+	taxCodeID        string
+	secondaryTaxID   string
+	classPublicID    int64
+	locationPublicID int64
+	fundPublicID     int64
 }
 
 func loadPurchaseOrderLinesInTx(txApp core.App, companyID, orderID string) ([]purchaseOrderStoredLine, error) {
@@ -794,15 +818,18 @@ func loadPurchaseOrderLinesInTx(txApp core.App, companyID, orderID string) ([]pu
 			return nil, err
 		}
 		out = append(out, purchaseOrderStoredLine{
-			recordID:        rec.Id,
-			publicID:        int64(rec.GetFloat("public_id")),
-			accountPublicID: int64(acc.GetFloat("public_id")),
-			description:     rec.GetString("description"),
-			quantity:        rec.GetString("quantity"),
-			unitPrice:       Cents(rec.GetFloat("unit_price_cents")),
-			itemID:          rec.GetString("item"),
-			taxCodeID:       rec.GetString("tax_code"),
-			secondaryTaxID:  rec.GetString("secondary_tax_code"),
+			recordID:         rec.Id,
+			publicID:         int64(rec.GetFloat("public_id")),
+			accountPublicID:  int64(acc.GetFloat("public_id")),
+			description:      rec.GetString("description"),
+			quantity:         rec.GetString("quantity"),
+			unitPrice:        Cents(rec.GetFloat("unit_price_cents")),
+			itemID:           rec.GetString("item"),
+			taxCodeID:        rec.GetString("tax_code"),
+			secondaryTaxID:   rec.GetString("secondary_tax_code"),
+			classPublicID:    lookupRecordPublicID(txApp, CollectionClassifications, rec.GetString("class")),
+			locationPublicID: lookupRecordPublicID(txApp, CollectionLocations, rec.GetString("location")),
+			fundPublicID:     lookupRecordPublicID(txApp, CollectionFunds, rec.GetString("fund")),
 		})
 	}
 	return out, nil
@@ -918,6 +945,7 @@ func loadPurchaseOrderResultInTx(txApp core.App, companyID string, rec *core.Rec
 			Description:        ln.description, Quantity: ln.quantity, UnitPriceCents: ln.unitPrice,
 			LineSubtotalCents: sub, LineTaxCents: lineTax, SecondaryTaxCents: secondary,
 			LineTotalCents: total, LineOrder: i,
+			ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
 			QtyBilled: formatQty4(got[i]), QtyBackordered: formatQty4(back),
 		})
 	}

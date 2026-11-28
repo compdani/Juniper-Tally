@@ -8,6 +8,13 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+} from '@/reference/api'
+import {
   journalTemplatesApi,
   JournalTemplatesApiError,
   type JournalDraftResult,
@@ -20,9 +27,11 @@ import {
 const props = defineProps<{
   api?: JournalTemplatesApi
   accountsApi?: AccountingApi
+  references?: Pick<ReferenceListsApi, 'get'>
 }>()
 const api = props.api ?? journalTemplatesApi
 const accountsApi = props.accountsApi ?? accountingApi
+const references = props.references ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -39,6 +48,9 @@ const mode = computed<'list' | 'create' | 'edit'>(() => {
 
 const templates = ref<JournalTemplateSummary[]>([])
 const accounts = ref<AccountSummary[]>([])
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -52,6 +64,9 @@ interface LineState {
   debit: string
   credit: string
   memo: string
+  classId: number | null
+  locationId: number | null
+  fundId: number | null
 }
 
 const form = reactive<{ name: string; isActive: boolean; lines: LineState[] }>({
@@ -67,7 +82,7 @@ function today(): string {
 }
 
 function emptyLine(): LineState {
-  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '' }
+  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '', classId: null, locationId: null, fundId: null }
 }
 
 function resetForm(): void {
@@ -82,6 +97,9 @@ function linesAsPayload(): JournalTemplateLinePayload[] {
     debit: line.debit,
     credit: line.credit,
     memo: line.memo,
+    ...(line.classId ? { class_id: line.classId } : {}),
+    ...(line.locationId ? { location_id: line.locationId } : {}),
+    ...(line.fundId ? { fund_id: line.fundId } : {}),
   }))
 }
 
@@ -134,6 +152,27 @@ async function loadAccounts(): Promise<void> {
   }
 }
 
+async function loadDimensions(): Promise<void> {
+  try {
+    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await references.get<LocationRow>(slug.value, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await references.get<FundRow>(slug.value, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
+  }
+}
+
 async function loadDetail(id: number): Promise<void> {
   loading.value = true
   loadError.value = ''
@@ -149,6 +188,9 @@ async function loadDetail(id: number): Promise<void> {
           debit: line.debit_cents > 0 ? money(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? money(line.credit_cents) : '',
           memo: line.memo ?? '',
+          classId: line.class_id ?? null,
+          locationId: line.location_id ?? null,
+          fundId: line.fund_id ?? null,
         }))
       : [emptyLine(), emptyLine()]
   } catch (err) {
@@ -287,6 +329,7 @@ watch(
 
 onMounted(async () => {
   await loadAccounts()
+  void loadDimensions()
 })
 </script>
 
@@ -346,6 +389,7 @@ onMounted(async () => {
                 <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesDebit') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesCredit') }}</th>
                 <th class="px-3 py-2 text-left font-medium">{{ t('journalTemplatesMemo') }}</th>
+                <th class="px-3 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-3 py-2"></th>
               </tr>
             </thead>
@@ -390,6 +434,22 @@ onMounted(async () => {
                     type="text"
                     :data-testid="`journal-template-memo-${index}`"
                   />
+                </td>
+                <td class="px-3 py-2">
+                  <div class="grid gap-1">
+                    <select v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.fundId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-fund-${index}`">
+                      <option :value="null">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                  </div>
                 </td>
                 <td class="px-3 py-2 text-right">
                   <button

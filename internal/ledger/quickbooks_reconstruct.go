@@ -907,9 +907,11 @@ func (s *Service) applyFIFOSet(ctx context.Context, companyID string, spec fifoS
 				ID              string `db:"id"`
 				TotalCents      int64  `db:"total_cents"`
 				AmountPaidCents int64  `db:"amount_paid_cents"`
+				ReconciledCents int64  `db:"reconciled_cents"`
 			}
 			if err := txApp.DB().NewQuery(fmt.Sprintf(`
-				SELECT id, CAST(total_cents AS INTEGER) AS total_cents, CAST(amount_paid_cents AS INTEGER) AS amount_paid_cents
+				SELECT id, CAST(total_cents AS INTEGER) AS total_cents, CAST(amount_paid_cents AS INTEGER) AS amount_paid_cents,
+				       CAST(reconciled_cents AS INTEGER) AS reconciled_cents
 				FROM %s
 				WHERE company = {:company}
 				  AND contact = {:contact}
@@ -945,7 +947,7 @@ func (s *Service) applyFIFOSet(ctx context.Context, companyID string, spec fifoS
 				remaining := payment.AmountCents - alreadyApplied
 				for remaining > 0 && cursor < len(targets) {
 					target := &targets[cursor]
-					open := target.TotalCents - target.AmountPaidCents
+					open := target.TotalCents - target.AmountPaidCents - target.ReconciledCents
 					if open <= 0 {
 						cursor++
 						continue
@@ -966,23 +968,19 @@ func (s *Service) applyFIFOSet(ctx context.Context, companyID string, spec fifoS
 					}
 
 					newPaid := target.AmountPaidCents + applied
-					status := "partial"
-					if newPaid >= target.TotalCents {
-						status = "paid"
-					}
 					targetRec, err := txApp.FindRecordById(spec.targetCollection, target.ID)
 					if err != nil {
 						return err
 					}
 					targetRec.Set("amount_paid_cents", newPaid)
-					targetRec.Set("status", status)
+					updateSettlementStatus(targetRec)
 					if err := txApp.Save(targetRec); err != nil {
 						return err
 					}
 
 					target.AmountPaidCents = newPaid
 					remaining -= applied
-					if newPaid >= target.TotalCents {
+					if open == applied {
 						cursor++
 					}
 				}
@@ -1068,6 +1066,15 @@ func (s *Service) BackfillQuickBooksControlContacts(
 			}
 			n, _ := res.RowsAffected()
 			updated += n
+		}
+		now := time.Now().UTC()
+		for _, domain := range []reconciliationDomain{invoiceReconciliation, billReconciliation} {
+			if _, err := domain.reconcileInTx(ctx, txApp, tenant, "", 0, now, true); err != nil {
+				return err
+			}
+			if _, err := domain.reconcileInTx(ctx, txApp, tenant, "", 0, now, false); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

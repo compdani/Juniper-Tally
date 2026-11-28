@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -1224,6 +1225,7 @@ onMounted(loadInitial)
                 </td>
                 <td class="px-3 py-2">
                   <div class="flex flex-wrap gap-2">
+                    <DocumentPrintButton :company="slug" :path="`cheques/${cheque.id}/print`" />
                     <button
                       v-if="cheque.status === 'draft'"
                       type="button"

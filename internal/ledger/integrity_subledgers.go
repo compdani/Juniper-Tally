@@ -4,18 +4,59 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 const (
-	IssueApplicationInvalid IssueCode = "payment_application_invalid"
-	IssueWorkLeaseInvalid   IssueCode = "durable_work_lease_invalid"
+	IssueApplicationInvalid                IssueCode = "payment_application_invalid"
+	IssueWorkLeaseInvalid                  IssueCode = "durable_work_lease_invalid"
+	IssueDocumentReconciliationInvalid     IssueCode = "document_reconciliation_invalid"
+	IssueDocumentReconciliationUnsupported IssueCode = "document_reconciliation_unsupported"
 )
 
 func subledgerIntegrityIssues(ctx context.Context, tx core.App, company string) ([]IntegrityIssue, error) {
 	var issues []IntegrityIssue
+	companyRecord, err := tx.FindRecordById("companies", company)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for _, domain := range []reconciliationDomain{invoiceReconciliation, billReconciliation} {
+		changes, err := domain.reconciliationDeltas(ctx, tx, companyRecord, "", 0, now, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, change := range changes {
+			document := change.document
+			issues = append(issues, IntegrityIssue{
+				Code:    IssueDocumentReconciliationUnsupported,
+				Records: []RecordRef{{Collection: domain.collection, ID: document.Id, PublicID: document.GetInt64("public_id")}},
+				Message: fmt.Sprintf("%s %d has %d reconciled cents unsupported by the control balance",
+					domain.resource, document.GetInt64("public_id"), -change.cents),
+			})
+		}
+		err = queryRows(ctx, tx, "SELECT id, public_id FROM "+domain.collection+`
+			WHERE company = {:company} AND deleted_at = '' AND reconciled_cents != 0
+			  AND status IN ('posted', 'partial', 'paid')
+			  AND (reconciled_cents < 0 OR CAST(reconciled_cents AS INTEGER) != reconciled_cents
+			    OR reconciled_cents + amount_paid_cents > total_cents)`, dbx.Params{"company": company}, func(rows *sql.Rows) error {
+			record := RecordRef{Collection: domain.collection}
+			if err := rows.Scan(&record.ID, &record.PublicID); err != nil {
+				return err
+			}
+			issues = append(issues, IntegrityIssue{
+				Code: IssueDocumentReconciliationInvalid, Records: []RecordRef{record},
+				Message: fmt.Sprintf("%s %d has reconciliation outside its unsettled balance", domain.resource, record.PublicID),
+			})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, domain := range []struct {
 		links, source, sourceField, target, targetField string
 	}{

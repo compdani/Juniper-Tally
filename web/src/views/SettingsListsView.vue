@@ -14,8 +14,11 @@ import {
   referenceListsApi,
   ReferenceListsApiError,
   type AssetCategoryRow,
+  type ClassificationRow,
+  type FundRow,
   type ItemCategoryRow,
   type ItemRow,
+  type LocationRow,
   type PaymentMethodRow,
   type PaymentTermRow,
   type ReferenceListKind,
@@ -30,6 +33,9 @@ type Row =
   | PaymentMethodRow
   | TaxAgencyRow
   | TaxCodeRow
+  | ClassificationRow
+  | LocationRow
+  | FundRow
   | ItemCategoryRow
   | AssetCategoryRow
   | ItemRow
@@ -56,6 +62,9 @@ const tabs: { kind: ReferenceListKind; labelKey: string }[] = [
   { kind: 'payment-methods', labelKey: 'listsPaymentMethods' },
   { kind: 'tax-agencies', labelKey: 'listsTaxAgencies' },
   { kind: 'tax-codes', labelKey: 'listsTaxCodes' },
+  { kind: 'classifications', labelKey: 'listsClassifications' },
+  { kind: 'locations', labelKey: 'listsLocations' },
+  { kind: 'funds', labelKey: 'listsFunds' },
   { kind: 'item-categories', labelKey: 'listsItemCategories' },
   { kind: 'asset-categories', labelKey: 'listsAssetCategories' },
   { kind: 'items', labelKey: 'listsItems' },
@@ -67,6 +76,9 @@ const lockResources: Partial<Record<ReferenceListKind, string>> = {
   'tax-agencies': 'tax_agencies',
   'tax-codes': 'tax_codes',
   'asset-categories': 'asset_categories',
+  classifications: 'classifications',
+  locations: 'locations',
+  funds: 'funds',
 }
 
 function initialKind(): ReferenceListKind {
@@ -99,6 +111,7 @@ interface DisplayRow {
   agency: string
   recoverable: string
   sku: string
+  fundType: string
   status: string
 }
 
@@ -117,10 +130,19 @@ const displayRows = computed<DisplayRow[]>(() =>
       agency: '',
       recoverable: '',
       sku: '',
+      fundType: '',
       status: '—',
     }
     if ('is_active' in row) {
       base.status = row.is_active ? t('listsActive') : t('listsInactive')
+    }
+    if ('fund_type' in row) {
+      base.fundType =
+        row.fund_type === 'general'
+          ? t('listsFundTypeGeneral')
+          : row.fund_type === 'endowment'
+            ? t('listsFundTypeEndowment')
+            : t('listsFundTypeRestricted')
     }
     if ('days' in row) {
       base.days = String(row.days)
@@ -224,6 +246,7 @@ interface EditorState {
   accumAccountId: number
   expenseAccountId: number
   usefulLife: number
+  fundType: 'general' | 'restricted' | 'endowment'
 }
 
 const editorOpen = ref(false)
@@ -252,6 +275,7 @@ const form = reactive<EditorState>({
   accumAccountId: 0,
   expenseAccountId: 0,
   usefulLife: 0,
+  fundType: 'restricted',
 })
 
 // Items are managed on the inventory screen. Item categories can be created
@@ -286,6 +310,7 @@ function resetForm(): void {
   form.accumAccountId = 0
   form.expenseAccountId = 0
   form.usefulLife = 0
+  form.fundType = 'restricted'
   formError.value = ''
   fieldErrors.value = {}
 }
@@ -346,6 +371,9 @@ async function openEdit(row: Row): Promise<void> {
     form.accumAccountId = row.default_accumulated_depreciation_account_id ?? 0
     form.expenseAccountId = row.default_depreciation_expense_account_id ?? 0
     form.usefulLife = row.default_useful_life_months ?? 0
+  }
+  if ('fund_type' in row) {
+    form.fundType = row.fund_type
   }
   editorOpen.value = true
 }
@@ -416,6 +444,11 @@ function payload(): ReferenceListPayload {
         default_useful_life_months: form.usefulLife > 0 ? form.usefulLife : null,
         is_active: form.isActive,
       }
+    case 'classifications':
+    case 'locations':
+      return { name: form.name, is_active: form.isActive }
+    case 'funds':
+      return { name: form.name, fund_type: form.fundType, is_active: form.isActive }
     default:
       return { name: form.name }
   }
@@ -566,6 +599,23 @@ onMounted(async () => {
             data-testid="list-field-name"
           />
           <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
+        </div>
+
+        <div v-if="active === 'funds'">
+          <label class="text-sm font-medium" for="list-fund-type">{{ t('listsColumnFundType') }}</label>
+          <select
+            id="list-fund-type"
+            v-model="form.fundType"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            data-testid="list-field-fund-type"
+          >
+            <option value="general">{{ t('listsFundTypeGeneral') }}</option>
+            <option value="restricted">{{ t('listsFundTypeRestricted') }}</option>
+            <option value="endowment">{{ t('listsFundTypeEndowment') }}</option>
+          </select>
+          <p v-if="fieldMessage('fund_type')" class="mt-1 text-sm text-red-700">
+            {{ fieldMessage('fund_type') }}
+          </p>
         </div>
 
         <div v-if="active === 'payment-terms'">
@@ -799,6 +849,9 @@ onMounted(async () => {
             <th v-if="active === 'items'" class="px-3 py-2 font-medium">
               {{ t('listsColumnSku') }}
             </th>
+            <th v-if="active === 'funds'" class="px-3 py-2 font-medium">
+              {{ t('listsColumnFundType') }}
+            </th>
             <th class="px-3 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
             <th class="px-3 py-2"></th>
           </tr>
@@ -815,6 +868,7 @@ onMounted(async () => {
             <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.agency }}</td>
             <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.recoverable }}</td>
             <td v-if="active === 'items'" class="px-3 py-2 font-mono">{{ row.sku }}</td>
+            <td v-if="active === 'funds'" class="px-3 py-2">{{ row.fundType }}</td>
             <td class="px-3 py-2">
               <span class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ row.status }}</span>
             </td>

@@ -26,6 +26,9 @@ export interface EstimateLine {
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
   description: string
   service_date?: string
   quantity: string
@@ -78,6 +81,9 @@ export interface EstimateLineInput {
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
+  class_id?: number
+  location_id?: number
+  fund_id?: number
 }
 
 export interface EstimateWritePayload {

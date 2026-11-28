@@ -126,11 +126,11 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 		"lines":[{"item_id":%d,"quantity":"2","unit_price_cents":1234,"line_discount_pct":"10","tax_code_id":188}]}`, item.ID)
 	draft := env.receipt(http.MethodPost, "/sales-receipts", body, empty, 201)
 	if draft.SalesReceiptNo != "SR-000001" || draft.ContactID != 0 || draft.Status != "draft" || draft.SubtotalCents != 2221 ||
-		draft.TaxCents != 183 || draft.TotalCents != 2404 || draft.JournalEntryID != 0 || len(draft.Lines) != 1 || draft.Lines[0].DiscountCents != 247 {
+		draft.TaxCents != 183 || draft.TotalCents != 2404 || draft.JournalEntryID != 0 || len(draft.Lines) != 1 || draft.Lines[0].LineDiscountCents != 247 {
 		t.Fatalf("draft = %+v", draft)
 	}
 	path := fmt.Sprintf("/sales-receipts/%d", draft.ID)
-	if got := env.receipt(http.MethodGet, path, "", empty, 200); got.Lines[0].DiscountPct != "10" {
+	if got := env.receipt(http.MethodGet, path, "", empty, 200); got.Lines[0].LineDiscountPct != "10" {
 		t.Fatalf("persisted discount = %+v", got.Lines[0])
 	}
 	if got := env.do(http.MethodGet, "/sales-receipts?q=SR-000001&status=draft", "", editorToken, empty, 200); !strings.Contains(string(got), draft.SalesReceiptNo) {

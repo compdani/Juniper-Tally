@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -1081,6 +1082,8 @@ async function loadCurrencies(): Promise<void> {
               </td>
               <td class="px-3 py-2 text-right">
                 <div class="flex justify-end gap-3">
+                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" label="Print statement" />
+                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" download label="Download statement" />
                   <button
                     type="button"
                     data-testid="edit-contact"

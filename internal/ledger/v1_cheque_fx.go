@@ -50,10 +50,12 @@ func buildChequeJournalLines(txApp core.App, company *core.Record, book *account
 }
 
 type chequePostingLeg struct {
-	account *core.Record
-	foreign int64
-	memo    string
-	contact string
+	account  *core.Record
+	foreign  int64
+	memo     string
+	contact  string
+	class    string
+	location string
 }
 
 func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*core.Record) ([]chequePostingLeg, int64, error) {
@@ -77,10 +79,12 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 		}
 		if expense := amt + nonRecoverable; expense > 0 {
 			legs = append(legs, chequePostingLeg{
-				account: acc,
-				foreign: expense,
-				memo:    lr.GetString("description"),
-				contact: lr.GetString("contact"),
+				account:  acc,
+				foreign:  expense,
+				memo:     lr.GetString("description"),
+				contact:  lr.GetString("contact"),
+				class:    lr.GetString("class"),
+				location: lr.GetString("location"),
 			})
 		}
 		total += amt + tax + secondary
@@ -144,10 +148,12 @@ func emitChequeJournalLines(bank *core.Record, chequeNo string, legs []chequePos
 	lines := make([]subledgerJournalLine, 0, len(legs)+1)
 	for i, leg := range legs {
 		lines = append(lines, subledgerJournalLine{
-			account: leg.account,
-			debit:   debits[i],
-			memo:    leg.memo,
-			contact: leg.contact,
+			account:  leg.account,
+			debit:    debits[i],
+			memo:     leg.memo,
+			contact:  leg.contact,
+			class:    leg.class,
+			location: leg.location,
 		})
 	}
 	lines = append(lines, subledgerJournalLine{account: bank, credit: bankCredit, memo: "Cheque " + chequeNo})

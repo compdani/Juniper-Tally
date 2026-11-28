@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -21,7 +22,14 @@ import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/ap
 import { assessCreditMemoForm, type CreditMemoMoneyLine } from '@/documents/creditMemoLines'
 import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDefaults'
 import { inventoryApi, type InventoryApi } from '@/inventory/api'
-import { referenceListsApi, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
+import {
+  referenceListsApi,
+  type ClassificationRow,
+  type FundRow,
+  type LocationRow,
+  type ReferenceListsApi,
+  type TaxCodeRow,
+} from '@/reference/api'
 import {
   DocumentsApiError,
   documentsApi,
@@ -58,8 +66,12 @@ interface LineDraft extends CreditMemoMoneyLine {
   item_id: number | null
   tax_code_id: number | null
   secondary_tax_code_id: number | null
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
   description: string
   unitPrice: string
+  discountPct: string
 }
 
 let nextLineKey = 0
@@ -72,12 +84,16 @@ function blankLine(): LineDraft {
     item_id: null,
     tax_code_id: null,
     secondary_tax_code_id: null,
+    class_id: null,
+    location_id: null,
+    fund_id: null,
     description: '',
     quantity: '1',
     unitPrice: '',
     tax: '',
     taxRate: '',
     secondaryTaxRate: '',
+    discountPct: '',
   }
 }
 
@@ -86,6 +102,9 @@ const customers = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const catalogItems = ref<CatalogSalesItem[]>([])
 const salesTaxCodes = ref<TaxCodeRow[]>([])
+const classOptions = ref<ClassificationRow[]>([])
+const locationOptions = ref<LocationRow[]>([])
+const fundOptions = ref<FundRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -260,6 +279,28 @@ async function loadCatalog(): Promise<void> {
   } catch {
     salesTaxCodes.value = []
   }
+  await loadDimensionOptions()
+}
+
+async function loadDimensionOptions(): Promise<void> {
+  try {
+    const classes = await taxCodeLists.get<ClassificationRow>(slug.value, 'classifications')
+    classOptions.value = classes.items.filter((row) => row.is_active)
+  } catch {
+    classOptions.value = []
+  }
+  try {
+    const locations = await taxCodeLists.get<LocationRow>(slug.value, 'locations')
+    locationOptions.value = locations.items.filter((row) => row.is_active)
+  } catch {
+    locationOptions.value = []
+  }
+  try {
+    const funds = await taxCodeLists.get<FundRow>(slug.value, 'funds')
+    fundOptions.value = funds.items.filter((row) => row.is_active)
+  } catch {
+    fundOptions.value = []
+  }
 }
 
 function syncTaxRates(line: LineDraft): void {
@@ -363,6 +404,10 @@ function buildPayload(): CreditMemoWritePayload | null {
     if (line.secondary_tax_code_id) {
       row.secondary_tax_code_id = line.secondary_tax_code_id
     }
+    if (line.class_id) row.class_id = line.class_id
+    if (line.location_id) row.location_id = line.location_id
+    if (line.fund_id) row.fund_id = line.fund_id
+    if (line.discountPct.trim()) row.line_discount_pct = line.discountPct.trim()
     lines.push(row)
   }
   if (!lines.length) {
@@ -552,6 +597,44 @@ onMounted(loadInitial)
               <option v-for="code in salesTaxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
             </select>
           </div>
+          <div class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
+            <select
+              v-model.number="line.class_id"
+              data-testid="credit-memo-line-class"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              :aria-label="t('documentLineClass')"
+            >
+              <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select
+              v-model.number="line.location_id"
+              data-testid="credit-memo-line-location"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              :aria-label="t('documentLineLocation')"
+            >
+              <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <select
+              v-model.number="line.fund_id"
+              data-testid="credit-memo-line-fund"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              :aria-label="t('documentLineFund')"
+            >
+              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
+              <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select>
+            <input
+              v-model="line.discountPct"
+              data-testid="credit-memo-line-discount-pct"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+              type="text"
+              inputmode="decimal"
+              :aria-label="t('documentLineDiscountPct')"
+              :placeholder="t('documentLineDiscountPct')"
+            />
+          </div>
           <select
             v-model.number="line.account_id"
             data-testid="credit-memo-line-account"
@@ -686,6 +769,7 @@ onMounted(loadInitial)
             </td>
             <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(memo.total_cents) }}</td>
             <td class="px-3 py-2">
+              <DocumentPrintButton :company="slug" :path="`credit-memos/${memo.id}/print`" />
               <button
                 v-if="memo.status === 'draft'"
                 type="button"

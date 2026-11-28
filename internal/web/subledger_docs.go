@@ -20,10 +20,24 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 	base := APIPrefix + "/companies/{slug}"
 
 	registerSalesReceiptRoutes(r, base, policy, service)
+	registerDocumentPrintRoutes(r, policy, base)
+	for report, kind := range map[string]ledger.AgingKind{"open-invoices": ledger.AgingReceivable, "open-bills": ledger.AgingPayable} {
+		r.POST(base+"/reports/"+report+"/reconcile", func(e *core.RequestEvent) error {
+			tenant, err := authorizeSectionRoute(e, policy, auth.SectionReports)
+			if err != nil {
+				return err
+			}
+			result, err := service.ReconcileDocuments(e.Request.Context(), tenant.Principal, tenant.Company.Id, kind, 0)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, result)
+		})
+	}
 
 	// Invoices
 	r.GET(base+"/invoices", func(e *core.RequestEvent) error {
-		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionInvoices, "invoice_no,invoice_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,memo,updated")
+		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionInvoices, "invoice_no,invoice_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,reconciled_cents,memo,updated")
 	})
 	r.POST(base+"/invoices", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
@@ -76,6 +90,12 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return e.NotFoundError("The requested invoice wasn't found.", nil)
 		}
 		switch e.Request.PathValue("action") {
+		case "reconcile":
+			result, err := service.ReconcileDocuments(e.Request.Context(), tenant.Principal, tenant.Company.Id, ledger.AgingReceivable, id)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, result)
 		case "post":
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoiceResult, error) {
 				return s.PostInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
@@ -202,7 +222,7 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 
 	// Bills
 	r.GET(base+"/bills", func(e *core.RequestEvent) error {
-		return listSubledgerDocs(e, policy, auth.SectionVendors, ledger.CollectionBills, "bill_type,bill_no,vendor_reference,bill_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,currency_code,fx_rate,has_home_total_cents,home_total_cents,memo,updated")
+		return listSubledgerDocs(e, policy, auth.SectionVendors, ledger.CollectionBills, "bill_type,bill_no,vendor_reference,bill_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,reconciled_cents,currency_code,fx_rate,has_home_total_cents,home_total_cents,memo,updated")
 	})
 	r.POST(base+"/bills", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
@@ -259,6 +279,12 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return e.NotFoundError("The requested bill wasn't found.", nil)
 		}
 		switch e.Request.PathValue("action") {
+		case "reconcile":
+			result, err := service.ReconcileDocuments(e.Request.Context(), tenant.Principal, tenant.Company.Id, ledger.AgingPayable, id)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, result)
 		case "post":
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBills, id, func(s *ledger.Service) (ledger.BillResult, error) {
 				return s.PostBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
@@ -383,6 +409,9 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		}
 		for _, f := range fields {
 			row[f] = r.Get(f)
+		}
+		if collection == ledger.CollectionInvoices || collection == ledger.CollectionBills {
+			row["balance_cents"] = r.GetInt64("total_cents") - r.GetInt64("amount_paid_cents") - r.GetInt64("reconciled_cents")
 		}
 		items = append(items, row)
 	}

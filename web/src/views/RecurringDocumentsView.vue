@@ -109,6 +109,9 @@ interface LineState {
   unitPrice: string
   taxCodeId: number
   secondaryTaxCodeId: number
+  classId: number
+  locationId: number
+  fundId: number
 }
 
 const form = reactive({
@@ -150,6 +153,9 @@ function emptyLine(): LineState {
     unitPrice: '0.00',
     taxCodeId: 0,
     secondaryTaxCodeId: 0,
+    classId: 0,
+    locationId: 0,
+    fundId: 0,
   }
 }
 
@@ -194,6 +200,9 @@ function fillForm(record: RecurringDocument): void {
         unitPrice: centsToDecimalString(line.unit_price_cents),
         taxCodeId: line.tax_code_id ?? 0,
         secondaryTaxCodeId: line.secondary_tax_code_id ?? 0,
+        classId: line.class_id ?? 0,
+        locationId: line.location_id ?? 0,
+        fundId: line.fund_id ?? 0,
       }))
     : [emptyLine()]
 }
@@ -340,6 +349,10 @@ const accountOptions = computed(() => {
   )
 })
 
+const classOptions = ref<{ id: number; name: string }[]>([])
+const locationOptions = ref<{ id: number; name: string }[]>([])
+const fundOptions = ref<{ id: number; name: string }[]>([])
+
 const taxOptions = computed(() =>
   taxCodes.value.filter(
     (code) =>
@@ -430,6 +443,22 @@ async function loadReference(): Promise<void> {
       terms.value = response.items.filter((term) => term.is_active)
     } catch {
       // Terms are optional.
+    }
+  }
+  for (const target of [
+    { value: classOptions, kind: 'classifications' as const },
+    { value: locationOptions, kind: 'locations' as const },
+    { value: fundOptions, kind: 'funds' as const },
+  ]) {
+    if (target.value.value.length) continue
+    try {
+      const response = await referenceApi.get<{ id: number; name: string; is_active?: boolean }>(
+        slug.value,
+        target.kind,
+      )
+      target.value.value = response.items.filter((row) => row.is_active !== false)
+    } catch {
+      target.value.value = []
     }
   }
 }
@@ -598,6 +627,9 @@ function buildPayload(extra: Partial<RecurringDocumentInput> = {}): RecurringDoc
       ...(line.itemId ? { item_id: line.itemId } : {}),
       ...(line.taxCodeId ? { tax_code_id: line.taxCodeId } : {}),
       ...(line.secondaryTaxCodeId ? { secondary_tax_code_id: line.secondaryTaxCodeId } : {}),
+      ...(line.classId ? { class_id: line.classId } : {}),
+      ...(line.locationId ? { location_id: line.locationId } : {}),
+      ...(line.fundId ? { fund_id: line.fundId } : {}),
     })),
     ...(form.termsId ? { terms_id: form.termsId } : {}),
     ...(kind.value === 'bill'
@@ -1101,6 +1133,7 @@ watch(
                 <th class="px-2 py-2 text-left font-medium">
                   {{ t('recurringDocumentsSecondaryTax') }}
                 </th>
+                <th class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsAmount') }}</th>
                 <th class="px-2 py-2"></th>
               </tr>
@@ -1187,6 +1220,22 @@ watch(
                       {{ taxLabel(code.id) }}
                     </option>
                   </select>
+                </td>
+                <td class="px-2 py-2">
+                  <div class="grid gap-1">
+                    <select v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-class-${index}`">
+                      <option :value="0">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-location-${index}`">
+                      <option :value="0">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                    <select v-model.number="line.fundId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-fund-${index}`">
+                      <option :value="0">{{ t('documentLineNone') }}</option>
+                      <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                    </select>
+                  </div>
                 </td>
                 <td class="px-2 py-2 text-right font-mono" :data-testid="`recurring-line-total-${index}`">
                   {{ formatCents(lineSubtotal(line) + lineTax(line)) }}

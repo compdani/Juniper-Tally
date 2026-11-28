@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
@@ -32,12 +33,16 @@ interface Line extends SalesLineDefaults {
   discount: string
   fixedDiscount: number
   serviceDate: string
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
 }
 
 let nextKey = 0
 function newLine(): Line {
   return { key: ++nextKey, item_id: null, account_id: null, description: '', quantity: '1',
-    unit_price: '', discount: '', fixedDiscount: 0, serviceDate: '', tax_code_id: null, secondary_tax_code_id: null }
+    unit_price: '', discount: '', fixedDiscount: 0, serviceDate: '', tax_code_id: null, secondary_tax_code_id: null,
+    class_id: null, location_id: null, fund_id: null }
 }
 
 const receipts = ref<SalesReceipt[]>([])
@@ -48,6 +53,9 @@ const items = ref<SalesReceiptOptions['items']>([])
 const bundleComponents = ref<SalesReceiptOptions['bundle_components']>([])
 const taxes = ref<SalesReceiptOptions['tax_codes']>([])
 const methods = ref<SalesReceiptOptions['payment_methods']>([])
+const classes = ref<NonNullable<SalesReceiptOptions['classes']>>([])
+const locations = ref<NonNullable<SalesReceiptOptions['locations']>>([])
+const funds = ref<NonNullable<SalesReceiptOptions['funds']>>([])
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -100,6 +108,7 @@ function loadForm(value: SalesReceipt | null, options: SalesReceiptOptions): voi
     discount: line.line_discount_pct ?? '', fixedDiscount: line.line_discount_cents ?? 0,
     serviceDate: line.service_date ?? '', tax_code_id: line.tax_code_id ?? null,
     secondary_tax_code_id: line.secondary_tax_code_id ?? null,
+    class_id: line.class_id ?? null, location_id: line.location_id ?? null, fund_id: line.fund_id ?? null,
   })) ?? [newLine()]
 }
 
@@ -144,6 +153,9 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     taxes.value = options.tax_codes.filter((row) => row.is_active ||
       current?.lines?.some((line) => row.id === line.tax_code_id || row.id === line.secondary_tax_code_id))
     methods.value = options.payment_methods.filter((row) => row.is_active || row.id === current?.payment_method_id)
+    classes.value = options.classes ?? []
+    locations.value = options.locations ?? []
+    funds.value = options.funds ?? []
     loadForm(current, options)
   } catch (err) {
     if (!cancelled) error.value = describe(err)
@@ -219,6 +231,9 @@ async function save(post: boolean): Promise<void> {
       line_discount_pct: line.discount.trim() || undefined,
       line_discount_cents: line.discount.trim() ? undefined : line.fixedDiscount,
       service_date: line.serviceDate || undefined,
+      class_id: line.class_id ?? undefined,
+      location_id: line.location_id ?? undefined,
+      fund_id: line.fund_id ?? undefined,
     })
   }
   busy.value = true
@@ -278,6 +293,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         </h1>
       </div>
       <RouterLink v-if="listing" :to="{ name: 'sales-receipts-create', params }" :class="button">New sales receipt</RouterLink>
+      <DocumentPrintButton :company="slug" :path="`sales-receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <RouterLink v-if="receipt && !form && receipt.status !== 'voided'"
         :to="{ name: 'sales-receipts-edit', params: { ...params, id: receipt.id } }" :class="button">Edit</RouterLink>
     </div>
@@ -352,6 +368,15 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
             <label class="text-sm">Quantity<input v-model="line.quantity" inputmode="decimal" :class="field"></label>
             <label class="text-sm">Unit price<input v-model="line.unit_price" inputmode="decimal" :class="field"></label>
             <label class="text-sm">Discount %<input v-model="line.discount" inputmode="decimal" :class="field" @input="line.fixedDiscount = 0"></label>
+            <label class="text-sm">Class<select v-model.number="line.class_id" :class="field">
+              <option :value="null">None</option><option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select></label>
+            <label class="text-sm">Location<select v-model.number="line.location_id" :class="field">
+              <option :value="null">None</option><option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select></label>
+            <label class="text-sm">Fund<select v-model.number="line.fund_id" :class="field">
+              <option :value="null">None</option><option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
+            </select></label>
             <label class="text-sm">Tax<select v-model="line.tax_code_id" :class="field">
               <option :value="null">None</option><option v-for="tax in taxes" :key="tax.id" :value="tax.id">{{ tax.code }} · {{ tax.rate }}%</option>
             </select></label>

@@ -68,6 +68,8 @@ type BillResult struct {
 	SubtotalCents   Cents                `json:"subtotal_cents"`
 	TaxCents        Cents                `json:"tax_cents"`
 	TotalCents      Cents                `json:"total_cents"`
+	ReconciledCents Cents                `json:"reconciled_cents"`
+	BalanceCents    Cents                `json:"balance_cents"`
 	AmountPaidCents Cents                `json:"amount_paid_cents"`
 	CurrencyCode    string               `json:"currency_code,omitempty"`
 	FXRate          string               `json:"fx_rate,omitempty"`
@@ -1064,7 +1066,7 @@ func postBillPaymentInTx(
 		if addErr != nil {
 			return postedBillPaymentResult{}, fmt.Errorf("%w: bill application overflow", ErrAmountRange)
 		}
-		remaining := pu.total - pu.effectivePaid
+		remaining := pu.total - pu.effectivePaid - pu.billRec.GetInt64("reconciled_cents")
 		if int64(nextApplied) > remaining {
 			return postedBillPaymentResult{}, fmt.Errorf("%w: application %d exceeds remaining balance %d on bill %s", ErrDocumentConflict, int64(nextApplied), remaining, pu.billRec.GetString("bill_no"))
 		}
@@ -1134,11 +1136,7 @@ func postBillPaymentInTx(
 			newPaid = pu.total
 		}
 		pu.billRec.Set("amount_paid_cents", newPaid)
-		if newPaid >= pu.total {
-			pu.billRec.Set("status", "paid")
-		} else {
-			pu.billRec.Set("status", "partial")
-		}
+		updateSettlementStatus(pu.billRec)
 		if err := txApp.Save(pu.billRec); err != nil {
 			return postedBillPaymentResult{}, fmt.Errorf("update bill paid amount: %w", err)
 		}
@@ -1333,7 +1331,7 @@ func liveBillPaidCentsInTx(txApp core.App, companyID, billRecID string) (int64, 
 
 // billOpenBalanceCentsInTx mirrors Laravel BillPaymentPoster::openBalancesFor:
 // effectivePaid = max(cached amount_paid_cents, live posted applications),
-// open = max(0, total_cents - effectivePaid).
+// open = max(0, total_cents - effectivePaid - reconciled_cents).
 func billOpenBalanceCentsInTx(txApp core.App, companyID string, billRec *core.Record) (int64, int64, error) {
 	total := int64(billRec.GetFloat("total_cents"))
 	cachedPaid := int64(billRec.GetFloat("amount_paid_cents"))
@@ -1345,7 +1343,7 @@ func billOpenBalanceCentsInTx(txApp core.App, companyID string, billRec *core.Re
 	if livePaid > effectivePaid {
 		effectivePaid = livePaid
 	}
-	open := total - effectivePaid
+	open := total - effectivePaid - billRec.GetInt64("reconciled_cents")
 	if open < 0 {
 		open = 0
 	}
@@ -1444,6 +1442,11 @@ func (s *Service) VoidBillPayment(ctx context.Context, actor *access.Principal, 
 		}
 		if rec.GetBool("has_home_amount_cents") {
 			auditPayload["home_amount_cents"] = int64(rec.GetFloat("home_amount_cents"))
+		}
+		if normalizedBillType(rec.GetString("payment_type")) == "vendor" {
+			if err := billReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
+				return err
+			}
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill_payment.voided", "bill_payment", rec.Id, auditPayload); err != nil {
 			return err
@@ -1601,17 +1604,9 @@ func recomputeBillPaymentStateInTx(txApp core.App, companyID, billRecID string) 
 	if err != nil {
 		return err
 	}
-	total := int64(bill.GetFloat("total_cents"))
 	bill.Set("amount_paid_cents", paid)
 	if bill.GetString("status") != "draft" && bill.GetString("status") != "voided" {
-		switch {
-		case paid <= 0:
-			bill.Set("status", "posted")
-		case paid >= total:
-			bill.Set("status", "paid")
-		default:
-			bill.Set("status", "partial")
-		}
+		updateSettlementStatus(bill)
 	}
 	return txApp.Save(bill)
 }
@@ -1641,7 +1636,9 @@ func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (Bi
 		SubtotalCents:   Cents(int64(bill.GetFloat("subtotal_cents"))),
 		TaxCents:        Cents(int64(bill.GetFloat("tax_cents"))),
 		TotalCents:      Cents(int64(bill.GetFloat("total_cents"))),
-		AmountPaidCents: Cents(int64(bill.GetFloat("amount_paid_cents"))),
+		AmountPaidCents: Cents(bill.GetInt64("amount_paid_cents")),
+		ReconciledCents: Cents(bill.GetInt64("reconciled_cents")),
+		BalanceCents:    Cents(documentOpenCents(bill)),
 		CurrencyCode:    strings.ToUpper(strings.TrimSpace(bill.GetString("currency_code"))),
 		FXRate:          strings.TrimSpace(bill.GetString("fx_rate")),
 		HomeTotalCents:  homeTotal,

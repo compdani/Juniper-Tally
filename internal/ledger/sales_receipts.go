@@ -29,9 +29,7 @@ var salesReceiptAuth = access.CompanyAuthOptions{
 }
 
 type SalesReceiptLineDetails struct {
-	ServiceDate   string `json:"service_date,omitempty"`
-	DiscountPct   string `json:"line_discount_pct,omitempty"`
-	DiscountCents Cents  `json:"line_discount_cents,omitempty"`
+	ServiceDate string `json:"service_date,omitempty"`
 }
 
 type SalesReceiptLineInput struct {
@@ -297,20 +295,26 @@ func prepareSalesReceiptLines(app core.App, company string, inputs []SalesReceip
 				return nil, 0, 0, fmt.Errorf("%w: line %d has an invalid service date", ErrInvalidDocument, i+1)
 			}
 		}
-		details.DiscountPct = strings.TrimSpace(details.DiscountPct)
-		if details.DiscountPct != "" {
-			rate, err := parseFixedDecimal(details.DiscountPct)
-			if err != nil || rate.Sign() < 0 || rate.Cmp(big.NewRat(100, 1)) > 0 || len(details.DiscountPct) > 24 {
-				return nil, 0, 0, fmt.Errorf("%w: line %d discount must be between 0 and 100", ErrInvalidDocument, i+1)
-			}
-			details.DiscountCents, err = taxForPercentRat(line.lineSubtotal, rate)
-			if err != nil {
-				return nil, 0, 0, err
-			}
-		}
-		details.DiscountCents = max(0, min(details.DiscountCents, line.lineSubtotal))
 		line.salesReceiptLine = details
-		line.lineSubtotal -= details.DiscountCents
+		// Sales receipts already carried a discount before the shared line
+		// helper did; it now uses the same TaxCalculator math as the other
+		// sales documents.
+		if err := validateLineAdjustments(input.DocumentLineInput); err != nil {
+			return nil, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		gross, err := line.unitPrice.MultiplyDecimal(line.quantity, RoundTowardZero)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		adjusted, err := applyLineAdjustments(gross, input.LineDiscountCents, input.LineDiscountPct, input.LineMarkupCents, input.LineMarkupPct)
+		if err != nil {
+			return nil, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		line.lineSubtotal = adjusted.subtotal
+		line.discountCents = adjusted.discount
+		line.discountPct = adjusted.discountPct
+		line.markupCents = adjusted.markup
+		line.markupPct = adjusted.markupPct
 		for _, field := range []struct {
 			id    string
 			cents *Cents
@@ -398,8 +402,7 @@ func ReadSalesReceipt(app core.App, record *core.Record, withLines bool) (SalesR
 			result.Lines = append(result.Lines, SalesReceiptLineResult{
 				DocumentLineResult: projectDocumentLine(app, line),
 				SalesReceiptLineDetails: SalesReceiptLineDetails{
-					ServiceDate: line.GetString("service_date"), DiscountPct: line.GetString("line_discount_pct"),
-					DiscountCents: Cents(line.GetInt64("line_discount_cents")),
+					ServiceDate: line.GetString("service_date"),
 				},
 			})
 		}
@@ -567,8 +570,8 @@ func payNowJournalLines(app core.App, company *core.Record, book *accountBook, r
 	income := make([]subledgerJournalLine, 0, len(records))
 	indices := make(map[string]int)
 	for _, record := range records {
-		id := record.GetString("account")
-		account := book.byID[id]
+		id := record.GetString("account") + ":" + record.GetString("class") + ":" + record.GetString("location")
+		account := book.byID[record.GetString("account")]
 		if account == nil {
 			return nil, fmt.Errorf("%w: receipt line account is unavailable", ErrInvalidDocument)
 		}
@@ -576,7 +579,9 @@ func payNowJournalLines(app core.App, company *core.Record, book *accountBook, r
 		if !exists {
 			index = len(income)
 			indices[id] = index
-			income = append(income, subledgerJournalLine{account: account})
+			income = append(income, subledgerJournalLine{
+				account: account, class: record.GetString("class"), location: record.GetString("location"),
+			})
 		}
 		group := &income[index]
 		value, err := Cents(group.credit - group.debit).Add(Cents(record.GetInt64("line_subtotal_cents")))

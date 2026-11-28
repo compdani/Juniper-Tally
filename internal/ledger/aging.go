@@ -84,6 +84,7 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 					c.display_name AS name,
 					inv.due_date AS due_date,
 					inv.total_cents AS total_cents,
+					inv.reconciled_cents AS reconciled_cents,
 					inv.currency_code AS currency_code,
 					inv.fx_rate AS fx_rate,
 					COALESCE((
@@ -109,6 +110,7 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 					c.display_name AS name,
 					b.due_date AS due_date,
 					b.total_cents AS total_cents,
+					b.reconciled_cents AS reconciled_cents,
 					b.currency_code AS currency_code,
 					b.fx_rate AS fx_rate,
 					COALESCE((
@@ -130,13 +132,14 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 		}
 
 		var docs []struct {
-			ContactID  int64  `db:"contact_id"`
-			Name       string `db:"name"`
-			DueDate    string `db:"due_date"`
-			TotalCents int64  `db:"total_cents"`
-			PaidCents  int64  `db:"paid_cents"`
-			Currency   string `db:"currency_code"`
-			FXRate     string `db:"fx_rate"`
+			ContactID       int64  `db:"contact_id"`
+			Name            string `db:"name"`
+			DueDate         string `db:"due_date"`
+			TotalCents      int64  `db:"total_cents"`
+			ReconciledCents int64  `db:"reconciled_cents"`
+			PaidCents       int64  `db:"paid_cents"`
+			Currency        string `db:"currency_code"`
+			FXRate          string `db:"fx_rate"`
 		}
 		if err := txApp.DB().NewQuery(query).Bind(dbx.Params{
 			"company": tenant.Company.Id,
@@ -148,7 +151,7 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 		byContact := make(map[int64]*AgingRow)
 		var totals AgingTotals
 		for _, doc := range docs {
-			open := doc.TotalCents - doc.PaidCents
+			open := doc.TotalCents - doc.PaidCents - doc.ReconciledCents
 			if open <= 0 {
 				continue
 			}

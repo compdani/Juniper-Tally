@@ -46,8 +46,10 @@ import TaxReturnsView from '@/views/TaxReturnsView.vue'
 import VendorCreditsView from '@/views/VendorCreditsView.vue'
 import TransfersView from '@/views/TransfersView.vue'
 import ReportCatalogView from '@/views/ReportCatalogView.vue'
+import ReportGroupsView from '@/views/ReportGroupsView.vue'
 import ReportViewer from '@/views/ReportViewer.vue'
 import ReportPrintView from '@/views/ReportPrintView.vue'
+import SavedReportsView from '@/views/SavedReportsView.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -166,7 +168,7 @@ export const routes: RouteRecordRaw[] = [
   },
   // Laravel exposes one settings route per list; the ported screen combines
   // them into tabs. Keep the old deep links working and select the tab.
-  ...(['payment-terms', 'payment-methods', 'tax-codes', 'item-categories', 'asset-categories', 'items'] as const).map(
+  ...(['payment-terms', 'payment-methods', 'tax-codes', 'classifications', 'locations', 'funds', 'item-categories', 'asset-categories', 'items'] as const).map(
     (list) => ({
       path: `/:company/settings/lists/${list}`,
       redirect: (to: RouteLocation) => ({
@@ -176,6 +178,18 @@ export const routes: RouteRecordRaw[] = [
       }),
     }),
   ),
+  {
+    path: '/settings/report-groups',
+    name: 'report-groups-index',
+    component: ReportGroupsView,
+    meta: { audience: 'staff', title: 'reportGroupsTitle' },
+  },
+  {
+    path: '/settings/report-groups/:group/edit',
+    name: 'report-groups-edit',
+    component: ReportGroupsView,
+    meta: { audience: 'staff', title: 'reportGroupEditTitle' },
+  },
   {
     path: '/:company/contacts',
     alias: '/:company/contacts/:contact?',
@@ -558,6 +572,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'reports',
     component: ReportCatalogView,
     meta: { audience: 'staff', title: 'reportsTitle' },
+  },
+  {
+    path: '/:company/reports/memorized',
+    name: 'reports-memorized',
+    component: SavedReportsView,
+    meta: { audience: 'staff', title: 'reportsMemorizedTitle' },
   },
   {
     path: '/:company/reports/aging',

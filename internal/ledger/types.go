@@ -70,6 +70,9 @@ type LineInput struct {
 	CreditCents Cents  `json:"credit_cents"`
 	Memo        string `json:"memo"`
 	ContactID   int64  `json:"contact_id,omitempty"`
+	ClassID     int64  `json:"class_id,omitempty"`
+	LocationID  int64  `json:"location_id,omitempty"`
+	FundID      int64  `json:"fund_id,omitempty"`
 }
 
 // Result summarizes the committed outcome of a manual journal Command.

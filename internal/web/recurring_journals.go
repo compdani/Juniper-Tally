@@ -473,6 +473,7 @@ func resolveRecurringJournalLines(tx core.App, company string, input *recurringJ
 		for _, line := range detail.Lines {
 			input.Lines = append(input.Lines, ledger.V1JournalLineInput{
 				AccountID: line.AccountID, DebitCents: line.DebitCents, CreditCents: line.CreditCents, Memo: line.Memo,
+				ClassID: line.ClassID, LocationID: line.LocationID, FundID: line.FundID,
 			})
 		}
 		if strings.TrimSpace(input.Memo) == "" {

@@ -33,6 +33,9 @@ type V1DepositLineInput struct {
 	Description       string
 	AmountCents       Cents
 	AmountSet         bool
+	ClassID           int64
+	LocationID        int64
+	FundID            int64
 }
 
 // V1DepositSaveInput creates or replaces a deposit. Post is honored on create.
@@ -69,6 +72,9 @@ type V1ChequeLineInput struct {
 	AmountCents        Cents
 	TaxCodeID          int64
 	SecondaryTaxCodeID int64
+	ClassID            int64
+	LocationID         int64
+	FundID             int64
 }
 
 // V1ChequeSaveInput creates or replaces a cheque. Post is honored on create.
@@ -507,6 +513,9 @@ type storedDepositLine struct {
 	contact     *core.Record
 	description string
 	amount      Cents
+	class       string
+	location    string
+	fund        string
 }
 
 func resolveV1DepositLines(txApp core.App, companyID string, inputs []V1DepositLineInput, existing *core.Record) ([]storedDepositLine, Cents, error) {
@@ -599,7 +608,11 @@ func resolveV1DepositLines(txApp core.App, companyID string, inputs []V1DepositL
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: deposit total overflow", ErrInvalidDocument)
 		}
-		out = append(out, storedDepositLine{account: acc, contact: contact, description: strings.TrimSpace(ln.Description), amount: ln.AmountCents})
+		class, location, fund, err := resolveBankingDimensions(txApp, companyID, ln.ClassID, ln.LocationID, ln.FundID, i+1)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, storedDepositLine{account: acc, contact: contact, description: strings.TrimSpace(ln.Description), amount: ln.AmountCents, class: class, location: location, fund: fund})
 	}
 	return out, total, nil
 }
@@ -613,6 +626,9 @@ type storedChequeLine struct {
 	amount      Cents
 	taxCents    Cents
 	secondaryTx Cents
+	class       string
+	location    string
+	fund        string
 }
 
 func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLineInput, requireContacts bool) ([]storedChequeLine, Cents, error) {
@@ -684,10 +700,15 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: cheque total overflow", ErrInvalidDocument)
 		}
+		class, location, fund, err := resolveBankingDimensions(txApp, companyID, ln.ClassID, ln.LocationID, ln.FundID, i+1)
+		if err != nil {
+			return nil, 0, err
+		}
 		out = append(out, storedChequeLine{
 			account: acc, contact: contact, tax: taxCode, secondary: secondary,
 			description: strings.TrimSpace(ln.Description), amount: ln.AmountCents,
 			taxCents: taxCents, secondaryTx: secondaryCents,
+			class: class, location: location, fund: fund,
 		})
 	}
 	if len(fields) > 0 {
@@ -844,12 +865,50 @@ func insertV1DepositLines(txApp core.App, companyID, depositID string, lines []s
 		}
 		rec.Set("description", ln.description)
 		rec.Set("amount_cents", int64(ln.amount))
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", ln.class},
+			{"location", ln.location},
+			{"fund", ln.fund},
+		} {
+			if dimension.value != "" {
+				rec.Set(dimension.field, dimension.value)
+			}
+		}
 		rec.Set("line_order", i)
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func resolveBankingDimensions(txApp core.App, companyID string, classID, locationID, fundID int64, lineNumber int) (string, string, string, error) {
+	var class, location, fund string
+	for _, dimension := range []struct {
+		input      int64
+		collection string
+		target     *string
+	}{
+		{classID, CollectionClassifications, &class},
+		{locationID, CollectionLocations, &location},
+		{fundID, CollectionFunds, &fund},
+	} {
+		if dimension.input == 0 {
+			continue
+		}
+		if dimension.input < 0 || dimension.input > MaxSafeCents {
+			return "", "", "", fmt.Errorf("%w: banking line %d has an invalid dimension", ErrInvalidDocument, lineNumber)
+		}
+		record, err := findCompanyRecordByPublicID(txApp, dimension.collection, companyID, dimension.input)
+		if err != nil {
+			return "", "", "", fmt.Errorf("%w: banking line %d has an invalid dimension", ErrInvalidDocument, lineNumber)
+		}
+		*dimension.target = record.Id
+	}
+	return class, location, fund, nil
 }
 
 func insertV1ChequeLines(txApp core.App, companyID, chequeID string, lines []storedChequeLine) error {
@@ -880,6 +939,18 @@ func insertV1ChequeLines(txApp core.App, companyID, chequeID string, lines []sto
 		rec.Set("amount_cents", int64(ln.amount))
 		rec.Set("tax_cents", int64(ln.taxCents))
 		rec.Set("secondary_tax_cents", int64(ln.secondaryTx))
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", ln.class},
+			{"location", ln.location},
+			{"fund", ln.fund},
+		} {
+			if dimension.value != "" {
+				rec.Set(dimension.field, dimension.value)
+			}
+		}
 		rec.Set("line_order", i)
 		if err := txApp.Save(rec); err != nil {
 			return err
@@ -1039,6 +1110,9 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 	if err := txApp.Save(rec); err != nil {
 		return 0, err
 	}
+	if err := releaseJournalReconciliation(ctx, txApp, tenant, jeRec.Id, nowUTC); err != nil {
+		return 0, err
+	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "cheque.posted", "cheque", rec.Id, map[string]any{
 		"cheque_no": rec.GetString("cheque_no"), "amount_cents": total, "journal_id": jePubID,
 	}); err != nil {
@@ -1096,7 +1170,10 @@ func repostChequeInTx(ctx context.Context, txApp core.App, tenant *access.Author
 	if err := rebuildSubledgerJournalInTx(txApp, tenant, journalID, chqDate, "Cheque "+rec.GetString("cheque_no"), jLines); err != nil {
 		return err
 	}
-	return stampBankingJournalFX(txApp, tenant.Company.Id, journalID, fx, "cheque")
+	if err := stampBankingJournalFX(txApp, tenant.Company.Id, journalID, fx, "cheque"); err != nil {
+		return err
+	}
+	return releaseJournalReconciliation(ctx, txApp, tenant, journalID, time.Now().UTC())
 }
 
 func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
@@ -1143,6 +1220,9 @@ func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 	}
 	rec.Set("status", "voided")
 	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+	if err := releaseJournalReconciliation(context.Background(), txApp, tenant, rec.GetString("journal_entry"), nowUTC); err != nil {
 		return err
 	}
 	return writeDocumentAuditRow(txApp, tenant, nowUTC, "cheque.voided", "cheque", rec.Id, map[string]any{
@@ -1369,11 +1449,14 @@ func subledgerToValidated(lines []subledgerJournalLine) ([]validatedLine, map[in
 		pub := int64(ln.account.GetFloat("public_id"))
 		byPub[pub] = ln.account
 		out = append(out, validatedLine{
-			accountPublicID: pub,
-			debit:           Cents(ln.debit),
-			credit:          Cents(ln.credit),
-			memo:            ln.memo,
-			contactRecordID: ln.contact,
+			accountPublicID:  pub,
+			debit:            Cents(ln.debit),
+			credit:           Cents(ln.credit),
+			memo:             ln.memo,
+			contactRecordID:  ln.contact,
+			classRecordID:    ln.class,
+			locationRecordID: ln.location,
+			fundRecordID:     ln.fund,
 		})
 		debit += ln.debit
 		credit += ln.credit

@@ -33,7 +33,7 @@ const invoiceMailJoin = `
 		AND contact.deleted_at = '' AND trim(contact.email) != ''
 `
 const invoiceMailColumns = `c.name AS company_name, c.slug, COALESCE(NULLIF(i.currency_code, ''), c.currency_code) AS currency,
-	i.invoice_no, i.due_date, i.total_cents - i.amount_paid_cents AS balance, trim(contact.email) AS email`
+	i.invoice_no, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, trim(contact.email) AS email`
 
 func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
@@ -54,7 +54,7 @@ func (s *Service) reminderMessage(ctx context.Context, company string, payload R
 		JOIN reminder_tiers t ON t.id = {:tier} AND t.company = i.company AND t.is_active = 1
 		WHERE i.company = {:company} AND i.id = {:invoice} AND i.deleted_at = ''
 			AND i.reminders_muted = 0 AND contact.reminder_emails_enabled = 1
-			AND i.status IN ('posted', 'partial') AND i.total_cents > i.amount_paid_cents
+			AND i.status IN ('posted', 'partial') AND i.total_cents > i.amount_paid_cents + i.reconciled_cents
 	`).WithContext(ctx).Bind(dbx.Params{"company": company, "invoice": payload.InvoiceID, "tier": payload.TierID}).One(&invoice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Alert{}, false, nil

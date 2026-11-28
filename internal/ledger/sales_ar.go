@@ -37,6 +37,12 @@ const (
 	creditMemoQtyMin   = int64(-1_000_000)
 	creditMemoQtyMax   = int64(1_000_000)
 	creditMemoQtyScale = int64(10_000)
+
+	// Reporting-dimension reference lists (Laravel classifications, locations
+	// and funds).
+	CollectionClassifications = access.CollectionClassifications
+	CollectionLocations       = access.CollectionLocations
+	CollectionFunds           = access.CollectionFunds
 )
 
 // creditMemoQtyPattern matches a plain decimal, including a leading sign.
@@ -93,6 +99,13 @@ type DocumentLineInput struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents,omitempty"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
+	LineMarkupCents    Cents  `json:"line_markup_cents,omitempty"`
+	LineMarkupPct      string `json:"line_markup_pct,omitempty"`
 }
 
 // DocumentLineResult is the persisted projection of one document line.
@@ -102,6 +115,13 @@ type DocumentLineResult struct {
 	ItemID             int64  `json:"item_id,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
+	LineMarkupCents    Cents  `json:"line_markup_cents"`
+	LineMarkupPct      string `json:"line_markup_pct,omitempty"`
 	Description        string `json:"description"`
 	Quantity           string `json:"quantity"`
 	UnitPriceCents     Cents  `json:"unit_price_cents"`
@@ -143,6 +163,8 @@ type InvoiceResult struct {
 	SubtotalCents   Cents                `json:"subtotal_cents"`
 	TaxCents        Cents                `json:"tax_cents"`
 	TotalCents      Cents                `json:"total_cents"`
+	ReconciledCents Cents                `json:"reconciled_cents"`
+	BalanceCents    Cents                `json:"balance_cents"`
 	AmountPaidCents Cents                `json:"amount_paid_cents"`
 	Memo            string               `json:"memo"`
 	CustomerPO      string               `json:"customer_po"`
@@ -245,6 +267,16 @@ type validatedDocLine struct {
 	itemRecordID       string
 	taxCodeRecordID    string
 	secondaryTaxRecord string
+	classRecordID      string
+	locationRecordID   string
+	fundRecordID       string
+	classPubID         int64
+	locationPubID      int64
+	fundPubID          int64
+	discountCents      Cents
+	discountPct        string
+	markupCents        Cents
+	markupPct          string
 }
 
 // SaveInvoice creates or updates a draft invoice and its lines in one transaction.
@@ -852,6 +884,9 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 		if err := txApp.Save(cm); err != nil {
 			return err
 		}
+		if err := invoiceReconciliation.releaseInTx(ctx, txApp, tenant, cm.GetString("contact"), nowUTC); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "credit_memo.voided", "credit_memo", cm.Id, map[string]any{
 			"credit_memo_no": cm.GetString("credit_memo_no"),
 		}); err != nil {
@@ -1146,18 +1181,12 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 			if st != "posted" && st != "partial" {
 				return fmt.Errorf("%w: invoice %s in status %q cannot receive payment", ErrDocumentConflict, invRec.GetString("invoice_no"), st)
 			}
-			total := int64(invRec.GetFloat("total_cents"))
-			paid := int64(invRec.GetFloat("amount_paid_cents"))
-			if paid+amt > total {
-				return fmt.Errorf("%w: application %d exceeds remaining balance %d on invoice %s", ErrDocumentConflict, amt, total-paid, invRec.GetString("invoice_no"))
+			open := documentOpenCents(invRec)
+			if amt > open {
+				return fmt.Errorf("%w: application %d exceeds remaining balance %d on invoice %s", ErrDocumentConflict, amt, open, invRec.GetString("invoice_no"))
 			}
-			newPaid := paid + amt
-			invRec.Set("amount_paid_cents", newPaid)
-			if newPaid >= total {
-				invRec.Set("status", "paid")
-			} else {
-				invRec.Set("status", "partial")
-			}
+			invRec.Set("amount_paid_cents", invRec.GetInt64("amount_paid_cents")+amt)
+			updateSettlementStatus(invRec)
 			if err := txApp.Save(invRec); err != nil {
 				return fmt.Errorf("update invoice paid amount: %w", err)
 			}
@@ -1274,6 +1303,9 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 				return err
 			}
 		}
+		if err := invoiceReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.voided", "customer_receipt", rec.Id, map[string]any{
 			"receipt_no": rec.GetString("receipt_no"),
 		}); err != nil {
@@ -1298,6 +1330,9 @@ type subledgerJournalLine struct {
 	credit    int64
 	memo      string
 	contact   string
+	class     string
+	location  string
+	fund      string
 	fx        billPaymentFXLineMemo
 	tax       bool
 	taxAgency string
@@ -1382,11 +1417,14 @@ func postSubledgerJournalWithSourceInTx(
 		}
 		deltasByRecID[ln.account.Id] = nextDelta
 		vlines = append(vlines, validatedLine{
-			accountPublicID: accPubID,
-			debit:           Cents(ln.debit),
-			credit:          Cents(ln.credit),
-			memo:            ln.memo,
-			contactRecordID: ln.contact,
+			accountPublicID:  accPubID,
+			debit:            Cents(ln.debit),
+			credit:           Cents(ln.credit),
+			memo:             ln.memo,
+			contactRecordID:  ln.contact,
+			classRecordID:    ln.class,
+			locationRecordID: ln.location,
+			fundRecordID:     ln.fund,
 		})
 	}
 	if debitSum != creditSum || debitSum == 0 {
@@ -1739,6 +1777,18 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d amount overflow", ErrInvalidDocument, i+1)
 		}
 		lineSub := Cents(lineSubCents)
+		if err := validateLineAdjustments(ln); err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		adjusted, err := applyLineAdjustments(lineSub, ln.LineDiscountCents, ln.LineDiscountPct, ln.LineMarkupCents, ln.LineMarkupPct)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		lineSub = adjusted.subtotal
+		dimensions, err := resolveDocumentDimensions(txApp, companyID, ln)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d %v", ErrInvalidDocument, i+1, err)
+		}
 		lineTot, err := lineSub.Add(ln.LineTaxCents)
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d total overflow", ErrInvalidDocument, i+1)
@@ -1756,15 +1806,25 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d description too long", ErrInvalidDocument, i+1)
 		}
 		out = append(out, validatedDocLine{
-			account:      acc,
-			accountPubID: ln.AccountID,
-			description:  desc,
-			quantity:     canonical,
-			unitPrice:    ln.UnitPriceCents,
-			lineSubtotal: lineSub,
-			lineTax:      ln.LineTaxCents,
-			lineTotal:    lineTot,
-			lineOrder:    i,
+			account:          acc,
+			accountPubID:     ln.AccountID,
+			description:      desc,
+			quantity:         canonical,
+			unitPrice:        ln.UnitPriceCents,
+			lineSubtotal:     lineSub,
+			lineTax:          ln.LineTaxCents,
+			lineTotal:        lineTot,
+			lineOrder:        i,
+			classRecordID:    dimensions.classRecordID,
+			locationRecordID: dimensions.locationRecordID,
+			fundRecordID:     dimensions.fundRecordID,
+			classPubID:       dimensions.classPubID,
+			locationPubID:    dimensions.locationPubID,
+			fundPubID:        dimensions.fundPubID,
+			discountCents:    adjusted.discount,
+			discountPct:      adjusted.discountPct,
+			markupCents:      adjusted.markup,
+			markupPct:        adjusted.markupPct,
 		})
 	}
 	grand, err := subtotal.Add(taxTotal)
@@ -1775,6 +1835,53 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 		return nil, 0, 0, 0, ErrCreditMemoTotal
 	}
 	return out, subtotal, taxTotal, grand, nil
+}
+
+type documentDimensions struct {
+	classRecordID    string
+	locationRecordID string
+	fundRecordID     string
+	classPubID       int64
+	locationPubID    int64
+	fundPubID        int64
+}
+
+// resolveDocumentDimensions validates a line's optional reporting dimensions
+// against the same company and returns both the stored relation id and the
+// caller-facing public id.
+func resolveDocumentDimensions(txApp core.App, companyID string, ln DocumentLineInput) (documentDimensions, error) {
+	var out documentDimensions
+	for _, dimension := range []struct {
+		name  string
+		input int64
+		recID *string
+		pubID *int64
+	}{
+		{"class_id", ln.ClassID, &out.classRecordID, &out.classPubID},
+		{"location_id", ln.LocationID, &out.locationRecordID, &out.locationPubID},
+		{"fund_id", ln.FundID, &out.fundRecordID, &out.fundPubID},
+	} {
+		if dimension.input == 0 {
+			continue
+		}
+		if dimension.input < 0 || dimension.input > MaxSafeCents {
+			return out, fmt.Errorf("%s is out of range", dimension.name)
+		}
+		collection := CollectionClassifications
+		switch dimension.name {
+		case "location_id":
+			collection = CollectionLocations
+		case "fund_id":
+			collection = CollectionFunds
+		}
+		rec, err := findCompanyRecordByPublicID(txApp, collection, companyID, dimension.input)
+		if err != nil {
+			return out, fmt.Errorf("%s %d was not found", dimension.name, dimension.input)
+		}
+		*dimension.recID = rec.Id
+		*dimension.pubID = dimension.input
+	}
+	return out, nil
 }
 
 func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLineInput, invoice bool) ([]validatedDocLine, Cents, Cents, Cents, error) {
@@ -1804,10 +1911,22 @@ func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLi
 		if int64(ln.LineTaxCents) < -MaxSafeCents || int64(ln.LineTaxCents) > MaxSafeCents {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d line_tax_cents out of range", ErrInvalidDocument, i+1)
 		}
+		dimensions, err := resolveDocumentDimensions(txApp, companyID, ln)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d %v", ErrInvalidDocument, i+1, err)
+		}
 		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundTowardZero)
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d amount overflow", ErrInvalidDocument, i+1)
 		}
+		if err := validateLineAdjustments(ln); err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		adjusted, err := applyLineAdjustments(lineSub, ln.LineDiscountCents, ln.LineDiscountPct, ln.LineMarkupCents, ln.LineMarkupPct)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
+		}
+		lineSub = adjusted.subtotal
 		lineTot, err := lineSub.Add(ln.LineTaxCents)
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d total overflow", ErrInvalidDocument, i+1)
@@ -1825,15 +1944,25 @@ func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLi
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d description too long", ErrInvalidDocument, i+1)
 		}
 		out = append(out, validatedDocLine{
-			account:      acc,
-			accountPubID: ln.AccountID,
-			description:  desc,
-			quantity:     qtyStr,
-			unitPrice:    ln.UnitPriceCents,
-			lineSubtotal: lineSub,
-			lineTax:      ln.LineTaxCents,
-			lineTotal:    lineTot,
-			lineOrder:    i,
+			account:          acc,
+			accountPubID:     ln.AccountID,
+			description:      desc,
+			quantity:         qtyStr,
+			unitPrice:        ln.UnitPriceCents,
+			lineSubtotal:     lineSub,
+			lineTax:          ln.LineTaxCents,
+			lineTotal:        lineTot,
+			lineOrder:        i,
+			classRecordID:    dimensions.classRecordID,
+			locationRecordID: dimensions.locationRecordID,
+			fundRecordID:     dimensions.fundRecordID,
+			classPubID:       dimensions.classPubID,
+			locationPubID:    dimensions.locationPubID,
+			fundPubID:        dimensions.fundPubID,
+			discountCents:    adjusted.discount,
+			discountPct:      adjusted.discountPct,
+			markupCents:      adjusted.markup,
+			markupPct:        adjusted.markupPct,
 		})
 	}
 	grand, err := subtotal.Add(taxTotal)
@@ -1875,10 +2004,20 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		rec.Set("line_tax_cents", int64(ln.lineTax))
 		rec.Set("line_total_cents", int64(ln.lineTotal))
 		rec.Set("line_order", ln.lineOrder)
+		if col.Fields.GetByName("line_discount_cents") != nil {
+			rec.Set("line_discount_cents", int64(ln.discountCents))
+		}
+		if col.Fields.GetByName("line_discount_pct") != nil && ln.discountPct != "" {
+			rec.Set("line_discount_pct", ln.discountPct)
+		}
+		if col.Fields.GetByName("line_markup_cents") != nil {
+			rec.Set("line_markup_cents", int64(ln.markupCents))
+		}
+		if col.Fields.GetByName("line_markup_pct") != nil && ln.markupPct != "" {
+			rec.Set("line_markup_pct", ln.markupPct)
+		}
 		if collection == CollectionSalesReceiptLines {
 			rec.Set("service_date", ln.salesReceiptLine.ServiceDate)
-			rec.Set("line_discount_pct", ln.salesReceiptLine.DiscountPct)
-			rec.Set("line_discount_cents", ln.salesReceiptLine.DiscountCents)
 		}
 		if col.Fields.GetByName("item") != nil && ln.itemRecordID != "" {
 			rec.Set("item", ln.itemRecordID)
@@ -1891,6 +2030,18 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		}
 		if col.Fields.GetByName("secondary_tax_cents") != nil {
 			rec.Set("secondary_tax_cents", int64(ln.secondaryTax))
+		}
+		for _, dimension := range []struct {
+			field string
+			value string
+		}{
+			{"class", ln.classRecordID},
+			{"location", ln.locationRecordID},
+			{"fund", ln.fundRecordID},
+		} {
+			if dimension.value != "" && col.Fields.GetByName(dimension.field) != nil {
+				rec.Set(dimension.field, dimension.value)
+			}
 		}
 		if err := txApp.Save(rec); err != nil {
 			return nil, fmt.Errorf("save %s: %w", collection, err)
@@ -1984,17 +2135,9 @@ func recomputeInvoicePaymentStateInTx(txApp core.App, companyID, invoiceRecID st
 	`).Bind(dbx.Params{"company": companyID, "inv": invoiceRecID}).Row(&paid); err != nil {
 		return err
 	}
-	total := int64(inv.GetFloat("total_cents"))
 	inv.Set("amount_paid_cents", paid)
 	if inv.GetString("status") != "draft" && inv.GetString("status") != "voided" {
-		switch {
-		case paid <= 0:
-			inv.Set("status", "posted")
-		case paid >= total:
-			inv.Set("status", "paid")
-		default:
-			inv.Set("status", "partial")
-		}
+		updateSettlementStatus(inv)
 	}
 	return txApp.Save(inv)
 }
@@ -2075,7 +2218,9 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		SubtotalCents:   Cents(int64(inv.GetFloat("subtotal_cents"))),
 		TaxCents:        Cents(int64(inv.GetFloat("tax_cents"))),
 		TotalCents:      Cents(int64(inv.GetFloat("total_cents"))),
-		AmountPaidCents: Cents(int64(inv.GetFloat("amount_paid_cents"))),
+		AmountPaidCents: Cents(inv.GetInt64("amount_paid_cents")),
+		ReconciledCents: Cents(inv.GetInt64("reconciled_cents")),
+		BalanceCents:    Cents(documentOpenCents(inv)),
 		Memo:            inv.GetString("memo"),
 		CustomerPO:      inv.GetString("customer_po"),
 		JournalEntryID:  jePubID,
@@ -2180,6 +2325,13 @@ func projectDocumentLine(txApp core.App, r *core.Record) DocumentLineResult {
 		ItemID:             lookupRecordPublicID(txApp, CollectionItems, r.GetString("item")),
 		TaxCodeID:          lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("tax_code")),
 		SecondaryTaxCodeID: lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("secondary_tax_code")),
+		ClassID:            lookupRecordPublicID(txApp, CollectionClassifications, r.GetString("class")),
+		LocationID:         lookupRecordPublicID(txApp, CollectionLocations, r.GetString("location")),
+		FundID:             lookupRecordPublicID(txApp, CollectionFunds, r.GetString("fund")),
+		LineDiscountCents:  Cents(r.GetInt64("line_discount_cents")),
+		LineDiscountPct:    r.GetString("line_discount_pct"),
+		LineMarkupCents:    Cents(r.GetInt64("line_markup_cents")),
+		LineMarkupPct:      r.GetString("line_markup_pct"),
 		Description:        r.GetString("description"),
 		Quantity:           r.GetString("quantity"),
 		UnitPriceCents:     Cents(int64(r.GetFloat("unit_price_cents"))),

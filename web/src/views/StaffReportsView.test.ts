@@ -55,14 +55,30 @@ describe('staff reports', () => {
   it('renders the live catalog, filters it, and only links available reports', async () => {
     const router = await routeTo('/acme/reports')
     const api = fakeApi()
-    const wrapper = mount(ReportCatalogView, { props: { api }, global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } } })
+    const favoritesApi = {
+      list: vi.fn(async () => ({ items: [] })),
+      create: vi.fn(async () => ({ id: 'f1', name: '', report_key: 'reports.trial-balance' })),
+      remove: vi.fn(async () => undefined),
+    }
+    const wrapper = mount(ReportCatalogView, { props: { api, favoritesApi }, global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } } })
     await flushPromises()
     expect(api.catalog).toHaveBeenCalledWith('acme', expect.any(AbortSignal))
-    expect(wrapper.get('a').attributes('href')).toBe('/acme/reports/trial-balance')
+    expect(favoritesApi.list).toHaveBeenCalledWith('acme', 'favorites')
+    expect(wrapper.get('[data-testid="report-link-reports.trial-balance"]').attributes('href')).toBe('/acme/reports/trial-balance')
     expect(wrapper.text()).toContain('Open Purchase Orders')
-    expect(wrapper.findAll('a')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid^="report-link-"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="saved-reports-link"]').attributes('href')).toBe('/acme/reports/memorized')
+    expect(wrapper.get('[data-testid="combined-report-groups-link"]').attributes('href')).toBe('/settings/report-groups')
+
+    await wrapper.get('[data-testid="report-favorite-reports.trial-balance"]').trigger('click')
+    await flushPromises()
+    expect(favoritesApi.create).toHaveBeenCalledWith('acme', 'favorites', {
+      report_key: 'reports.trial-balance',
+      settings: {},
+    })
+
     await wrapper.get('input[type="search"]').setValue('purchase')
-    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="report-link-"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Trial Balance')
     wrapper.unmount()
   })

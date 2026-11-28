@@ -61,8 +61,17 @@ type SalesReceiptOptions struct {
 	PaymentMethods   []SalesReceiptPaymentOption   `json:"payment_methods"`
 	TaxCodes         []SalesReceiptTaxOption       `json:"tax_codes"`
 	Items            []SalesReceiptItemOption      `json:"items"`
+	Classes          []SalesReceiptDimensionOption `json:"classes"`
+	Locations        []SalesReceiptDimensionOption `json:"locations"`
+	Funds            []SalesReceiptDimensionOption `json:"funds"`
 	Today            DateOnly                      `json:"today"`
 	NextNumber       string                        `json:"next_number"`
+}
+
+// SalesReceiptDimensionOption is one active reporting-dimension choice.
+type SalesReceiptDimensionOption struct {
+	ID   int64  `db:"id" json:"id"`
+	Name string `db:"name" json:"name"`
 }
 
 // LoadSalesReceiptOptions projects the read-only choices available to staff
@@ -102,6 +111,21 @@ func LoadSalesReceiptOptions(ctx context.Context, app core.App, company *core.Re
 			WHERE i.company = {:company} AND i.deleted_at = '' ORDER BY i.name, i.public_id`},
 	} {
 		if err := app.DB().NewQuery(list.query).Bind(dbx.Params{"company": company.Id}).WithContext(ctx).All(list.target); err != nil {
+			return SalesReceiptOptions{}, err
+		}
+	}
+	for _, dimension := range []struct {
+		target     any
+		collection string
+	}{
+		{&options.Classes, CollectionClassifications},
+		{&options.Locations, CollectionLocations},
+		{&options.Funds, CollectionFunds},
+	} {
+		if err := app.DB().NewQuery(
+			"SELECT public_id AS id, name FROM " + dimension.collection +
+				" WHERE company = {:company} AND is_active = TRUE ORDER BY name, public_id",
+		).Bind(dbx.Params{"company": company.Id}).All(dimension.target); err != nil {
 			return SalesReceiptOptions{}, err
 		}
 	}
