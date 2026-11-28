@@ -884,16 +884,21 @@ func TestBankStatementImportTenantIsolationAuthAndReauth(t *testing.T) {
 		t.Fatal("expected income account to be rejected for bank statement import")
 	}
 
-	// 4. Unsupported extensions, mismatched workbook content, binary NUL content,
-	// and oversized files are rejected without persisting any rows.
-	for _, fname := range []string{"stmt.txt", "stmt.pdf"} {
-		if _, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
-			AccountID:        9601,
-			OriginalFilename: fname,
-			Data:             singleCSV,
-		}); !errors.Is(err, bankstatement.ErrUnsupportedFormat) {
-			t.Fatalf("filename %q: err=%v, want ErrUnsupportedFormat", fname, err)
-		}
+	// 4. Unsupported extensions, mismatched workbook/PDF content, binary NUL
+	// content, and oversized files are rejected without persisting any rows.
+	if _, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID:        9601,
+		OriginalFilename: "stmt.txt",
+		Data:             singleCSV,
+	}); !errors.Is(err, bankstatement.ErrUnsupportedFormat) {
+		t.Fatalf("filename stmt.txt: err=%v, want ErrUnsupportedFormat", err)
+	}
+	if _, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID:        9601,
+		OriginalFilename: "stmt.pdf",
+		Data:             singleCSV,
+	}); !errors.Is(err, bankstatement.ErrMalformedPDF) {
+		t.Fatalf("CSV bytes named stmt.pdf: err=%v, want ErrMalformedPDF", err)
 	}
 	if _, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
 		AccountID:        9601,
@@ -1156,5 +1161,61 @@ func TestBankStatementImportAtomicRollbackOnFailedWrites(t *testing.T) {
 	}
 	if auditRep, err := audit.Verify(env.app, env.company.Id); err != nil || !auditRep.OK {
 		t.Fatalf("audit chain invalid after rollbacks: ok=%v err=%v", auditRep.OK, err)
+	}
+}
+
+// TestBankStatementImportLegacyXLSAndOriginalFile verifies a BIFF8 .xls upload
+// uses the same detected mapping path as XLSX and that the original bytes are
+// retained on the protected file field, readable only through the service.
+func TestBankStatementImportLegacyXLSAndOriginalFile(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+
+	insertBankRecTestAccount(t, env, env.company, 9301, "1000", "Legacy Chequing", "asset", "bank", "debit", "USD")
+
+	data := readBankStatementFixture(t, "legacy_single_signed.xls")
+	res, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID:        9301,
+		OriginalFilename: "january.xls",
+		Data:             data,
+	})
+	if err != nil {
+		t.Fatalf("preview legacy xls: %v", err)
+	}
+	if res.Status != ledger.BankStatementImportStatusParsed || res.MappingSource != ledger.BankStatementMappingSourceDetected {
+		t.Fatalf("status=%q mapping_source=%q, want parsed/detected", res.Status, res.MappingSource)
+	}
+	if res.SourceFormat != bankstatement.FormatXLSX || res.LineCount != 3 {
+		t.Fatalf("format=%q lines=%d, want xlsx/3", res.SourceFormat, res.LineCount)
+	}
+	if res.StatementEndBalanceCents == nil || *res.StatementEndBalanceCents != 287550 {
+		t.Fatalf("end balance = %v, want 287550", res.StatementEndBalanceCents)
+	}
+	if !res.OriginalFile {
+		t.Fatal("expected original_file=true after staging")
+	}
+
+	name, stored, err := svc.GetBankStatementImportOriginalFile(ctx, env.actor, env.company.Id, res.ID)
+	if err != nil {
+		t.Fatalf("read original file: %v", err)
+	}
+	if name != "january.xls" || !bytes.Equal(stored, data) {
+		t.Fatalf("original file = %q (%d bytes), want exact upload bytes", name, len(stored))
+	}
+
+	// The protected file field is never exposed by the native files API.
+	col, err := env.app.FindCollectionByNameOrId(ledger.CollectionBankStatementImports)
+	if err != nil {
+		t.Fatalf("load imports collection: %v", err)
+	}
+	field, ok := col.Fields.GetByName("file").(*core.FileField)
+	if !ok || !field.Protected {
+		t.Fatalf("expected a protected file field, got %#v", col.Fields.GetByName("file"))
+	}
+
+	// Cross-tenant callers cannot read it.
+	if _, _, err := svc.GetBankStatementImportOriginalFile(ctx, env.otherActor, env.other.Id, res.ID); !errors.Is(err, ledger.ErrBankStatementImportNotFound) {
+		t.Fatalf("cross-tenant original file err = %v, want ErrBankStatementImportNotFound", err)
 	}
 }

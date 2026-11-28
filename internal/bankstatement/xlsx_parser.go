@@ -14,9 +14,9 @@ type XLSXParser struct {
 	Limits   Limits
 }
 
-// Supports reports true only for FormatXLSX. Legacy binary .xls uses the same
-// format value (matching BankStatementFormat::fromExtension) and is rejected
-// by Sniff/Parse with ErrLegacyXLS. PDF is never handled here.
+// Supports reports true only for FormatXLSX, which also covers legacy .xls
+// (BIFF8) payloads because both extensions map to the Excel format in
+// BankStatementFormat::fromExtension. PDF has its own parser.
 func (p XLSXParser) Supports(format Format) bool {
 	return format == FormatXLSX
 }

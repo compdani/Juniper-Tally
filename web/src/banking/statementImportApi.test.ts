@@ -39,9 +39,9 @@ describe('sourceFormatFromFilename', () => {
     expect(sourceFormatFromFilename('bank.ofx')).toBe('ofx')
     expect(sourceFormatFromFilename('bank.qfx')).toBe('qfx')
     expect(sourceFormatFromFilename('bank.qbo')).toBe('qbo')
-    expect(sourceFormatFromFilename('bank.pdf')).toBeNull()
+    expect(sourceFormatFromFilename('bank.pdf')).toBe('pdf')
     expect(sourceFormatFromFilename('bank.XLSX')).toBe('xlsx')
-    expect(sourceFormatFromFilename('bank.xls')).toBeNull()
+    expect(sourceFormatFromFilename('bank.xls')).toBe('xlsx')
   })
 })
 

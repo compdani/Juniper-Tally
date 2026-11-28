@@ -1624,7 +1624,7 @@ onMounted(() => {
             <input
               id="statement-file"
               type="file"
-              accept=".csv,.xlsx,.ofx,.qfx,.qbo,text/csv"
+              accept=".csv,.xlsx,.xls,.ofx,.qfx,.qbo,.pdf,text/csv,application/pdf"
               class="mt-1 block w-full text-sm"
               data-testid="statement-file"
               @change="onUploadFile"
@@ -1781,7 +1781,7 @@ onMounted(() => {
             <input
               id="mapping-file"
               type="file"
-              accept=".csv,.xlsx,.ofx,.qfx,.qbo,text/csv"
+              accept=".csv,.xlsx,.xls,.ofx,.qfx,.qbo,.pdf,text/csv,application/pdf"
               class="mt-1 block w-full text-sm"
               data-testid="mapping-file"
               @change="onMappingFile"

@@ -47,14 +47,12 @@ var (
 	ErrNilReader = errors.New("bankstatement: nil reader")
 
 	// ErrUnsupportedFormat is returned when no parser supports the requested format.
-	// PDF statement parsing is still deferred. OOXML .xlsx is supported;
-	// legacy binary .xls is ErrLegacyXLS.
+	// CSV, OOXML XLSX, legacy BIFF XLS, PDF, and the OFX family have parsers.
 	ErrUnsupportedFormat = errors.New("bankstatement: unsupported statement format")
 
-	// ErrLegacyXLS is returned when an Excel upload is a pre-2007 Compound
-	// File Binary workbook (.xls / BIFF). Those files share the Excel format
-	// label with .xlsx, and a BIFF reader is deferred.
-	ErrLegacyXLS = errors.New("bankstatement: legacy binary Excel (.xls) workbooks are not supported")
+	// ErrLegacyXLS is returned when an Excel upload uses a pre-BIFF8 binary
+	// format. BIFF8 .xls is supported by the same parser as .xlsx.
+	ErrLegacyXLS = errors.New("bankstatement: this legacy Excel workbook uses a pre-BIFF8 format")
 
 	// ErrEncryptedWorkbook is returned when an OOXML package is encrypted.
 	// Password-protected workbooks are deferred.
@@ -63,6 +61,28 @@ var (
 	// ErrMalformedWorkbook is returned when a payload presented as .xlsx is
 	// not a readable OOXML spreadsheet package.
 	ErrMalformedWorkbook = errors.New("bankstatement: malformed Excel workbook")
+
+	// ErrMalformedPDF is returned when a payload presented as .pdf does not
+	// start with a PDF header.
+	ErrMalformedPDF = errors.New("bankstatement: malformed PDF statement")
+
+	// ErrPDFExtractorMissing is returned when poppler's pdftotext is not
+	// installed or cannot be resolved.
+	ErrPDFExtractorMissing = errors.New("PDF statement import requires poppler's pdftotext, which is not installed. Install poppler-utils or upload a CSV or OFX export instead.")
+
+	// ErrPDFUnreadable is returned when pdftotext fails to read the PDF.
+	ErrPDFUnreadable = errors.New("This PDF could not be read. If it is a scanned image or password-protected, upload a CSV or OFX export instead.")
+
+	// ErrPDFTextTooLarge is returned when extracted text exceeds the bound.
+	ErrPDFTextTooLarge = errors.New("bankstatement: extracted PDF text exceeds the maximum size")
+
+	// ErrPDFNoText is returned when a PDF has no usable text layer, matching
+	// PdfStatementParser's guidance message.
+	ErrPDFNoText = errors.New("We could not read this PDF — it may be a scanned image or password-protected. Upload a CSV or OFX export instead.")
+
+	// ErrPDFNoTransactions is returned when the text layer has no layout the
+	// deterministic rules can turn into transactions.
+	ErrPDFNoTransactions = errors.New("We could not pick out transactions from this PDF's layout. Try a CSV or OFX export instead.")
 
 	// ErrMappingRequired is returned when parsing a tabular statement without a
 	// complete column mapping (either provided or deterministically detected).

@@ -1,0 +1,310 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { todayDateString, type AccountSummary } from '@/accounting/api'
+import type { BankingApi, ChequeDetail, ChequeWritePayload, LeaseCredentials } from '@/banking/api'
+import { BankingApiError } from '@/banking/api'
+import type { ContactRecord } from '@/contacts/api'
+import type { EditLocksApi } from '@/editlock/api'
+import { en } from '@/i18n/en'
+import type { TaxCodeRow } from '@/reference/api'
+import ChequesView from './ChequesView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+})
+
+function account(id: number, code: string, name: string, type = 'expense', subtype = 'expense'): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type,
+    subtype,
+    normal_balance: type === 'asset' || type === 'expense' ? 'debit' : 'credit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function contact(id: number, name: string): ContactRecord {
+  return {
+    id,
+    display_name: name,
+    company_name: '',
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    tax_number: '',
+    is_customer: true,
+    is_vendor: true,
+    is_employee: false,
+    billing_line1: '',
+    billing_line2: '',
+    billing_city: '',
+    billing_region: '',
+    billing_postal_code: '',
+    billing_country: '',
+    shipping_line1: '',
+    shipping_line2: '',
+    shipping_city: '',
+    shipping_region: '',
+    shipping_postal_code: '',
+    shipping_country: '',
+    notes: '',
+    active: true,
+    created: '2026-01-01 00:00:00.000Z',
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function taxCode(id: number, code: string, rate: string): TaxCodeRow {
+  return {
+    id,
+    record_id: `tc_${id}`,
+    code,
+    name: `${code} ${rate}%`,
+    rate,
+    agency_id: 1,
+    applies_to: 'both',
+    is_recoverable: true,
+    is_active: true,
+  }
+}
+
+function cheque(overrides: Partial<ChequeDetail> = {}): ChequeDetail {
+  return {
+    id: 8,
+    record_id: 'rec_cheque_8',
+    cheque_no: 'CHQ-000008',
+    cheque_date: '2026-05-02',
+    bank_account_id: 1,
+    bank_account_name: '1000 - Chequing',
+    payee_contact_id: 4,
+    payee_name: 'Hydro One',
+    amount_cents: 5650,
+    status: 'draft',
+    memo: 'Utilities',
+    updated: '2026-05-02 00:00:00.000Z',
+    lines: [
+      {
+        id: 11,
+        account_id: 7,
+        description: 'May power',
+        amount_cents: 5000,
+        tax_code_id: 7,
+        tax_cents: 650,
+        secondary_tax_cents: 0,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function fakeLocks(): EditLocksApi {
+  return {
+    acquire: vi.fn(async () => ({ acquired: true, token: 'tok', version: '7', noun: 'cheque' })),
+    heartbeat: vi.fn(async () => ({ status: 'held', version: '7' })),
+    release: vi.fn(async () => undefined),
+  }
+}
+
+function makeFake(detail = cheque()) {
+  const listCheques = vi.fn(async () => ({
+    items: [
+      { ...detail, id: 8, status: 'draft' },
+      { ...detail, id: 9, record_id: 'rec_cheque_9', cheque_no: 'CHQ-000009', status: 'posted', amount_cents: 10000 },
+    ],
+  }))
+  const getCheque = vi.fn(async (_slug: string, id: number) => ({ ...detail, id }))
+  const createCheque = vi.fn(async (_slug: string, payload: ChequeWritePayload) => ({
+    ...detail,
+    id: 99,
+    cheque_no: payload.cheque_no,
+  }))
+  const updateCheque = vi.fn(async (_slug: string, id: number, payload: ChequeWritePayload, _lease?: LeaseCredentials) => ({
+    ...detail,
+    id,
+    cheque_no: payload.cheque_no,
+  }))
+  const runChequeAction = vi.fn(async (_slug: string, id: number, action: string) => ({
+    ...detail,
+    id,
+    status: action === 'post' ? 'posted' : 'voided',
+  }))
+  const api = {
+    listCheques,
+    getCheque,
+    createCheque,
+    updateCheque,
+    deleteCheque: vi.fn(async () => undefined),
+    runChequeAction,
+    listDeposits: vi.fn(),
+    getDeposit: vi.fn(),
+    createDeposit: vi.fn(),
+    updateDeposit: vi.fn(),
+    deleteDeposit: vi.fn(),
+    runDepositAction: vi.fn(),
+    listUndepositedSalesReceipts: vi.fn(),
+  } as unknown as BankingApi
+  const accounts = {
+    listAllAccounts: vi.fn(async () => [
+      account(1, '1000', 'Chequing', 'asset', 'bank'),
+      account(4, '4000', 'Sales', 'income', 'income'),
+      account(7, '6000', 'Utilities', 'expense', 'expense'),
+    ]),
+  }
+  const contacts = {
+    listContacts: vi.fn(async () => ({ items: [contact(4, 'Hydro One')], next_after: null })),
+  }
+  const taxCodesApi = {
+    get: vi.fn(async (_slug: string, kind: string) => {
+      if (kind === 'tax-codes') {
+        return { kind: 'tax-codes' as const, items: [taxCode(7, 'GST', '5')] }
+      }
+      return { kind: kind as never, items: [] }
+    }),
+  }
+  return { api, accounts, contacts, taxCodesApi, listCheques, getCheque, createCheque, updateCheque, runChequeAction }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/cheques', locks?: EditLocksApi) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/cheques', name: 'cheques', component: ChequesView },
+      { path: '/:company/cheques/create', name: 'cheques-create', component: ChequesView },
+      { path: '/:company/cheques/:id', name: 'cheques-show', component: ChequesView },
+      { path: '/:company/cheques/:id/edit', name: 'cheques-edit', component: ChequesView },
+      { path: '/:company/banking', name: 'banking', component: { template: '<div />' } },
+      { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(ChequesView, {
+    props: {
+      api: fake.api,
+      accounts: fake.accounts,
+      contacts: fake.contacts as never,
+      taxCodesApi: fake.taxCodesApi as never,
+      ...(locks ? { locks } : {}),
+    },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('ChequesView', () => {
+  it('lists cheques with payee, bank, amount, and status', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    const table = wrapper.get('[data-testid="cheque-table"]').text()
+    expect(table).toContain('CHQ-000008')
+    expect(table).toContain('Hydro One')
+    expect(table).toContain('1000 - Chequing')
+    expect(table).toContain('56.50')
+    expect(wrapper.get('[data-testid="cheque-status-8"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="cheque-status-9"]').text()).toBe('Posted')
+  })
+
+  it('creates a cheque with tax and computed total', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+
+    await wrapper.get('[data-testid="cheque-number"]').setValue('1001')
+    await wrapper.get('[data-testid="cheque-payee-name"]').setValue('Hydro One')
+    await wrapper.get('[data-testid="cheque-line-account"]').setValue('7')
+    await wrapper.get('[data-testid="cheque-line-description"]').setValue('May power')
+    await wrapper.get('[data-testid="cheque-line-amount"]').setValue('100.00')
+    await wrapper.get('[data-testid="cheque-line-tax"]').setValue('7')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="cheque-total"]').text()).toBe('105.00')
+
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createCheque).toHaveBeenCalledWith('acme', {
+      bank_account_id: 1,
+      cheque_no: '1001',
+      cheque_date: todayDateString(),
+      payee_name: 'Hydro One',
+      memo: '',
+      lines: [
+        {
+          account_id: 7,
+          description: 'May power',
+          amount_cents: 10000,
+          tax_code_id: 7,
+        },
+      ],
+    })
+  })
+
+  it('edits with a lease and sends the lease headers', async () => {
+    const fake = makeFake()
+    const locks = fakeLocks()
+    const { wrapper } = await mountView(fake, '/acme/cheques/8/edit', locks)
+    await flushPromises()
+
+    expect(locks.acquire).toHaveBeenCalledWith('acme', 'cheques', 'rec_cheque_8', false)
+    await wrapper.get('[data-testid="cheque-line-amount"]').setValue('123.45')
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.updateCheque).toHaveBeenCalledTimes(1)
+    const [, id, payload, lease] = fake.updateCheque.mock.calls[0]
+    expect(id).toBe(8)
+    expect(payload.lines[0].amount_cents).toBe(12345)
+    expect(lease).toEqual({ token: 'tok', version: '7' })
+  })
+
+  it('posts a draft from the show page under a lease', async () => {
+    const fake = makeFake()
+    const locks = fakeLocks()
+    const { wrapper } = await mountView(fake, '/acme/cheques/8', locks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="cheque-post"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.runChequeAction).toHaveBeenCalledWith('acme', 8, 'post', { token: 'tok', version: '7' })
+    expect(wrapper.get('[data-testid="cheque-show-status"]').text()).toBe('Posted')
+  })
+
+  it('shows server validation errors instead of hiding them', async () => {
+    const fake = makeFake()
+    fake.createCheque.mockRejectedValueOnce(
+      new BankingApiError(422, 'The cheque no has already been taken.', {
+        message: 'The given data was invalid.',
+        errors: { cheque_no: ['The cheque no has already been taken.'] },
+      }),
+    )
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+
+    await wrapper.get('[data-testid="cheque-number"]').setValue('1001')
+    await wrapper.get('[data-testid="cheque-payee-name"]').setValue('Hydro One')
+    await wrapper.get('[data-testid="cheque-line-account"]').setValue('7')
+    await wrapper.get('[data-testid="cheque-line-amount"]').setValue('10.00')
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('The cheque no has already been taken.')
+  })
+})

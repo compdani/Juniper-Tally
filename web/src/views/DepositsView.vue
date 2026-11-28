@@ -1,0 +1,775 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  accountingApi,
+  centsToDecimalString,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import {
+  BankingApiError,
+  bankingApi,
+  type BankingApi,
+  type DepositAccountLineInput,
+  type DepositDetail,
+  type DepositLine,
+  type DepositSummary,
+  type DepositWritePayload,
+  type UndepositedSalesReceipt,
+} from '@/banking/api'
+import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+
+const props = defineProps<{
+  api?: BankingApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  contacts?: Pick<ContactsApi, 'listContacts'>
+  lists?: Pick<ReferenceListsApi, 'get'>
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? bankingApi
+const directory = props.contacts ?? contactsApi
+const ledger = props.accounts ?? accountingApi
+const reference = props.lists ?? referenceListsApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => String(route.params.company ?? ''))
+const routeID = computed(() => {
+  const parsed = Number.parseInt(String(route.params.id ?? ''), 10)
+  return Number.isFinite(parsed) ? parsed : 0
+})
+const isCreate = computed(() => route.name === 'deposits-create')
+const isEdit = computed(() => route.name === 'deposits-edit')
+const isShow = computed(() => route.name === 'deposits-show')
+const isForm = computed(() => isCreate.value || isEdit.value)
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('documentUnexpectedError')
+  },
+})
+
+interface ManualLine {
+  key: number
+  account_id: number | null
+  contact_id: number | null
+  description: string
+  amount: string
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
+}
+
+interface ReceiptRow {
+  source: 'sales' | 'customer'
+  id: number
+  number: string
+  date: string
+  contact: string
+  payment: string
+  amountCents: number
+  selected: boolean
+}
+
+let nextLineKey = 0
+
+function blankLine(): ManualLine {
+  nextLineKey += 1
+  return { key: nextLineKey, account_id: null, contact_id: null, description: '', amount: '', class_id: null, location_id: null, fund_id: null }
+}
+
+const deposits = ref<DepositSummary[]>([])
+const current = ref<DepositDetail | null>(null)
+const accounts = ref<AccountSummary[]>([])
+const contacts = ref<ContactRecord[]>([])
+const classes = ref<ClassificationRow[]>([])
+const locations = ref<LocationRow[]>([])
+const funds = ref<FundRow[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const errorText = ref('')
+const loadError = ref('')
+const statusText = ref('')
+const search = ref('')
+const statusFilter = ref('all')
+
+const formBank = ref<number | null>(null)
+const formNumber = ref('')
+const formDate = ref(todayDateString())
+const formMemo = ref('')
+const formManualLines = ref<ManualLine[]>([])
+const receiptRows = ref<ReceiptRow[]>([])
+const receiptsLoading = ref(false)
+const receiptsError = ref('')
+const formError = ref('')
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort((a, b) =>
+    a.code.localeCompare(b.code, undefined, { numeric: true }) || a.name.localeCompare(b.name)),
+)
+const bankAccounts = computed(() =>
+  selectableAccounts.value.filter((account) => account.active && account.subtype === 'bank'),
+)
+const bankOptions = computed(() =>
+  selectableAccounts.value.filter((account) =>
+    account.subtype === 'bank' && (account.active || account.id === formBank.value)),
+)
+const selectedReceipts = computed(() => receiptRows.value.filter((row) => row.selected))
+const manualTotal = computed(() => {
+  let total = 0
+  for (const line of formManualLines.value) {
+    if (!line.account_id && !line.description.trim() && !line.amount.trim()) {
+      continue
+    }
+    const cents = parseDecimalToCents(line.amount)
+    total += cents ?? 0
+  }
+  return total
+})
+const formTotal = computed(() =>
+  selectedReceipts.value.reduce((sum, row) => sum + row.amountCents, 0) + manualTotal.value,
+)
+
+function describe(err: unknown): string {
+  if (err instanceof BankingApiError) {
+    if (err.status === 0) {
+      return t('documentNetworkError')
+    }
+    return err.message || t('documentUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('documentUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('documentStatusDraft')
+    case 'posted':
+      return t('documentStatusPosted')
+    case 'voided':
+      return t('documentStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case 'posted':
+      return 'bg-positive-bg text-positive'
+    case 'voided':
+      return 'bg-danger-bg text-destructive'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+function accountLabel(id: number | null | undefined): string {
+  const account = accounts.value.find((row) => row.id === id)
+  return account ? `${account.code} — ${account.name}` : '—'
+}
+
+async function loadDirectory(): Promise<void> {
+  const [accountList, contactList, classList, locationList, fundList] = await Promise.all([
+    ledger.listAllAccounts(slug.value),
+    loadContacts(),
+    reference.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
+    reference.get<LocationRow>(slug.value, 'locations').catch(() => ({ kind: 'locations' as const, items: [] })),
+    reference.get<FundRow>(slug.value, 'funds').catch(() => ({ kind: 'funds' as const, items: [] })),
+  ])
+  accounts.value = accountList
+  contacts.value = contactList
+  classes.value = classList.items.filter((row) => row.is_active)
+  locations.value = locationList.items.filter((row) => row.is_active)
+  funds.value = fundList.items.filter((row) => row.is_active)
+}
+
+async function loadContacts(): Promise<ContactRecord[]> {
+  const items: ContactRecord[] = []
+  const seen = new Set<number>()
+  let after: number | undefined
+  for (let page = 0; page < 100; page += 1) {
+    const result = await directory.listContacts(slug.value, {
+      active: true,
+      limit: 100,
+      ...(after === undefined ? {} : { after }),
+    })
+    for (const contact of result.items) {
+      if (!seen.has(contact.id)) {
+        seen.add(contact.id)
+        items.push(contact)
+      }
+    }
+    if (result.next_after === null || result.next_after === undefined) {
+      break
+    }
+    after = result.next_after
+  }
+  return items
+}
+
+async function loadReceipts(detail: DepositDetail | null): Promise<void> {
+  receiptsLoading.value = true
+  receiptsError.value = ''
+  const rows = new Map<string, ReceiptRow>()
+  try {
+    const page = await api.listUndepositedSalesReceipts(slug.value)
+    for (const item of page.items) {
+      rows.set(`sales:${item.id}`, receiptRowFromPicker(item, false))
+    }
+  } catch (err) {
+    receiptsError.value = describe(err)
+  }
+  for (const line of detail?.lines ?? []) {
+    const source = line.sales_receipt_id ? 'sales' : line.customer_receipt_id ? 'customer' : ''
+    const id = line.sales_receipt_id || line.customer_receipt_id || 0
+    if (!source || !id) {
+      continue
+    }
+    const key = `${source}:${id}`
+    if (!rows.has(key)) {
+      rows.set(key, receiptRowFromLine(line, source))
+    }
+    const row = rows.get(key)
+    if (row) {
+      row.selected = true
+    }
+  }
+  receiptRows.value = [...rows.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+  receiptsLoading.value = false
+}
+
+function receiptRowFromPicker(item: UndepositedSalesReceipt, selected: boolean): ReceiptRow {
+  return {
+    source: 'sales',
+    id: item.id,
+    number: item.sales_receipt_no,
+    date: item.receipt_date,
+    contact: item.contact_name,
+    payment: item.payment_method,
+    amountCents: item.amount_cents,
+    selected,
+  }
+}
+
+function receiptRowFromLine(line: DepositLine, source: 'sales' | 'customer'): ReceiptRow {
+  return {
+    source,
+    id: (source === 'sales' ? line.sales_receipt_id : line.customer_receipt_id) ?? 0,
+    number: (source === 'sales' ? line.sales_receipt_no : line.receipt_no) || line.description,
+    date: '',
+    contact: contacts.value.find((row) => row.id === line.contact_id)?.display_name ?? '',
+    payment: '',
+    amountCents: line.amount_cents,
+    selected: true,
+  }
+}
+
+async function refreshList(): Promise<void> {
+  await perform(async () => {
+    const page = await api.listDeposits(slug.value, { search: search.value, status: statusFilter.value })
+    deposits.value = page.items
+  })
+}
+
+async function loadRoute(): Promise<void> {
+  loading.value = true
+  errorText.value = ''
+  statusText.value = ''
+  loadError.value = ''
+  formError.value = ''
+  await lock.release()
+  current.value = null
+  receiptRows.value = []
+  receiptsError.value = ''
+  if (isCreate.value) {
+    try {
+      await loadDirectory()
+      resetForm()
+      await loadReceipts(null)
+    } catch (err) {
+      loadError.value = describe(err)
+    }
+    loading.value = false
+    return
+  }
+  if (isEdit.value || isShow.value) {
+    if (!routeID.value) {
+      loadError.value = t('depositsLoadFailed')
+      loading.value = false
+      return
+    }
+    try {
+      await loadDirectory()
+      const detail = await api.getDeposit(slug.value, routeID.value)
+      current.value = detail
+      if (isEdit.value) {
+        if (detail.status === 'voided') {
+          errorText.value = t('depositsActionFailed')
+        } else {
+          populateForm(detail)
+          await lock.begin(slug.value, 'deposits', detail.record_id)
+        }
+      }
+    } catch (err) {
+      loadError.value = describe(err)
+    }
+    loading.value = false
+    return
+  }
+  try {
+    await loadDirectory()
+  } catch {
+    // The list still works without optional reference data.
+  }
+  await refreshList()
+  loading.value = false
+}
+
+watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })
+
+function resetForm(): void {
+  formBank.value = bankAccounts.value.find((account) => account.active)?.id ?? null
+  formNumber.value = ''
+  formDate.value = todayDateString()
+  formMemo.value = ''
+  formManualLines.value = [blankLine()]
+  formError.value = ''
+}
+
+function lineToDraft(line: DepositLine): ManualLine {
+  nextLineKey += 1
+  return {
+    key: nextLineKey,
+    account_id: line.account_id || null,
+    contact_id: line.contact_id || null,
+    description: line.description,
+    amount: centsToDecimalString(line.amount_cents),
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    fund_id: line.fund_id || null,
+  }
+}
+
+function populateForm(detail: DepositDetail): void {
+  formBank.value = detail.bank_account_id || null
+  formNumber.value = detail.deposit_no
+  formDate.value = detail.deposit_date
+  formMemo.value = detail.memo
+  const manual = detail.lines.filter((line) => !line.sales_receipt_id && !line.customer_receipt_id)
+  formManualLines.value = manual.length ? manual.map(lineToDraft) : [blankLine()]
+  formError.value = ''
+  void loadReceipts(detail)
+}
+
+function addManualLine(): void {
+  formManualLines.value = [...formManualLines.value, blankLine()]
+}
+
+function removeManualLine(index: number): void {
+  formManualLines.value = formManualLines.value.filter((_, position) => position !== index)
+}
+
+function buildPayload(post: boolean): DepositWritePayload | null {
+  formError.value = ''
+  if (!formBank.value) {
+    formError.value = t('depositsRequiredBank')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate.value.trim())) {
+    formError.value = t('depositsRequiredDate')
+    return null
+  }
+  const lines: DepositWritePayload['lines'] = selectedReceipts.value.map((row) =>
+    row.source === 'sales' ? { sales_receipt_id: row.id } : { customer_receipt_id: row.id })
+  for (const line of formManualLines.value) {
+    if (!line.account_id && !line.description.trim() && !line.amount.trim()) {
+      continue
+    }
+    if (!line.account_id) {
+      formError.value = t('depositsRequiredLines')
+      return null
+    }
+    const cents = parseDecimalToCents(line.amount)
+    if (cents === null || cents === 0) {
+      formError.value = t('depositsInvalidAmount')
+      return null
+    }
+    const row: DepositAccountLineInput = {
+      account_id: line.account_id,
+      description: line.description.trim(),
+      amount_cents: cents,
+    }
+    if (line.contact_id) {
+      row.contact_id = line.contact_id
+    }
+    if (line.class_id) {
+      row.class_id = line.class_id
+    }
+    if (line.location_id) {
+      row.location_id = line.location_id
+    }
+    if (line.fund_id) {
+      row.fund_id = line.fund_id
+    }
+    lines.push(row)
+  }
+  if (lines.length === 0) {
+    formError.value = t('depositsRequiredLines')
+    return null
+  }
+  if (formTotal.value <= 0) {
+    formError.value = t('depositsZeroTotal')
+    return null
+  }
+  const payload: DepositWritePayload = {
+    bank_account_id: formBank.value,
+    deposit_date: formDate.value.trim(),
+    memo: formMemo.value.trim(),
+    lines,
+  }
+  if (formNumber.value.trim()) {
+    payload.deposit_no = formNumber.value.trim()
+  }
+  if (post) {
+    payload.post = true
+  }
+  return payload
+}
+
+async function save(post: boolean): Promise<void> {
+  if (busy.value || lock.blocked.value) {
+    return
+  }
+  const payload = isEdit.value && current.value ? buildPayload(false) : buildPayload(post)
+  if (!payload) {
+    return
+  }
+  const editing = current.value
+  await perform(async () => {
+    const saved = isEdit.value && editing
+      ? await api.updateDeposit(slug.value, editing.id, payload, lock.credentials.value)
+      : await api.createDeposit(slug.value, payload)
+    statusText.value = t(isEdit.value ? 'depositsUpdated' : 'depositsDraftSaved', { no: saved.deposit_no })
+    await router.push({ name: 'deposits-show', params: { company: slug.value, id: saved.id } })
+  })
+}
+
+async function withActionLease(recordId: string | undefined, run: () => Promise<void>): Promise<void> {
+  if (recordId) {
+    const claimed = await lock.begin(slug.value, 'deposits', recordId)
+    if (!claimed) {
+      errorText.value = lock.message.value
+      return
+    }
+  }
+  try {
+    await run()
+  } finally {
+    await lock.release()
+  }
+}
+
+async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
+  const deposit = current.value
+  if (!deposit) {
+    return
+  }
+  if (action === 'void' && !window.confirm(t('depositsConfirmVoid', { no: deposit.deposit_no }))) {
+    return
+  }
+  if (action === 'delete' && !window.confirm(t('depositsConfirmDelete', { no: deposit.deposit_no }))) {
+    return
+  }
+  await withActionLease(deposit.record_id, async () => {
+    await perform(async () => {
+      if (action === 'delete') {
+        await api.deleteDeposit(slug.value, deposit.id, lock.credentials.value)
+        await router.push({ name: 'deposits', params: { company: slug.value } })
+        return
+      }
+      const saved = await api.runDepositAction(slug.value, deposit.id, action, lock.credentials.value)
+      current.value = saved
+      statusText.value = t(action === 'post' ? 'depositsPosted' : 'depositsVoided', { no: saved.deposit_no })
+    })
+  })
+}
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
+          {{ t('bankingLink') }}
+        </RouterLink>
+        <h1 class="text-2xl font-semibold">
+          {{ isCreate ? t('depositsCreateHeading') : isEdit ? t('depositsEditHeading') : isShow ? (current?.deposit_no || t('depositsTitle')) : t('depositsTitle') }}
+        </h1>
+      </div>
+      <RouterLink
+        v-if="!isForm && !isShow"
+        :to="{ name: 'deposits-create', params: { company: slug } }"
+        class="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        data-testid="new-deposit"
+      >{{ t('depositsNew') }}</RouterLink>
+    </div>
+
+    <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
+    <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
+    <Notice v-if="statusText" kind="status" :message="statusText" class="mt-4" />
+    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('depositsLoading') }}</p>
+
+    <section v-else-if="!isForm && !isShow" class="mt-5">
+      <p class="text-sm text-muted-foreground">{{ t('depositsIntro') }}</p>
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+        <input v-model="search" type="search" :placeholder="t('depositsSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="deposit-search">
+        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="deposit-status-filter" @change="refreshList">
+          <option value="all">{{ t('depositsAllStatuses') }}</option>
+          <option value="draft">{{ t('documentStatusDraft') }}</option>
+          <option value="posted">{{ t('documentStatusPosted') }}</option>
+          <option value="voided">{{ t('documentStatusVoided') }}</option>
+        </select>
+        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+      </form>
+
+      <p v-if="deposits.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('depositsEmpty') }}</p>
+      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-sm" data-testid="deposit-table">
+          <thead class="bg-muted"><tr>
+            <th class="px-4 py-2 text-left">{{ t('depositsColDate') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('depositsColNumber') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('depositsColBank') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('depositsColMemo') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('depositsColAmount') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('depositsColStatus') }}</th>
+          </tr></thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="deposit in deposits" :key="deposit.id" :data-testid="`deposit-row-${deposit.id}`">
+              <td class="px-4 py-2 whitespace-nowrap">{{ deposit.deposit_date }}</td>
+              <td class="px-4 py-2 font-mono">
+                <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="underline">{{ deposit.deposit_no }}</RouterLink>
+              </td>
+              <td class="px-4 py-2 text-muted-foreground">{{ deposit.bank_account_name }}</td>
+              <td class="px-4 py-2">{{ deposit.memo || '—' }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(deposit.amount_cents) }}</td>
+              <td class="px-4 py-2">
+                <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(deposit.status)" :data-testid="`deposit-status-${deposit.id}`">{{ statusLabel(deposit.status) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-else-if="isForm" class="mt-5">
+      <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
+      <Notice v-if="lock.message.value" kind="error" :message="lock.message.value" class="mb-3" />
+      <form class="space-y-5" data-testid="deposit-form" @submit.prevent="save(false)">
+        <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('depositsBankAccount') }}</span>
+              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-bank">
+                <option :value="null">{{ t('depositsBankPlaceholder') }}</option>
+                <option v-for="account in bankOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+              </select>
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('depositsNumber') }}</span>
+              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-number">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('depositsDate') }}</span>
+              <input v-model="formDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-date">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('depositsMemo') }}</span>
+              <input v-model="formMemo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-memo">
+            </label>
+          </div>
+
+          <div>
+            <h2 class="text-lg font-semibold">{{ t('depositsReceiptsHeading') }}</h2>
+            <p class="mt-1 text-sm text-muted-foreground">{{ t('depositsReceiptsIntro') }}</p>
+            <Notice v-if="receiptsError" kind="error" :message="receiptsError" class="mt-3" />
+            <p v-if="receiptsLoading" class="mt-3 text-sm text-muted-foreground" role="status">{{ t('depositsLoading') }}</p>
+            <p v-else-if="receiptRows.length === 0" class="mt-3 text-sm text-muted-foreground">{{ t('depositsReceiptsNone') }}</p>
+            <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border">
+              <table class="w-full text-sm" data-testid="deposit-receipts">
+                <thead class="bg-muted"><tr>
+                  <th class="px-3 py-2 text-left"><span class="sr-only">{{ t('depositsReceiptsHeading') }}</span></th>
+                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColDate') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColNumber') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColFrom') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColPayment') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('depositsReceiptsColAmount') }}</th>
+                </tr></thead>
+                <tbody class="divide-y divide-border">
+                  <tr v-for="row in receiptRows" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
+                    <td class="px-3 py-2"><input v-model="row.selected" type="checkbox" :aria-label="row.number"></td>
+                    <td class="px-3 py-2">{{ row.date || '—' }}</td>
+                    <td class="px-3 py-2 font-mono">{{ row.number }}</td>
+                    <td class="px-3 py-2">{{ row.contact || '—' }}</td>
+                    <td class="px-3 py-2">{{ row.payment || '—' }}</td>
+                    <td class="px-3 py-2 text-right font-mono">{{ formatCents(row.amountCents) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-lg font-semibold">{{ t('depositsOtherHeading') }}</h2>
+                <p class="text-sm text-muted-foreground">{{ t('depositsOtherIntro') }}</p>
+              </div>
+              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="deposit-add-line" @click="addManualLine">{{ t('depositsAddLine') }}</button>
+            </div>
+            <div v-for="(line, index) in formManualLines" :key="line.key" class="rounded-lg border border-border p-3">
+              <div class="grid gap-3 sm:grid-cols-6">
+                <label class="block text-xs sm:col-span-2">
+                  <span>{{ t('depositsLineAccount') }}</span>
+                  <select v-model="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-account' : undefined">
+                    <option :value="null">{{ t('depositsLineAccountPlaceholder') }}</option>
+                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs sm:col-span-2">
+                  <span>{{ t('depositsLineDescription') }}</span>
+                  <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-description' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('depositsLineAmount') }}</span>
+                  <input v-model="line.amount" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-amount' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('depositsLineContact') }}</span>
+                  <select v-model="line.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
+                    <option :value="null">{{ t('depositsLineContactPlaceholder') }}</option>
+                    <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineClass') }}</span>
+                  <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-class' : undefined">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineLocation') }}</span>
+                  <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-location' : undefined">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineFund') }}</span>
+                  <select v-model="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <div class="flex items-end justify-end text-xs sm:col-span-1">
+                  <button type="button" class="rounded-md border border-border px-2 py-1" @click="removeManualLine(index)">{{ t('depositsRemoveLine') }}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end text-sm font-semibold">
+            {{ t('depositsTotal') }}: <span class="ml-2 font-mono" data-testid="deposit-total">{{ formatCents(formTotal) }}</span>
+          </div>
+
+          <div class="flex flex-wrap gap-3">
+            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="deposit-save">
+              {{ isEdit ? t('depositsSave') : t('depositsSaveDraft') }}
+            </button>
+            <button v-if="!isEdit" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-save-post" @click="save(true)">
+              {{ t('depositsSaveAndPost') }}
+            </button>
+            <RouterLink :to="{ name: isEdit && current ? 'deposits-show' : 'deposits', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+              {{ t('depositsCancel') }}
+            </RouterLink>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section v-else-if="current" class="mt-5" data-testid="deposit-show">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</span>
+        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
+        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-void" @click="runAction('void')">{{ t('depositsVoid') }}</button>
+        <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-delete" @click="runAction('delete')">{{ t('depositsDelete') }}</button>
+      </div>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsDate') }}:</span> {{ current.deposit_date }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsBankAccount') }}:</span> {{ current.bank_account_name }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsMemo') }}:</span> {{ current.memo || '—' }}</p>
+        <p v-if="current.journal_entry_id" class="text-sm"><span class="text-muted-foreground">{{ t('depositsJournalEntry') }}:</span> #{{ current.journal_entry_id }}</p>
+      </div>
+
+      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-sm">
+          <thead class="bg-muted"><tr>
+            <th class="px-4 py-2 text-left">{{ t('depositsLineAccount') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('depositsLineDescription') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('depositsLineAmount') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('documentLineClass') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('documentLineLocation') }}</th>
+          </tr></thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="line in current.lines" :key="line.id">
+              <td class="px-4 py-2">{{ line.sales_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.sales_receipt_no || ''}` : line.customer_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.receipt_no || ''}` : accountLabel(line.account_id) }}</td>
+              <td class="px-4 py-2">{{ line.description || '—' }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
+              <td class="px-4 py-2">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
+              <td class="px-4 py-2">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="mt-4 text-right text-sm font-semibold">{{ t('depositsTotal') }}: <span class="ml-2 font-mono">{{ formatCents(current.amount_cents) }}</span></p>
+    </section>
+  </AppShell>
+</template>

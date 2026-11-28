@@ -2,7 +2,7 @@ export const statementImportMessages = {
   en: {
     statementImportTitle: 'Import statement',
     statementImportIntro:
-      'Stage a CSV, XLSX, OFX, QFX, or QBO statement and map columns when needed. Saved matches stay unposted until you confirm them and commit the import to reconciliation. A committed outflow can pay open bills in the account currency or be recorded as an expense with purchase tax. Other committed lines can be recorded as a journal entry.',
+      'Stage a CSV, XLS, XLSX, OFX, QFX, QBO, or PDF statement and map columns when needed. Saved matches stay unposted until you confirm them and commit the import to reconciliation. A committed outflow can pay open bills in the account currency or be recorded as an expense with purchase tax. Other committed lines can be recorded as a journal entry.',
     statementImportBack: 'Back to banking',
     statementImportBackToHistory: 'Back to staged imports',
     statementImportAccount: 'Bank account',
@@ -14,11 +14,11 @@ export const statementImportMessages = {
     statementImportNetworkError: 'Juniper Tally could not be reached. Try again.',
     statementImportUnexpectedError: 'Something went wrong. Try again.',
     statementImportFile: 'Statement file',
-    statementImportFileHint: 'CSV, XLSX, OFX, QFX, or QBO. Maximum 20 MB.',
+    statementImportFileHint: 'CSV, XLSX, XLS, OFX, QFX, QBO, or PDF. Maximum 20 MB.',
     statementImportUpload: 'Stage statement',
     statementImportRequiredAccount: 'Choose a bank or credit-card account.',
     statementImportRequiredFile: 'Choose a statement file.',
-    statementImportUnsupportedFile: 'Choose a CSV, XLSX, OFX, QFX, or QBO file.',
+    statementImportUnsupportedFile: 'Choose a CSV, XLSX, XLS, OFX, QFX, QBO, or PDF file.',
     statementImportFileTooLarge: 'The statement exceeds the 20 MB upload limit.',
     statementImportStaged: 'Statement staged as {status}.',
     statementImportReplayed: 'This file was already staged. Showing the existing import.',

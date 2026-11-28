@@ -13,10 +13,8 @@ type Manager struct {
 	limits  Limits
 }
 
-// NewManager constructs a Manager configured with the CSV, OOXML XLSX, and
-// OFX/QFX/QBO parsers. PDF returns ErrUnsupportedFormat. Legacy binary .xls
-// is recognized as Excel by extension and rejected by the XLSX parser with
-// ErrLegacyXLS.
+// NewManager constructs a Manager configured with the CSV, Excel (OOXML and
+// legacy BIFF), OFX/QFX/QBO, and PDF statement parsers.
 func NewManager(limits Limits) *Manager {
 	eff := limits.effective()
 	return &Manager{
@@ -24,6 +22,7 @@ func NewManager(limits Limits) *Manager {
 			CSVParser{Limits: eff},
 			XLSXParser{Limits: eff},
 			OFXParser{Limits: eff},
+			PDFParser{Limits: eff},
 		},
 		limits: eff,
 	}
@@ -103,8 +102,8 @@ func NewMetadataExtractor(manager *Manager) MetadataExtractor {
 }
 
 // Extract best-effort reads statement metadata from r for self-describing
-// formats. Tabular formats (CSV/XLSX), unsupported formats (PDF in this slice),
-// or malformed inputs return a blank StatementMetadata without erroring.
+// formats (OFX/QFX/QBO and PDF). Tabular formats or malformed inputs return a
+// blank StatementMetadata without erroring.
 func (e MetadataExtractor) Extract(r io.Reader, format Format) StatementMetadata {
 	if !format.IsSelfDescribing() || r == nil {
 		return StatementMetadata{}

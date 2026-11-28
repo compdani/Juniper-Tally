@@ -18,6 +18,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
@@ -26,9 +27,9 @@ import (
 
 const (
 	// Locked PocketBase collections for staged bank statement imports and reusable
-	// CSV column mapping profiles. Raw upload attachment storage is deferred to
-	// the attachments/storage slice; preview parses bounded streams in memory
-	// without writing unprotected files.
+	// CSV column mapping profiles. The original upload is retained in the
+	// protected bank_statement_imports.file field so remapping and audits use
+	// the exact bytes; PocketBase never serves that field publicly.
 	CollectionBankImportProfiles   = "bank_import_profiles"
 	CollectionBankStatementImports = "bank_statement_imports"
 	CollectionBankStatementLines   = "bank_statement_lines"
@@ -168,8 +169,8 @@ type BankImportProfileResult struct {
 // BankStatementImportPreviewInput stages one bank statement file for preview
 // without posting any journal entries or changing account balances.
 //
-// Callers supply bounded statement bytes via Content or Data. Raw upload file
-// persistence (attachments) is deferred to the attachments/storage slice.
+// Callers supply bounded statement bytes via Content or Data. The original
+// bytes are stored on the staged import's protected file field.
 type BankStatementImportPreviewInput struct {
 	AccountID          int64                        `json:"account_id"`
 	OriginalFilename   string                       `json:"original_filename"`
@@ -284,6 +285,7 @@ type BankStatementImportResult struct {
 	OriginalFilename           string                       `json:"original_filename,omitempty"`
 	SourceSHA256               string                       `json:"source_sha256,omitempty"`
 	SizeBytes                  int64                        `json:"size_bytes"`
+	OriginalFile               bool                         `json:"original_file"`
 	Status                     string                       `json:"status"`
 	MappingSource              string                       `json:"mapping_source,omitempty"`
 	StatementBeginDate         string                       `json:"statement_begin_date,omitempty"`
@@ -311,6 +313,7 @@ type BankStatementImportSummary struct {
 	BankImportProfileID        *int64               `json:"bank_import_profile_id"`
 	SourceFormat               bankstatement.Format `json:"source_format"`
 	OriginalFilename           string               `json:"original_filename,omitempty"`
+	OriginalFile               bool                 `json:"original_file"`
 	Status                     string               `json:"status"`
 	StatementBeginDate         string               `json:"statement_begin_date,omitempty"`
 	StatementEndDate           string               `json:"statement_end_date,omitempty"`
@@ -607,6 +610,7 @@ type stagedParsePlan struct {
 	filename               string
 	sourceSHA256           string
 	sizeBytes              int64
+	rawBytes               []byte
 	status                 string
 	mappingSource          string
 	resolvedMapping        *bankstatement.ColumnMapping
@@ -1133,6 +1137,64 @@ func (s *Service) GetBankStatementImport(
 	return buildBankStatementImportResult(s.app, tenant.Company.Id, impRec)
 }
 
+// GetBankStatementImportOriginalFile loads the protected original upload for an
+// import so staff can audit or re-remap from the exact bytes the bank supplied.
+// The file field is never served by PocketBase's native /api/files route.
+func (s *Service) GetBankStatementImportOriginalFile(
+	ctx context.Context,
+	actor *access.Principal,
+	companyID string,
+	importPublicID int64,
+) (string, []byte, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return "", nil, access.ErrInvalidActor
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", nil, err
+		}
+	}
+	if importPublicID <= 0 || importPublicID > MaxSafeCents {
+		return "", nil, ErrBankStatementImportNotFound
+	}
+	tenant, err := s.authorizer.AuthorizeCompanyByID(s.app, actor, companyID, bankStatementImportReadAuthOptions)
+	if err != nil {
+		return "", nil, err
+	}
+	impRec, err := findBankStatementImportByPublicID(s.app, tenant.Company.Id, importPublicID)
+	if err != nil {
+		return "", nil, err
+	}
+	stored := strings.TrimSpace(impRec.GetString("file"))
+	if stored == "" || strings.Contains(stored, "/") || strings.Contains(stored, "\\") {
+		return "", nil, ErrBankStatementImportNotFound
+	}
+
+	fsys, err := s.app.NewFilesystem()
+	if err != nil {
+		return "", nil, fmt.Errorf("open statement file storage: %w", err)
+	}
+	defer fsys.Close()
+	reader, err := fsys.GetReader(impRec.BaseFilesPath() + "/" + stored)
+	if err != nil {
+		return "", nil, ErrBankStatementImportNotFound
+	}
+	defer reader.Close()
+
+	data, err := io.ReadAll(io.LimitReader(reader, bankstatement.DefaultMaxBytes+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("read original statement file: %w", err)
+	}
+	if int64(len(data)) > bankstatement.DefaultMaxBytes {
+		return "", nil, fmt.Errorf("%w: stored statement exceeds the upload limit", bankstatement.ErrFileTooLarge)
+	}
+	name := strings.TrimSpace(impRec.GetString("original_filename"))
+	if name == "" {
+		name = stored
+	}
+	return filepath.Base(name), data, nil
+}
+
 // ListBankStatementImports lists tenant-scoped bank statement import headers
 // newest first, optionally filtered to a single bank/credit-card account.
 func (s *Service) ListBankStatementImports(
@@ -1214,6 +1276,7 @@ func (s *Service) parseStatementOutsideTx(
 		filename:     filename,
 		sourceSHA256: sourceSHA256,
 		sizeBytes:    sizeBytes,
+		rawBytes:     rawBytes,
 	}
 
 	if !format.NeedsColumnMapping() {
@@ -1469,6 +1532,17 @@ func persistStagedImportInTx(
 	impRec.Set("error_message", "")
 	if tenant.Principal.Kind == access.ActorStaff {
 		impRec.Set("created_by_user", tenant.Principal.ActorID)
+	}
+	if len(plan.rawBytes) > 0 && impRec.GetString("file") == "" {
+		name := strings.TrimSpace(plan.filename)
+		if name == "" {
+			name = "statement." + string(plan.format)
+		}
+		stored, fileErr := filesystem.NewFileFromBytes(plan.rawBytes, filepath.Base(name))
+		if fileErr != nil {
+			return nil, fmt.Errorf("stage original statement file: %w", fileErr)
+		}
+		impRec.Set("file", stored)
 	}
 	if linkedProfileID != "" {
 		impRec.Set("bank_import_profile", linkedProfileID)
@@ -1876,6 +1950,7 @@ func buildBankStatementImportSummary(app core.App, companyID string, rec *core.R
 		BankImportProfileID:        optionalRecordPublicID(app, CollectionBankImportProfiles, companyID, rec.GetString("bank_import_profile")),
 		SourceFormat:               bankstatement.Format(rec.GetString("source_format")),
 		OriginalFilename:           rec.GetString("original_filename"),
+		OriginalFile:               strings.TrimSpace(rec.GetString("file")) != "",
 		Status:                     rec.GetString("status"),
 		StatementBeginDate:         rec.GetString("statement_begin_date"),
 		StatementEndDate:           rec.GetString("statement_end_date"),
@@ -1947,6 +2022,7 @@ func buildBankStatementImportResult(app core.App, companyID string, rec *core.Re
 		OriginalFilename:           summary.OriginalFilename,
 		SourceSHA256:               rec.GetString("source_sha256"),
 		SizeBytes:                  sizeBytes,
+		OriginalFile:               summary.OriginalFile,
 		Status:                     summary.Status,
 		MappingSource:              meta.MappingSource,
 		StatementBeginDate:         summary.StatementBeginDate,

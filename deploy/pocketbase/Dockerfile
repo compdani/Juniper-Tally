@@ -89,10 +89,12 @@ LABEL org.opencontainers.image.title="Juniper Tally" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
-# ca-certificates is required for SMTP TLS and outbound HTTPS. BusyBox already
-# provides wget for the healthcheck. Time zone data is embedded in the binary
-# with -tags timetzdata, so the runtime does not need a tzdata package.
-RUN apk add --no-cache ca-certificates \
+# ca-certificates is required for SMTP TLS and outbound HTTPS. poppler-utils
+# supplies pdftotext for bank-statement PDF import; without it PDF uploads
+# return a clear dependency error. BusyBox already provides wget for the
+# healthcheck. Time zone data is embedded in the binary with -tags timetzdata,
+# so the runtime does not need a tzdata package.
+RUN apk add --no-cache ca-certificates poppler-utils \
     && addgroup -S -g 10001 juniper-tally \
     && adduser -S -D -H -u 10001 -G juniper-tally juniper-tally \
     && install -d -m 0700 -o 10001 -g 10001 /var/lib/juniper-tally/pb_data \

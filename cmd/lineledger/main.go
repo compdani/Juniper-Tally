@@ -128,6 +128,7 @@ func run() error {
 		web.RegisterPurchaseOrderRoutes(se.Router, policy, journals)
 		web.RegisterVendorCreditRoutes(se.Router, policy, journals)
 		web.RegisterEstimateRoutes(se.Router, policy, journals)
+		web.RegisterSalesOrderRoutes(se.Router, policy, journals)
 		web.RegisterCompanyCurrencySettingsRoutes(se.Router, policy, journals)
 		web.RegisterExpenseRoutes(se.Router, policy, journals)
 		web.RegisterExpenseOptionRoutes(se.Router, policy, journals)

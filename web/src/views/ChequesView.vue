@@ -1,0 +1,771 @@
+<script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  accountingApi,
+  centsToDecimalString,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import {
+  BankingApiError,
+  bankingApi,
+  type BankingApi,
+  type ChequeDetail,
+  type ChequeLine,
+  type ChequeLineInput,
+  type ChequeSummary,
+  type ChequeWritePayload,
+} from '@/banking/api'
+import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
+import { taxCentsFromPercent } from '@/documents/salesTax'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+
+const props = defineProps<{
+  api?: BankingApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  contacts?: Pick<ContactsApi, 'listContacts'>
+  taxCodesApi?: Pick<ReferenceListsApi, 'get'>
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? bankingApi
+const directory = props.contacts ?? contactsApi
+const ledger = props.accounts ?? accountingApi
+const lists = props.taxCodesApi ?? referenceListsApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => String(route.params.company ?? ''))
+const routeID = computed(() => {
+  const parsed = Number.parseInt(String(route.params.id ?? ''), 10)
+  return Number.isFinite(parsed) ? parsed : 0
+})
+const isCreate = computed(() => route.name === 'cheques-create')
+const isEdit = computed(() => route.name === 'cheques-edit')
+const isShow = computed(() => route.name === 'cheques-show')
+const isForm = computed(() => isCreate.value || isEdit.value)
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('documentUnexpectedError')
+  },
+})
+
+interface LineDraft {
+  key: number
+  account_id: number | null
+  contact_id: number | null
+  description: string
+  amount: string
+  tax_code_id: number | null
+  secondary_tax_code_id: number | null
+  class_id: number | null
+  location_id: number | null
+  fund_id: number | null
+}
+
+let nextLineKey = 0
+
+function blankLine(): LineDraft {
+  nextLineKey += 1
+  return {
+    key: nextLineKey,
+    account_id: null,
+    contact_id: null,
+    description: '',
+    amount: '',
+    tax_code_id: null,
+    secondary_tax_code_id: null,
+    class_id: null,
+    location_id: null,
+    fund_id: null,
+  }
+}
+
+const cheques = ref<ChequeSummary[]>([])
+const current = ref<ChequeDetail | null>(null)
+const accounts = ref<AccountSummary[]>([])
+const contacts = ref<ContactRecord[]>([])
+const taxCodes = ref<TaxCodeRow[]>([])
+const classes = ref<ClassificationRow[]>([])
+const locations = ref<LocationRow[]>([])
+const funds = ref<FundRow[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const errorText = ref('')
+const loadError = ref('')
+const statusText = ref('')
+const search = ref('')
+const statusFilter = ref('all')
+
+const formBank = ref<number | null>(null)
+const formNumber = ref('')
+const formDate = ref(todayDateString())
+const formPayeeContact = ref<number | null>(null)
+const formPayeeName = ref('')
+const formMemo = ref('')
+const formLines = ref<LineDraft[]>([blankLine()])
+const formError = ref('')
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort((a, b) =>
+    a.code.localeCompare(b.code, undefined, { numeric: true }) || a.name.localeCompare(b.name)),
+)
+const bankAccounts = computed(() =>
+  selectableAccounts.value.filter((account) => account.active && account.subtype === 'bank'),
+)
+const bankOptions = computed(() =>
+  selectableAccounts.value.filter((account) =>
+    account.subtype === 'bank' && (account.active || account.id === formBank.value)),
+)
+const selectedPayee = computed(() => contacts.value.find((contact) => contact.id === formPayeeContact.value))
+
+function describe(err: unknown): string {
+  if (err instanceof BankingApiError) {
+    if (err.status === 0) {
+      return t('documentNetworkError')
+    }
+    return err.message || t('documentUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('documentUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('documentStatusDraft')
+    case 'posted':
+      return t('documentStatusPosted')
+    case 'voided':
+      return t('documentStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case 'posted':
+      return 'bg-positive-bg text-positive'
+    case 'voided':
+      return 'bg-danger-bg text-destructive'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+function accountLabel(id: number | null): string {
+  const account = accounts.value.find((row) => row.id === id)
+  return account ? `${account.code} — ${account.name}` : '—'
+}
+
+function accountSubtype(id: number | null): string {
+  return accounts.value.find((row) => row.id === id)?.subtype ?? ''
+}
+
+function lineContactRole(line: LineDraft): 'customer' | 'vendor' | null {
+  switch (accountSubtype(line.account_id)) {
+    case 'accounts_receivable':
+      return 'customer'
+    case 'accounts_payable':
+      return 'vendor'
+    default:
+      return null
+  }
+}
+
+function contactOptions(role: 'customer' | 'vendor' | null): ContactRecord[] {
+  if (role === 'customer') {
+    return contacts.value.filter((contact) => contact.is_customer)
+  }
+  if (role === 'vendor') {
+    return contacts.value.filter((contact) => contact.is_vendor)
+  }
+  return contacts.value
+}
+
+function codeRate(id: number | null): string {
+  return id ? taxCodes.value.find((code) => code.id === id)?.rate ?? '' : ''
+}
+
+function lineAmounts(line: LineDraft): { amount: number; tax: number; total: number; valid: boolean } {
+  const amount = parseDecimalToCents(line.amount)
+  if (amount === null || amount < 0) {
+    return { amount: 0, tax: 0, total: 0, valid: false }
+  }
+  const primary = line.tax_code_id ? taxCentsFromPercent(amount, codeRate(line.tax_code_id)) : 0
+  const secondary = line.secondary_tax_code_id ? taxCentsFromPercent(amount, codeRate(line.secondary_tax_code_id)) : 0
+  if (primary === null || secondary === null) {
+    return { amount, tax: 0, total: amount, valid: false }
+  }
+  return { amount, tax: primary + secondary, total: amount + primary + secondary, valid: true }
+}
+
+const formTotal = computed(() =>
+  formLines.value.reduce((sum, line) => sum + lineAmounts(line).total, 0),
+)
+
+async function loadDirectory(): Promise<void> {
+  const [accountList, contactList, taxList, classList, locationList, fundList] = await Promise.all([
+    ledger.listAllAccounts(slug.value),
+    loadContacts(),
+    lists.get<TaxCodeRow>(slug.value, 'tax-codes').catch(() => ({ kind: 'tax-codes' as const, items: [] })),
+    lists.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
+    lists.get<LocationRow>(slug.value, 'locations').catch(() => ({ kind: 'locations' as const, items: [] })),
+    lists.get<FundRow>(slug.value, 'funds').catch(() => ({ kind: 'funds' as const, items: [] })),
+  ])
+  accounts.value = accountList
+  contacts.value = contactList
+  taxCodes.value = taxList.items.filter((code) =>
+    code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'purchase_only'))
+  classes.value = classList.items.filter((row) => row.is_active)
+  locations.value = locationList.items.filter((row) => row.is_active)
+  funds.value = fundList.items.filter((row) => row.is_active)
+}
+
+async function loadContacts(): Promise<ContactRecord[]> {
+  const items: ContactRecord[] = []
+  const seen = new Set<number>()
+  let after: number | undefined
+  for (let page = 0; page < 100; page += 1) {
+    const result = await directory.listContacts(slug.value, {
+      active: true,
+      limit: 100,
+      ...(after === undefined ? {} : { after }),
+    })
+    for (const contact of result.items) {
+      if (!seen.has(contact.id)) {
+        seen.add(contact.id)
+        items.push(contact)
+      }
+    }
+    if (result.next_after === null || result.next_after === undefined) {
+      break
+    }
+    after = result.next_after
+  }
+  return items
+}
+
+async function refreshList(): Promise<void> {
+  await perform(async () => {
+    const page = await api.listCheques(slug.value, { search: search.value, status: statusFilter.value })
+    cheques.value = page.items
+  })
+}
+
+async function loadRoute(): Promise<void> {
+  loading.value = true
+  errorText.value = ''
+  statusText.value = ''
+  loadError.value = ''
+  formError.value = ''
+  await lock.release()
+  current.value = null
+  if (isCreate.value) {
+    try {
+      await loadDirectory()
+      resetForm()
+    } catch (err) {
+      loadError.value = describe(err)
+    }
+    loading.value = false
+    return
+  }
+  if (isEdit.value || isShow.value) {
+    if (!routeID.value) {
+      loadError.value = t('chequesLoadFailed')
+      loading.value = false
+      return
+    }
+    try {
+      await loadDirectory()
+      const detail = await api.getCheque(slug.value, routeID.value)
+      current.value = detail
+      if (isEdit.value) {
+        if (detail.status === 'voided') {
+          errorText.value = t('chequesActionFailed')
+        } else {
+          populateForm(detail)
+          await lock.begin(slug.value, 'cheques', detail.record_id)
+        }
+      }
+    } catch (err) {
+      loadError.value = describe(err)
+    }
+    loading.value = false
+    return
+  }
+  try {
+    await loadDirectory()
+  } catch {
+    // The list still works without optional reference data.
+  }
+  await refreshList()
+  loading.value = false
+}
+
+watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })
+
+function resetForm(): void {
+  formBank.value = bankAccounts.value.find((account) => account.active)?.id ?? null
+  formNumber.value = ''
+  formDate.value = todayDateString()
+  formPayeeContact.value = null
+  formPayeeName.value = ''
+  formMemo.value = ''
+  formLines.value = [blankLine()]
+  formError.value = ''
+}
+
+function lineToDraft(line: ChequeLine): LineDraft {
+  nextLineKey += 1
+  return {
+    key: nextLineKey,
+    account_id: line.account_id || null,
+    contact_id: line.contact_id || null,
+    description: line.description,
+    amount: centsToDecimalString(line.amount_cents),
+    tax_code_id: line.tax_code_id || null,
+    secondary_tax_code_id: line.secondary_tax_code_id || null,
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    fund_id: line.fund_id || null,
+  }
+}
+
+function populateForm(detail: ChequeDetail): void {
+  formBank.value = detail.bank_account_id || null
+  formNumber.value = detail.cheque_no
+  formDate.value = detail.cheque_date
+  formPayeeContact.value = detail.payee_contact_id || null
+  formPayeeName.value = detail.payee_name
+  formMemo.value = detail.memo
+  formLines.value = detail.lines.length ? detail.lines.map(lineToDraft) : [blankLine()]
+  formError.value = ''
+}
+
+function choosePayee(): void {
+  const contact = selectedPayee.value
+  if (contact) {
+    formPayeeName.value = contact.display_name
+  }
+}
+
+function addLine(): void {
+  formLines.value = [...formLines.value, blankLine()]
+}
+
+function removeLine(index: number): void {
+  if (formLines.value.length <= 1) {
+    return
+  }
+  formLines.value = formLines.value.filter((_, position) => position !== index)
+}
+
+function buildPayload(post: boolean): ChequeWritePayload | null {
+  formError.value = ''
+  if (!formBank.value) {
+    formError.value = t('chequesRequiredBank')
+    return null
+  }
+  if (!formNumber.value.trim()) {
+    formError.value = t('chequesRequiredNumber')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate.value.trim())) {
+    formError.value = t('chequesRequiredDate')
+    return null
+  }
+  if (!formPayeeName.value.trim()) {
+    formError.value = t('chequesRequiredPayee')
+    return null
+  }
+  const lines: ChequeLineInput[] = []
+  for (const line of formLines.value) {
+    if (!line.account_id) {
+      formError.value = t('chequesRequiredLines')
+      return null
+    }
+    const amount = parseDecimalToCents(line.amount)
+    if (amount === null || amount < 0) {
+      formError.value = t('chequesInvalidAmount')
+      return null
+    }
+    const role = lineContactRole(line)
+    if (role && !line.contact_id) {
+      formError.value = t('chequesRequiredLines')
+      return null
+    }
+    const row: ChequeLineInput = {
+      account_id: line.account_id,
+      description: line.description.trim(),
+      amount_cents: amount,
+    }
+    if (line.contact_id) {
+      row.contact_id = line.contact_id
+    }
+    if (line.tax_code_id) {
+      row.tax_code_id = line.tax_code_id
+    }
+    if (line.secondary_tax_code_id) {
+      row.secondary_tax_code_id = line.secondary_tax_code_id
+    }
+    if (line.class_id) {
+      row.class_id = line.class_id
+    }
+    if (line.location_id) {
+      row.location_id = line.location_id
+    }
+    if (line.fund_id) {
+      row.fund_id = line.fund_id
+    }
+    lines.push(row)
+  }
+  const payload: ChequeWritePayload = {
+    bank_account_id: formBank.value,
+    cheque_no: formNumber.value.trim(),
+    cheque_date: formDate.value.trim(),
+    payee_name: formPayeeName.value.trim(),
+    memo: formMemo.value.trim(),
+    lines,
+  }
+  if (formPayeeContact.value) {
+    payload.payee_contact_id = formPayeeContact.value
+  }
+  if (post) {
+    payload.post = true
+  }
+  return payload
+}
+
+async function save(post: boolean): Promise<void> {
+  if (busy.value || lock.blocked.value) {
+    return
+  }
+  const payload = isEdit.value && current.value ? buildPayload(false) : buildPayload(post)
+  if (!payload) {
+    return
+  }
+  const editing = current.value
+  await perform(async () => {
+    const saved = isEdit.value && editing
+      ? await api.updateCheque(slug.value, editing.id, payload, lock.credentials.value)
+      : await api.createCheque(slug.value, payload)
+    statusText.value = t(isEdit.value ? 'chequesUpdated' : 'chequesDraftSaved', { no: saved.cheque_no })
+    await router.push({ name: 'cheques-show', params: { company: slug.value, id: saved.id } })
+  })
+}
+
+function withActionLease(recordId: string | undefined, run: () => Promise<void>): Promise<void> {
+  return (async () => {
+    if (recordId) {
+      const claimed = await lock.begin(slug.value, 'cheques', recordId)
+      if (!claimed) {
+        errorText.value = lock.message.value
+        return
+      }
+    }
+    try {
+      await run()
+    } finally {
+      await lock.release()
+    }
+  })()
+}
+
+async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
+  const cheque = current.value
+  if (!cheque) {
+    return
+  }
+  if (action === 'void' && !window.confirm(t('chequesConfirmVoid', { no: cheque.cheque_no }))) {
+    return
+  }
+  if (action === 'delete' && !window.confirm(t('chequesConfirmDelete', { no: cheque.cheque_no }))) {
+    return
+  }
+  await withActionLease(cheque.record_id, async () => {
+    await perform(async () => {
+      if (action === 'delete') {
+        await api.deleteCheque(slug.value, cheque.id, lock.credentials.value)
+        await router.push({ name: 'cheques', params: { company: slug.value } })
+        return
+      }
+      const saved = await api.runChequeAction(slug.value, cheque.id, action, lock.credentials.value)
+      current.value = saved
+      statusText.value = t(action === 'post' ? 'chequesPosted' : 'chequesVoided', { no: saved.cheque_no })
+    })
+  })
+}
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
+          {{ t('bankingLink') }}
+        </RouterLink>
+        <h1 class="text-2xl font-semibold">
+          {{ isCreate ? t('chequesCreateHeading') : isEdit ? t('chequesEditHeading') : isShow ? (current?.cheque_no || t('chequesTitle')) : t('chequesTitle') }}
+        </h1>
+      </div>
+      <RouterLink
+        v-if="!isForm && !isShow"
+        :to="{ name: 'cheques-create', params: { company: slug } }"
+        class="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        data-testid="new-cheque"
+      >{{ t('chequesNew') }}</RouterLink>
+    </div>
+
+    <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
+    <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
+    <Notice v-if="statusText" kind="status" :message="statusText" class="mt-4" />
+    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('chequesLoading') }}</p>
+
+    <section v-else-if="!isForm && !isShow" class="mt-5">
+      <p class="text-sm text-muted-foreground">{{ t('chequesIntro') }}</p>
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+        <input v-model="search" type="search" :placeholder="t('chequesSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="cheque-search">
+        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="cheque-status-filter" @change="refreshList">
+          <option value="all">{{ t('chequesAllStatuses') }}</option>
+          <option value="draft">{{ t('documentStatusDraft') }}</option>
+          <option value="posted">{{ t('documentStatusPosted') }}</option>
+          <option value="voided">{{ t('documentStatusVoided') }}</option>
+        </select>
+        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+      </form>
+
+      <p v-if="cheques.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('chequesEmpty') }}</p>
+      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-sm" data-testid="cheque-table">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-4 py-2 text-left">{{ t('chequesColDate') }}</th>
+              <th class="px-4 py-2 text-left">{{ t('chequesColNumber') }}</th>
+              <th class="px-4 py-2 text-left">{{ t('chequesColPayee') }}</th>
+              <th class="px-4 py-2 text-left">{{ t('chequesColBank') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('chequesColAmount') }}</th>
+              <th class="px-4 py-2 text-left">{{ t('chequesColStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="cheque in cheques" :key="cheque.id" :data-testid="`cheque-row-${cheque.id}`">
+              <td class="px-4 py-2 whitespace-nowrap">{{ cheque.cheque_date }}</td>
+              <td class="px-4 py-2 font-mono">
+                <RouterLink :to="{ name: 'cheques-show', params: { company: slug, id: cheque.id } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
+              </td>
+              <td class="px-4 py-2">{{ cheque.payee_name }}</td>
+              <td class="px-4 py-2 text-muted-foreground">{{ cheque.bank_account_name }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(cheque.amount_cents) }}</td>
+              <td class="px-4 py-2">
+                <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(cheque.status)" :data-testid="`cheque-status-${cheque.id}`">{{ statusLabel(cheque.status) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-else-if="isForm" class="mt-5">
+      <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
+      <Notice v-if="lock.message.value" kind="error" :message="lock.message.value" class="mb-3" />
+      <Notice v-if="lock.state.value === 'held' && lock.noun.value" kind="status" :message="t('editLockEditing', { noun: lock.noun.value })" class="mb-3" />
+      <form class="space-y-5" data-testid="cheque-form" @submit.prevent="save(false)">
+        <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesBankAccount') }}</span>
+              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-bank">
+                <option :value="null">{{ t('chequesBankPlaceholder') }}</option>
+                <option v-for="account in bankOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+              </select>
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesNumber') }}</span>
+              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-number">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesDate') }}</span>
+              <input v-model="formDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-date">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesMemo') }}</span>
+              <input v-model="formMemo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-memo">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesPayee') }}</span>
+              <select v-model="formPayeeContact" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee" @change="choosePayee">
+                <option :value="null">{{ t('chequesPayeePlaceholder') }}</option>
+                <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+              </select>
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('chequesPayeeName') }}</span>
+              <input v-model="formPayeeName" :placeholder="t('chequesPayeeNamePlaceholder')" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee-name">
+            </label>
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-lg font-semibold">{{ t('chequesLinesHeading') }}</h2>
+              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="cheque-add-line" @click="addLine">{{ t('chequesAddLine') }}</button>
+            </div>
+            <div v-for="(line, index) in formLines" :key="line.key" class="rounded-lg border border-border p-3">
+              <div class="grid gap-3 sm:grid-cols-6">
+                <label class="block text-xs sm:col-span-2">
+                  <span>{{ t('chequesLineAccount') }}</span>
+                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="line.contact_id = null">
+                    <option :value="null">{{ t('chequesLineAccountPlaceholder') }}</option>
+                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+                  </select>
+                </label>
+                <label v-if="lineContactRole(line)" class="block text-xs sm:col-span-2">
+                  <span>{{ t('chequesLineContact') }}</span>
+                  <select v-model.number="line.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-contact' : undefined">
+                    <option :value="null">{{ t('chequesLineContactPlaceholder') }}</option>
+                    <option v-for="contact in contactOptions(lineContactRole(line))" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs sm:col-span-2">
+                  <span>{{ t('chequesLineDescription') }}</span>
+                  <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-description' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('chequesLineAmount') }}</span>
+                  <input v-model="line.amount" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-amount' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('chequesLineTax') }}</span>
+                  <select v-model="line.tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax' : undefined">
+                    <option :value="null">{{ t('chequesLineTaxNone') }}</option>
+                    <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineClass') }}</span>
+                  <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineLocation') }}</span>
+                  <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-location' : undefined">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineFund') }}</span>
+                  <select v-model="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
+                    <option :value="null">{{ t('documentLineNone') }}</option>
+                    <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
+                  </select>
+                </label>
+                <div class="flex items-end justify-between gap-2 text-xs sm:col-span-2">
+                  <span class="text-muted-foreground">{{ t('chequesLineAmount') }}: <span class="font-mono">{{ formatCents(lineAmounts(line).total) }}</span></span>
+                  <button type="button" class="rounded-md border border-border px-2 py-1" @click="removeLine(index)">{{ t('chequesRemoveLine') }}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end text-sm font-semibold">
+            {{ t('chequesTotal') }}: <span class="ml-2 font-mono" data-testid="cheque-total">{{ formatCents(formTotal) }}</span>
+          </div>
+
+          <div class="flex flex-wrap gap-3">
+            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="cheque-save">
+              {{ isEdit ? t('chequesSave') : t('chequesSaveDraft') }}
+            </button>
+            <button v-if="!isEdit" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cheque-save-post" @click="save(true)">
+              {{ t('chequesSaveAndPost') }}
+            </button>
+            <RouterLink :to="{ name: isEdit && current ? 'cheques-show' : 'cheques', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+              {{ t('chequesCancel') }}
+            </RouterLink>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section v-else-if="current" class="mt-5" data-testid="cheque-show">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="cheque-show-status">{{ statusLabel(current.status) }}</span>
+        <DocumentPrintButton :company="slug" :path="`cheques/${current.id}/print`" :label="t('chequesPrint')" />
+        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'cheques-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cheque-edit">{{ t('chequesEdit') }}</RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="cheque-post" @click="runAction('post')">{{ t('chequesPost') }}</button>
+        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="cheque-void" @click="runAction('void')">{{ t('chequesVoid') }}</button>
+        <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="cheque-delete" @click="runAction('delete')">{{ t('chequesDelete') }}</button>
+      </div>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('chequesDate') }}:</span> {{ current.cheque_date }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('chequesBankAccount') }}:</span> {{ current.bank_account_name }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('chequesPayee') }}:</span> {{ current.payee_name }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('chequesMemo') }}:</span> {{ current.memo || '—' }}</p>
+        <p v-if="current.journal_entry_id" class="text-sm"><span class="text-muted-foreground">{{ t('chequesJournalEntry') }}:</span> #{{ current.journal_entry_id }}</p>
+      </div>
+
+      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-sm">
+          <thead class="bg-muted"><tr>
+            <th class="px-4 py-2 text-left">{{ t('chequesLineAccount') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('chequesLineDescription') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('chequesLineAmount') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('chequesLineTax') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('documentLineClass') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('documentLineLocation') }}</th>
+          </tr></thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="line in current.lines" :key="line.id">
+              <td class="px-4 py-2">{{ accountLabel(line.account_id) }}</td>
+              <td class="px-4 py-2">{{ line.description || '—' }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.tax_cents + line.secondary_tax_cents) }}</td>
+              <td class="px-4 py-2">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
+              <td class="px-4 py-2">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="mt-4 text-right text-sm font-semibold">{{ t('chequesTotal') }}: <span class="ml-2 font-mono">{{ formatCents(current.amount_cents) }}</span></p>
+    </section>
+  </AppShell>
+</template>

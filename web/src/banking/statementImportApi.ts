@@ -17,7 +17,7 @@ function importsBase(slug: string): string {
   return `${API_PREFIX}/${encodeURIComponent(slug)}/bank-statement-imports`
 }
 
-export type BankStatementSourceFormat = 'csv' | 'xlsx' | 'ofx' | 'qfx' | 'qbo'
+export type BankStatementSourceFormat = 'csv' | 'xlsx' | 'ofx' | 'qfx' | 'qbo' | 'pdf'
 
 export type BankStatementImportStatus =
   | 'uploaded'
@@ -360,7 +360,11 @@ export class BankStatementImportApiError extends Error {
 
 export function sourceFormatFromFilename(name: string): BankStatementSourceFormat | null {
   const ext = name.split('.').pop()?.toLowerCase()
-  if (ext === 'csv' || ext === 'xlsx' || ext === 'ofx' || ext === 'qfx' || ext === 'qbo') {
+  if (ext === 'xls') {
+    // Both spreadsheet extensions use the Excel mapping workflow.
+    return 'xlsx'
+  }
+  if (ext === 'csv' || ext === 'xlsx' || ext === 'ofx' || ext === 'qfx' || ext === 'qbo' || ext === 'pdf') {
     return ext
   }
   return null

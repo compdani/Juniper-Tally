@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/bankstatement"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -203,4 +204,66 @@ func decodeBankStatementResponse[T any](t *testing.T, resp *httptest.ResponseRec
 		t.Fatalf("decode bank statement response: %v", err)
 	}
 	return data
+}
+
+func TestStaffLegacyXLSAndOriginalFileDownload(t *testing.T) {
+	env := newBankRecTestEnv(t)
+	env.insertAccount(env.company, 101, "1000", "Chequing", "asset", "bank", "debit", "")
+	book, err := os.ReadFile("../../bankstatement/testdata/legacy_single_signed.xls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base = "/api/lineledger/companies/juniper-co/bank-statement-imports"
+	staged := decodeBankStatementResponse[ledger.BankStatementImportResult](t, uploadNamedBankStatement(t, env, http.MethodPost,
+		base, "january.xls", string(book), `{"account_id":101}`, "", http.StatusCreated))
+	if staged.SourceFormat != "xlsx" || staged.Status != ledger.BankStatementImportStatusParsed || staged.LineCount != 3 ||
+		staged.Lines[0].TxnDate != "2026-01-03" || staged.Lines[0].AmountCents != -450 {
+		t.Fatalf("staged legacy workbook = %+v", staged)
+	}
+	if !staged.OriginalFile {
+		t.Fatal("expected the original legacy upload to be retained")
+	}
+
+	download := env.doJSON(http.MethodGet, fmt.Sprintf("%s/%d/original", base, staged.ID), "", env.ownerTok, http.StatusOK)
+	if !bytes.Equal(download.Body.Bytes(), book) {
+		t.Fatalf("downloaded original = %d bytes, want %d exact upload bytes", download.Body.Len(), len(book))
+	}
+	if disposition := download.Header().Get("Content-Disposition"); !strings.Contains(disposition, "january.xls") {
+		t.Fatalf("content disposition = %q", disposition)
+	}
+	if cache := download.Header().Get("Cache-Control"); cache != "no-store" {
+		t.Fatalf("cache-control = %q", cache)
+	}
+
+	other := env.saveRecord("companies", map[string]any{"name": "Other", "slug": "other", "active": true, "currency_code": "CAD", "timezone": "UTC", "setup_completed_at": time.Now().UTC(), "fiscal_year_start_month": 1})
+	_, otherToken := env.createStaffMember(other, "Other Staff", "statement-original-other@example.test", auth.RoleOwner, nil)
+	otherPath := strings.Replace(fmt.Sprintf("%s/%d/original", base, staged.ID), "/juniper-co/", "/other/", 1)
+	env.doJSON(http.MethodGet, otherPath, "", otherToken, http.StatusNotFound)
+}
+
+func TestStaffBankStatementPasswordOptionRejected(t *testing.T) {
+	env := newBankRecTestEnv(t)
+	env.insertAccount(env.company, 101, "1000", "Chequing", "asset", "bank", "debit", "")
+	const base = "/api/lineledger/companies/juniper-co/bank-statement-imports"
+	resp := uploadNamedBankStatement(t, env, http.MethodPost, base, "statement.xlsx",
+		"not a workbook", `{"account_id":101,"password":"hunter2-do-not-store"}`, "", http.StatusBadRequest)
+	if strings.Contains(resp.Body.String(), "hunter2") {
+		t.Fatalf("password value leaked into the error response: %s", resp.Body)
+	}
+}
+
+func TestStaffPDFStatementDependencyOrLayoutError(t *testing.T) {
+	env := newBankRecTestEnv(t)
+	env.insertAccount(env.company, 101, "1000", "Chequing", "asset", "bank", "debit", "")
+	const base = "/api/lineledger/companies/juniper-co/bank-statement-imports"
+	if (bankstatement.PdftotextExtractor{}).Available() {
+		uploadNamedBankStatement(t, env, http.MethodPost, base, "statement.pdf",
+			"%PDF-1.7\nsynthetic malformed body\n", `{"account_id":101}`, "", http.StatusUnprocessableEntity)
+		return
+	}
+	resp := uploadNamedBankStatement(t, env, http.MethodPost, base, "statement.pdf",
+		"%PDF-1.7\nsynthetic body\n", `{"account_id":101}`, "", http.StatusServiceUnavailable)
+	if !strings.Contains(resp.Body.String(), "poppler") || !strings.Contains(resp.Body.String(), "pdftotext") {
+		t.Fatalf("missing extractor response did not explain the dependency: %s", resp.Body)
+	}
 }

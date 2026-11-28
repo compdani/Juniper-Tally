@@ -260,13 +260,13 @@ func TestXLSXParserBoundsTruncationAndMalformed(t *testing.T) {
 	if _, err := mgr.Parse(strings.NewReader("%PDF-1.7"), FormatXLSX, ParseOptions{}); !errors.Is(err, ErrMalformedWorkbook) {
 		t.Fatalf("pdf bytes as xlsx err = %v, want ErrMalformedWorkbook", err)
 	}
-	if _, err := mgr.Parse(strings.NewReader("%PDF-1.7"), FormatPDF, ParseOptions{}); !errors.Is(err, ErrUnsupportedFormat) {
-		t.Fatalf("pdf format err = %v, want ErrUnsupportedFormat", err)
+	if _, err := mgr.Parse(strings.NewReader("<OFX>"), Format("xml"), ParseOptions{}); !errors.Is(err, ErrUnsupportedFormat) {
+		t.Fatalf("unknown format err = %v, want ErrUnsupportedFormat", err)
 	}
 
 	ole := append([]byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}, bytes.Repeat([]byte{0}, 64)...)
-	if _, err := mgr.Parse(bytes.NewReader(ole), FormatXLSX, ParseOptions{}); !errors.Is(err, ErrLegacyXLS) {
-		t.Fatalf("legacy xls err = %v, want ErrLegacyXLS", err)
+	if _, err := mgr.Parse(bytes.NewReader(ole), FormatXLSX, ParseOptions{}); !errors.Is(err, ErrMalformedWorkbook) {
+		t.Fatalf("truncated OLE err = %v, want ErrMalformedWorkbook", err)
 	}
 
 	encrypted, err := zipParts([]zipPart{{name: "EncryptionInfo", body: "encrypted"}, {name: "EncryptedPackage", body: "secret"}})

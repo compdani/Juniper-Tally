@@ -91,7 +91,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 Staff APIs exist for invoices, credit memos and customer receipts, with Vue invoices and credit-memo screens. Credit-memo lines accept a quantity from -1,000,000 to 1,000,000 (the staff form allows 0; the API refuses 0). A memo whose pre-tax subtotal, or tax-inclusive total, is zero or less is refused before it is saved. A negative-quantity line posts as a credit to its account.
 
 - [x] Estimates and conversion (`web.estimates.*`): list/create/edit/show screens at the Laravel paths, discounted lines with primary and secondary sales tax, accept/reject/expiry, soft delete, a staff edit lease, and conversion into a draft invoice or open sales order through the existing document services.
-- [ ] Sales order screens with fulfilment and cancellation (`web.sales-orders.*`).
+- [x] Sales order screens with fulfilment and cancellation (`web.sales-orders.*`): list/create/edit/show at the Laravel paths, item and account lines with quantity, price, discount, primary and secondary tax, class/location, terms and sales rep; partial-quantity fulfilment into a draft invoice through the existing service, cancel, delete draft, print, and a staff edit lease on the editor and all actions.
 - [x] Sales receipt list, create, show, and edit screens, staff posting and void, and draft soft deletion.
 - [x] Sales receipt print and PDF (`web.sales-receipts.print`, `export.document-sales-receipt-pdf`).
 - [ ] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
@@ -124,13 +124,15 @@ Bills, foreign bills, bill payments with realized FX, and expenses are done.
 
 ## 7. Banking and currency (item 35)
 
-Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, record-as-journal, bill payment from a statement line, and pay-now expenses are done.
+Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/commit, record-as-journal, bill payment from a statement line, and pay-now expenses are done.
 
 - [x] Account register and transfers (`web.transfers.*`; REST v1 `transfers`). REST v1 list/show/create/draft update/post/delete are mounted for home-currency and foreign bank transfers. The staff screen lists, creates, edits, posts, and voids them, and the account register shows a running balance, date and source filters, and a link to the source document. Cross-currency posting locks both rates and recognizes the home-currency difference. There is no separate transfer show page.
-- [ ] Remaining statement formats: legacy XLS, password-protected workbooks, and PDF via poppler.
-- [ ] Raw statement file storage, payable and transfer suggestions, split, undo, and staged posting.
+- [x] Remaining statement formats: legacy BIFF8 XLS and PDF via poppler. Password-protected Excel workbooks are refused like Laravel's OpenSpout reader, which has no password option, so no password is accepted, stored, or logged.
+- [x] Raw statement file storage in the protected `bank_statement_imports.file` field, downloadable only through the tenant-authorized `/original` route for remapping and audits.
+- [ ] Payable and transfer suggestions, split, undo, and staged posting.
 - [ ] Reconciliation attachments, exports and saved account preferences.
-- [ ] Cheque gaps: void reversals should use the void date, plus source-linked cheques, sales-receipt links and manual tax overrides. Add cheque printing and stock calibration (`web.cheques.*`, `export.document-cheque-pdf`).
+- [x] Cheque and deposit staff screens (`web.cheques.*`, `web.deposits.*`): list/create/edit/show at the Laravel paths, cheque lines with account, description, amount, tax codes and class/location, deposit lines from the Undeposited Funds sales-receipt picker plus manual account lines with class/location, post, void, delete draft, cheque print, and a staff edit lease on the editor and all actions.
+- [ ] Cheque gaps: void reversals should use the void date, plus source-linked cheques, sales-receipt links and manual tax overrides. Add stock calibration.
 - [ ] Rate provider sync and rate health (`job.*.rates.fetch`, `job.*.rates.health`) and the staff rate-management UI.
 - [x] Period-end unrealized FX revaluation and next-day reversal through the staff command.
 - [ ] Revaluation history and workflow UI.

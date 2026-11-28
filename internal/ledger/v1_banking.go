@@ -28,14 +28,18 @@ func (e *V1BankingFailure) Error() string { return e.Message }
 // at 0 and, when AmountSet is false, takes the receipt's own amount.
 type V1DepositLineInput struct {
 	CustomerReceiptID int64
-	AccountID         int64
-	ContactID         int64
-	Description       string
-	AmountCents       Cents
-	AmountSet         bool
-	ClassID           int64
-	LocationID        int64
-	FundID            int64
+	// SalesReceiptID batches a pay-now sales receipt parked in Undeposited
+	// Funds. It is the staff form's receipt source; the REST v1 decoder leaves
+	// it at 0 and keeps using CustomerReceiptID.
+	SalesReceiptID int64
+	AccountID      int64
+	ContactID      int64
+	Description    string
+	AmountCents    Cents
+	AmountSet      bool
+	ClassID        int64
+	LocationID     int64
+	FundID         int64
 }
 
 // V1DepositSaveInput creates or replaces a deposit. Post is honored on create.
@@ -508,14 +512,15 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 }
 
 type storedDepositLine struct {
-	account     *core.Record
-	receipt     *core.Record
-	contact     *core.Record
-	description string
-	amount      Cents
-	class       string
-	location    string
-	fund        string
+	account      *core.Record
+	receipt      *core.Record
+	salesReceipt *core.Record
+	contact      *core.Record
+	description  string
+	amount       Cents
+	class        string
+	location     string
+	fund         string
 }
 
 func resolveV1DepositLines(txApp core.App, companyID string, inputs []V1DepositLineInput, existing *core.Record) ([]storedDepositLine, Cents, error) {
@@ -579,6 +584,45 @@ func resolveV1DepositLines(txApp core.App, companyID string, inputs []V1DepositL
 				return nil, 0, fmt.Errorf("%w: deposit total overflow", ErrInvalidDocument)
 			}
 			out = append(out, storedDepositLine{receipt: receipt, contact: contact, description: desc, amount: amount})
+			continue
+		}
+		if ln.SalesReceiptID > 0 {
+			receipt, err := findCompanyRecordByPublicID(txApp, CollectionSalesReceipts, companyID, ln.SalesReceiptID)
+			if err != nil {
+				if errors.Is(err, ErrDocumentNotFound) {
+					return nil, 0, &V1BankingFailure{Message: "That sales receipt could not be found."}
+				}
+				return nil, 0, err
+			}
+			if _, dup := seenReceipts["sales:"+receipt.Id]; dup {
+				return nil, 0, &V1BankingFailure{Message: fmt.Sprintf("Sales receipt %s appears on this deposit more than once.", receipt.GetString("sales_receipt_no"))}
+			}
+			seenReceipts["sales:"+receipt.Id] = struct{}{}
+			account, amount, err := salesReceiptDepositValue(txApp, companyID, receipt)
+			if err != nil {
+				return nil, 0, err
+			}
+			if held, err := salesReceiptHoldingDeposit(txApp, companyID, receipt.Id, exceptID); err != nil {
+				return nil, 0, err
+			} else if held != "" {
+				return nil, 0, &V1BankingFailure{Conflict: true, Message: fmt.Sprintf("Sales receipt %s is already on deposit %s.", receipt.GetString("sales_receipt_no"), held)}
+			}
+			if ln.AmountSet && ln.AmountCents != amount {
+				return nil, 0, &V1BankingFailure{Message: fmt.Sprintf("Sales receipt %s is for %s, so it must be deposited for that amount.", receipt.GetString("sales_receipt_no"), formatCentsDecimal(int64(amount)))}
+			}
+			desc := strings.TrimSpace(ln.Description)
+			if desc == "" {
+				desc = "Sales receipt " + receipt.GetString("sales_receipt_no")
+			}
+			contact, err := optionalV1Contact(txApp, companyID, ln.ContactID, fmt.Sprintf("lines.%d.contact_id", i))
+			if err != nil {
+				return nil, 0, err
+			}
+			total, err = total.Add(amount)
+			if err != nil {
+				return nil, 0, fmt.Errorf("%w: deposit total overflow", ErrInvalidDocument)
+			}
+			out = append(out, storedDepositLine{account: account, salesReceipt: receipt, contact: contact, description: desc, amount: amount})
 			continue
 		}
 		if ln.AccountID <= 0 {
@@ -859,6 +903,9 @@ func insertV1DepositLines(txApp core.App, companyID, depositID string, lines []s
 		}
 		if ln.receipt != nil {
 			rec.Set("customer_receipt", ln.receipt.Id)
+		}
+		if ln.salesReceipt != nil {
+			rec.Set("sales_receipt", ln.salesReceipt.Id)
 		}
 		if ln.contact != nil {
 			rec.Set("contact", ln.contact.Id)

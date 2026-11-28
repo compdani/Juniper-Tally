@@ -208,3 +208,34 @@ company signs off.
 6. Back up production, deploy the same image digest, watch the first scheduler
    tick and the first sign-in, and keep the previous image available for
    rollback.
+
+## 9. Bank statement PDF import (pdftotext)
+
+PDF statements are read with poppler's `pdftotext -layout -nopgbrk`, exactly
+like the Laravel application. The production image installs `poppler-utils`, so
+normally there is nothing to configure. Verify it inside the container:
+
+```sh
+docker exec <container> pdftotext -v
+```
+
+If the executable is missing, PDF uploads fail with
+`503 PDF statement import requires poppler's pdftotext...`; CSV, XLS, XLSX, OFX,
+QFX and QBO imports keep working. Build images from
+`deploy/pocketbase/Dockerfile`, which now includes `poppler-utils`; do not add
+the package at runtime with `apk add` because the container runs as a
+non-root user.
+
+Extraction has a 60-second timeout and bounded output. Scanned image PDFs and
+PDFs that need a real user password cannot be read; the importer returns the
+user-facing guidance to upload a CSV or OFX export instead. Owner-password
+"permission" PDFs are readable because poppler ignores that advisory flag.
+
+Every staged import keeps the original upload in a **protected** PocketBase file
+field (`bank_statement_imports.file`). PocketBase never serves it from
+`/api/files`; staff download it through
+`GET /api/lineledger/companies/{slug}/bank-statement-imports/{id}/original`
+after the normal banking-section authorization check. The bytes are never
+written to logs. Password-protected Excel workbooks are refused, matching the
+Laravel reader (OpenSpout does not decrypt), and a supplied password is never
+stored.

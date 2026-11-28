@@ -1,0 +1,888 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+// registerBankingDocumentRoutes mounts the staff deposit and cheque editors.
+// Deposits and cheques share the banking section; every route is scoped to the
+// company slug. Writes to an existing document honour the staff edit lease and
+// echo the full document so the form can reload without a second request.
+func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+	base := APIPrefix + "/companies/{slug}"
+
+	r.GET(base+"/deposits/undeposited-sales-receipts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		items, err := ledger.UndepositedSalesReceipts(e.App, tenant.Company.Id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	r.GET(base+"/deposits", func(e *core.RequestEvent) error {
+		return listStaffDeposits(e, policy)
+	})
+	r.GET(base+"/deposits/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested deposit wasn't found.", nil)
+		}
+		result, err := loadStaffDeposit(e.App, tenant.Company.Id, id)
+		if err != nil {
+			return staffBankingError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
+	})
+	r.POST(base+"/deposits", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		input, err := decodeStaffDeposit(e)
+		if err != nil {
+			return err
+		}
+		id, err := service.V1CreateDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		if err != nil {
+			return staffBankingError(e, err)
+		}
+		result, err := loadStaffDeposit(e.App, tenant.Company.Id, id)
+		if err != nil {
+			return staffBankingError(e, err)
+		}
+		return e.JSON(http.StatusCreated, result)
+	})
+	r.PUT(base+"/deposits/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested deposit wasn't found.", nil)
+		}
+		input, err := decodeStaffDeposit(e)
+		if err != nil {
+			return err
+		}
+		input.DepositID = id
+		input.Post = false
+		return runStaffBankingDetail(e, policy, tenant, ledger.CollectionDeposits, id,
+			func(s *ledger.Service) error {
+				_, err := s.V1UpdateDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+				return err
+			},
+			func(app core.App) (any, error) { return loadStaffDeposit(app, tenant.Company.Id, id) },
+		)
+	})
+	r.DELETE(base+"/deposits/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested deposit wasn't found.", nil)
+		}
+		return deleteStaffBankingDocument(e, policy, tenant, ledger.CollectionDeposits, id,
+			func(s *ledger.Service) error {
+				_, err := s.V1DeleteDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+				return err
+			})
+	})
+	r.POST(base+"/deposits/{id}/actions/{action}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested deposit wasn't found.", nil)
+		}
+		action := e.Request.PathValue("action")
+		return runStaffBankingDetail(e, policy, tenant, ledger.CollectionDeposits, id,
+			func(s *ledger.Service) error {
+				switch action {
+				case "post":
+					_, err := s.PostDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+					return err
+				case "void":
+					_, err := s.VoidDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+					return err
+				default:
+					return errBankingAction
+				}
+			},
+			func(app core.App) (any, error) { return loadStaffDeposit(app, tenant.Company.Id, id) },
+		)
+	})
+
+	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
+		return listStaffCheques(e, policy)
+	})
+	r.GET(base+"/cheques/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested cheque wasn't found.", nil)
+		}
+		result, err := loadStaffCheque(e.App, tenant.Company.Id, id)
+		if err != nil {
+			return staffBankingError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
+	})
+	r.POST(base+"/cheques", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		input, legacyInput, legacyShape, err := decodeStaffCheque(e)
+		if err != nil {
+			return err
+		}
+		var id int64
+		if legacyShape {
+			saved, err := service.SaveCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, legacyInput)
+			if err != nil {
+				return staffBankingError(e, err)
+			}
+			id = saved.ID
+		} else {
+			id, err = service.V1CreateCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			if err != nil {
+				return staffBankingError(e, err)
+			}
+		}
+		result, err := loadStaffCheque(e.App, tenant.Company.Id, id)
+		if err != nil {
+			return staffBankingError(e, err)
+		}
+		return e.JSON(http.StatusCreated, result)
+	})
+	r.PUT(base+"/cheques/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested cheque wasn't found.", nil)
+		}
+		input, _, _, err := decodeStaffCheque(e)
+		if err != nil {
+			return err
+		}
+		input.ChequeID = id
+		input.Post = false
+		return runStaffBankingDetail(e, policy, tenant, ledger.CollectionCheques, id,
+			func(s *ledger.Service) error {
+				_, err := s.V1UpdateCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+				return err
+			},
+			func(app core.App) (any, error) { return loadStaffCheque(app, tenant.Company.Id, id) },
+		)
+	})
+	r.DELETE(base+"/cheques/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested cheque wasn't found.", nil)
+		}
+		return deleteStaffBankingDocument(e, policy, tenant, ledger.CollectionCheques, id,
+			func(s *ledger.Service) error {
+				_, err := s.V1DeleteCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+				return err
+			})
+	})
+	r.POST(base+"/cheques/{id}/actions/{action}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested cheque wasn't found.", nil)
+		}
+		action := e.Request.PathValue("action")
+		return runStaffBankingDetail(e, policy, tenant, ledger.CollectionCheques, id,
+			func(s *ledger.Service) error {
+				switch action {
+				case "post":
+					_, err := s.PostCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+					return err
+				case "void":
+					_, err := s.VoidCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+					return err
+				default:
+					return errBankingAction
+				}
+			},
+			func(app core.App) (any, error) { return loadStaffCheque(app, tenant.Company.Id, id) },
+		)
+	})
+}
+
+var errBankingAction = errors.New("the requested banking action wasn't found")
+
+func runStaffBankingDetail(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant,
+	collection string, id int64, apply func(*ledger.Service) error, load func(core.App) (any, error)) error {
+	var out any
+	err := e.App.RunInTransaction(func(tx core.App) error {
+		record, err := findBankingRecord(tx, collection, tenant.Company.Id, id)
+		if err != nil {
+			return err
+		}
+		finish, err := beginStaffActionLease(e, tx, tenant, collection, record.Id)
+		if err != nil {
+			return err
+		}
+		if err := apply(ledger.NewService(tx, policy)); err != nil {
+			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		out, err = load(tx)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, errBankingAction) {
+			return e.NotFoundError("The requested action wasn't found.", nil)
+		}
+		return staffBankingError(e, err)
+	}
+	return e.JSON(http.StatusOK, out)
+}
+
+func deleteStaffBankingDocument(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant,
+	collection string, id int64, apply func(*ledger.Service) error) error {
+	err := e.App.RunInTransaction(func(tx core.App) error {
+		record, err := findBankingRecord(tx, collection, tenant.Company.Id, id)
+		if err != nil {
+			return err
+		}
+		finish, err := beginStaffActionLease(e, tx, tenant, collection, record.Id)
+		if err != nil {
+			return err
+		}
+		// Release the lease before deleting the record: the lease guard refuses
+		// a record whose deleted_at is already set.
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		return apply(ledger.NewService(tx, policy))
+	})
+	if err != nil {
+		return staffBankingError(e, err)
+	}
+	return e.NoContent(http.StatusNoContent)
+}
+
+func findBankingRecord(app core.App, collection, companyID string, publicID int64) (*core.Record, error) {
+	rec, err := app.FindFirstRecordByFilter(collection,
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": companyID, "id": publicID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ledger.ErrDocumentNotFound
+	}
+	return rec, err
+}
+
+func staffBankingError(e *core.RequestEvent, err error) error {
+	var locked *editlock.Locked
+	if errors.As(err, &locked) {
+		return writeStaffLocked(e, locked)
+	}
+	var lost *editlock.Lost
+	if errors.As(err, &lost) {
+		return e.JSON(http.StatusConflict, map[string]any{"message": lost.Error(), "state": lost.State})
+	}
+	var fields *ledger.V1FieldErrors
+	if errors.As(err, &fields) {
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "The given data was invalid.",
+			"errors":  fields.Fields,
+		})
+	}
+	var failure *ledger.V1BankingFailure
+	if errors.As(err, &failure) {
+		status := http.StatusUnprocessableEntity
+		if failure.Conflict {
+			status = http.StatusConflict
+		}
+		return e.Error(status, failure.Message, nil)
+	}
+	return documentAPIError(e, err)
+}
+
+type staffChequeSummary struct {
+	ID              int64  `json:"id"`
+	RecordID        string `json:"record_id"`
+	ChequeNo        string `json:"cheque_no"`
+	ChequeDate      string `json:"cheque_date"`
+	BankAccountID   int64  `json:"bank_account_id"`
+	BankAccountName string `json:"bank_account_name"`
+	PayeeContactID  int64  `json:"payee_contact_id,omitempty"`
+	PayeeName       string `json:"payee_name"`
+	AmountCents     int64  `json:"amount_cents"`
+	Status          string `json:"status"`
+	Memo            string `json:"memo"`
+	Updated         string `json:"updated"`
+}
+
+type staffChequeLine struct {
+	ID                 int64  `json:"id"`
+	AccountID          int64  `json:"account_id"`
+	ContactID          int64  `json:"contact_id,omitempty"`
+	Description        string `json:"description"`
+	AmountCents        int64  `json:"amount_cents"`
+	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	TaxCents           int64  `json:"tax_cents"`
+	SecondaryTaxCents  int64  `json:"secondary_tax_cents"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+}
+
+type staffChequeDetail struct {
+	staffChequeSummary
+	JournalEntryID int64             `json:"journal_entry_id,omitempty"`
+	Lines          []staffChequeLine `json:"lines"`
+}
+
+type staffDepositSummary struct {
+	ID              int64  `json:"id"`
+	RecordID        string `json:"record_id"`
+	DepositNo       string `json:"deposit_no"`
+	DepositDate     string `json:"deposit_date"`
+	BankAccountID   int64  `json:"bank_account_id"`
+	BankAccountName string `json:"bank_account_name"`
+	AmountCents     int64  `json:"amount_cents"`
+	Status          string `json:"status"`
+	Memo            string `json:"memo"`
+	Updated         string `json:"updated"`
+}
+
+type staffDepositLine struct {
+	ID                int64  `json:"id"`
+	SalesReceiptID    int64  `json:"sales_receipt_id,omitempty"`
+	SalesReceiptNo    string `json:"sales_receipt_no,omitempty"`
+	CustomerReceiptID int64  `json:"customer_receipt_id,omitempty"`
+	ReceiptNo         string `json:"receipt_no,omitempty"`
+	AccountID         int64  `json:"account_id,omitempty"`
+	ContactID         int64  `json:"contact_id,omitempty"`
+	Description       string `json:"description"`
+	AmountCents       int64  `json:"amount_cents"`
+	ClassID           int64  `json:"class_id,omitempty"`
+	LocationID        int64  `json:"location_id,omitempty"`
+	FundID            int64  `json:"fund_id,omitempty"`
+}
+
+type staffDepositDetail struct {
+	staffDepositSummary
+	JournalEntryID int64              `json:"journal_entry_id,omitempty"`
+	Lines          []staffDepositLine `json:"lines"`
+}
+
+type staffChequeRow struct {
+	RecordID        string `db:"record_id"`
+	ID              int64  `db:"id"`
+	ChequeNo        string `db:"cheque_no"`
+	ChequeDate      string `db:"cheque_date"`
+	BankAccountID   int64  `db:"bank_account_id"`
+	BankAccountName string `db:"bank_account_name"`
+	PayeeContactID  int64  `db:"payee_contact_id"`
+	PayeeName       string `db:"payee_name"`
+	AmountCents     int64  `db:"amount_cents"`
+	Status          string `db:"status"`
+	Memo            string `db:"memo"`
+	Updated         string `db:"updated"`
+	JournalEntryID  int64  `db:"journal_entry_id"`
+}
+
+type staffDepositRow struct {
+	RecordID        string `db:"record_id"`
+	ID              int64  `db:"id"`
+	DepositNo       string `db:"deposit_no"`
+	DepositDate     string `db:"deposit_date"`
+	BankAccountID   int64  `db:"bank_account_id"`
+	BankAccountName string `db:"bank_account_name"`
+	AmountCents     int64  `db:"amount_cents"`
+	Status          string `db:"status"`
+	Memo            string `db:"memo"`
+	Updated         string `db:"updated"`
+	JournalEntryID  int64  `db:"journal_entry_id"`
+}
+
+const staffChequeSelect = `
+	SELECT ch.id AS record_id,
+	       ch.public_id AS id,
+	       ch.cheque_no,
+	       ch.cheque_date,
+	       a.public_id AS bank_account_id,
+	       a.code || ' - ' || a.name AS bank_account_name,
+	       COALESCE(c.public_id, 0) AS payee_contact_id,
+	       ch.payee_name,
+	       COALESCE(ch.memo, '') AS memo,
+	       ch.amount_cents,
+	       ch.status,
+	       ch.updated,
+	       COALESCE(je.public_id, 0) AS journal_entry_id
+	FROM cheques AS ch
+	INNER JOIN accounts AS a ON a.id = ch.bank_account AND a.company = ch.company
+	LEFT JOIN contacts AS c ON c.id = ch.payee_contact AND c.company = ch.company
+	LEFT JOIN journal_entries AS je ON je.id = ch.journal_entry AND je.company = ch.company
+	WHERE ch.company = {:company}
+	  AND (ch.deleted_at = '' OR ch.deleted_at IS NULL)
+`
+
+const staffDepositSelect = `
+	SELECT d.id AS record_id,
+	       d.public_id AS id,
+	       d.deposit_no,
+	       d.deposit_date,
+	       a.public_id AS bank_account_id,
+	       a.code || ' - ' || a.name AS bank_account_name,
+	       d.amount_cents,
+	       d.status,
+	       COALESCE(d.memo, '') AS memo,
+	       d.updated,
+	       COALESCE(je.public_id, 0) AS journal_entry_id
+	FROM deposits AS d
+	INNER JOIN accounts AS a ON a.id = d.bank_account AND a.company = d.company
+	LEFT JOIN journal_entries AS je ON je.id = d.journal_entry AND je.company = d.company
+	WHERE d.company = {:company}
+	  AND (d.deleted_at = '' OR d.deleted_at IS NULL)
+`
+
+func listStaffCheques(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+	if err != nil {
+		return err
+	}
+	query, params := staffBankingListFilters(e, tenant.Company.Id, "ch.cheque_no", "ch.payee_name", "ch.memo", "ch.status")
+	rows := make([]staffChequeRow, 0)
+	if err := e.App.DB().NewQuery(staffChequeSelect + query + " ORDER BY ch.public_id DESC LIMIT 100").
+		Bind(params).WithContext(e.Request.Context()).All(&rows); err != nil {
+		return documentAPIError(e, err)
+	}
+	items := make([]staffChequeSummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, staffChequeSummary{
+			ID: row.ID, RecordID: row.RecordID, ChequeNo: row.ChequeNo, ChequeDate: row.ChequeDate,
+			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
+			PayeeContactID: row.PayeeContactID, PayeeName: row.PayeeName, AmountCents: row.AmountCents,
+			Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
+}
+
+func listStaffDeposits(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+	if err != nil {
+		return err
+	}
+	query, params := staffBankingListFilters(e, tenant.Company.Id, "d.deposit_no", "", "d.memo", "d.status")
+	rows := make([]staffDepositRow, 0)
+	if err := e.App.DB().NewQuery(staffDepositSelect + query + " ORDER BY d.public_id DESC LIMIT 100").
+		Bind(params).WithContext(e.Request.Context()).All(&rows); err != nil {
+		return documentAPIError(e, err)
+	}
+	items := make([]staffDepositSummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, staffDepositSummary{
+			ID: row.ID, RecordID: row.RecordID, DepositNo: row.DepositNo, DepositDate: row.DepositDate,
+			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
+			AmountCents: row.AmountCents, Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
+}
+
+func staffBankingListFilters(e *core.RequestEvent, companyID, numberColumn, payeeColumn, memoColumn, statusColumn string) (string, dbx.Params) {
+	query := e.Request.URL.Query()
+	params := dbx.Params{"company": companyID}
+	var builder strings.Builder
+	status := strings.TrimSpace(query.Get("status"))
+	if status != "" {
+		stored := status
+		if status == "void" {
+			stored = "voided"
+		}
+		builder.WriteString(" AND ")
+		builder.WriteString(statusColumn)
+		builder.WriteString(" = {:status}")
+		params["status"] = stored
+	}
+	search := strings.TrimSpace(query.Get("search"))
+	if search != "" {
+		builder.WriteString(" AND (")
+		builder.WriteString(numberColumn)
+		builder.WriteString(" LIKE {:search}")
+		if payeeColumn != "" {
+			builder.WriteString(" OR ")
+			builder.WriteString(payeeColumn)
+			builder.WriteString(" LIKE {:search}")
+		}
+		builder.WriteString(" OR ")
+		builder.WriteString(memoColumn)
+		builder.WriteString(" LIKE {:search})")
+		params["search"] = "%" + search + "%"
+	}
+	return builder.String(), params
+}
+
+func loadStaffCheque(app core.App, companyID string, id int64) (staffChequeDetail, error) {
+	var row staffChequeRow
+	err := app.DB().NewQuery(staffChequeSelect + " AND ch.public_id = {:id}").
+		Bind(dbx.Params{"company": companyID, "id": id}).One(&row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return staffChequeDetail{}, ledger.ErrDocumentNotFound
+	}
+	if err != nil {
+		return staffChequeDetail{}, err
+	}
+	lines, err := loadStaffChequeLines(app, companyID, []string{row.RecordID})
+	if err != nil {
+		return staffChequeDetail{}, err
+	}
+	return staffChequeDetail{
+		staffChequeSummary: staffChequeSummary{
+			ID: row.ID, RecordID: row.RecordID, ChequeNo: row.ChequeNo, ChequeDate: row.ChequeDate,
+			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
+			PayeeContactID: row.PayeeContactID, PayeeName: row.PayeeName, AmountCents: row.AmountCents,
+			Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+		},
+		JournalEntryID: row.JournalEntryID,
+		Lines:          lines[row.RecordID],
+	}, nil
+}
+
+type staffChequeLineRow struct {
+	ID                 int64  `db:"id"`
+	ChequeRecordID     string `db:"cheque_record_id"`
+	AccountID          int64  `db:"account_id"`
+	ContactID          int64  `db:"contact_id"`
+	Description        string `db:"description"`
+	AmountCents        int64  `db:"amount_cents"`
+	TaxCodeID          int64  `db:"tax_code_id"`
+	SecondaryTaxCodeID int64  `db:"secondary_tax_code_id"`
+	TaxCents           int64  `db:"tax_cents"`
+	SecondaryTaxCents  int64  `db:"secondary_tax_cents"`
+	ClassID            int64  `db:"class_id"`
+	LocationID         int64  `db:"location_id"`
+	FundID             int64  `db:"fund_id"`
+}
+
+func loadStaffChequeLines(app core.App, companyID string, chequeIDs []string) (map[string][]staffChequeLine, error) {
+	grouped := map[string][]staffChequeLine{}
+	if len(chequeIDs) == 0 {
+		return grouped, nil
+	}
+	params := dbx.Params{"company": companyID}
+	holders := make([]string, len(chequeIDs))
+	for i, id := range chequeIDs {
+		key := fmt.Sprintf("ch%d", i)
+		holders[i] = "{:" + key + "}"
+		params[key] = id
+	}
+	rows := make([]staffChequeLineRow, 0)
+	err := app.DB().NewQuery(`
+		SELECT l.public_id AS id,
+		       l.cheque AS cheque_record_id,
+		       a.public_id AS account_id,
+		       COALESCE(c.public_id, 0) AS contact_id,
+		       COALESCE(l.description, '') AS description,
+		       l.amount_cents,
+		       COALESCE(tc.public_id, 0) AS tax_code_id,
+		       COALESCE(stc.public_id, 0) AS secondary_tax_code_id,
+		       l.tax_cents,
+		       l.secondary_tax_cents,
+		       COALESCE(cl.public_id, 0) AS class_id,
+		       COALESCE(loc.public_id, 0) AS location_id,
+		       COALESCE(f.public_id, 0) AS fund_id
+		FROM cheque_lines AS l
+		INNER JOIN accounts AS a ON a.id = l.account AND a.company = l.company
+		LEFT JOIN contacts AS c ON c.id = l.contact AND c.company = l.company
+		LEFT JOIN tax_codes AS tc ON tc.id = l.tax_code AND tc.company = l.company
+		LEFT JOIN tax_codes AS stc ON stc.id = l.secondary_tax_code AND stc.company = l.company
+		LEFT JOIN classifications AS cl ON cl.id = l.class AND cl.company = l.company
+		LEFT JOIN locations AS loc ON loc.id = l.location AND loc.company = l.company
+		LEFT JOIN funds AS f ON f.id = l.fund AND f.company = l.company
+		WHERE l.company = {:company}
+		  AND l.cheque IN (` + strings.Join(holders, ", ") + `)
+		ORDER BY l.line_order ASC, l.public_id ASC
+	`).Bind(params).WithContext(context.Background()).All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		grouped[row.ChequeRecordID] = append(grouped[row.ChequeRecordID], staffChequeLine{
+			ID: row.ID, AccountID: row.AccountID, ContactID: row.ContactID, Description: row.Description,
+			AmountCents: row.AmountCents, TaxCodeID: row.TaxCodeID, SecondaryTaxCodeID: row.SecondaryTaxCodeID,
+			TaxCents: row.TaxCents, SecondaryTaxCents: row.SecondaryTaxCents,
+			ClassID: row.ClassID, LocationID: row.LocationID, FundID: row.FundID,
+		})
+	}
+	return grouped, nil
+}
+
+func loadStaffDeposit(app core.App, companyID string, id int64) (staffDepositDetail, error) {
+	var row staffDepositRow
+	err := app.DB().NewQuery(staffDepositSelect + " AND d.public_id = {:id}").
+		Bind(dbx.Params{"company": companyID, "id": id}).One(&row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return staffDepositDetail{}, ledger.ErrDocumentNotFound
+	}
+	if err != nil {
+		return staffDepositDetail{}, err
+	}
+	lines, err := loadStaffDepositLines(app, companyID, []string{row.RecordID})
+	if err != nil {
+		return staffDepositDetail{}, err
+	}
+	return staffDepositDetail{
+		staffDepositSummary: staffDepositSummary{
+			ID: row.ID, RecordID: row.RecordID, DepositNo: row.DepositNo, DepositDate: row.DepositDate,
+			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
+			AmountCents: row.AmountCents, Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+		},
+		JournalEntryID: row.JournalEntryID,
+		Lines:          lines[row.RecordID],
+	}, nil
+}
+
+type staffDepositLineRow struct {
+	ID                int64  `db:"id"`
+	DepositRecordID   string `db:"deposit_record_id"`
+	SalesReceiptID    int64  `db:"sales_receipt_id"`
+	SalesReceiptNo    string `db:"sales_receipt_no"`
+	CustomerReceiptID int64  `db:"customer_receipt_id"`
+	ReceiptNo         string `db:"receipt_no"`
+	AccountID         int64  `db:"account_id"`
+	ContactID         int64  `db:"contact_id"`
+	Description       string `db:"description"`
+	AmountCents       int64  `db:"amount_cents"`
+	ClassID           int64  `db:"class_id"`
+	LocationID        int64  `db:"location_id"`
+	FundID            int64  `db:"fund_id"`
+}
+
+func loadStaffDepositLines(app core.App, companyID string, depositIDs []string) (map[string][]staffDepositLine, error) {
+	grouped := map[string][]staffDepositLine{}
+	if len(depositIDs) == 0 {
+		return grouped, nil
+	}
+	params := dbx.Params{"company": companyID}
+	holders := make([]string, len(depositIDs))
+	for i, id := range depositIDs {
+		key := fmt.Sprintf("d%d", i)
+		holders[i] = "{:" + key + "}"
+		params[key] = id
+	}
+	rows := make([]staffDepositLineRow, 0)
+	err := app.DB().NewQuery(`
+		SELECT l.public_id AS id,
+		       l.deposit AS deposit_record_id,
+		       COALESCE(sr.public_id, 0) AS sales_receipt_id,
+		       COALESCE(sr.sales_receipt_no, '') AS sales_receipt_no,
+		       COALESCE(cr.public_id, 0) AS customer_receipt_id,
+		       COALESCE(cr.receipt_no, '') AS receipt_no,
+		       COALESCE(a.public_id, 0) AS account_id,
+		       COALESCE(c.public_id, 0) AS contact_id,
+		       COALESCE(l.description, '') AS description,
+		       l.amount_cents,
+		       COALESCE(cl.public_id, 0) AS class_id,
+		       COALESCE(loc.public_id, 0) AS location_id,
+		       COALESCE(f.public_id, 0) AS fund_id
+		FROM deposit_lines AS l
+		LEFT JOIN accounts AS a ON a.id = l.account AND a.company = l.company
+		LEFT JOIN contacts AS c ON c.id = l.contact AND c.company = l.company
+		LEFT JOIN customer_receipts AS cr ON cr.id = l.customer_receipt AND cr.company = l.company
+		LEFT JOIN sales_receipts AS sr ON sr.id = l.sales_receipt AND sr.company = l.company
+		LEFT JOIN classifications AS cl ON cl.id = l.class AND cl.company = l.company
+		LEFT JOIN locations AS loc ON loc.id = l.location AND loc.company = l.company
+		LEFT JOIN funds AS f ON f.id = l.fund AND f.company = l.company
+		WHERE l.company = {:company}
+		  AND l.deposit IN (` + strings.Join(holders, ", ") + `)
+		ORDER BY l.line_order ASC, l.public_id ASC
+	`).Bind(params).WithContext(context.Background()).All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		grouped[row.DepositRecordID] = append(grouped[row.DepositRecordID], staffDepositLine{
+			ID: row.ID, SalesReceiptID: row.SalesReceiptID, SalesReceiptNo: row.SalesReceiptNo,
+			CustomerReceiptID: row.CustomerReceiptID, ReceiptNo: row.ReceiptNo,
+			AccountID: row.AccountID, ContactID: row.ContactID, Description: row.Description,
+			AmountCents: row.AmountCents, ClassID: row.ClassID, LocationID: row.LocationID, FundID: row.FundID,
+		})
+	}
+	return grouped, nil
+}
+
+type staffChequePayload struct {
+	Post           *bool                    `json:"post,omitempty"`
+	BankAccountID  int64                    `json:"bank_account_id"`
+	ChequeNo       string                   `json:"cheque_no"`
+	ChequeDate     string                   `json:"cheque_date"`
+	PayeeContactID int64                    `json:"payee_contact_id,omitempty"`
+	PayeeName      string                   `json:"payee_name"`
+	Memo           string                   `json:"memo"`
+	Lines          []staffChequeLinePayload `json:"lines"`
+}
+
+type staffChequeLinePayload struct {
+	AccountID          int64  `json:"account_id"`
+	ContactID          int64  `json:"contact_id,omitempty"`
+	Description        string `json:"description"`
+	AmountCents        int64  `json:"amount_cents"`
+	TaxCents           *int64 `json:"tax_cents,omitempty"`
+	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+}
+
+// decodeStaffCheque accepts both payload shapes used by the cheque screens.
+// The original Banking tab sends a manual tax amount and may leave the number
+// blank for the server to generate; it keeps using SaveCheque so those
+// overrides post unchanged. The dedicated cheque editor sends tax codes and
+// dimensions, which the V1 save path stores.
+func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.ChequeInput, bool, error) {
+	var payload staffChequePayload
+	if err := decodeStrictJSON(e, &payload); err != nil {
+		return ledger.V1ChequeSaveInput{}, ledger.ChequeInput{}, false, err
+	}
+	input := ledger.V1ChequeSaveInput{
+		Post:           payload.Post != nil && *payload.Post,
+		BankAccountID:  payload.BankAccountID,
+		ChequeNo:       strings.TrimSpace(payload.ChequeNo),
+		ChequeDate:     strings.TrimSpace(payload.ChequeDate),
+		PayeeContactID: payload.PayeeContactID,
+		PayeeName:      strings.TrimSpace(payload.PayeeName),
+		Memo:           payload.Memo,
+	}
+	legacy := ledger.ChequeInput{
+		BankAccountID:  payload.BankAccountID,
+		ChequeNo:       strings.TrimSpace(payload.ChequeNo),
+		ChequeDate:     strings.TrimSpace(payload.ChequeDate),
+		PayeeContactID: payload.PayeeContactID,
+		PayeeName:      strings.TrimSpace(payload.PayeeName),
+		Memo:           payload.Memo,
+	}
+	legacyShape := strings.TrimSpace(payload.ChequeNo) == ""
+	for _, line := range payload.Lines {
+		input.Lines = append(input.Lines, ledger.V1ChequeLineInput{
+			AccountID:          line.AccountID,
+			ContactID:          line.ContactID,
+			Description:        line.Description,
+			AmountCents:        ledger.Cents(line.AmountCents),
+			TaxCodeID:          line.TaxCodeID,
+			SecondaryTaxCodeID: line.SecondaryTaxCodeID,
+			ClassID:            line.ClassID,
+			LocationID:         line.LocationID,
+			FundID:             line.FundID,
+		})
+		legacyLine := ledger.BankingLineInput{
+			AccountID:   line.AccountID,
+			ContactID:   line.ContactID,
+			Description: line.Description,
+			AmountCents: ledger.Cents(line.AmountCents),
+		}
+		if line.TaxCents != nil {
+			legacyLine.TaxCents = ledger.Cents(*line.TaxCents)
+			legacyShape = true
+		}
+		legacy.Lines = append(legacy.Lines, legacyLine)
+	}
+	return input, legacy, legacyShape, nil
+}
+
+type staffDepositPayload struct {
+	Post          *bool                     `json:"post,omitempty"`
+	BankAccountID int64                     `json:"bank_account_id"`
+	DepositNo     string                    `json:"deposit_no"`
+	DepositDate   string                    `json:"deposit_date"`
+	Memo          string                    `json:"memo"`
+	Lines         []staffDepositLinePayload `json:"lines"`
+}
+
+type staffDepositLinePayload struct {
+	SalesReceiptID    int64  `json:"sales_receipt_id,omitempty"`
+	CustomerReceiptID int64  `json:"customer_receipt_id,omitempty"`
+	AccountID         int64  `json:"account_id,omitempty"`
+	ContactID         int64  `json:"contact_id,omitempty"`
+	Description       string `json:"description"`
+	AmountCents       *int64 `json:"amount_cents,omitempty"`
+	ClassID           int64  `json:"class_id,omitempty"`
+	LocationID        int64  `json:"location_id,omitempty"`
+	FundID            int64  `json:"fund_id,omitempty"`
+}
+
+func decodeStaffDeposit(e *core.RequestEvent) (ledger.V1DepositSaveInput, error) {
+	var payload staffDepositPayload
+	if err := decodeStrictJSON(e, &payload); err != nil {
+		return ledger.V1DepositSaveInput{}, err
+	}
+	input := ledger.V1DepositSaveInput{
+		Post:          payload.Post != nil && *payload.Post,
+		BankAccountID: payload.BankAccountID,
+		DepositNo:     strings.TrimSpace(payload.DepositNo),
+		DepositDate:   strings.TrimSpace(payload.DepositDate),
+		Memo:          payload.Memo,
+	}
+	for _, line := range payload.Lines {
+		out := ledger.V1DepositLineInput{
+			CustomerReceiptID: line.CustomerReceiptID,
+			SalesReceiptID:    line.SalesReceiptID,
+			AccountID:         line.AccountID,
+			ContactID:         line.ContactID,
+			Description:       line.Description,
+			ClassID:           line.ClassID,
+			LocationID:        line.LocationID,
+			FundID:            line.FundID,
+		}
+		if line.AmountCents != nil {
+			out.AmountCents = ledger.Cents(*line.AmountCents)
+			out.AmountSet = true
+		}
+		input.Lines = append(input.Lines, out)
+	}
+	return input, nil
+}

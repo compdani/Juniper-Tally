@@ -170,6 +170,22 @@ func (b *tabularBuilder) result(encoding string, delimiter rune) tabularData {
 	}
 }
 
+// tabularFromRows feeds an already-decoded row matrix through the shared
+// header normalization and row limits. Legacy BIFF (.xls) workbooks use it so
+// they stay on the same mapping path as CSV and OOXML XLSX.
+func tabularFromRows(rows [][]string, maxDataRows int, limits Limits, encoding string) (tabularData, error) {
+	b := newTabularBuilder(limits, maxDataRows)
+	for i, row := range rows {
+		if err := b.push(i+1, row); err != nil {
+			return tabularData{}, err
+		}
+		if b.stopped {
+			break
+		}
+	}
+	return b.result(encoding, 0), nil
+}
+
 // normalizeHeaders gives empty or duplicate header cells stable synthetic
 // names so every column is addressable and map keys never collide. Matches
 // RawTabularReader::normaliseHeaders().

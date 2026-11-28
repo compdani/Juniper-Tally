@@ -11,15 +11,15 @@ import (
 func TestManagerFormatDispatchAndUnsupportedSlices(t *testing.T) {
 	mgr := NewDefaultManager()
 
-	for _, supported := range []Format{FormatCSV, FormatXLSX, FormatOFX, FormatQFX, FormatQBO} {
+	for _, supported := range []Format{FormatCSV, FormatXLSX, FormatOFX, FormatQFX, FormatQBO, FormatPDF} {
 		if _, err := mgr.For(supported); err != nil {
 			t.Errorf("Manager.For(%s) unexpected err: %v", supported, err)
 		}
 	}
 
-	// PDF stays unsupported. Legacy binary .xls is an Excel payload error
-	// (ErrLegacyXLS), not this format-level rejection.
-	for _, unsupported := range []Format{FormatPDF, Format("unknown")} {
+	// Unknown format labels are rejected at the format level. PDF and legacy
+	// binary .xls are payload-level errors handled by their parsers.
+	for _, unsupported := range []Format{Format("unknown")} {
 		if _, err := mgr.For(unsupported); !errors.Is(err, ErrUnsupportedFormat) {
 			t.Errorf("Manager.For(%s) err = %v, want ErrUnsupportedFormat", unsupported, err)
 		}
@@ -52,7 +52,7 @@ func TestMetadataExtractorParity(t *testing.T) {
 		t.Fatalf("unexpected QBO metadata: %+v", qboMeta)
 	}
 
-	// Tabular formats (CSV/XLSX), unsupported PDF, nonexistent files, and
+	// Tabular formats (CSV/XLSX), an unreadable PDF, nonexistent files, and
 	// unreadable OFX gracefully return blank metadata (matches ReconcileAutofillTest).
 	csvMeta := extractor.ExtractFile(filepath.Join("testdata", "single_signed.csv"), FormatCSV)
 	if csvMeta != (StatementMetadata{}) {
@@ -68,7 +68,7 @@ func TestMetadataExtractorParity(t *testing.T) {
 	}
 	pdfMeta := extractor.Extract(strings.NewReader("%PDF-1.7"), FormatPDF)
 	if pdfMeta != (StatementMetadata{}) {
-		t.Fatalf("expected blank metadata for unsupported PDF, got %+v", pdfMeta)
+		t.Fatalf("expected blank metadata for an unreadable PDF, got %+v", pdfMeta)
 	}
 	missingMeta := extractor.ExtractFile("/nonexistent/path.ofx", FormatOFX)
 	if missingMeta != (StatementMetadata{}) {

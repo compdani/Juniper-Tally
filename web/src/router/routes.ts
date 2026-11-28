@@ -6,7 +6,9 @@ import BankStatementImportsView from '@/views/BankStatementImportsView.vue'
 import BankingView from '@/views/BankingView.vue'
 import BillsView from '@/views/BillsView.vue'
 import ChartOfAccountsView from '@/views/ChartOfAccountsView.vue'
+import ChequesView from '@/views/ChequesView.vue'
 import CreditMemosView from '@/views/CreditMemosView.vue'
+import DepositsView from '@/views/DepositsView.vue'
 import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
 import ExpensesView from '@/views/ExpensesView.vue'
 import FixedAssetsView from '@/views/FixedAssetsView.vue'
@@ -25,6 +27,7 @@ import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
 import HomeRedirectView from '@/views/HomeRedirectView.vue'
 import InvoicesView from '@/views/InvoicesView.vue'
 import SalesReceiptsView from '@/views/SalesReceiptsView.vue'
+import SalesOrdersView from '@/views/SalesOrdersView.vue'
 import InventoryView from '@/views/InventoryView.vue'
 import JournalEntriesView from '@/views/JournalEntriesView.vue'
 import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
@@ -220,6 +223,54 @@ export const routes: RouteRecordRaw[] = [
     name: 'banking-transfers',
     component: TransfersView,
     meta: { audience: 'staff', title: 'transfersTitle' },
+  },
+  {
+    path: '/:company/cheques',
+    name: 'cheques',
+    component: ChequesView,
+    meta: { audience: 'staff', title: 'chequesTitle' },
+  },
+  {
+    path: '/:company/cheques/create',
+    name: 'cheques-create',
+    component: ChequesView,
+    meta: { audience: 'staff', title: 'chequesCreateHeading' },
+  },
+  {
+    path: '/:company/cheques/:id',
+    name: 'cheques-show',
+    component: ChequesView,
+    meta: { audience: 'staff', title: 'chequesTitle' },
+  },
+  {
+    path: '/:company/cheques/:id/edit',
+    name: 'cheques-edit',
+    component: ChequesView,
+    meta: { audience: 'staff', title: 'chequesEditHeading' },
+  },
+  {
+    path: '/:company/deposits',
+    name: 'deposits',
+    component: DepositsView,
+    meta: { audience: 'staff', title: 'depositsTitle' },
+  },
+  {
+    path: '/:company/deposits/create',
+    name: 'deposits-create',
+    component: DepositsView,
+    meta: { audience: 'staff', title: 'depositsCreateHeading' },
+  },
+  {
+    path: '/:company/deposits/:id',
+    name: 'deposits-show',
+    component: DepositsView,
+    meta: { audience: 'staff', title: 'depositsTitle' },
+  },
+  {
+    path: '/:company/deposits/:id/edit',
+    name: 'deposits-edit',
+    component: DepositsView,
+    meta: { audience: 'staff', title: 'depositsEditHeading' },
   },
   {
     path: '/:company/banking/reconcile',
@@ -435,6 +486,30 @@ export const routes: RouteRecordRaw[] = [
     name: 'sales-receipts-edit',
     component: SalesReceiptsView,
     meta: { audience: 'staff', title: 'salesReceiptsTitle' },
+  },
+  {
+    path: '/:company/sales-orders',
+    name: 'sales-orders',
+    component: SalesOrdersView,
+    meta: { audience: 'staff', title: 'salesOrdersTitle' },
+  },
+  {
+    path: '/:company/sales-orders/create',
+    name: 'sales-orders-create',
+    component: SalesOrdersView,
+    meta: { audience: 'staff', title: 'salesOrdersCreateHeading' },
+  },
+  {
+    path: '/:company/sales-orders/:id',
+    name: 'sales-orders-show',
+    component: SalesOrdersView,
+    meta: { audience: 'staff', title: 'salesOrdersTitle' },
+  },
+  {
+    path: '/:company/sales-orders/:id/edit',
+    name: 'sales-orders-edit',
+    component: SalesOrdersView,
+    meta: { audience: 'staff', title: 'salesOrdersEditHeading' },
   },
   {
     path: '/:company/sales/credit-memos',

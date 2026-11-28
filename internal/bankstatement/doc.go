@@ -1,7 +1,8 @@
 // Package bankstatement implements bank statement import parsing for
 // LineLedger / Juniper Tally: deterministic parsing, normalization, column
 // mapping detection, metadata extraction, fingerprinting, and diagnostics for
-// CSV, OOXML XLSX, and the OFX bank-feed family (OFX, QFX, QBO).
+// CSV, OOXML XLSX, legacy BIFF XLS, PDF, and the OFX bank-feed family (OFX,
+// QFX, QBO).
 //
 // # Scope of this slice
 //
@@ -14,12 +15,19 @@
 //     detection, exact integer cents parsing, and row-level skip diagnostics.
 //   - OOXML .xlsx sniffing and parsing of the first worksheet only, using the
 //     Go standard library (archive/zip and encoding/xml) with the same header
-//     normalization and ColumnMapping path as CSV. No third-party spreadsheet
-//     library is required for this bounded reader. Excel date serials (1900
+//     normalization and ColumnMapping path as CSV. Excel date serials (1900
 //     and 1904 date systems) become YYYY-MM-DD, numeric cells keep four
 //     decimal places of precision the way OpenSpout's stringifyCell does, and
 //     omitted cells stay aligned so blank columns survive. Decompressed XML
 //     is capped at eight times Limits.MaxBytes, and at 64 MiB.
+//   - Legacy binary .xls (BIFF8) workbooks through the same first-sheet and
+//     column-mapping path. The Compound File container is read with
+//     github.com/richardlehane/mscfb (already an Excelize dependency) and a
+//     bounded BIFF8 decoder; no separate spreadsheet library is added.
+//   - PDF statements: poppler's `pdftotext -layout -nopgbrk` extracts the text
+//     layer behind a small injectable interface with a timeout and bounded
+//     output, then Laravel's PdfTextStructurer balance-delta and trailing-
+//     amount rules produce normalized transactions.
 //   - OFX 1.x (SGML), OFX 2.x (XML), QFX (Quicken), and QBO (QuickBooks Web
 //     Connect) statement sniffing and parsing for both bank (<STMTRS>) and credit
 //     card (<CCSTMTRS>) feeds, preserving stable <FITID> identifiers, statement
@@ -34,18 +42,19 @@
 //
 // # Deferred
 //
-//   - PDF statement parsing (ErrUnsupportedFormat). PDF stays a separate
-//     format from Excel.
-//   - Legacy binary .xls / BIFF Compound File workbooks (ErrLegacyXLS). The
-//     .xls extension still maps to the Excel format, matching Laravel, and
-//     the payload is rejected instead of being read as OOXML.
-//   - Password-protected OOXML packages (ErrEncryptedWorkbook).
+//   - Password-protected Excel workbooks. Laravel's OpenSpout reader has no
+//     password option, so the port refuses encrypted OOXML and BIFF workbooks
+//     with ErrEncryptedWorkbook instead of accepting a password.
+//   - BIFF5 and older binary workbooks (ErrLegacyXLS).
 //   - Worksheets after the first, formulas that have no cached result,
 //     pivot caches, charts, and locale-specific built-in number formats
 //     outside the standard date ids 14–22 and 45–47.
 //   - Excel's fictional 1900-02-29 leap day: serials before 1900-03-01 use
 //     the 1899-12-30 epoch and are not separately corrected. Time-of-day on
 //     a date cell is dropped when the cell is rendered as YYYY-MM-DD.
+//   - PDF layouts that need the optional AI fallback. Scanned image PDFs,
+//     true user-password PDFs, and layouts the deterministic rules cannot read
+//     return Laravel's CSV/OFX guidance.
 //   - Database persistence, import profile storage, and cross-import dedupe.
 //   - Ledger/bill/transfer matching, rule suggestions, AI inference, and commit
 //     into bank reconciliations.

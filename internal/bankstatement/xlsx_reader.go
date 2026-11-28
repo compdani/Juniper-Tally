@@ -37,7 +37,11 @@ func readXLSXTabular(r io.Reader, limits Limits, maxDataRows int) (tabularData, 
 		return tabularData{}, fmt.Errorf("%w: empty workbook", ErrMalformedWorkbook)
 	}
 	if isOLECompound(raw) {
-		return tabularData{}, ErrLegacyXLS
+		// Legacy BIFF workbooks and password-protected OOXML packages are
+		// both Compound File containers. The BIFF reader supports the first
+		// and reports EncryptionInfo/EncryptedPackage as ErrEncryptedWorkbook;
+		// no password is accepted because Laravel's OpenSpout reader has none.
+		return readXLSTabular(raw, limits, maxDataRows)
 	}
 
 	pkg, err := openXLSXPackage(raw, xlsxDecompressionBudget(limits.MaxBytes))

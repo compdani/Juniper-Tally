@@ -54,6 +54,19 @@ func RegisterBankStatementImportRoutes(r *router.Router[*core.RequestEvent], pol
 		result, err := service.GetBankStatementImport(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 		return bankStatementResponse(e, http.StatusOK, result, err)
 	}))
+	r.GET(bankStatementImportsPath+"/{id}/original", bankStatementImportRoute(policy, func(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) error {
+		name, data, err := service.GetBankStatementImportOriginalFile(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		if err != nil {
+			return bankStatementResponse(e, 0, nil, err)
+		}
+		e.Response.Header().Set("Cache-Control", "no-store")
+		e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+		e.Response.Header().Set("Content-Disposition", `attachment; filename="`+attachmentFilename(name)+`"`)
+		e.Response.Header().Set("Content-Type", "application/octet-stream")
+		e.Response.WriteHeader(http.StatusOK)
+		_, writeErr := e.Response.Write(data)
+		return writeErr
+	}))
 	r.PUT(bankStatementImportsPath+"/{id}/mapping", bankStatementImportRoute(policy, func(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) error {
 		defer removeBankStatementUpload(e.Request)
 		var input ledger.BankStatementImportApplyMappingInput
@@ -216,11 +229,20 @@ func bankStatementResponse(e *core.RequestEvent, status int, data any, err error
 	case errors.Is(err, bankstatement.ErrUnsupportedFormat):
 		return e.Error(http.StatusUnsupportedMediaType, "This statement format is unsupported.", nil)
 	case errors.Is(err, bankstatement.ErrLegacyXLS):
-		return e.Error(http.StatusUnsupportedMediaType, "Save this legacy Excel workbook as an .xlsx file before uploading it.", nil)
+		return e.Error(http.StatusUnsupportedMediaType, "This Excel workbook uses an older binary format. Re-save it as an .xlsx file before uploading it.", nil)
 	case errors.Is(err, bankstatement.ErrEncryptedWorkbook):
 		return e.Error(http.StatusUnprocessableEntity, "Remove the workbook password before uploading it.", nil)
 	case errors.Is(err, bankstatement.ErrMalformedWorkbook):
 		return e.Error(http.StatusUnprocessableEntity, "The uploaded file could not be read as an Excel workbook.", nil)
+	case errors.Is(err, bankstatement.ErrMalformedPDF):
+		return e.Error(http.StatusUnprocessableEntity, "The uploaded file could not be read as a PDF statement.", nil)
+	case errors.Is(err, bankstatement.ErrPDFUnreadable), errors.Is(err, bankstatement.ErrPDFNoText),
+		errors.Is(err, bankstatement.ErrPDFNoTransactions):
+		return e.Error(http.StatusUnprocessableEntity, err.Error(), nil)
+	case errors.Is(err, bankstatement.ErrPDFExtractorMissing):
+		return e.Error(http.StatusServiceUnavailable, err.Error(), nil)
+	case errors.Is(err, bankstatement.ErrPDFTextTooLarge):
+		return e.Error(http.StatusUnprocessableEntity, "This PDF contains more text than the statement importer can process.", nil)
 	case errors.Is(err, ledger.ErrMissingExchangeRate), errors.Is(err, ledger.ErrInvalidExchangeRate):
 		return e.Error(http.StatusUnprocessableEntity, "No usable exchange rate is on file for this currency and date.", nil)
 	case errors.As(err, &csvErr), errors.Is(err, ledger.ErrInvalidBankStatementImport), errors.Is(err, ledger.ErrInvalidCommand),
