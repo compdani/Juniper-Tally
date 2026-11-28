@@ -27,7 +27,7 @@ describe('DocsView', () => {
   it('renders a documentation page with its heading and paragraphs', async () => {
     const { wrapper } = await mountAt('/docs/getting-started')
 
-    expect(docPages.length).toBe(36)
+    expect(docPages.length).toBe(34)
     expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Getting started')
     expect(wrapper.text()).toContain('bookkeeping workspace')
   })
@@ -36,11 +36,11 @@ describe('DocsView', () => {
     const { wrapper } = await mountAt('/docs/accounting')
     const links = wrapper.findAll('[data-testid="docs-nav"] a')
 
-    expect(links.length).toBe(36)
+    expect(links.length).toBe(34)
     expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Accounting')
   })
 
-  it('has a titled, non-empty entry for every source page', () => {
+  it('has a titled, non-empty entry for every supported page', () => {
     const slugs = new Set<string>()
     const titles = new Set<string>()
     for (const page of docPages) {
@@ -54,7 +54,7 @@ describe('DocsView', () => {
       slugs.add(page.slug)
       titles.add(page.title)
     }
-    expect(slugs.size).toBe(36)
+    expect(slugs.size).toBe(34)
   })
 
   it('renders ordered lists and callouts from the generated blocks', async () => {

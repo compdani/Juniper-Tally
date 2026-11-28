@@ -506,7 +506,7 @@ func TestForeignBillMissingOrMiswiredControlAccountRollsBack(t *testing.T) {
 
 	draft, err := f.svc.SaveBill(ctx, f.env.actor, f.company.Id, ledger.BillInput{
 		ContactID: vendorUSDID,
-		BillNo:    "NO-CTRL-1",
+		BillNo:    "NO-CONTROL-1",
 		BillDate:  "2026-03-05",
 		DueDate:   "2026-04-04",
 		Lines:     []ledger.DocumentLineInput{{AccountID: 7106, Description: "Tooling", Quantity: "1", UnitPriceCents: 10000}},

@@ -16,7 +16,6 @@ import Notice from '@/components/Notice.vue'
 import {
   PayrollApiError,
   payrollApi,
-  type CCAScheduleReport,
   type PayrollApi,
   type TaxAgencyResult,
   type TaxCodeResult,
@@ -38,7 +37,7 @@ const slug = computed(() => (typeof route.params.company === 'string' ? route.pa
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
-type Tab = 'returns' | 'agencies' | 'cca'
+type Tab = 'returns' | 'agencies'
 
 const tab = ref<Tab>('returns')
 
@@ -101,11 +100,6 @@ function statusClass(status: string): string {
 
 function activeLabel(active: boolean): string {
   return active ? t('taxActiveYes') : t('taxActiveNo')
-}
-
-/** Go returns CCA rates as decimal fractions: 0.2 -> "20%", 1 -> "100%". */
-function formatCcaRate(rate: number): string {
-  return `${Math.round(rate * 10000) / 100}%`
 }
 
 function describe(err: unknown): string {
@@ -400,32 +394,6 @@ async function saveCode(): Promise<void> {
   })
 }
 
-// --- CCA schedule -------------------------------------------------------
-
-const ccaYear = ref(String(new Date().getFullYear()))
-const ccaReport = ref<CCAScheduleReport | null>(null)
-const ccaLoading = ref(false)
-const ccaError = ref('')
-
-async function loadCca(): Promise<void> {
-  ccaError.value = ''
-  const year = Number(String(ccaYear.value).trim())
-  if (!Number.isInteger(year) || year < 1900 || year > 9999) {
-    ccaError.value = t('ccaRequiredYear')
-    ccaReport.value = null
-    return
-  }
-  ccaLoading.value = true
-  try {
-    ccaReport.value = await api.getCCASchedule(slug.value, year)
-  } catch (err) {
-    ccaError.value = describe(err)
-    ccaReport.value = null
-  } finally {
-    ccaLoading.value = false
-  }
-}
-
 watch(
   () => route.params.company,
   () => {
@@ -488,17 +456,6 @@ onMounted(async () => {
         @click="selectTab('agencies')"
       >
         {{ t('taxTabAgencies') }}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-testid="tab-cca"
-        class="inline-flex h-9 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="tab === 'cca' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
-        :aria-selected="tab === 'cca'"
-        @click="selectTab('cca')"
-      >
-        {{ t('taxTabCca') }}
       </button>
     </div>
 
@@ -979,100 +936,5 @@ onMounted(async () => {
       </div>
     </section>
 
-    <section v-else class="mt-6" data-testid="cca-panel">
-      <h2 class="text-lg font-semibold">{{ t('ccaHeading') }}</h2>
-      <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('ccaIntro') }}</p>
-
-      <form class="mt-4 flex flex-wrap items-end gap-3" data-testid="cca-form" @submit.prevent="loadCca">
-        <div>
-          <label class="text-sm font-medium" for="cca-year">{{ t('ccaYear') }}</label>
-          <input
-            id="cca-year"
-            v-model="ccaYear"
-            data-testid="cca-year"
-            class="mt-1 w-32 rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-            type="number"
-            min="1900"
-            max="9999"
-          />
-        </div>
-        <button
-          type="submit"
-          data-testid="load-cca"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-          :disabled="ccaLoading"
-        >
-          {{ t('ccaLoad') }}
-        </button>
-      </form>
-
-      <Notice v-if="ccaError" kind="error" :message="ccaError" class="mt-4" />
-      <p v-if="ccaLoading" class="mt-4 text-sm text-muted-foreground">{{ t('ccaLoading') }}</p>
-
-      <template v-else-if="ccaReport">
-        <p
-          v-if="!ccaReport.rows.length"
-          class="mt-4 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
-          data-testid="cca-empty"
-        >
-          {{ t('ccaEmpty') }}
-        </p>
-
-        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="cca-table">
-            <thead class="bg-muted">
-              <tr>
-                <th class="px-3 py-2 font-medium">{{ t('ccaColClass') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('ccaColLabel') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('ccaColRate') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('ccaColOpening') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('ccaColAdditions') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('ccaColCca') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('ccaColClosing') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in ccaReport.rows"
-                :key="String(row.class)"
-                class="border-t border-border"
-                :data-testid="`cca-row-${row.class}`"
-              >
-                <td class="px-3 py-2 font-medium">{{ row.class }}</td>
-                <td class="px-3 py-2">{{ row.label }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCcaRate(row.rate) }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(row.opening_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(row.additions_cents) }}
-                </td>
-                <td
-                  class="px-3 py-2 text-right font-mono tabular-nums"
-                  :data-testid="`cca-claim-${row.class}`"
-                >
-                  {{ formatCents(row.cca_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(row.closing_cents) }}
-                </td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr class="border-t border-border bg-muted">
-                <td class="px-3 py-2 font-semibold" colspan="5">{{ t('ccaTotal') }}</td>
-                <td
-                  class="px-3 py-2 text-right font-mono font-semibold tabular-nums"
-                  data-testid="cca-total"
-                >
-                  {{ formatCents(ccaReport.total_cca_cents) }}
-                </td>
-                <td class="px-3 py-2"></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </template>
-    </section>
   </AppShell>
 </template>

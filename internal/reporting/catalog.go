@@ -80,23 +80,8 @@ func Catalog(app core.App, tenant *access.AuthorizedTenant, apiPrefix string, av
 
 func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bool {
 	company := tenant.Company
-	country := company.GetString("address_country")
-	isCanada := country != "US" && country != "GB"
 	org := company.GetString("organization_type")
 	switch key {
-	case "reports.form-1099":
-		return country == "US"
-	case "reports.vat-return", "reports.statutory-accounts":
-		return country == "GB"
-	case "reports.gifi":
-		legal := company.GetString("legal_structure")
-		return isCanada && (org == "corporation" || org == "non_profit" && (legal == "" || legal == "non_profit_corporation"))
-	case "reports.t5013":
-		return isCanada && org == "partnership"
-	case "reports.t2125":
-		return isCanada && org == "sole_proprietorship"
-	case "reports.t3010":
-		return isCanada && org == "charity" && strings.TrimSpace(company.GetString("charity_registration_number")) != ""
 	case "reports.audit-log":
 		return tenant.Principal.Role == auth.RoleOwner
 	case "reports.inventory-stock-status", "reports.inventory-valuation":
@@ -113,7 +98,7 @@ func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bo
 		return company.GetBool("features_fundraising") && tracksFunds(company)
 	default:
 		if strings.HasPrefix(key, "payroll.reports.") {
-			return payroll && isCanada && (company.Collection().Fields.GetByName("features_payroll") == nil ||
+			return payroll && (company.Collection().Fields.GetByName("features_payroll") == nil ||
 				company.GetBool("features_payroll") || !company.GetDateTime("payroll_admin_enabled_at").IsZero())
 		}
 		return true
@@ -160,7 +145,7 @@ func reportParameters(key string) []string {
 		return []string{"as_of", "period", "view", "sort", "dir", "open_only", "contact"}
 	case "reports.open-invoices", "reports.open-bills":
 		return []string{"as_of", "period", "sort", "dir"}
-	case "reports.sales-by-customer-detail", "reports.gifi", "reports.t5013", "reports.t2125", "reports.statement-of-changes-in-net-assets":
+	case "reports.sales-by-customer-detail", "reports.statement-of-changes-in-net-assets":
 		return []string{"start", "end", "range"}
 	case "reports.vendor-activity":
 		return []string{"start", "end", "range", "contact", "page"}
@@ -170,9 +155,9 @@ func reportParameters(key string) []string {
 		return []string{"start", "end", "agency", "bucket"}
 	case "reports.inventory-valuation":
 		return []string{"as_of"}
-	case "reports.contact-statement", "reports.statutory-accounts", "reports.vat-return":
+	case "reports.contact-statement":
 		return []string{"start", "end"}
-	case "reports.form-1099", "reports.t3010":
+	case "reports.form-1099":
 		return []string{"year"}
 	default:
 		return nil

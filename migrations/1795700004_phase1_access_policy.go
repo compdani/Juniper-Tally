@@ -56,7 +56,6 @@ const (
 	c.id,
 	c.slug,
 	c.name,
-	c.locale,
 	c.currency_code,
 	c.organization_type,
 	c.setup_completed_at

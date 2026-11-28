@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory, type Router, type RouterHistory } from 'vue-router'
 import { isCompanySlug, type Audience } from '@/auth/constants'
 import { companyBySlug } from '@/auth/me'
-import { cachedMe, validateSession } from '@/auth/session'
+import { validateSession } from '@/auth/session'
 import type { AuthFailure } from '@/auth/types'
 import { safeInternalPath } from '@/format'
-import { applyLocale, i18n } from '@/i18n'
+import { i18n } from '@/i18n'
 import { routes } from './routes'
 
 /** Staff routes whose first segment is a company slug and require membership. */
@@ -63,11 +63,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
     }
 
     try {
-      const previous = cachedMe('staff')
       const me = await validateSession('staff')
-      if (previous?.id !== me.id && (me.locale === 'en' || me.locale === 'fr')) {
-        applyLocale(me.locale)
-      }
       if (to.name === 'legal-accept') {
         return me.outstandingLegal?.length ? true : { name: 'companies' }
       }

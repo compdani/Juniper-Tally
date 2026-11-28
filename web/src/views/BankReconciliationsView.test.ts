@@ -11,7 +11,6 @@ import type {
   BankReconciliationWorkspace,
 } from '@/banking/reconciliationApi'
 import { en } from '@/i18n/en'
-import { fr } from '@/i18n/fr'
 import BankReconciliationsView from './BankReconciliationsView.vue'
 
 afterEach(() => {
@@ -251,7 +250,7 @@ function makeFakeApi(workspace: BankReconciliationWorkspace = makeWorkspace()) {
 
 async function mountView(
   fake: ReturnType<typeof makeFakeApi>,
-  opts: { path?: string; locale?: 'en' | 'fr' } = {},
+  opts: { path?: string } = {},
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -274,9 +273,9 @@ async function mountView(
 
   const i18n = createI18n({
     legacy: false,
-    locale: opts.locale ?? 'en',
+    locale: 'en',
     fallbackLocale: 'en',
-    messages: { en, fr },
+    messages: { en },
   })
   const wrapper = mount(BankReconciliationsView, {
     props: { api: fake.api },
@@ -432,7 +431,7 @@ describe('BankReconciliationsView', () => {
     expect(fakeHistory.undo).toHaveBeenCalledWith('acme', 1)
   })
 
-  it('displays foreign-currency notices, missing-amount warnings, and French bilingual copy', async () => {
+  it('displays foreign-currency notices and missing-amount warnings', async () => {
     const foreignSession = makeSession({
       account_id: 12,
       account_code: '1050',
@@ -461,12 +460,9 @@ describe('BankReconciliationsView', () => {
         current: foreignSession,
       }),
     )
-    const { wrapper } = await mountView(fake, { locale: 'fr' })
+    const { wrapper } = await mountView(fake)
 
-    expect(wrapper.find('h1').text()).toBe('Rapprocher')
     expect(wrapper.get('[data-testid="account-currency-notice"]').text()).toContain('USD')
     expect(wrapper.get('[data-testid="missing-account-amount-notice"]').text()).toContain('USD')
-    expect(wrapper.get('[data-testid="payments-table"]').text()).toContain('Chèque')
-    expect(wrapper.get('[data-testid="reconcile-now"]').text()).toBe('Rapprocher maintenant')
   })
 })

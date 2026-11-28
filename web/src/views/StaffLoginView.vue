@@ -13,7 +13,6 @@ import type { AuthFailure, StaffChallenge } from '@/auth/types'
 import Notice from '@/components/Notice.vue'
 import AuthLayout from '@/components/AuthLayout.vue'
 import { formatRemaining } from '@/format'
-import { applyLocale } from '@/i18n'
 import { failureMessageKey } from '@/i18n/failure'
 
 const { t } = useI18n()
@@ -52,9 +51,6 @@ function restore(): void {
     return
   }
   void validateSession('staff').then(async (me) => {
-    if (me.locale === 'en' || me.locale === 'fr') {
-      applyLocale(me.locale)
-    }
     await router.replace(staffDestination(me))
   }).catch((err: unknown) => {
     const codeName = failureCode(err)
@@ -110,9 +106,6 @@ async function onCode(): Promise<void> {
     return
   }
   rememberMe(result.me)
-  if (result.me.locale === 'en' || result.me.locale === 'fr') {
-    applyLocale(result.me.locale)
-  }
   stopTimer()
   await router.replace(staffDestination(result.me))
 }

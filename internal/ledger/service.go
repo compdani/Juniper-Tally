@@ -20,6 +20,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/payroll"
 )
 
 const (
@@ -61,19 +62,29 @@ var postingAuthOptions = access.CompanyAuthOptions{
 // writes so failures roll back sequences, journal headers/lines, account
 // balances, audit rows, outbox intents, and idempotency records atomically.
 type Service struct {
-	app        core.App
-	authorizer *access.Access
+	taxCalculator payroll.TaxCalculator
+	app           core.App
+	authorizer    *access.Access
 }
 
 // NewService constructs a posting Service bound to app and authorizer.
 // If authorizer is nil, a fail-closed default access.Access instance is used.
 func NewService(app core.App, authorizer *access.Access) *Service {
+	return NewServiceWithTaxCalculator(app, authorizer, payroll.NoWithholding{})
+}
+
+// NewServiceWithTaxCalculator supplies the payroll tax strategy for this service.
+func NewServiceWithTaxCalculator(app core.App, authorizer *access.Access, calculator payroll.TaxCalculator) *Service {
+	if calculator == nil {
+		calculator = payroll.NoWithholding{}
+	}
 	if authorizer == nil {
 		authorizer = access.New()
 	}
 	return &Service{
-		app:        app,
-		authorizer: authorizer,
+		taxCalculator: calculator,
+		app:           app,
+		authorizer:    authorizer,
 	}
 }
 

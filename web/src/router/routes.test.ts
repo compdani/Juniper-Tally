@@ -55,13 +55,6 @@ describe('canonical routes', () => {
       '/:company/pay-runs/create',
       '/:company/pay-runs/:id',
       '/:company/pay-runs/:id/edit',
-      '/:company/payroll/reports/remittances',
-      '/:company/payroll/reports/pd7a',
-      '/:company/payroll/reports/revenu-quebec',
-      '/:company/payroll/reports/workers-comp',
-      '/:company/payroll/reports/t4',
-      '/:company/payroll/reports/rl1',
-      '/:company/payroll/reports/roe',
       '/:company/tax',
       '/:company/sales/invoices',
       '/:company/sales/credit-memos',
@@ -122,19 +115,6 @@ describe('canonical routes', () => {
     expect(router.currentRoute.value.params.id).toBe('12')
     await router.push('/acme/payroll/employees/22/setup')
     expect(router.currentRoute.value.name).toBe('payroll-employee-setup')
-  })
-
-  it('opens the combined remittance screen from Laravel agency report URLs', async () => {
-    const router = createRouter({ history: createMemoryHistory(), routes })
-    for (const [report, agency] of [
-      ['pd7a', 'cra'],
-      ['revenu-quebec', 'revenu_quebec'],
-      ['workers-comp', 'workers_comp'],
-    ] as const) {
-      await router.push(`/acme/payroll/reports/${report}`)
-      expect(router.currentRoute.value.name).toBe('payroll-remittances')
-      expect(router.currentRoute.value.query.agency).toBe(agency)
-    }
   })
 
   it('keeps the per-list settings URLs working through the combined screen', async () => {

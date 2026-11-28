@@ -124,7 +124,6 @@ func (a *Access) ResolvePrincipal(app core.App, authRecord *core.Record) (*Princ
 			Collection:   auth.CollectionUsers,
 			Email:        liveUser.Email(),
 			Name:         liveUser.GetString("name"),
-			Locale:       normalizeLocale(liveUser.GetString("locale"), a.opts.DefaultLocale),
 			SiteAdmin:    liveUser.GetBool("site_admin"),
 			liveVerified: true,
 		}, nil
@@ -159,7 +158,6 @@ func (a *Access) ResolvePrincipal(app core.App, authRecord *core.Record) (*Princ
 			Collection:   colName,
 			Email:        liveAccount.Email(),
 			Name:         liveAccount.GetString("name"),
-			Locale:       normalizeLocale(liveAccount.GetString("locale"), a.opts.DefaultLocale),
 			liveVerified: true,
 		}, nil
 
@@ -197,7 +195,6 @@ func (a *Access) AuthorizeSiteAdmin(app core.App, p *Principal) (*Principal, err
 		Collection:   auth.CollectionUsers,
 		Email:        liveUser.Email(),
 		Name:         liveUser.GetString("name"),
-		Locale:       normalizeLocale(liveUser.GetString("locale"), a.opts.DefaultLocale),
 		SiteAdmin:    true,
 		liveVerified: true,
 	}, nil
@@ -681,7 +678,6 @@ func (a *Access) authorizePortalCompany(
 	scoped := p.clone()
 	scoped.Email = liveAccount.Email()
 	scoped.Name = liveAccount.GetString("name")
-	scoped.Locale = normalizeLocale(liveAccount.GetString("locale"), a.opts.DefaultLocale)
 	scoped.CompanyID = company.Id
 	scoped.CompanySlug = company.GetString("slug")
 	scoped.ContactRef = link.GetString("contact_ref")
@@ -794,7 +790,6 @@ func (a *Access) reloadEligibleStaff(app core.App, userID string) (*Principal, e
 		Collection:   auth.CollectionUsers,
 		Email:        liveUser.Email(),
 		Name:         liveUser.GetString("name"),
-		Locale:       normalizeLocale(liveUser.GetString("locale"), a.opts.DefaultLocale),
 		SiteAdmin:    liveUser.GetBool("site_admin"),
 		liveVerified: true,
 	}, nil

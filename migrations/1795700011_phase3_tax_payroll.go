@@ -34,10 +34,6 @@ var (
 		"posted",
 		"voided",
 	}
-
-	canadianProvinces = []string{
-		"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT",
-	}
 )
 
 func init() {
@@ -61,32 +57,6 @@ func init() {
 		journals, err := txApp.FindCollectionByNameOrId("journal_entries")
 		if err != nil {
 			return fmt.Errorf("find journal_entries collection: %w", err)
-		}
-
-		// Extend asset_categories with optional cca_class and add cca_pools for T2125 Area A CCA schedules.
-		assetCategories, err := txApp.FindCollectionByNameOrId("asset_categories")
-		if err != nil {
-			return fmt.Errorf("find asset_categories collection: %w", err)
-		}
-		assetCategories.Fields.Add(&core.TextField{Name: "cca_class", Max: 32})
-		if err := txApp.Save(assetCategories); err != nil {
-			return fmt.Errorf("add cca_class to asset_categories: %w", err)
-		}
-
-		ccaPools := core.NewBaseCollection("cca_pools")
-		ccaPools.Fields.Add(
-			publicIDField(),
-			singleRelation("company", companies.Id, true),
-			&core.NumberField{Name: "tax_year", OnlyInt: true, Required: true, Min: types.Pointer(2000.0), Max: types.Pointer(2100.0)},
-			&core.TextField{Name: "cca_class", Required: true, Max: 32},
-			centsField("opening_ucc_cents", false),
-			&core.AutodateField{Name: "created", OnCreate: true},
-			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
-		)
-		ccaPools.AddIndex("idx_cca_pools_public_id", true, "`public_id`", "")
-		ccaPools.AddIndex("idx_cca_pools_company_year_class", true, "`company`, `tax_year`, `cca_class`", "")
-		if err := txApp.Save(ccaPools); err != nil {
-			return fmt.Errorf("create cca_pools collection: %w", err)
 		}
 
 		// Tax Agencies, Tax Codes, Tax Returns
@@ -158,17 +128,13 @@ func init() {
 			publicIDField(),
 			singleRelation("company", companies.Id, true),
 			singleRelation("contact", contacts.Id, true),
-			&core.SelectField{Name: "province", Values: canadianProvinces, Required: true, MaxSelect: 1},
 			&core.SelectField{Name: "pay_frequency", Values: payFrequencies, Required: true, MaxSelect: 1},
 			&core.SelectField{Name: "pay_type", Values: payTypes, Required: true, MaxSelect: 1},
 			centsField("rate_cents", false),
-			centsField("federal_td1_cents", false),
-			centsField("provincial_td1_cents", false),
 			&core.NumberField{Name: "vacation_rate_bps", OnlyInt: true, Min: types.Pointer(0.0), Max: types.Pointer(2500.0)},
-			&core.BoolField{Name: "cpp_exempt"},
-			&core.BoolField{Name: "ei_exempt"},
-			&core.BoolField{Name: "qpip_exempt"},
-			&core.TextField{Name: "sin_encrypted", Max: 512},
+			&core.TextField{Name: "tax_id_encrypted", Max: 512, Hidden: true},
+			&core.TextField{Name: "employee_id", Max: 80},
+			&core.TextField{Name: "job_title", Max: 120},
 			&core.BoolField{Name: "is_active"},
 			&core.AutodateField{Name: "created", OnCreate: true},
 			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
@@ -212,28 +178,15 @@ func init() {
 			singleRelation("company", companies.Id, true),
 			singleRelation("pay_run", payRuns.Id, true),
 			singleRelation("contact", contacts.Id, true),
-			&core.SelectField{Name: "province", Values: canadianProvinces, Required: true, MaxSelect: 1},
 			&core.TextField{Name: "hours", Max: 32, Pattern: decimalQuantityPattern},
 			centsField("regular_pay_cents", false),
 			centsField("vacation_pay_cents", false),
 			centsField("gross_cents", false),
-			centsField("cpp_cents", false),
-			centsField("cpp2_cents", false),
-			centsField("qpp_cents", false),
-			centsField("qpp2_cents", false),
-			centsField("ei_cents", false),
-			centsField("qpip_cents", false),
-			centsField("federal_tax_cents", false),
-			centsField("provincial_tax_cents", false),
-			centsField("quebec_tax_cents", false),
 			centsField("net_pay_cents", false),
-			centsField("employer_cpp_cents", false),
-			centsField("employer_cpp2_cents", false),
-			centsField("employer_qpp_cents", false),
-			centsField("employer_qpp2_cents", false),
-			centsField("employer_ei_cents", false),
-			centsField("employer_qpip_cents", false),
-			centsField("employer_qhsf_cents", false),
+			centsField("tax_withheld_cents", false),
+			centsField("employer_tax_cents", false),
+			centsField("employee_deductions_cents", false),
+			centsField("employer_contributions_cents", false),
 			&core.AutodateField{Name: "created", OnCreate: true},
 			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 		)
@@ -252,7 +205,6 @@ func init() {
 			"tax_returns",
 			"tax_codes",
 			"tax_agencies",
-			"cca_pools",
 		} {
 			if col, err := txApp.FindCollectionByNameOrId(name); err == nil && col != nil {
 				if err := txApp.Delete(col); err != nil {
@@ -260,12 +212,7 @@ func init() {
 				}
 			}
 		}
-		if ac, err := txApp.FindCollectionByNameOrId("asset_categories"); err == nil && ac != nil {
-			ac.Fields.RemoveByName("cca_class")
-			if err := txApp.Save(ac); err != nil {
-				return fmt.Errorf("remove cca_class from asset_categories: %w", err)
-			}
-		}
+
 		return nil
 	})
 }

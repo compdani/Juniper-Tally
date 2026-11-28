@@ -974,7 +974,6 @@ func TestSeparatePortalsAndContactLinks(t *testing.T) {
 		ContactRef:  "cust-contact-1",
 		Email:       "  Shared.Person@Example.Test ",
 		DisplayName: "Shared Customer",
-		Locale:      "en",
 		EnrolledBy:  admin.Id,
 	})
 	if err != nil || custEnroll.Ambiguous {
@@ -987,7 +986,6 @@ func TestSeparatePortalsAndContactLinks(t *testing.T) {
 		ContactRef:  "emp-contact-1",
 		Email:       sharedEmail,
 		DisplayName: "Shared Employee",
-		Locale:      "fr",
 		EnrolledBy:  admin.Id,
 	})
 	if err != nil || empEnroll.Ambiguous {

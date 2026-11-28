@@ -11,12 +11,9 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DataMigrationRun;
-use App\Models\EmployeePayrollProfile;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\JournalEntry;
-use App\Models\PayRun;
-use App\Models\PayRunLine;
 use App\Models\StockLayer;
 use App\Models\StockMovement;
 use App\Models\TaxAgency;
@@ -41,7 +38,6 @@ use App\Services\Proof\ScenarioBuilder;
 use App\Services\Reporting\CashBasisCalculator;
 use App\Services\Reporting\InventoryReportBuilder;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
-use App\Services\Reporting\PayrollRegisterCalculator;
 use App\Services\Reporting\ReportCalculator;
 use App\Services\Reporting\SalesPurchaseReportBuilder;
 use Carbon\CarbonImmutable;
@@ -802,7 +798,6 @@ final class ScenarioRunner
             'aging' => $aging,
             'open_documents' => $open,
             'inventory_reports' => self::inventoryReportEvidence($company, $end),
-            'payroll_register' => self::payrollRegisterEvidence($company, $start, $end),
             'sales_tax' => self::salesTaxEvidence($company, $start, $end),
             'lists' => $lists,
         ];
@@ -874,35 +869,6 @@ final class ScenarioRunner
         $valuation['rows'] = $valuation['rows']->map($withoutId);
 
         return ['stock' => $report->stockStatus($company)->map($withoutId), 'valuation' => $valuation];
-    }
-
-    private static function payrollRegisterEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
-    {
-        $employee = Contact::create(['company_id' => $company->id, 'display_name' => 'Oracle Employee', 'is_employee' => true]);
-        $profile = EmployeePayrollProfile::factory()->create(['company_id' => $company->id, 'contact_id' => $employee->id]);
-        foreach (['posted', 'paid', 'draft'] as $i => $status) {
-            $run = PayRun::factory()->create([
-                'company_id' => $company->id, 'run_no' => 'ORACLE-'.($i + 1), 'status' => $status,
-                'period_start_date' => '2025-06-01', 'period_end_date' => '2025-06-14',
-                'pay_date' => '2025-06-'.(20 + $i),
-            ]);
-            $line = PayRunLine::create([
-                'company_id' => $company->id, 'pay_run_id' => $run->id, 'contact_id' => $employee->id,
-                'employee_payroll_profile_id' => $profile->id, 'province_of_employment' => 'QC',
-                'pay_basis' => 'salary', 'gross_cents' => 123456, 'net_cents' => 97560,
-                'qpp_employee_computed_cents' => 7000, 'qpp2_employee_computed_cents' => 550,
-                'qpp_employer_computed_cents' => 7000, 'qpp2_employer_computed_cents' => 550,
-                'ei_employee_computed_cents' => 1250, 'ei_employer_computed_cents' => 1750,
-                'qpip_employee_computed_cents' => 600, 'qpip_employer_computed_cents' => 840,
-                'qhsf_employer_computed_cents' => 200, 'cnesst_employer_computed_cents' => 100,
-                'wc_employer_computed_cents' => 190, 'federal_tax_computed_cents' => 8000,
-                'quebec_tax_computed_cents' => 8200, 'additional_tax_override_cents' => 173,
-            ]);
-            $line->deductions()->create(['company_id' => $company->id, 'code' => 'union', 'name' => 'Union', 'amount_cents' => 123]);
-        }
-        $report = app(PayrollRegisterCalculator::class);
-
-        return ['rows' => $report->rows($company, $start, $end), 'totals' => $report->summary($company, $start, $end)];
     }
 
     private static function statementEvidence(array $report): array

@@ -34,16 +34,13 @@ export interface PortalPayStub {
   period_start: string
   period_end: string
   pay_date: string
-  province: string
   /** Decimal hours, e.g. "80" or "37.5". */
   hours: string
   regular_pay_cents: number
   vacation_pay_cents: number
   gross_cents: number
-  cpp_cents: number
-  ei_cents: number
-  federal_tax_cents: number
-  provincial_tax_cents: number
+  tax_withheld_cents: number
+  employee_deductions_cents: number
   net_pay_cents: number
 }
 

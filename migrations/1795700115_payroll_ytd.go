@@ -6,12 +6,7 @@ import (
 )
 
 var payrollYTDFields = []string{
-	"pensionable_cents", "insurable_cents", "qpip_insurable_cents",
-	"cpp_cents", "cpp2_cents", "qpp_cents", "qpp2_cents", "ei_cents", "qpip_cents",
-}
-
-var payrollSnapshotFields = []string{
-	"pensionable_cents", "insurable_cents", "qpip_insurable_cents", "vacation_accrued_cents",
+	"gross_cents", "tax_withheld_cents", "employee_deductions_cents", "net_pay_cents", "employer_contributions_cents",
 }
 
 func init() {
@@ -20,20 +15,13 @@ func init() {
 		if err != nil {
 			return err
 		}
-		for _, name := range []string{"opening_balances_as_of", "date_of_birth", "cpt30_election_date"} {
+		for _, name := range []string{"opening_balances_as_of", "date_of_birth"} {
 			profiles.Fields.Add(&core.TextField{Name: name, Max: 10, Pattern: isoDatePattern})
 		}
 		for _, name := range payrollYTDFields {
 			profiles.Fields.Add(centsField("opening_"+name, false))
 		}
-		profiles.Fields.Add(
-			&core.BoolField{Name: "accrue_vacation"},
-			&core.BoolField{Name: "income_tax_exempt"},
-			&core.BoolField{Name: "federal_claim_zero"},
-			&core.BoolField{Name: "provincial_claim_zero"},
-			centsField("annual_tax_deductions_cents", false),
-			centsField("additional_tax_cents", false),
-		)
+		profiles.Fields.Add(&core.BoolField{Name: "accrue_vacation"})
 		if err := app.Save(profiles); err != nil {
 			return err
 		}
@@ -41,17 +29,14 @@ func init() {
 		if err != nil {
 			return err
 		}
-		for _, name := range payrollSnapshotFields {
-			items.Fields.Add(centsField(name, false))
-		}
-		items.Fields.Add(centsField("additional_tax_cents", false), &core.TextField{Name: "ytd_basis_hash", Max: 64})
+		items.Fields.Add(centsField("vacation_accrued_cents", false), &core.TextField{Name: "ytd_basis_hash", Max: 64})
 		return app.Save(items)
 	}, func(app core.App) error {
 		items, err := app.FindCollectionByNameOrId("pay_run_items")
 		if err != nil {
 			return err
 		}
-		for _, name := range append([]string{"ytd_basis_hash", "additional_tax_cents"}, payrollSnapshotFields...) {
+		for _, name := range []string{"ytd_basis_hash", "vacation_accrued_cents"} {
 			items.Fields.RemoveByName(name)
 		}
 		if err := app.Save(items); err != nil {
@@ -61,7 +46,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		for _, name := range []string{"opening_balances_as_of", "date_of_birth", "cpt30_election_date", "accrue_vacation", "income_tax_exempt", "federal_claim_zero", "provincial_claim_zero", "annual_tax_deductions_cents", "additional_tax_cents"} {
+		for _, name := range []string{"opening_balances_as_of", "date_of_birth", "accrue_vacation"} {
 			profiles.Fields.RemoveByName(name)
 		}
 		for _, name := range payrollYTDFields {

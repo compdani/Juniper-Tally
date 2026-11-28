@@ -48,7 +48,6 @@ func payrollRecurringSnapshotFields(app core.App, add bool) error {
 	for _, field := range []core.Field{
 		&core.JSONField{Name: "recurring_earnings"}, &core.JSONField{Name: "recurring_deductions"},
 		&core.JSONField{Name: "recurring_contributions"},
-		centsField("voluntary_deductions_cents", false), centsField("taxable_benefit_cents", false),
 	} {
 		if add {
 			col.Fields.Add(field)

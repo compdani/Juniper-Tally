@@ -299,12 +299,12 @@ func TestExpenseServiceDraftCreateEditDeleteAndList(t *testing.T) {
 	}
 	_ = vendor
 
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 8231, "CRA", gstPay.Id)
-	rq := insertExpenseTestTaxAgency(t, env.app, companyID, 8232, "Revenu Quebec", qstPay.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8241, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 8231, "State Revenue", gstPay.Id)
+	rq := insertExpenseTestTaxAgency(t, env.app, companyID, 8232, "City Revenue", qstPay.Id)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8241, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 	insertExpenseTestTaxCode(t, env.app, companyID, 8242, rq.Id, "QST", "QST 9.975%", "9.975", "purchase_only", true, true)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8243, cra.Id, "SALEONLY", "Sale Only", "5", "sale_only", true, true)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8244, cra.Id, "INACTIVE", "Inactive Tax", "5", "both", true, false)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8243, stateAgency.Id, "SALEONLY", "Sale Only", "5", "sale_only", true, true)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8244, stateAgency.Id, "INACTIVE", "Inactive Tax", "5", "both", true, false)
 
 	// 1. Reject ineligible payment source, sale-only tax, inactive tax, duplicate tax codes, negative inclusive override.
 	if _, err := svc.SaveExpense(ctx, env.actor, companyID, ledger.ExpenseInput{
@@ -522,9 +522,9 @@ func TestExpenseServicePostLifecycleAndGuards(t *testing.T) {
 	pstPay := insertBankRecTestAccount(t, env, env.company, 8305, "2210", "PST Payable", "liability", "tax_payable", "credit", "")
 
 	vendor := insertBillTestContact(t, env.app, companyID, 8311, "Travel Co", true, false)
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 8321, "CRA", gstPay.Id)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 8321, "State Revenue", gstPay.Id)
 	bc := insertExpenseTestTaxAgency(t, env.app, companyID, 8322, "BC Finance", pstPay.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8331, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8331, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 	insertExpenseTestTaxCode(t, env.app, companyID, 8332, bc.Id, "PST-BC", "BC PST 7%", "7", "purchase_only", false, true)
 
 	// Set lock_date = 2026-05-31, warn_date = 2026-06-15, and file BC PST return for 2026-06-01..2026-06-30.
@@ -745,8 +745,8 @@ func TestExpenseServiceVoidReconciliationLocksTaxAndPeriodGuards(t *testing.T) {
 	_ = income
 
 	vendor := insertBillTestContact(t, env.app, companyID, 8411, "Hydro Co", true, false)
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 8421, "CRA", gstPay.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8431, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 8421, "State Revenue", gstPay.Id)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8431, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 
 	// Opening deposit so bank has funds to reconcile.
 	_, depLines := postManualEntryForBankRec(t, svc, env, env.company, "2026-06-01", 8401, 8403, 100000, "Opening")
@@ -825,9 +825,9 @@ func TestExpenseServiceVoidReconciliationLocksTaxAndPeriodGuards(t *testing.T) {
 	if err := env.app.Save(env.company); err != nil {
 		t.Fatalf("set company lock/warn dates: %v", err)
 	}
-	// File CRA GST return covering June AND July 1..July 10.
-	insertExpenseTestTaxReturn(t, env.app, companyID, 8441, cra.Id, "2026-06-01", "2026-06-30", "filed")
-	insertExpenseTestTaxReturn(t, env.app, companyID, 8442, cra.Id, "2026-07-01", "2026-07-10", "filed")
+	// File State Revenue GST return covering June AND July 1..July 10.
+	insertExpenseTestTaxReturn(t, env.app, companyID, 8441, stateAgency.Id, "2026-06-01", "2026-06-30", "filed")
+	insertExpenseTestTaxReturn(t, env.app, companyID, 8442, stateAgency.Id, "2026-07-01", "2026-07-10", "filed")
 
 	// VoidDate <= lock_date -> ErrPeriodLocked.
 	if _, err := svc.VoidExpense(ctx, env.actor, companyID, ledger.VoidExpenseInput{
@@ -1069,9 +1069,9 @@ func TestExpenseServiceForeignCurrencyPostingRoundingAndReversal(t *testing.T) {
 	_ = eurCard
 
 	vendor := insertBillTestContact(t, env.app, companyID, 8711, "US Cloud Corp", true, false)
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 8721, "CRA", gstPay.Id)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 8721, "State Revenue", gstPay.Id)
 	bc := insertExpenseTestTaxAgency(t, env.app, companyID, 8722, "BC Finance", pstPay.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 8731, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	insertExpenseTestTaxCode(t, env.app, companyID, 8731, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 	insertExpenseTestTaxCode(t, env.app, companyID, 8732, bc.Id, "PST", "PST 7% Non-Rec", "7", "purchase_only", false, true)
 
 	// 1. Category currency validation rules (grounded in StatementLineCurrencyGuard):

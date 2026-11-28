@@ -7,7 +7,6 @@ import type { AccountSummary } from '@/accounting/api'
 import { en } from '@/i18n/en'
 import {
   PayrollApiError,
-  type CCAScheduleReport,
   type PayrollApi,
   type TaxAgencyResult,
   type TaxCodeResult,
@@ -75,28 +74,9 @@ function agency(id: number, name: string): TaxAgencyResult {
   }
 }
 
-function ccaReport(overrides: Partial<CCAScheduleReport> = {}): CCAScheduleReport {
-  return {
-    tax_year: 2026,
-    rows: [
-      {
-        class: '8',
-        label: 'Furniture',
-        rate: 0.2,
-        opening_cents: 100000,
-        additions_cents: 50000,
-        cca_cents: 25000,
-        closing_cents: 125000,
-      },
-    ],
-    total_cca_cents: 25000,
-    ...overrides,
-  }
-}
-
 function makeFake() {
   let agencies: TaxAgencyResult[] = [
-    agency(3, 'Revenu Québec'),
+    agency(3, 'City Revenue'),
     agency(4, 'Canada Revenue Agency'),
   ]
   let codes: TaxCodeResult[] = [
@@ -145,7 +125,6 @@ function makeFake() {
       return created
     },
   )
-  const getCCASchedule = vi.fn(async () => ccaReport())
 
   const api = {
     saveEmployeePayrollProfile: vi.fn(),
@@ -161,7 +140,6 @@ function makeFake() {
     createTaxReturn,
     fileTaxReturn,
     voidTaxReturn,
-    getCCASchedule,
   } as unknown as PayrollApi
 
   const accounts = {
@@ -179,7 +157,6 @@ function makeFake() {
     createTaxAgency,
     listTaxCodes,
     createTaxCode,
-    getCCASchedule,
   }
 }
 
@@ -214,7 +191,7 @@ describe('TaxReturnsView', () => {
     expect(fake.listTaxCodes).toHaveBeenCalledWith('acme')
 
     const table = wrapper.get('[data-testid="tax-return-table"]').text()
-    expect(table).toContain('Revenu Québec')
+    expect(table).toContain('City Revenue')
     expect(table).toContain('2026-01-01 – 2026-03-31')
     expect(wrapper.get('[data-testid="return-status-15"]').text()).toBe('Prepared')
     expect(wrapper.get('[data-testid="return-status-16"]').text()).toBe('Filed')
@@ -232,7 +209,7 @@ describe('TaxReturnsView', () => {
     const { wrapper } = await mountView(fake)
 
     await wrapper.get('[data-testid="new-tax-return"]').trigger('click')
-    expect(wrapper.get('[data-testid="return-agency"]').text()).toContain('Revenu Québec')
+    expect(wrapper.get('[data-testid="return-agency"]').text()).toContain('City Revenue')
     await wrapper.get('[data-testid="return-agency"]').setValue('4')
     await wrapper.get('[data-testid="return-period-start"]').setValue('2026-04-01')
     await wrapper.get('[data-testid="return-period-end"]').setValue('2026-06-30')
@@ -315,7 +292,7 @@ describe('TaxReturnsView', () => {
 
     await wrapper.get('[data-testid="tab-agencies"]').trigger('click')
 
-    expect(wrapper.get('[data-testid="agency-table"]').text()).toContain('Revenu Québec')
+    expect(wrapper.get('[data-testid="agency-table"]').text()).toContain('City Revenue')
     await wrapper.get('[data-testid="agency-name"]').setValue('Canada Revenue Agency')
     await wrapper.get('[data-testid="agency-registration"]').setValue('123456789RT0001')
     await wrapper.get('[data-testid="agency-liability"]').setValue('50')
@@ -367,38 +344,4 @@ describe('TaxReturnsView', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('rate of zero or more')
   })
 
-  it('loads the CCA schedule for a tax year with class rates and totals', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="tab-cca"]').trigger('click')
-    await wrapper.get('[data-testid="cca-year"]').setValue('2025')
-    await wrapper.get('[data-testid="cca-form"]').trigger('submit')
-    await flushPromises()
-    await flushPromises()
-
-    expect(fake.getCCASchedule).toHaveBeenCalledWith('acme', 2025)
-    const row = wrapper.get('[data-testid="cca-row-8"]').text()
-    expect(row).toContain('Furniture')
-    expect(row).toContain('20%')
-    expect(row).toContain('1,000.00')
-    expect(row).toContain('500.00')
-    expect(row).toContain('250.00')
-    expect(row).toContain('1,250.00')
-    expect(wrapper.get('[data-testid="cca-claim-8"]').text()).toBe('250.00')
-    expect(wrapper.get('[data-testid="cca-total"]').text()).toBe('250.00')
-  })
-
-  it('rejects an invalid CCA tax year', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="tab-cca"]').trigger('click')
-    await wrapper.get('[data-testid="cca-year"]').setValue('12')
-    await wrapper.get('[data-testid="cca-form"]').trigger('submit')
-    await flushPromises()
-
-    expect(fake.getCCASchedule).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('valid tax year')
-  })
 })

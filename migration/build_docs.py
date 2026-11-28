@@ -209,6 +209,86 @@ def extract_blocks(raw: str) -> list[dict[str, object]]:
     return blocks
 
 
+RETIRED_PAGES = {"languages", "united-kingdom"}
+OUT_OF_SCOPE_COPY = re.compile(
+    r"\b(?:CPP2?|QPP2?|QPIP|TD1|T4A?|RL-?1|ROE|PD7A|GIFI|CRA|SINs?|T3010|T2125|T5013|CCA|"
+    r"Revenu Qu[eé]bec|Qu[eé]bec|UK|United Kingdom|French|Français|Canada Revenue Agency)\b"
+    r"|capital cost allowance|document language|interface language|APP_LOCALE|official donation receipts?",
+    re.I,
+)
+
+# These Laravel pages describe workflows that changed materially in PocketBase.
+US_GUIDES = {
+    "payroll": [
+        ("Set up an employee", "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved."),
+        ("Calculate and post", "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity."),
+        ("Pay and reverse", "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."),
+    ],
+    "tax-returns": [
+        ("Prepare a return", "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts."),
+        ("File or void", "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."),
+    ],
+    "creating-a-company": [
+        ("Set up a US company", "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed."),
+        ("Prepare your books", "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."),
+    ],
+    "employee-portal": [
+        ("Sign in", "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements."),
+        ("View pay statements", "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."),
+    ],
+}
+
+US_RETIRED_SECTIONS = {
+    "fundraising": ("Issue an official donation receipt", "Reports tied to this area"),
+    "fixed-assets": ("Capital cost allowance (Canada)", "Dispose of an asset"),
+}
+
+US_COPY_REPLACEMENTS = {
+    " — see Capital cost allowance below for the CCA class they can carry.": ".",
+    ", and a View linked donation receipt link if one was spawned": "",
+    "a donation, grant, or receipt": "a donation or grant",
+    "Post, Void, Issue receipt, Reissue and Recognize revenue": "Post, Void and Recognize revenue",
+    " A receipt spawned from a donation carries no debit account, so issuing it never re-books the gift — there is no double count.": "",
+    "Donations, Grants, and, for registered charities, Donation receipts.": "Donations and Grants.",
+    "plus GIFI when your organization files a T2, T5013, or T2125, and Currency": "plus Currency",
+    "mapped accounts a GIFI badge, and ": "and ",
+    "For a Canadian organization, map the account to a GIFI line — the CRA code it rolls up to on the GIFI statement when you file a T2, T5013, or T2125. ": "",
+    ", CRA filing profile,": ",",
+    ", GIFI code,": ",",
+    "and the CRA GIFI catalog, ": "",
+    "(seven in total;": "(six in total;",
+    "plus the company profile is": "plus the company profile, is",
+    "The report does not appear for Canadian organizations.": "",
+    "Payroll is Canadian-only, so the override does nothing for an organization set up for another country.": "",
+    "a USD rate of 1.35 means one US dollar is worth 1.35 Canadian dollars": "a CAD rate of 0.74 means one Canadian dollar is worth 0.74 US dollars",
+    "in Canada 2:00 a.m. UTC falls on the previous evening — around 10 p.m. in Toronto or 7 p.m. in Vancouver during daylight time": "2:00 a.m. UTC falls on the previous evening in the continental US — around 10 p.m. in New York and 7 p.m. in Los Angeles during daylight time",
+}
+
+def us_copy(value: str) -> str:
+    for before, after in US_COPY_REPLACEMENTS.items():
+        value = value.replace(before, after)
+    return value.strip()
+
+
+def us_blocks(blocks: list[dict[str, object]]) -> list[dict[str, object]]:
+    result = []
+    for original in blocks:
+        block = {key: us_copy(value) if isinstance(value, str) else value for key, value in original.items()}
+        if block["type"] == "list":
+            items = [us_copy(item) for item in block["items"]]
+            items = [item for item in items if not OUT_OF_SCOPE_COPY.search(item)]
+            if items:
+                result.append({**block, "items": items})
+        elif block["type"] == "table":
+            rows = [[us_copy(cell) for cell in row] for row in block["rows"]]
+            rows = [row for row in rows if not any(OUT_OF_SCOPE_COPY.search(cell) for cell in row)]
+            if rows:
+                result.append({**block, "rows": rows})
+        elif not any(OUT_OF_SCOPE_COPY.search(str(value)) for value in block.values()):
+            result.append(block)
+    return result
+
+
 def build_page(path: Path) -> dict[str, object]:
     raw = path.read_text(encoding="utf-8")
     slug = path.name.removeprefix("⚡").removesuffix(".blade.php")
@@ -220,7 +300,23 @@ def build_page(path: Path) -> dict[str, object]:
     if layout:
         subheading = attribute(layout.group("attrs"), "subheading")
     title = extract_title(raw) or heading or slug.replace("-", " ").title()
-    blocks = extract_blocks(raw)
+    guides = US_GUIDES.get(slug)
+    if guides:
+        subheading = guides[0][1]
+        blocks = [
+            block
+            for heading_text, body in guides
+            for block in ({"type": "heading", "text": heading_text}, {"type": "paragraph", "text": body})
+        ]
+    else:
+        blocks = extract_blocks(raw)
+        if slug in US_RETIRED_SECTIONS:
+            start, end = US_RETIRED_SECTIONS[slug]
+            headings = {block["text"]: index for index, block in enumerate(blocks) if block["type"] == "heading"}
+            del blocks[headings[start]:headings[end]]
+        blocks = us_blocks(blocks)
+        if OUT_OF_SCOPE_COPY.search(subheading):
+            subheading = ""
     paragraphs = [
         str(block["text"])
         for block in blocks
@@ -243,7 +339,7 @@ def main() -> None:
     sources = sorted(SOURCE.glob("⚡*.blade.php"))
     if not sources:
         sys.exit(f"no documentation sources found under {SOURCE}")
-    pages = [build_page(path) for path in sources]
+    pages = [build_page(path) for path in sources if path.name.removeprefix("⚡").removesuffix(".blade.php") not in RETIRED_PAGES]
     lines = [
         "// Generated from resources/views/pages/docs by migration/build_docs.py.",
         "// Keep the manual copy in sync.",

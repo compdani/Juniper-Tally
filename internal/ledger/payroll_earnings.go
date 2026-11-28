@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"github.com/compdani/lineledger/internal/payroll"
 )
 
 type PayrollManualEarningInput struct {
@@ -23,38 +22,33 @@ type PayrollManualEarningInput struct {
 
 type PayrollManualEarning struct {
 	PayrollManualEarningInput
-	Pensionable           bool   `json:"pensionable"`
-	Insurable             bool   `json:"insurable"`
-	Taxable               bool   `json:"taxable"`
-	BonusMethod           bool   `json:"bonus_method"`
-	QPIPInsurable         *bool  `json:"qpip_insurable,omitempty"`
-	BasesOnly             bool   `json:"bases_only,omitempty"`
-	NetPayOnly            bool   `json:"net_pay_only,omitempty"`
-	T4Box                 string `json:"t4_box,omitempty"`
-	BankedHoursHundredths int64  `json:"banked_hours_hundredths,omitempty"`
+	Taxable               bool  `json:"taxable"`
+	BasesOnly             bool  `json:"bases_only,omitempty"`
+	NetPayOnly            bool  `json:"net_pay_only,omitempty"`
+	BankedHoursHundredths int64 `json:"banked_hours_hundredths,omitempty"`
 }
 
 type payrollManualEarningType struct {
-	name                 string
-	multiplier           int64
-	bonus, reimbursement bool
+	name          string
+	multiplier    int64
+	reimbursement bool
 }
 
 var payrollManualEarningTypes = map[string]payrollManualEarningType{
-	"overtime":        {"Overtime (1.5×)", 15000, false, false},
-	"overtime_double": {"Overtime (2×)", 20000, false, false},
-	"overtime_banked": {"Overtime (bank the hours)", 15000, false, true},
-	"stat_holiday":    {"Stat holiday pay", 10000, false, false},
-	"sick":            {"Sick pay", 0, false, false},
-	"bonus":           {"Bonus", 0, true, false},
-	"retro":           {"Retroactive pay", 0, true, false},
-	"commission":      {"Commission", 0, false, false},
-	"vacation_pay":    {"Vacation pay", 0, false, false},
-	"vacation":        {"Vacation taken", 0, false, false},
-	"banked":          {"Banked time taken", 10000, false, false},
-	"allowance":       {"Taxable allowance", 0, false, false},
-	"other":           {"Other earnings", 0, false, false},
-	"reimbursement":   {"Reimbursement", 0, false, true},
+	"overtime":        {"Overtime (1.5×)", 15000, false},
+	"overtime_double": {"Overtime (2×)", 20000, false},
+	"overtime_banked": {"Overtime (bank the hours)", 15000, true},
+	"stat_holiday":    {"Holiday pay", 10000, false},
+	"sick":            {"Sick pay", 0, false},
+	"bonus":           {"Bonus", 0, false},
+	"retro":           {"Retroactive pay", 0, false},
+	"commission":      {"Commission", 0, false},
+	"vacation_pay":    {"Vacation pay", 0, false},
+	"vacation":        {"Vacation taken", 0, false},
+	"banked":          {"Banked time taken", 10000, false},
+	"allowance":       {"Taxable allowance", 0, false},
+	"other":           {"Other earnings", 0, false},
+	"reimbursement":   {"Reimbursement", 0, true},
 }
 
 func payrollHourlyRate(company, profile *core.Record) int64 {
@@ -156,60 +150,33 @@ func resolvePayrollManualEarnings(app core.App, company, profile *core.Record, i
 		if policy != nil && !policy.GetBool("paid") {
 			input.AmountCents = 0
 		}
-		lines = append(lines, PayrollManualEarning{PayrollManualEarningInput: input, Pensionable: wage, Insurable: wage, Taxable: wage, BonusMethod: spec.bonus})
+		lines = append(lines, PayrollManualEarning{PayrollManualEarningInput: input, Taxable: wage})
 	}
 	return lines, nil
 }
 
-func payrollEarningsBases(grossWithoutExtras int64, lines []PayrollManualEarning) (int64, payroll.EarningsBases, float64) {
-	gross := grossWithoutExtras
-	bases := payroll.EarningsBases{
-		PensionableCents: grossWithoutExtras, InsurableCents: grossWithoutExtras, TaxableCents: grossWithoutExtras,
-	}
-	var insurableHours float64
-	qpipInsurable := grossWithoutExtras
+func payrollEarningsBases(regular int64, lines []PayrollManualEarning) (gross, taxable int64) {
+	gross, taxable = regular, regular
 	for _, line := range lines {
-		amount := int64(line.AmountCents)
 		if !line.BasesOnly {
-			gross += amount
-		}
-		if recurringFlag(line.QPIPInsurable, line.Insurable) {
-			qpipInsurable += amount
-		}
-		if line.Pensionable {
-			bases.PensionableCents += amount
-		}
-		if line.Insurable {
-			bases.InsurableCents += amount
-			if line.Hours != "" && amount > 0 {
-				hours, _ := strconv.ParseFloat(line.Hours, 64)
-				insurableHours += hours
-			}
+			gross += int64(line.AmountCents)
 		}
 		if line.Taxable {
-			bases.TaxableCents += amount
-			if line.BonusMethod {
-				bases.BonusTaxableCents += amount
-			}
+			taxable += int64(line.AmountCents)
 		}
 	}
-	bases.QPIPInsurableCents = &qpipInsurable
-	return gross, bases, insurableHours
+	return gross, taxable
 }
 
 func bankedOvertimeEarning(profile *core.Record, input PayrollManualEarningInput) (PayrollManualEarning, error) {
-	province := profile.GetString("province")
-	if !profile.GetBool("banked_overtime_enabled") || province == "NB" || profile.GetString("banked_overtime_agreement_date") == "" {
-		return PayrollManualEarning{}, fmt.Errorf("%w: this employee needs an eligible province and recorded agreement for banked overtime", ErrInvalidDocument)
+	if !profile.GetBool("banked_overtime_enabled") || profile.GetString("banked_overtime_agreement_date") == "" {
+		return PayrollManualEarning{}, fmt.Errorf("%w: this employee needs banked overtime enabled and a recorded agreement for banked overtime", ErrInvalidDocument)
 	}
 	hours, err := strconv.ParseFloat(input.Hours, 64)
 	if err != nil || hours < 0 || hours > 744 || math.IsNaN(hours) || math.IsInf(hours, 0) {
 		return PayrollManualEarning{}, fmt.Errorf("%w: invalid banked overtime hours", ErrInvalidDocument)
 	}
 	multiplier := int64(15000)
-	if province == "AB" || province == "YT" {
-		multiplier = 10000
-	}
 	if override := profile.GetString("banked_overtime_multiplier_bp"); override != "" {
 		multiplier, err = strconv.ParseInt(override, 10, 64)
 		if err != nil {

@@ -23,8 +23,6 @@ const (
 	otpLength                  = 8
 )
 
-var supportedLocales = []string{"en", "fr"}
-
 func init() {
 	m.Register(func(txApp core.App) error {
 		if err := createSiteSettingsCollection(txApp); err != nil {
@@ -94,7 +92,7 @@ func init() {
 				Name: "avatar", MaxSelect: 1,
 				MimeTypes: []string{"image/jpeg", "image/png", "image/svg+xml", "image/gif", "image/webp"},
 			})
-			for _, fieldName := range []string{"active", "site_admin", "locale", "disabled_at", "disabled_reason"} {
+			for _, fieldName := range []string{"active", "site_admin", "disabled_at", "disabled_reason"} {
 				users.Fields.RemoveByName(fieldName)
 			}
 			if err := txApp.Save(users); err != nil {
@@ -203,13 +201,6 @@ func configureUsersCollection(txApp core.App) error {
 	}
 	if users.Fields.GetByName("site_admin") == nil {
 		users.Fields.Add(&core.BoolField{Name: "site_admin"})
-	}
-	if users.Fields.GetByName("locale") == nil {
-		users.Fields.Add(&core.SelectField{
-			Name:      "locale",
-			Values:    supportedLocales,
-			MaxSelect: 1,
-		})
 	}
 	if users.Fields.GetByName("disabled_at") == nil {
 		users.Fields.Add(&core.DateField{Name: "disabled_at"})
@@ -344,11 +335,6 @@ func createPortalAuthCollection(txApp core.App, name string) error {
 		},
 		&core.BoolField{
 			Name: "has_active_link",
-		},
-		&core.SelectField{
-			Name:      "locale",
-			Values:    supportedLocales,
-			MaxSelect: 1,
 		},
 		&core.AutodateField{
 			Name:     "created",

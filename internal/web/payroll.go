@@ -10,28 +10,14 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
-	"github.com/compdani/lineledger/internal/payroll"
 )
 
 // RegisterPayrollRoutes mounts Work Item 37 employee payroll profile and pay
 // run endpoints under SectionPayroll authorization.
 func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	base := APIPrefix + "/companies/{slug}/payroll"
-	registerPayrollRemittanceRoutes(r, policy, service, base)
-	registerPayrollFilingRoutes(r, policy, service, base)
 	registerPayrollRecurringRoutes(r, policy, service, base)
 	registerPayrollProfileReadRoutes(r, policy, base)
-
-	r.GET(base+"/reports/verification", func(e *core.RequestEvent) error {
-		if _, err := authorizeSectionRoute(e, policy, auth.SectionPayroll); err != nil {
-			return err
-		}
-		result, err := payroll.VerifyCalculations()
-		if err != nil {
-			return e.InternalServerError("Couldn't verify payroll calculations.", err)
-		}
-		return e.JSON(http.StatusOK, result)
-	})
 
 	r.POST(base+"/profiles", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)

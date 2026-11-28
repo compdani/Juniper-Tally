@@ -730,7 +730,6 @@ type EnrollPortalContactInput struct {
 	ContactRef  string
 	Email       string
 	DisplayName string
-	Locale      string
 	EnrolledBy  string
 }
 
@@ -784,7 +783,7 @@ func EnrollPortalContact(app core.App, in EnrollPortalContactInput) (*PortalEnro
 
 		now := time.Now().UTC()
 
-		account, err := findOrCreatePortalAccountTx(txApp, in.Audience, normEmail, in.DisplayName, in.Locale)
+		account, err := findOrCreatePortalAccountTx(txApp, in.Audience, normEmail, in.DisplayName)
 		if err != nil {
 			return err
 		}
@@ -1253,7 +1252,7 @@ func hashOpaqueToken(raw string) string {
 func findOrCreatePortalAccountTx(
 	txApp core.App,
 	audience PortalAudience,
-	normEmail, displayName, locale string,
+	normEmail, displayName string,
 ) (*core.Record, error) {
 	colName := audience.CollectionName()
 	col, err := txApp.FindCachedCollectionByNameOrId(colName)
@@ -1272,9 +1271,6 @@ func findOrCreatePortalAccountTx(
 	rec := core.NewRecord(col)
 	rec.SetEmail(normEmail)
 	rec.Set("name", strings.TrimSpace(displayName))
-	if locale == "en" || locale == "fr" {
-		rec.Set("locale", locale)
-	}
 	rec.Set("active", true)
 	rec.Set("has_active_link", false)
 	rec.SetVerified(false)

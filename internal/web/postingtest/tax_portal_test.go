@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
@@ -63,11 +62,6 @@ func TestTaxHTTPRoutes(t *testing.T) {
 		"type": "asset", "subtype": "bank", "normal_balance": "debit",
 		"is_active": true, "is_system": false, "balance_cents": 0,
 	})
-	saveJournalRouteRecord(t, app, "accounts", map[string]any{
-		"company": company.Id, "public_id": 1600, "code": "1600", "name": "Equipment",
-		"type": "asset", "subtype": "fixed_asset", "normal_balance": "debit",
-		"is_active": true, "is_system": false, "balance_cents": 0,
-	})
 	contact := saveJournalRouteRecord(t, app, "contacts", map[string]any{
 		"company": company.Id, "public_id": 501, "display_name": "Tax Customer",
 		"is_customer": true, "is_active": true,
@@ -81,15 +75,6 @@ func TestTaxHTTPRoutes(t *testing.T) {
 		"company": company.Id, "contact": contact.Id, "public_id": 8201, "bill_type": "vendor",
 		"bill_no": "BILL-40", "bill_date": "2026-02-02", "due_date": "2026-02-16", "status": "posted",
 		"subtotal_cents": 400, "tax_cents": 40, "total_cents": 440,
-	})
-	category := saveJournalRouteRecord(t, app, "asset_categories", map[string]any{
-		"company": company.Id, "public_id": 8301, "name": "Furniture", "cca_class": "8",
-	})
-	saveJournalRouteRecord(t, app, "assets", map[string]any{
-		"company": company.Id, "asset_category": category.Id, "public_id": 8302, "asset_no": "A-1",
-		"name": "Desk", "asset_account": accountID(t, app, company.Id, 1600),
-		"acquired_date": "2026-06-01", "in_service_date": "2026-06-01",
-		"cost_cents": 100000, "status": "active",
 	})
 	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
 		"name": "Tax Owner", "email": "tax-owner@example.test", "password": "Example!12345",
@@ -145,14 +130,14 @@ func TestTaxHTTPRoutes(t *testing.T) {
 
 	var agency ledger.TaxAgencyResult
 	if err := json.Unmarshal(do(http.MethodPost, base+"/tax-agencies", `{
-		"name":"CRA","registration_number":"123","liability_account_id":2200,"is_active":true
+		"name":"State Revenue","registration_number":"123","liability_account_id":2200,"is_active":true
 	}`, http.StatusCreated).Body.Bytes(), &agency); err != nil {
 		t.Fatal(err)
 	}
-	if agency.ID != 1 || agency.Name != "CRA" || agency.LiabilityAccountID != 2200 {
+	if agency.ID != 1 || agency.Name != "State Revenue" || agency.LiabilityAccountID != 2200 {
 		t.Fatalf("agency = %+v", agency)
 	}
-	do(http.MethodPost, base+"/tax-agencies", `{"name":"cra","liability_account_id":2200,"is_active":true}`, http.StatusConflict)
+	do(http.MethodPost, base+"/tax-agencies", `{"name":"state revenue","liability_account_id":2200,"is_active":true}`, http.StatusConflict)
 	var agencies struct {
 		Items []ledger.TaxAgencyResult `json:"items"`
 	}
@@ -228,33 +213,11 @@ func TestTaxHTTPRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	do(http.MethodPost, base+"/cca-pools", `{"tax_year":2026,"cca_class":"nope","opening_ucc_cents":1}`, http.StatusBadRequest)
-	var pool ledger.CCAPoolResult
-	if err := json.Unmarshal(do(http.MethodPost, base+"/cca-pools", `{
-		"tax_year":2026,"cca_class":"8","opening_ucc_cents":50000
-	}`, http.StatusOK).Body.Bytes(), &pool); err != nil {
-		t.Fatal(err)
-	}
-	if pool.TaxYear != 2026 || pool.CCAClass != "8" || pool.OpeningUCCCents != 50000 {
-		t.Fatalf("pool = %+v", pool)
-	}
-	do(http.MethodGet, base+"/reports/cca", "", http.StatusBadRequest)
-	var schedule ledger.CCAScheduleReport
-	if err := json.Unmarshal(do(http.MethodGet, base+"/reports/cca?tax_year=2026", "", http.StatusOK).Body.Bytes(), &schedule); err != nil {
-		t.Fatal(err)
-	}
-	if len(schedule.Rows) != 1 || schedule.Rows[0].Class != "8" || schedule.Rows[0].OpeningCents != 50000 ||
-		schedule.Rows[0].AdditionsCents != 100000 || schedule.Rows[0].CCACents != 20000 || schedule.Rows[0].ClosingCents != 130000 ||
-		schedule.TotalCCACents != 20000 {
-		t.Fatalf("schedule = %+v", schedule)
-	}
-
 	member.Set("active", false)
 	if err := app.Save(member); err != nil {
 		t.Fatal(err)
 	}
 	do(http.MethodGet, base+"/tax-agencies", "", http.StatusNotFound)
-	do(http.MethodGet, base+"/reports/cca?tax_year=2026", "", http.StatusNotFound)
 	do(http.MethodPost, base+"/tax-returns/1/actions/void", ``, http.StatusNotFound)
 }
 
@@ -341,8 +304,8 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 
 	saveJournalRouteRecord(t, app, "employee_payroll_profiles", map[string]any{
 		"company": company.Id, "contact": employeeA.Id, "public_id": 7601,
-		"province": "ON", "pay_frequency": "biweekly", "pay_type": "salary",
-		"sin_encrypted": "SIN-SECRET-DO-NOT-LEAK", "is_active": true,
+		"pay_frequency": "biweekly", "pay_type": "salary",
+		"tax_id_encrypted": "TAX-ID-SECRET-DO-NOT-LEAK", "is_active": true,
 	})
 	postedRun := saveJournalRouteRecord(t, app, "pay_runs", map[string]any{
 		"company": company.Id, "public_id": 7701, "pay_run_no": "PR-1",
@@ -356,15 +319,15 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 	})
 	saveJournalRouteRecord(t, app, "pay_run_items", map[string]any{
 		"company": company.Id, "pay_run": postedRun.Id, "contact": employeeA.Id, "public_id": 7801,
-		"province": "ON", "hours": "80", "net_pay_cents": 33333, "gross_cents": 40000,
+		"hours": "80", "net_pay_cents": 33333, "gross_cents": 40000,
 	})
 	saveJournalRouteRecord(t, app, "pay_run_items", map[string]any{
 		"company": company.Id, "pay_run": postedRun.Id, "contact": employeeB.Id, "public_id": 7802,
-		"province": "ON", "hours": "80", "net_pay_cents": 44444, "gross_cents": 50000,
+		"hours": "80", "net_pay_cents": 44444, "gross_cents": 50000,
 	})
 	saveJournalRouteRecord(t, app, "pay_run_items", map[string]any{
 		"company": company.Id, "pay_run": draftRun.Id, "contact": employeeA.Id, "public_id": 7803,
-		"province": "ON", "hours": "80", "net_pay_cents": 55555, "gross_cents": 60000,
+		"hours": "80", "net_pay_cents": 55555, "gross_cents": 60000,
 	})
 
 	customerAToken := enrollPortalToken(t, app, auth.AudienceCustomer, company.Id, customerA.Id, "cust.a@example.test", "Customer A", staff.Id)
@@ -428,7 +391,7 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 	}
 
 	stubs := call(payStubs, employeeToken, http.StatusOK).Body.String()
-	if strings.Contains(stubs, "SIN-SECRET-DO-NOT-LEAK") || strings.Contains(stubs, "sin_encrypted") ||
+	if strings.Contains(stubs, "TAX-ID-SECRET-DO-NOT-LEAK") || strings.Contains(stubs, "tax_id_encrypted") ||
 		strings.Contains(stubs, "44444") || strings.Contains(stubs, "55555") || !strings.Contains(stubs, "33333") {
 		t.Fatalf("pay stubs = %s", stubs)
 	}
@@ -445,7 +408,6 @@ func enrollPortalToken(t *testing.T, app core.App, audience auth.PortalAudience,
 		ContactRef:  contactRef,
 		Email:       email,
 		DisplayName: name,
-		Locale:      "en",
 		EnrolledBy:  enrolledBy,
 	})
 	if err != nil {
@@ -473,7 +435,6 @@ func unlinkedPortalToken(t *testing.T, app core.App) string {
 	record.Set("name", "Unlinked")
 	record.Set("active", true)
 	record.Set("has_active_link", false)
-	record.Set("locale", "en")
 	record.SetVerified(true)
 	record.SetRandomPassword()
 	if err := app.Save(record); err != nil {
@@ -484,16 +445,4 @@ func unlinkedPortalToken(t *testing.T, app core.App) string {
 		t.Fatal(err)
 	}
 	return token
-}
-
-func accountID(t *testing.T, app core.App, companyID string, publicID int64) string {
-	t.Helper()
-	record, err := app.FindFirstRecordByFilter("accounts", "company = {:company} && public_id = {:id}", dbx.Params{
-		"company": companyID,
-		"id":      publicID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return record.Id
 }

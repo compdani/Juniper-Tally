@@ -830,9 +830,7 @@ func TestBankStatementMatchForeignCurrencyAndBankIsolation(t *testing.T) {
 	}
 }
 
-// TestBankStatementMerchantKeyParity verifies byte-for-byte parity with
-// Laravel tests/Unit/Classification/MerchantKeyTest.php.
-func TestBankStatementMerchantKeyParity(t *testing.T) {
+func TestBankStatementMerchantKeyNormalization(t *testing.T) {
 	cases := []struct {
 		in   string
 		want string
@@ -841,19 +839,19 @@ func TestBankStatementMerchantKeyParity(t *testing.T) {
 		{"PRE-AUTHORIZED PAYMENT, L SOCIO DIGITAL FEE/FRA REF 8812", "pre authorized payment l socio digital fee fra"},
 		{"INTERAC E-TRANSFER 20260903 REF 1234", "interac e transfer"},
 		{"INTERAC E-TRANSFER TO JOHN SMITH 20260903 REF 9981", "interac e transfer to john smith"},
-		{"TIM HORTONS #1234 TORONTO ON", "tim hortons toronto"},
-		{"AMZN Mktp CA*2K4RT8UJ3 AMAZON.CA ON", "amzn mktp ca amazon ca"},
-		{"SQ *THE COFFEE BAR Vancouver BC", "sq the coffee bar vancouver"},
+		{"COFFEE SHOP #1234 CHICAGO IL", "coffee shop chicago il"},
+		{"AMZN Mktp US*2K4RT8UJ3 AMAZON.COM", "amzn mktp us amazon com"},
+		{"SQ *THE COFFEE BAR Seattle WA", "sq the coffee bar seattle wa"},
 		{"ATM WITHDRAWAL $200.00 BRANCH 0421", "atm withdrawal branch"},
 		{"PAYROLL DEPOSIT 2026-08-31", "payroll deposit"},
-		{"7-ELEVEN 31022 CALGARY AB", "eleven calgary"},
+		{"7-ELEVEN 31022 DALLAS TX", "eleven dallas tx"},
 		{"Tim Horton's 3 Sep 2026", "tim hortons"},
 		{"HYDRO ONE BILL PAYMENT MAR 15, 2026 CONF 77A1B2", "hydro one bill payment"},
 		{"CHQ 00123", "chq"},
 		{"12345", ""},
 		{"", ""},
 		{"3 MARINA WAY PARKING", "marina way parking"},
-		{"CAFÉ RENÉ #12 MONTRÉAL QC", "café rené montréal"},
+		{"CAFÉ RENÉ #12 DETROIT MI", "café rené detroit mi"},
 	}
 
 	for _, tc := range cases {

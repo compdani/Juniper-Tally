@@ -326,7 +326,7 @@ func expenseOptionAccount(account *core.Record, homeCurrency string) (ExpenseOpt
 func expenseOptionsHomeCurrency(company *core.Record) string {
 	currency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
 	if currency == "" {
-		return "CAD"
+		return "USD"
 	}
 	return currency
 }

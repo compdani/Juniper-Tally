@@ -7,7 +7,7 @@ const me: Me = {
   id: 'user-1',
   email: 'ada@example.test',
   name: 'Ada',
-  locale: 'fr',
+  locale: 'en',
   audience: 'staff',
   companies: [
     { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },

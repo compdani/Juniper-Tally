@@ -14,8 +14,20 @@ $root = dirname(__DIR__, 3);
 require $root.'/app/Support/Reporting/ReportCatalog.php';
 
 $definitions = (new ReflectionMethod(App\Support\Reporting\ReportCatalog::class, 'definitions'))->invoke(null);
+// Exclude statutory reports retired from the US PocketBase catalog.
+$retired = [
+    'payroll.reports.pd7a', 'payroll.reports.revenu-quebec', 'payroll.reports.workers-comp',
+    'payroll.reports.remittances', 'payroll.reports.t4', 'payroll.reports.t4a',
+    'payroll.reports.rl1', 'payroll.reports.roe', 'payroll.reports.verification',
+    'reports.vat-return', 'reports.statutory-accounts', 'reports.gifi',
+    'reports.t5013', 'reports.t2125', 'reports.t3010',
+];
 $routes = file_get_contents($root.'/routes/web.php').file_get_contents($root.'/routes/settings.php');
 foreach ($definitions as &$category) {
+    $category['reports'] = array_values(array_filter(
+        $category['reports'],
+        static fn (array $report): bool => ! in_array($report['key'], $retired, true),
+    ));
     foreach ($category['reports'] as &$report) {
         $route = preg_quote($report['route'], '~');
         if (preg_match_all("~Route::[a-zA-Z]+\\('([^']+)'(?:(?!Route::|;).)*?->name\\('{$route}'\\)~s", $routes, $matches) !== 1) {

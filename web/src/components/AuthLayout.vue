@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import LocaleSwitch from '@/components/LocaleSwitch.vue'
 
 const { t } = useI18n()
 </script>
@@ -14,7 +13,6 @@ const { t } = useI18n()
           <img src="/juniper-tally.svg" width="32" height="32" alt="" />
           {{ t('appName') }}
         </p>
-        <LocaleSwitch />
       </div>
       <main id="main" tabindex="-1" class="rounded-lg border border-border bg-card p-6">
         <slot />

@@ -2,6 +2,18 @@
 
 This register defines the release checks from work item 03 of the [migration plan](../docs/pocketbase-migration-plan.md). Operations records the exact release image digest and configuration revision with each rehearsal. Use synthetic fixtures for automated runs. Keep actual QuickBooks source files and financial evidence in restricted storage and record only their evidence references here.
 
+## US-only scope change
+
+Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk.
+
+- Removed Canadian statutory payroll calculations and verification, Canadian payroll remittances, year-end slips and Record of Employment routes, reports and export tooling. The default calculator withholds zero and posts net pay as gross pay less explicit deductions.
+- Preserved employee profiles, encrypted employee tax IDs, earnings, deductions, recurring items, pay runs, YTD, accruals, posting accounts and payroll checks.
+- Removed Canadian GIFI, CCA and statutory tax reporting, Canadian official donation receipts and charity reporting, and UK VAT and statutory accounts from the report catalog. US 1099, generic sales tax and foreign currencies remain in scope.
+- Removed French UI, language switching, document locale settings and retired help pages. Deleted migrations 1795700116, 1795700117 and 1795700118 and removed country-specific fields from the shared migrations.
+- Retired 38 parity rows with owner approval. The required fixture set uses `mixed-currency-us`, `us-payroll` and `us-1099` for these areas.
+
+The dated implementation evidence below records the previous scope. US payroll withholding, FICA and W-2 follow parity.
+
 ## Phase 0 evidence
 
 Work item 00 has a [scope manifest](parity-manifest.yaml) with 675 rows and 663 release-blocking rows. The source and structure check passes with `python3 migration/check_parity_manifest.py`. The same command with `--release` fails while implementation tests, fixture availability, and approvals are still pending.
@@ -541,7 +553,7 @@ The baseline Canada and Québec verification suite matched 391 reference
 amounts across 117 cases and identified 545 components awaiting reference
 values. The binary exposed commands to check that matrix and rederive
 28 contribution maxima.
-[Payroll verification tests](../internal/payroll/engine_test.go)
+Historical source and tests are preserved on `pocketbase-ca-uk`.
 
 The staff GIFI download uses chart mappings and exact-cent accrual balances.
 It folds prior and current earnings into equity, refuses an unmapped
@@ -550,7 +562,7 @@ records with CRLF. The release still needs editable GIFI mapping, the
 complete company header fields, the report UI, and a tax-software
 import rehearsal. T4A XML, US 1099 and UK statutory exports
 remain open.
-[GIFI export regression](../internal/ledger/gifi_test.go)
+Historical source and tests are preserved on `pocketbase-ca-uk`.
 
 The staff Profit and Loss and Balance Sheet endpoints accept prior-period
 and prior-year comparisons. The current and comparative reports use the same
@@ -575,8 +587,7 @@ adds QPP2, employer contributions and the earnings used for annual limits.
 `TestLaravelPayrollCalculationReferences` matched 2,106 amounts across 117
 cases. The embedded federal and provincial tables matched Laravel's tables,
 and `TestLoadedPayrollConstants` rederived 28 contribution ceilings.
-[Oracle exporter](oracles/bin/export-payroll-references.php) ·
-[Calculation tests](../internal/payroll/engine_test.go)
+Historical source and tests are preserved on `pocketbase-ca-uk`.
 
 Staff can calculate, recalculate, post and void pay runs. A posting checks
 earlier calculations, the saved year-to-date basis and annual caps. Manual
@@ -597,8 +608,7 @@ schema validation remains open. `payroll:verify-slip-templates` uses Python 3
 and PyMuPDF and verified 68 field impressions on each shipped T4 template.
 `payroll:backfill-accounts` creates missing Canadian payroll accounts and
 preserves existing accounts.
-[XML tests](../internal/payroll/slip_xml_test.go) ·
-[Template command test](../internal/maintenance/payroll_templates_test.go)
+Historical source and tests are preserved on `pocketbase-ca-uk`.
 
 Migration `1795700118` upgrades the earlier SIN format. Configure a 32-byte
 secret with `LINELEDGER_PAYROLL_SIN_KEY` or use the key passed to PocketBase

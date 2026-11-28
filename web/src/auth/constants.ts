@@ -25,7 +25,6 @@ export const COMPANY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const ME_PATH = '/api/lineledger/me'
 
 export const AUTH_STORAGE_PREFIX = 'll.auth.'
-export const LOCALE_STORAGE_KEY = 'll.locale'
 export const PORTAL_COMPANY_PREFIX = 'll.portal.'
 
 export function authStorageKey(audience: Audience): string {

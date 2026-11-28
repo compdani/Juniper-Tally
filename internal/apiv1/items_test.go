@@ -38,7 +38,7 @@ func (a *apiTest) seedItemFixture() itemFixture {
 		equity:  a.journalAccount(a.company.Id, 505, "3000", "Opening Balance Equity", "equity", "equity", "credit", ""),
 	}
 	payable := a.journalAccount(a.company.Id, 506, "2200", "Tax Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", payable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", payable.Id)
 	f.gst = a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	f.pst = a.journalTaxCode(a.company.Id, agency.Id, 702, "PST", "PST 7%", "7", true)
 	return f
@@ -315,7 +315,7 @@ func TestItemValidationTenantScopesAndServerManagedFields(t *testing.T) {
 	other := a.createCompany("second")
 	foreignIncome := a.journalAccount(other.Id, 951, "4000", "Foreign Sales", "income", "income", "credit", "")
 	foreignPayable := a.journalAccount(other.Id, 952, "2200", "Foreign Tax Payable", "liability", "tax_payable", "credit", "")
-	foreignAgency := a.journalTaxAgency(other.Id, 953, "Foreign CRA", foreignPayable.Id)
+	foreignAgency := a.journalTaxAgency(other.Id, 953, "Foreign State Revenue", foreignPayable.Id)
 	foreignTax := a.journalTaxCode(other.Id, foreignAgency.Id, 954, "FOREIGN", "Foreign Tax", "5", true)
 	inactive := a.save(ledger.CollectionAccounts, map[string]any{
 		"company": a.company.Id, "public_id": 507, "code": "4099", "name": "Inactive Sales",

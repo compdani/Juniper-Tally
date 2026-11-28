@@ -2,7 +2,6 @@
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { signOut } from '@/auth/session'
-import LocaleSwitch from '@/components/LocaleSwitch.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -27,7 +26,6 @@ async function onSignOut(): Promise<void> {
           <RouterLink to="/docs/getting-started" class="underline-offset-2 hover:underline">{{ t('docsTitle') }}</RouterLink>
           <RouterLink to="/settings/profile" class="underline-offset-2 hover:underline">{{ t('profile') }}</RouterLink>
         </nav>
-        <LocaleSwitch />
         <button type="button" class="text-sm underline-offset-2 hover:underline" @click="onSignOut">
           {{ t('signOut') }}
         </button>

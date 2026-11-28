@@ -6,7 +6,6 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ExpensesApiError, type ExpenseOptions, type ExpenseResult, type ExpensesApi } from '@/expenses/api'
 import type { ExpenseEditLocks } from '@/expenses/editLock'
 import { en } from '@/i18n/en'
-import { fr } from '@/i18n/fr'
 import ExpensesView from '@/views/ExpensesView.vue'
 
 const options: ExpenseOptions = {
@@ -96,7 +95,7 @@ function heldLocks(): ExpenseEditLocks {
   }
 }
 
-async function mountAt(path: string, api: ExpensesApi, locale: 'en' | 'fr' = 'en', locks: ExpenseEditLocks = heldLocks()) {
+async function mountAt(path: string, api: ExpensesApi, locks: ExpenseEditLocks = heldLocks()) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -108,7 +107,7 @@ async function mountAt(path: string, api: ExpensesApi, locale: 'en' | 'fr' = 'en
   })
   await router.push(path)
   await router.isReady()
-  const i18n = createI18n({ legacy: false, locale, messages: { en, fr } })
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(ExpensesView, { props: { api, locks }, global: { plugins: [router, i18n] } })
   await flushPromises()
   return wrapper
@@ -153,13 +152,6 @@ describe('ExpensesView', () => {
       limit: 25,
       offset: 0,
     })
-  })
-
-  it('uses the French expense title', async () => {
-    const fake = makeApi()
-    const wrapper = await mountAt('/acme/expenses', fake.api, 'fr')
-    expect(wrapper.get('h1').text()).toBe('Dépenses')
-    expect(wrapper.get('[data-testid="new-expense"]').text()).toBe('Nouvelle dépense')
   })
 
   it('saves a name-only draft with an explicit zero tax override', async () => {
@@ -292,7 +284,7 @@ describe('ExpensesView', () => {
     const fake = makeApi()
     const locks = heldLocks()
     fake.getExpense.mockResolvedValue(expense({ payment_account_id: 8, currency_code: 'USD', fx_rate: '1.35' }))
-    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, 'en', locks)
+    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, locks)
     expect((wrapper.get('[data-testid="expense-fx-rate"]').element as HTMLInputElement).value).toBe('1.35')
     expect(locks.acquire).toHaveBeenCalledWith('acme', 'expense-record-9')
     await wrapper.get('[data-testid="save-draft"]').trigger('click')
@@ -314,7 +306,7 @@ describe('ExpensesView', () => {
       message: 'Quinn is editing this expense. Try again when they are done.',
       holder_name: 'Quinn',
     }))
-    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, 'en', locks)
+    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, locks)
     expect(wrapper.get('[data-testid="expense-lock-blocked"]').text()).toContain('Quinn')
     expect(wrapper.find('[data-testid="expense-form"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="expense-lock-takeover"]').exists()).toBe(false)
@@ -329,7 +321,7 @@ describe('ExpensesView', () => {
       version: 'v'.repeat(20),
       changed_at_ms: Date.now() + 60_000,
     }))
-    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, 'en', locks)
+    const wrapper = await mountAt('/acme/expenses/9/edit', fake.api, locks)
     expect(fake.getExpense).toHaveBeenCalledTimes(2)
     wrapper.get('[data-testid="expense-form"]')
     wrapper.unmount()
@@ -344,7 +336,7 @@ describe('ExpensesView', () => {
         last_active_ms: 1,
       },
     }))
-    const show = await mountAt('/acme/expenses/9', fake.api, 'en', locks)
+    const show = await mountAt('/acme/expenses/9', fake.api, locks)
     expect(show.get('[data-testid="expense-lock-banner"]').text()).toContain('Quinn')
     await show.get('[data-testid="expense-lock-takeover"]').trigger('click')
     await flushPromises()

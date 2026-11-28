@@ -151,7 +151,7 @@ func expectStatus(t testing.TB, res httpRes, want int, label string) {
 	}
 }
 
-func (e *testEnv) createStaff(name, email, locale string, active, verified, siteAdmin bool) *core.Record {
+func (e *testEnv) createStaff(name, email, _ string, active, verified, siteAdmin bool) *core.Record {
 	e.t.Helper()
 	col, err := e.app.FindCachedCollectionByNameOrId(auth.CollectionUsers)
 	if err != nil {
@@ -163,9 +163,6 @@ func (e *testEnv) createStaff(name, email, locale string, active, verified, site
 	rec.SetPassword(testStaffPass)
 	rec.Set("active", active)
 	rec.Set("site_admin", siteAdmin)
-	if locale != "" {
-		rec.Set("locale", locale)
-	}
 	rec.SetVerified(verified)
 	if err := e.app.Save(rec); err != nil {
 		e.t.Fatalf("create staff %q: %v", email, err)
@@ -222,7 +219,6 @@ func (e *testEnv) createCompany(name, slug string, active, setupComplete bool) *
 	rec.Set("fiscal_year_start_month", 1)
 	rec.Set("active", active)
 	rec.Set("currency_code", "CAD")
-	rec.Set("locale", "en")
 	rec.Set("organization_type", "for_profit")
 	if setupComplete {
 		rec.Set("setup_completed_at", time.Now().UTC())
@@ -255,7 +251,7 @@ func (e *testEnv) createMembership(companyID, userID string, role auth.CompanyRo
 	return rec
 }
 
-func (e *testEnv) enrollVerifiedPortal(audience auth.PortalAudience, companyID, contactRef, email, name, locale string) (*core.Record, *core.Record) {
+func (e *testEnv) enrollVerifiedPortal(audience auth.PortalAudience, companyID, contactRef, email, name, _ string) (*core.Record, *core.Record) {
 	e.t.Helper()
 	res, err := auth.EnrollPortalContact(e.app, auth.EnrollPortalContactInput{
 		Audience:    audience,
@@ -263,7 +259,6 @@ func (e *testEnv) enrollVerifiedPortal(audience auth.PortalAudience, companyID, 
 		ContactRef:  contactRef,
 		Email:       email,
 		DisplayName: name,
-		Locale:      locale,
 	})
 	if err != nil {
 		e.t.Fatalf("enroll portal %s %q: %v", audience, email, err)
@@ -463,7 +458,7 @@ func TestMeEndpointAudiencesRevocationAndIsolation(t *testing.T) {
 		if err := json.Unmarshal(res.body, &body); err != nil {
 			t.Fatalf("unmarshal MeResponse: %v", err)
 		}
-		if body.ID != staff.Id || body.Email != sharedEmail || body.Name != "Shared Staff" || body.Locale != "fr" || body.Audience != "staff" {
+		if body.ID != staff.Id || body.Email != sharedEmail || body.Name != "Shared Staff" || body.Locale != "en" || body.Audience != "staff" {
 			t.Fatalf("unexpected staff /me payload: %+v", body)
 		}
 		wantCompanies := []access.MeCompany{

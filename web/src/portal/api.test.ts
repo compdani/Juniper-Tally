@@ -74,15 +74,12 @@ describe('portal API client', () => {
       period_start: '2026-03-01',
       period_end: '2026-03-14',
       pay_date: '2026-03-20',
-      province: 'QC',
       hours: '80',
       regular_pay_cents: 320000,
       vacation_pay_cents: 12800,
       gross_cents: 332800,
-      cpp_cents: 17000,
-      ei_cents: 5500,
-      federal_tax_cents: 42000,
-      provincial_tax_cents: 38000,
+      tax_withheld_cents: 0,
+      employee_deductions_cents: 0,
       net_pay_cents: 230300,
     }
     const { calls, fetchImpl } = installFetch(() => jsonResponse({ items: [stub] }))

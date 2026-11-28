@@ -360,15 +360,15 @@ func TestBankStatementRecordExpenseTaxInclusiveRecoverableAndNonRecoverable(t *t
 	qstPayable := insertBankRecTestAccount(t, env, env.company, 9704, "2210", "QST Payable", "liability", "tax_payable", "credit", "")
 	pstPayable := insertBankRecTestAccount(t, env, env.company, 9705, "2220", "PST Payable", "liability", "tax_payable", "credit", "")
 
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 9721, "CRA / RQ", gstPayable.Id)
-	rqSeparate := insertExpenseTestTaxAgency(t, env.app, companyID, 9722, "Revenu Quebec", qstPayable.Id)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 9721, "State Revenue / RQ", gstPayable.Id)
+	rqSeparate := insertExpenseTestTaxAgency(t, env.app, companyID, 9722, "City Revenue", qstPayable.Id)
 	bcFinance := insertExpenseTestTaxAgency(t, env.app, companyID, 9723, "BC Finance", pstPayable.Id)
 
-	gst := insertExpenseTestTaxCode(t, env.app, companyID, 9731, cra.Id, "GST", "GST 5%", "5", "both", true, true)
-	qstSame := insertExpenseTestTaxCode(t, env.app, companyID, 9732, cra.Id, "QST-SAME", "QST 9.975% (Same Agency)", "9.975", "both", true, true)
+	gst := insertExpenseTestTaxCode(t, env.app, companyID, 9731, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
+	qstSame := insertExpenseTestTaxCode(t, env.app, companyID, 9732, stateAgency.Id, "QST-SAME", "QST 9.975% (Same Agency)", "9.975", "both", true, true)
 	qstSplit := insertExpenseTestTaxCode(t, env.app, companyID, 9733, rqSeparate.Id, "QST-SPLIT", "QST 9.975% (Split Agency)", "9.975", "purchase_only", true, true)
 	pstNonRec := insertExpenseTestTaxCode(t, env.app, companyID, 9734, bcFinance.Id, "PST-NR", "PST 7% Non-Rec", "7", "purchase_only", false, true)
-	hst := insertExpenseTestTaxCode(t, env.app, companyID, 9735, cra.Id, "HST-ON", "HST 13%", "13", "both", true, true)
+	hst := insertExpenseTestTaxCode(t, env.app, companyID, 9735, stateAgency.Id, "HST-ON", "HST 13%", "13", "both", true, true)
 	exempt := insertExpenseTestTaxCode(t, env.app, companyID, 9736, "", "EXEMPT", "Tax Exempt 0%", "0", "both", true, true)
 
 	freshVendor := insertBillTestContact(t, env.app, companyID, 9741, "Quebec Supplier", true, false)
@@ -616,18 +616,18 @@ func TestBankStatementRecordExpenseGuardsLocksAndFiledTaxPeriods(t *testing.T) {
 
 	vendor := insertBillTestContact(t, env.app, companyID, 9811, "Guard Vendor", true, false)
 
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 9821, "CRA", gstPayable.Id)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 9821, "State Revenue", gstPayable.Id)
 	bc := insertExpenseTestTaxAgency(t, env.app, companyID, 9822, "BC", pstPayable.Id)
 
-	insertExpenseTestTaxCode(t, env.app, companyID, 9831, cra.Id, "GST", "GST", "5", "both", true, true)
-	insertExpenseTestTaxCode(t, env.app, companyID, 9832, cra.Id, "OLD", "Inactive", "5", "both", true, false)
-	insertExpenseTestTaxCode(t, env.app, companyID, 9833, cra.Id, "SALE", "Sales Only", "5", "sale_only", true, true)
+	insertExpenseTestTaxCode(t, env.app, companyID, 9831, stateAgency.Id, "GST", "GST", "5", "both", true, true)
+	insertExpenseTestTaxCode(t, env.app, companyID, 9832, stateAgency.Id, "OLD", "Inactive", "5", "both", true, false)
+	insertExpenseTestTaxCode(t, env.app, companyID, 9833, stateAgency.Id, "SALE", "Sales Only", "5", "sale_only", true, true)
 	insertExpenseTestTaxCode(t, env.app, companyID, 9834, "", "NOAG", "Recoverable No Agency", "5", "both", true, true)
 	insertExpenseTestTaxCode(t, env.app, companyID, 9835, bc.Id, "PST", "PST Non-Rec", "7", "purchase_only", false, true)
 
 	otherCo := env.createCompany("Other Tax Co", "other-tax-co", true)
 	otherPay := insertBankRecTestAccount(t, env, otherCo, 9891, "2200", "Other Tax Payable", "liability", "tax_payable", "credit", "")
-	otherAg := insertExpenseTestTaxAgency(t, env.app, otherCo.Id, 9892, "Other CRA", otherPay.Id)
+	otherAg := insertExpenseTestTaxAgency(t, env.app, otherCo.Id, 9892, "Other State Revenue", otherPay.Id)
 	insertExpenseTestTaxCode(t, env.app, otherCo.Id, 9893, otherAg.Id, "OGST", "Other GST", "5", "both", true, true)
 
 	commitRes := stageMatchAndCommitCSV(t, svc, env.actor, companyID, 9801, "guards.csv",
@@ -669,10 +669,10 @@ func TestBankStatementRecordExpenseGuardsLocksAndFiledTaxPeriods(t *testing.T) {
 		t.Fatalf("invalid calls leaked expense rows")
 	}
 
-	// Filed tax return covering 2026-06-01..2026-06-30 on BC (secondary/non-recoverable) AND prepared/voided returns on CRA.
+	// Filed tax return covering 2026-06-01..2026-06-30 on BC (secondary/non-recoverable) AND prepared/voided returns on State Revenue.
 	insertExpenseTestTaxReturn(t, env.app, companyID, 9841, bc.Id, "2026-06-01", "2026-06-30", "filed")
-	insertExpenseTestTaxReturn(t, env.app, companyID, 9842, cra.Id, "2026-06-01", "2026-06-30", "prepared")
-	insertExpenseTestTaxReturn(t, env.app, companyID, 9843, cra.Id, "2026-06-01", "2026-06-30", "voided")
+	insertExpenseTestTaxReturn(t, env.app, companyID, 9842, stateAgency.Id, "2026-06-01", "2026-06-30", "prepared")
+	insertExpenseTestTaxReturn(t, env.app, companyID, 9843, stateAgency.Id, "2026-06-01", "2026-06-30", "voided")
 
 	// Non-recoverable PST as primary in filed period -> ErrTaxPeriodFiled (zero writes).
 	if _, err := svc.RecordBankStatementLine(ctx, env.actor, companyID, ledger.BankStatementLineRecordInput{
@@ -702,7 +702,7 @@ func TestBankStatementRecordExpenseGuardsLocksAndFiledTaxPeriods(t *testing.T) {
 		t.Fatalf("filed tax period refusal leaked vendor defaults")
 	}
 
-	// Prepared and voided returns on CRA do NOT block posting on 2026-06-10!
+	// Prepared and voided returns on State Revenue do NOT block posting on 2026-06-10!
 	// Also test company warn_date (2026-06-25) and lock_date (2026-06-15).
 	env.company.Set("lock_date", "2026-06-15")
 	env.company.Set("warn_date", "2026-06-25")
@@ -737,7 +737,7 @@ func TestBankStatementRecordExpenseGuardsLocksAndFiledTaxPeriods(t *testing.T) {
 		t.Fatalf("warn period refusal leaked expense rows")
 	}
 
-	// Line 2 with ConfirmWarnings=true succeeds (CRA only has prepared/voided returns, not filed).
+	// Line 2 with ConfirmWarnings=true succeeds (State Revenue only has prepared/voided returns, not filed).
 	warnRes, err := svc.RecordBankStatementLine(ctx, env.actor, companyID, ledger.BankStatementLineRecordInput{
 		StatementLineID: line2.ID,
 		AccountID:       9802,
@@ -784,8 +784,8 @@ func TestBankStatementRecordExpenseAuthIdempotencyRollbackAndReconciliation(t *t
 	_ = income
 
 	vendor := insertBillTestContact(t, env.app, companyID, 9911, "Rollback Vendor", true, false)
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 9921, "CRA", gstPayable.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 9931, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 9921, "State Revenue", gstPayable.Id)
+	insertExpenseTestTaxCode(t, env.app, companyID, 9931, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 
 	// Post opening deposit and complete an initial reconciliation.
 	postManualEntryForBankRec(t, svc, env, env.company, "2026-07-01", 9901, 9903, 100000, "July Deposit")
@@ -1022,8 +1022,8 @@ func TestBankStatementRecordExpenseForeignCurrencyParity(t *testing.T) {
 	_ = eurCard
 
 	vendor := insertBillTestContact(t, env.app, companyID, 9961, "US Vendor", true, false)
-	cra := insertExpenseTestTaxAgency(t, env.app, companyID, 9971, "CRA", gstPay.Id)
-	insertExpenseTestTaxCode(t, env.app, companyID, 9972, cra.Id, "GST", "GST 5%", "5", "both", true, true)
+	stateAgency := insertExpenseTestTaxAgency(t, env.app, companyID, 9971, "State Revenue", gstPay.Id)
+	insertExpenseTestTaxCode(t, env.app, companyID, 9972, stateAgency.Id, "GST", "GST 5%", "5", "both", true, true)
 
 	// Banking-only staff (SectionBanking, no SectionVendors) must be able to
 	// record foreign statement expenses through Banking without broadening AP permissions.

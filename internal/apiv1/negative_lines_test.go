@@ -59,7 +59,7 @@ func TestInvoiceV1NegativeLinePostsRepostsAndVoids(t *testing.T) {
 	customer := setupInvoiceBooks(t, a)
 	discounts := a.bankRecAccount(a.company.Id, 4100, "4100", "Discounts", "income", "income", "credit", "")
 	payable := a.bankRecAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", payable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", payable.Id)
 	a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	contactID := int64(customer.GetInt("public_id"))
 

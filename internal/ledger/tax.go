@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math/big"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +18,6 @@ import (
 )
 
 const (
-	CollectionCCAPools    = access.CollectionCCAPools
 	CollectionTaxAgencies = access.CollectionTaxAgencies
 	CollectionTaxCodes    = access.CollectionTaxCodes
 	CollectionTaxReturns  = access.CollectionTaxReturns
@@ -27,7 +25,6 @@ const (
 	taxAgencySeqScope = "tax_agencies.public_id"
 	taxCodeSeqScope   = "tax_codes.public_id"
 	taxReturnSeqScope = "tax_returns.public_id"
-	ccaPoolSeqScope   = "cca_pools.public_id"
 
 	taxReturnPrepared = "prepared"
 	taxReturnFiled    = "filed"
@@ -38,13 +35,10 @@ const (
 	auditActionTaxReturnPrepared = "tax_return.prepared"
 	auditActionTaxReturnFiled    = "tax_return.filed"
 	auditActionTaxReturnVoided   = "tax_return.voided"
-	auditActionCCAPoolCreated    = "cca_pool.created"
-	auditActionCCAPoolUpdated    = "cca_pool.updated"
 
 	auditResourceTaxAgency = "tax_agency"
 	auditResourceTaxCode   = "tax_code"
 	auditResourceTaxReturn = "tax_return"
-	auditResourceCCAPool   = "cca_pool"
 
 	taxSourceKind = "tax_return"
 
@@ -70,16 +64,6 @@ var taxWriteAuthOptions = access.CompanyAuthOptions{
 		access.ActorWorker,
 	},
 	AllSections: []auth.Section{auth.SectionAccounting},
-}
-
-var ccaReadAuthOptions = access.CompanyAuthOptions{
-	AllowedAudiences: []access.ActorKind{
-		access.ActorStaff,
-		access.ActorAPIKey,
-		access.ActorIntegration,
-		access.ActorWorker,
-	},
-	AnySection: []auth.Section{auth.SectionAccounting, auth.SectionReports},
 }
 
 // TaxAgencyInput creates one company tax agency.
@@ -152,64 +136,6 @@ type TaxReturnResult struct {
 	Updated          string `json:"updated"`
 }
 
-// CCAPoolResult is one opening UCC pool for a tax year and CCA class.
-type CCAPoolResult struct {
-	ID              int64  `json:"id"`
-	TaxYear         int    `json:"tax_year"`
-	CCAClass        string `json:"cca_class"`
-	OpeningUCCCents int64  `json:"opening_ucc_cents"`
-	Created         string `json:"created"`
-	Updated         string `json:"updated"`
-}
-
-// CCAScheduleRow is one class on the T2125 Area A schedule.
-type CCAScheduleRow struct {
-	Class          string  `json:"class"`
-	Label          string  `json:"label"`
-	Rate           float64 `json:"rate"`
-	OpeningCents   int64   `json:"opening_cents"`
-	AdditionsCents int64   `json:"additions_cents"`
-	CCACents       int64   `json:"cca_cents"`
-	ClosingCents   int64   `json:"closing_cents"`
-}
-
-// CCAScheduleReport is the capital cost allowance schedule for one tax year.
-type CCAScheduleReport struct {
-	TaxYear       int              `json:"tax_year"`
-	Rows          []CCAScheduleRow `json:"rows"`
-	TotalCCACents int64            `json:"total_cca_cents"`
-}
-
-type ccaClassDef struct {
-	code  string
-	label string
-	num   int64
-	den   int64
-	rate  float64
-}
-
-// ccaClasses mirrors app/Enums/CcaClass.php rates and labels, in enum order.
-var ccaClasses = []ccaClassDef{
-	{code: "1", label: "Class 1 — Buildings (4%)", num: 4, den: 100, rate: 0.04},
-	{code: "8", label: "Class 8 — Furniture & equipment (20%)", num: 20, den: 100, rate: 0.20},
-	{code: "10", label: "Class 10 — Vehicles & general equipment (30%)", num: 30, den: 100, rate: 0.30},
-	{code: "10.1", label: "Class 10.1 — Passenger vehicles (30%)", num: 30, den: 100, rate: 0.30},
-	{code: "12", label: "Class 12 — Tools, software, small assets (100%)", num: 100, den: 100, rate: 1},
-	{code: "14.1", label: "Class 14.1 — Goodwill & intangibles (5%)", num: 5, den: 100, rate: 0.05},
-	{code: "43", label: "Class 43 — Manufacturing equipment (30%)", num: 30, den: 100, rate: 0.30},
-	{code: "50", label: "Class 50 — Computer hardware & systems software (55%)", num: 55, den: 100, rate: 0.55},
-	{code: "53", label: "Class 53 — Manufacturing machinery (50%)", num: 50, den: 100, rate: 0.50},
-}
-
-func ccaClassByCode(code string) (ccaClassDef, bool) {
-	for _, class := range ccaClasses {
-		if class.code == code {
-			return class, true
-		}
-	}
-	return ccaClassDef{}, false
-}
-
 // SaveTaxAgency allocates a tax agency public id and records an audit row.
 func (s *Service) SaveTaxAgency(ctx context.Context, actor *access.Principal, companyID string, input TaxAgencyInput) (TaxAgencyResult, error) {
 	var result TaxAgencyResult
@@ -271,28 +197,6 @@ func (s *Service) EnsureTaxPeriodNotFiled(ctx context.Context, actor *access.Pri
 	return s.runTaxTx(ctx, "tax period lock", func(txApp core.App) error {
 		return s.ensureTaxPeriodNotFiledInTx(txApp, actor, companyID, taxCodePublicIDs, entryDate)
 	})
-}
-
-// UpsertCCAPool saves the opening UCC for one company, tax year, and CCA class.
-func (s *Service) UpsertCCAPool(ctx context.Context, actor *access.Principal, companyID string, taxYear int, ccaClass string, openingUCCCents Cents) (CCAPoolResult, error) {
-	var result CCAPoolResult
-	err := s.runTaxTx(ctx, "cca pool upsert", func(txApp core.App) error {
-		var err error
-		result, err = s.upsertCCAPoolInTx(txApp, actor, companyID, taxYear, ccaClass, openingUCCCents)
-		return err
-	})
-	return result, err
-}
-
-// CCASchedule builds the T2125 Area A schedule for taxYear.
-func (s *Service) CCASchedule(ctx context.Context, actor *access.Principal, companyID string, taxYear int) (CCAScheduleReport, error) {
-	var result CCAScheduleReport
-	err := s.runTaxTx(ctx, "cca schedule", func(txApp core.App) error {
-		var err error
-		result, err = s.ccaScheduleInTx(txApp, actor, companyID, taxYear)
-		return err
-	})
-	return result, err
 }
 
 func (s *Service) runTaxTx(ctx context.Context, label string, fn func(txApp core.App) error) error {
@@ -722,240 +626,6 @@ func (s *Service) ensureTaxPeriodNotFiledInTx(txApp core.App, actor *access.Prin
 	return nil
 }
 
-func (s *Service) upsertCCAPoolInTx(txApp core.App, actor *access.Principal, companyID string, taxYear int, ccaClass string, openingUCCCents Cents) (CCAPoolResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, taxWriteAuthOptions)
-	if err != nil {
-		return CCAPoolResult{}, err
-	}
-	if taxYear < 2000 || taxYear > 2100 {
-		return CCAPoolResult{}, fmt.Errorf("%w: tax_year must be from 2000 through 2100", ErrInvalidDocument)
-	}
-	classCode := strings.TrimSpace(ccaClass)
-	if _, ok := ccaClassByCode(classCode); !ok {
-		return CCAPoolResult{}, fmt.Errorf("%w: unknown CCA class %q", ErrInvalidDocument, classCode)
-	}
-	if openingUCCCents < 0 {
-		return CCAPoolResult{}, fmt.Errorf("%w: opening UCC cannot be negative", ErrInvalidDocument)
-	}
-	if _, err := NewCents(int64(openingUCCCents)); err != nil {
-		return CCAPoolResult{}, err
-	}
-	existing, err := txApp.FindFirstRecordByFilter(
-		CollectionCCAPools,
-		"company = {:company} && tax_year = {:year} && cca_class = {:class}",
-		dbx.Params{"company": tenant.Company.Id, "year": taxYear, "class": classCode},
-	)
-	nowUTC := time.Now().UTC()
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return CCAPoolResult{}, err
-	}
-	if err == nil && existing != nil {
-		existing.Set("opening_ucc_cents", int64(openingUCCCents))
-		if err := txApp.Save(existing); err != nil {
-			return CCAPoolResult{}, fmt.Errorf("update cca pool: %w", err)
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, auditActionCCAPoolUpdated, auditResourceCCAPool, existing.Id, map[string]any{
-			"id":                int64(existing.GetFloat("public_id")),
-			"tax_year":          taxYear,
-			"cca_class":         classCode,
-			"opening_ucc_cents": int64(openingUCCCents),
-		}); err != nil {
-			return CCAPoolResult{}, err
-		}
-		return ccaPoolResult(existing), nil
-	}
-	publicID, err := NextSequence(txApp, ccaPoolSeqScope)
-	if err != nil {
-		return CCAPoolResult{}, err
-	}
-	col, err := txApp.FindCollectionByNameOrId(CollectionCCAPools)
-	if err != nil {
-		return CCAPoolResult{}, err
-	}
-	rec := core.NewRecord(col)
-	rec.Set("public_id", publicID)
-	rec.Set("company", tenant.Company.Id)
-	rec.Set("tax_year", taxYear)
-	rec.Set("cca_class", classCode)
-	rec.Set("opening_ucc_cents", int64(openingUCCCents))
-	if err := txApp.Save(rec); err != nil {
-		if isUniqueConstraintError(err) {
-			return CCAPoolResult{}, fmt.Errorf("%w: cca pool insert race: %w", errRetryableTxRace, err)
-		}
-		return CCAPoolResult{}, fmt.Errorf("save cca pool: %w", err)
-	}
-	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, auditActionCCAPoolCreated, auditResourceCCAPool, rec.Id, map[string]any{
-		"id":                publicID,
-		"tax_year":          taxYear,
-		"cca_class":         classCode,
-		"opening_ucc_cents": int64(openingUCCCents),
-	}); err != nil {
-		return CCAPoolResult{}, err
-	}
-	return ccaPoolResult(rec), nil
-}
-
-func (s *Service) ccaScheduleInTx(txApp core.App, actor *access.Principal, companyID string, taxYear int) (CCAScheduleReport, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, ccaReadAuthOptions)
-	if err != nil {
-		return CCAScheduleReport{}, err
-	}
-	if taxYear < 2000 || taxYear > 2100 {
-		return CCAScheduleReport{}, fmt.Errorf("%w: tax_year must be from 2000 through 2100", ErrInvalidDocument)
-	}
-	start := fmt.Sprintf("%04d-01-01", taxYear)
-	end := fmt.Sprintf("%04d-12-31", taxYear)
-	openings, err := loadCCAOpenings(txApp, tenant.Company.Id, taxYear)
-	if err != nil {
-		return CCAScheduleReport{}, err
-	}
-	additions, err := loadCCAAdditions(txApp, tenant.Company.Id, start, end)
-	if err != nil {
-		return CCAScheduleReport{}, err
-	}
-	rows := make([]CCAScheduleRow, 0)
-	var total int64
-	for _, class := range ccaClasses {
-		opening := openings[class.code]
-		added := additions[class.code]
-		if opening == 0 && added == 0 {
-			continue
-		}
-		row, err := ccaRow(class, opening, added)
-		if err != nil {
-			return CCAScheduleReport{}, err
-		}
-		next, err := Cents(total).Add(Cents(row.CCACents))
-		if err != nil {
-			return CCAScheduleReport{}, err
-		}
-		total = int64(next)
-		rows = append(rows, row)
-	}
-	return CCAScheduleReport{TaxYear: taxYear, Rows: rows, TotalCCACents: total}, nil
-}
-
-func ccaRow(class ccaClassDef, opening, additions int64) (CCAScheduleRow, error) {
-	// Half-year rule from CcaCalculator: the rate applies to the base less
-	// half of the non-negative additions, using integer division.
-	halfYear := int64(0)
-	if additions > 0 {
-		halfYear = additions / 2
-	}
-	baseCents, err := Cents(opening).Add(Cents(additions))
-	if err != nil {
-		return CCAScheduleRow{}, err
-	}
-	base := int64(baseCents)
-	adjusted := base - halfYear
-	cca := int64(0)
-	if adjusted > 0 {
-		cca, err = roundHalfUpFraction(adjusted, class.num, class.den)
-		if err != nil {
-			return CCAScheduleRow{}, err
-		}
-	}
-	if cca < 0 {
-		cca = 0
-	}
-	if base >= 0 && cca > base {
-		cca = base
-	}
-	if base < 0 {
-		cca = 0
-	}
-	closing, err := Cents(base).Add(Cents(-cca))
-	if err != nil {
-		return CCAScheduleRow{}, err
-	}
-	return CCAScheduleRow{
-		Class:          class.code,
-		Label:          class.label,
-		Rate:           class.rate,
-		OpeningCents:   opening,
-		AdditionsCents: additions,
-		CCACents:       cca,
-		ClosingCents:   int64(closing),
-	}, nil
-}
-
-func roundHalfUpFraction(amount, numerator, denominator int64) (int64, error) {
-	if amount < 0 || numerator < 0 || denominator <= 0 {
-		return 0, fmt.Errorf("%w: invalid CCA rounding inputs", ErrInvalidDocument)
-	}
-	if amount == 0 || numerator == 0 {
-		return 0, nil
-	}
-	prod := new(big.Int).Mul(big.NewInt(amount), big.NewInt(numerator))
-	prod.Add(prod, big.NewInt(denominator/2))
-	prod.Quo(prod, big.NewInt(denominator))
-	if !prod.IsInt64() {
-		return 0, ErrAmountRange
-	}
-	return prod.Int64(), nil
-}
-
-func loadCCAOpenings(txApp core.App, companyID string, taxYear int) (map[string]int64, error) {
-	var rows []struct {
-		Class string  `db:"cca_class"`
-		Cents float64 `db:"opening_ucc_cents"`
-	}
-	err := txApp.DB().NewQuery(`
-		SELECT cca_class, opening_ucc_cents
-		FROM ` + CollectionCCAPools + `
-		WHERE company = {:company} AND tax_year = {:year}
-	`).Bind(dbx.Params{"company": companyID, "year": taxYear}).All(&rows)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		cents, err := CentsFromRecord(row.Cents)
-		if err != nil {
-			return nil, err
-		}
-		out[row.Class] = int64(cents)
-	}
-	return out, nil
-}
-
-func loadCCAAdditions(txApp core.App, companyID, start, end string) (map[string]int64, error) {
-	var rows []struct {
-		Class string  `db:"cca_class"`
-		Cents float64 `db:"cost_cents"`
-	}
-	err := txApp.DB().NewQuery(`
-		SELECT category.cca_class AS cca_class, asset.cost_cents AS cost_cents
-		FROM ` + CollectionAssets + ` AS asset
-		INNER JOIN ` + CollectionAssetCategories + ` AS category ON category.id = asset.asset_category
-		WHERE asset.company = {:company}
-		  AND category.company = {:company}
-		  AND category.cca_class != ''
-		  AND asset.deleted_at = ''
-		  AND asset.in_service_date >= {:start}
-		  AND asset.in_service_date <= {:end}
-	`).Bind(dbx.Params{"company": companyID, "start": start, "end": end}).All(&rows)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]int64)
-	for _, row := range rows {
-		if _, ok := ccaClassByCode(row.Class); !ok {
-			continue
-		}
-		cents, err := CentsFromRecord(row.Cents)
-		if err != nil {
-			return nil, err
-		}
-		next, err := Cents(out[row.Class]).Add(cents)
-		if err != nil {
-			return nil, err
-		}
-		out[row.Class] = int64(next)
-	}
-	return out, nil
-}
-
 func computeTaxFigures(txApp core.App, companyID, agencyID, start, end string, adjustments int64) (sales, inputTax, net int64, err error) {
 	invoiceTax, err := sumTaxCents(txApp, `
 		SELECT tax_cents AS cents
@@ -996,7 +666,7 @@ func computeTaxFigures(txApp core.App, companyID, agencyID, start, end string, a
 		  AND bill.status = 'posted'
 		  AND bill.deleted_at = ''
 		  AND bill.bill_date BETWEEN {:start} AND {:end}
-		  AND (bill.currency_code = '' OR bill.currency_code = COALESCE(NULLIF(company.currency_code, ''), 'CAD'))
+		  AND (bill.currency_code = '' OR bill.currency_code = COALESCE(NULLIF(company.currency_code, ''), 'USD'))
 	`, dbx.Params{"company": companyID, "start": start, "end": end})
 	if err != nil {
 		return 0, 0, 0, err
@@ -1321,16 +991,5 @@ func taxReturnResult(txApp core.App, rec *core.Record) TaxReturnResult {
 		FiledAt:          filedAt,
 		Created:          rec.GetDateTime("created").String(),
 		Updated:          rec.GetDateTime("updated").String(),
-	}
-}
-
-func ccaPoolResult(rec *core.Record) CCAPoolResult {
-	return CCAPoolResult{
-		ID:              int64(rec.GetFloat("public_id")),
-		TaxYear:         rec.GetInt("tax_year"),
-		CCAClass:        rec.GetString("cca_class"),
-		OpeningUCCCents: int64(rec.GetFloat("opening_ucc_cents")),
-		Created:         rec.GetDateTime("created").String(),
-		Updated:         rec.GetDateTime("updated").String(),
 	}
 }

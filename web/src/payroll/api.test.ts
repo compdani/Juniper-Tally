@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   PAY_FREQUENCIES,
-  PROVINCES,
   PayrollApiError,
   createPayrollApi,
   type PayRunResult,
@@ -70,52 +69,39 @@ function payRun(id: number, overrides: Partial<PayRunResult> = {}): PayRunResult
 }
 
 describe('payroll API client', () => {
-  it('saves an employee profile with SIN and never exposes it in the result', async () => {
+  it('saves an employee profile with a tax ID and never exposes it in the result', async () => {
     const { api, calls } = client(() =>
       jsonResponse({
         id: 7,
         contact_id: 22,
-        province: 'QC',
         pay_frequency: 'biweekly',
         pay_type: 'salary',
         rate_cents: 250000,
-        federal_td1_cents: 0,
-        provincial_td1_cents: 0,
         vacation_rate_bps: 400,
-        cpp_exempt: false,
-        ei_exempt: false,
-        qpip_exempt: false,
-        has_sin: true,
+        has_tax_id: true,
         active: true,
       }),
     )
 
     const result = await api.saveEmployeePayrollProfile('acme', {
       contact_id: 22,
-      province: 'QC',
       pay_frequency: 'biweekly',
       pay_type: 'salary',
       rate_cents: 250000,
-      federal_td1_cents: 0,
-      provincial_td1_cents: 0,
       vacation_rate_bps: 400,
-      cpp_exempt: false,
-      ei_exempt: false,
-      qpip_exempt: false,
-      sin: '046 454 286',
+      tax_id: 'TEST-ID-042',
       active: true,
     })
 
-    expect(result.has_sin).toBe(true)
-    expect(result).not.toHaveProperty('sin')
+    expect(result.has_tax_id).toBe(true)
+    expect(result).not.toHaveProperty('tax_id')
     expect(calls[0].url).toBe(`${BASE}/payroll/profiles`)
     expect(calls[0].method).toBe('POST')
     expect(calls[0].headers.get('authorization')).toBe('Bearer staff-token')
     expect(calls[0].headers.get('content-type')).toBe('application/json')
     expect(JSON.parse(String(calls[0].body))).toMatchObject({
       contact_id: 22,
-      province: 'QC',
-      sin: '046 454 286',
+      tax_id: 'TEST-ID-042',
       vacation_rate_bps: 400,
     })
   })
@@ -168,8 +154,6 @@ describe('payroll API client', () => {
     const result = await api.postPayRun('acme', 11, {
       wages_expense_account_id: 40,
       employer_tax_expense_account_id: 41,
-      cpp_payable_account_id: 50,
-      ei_payable_account_id: 51,
       income_tax_payable_account_id: 52,
       net_pay_clearing_account_id: 10,
     })
@@ -180,8 +164,6 @@ describe('payroll API client', () => {
     expect(JSON.parse(String(calls[0].body))).toEqual({
       wages_expense_account_id: 40,
       employer_tax_expense_account_id: 41,
-      cpp_payable_account_id: 50,
-      ei_payable_account_id: 51,
       income_tax_payable_account_id: 52,
       net_pay_clearing_account_id: 10,
     })
@@ -204,24 +186,24 @@ describe('tax API client', () => {
     const { api, calls } = client((call) =>
       call.method === 'POST'
         ? jsonResponse(
-            { id: 4, name: 'CRA', registration_number: '123', liability_account_id: 50, is_active: true },
+            { id: 4, name: 'State Revenue', registration_number: '123', liability_account_id: 50, is_active: true },
             201,
           )
         : jsonResponse({
             items: [
-              { id: 3, name: 'Revenu Québec', registration_number: '', liability_account_id: 51, is_active: true },
+              { id: 3, name: 'City Revenue', registration_number: '', liability_account_id: 51, is_active: true },
             ],
           }),
     )
 
     const page = await api.listTaxAgencies('acme')
-    expect(page.items[0].name).toBe('Revenu Québec')
+    expect(page.items[0].name).toBe('City Revenue')
     expect(page.items[0].is_active).toBe(true)
     expect(calls[0].url).toBe(`${BASE}/tax-agencies`)
     expect(calls[0].method).toBe('GET')
 
     const created = await api.createTaxAgency('acme', {
-      name: 'CRA',
+      name: 'State Revenue',
       registration_number: '123',
       liability_account_id: 50,
       is_active: true,
@@ -230,7 +212,7 @@ describe('tax API client', () => {
     expect(calls[1].url).toBe(`${BASE}/tax-agencies`)
     expect(calls[1].method).toBe('POST')
     expect(JSON.parse(String(calls[1].body))).toEqual({
-      name: 'CRA',
+      name: 'State Revenue',
       registration_number: '123',
       liability_account_id: 50,
       is_active: true,
@@ -352,41 +334,8 @@ describe('tax API client', () => {
     expect(calls[3].body).toBeUndefined()
   })
 
-  it('loads the CCA schedule for a tax year', async () => {
-    const report = {
-      tax_year: 2026,
-      rows: [
-        {
-          class: '8',
-          label: 'Furniture',
-          rate: 0.2,
-          opening_cents: 100000,
-          additions_cents: 50000,
-          cca_cents: 25000,
-          closing_cents: 125000,
-        },
-      ],
-      total_cca_cents: 25000,
-    }
-    const { api, calls } = client(() => jsonResponse(report))
-
-    const result = await api.getCCASchedule('acme', 2026)
-
-    expect(result.rows[0].cca_cents).toBe(25000)
-    expect(result.rows[0].rate).toBe(0.2)
-    expect(result.total_cca_cents).toBe(25000)
-    const url = new URL(calls[0].url, 'http://line.test')
-    expect(url.pathname).toBe(`${BASE}/reports/cca`)
-    expect(url.searchParams.get('tax_year')).toBe('2026')
-    expect(calls[0].method).toBe('GET')
-  })
-
-  it('loads payroll profiles, remittances and year-end slips', async () => {
-    const { api, calls } = client((call) =>
-      call.url.includes('.xml')
-        ? new Response(new Blob(['<xml />'], { type: 'application/xml' }), { status: 200 })
-        : jsonResponse({ items: [] }),
-    )
+  it('loads payroll profiles and recurring items', async () => {
+    const { api, calls } = client(() => jsonResponse({ items: [] }))
 
     await api.listEmployeeProfiles('acme')
     expect(calls[0].url).toBe(`${BASE}/payroll/profiles`)
@@ -397,57 +346,6 @@ describe('tax API client', () => {
     await api.listPayrollRecurringItems('acme', 22)
     expect(calls[2].url).toBe(`${BASE}/payroll/profiles/22/recurring-items`)
 
-    await api.listPayrollRemittances('acme')
-    expect(calls[3].url).toBe(`${BASE}/payroll/remittances`)
-
-    await api.getPayrollRemittancePreview('acme', 'revenu-quebec', '2026-03-01', '2026-03-31')
-    const previewUrl = new URL(calls[4].url, 'http://line.test')
-    expect(previewUrl.pathname).toBe(`${BASE}/payroll/reports/revenu-quebec`)
-    expect(previewUrl.searchParams.get('period_start')).toBe('2026-03-01')
-    expect(previewUrl.searchParams.get('period_end')).toBe('2026-03-31')
-
-    await api.getPayrollSlips('acme', 't4', 2025)
-    const slipsUrl = new URL(calls[5].url, 'http://line.test')
-    expect(slipsUrl.pathname).toBe(`${BASE}/payroll/reports/t4`)
-    expect(slipsUrl.searchParams.get('year')).toBe('2025')
-
-    await api.setPayrollSlipsFinalized('acme', 'rl1', 2025, true)
-    const finalizeUrl = new URL(calls[6].url, 'http://line.test')
-    expect(finalizeUrl.pathname).toBe(`${BASE}/payroll/reports/rl1/actions/finalize`)
-    expect(finalizeUrl.searchParams.get('year')).toBe('2025')
-    expect(calls[6].method).toBe('POST')
-
-    const blob = await api.downloadPayrollSlipXml('acme', 't4', 2025)
-    expect(blob).toBeInstanceOf(Blob)
-    const xmlUrl = new URL(calls[7].url, 'http://line.test')
-    expect(xmlUrl.pathname).toBe(`${BASE}/payroll/reports/t4.xml`)
-    expect(calls[7].headers.get('authorization')).toBe('Bearer staff-token')
-  })
-
-  it('records and reverses a remittance with its bank account', async () => {
-    const { api, calls } = client(() =>
-      jsonResponse({ id: 9, status: 'paid', total_cents: 35000 }, 201),
-    )
-
-    await api.createPayrollRemittance('acme', {
-      agency: 'cra',
-      period_start: '2026-03-01',
-      period_end: '2026-03-31',
-      due_date: '2026-04-15',
-      payment_date: '2026-04-14',
-      bank_account_id: 10,
-      reference: 'CRA-2',
-    })
-    expect(calls[0].url).toBe(`${BASE}/payroll/remittances`)
-    expect(JSON.parse(String(calls[0].body))).toMatchObject({
-      agency: 'cra',
-      bank_account_id: 10,
-      reference: 'CRA-2',
-    })
-
-    await api.voidPayrollRemittance('acme', 9)
-    expect(calls[1].url).toBe(`${BASE}/payroll/remittances/9/actions/void`)
-    expect(calls[1].method).toBe('POST')
   })
 
   it('surfaces server validation messages and network failures', async () => {
@@ -480,10 +378,4 @@ describe('payroll and tax constants', () => {
     expect(PAY_FREQUENCIES).toEqual(['weekly', 'biweekly', 'semi_monthly', 'monthly'])
   })
 
-  it('includes every province and territory with Quebec', () => {
-    expect(PROVINCES).toHaveLength(13)
-    expect(PROVINCES).toContain('AB')
-    expect(PROVINCES).toContain('QC')
-    expect(PROVINCES).toContain('YT')
-  })
 })

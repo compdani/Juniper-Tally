@@ -32,15 +32,12 @@ const PAY_STUB: PortalPayStub = {
   period_start: '2026-03-01',
   period_end: '2026-03-14',
   pay_date: '2026-03-20',
-  province: 'QC',
   hours: '80',
   regular_pay_cents: 320000,
   vacation_pay_cents: 12800,
   gross_cents: 332800,
-  cpp_cents: 17000,
-  ei_cents: 5500,
-  federal_tax_cents: 42000,
-  provincial_tax_cents: 38000,
+  tax_withheld_cents: 0,
+  employee_deductions_cents: 102500,
   net_pay_cents: 230300,
 }
 
@@ -161,11 +158,11 @@ describe('portal self-service', () => {
     expect(row).toContain('PR-000007')
     expect(row).toContain('2026-03-01 – 2026-03-14')
     expect(row).toContain('2026-03-20')
-    expect(row).toContain('QC')
     expect(row).toContain('80')
     expect(row).toContain('3,200.00')
     expect(row).toContain('128.00')
     expect(row).toContain('3,328.00')
+    expect(row).toContain('1,025.00')
     expect(row).toContain('2,303.00')
     expect(wrapper.find('[data-testid="portal-pay-stubs-empty"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="portal-pay-stubs-error"]').exists()).toBe(false)

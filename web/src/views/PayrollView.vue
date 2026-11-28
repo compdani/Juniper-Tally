@@ -26,30 +26,6 @@ const cards = [
     title: 'payrollHubRuns',
     body: 'payrollHubRunsNote',
   },
-  {
-    name: 'payroll-remittances',
-    testid: 'payroll-hub-remittances',
-    title: 'payrollHubRemittances',
-    body: 'payrollHubRemittancesNote',
-  },
-  {
-    name: 'payroll-t4',
-    testid: 'payroll-hub-t4',
-    title: 'payrollHubT4',
-    body: 'payrollHubT4Note',
-  },
-  {
-    name: 'payroll-rl1',
-    testid: 'payroll-hub-rl1',
-    title: 'payrollHubRl1',
-    body: 'payrollHubRl1Note',
-  },
-  {
-    name: 'payroll-roe',
-    testid: 'payroll-hub-roe',
-    title: 'payrollHubRoe',
-    body: 'payrollHubRoeNote',
-  },
 ] as const
 </script>
 

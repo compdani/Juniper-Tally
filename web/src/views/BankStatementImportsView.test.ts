@@ -16,7 +16,6 @@ import {
   type BankStatementMatchResult,
 } from '@/banking/statementImportApi'
 import { en } from '@/i18n/en'
-import { fr } from '@/i18n/fr'
 import BankStatementImportsView from './BankStatementImportsView.vue'
 
 afterEach(() => {
@@ -288,7 +287,7 @@ async function mountView(
   })
   await router.push(path)
   await router.isReady()
-  const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, fr } })
+  const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
   const wrapper = mount(BankStatementImportsView, {
     props: {
       api: fake.api,

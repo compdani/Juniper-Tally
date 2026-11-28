@@ -8,7 +8,6 @@ import { clearRememberedMe, rememberMe } from '@/auth/session'
 import { BankRulesApiError, type BankRule, type BankRulesApi } from '@/banking/bankRulesApi'
 import type { ContactRecord } from '@/contacts/api'
 import { en } from '@/i18n/en'
-import { fr } from '@/i18n/fr'
 import BankRulesView from './BankRulesView.vue'
 
 afterEach(() => {
@@ -123,7 +122,7 @@ function makeFake(initial: BankRule[] = [rule(), rule({ id: 5, name: 'Old stripe
   return { api, list, listOptions, create, update, remove }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/banking/rules', locale: 'en' | 'fr' = 'en') {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/banking/rules') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -133,7 +132,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/bankin
   })
   await router.push(path)
   await router.isReady()
-  const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, fr } })
+  const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
   const wrapper = mount(BankRulesView, {
     props: { api: fake.api },
     global: { plugins: [router, i18n] },
@@ -288,13 +287,4 @@ describe('BankRulesView', () => {
     expect(wrapper.findAll('[data-testid="bank-rule-row"]')).toHaveLength(1)
   })
 
-  it('uses French labels', async () => {
-    const fake = makeFake([])
-    const { wrapper } = await mountView(fake, '/acme/banking/rules', 'fr')
-    expect(wrapper.text()).toContain('Règles bancaires')
-    expect(wrapper.text()).toContain('Aucune règle bancaire pour l’instant.')
-    await wrapper.get('[data-testid="new-bank-rule"]').trigger('click')
-    expect(wrapper.get('[data-testid="bank-rule-match-type"]').text()).toContain('Commence par')
-    expect(wrapper.get('[data-testid="bank-rule-match-type"]').text()).toContain('Même bénéficiaire')
-  })
 })

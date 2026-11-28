@@ -1,7 +1,3 @@
-/**
- * Bilingual copy for the staff bank-rules editor.
- * The route title key `bankRulesTitle` also lives in web/src/i18n/{en,fr}.ts.
- */
 export const bankRuleMessages = {
   en: {
     bankRulesTitle: 'Bank rules',
@@ -52,58 +48,6 @@ export const bankRuleMessages = {
     bankRulesMatchRegex: 'Matches regex',
     bankRulesMatchMerchantKey: 'Same payee (ignores numbers and dates)',
     bankRulesWhen: '{match} “{pattern}”',
-    bankRulesAccountLabel: '{code} — {name}',
-  },
-  fr: {
-    bankRulesTitle: 'Règles bancaires',
-    bankRulesIntro:
-      'Catégorisez automatiquement les opérations importées dont la description correspond à un motif — et, lorsqu’une règle nomme un fournisseur, enregistrez-les comme dépenses à ce fournisseur. « Toujours faire ceci » sur l’écran d’import écrit aussi des règles ici.',
-    bankRulesBack: 'Retour à la banque',
-    bankRulesLoading: 'Chargement des règles bancaires…',
-    bankRulesNetworkError: 'Juniper Tally est injoignable. Réessayez.',
-    bankRulesUnexpectedError: 'Une erreur est survenue. Réessayez.',
-    bankRulesEmpty: 'Aucune règle bancaire pour l’instant.',
-    bankRulesNew: 'Nouvelle règle',
-    bankRulesEdit: 'Modifier la règle',
-    bankRulesName: 'Nom de la règle',
-    bankRulesMatch: 'Correspondance',
-    bankRulesPattern: 'Motif',
-    bankRulesAccount: 'Catégoriser au compte',
-    bankRulesAccountPlaceholder: '— Choisir —',
-    bankRulesContact: 'Fournisseur / contact (facultatif)',
-    bankRulesContactHint:
-      'Préremplit le bénéficiaire des lignes correspondantes, afin qu’une sortie soit enregistrée comme dépense à ce fournisseur.',
-    bankRulesContactNone: '— Aucun —',
-    bankRulesPriority: 'Priorité',
-    bankRulesPriorityHint:
-      'Les plus petits nombres l’emportent. Égal à bat le même bénéficiaire, puis commence par, contient et l’expression régulière.',
-    bankRulesActive: 'Active',
-    bankRulesInactive: 'Inactive',
-    bankRulesSave: 'Enregistrer',
-    bankRulesCancel: 'Annuler',
-    bankRulesSaved: 'Règle bancaire enregistrée.',
-    bankRulesDelete: 'Supprimer',
-    bankRulesDeleteConfirm: 'Supprimer cette règle?',
-    bankRulesDeleted: 'Règle bancaire supprimée.',
-    bankRulesColPriority: 'Priorité',
-    bankRulesColName: 'Nom',
-    bankRulesColWhen: 'Lorsque la description',
-    bankRulesColAccount: 'Catégoriser vers',
-    bankRulesColVendor: 'Fournisseur',
-    bankRulesColActive: 'Active',
-    bankRulesColActions: 'Actions',
-    bankRulesEditAction: 'Modifier',
-    bankRulesRequiredName: 'Entrez un nom de règle.',
-    bankRulesRequiredPattern: 'Entrez un motif.',
-    bankRulesRequiredAccount: 'Choisissez une catégorie.',
-    bankRulesInvalidPriority: 'La priorité doit être zéro ou un entier positif.',
-    bankRulesNoCategories: 'Aucune catégorie active n’est disponible.',
-    bankRulesMatchContains: 'Contient',
-    bankRulesMatchStartsWith: 'Commence par',
-    bankRulesMatchEquals: 'Égal à',
-    bankRulesMatchRegex: 'Correspond à une expression régulière',
-    bankRulesMatchMerchantKey: 'Même bénéficiaire (ignore les numéros et les dates)',
-    bankRulesWhen: '{match} « {pattern} »',
     bankRulesAccountLabel: '{code} — {name}',
   },
 }

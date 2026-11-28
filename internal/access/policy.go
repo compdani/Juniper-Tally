@@ -20,7 +20,6 @@ const SiteSettingDisabledSections = "disabled_sections"
 const (
 	DefaultLegalTermsVersion   = project.TermsVersion
 	DefaultLegalPrivacyVersion = project.PrivacyVersion
-	DefaultLocale              = "en"
 )
 
 // LegalDocumentRequirement identifies one legal document version that every
@@ -37,10 +36,6 @@ type Options struct {
 	// Defaults to the fork’s current terms and privacy versions.
 	RequiredLegalDocs []LegalDocumentRequirement
 
-	// DefaultLocale is returned when a user or portal account has no explicit
-	// locale stored. Defaults to "en".
-	DefaultLocale string
-
 	// EnforceMaintenance blocks non-site-admin access when site_settings
 	// maintenance_mode is enabled. Defaults to true.
 	EnforceMaintenance bool
@@ -53,7 +48,6 @@ func DefaultOptions() Options {
 			{Key: "terms", Version: DefaultLegalTermsVersion},
 			{Key: "privacy", Version: DefaultLegalPrivacyVersion},
 		},
-		DefaultLocale:      DefaultLocale,
 		EnforceMaintenance: true,
 	}
 }
@@ -62,11 +56,7 @@ func normalizeOptions(opts ...Options) Options {
 	if len(opts) == 0 {
 		return DefaultOptions()
 	}
-	o := opts[0]
-	if o.DefaultLocale == "" {
-		o.DefaultLocale = DefaultLocale
-	}
-	return o
+	return opts[0]
 }
 
 // MaintenanceModeEnabled reports whether site_settings maintenance_mode is on.
@@ -258,19 +248,5 @@ func RouteSections(routeName string) []auth.Section {
 		return []auth.Section{auth.SectionSettings}
 	default:
 		return nil
-	}
-}
-
-func normalizeLocale(raw, fallback string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "en":
-		return "en"
-	case "fr":
-		return "fr"
-	default:
-		if fallback == "fr" {
-			return "fr"
-		}
-		return "en"
 	}
 }

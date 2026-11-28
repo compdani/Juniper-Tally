@@ -1590,7 +1590,7 @@ func voidExpenseInTx(
 func normalizedCompanyHomeCurrency(company *core.Record) string {
 	home := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
 	if home == "" {
-		return "CAD"
+		return "USD"
 	}
 	return home
 }

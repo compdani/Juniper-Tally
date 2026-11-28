@@ -46,7 +46,7 @@ func newNegativeLineFixture(t *testing.T) *negativeLineFixture {
 	expense := env.insertAccount(t, env.company, 9946000, "6000", "Supplies", "expense", "expense", "debit", false)
 
 	agency, err := svc.SaveTaxAgency(ctx, env.actor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "CRA", LiabilityAccountID: accountPublicID(gstPay), IsActive: true,
+		Name: "State Revenue", LiabilityAccountID: accountPublicID(gstPay), IsActive: true,
 	})
 	if err != nil {
 		t.Fatal(err)

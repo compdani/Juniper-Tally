@@ -306,87 +306,6 @@
                 "route": "payroll.reports.register",
                 "companyScoped": true,
                 "path": "/payroll/reports/register"
-            },
-            {
-                "key": "payroll.reports.pd7a",
-                "label": "PD7A Remittance",
-                "description": "Federal source deductions and employer contributions to remit to the CRA.",
-                "icon": "document-chart-bar",
-                "route": "payroll.reports.pd7a",
-                "companyScoped": true,
-                "path": "/payroll/reports/pd7a"
-            },
-            {
-                "key": "payroll.reports.revenu-quebec",
-                "label": "Revenu Québec Remittance",
-                "description": "Quebec source deductions and employer contributions to remit.",
-                "icon": "document-chart-bar",
-                "route": "payroll.reports.revenu-quebec",
-                "companyScoped": true,
-                "path": "/payroll/reports/revenu-quebec"
-            },
-            {
-                "key": "payroll.reports.workers-comp",
-                "label": "Workers' Comp",
-                "description": "Workers' compensation assessable earnings and premiums by province.",
-                "icon": "shield-check",
-                "route": "payroll.reports.workers-comp",
-                "companyScoped": true,
-                "path": "/payroll/reports/workers-comp"
-            },
-            {
-                "key": "payroll.reports.remittances",
-                "label": "Remittance History",
-                "description": "Recorded payroll remittances with their periods and payments.",
-                "icon": "clipboard-document-check",
-                "route": "payroll.reports.remittances",
-                "companyScoped": true,
-                "path": "/payroll/reports/remittances"
-            },
-            {
-                "key": "payroll.reports.t4",
-                "label": "T4 Slips",
-                "description": "Year-end employment income and deductions, one slip per employee.",
-                "icon": "document-text",
-                "route": "payroll.reports.t4",
-                "companyScoped": true,
-                "path": "/payroll/reports/t4"
-            },
-            {
-                "key": "payroll.reports.t4a",
-                "label": "T4A Slips",
-                "description": "Year-end fees-for-services slips for contractors flagged for T4A.",
-                "icon": "document-text",
-                "route": "payroll.reports.t4a",
-                "companyScoped": true,
-                "path": "/payroll/reports/t4a"
-            },
-            {
-                "key": "payroll.reports.rl1",
-                "label": "RL-1 Slips",
-                "description": "Year-end Quebec employment income slips for Quebec employees.",
-                "icon": "document-text",
-                "route": "payroll.reports.rl1",
-                "companyScoped": true,
-                "path": "/payroll/reports/rl1"
-            },
-            {
-                "key": "payroll.reports.roe",
-                "label": "Record of Employment",
-                "description": "ROE generation for employees with an interruption of earnings.",
-                "icon": "document-arrow-down",
-                "route": "payroll.reports.roe",
-                "companyScoped": true,
-                "path": "/payroll/reports/roe"
-            },
-            {
-                "key": "payroll.reports.verification",
-                "label": "Calculation Check",
-                "description": "Recompute posted pay runs against current CRA formulas to verify amounts.",
-                "icon": "check-badge",
-                "route": "payroll.reports.verification",
-                "companyScoped": true,
-                "path": "/payroll/reports/verification"
             }
         ]
     },
@@ -401,15 +320,6 @@
                 "route": "reports.sales-tax",
                 "companyScoped": true,
                 "path": "/reports/sales-tax"
-            },
-            {
-                "key": "reports.vat-return",
-                "label": "VAT Return",
-                "description": "The nine boxes of your VAT return for a quarter, from your books.",
-                "icon": "calculator",
-                "route": "reports.vat-return",
-                "companyScoped": true,
-                "path": "/reports/vat-return"
             },
             {
                 "key": "tax-returns.index",
@@ -433,51 +343,6 @@
                 "route": "reports.trial-balance",
                 "companyScoped": true,
                 "path": "/reports/trial-balance"
-            },
-            {
-                "key": "reports.statutory-accounts",
-                "label": "Statutory Accounts",
-                "description": "Year-end accounts to file — FRS 102 Section 1A or FRS 105 micro-entity — with notes, as a PDF.",
-                "icon": "document-text",
-                "route": "reports.statutory-accounts",
-                "companyScoped": true,
-                "path": "/reports/statutory-accounts"
-            },
-            {
-                "key": "reports.gifi",
-                "label": "GIFI Statement",
-                "description": "CRA T2 balance sheet (S100) and income statement (S125) by GIFI code.",
-                "icon": "document-chart-bar",
-                "route": "reports.gifi",
-                "companyScoped": true,
-                "path": "/reports/gifi"
-            },
-            {
-                "key": "reports.t5013",
-                "label": "T5013 Partnership",
-                "description": "Partnership GIFI Schedules 100/125 plus the partner income allocation.",
-                "icon": "document-chart-bar",
-                "route": "reports.t5013",
-                "companyScoped": true,
-                "path": "/reports/t5013"
-            },
-            {
-                "key": "reports.t2125",
-                "label": "T2125 Business Activities",
-                "description": "Statement of business or professional activities with the capital cost allowance (CCA) schedule.",
-                "icon": "document-chart-bar",
-                "route": "reports.t2125",
-                "companyScoped": true,
-                "path": "/reports/t2125"
-            },
-            {
-                "key": "reports.t3010",
-                "label": "T3010 Summary",
-                "description": "Registered-charity information return figures: receipted donations, revenue, expenditures, and balance-sheet totals.",
-                "icon": "document-chart-bar",
-                "route": "reports.t3010",
-                "companyScoped": true,
-                "path": "/reports/t3010"
             },
             {
                 "key": "reports.general-ledger",

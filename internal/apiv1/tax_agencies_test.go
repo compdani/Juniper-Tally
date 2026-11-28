@@ -101,8 +101,8 @@ func TestTaxAgenciesCRUDMatchesV1Shape(t *testing.T) {
 	}
 
 	full := readData[taxAgencyResource](t, a.request(http.MethodPut, path, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"CRA","registration_number":null,"payable_account_id":%d,"is_active":true}`, int64(2200)), 200))
-	if full.Name != "CRA" || full.RegistrationNumber != nil || !full.IsActive {
+		fmt.Sprintf(`{"name":"State Revenue","registration_number":null,"payable_account_id":%d,"is_active":true}`, int64(2200)), 200))
+	if full.Name != "State Revenue" || full.RegistrationNumber != nil || !full.IsActive {
 		t.Fatalf("unexpected full update: %+v", full)
 	}
 
@@ -110,7 +110,7 @@ func TestTaxAgenciesCRUDMatchesV1Shape(t *testing.T) {
 	a.request(http.MethodGet, path, reader.Plaintext, "", "", 404)
 
 	recreated := readData[taxAgencyResource](t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"CRA","payable_account_id":%d}`, int64(2200)), 201))
+		fmt.Sprintf(`{"name":"State Revenue","payable_account_id":%d}`, int64(2200)), 201))
 	if recreated.ID == created.ID {
 		t.Fatal("hard delete reused the public-id sequence")
 	}
@@ -134,7 +134,7 @@ func TestTaxAgenciesValidationMatchesLegacyRequests(t *testing.T) {
 	a.taxAgencyAccount(other.Id, 9001, "2299", "Foreign Tax Payable")
 
 	created := readData[taxAgencyResource](t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"CRA","payable_account_id":%d}`, int64(2200)), 201))
+		fmt.Sprintf(`{"name":"State Revenue","payable_account_id":%d}`, int64(2200)), 201))
 	path := fmt.Sprintf("%s/%d", taxAgenciesURL, created.ID)
 
 	if errors := readValidation(t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
@@ -170,16 +170,16 @@ func TestTaxAgenciesValidationMatchesLegacyRequests(t *testing.T) {
 		t.Fatal("invalid is_active was not rejected")
 	}
 	if errors := readValidation(t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"CRA","payable_account_id":%d}`, int64(2200)), 422)); len(errors["name"]) == 0 {
+		fmt.Sprintf(`{"name":"State Revenue","payable_account_id":%d}`, int64(2200)), 422)); len(errors["name"]) == 0 {
 		t.Fatal("duplicate name was not rejected before the native unique index")
 	}
 	if errors := readValidation(t, a.request(http.MethodPatch, path, writer.Plaintext, "",
-		`{"name":"CRA","payable_account_id":null}`, 422)); len(errors["payable_account_id"]) == 0 {
+		`{"name":"State Revenue","payable_account_id":null}`, 422)); len(errors["payable_account_id"]) == 0 {
 		t.Fatal("update accepted a null payable account")
 	}
 
 	if _, err := a.app.FindFirstRecordByFilter(ledger.CollectionTaxAgencies,
-		"company = {:company} && name = {:name}", dbx.Params{"company": other.Id, "name": "CRA"}); err == nil {
+		"company = {:company} && name = {:name}", dbx.Params{"company": other.Id, "name": "State Revenue"}); err == nil {
 		t.Fatal("a rejected cross-tenant write created another company's record")
 	}
 	a.request(http.MethodGet, taxAgenciesURL, otherWriter.Plaintext, "", "", 200)
@@ -278,7 +278,7 @@ func TestTaxAgencyDeleteRefusesReferencedAgencies(t *testing.T) {
 	writer := a.issue(a.path, a.token, `["tax-agencies:write"]`)
 	a.taxAgencyAccount(a.company.Id, 2200, "2200", "GST/HST Payable")
 	agency := readData[taxAgencyResource](t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"CRA","payable_account_id":%d}`, int64(2200)), 201))
+		fmt.Sprintf(`{"name":"State Revenue","payable_account_id":%d}`, int64(2200)), 201))
 	record := a.taxAgencyRecord(agency.ID)
 	path := fmt.Sprintf("%s/%d", taxAgenciesURL, agency.ID)
 
@@ -342,7 +342,7 @@ func TestTaxAgenciesMachineWritesRespectStaffLease(t *testing.T) {
 	path := fmt.Sprintf("%s/%d", taxAgenciesURL, created.ID)
 	token := leaseStaffRecord(t, a, editlock.ResourceTaxAgencies, row.Id, "tax agency")
 
-	renamed := fmt.Sprintf(`{"name":"CRA","payable_account_id":%d}`, int64(2200))
+	renamed := fmt.Sprintf(`{"name":"State Revenue","payable_account_id":%d}`, int64(2200))
 	const message = "This tax agency is being edited by someone else in LineLedger. Try again shortly."
 	for _, method := range []string{http.MethodPut, http.MethodPatch} {
 		assertMachineLocked(t, a, method, path, writer.Plaintext, renamed, message, token)
@@ -357,7 +357,7 @@ func TestTaxAgenciesMachineWritesRespectStaffLease(t *testing.T) {
 		t.Fatal("a refused machine request changed the tax agency")
 	}
 	extra := readData[taxAgencyResource](t, a.request(http.MethodPost, taxAgenciesURL, writer.Plaintext, "",
-		fmt.Sprintf(`{"name":"Revenu Quebec","payable_account_id":%d}`, int64(2200)), 201))
+		fmt.Sprintf(`{"name":"City Revenue","payable_account_id":%d}`, int64(2200)), 201))
 	if extra.ID == created.ID {
 		t.Fatal("create was guarded by the tax agency lease")
 	}
@@ -365,7 +365,7 @@ func TestTaxAgenciesMachineWritesRespectStaffLease(t *testing.T) {
 	a.request(http.MethodPost, "/api/lineledger/edit-locks/release", a.token, "",
 		fmt.Sprintf(`{"token":%q}`, token), 204)
 	updated := readData[taxAgencyResource](t, a.request(http.MethodPatch, path, writer.Plaintext, "", renamed, 200))
-	if updated.Name != "CRA" || updated.PayableAccountID != 2200 {
+	if updated.Name != "State Revenue" || updated.PayableAccountID != 2200 {
 		t.Fatal("machine update did not succeed after lease release")
 	}
 	a.request(http.MethodDelete, path, writer.Plaintext, "", "", 204)

@@ -52,7 +52,6 @@ const (
 	CollectionJobs                    = "ll_jobs"
 	CollectionStockLayers             = "stock_layers"
 	CollectionStockMovements          = "stock_movements"
-	CollectionCCAPools                = "cca_pools"
 	CollectionTaxAgencies             = "tax_agencies"
 	CollectionTaxCodes                = "tax_codes"
 	CollectionTaxReturns              = "tax_returns"
@@ -277,7 +276,7 @@ func Manifest() []CollectionPolicy {
 			ExpectedCreateRule:         nil,
 			ExpectedUpdateRule:         nil,
 			ExpectedDeleteRule:         nil,
-			Rationale:                  "Restricted read-only company navigation projection (id, slug, name, locale, currency_code, organization_type, setup_completed_at) gated on active verified staff, live membership, completed setup, current legal acceptances, and maintenance mode.",
+			Rationale:                  "Restricted read-only company navigation projection (id, slug, name, currency_code, organization_type, setup_completed_at) gated on active verified staff, live membership, completed setup, current legal acceptances, and maintenance mode.",
 		},
 		{
 			Name:                       auth.CollectionCompanies,
@@ -456,7 +455,6 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("ll_ingress_events", "Verified ingress receipts stay server-controlled."),
 		lockedBasePolicy(CollectionStockLayers, "FIFO inventory cost layers stay server-controlled."),
 		lockedBasePolicy(CollectionStockMovements, "Inventory stock movements stay server-controlled."),
-		lockedBasePolicy(CollectionCCAPools, "CCA opening pools stay server-controlled."),
 		lockedBasePolicy(CollectionTaxAgencies, "Tax agencies stay server-controlled."),
 		lockedBasePolicy(CollectionTaxCodes, "Tax codes stay server-controlled."),
 		lockedBasePolicy(CollectionTaxReturns, "Tax returns and filed period snapshots stay server-controlled."),
@@ -472,16 +470,12 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("bank_rules", "Bank rules stay server-controlled."),
 		lockedBasePolicy("expenses", "Pay-now expenses are posted through authorized ledger commands."),
 		lockedBasePolicy("expense_lines", "Expense categories and tax splits stay server-controlled."),
-		lockedBasePolicy(CollectionEmployeePayrollProfiles, "Employee payroll profiles and encrypted SIN values stay server-controlled."),
+		lockedBasePolicy(CollectionEmployeePayrollProfiles, "Employee payroll profiles and encrypted tax IDs stay server-controlled."),
 		lockedBasePolicy("time_off_policies", "Time-off policies stay server-controlled."),
 		lockedBasePolicy("employee_time_off_policies", "Employee time-off assignments stay server-controlled."),
 		lockedBasePolicy("employee_accrual_balances", "Payroll accrual balances stay server-controlled."),
 		lockedBasePolicy(CollectionPayRuns, "Pay runs stay server-controlled."),
 		lockedBasePolicy(CollectionPayRunItems, "Pay run items and statutory deductions stay server-controlled."),
-		lockedBasePolicy("payroll_remittances", "Payroll remittance snapshots and journal links stay server-controlled."),
-		lockedBasePolicy("workers_comp_settings", "Provincial employer levy settings stay server-controlled."),
-		lockedBasePolicy("payroll_slip_filings", "Finalized statutory payroll filings stay server-controlled."),
-		lockedBasePolicy("payroll_slip_filing_lines", "Finalized employee slip amounts stay server-controlled."),
 		lockedBasePolicy("payroll_cheques", "Payroll cheques are issued and voided through authorized ledger commands."),
 		lockedBasePolicy("pay_run_line_accruals", "Per-run accrual snapshots stay server-controlled."),
 		lockedBasePolicy("employee_recurring_items", "Employee recurring payroll setup stays server-controlled."),

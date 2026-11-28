@@ -1,21 +1,21 @@
-// Copies the documentation screenshots into the Vite public directory so the
-// production build (and the Go binary that embeds it) serves the same images as
-// the Laravel docs. The source stays in the repository's public/docs folder.
-import { cp, mkdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const source = join(here, '..', '..', 'public', 'docs', 'screenshots')
-const target = join(here, '..', 'public', 'docs', 'screenshots')
+const webRoot = fileURLToPath(new URL('..', import.meta.url))
+const source = join(webRoot, '..', 'public', 'docs', 'screenshots')
+const target = join(webRoot, 'public', 'docs', 'screenshots')
+const content = await readFile(join(webRoot, 'src', 'docs', 'content.ts'), 'utf8')
+const images = new Set(Array.from(
+  content.matchAll(/"src": "\/docs\/screenshots\/([\w./-]+)"/g),
+  ([, path]) => path,
+))
 
-try {
-  await stat(source)
-} catch {
-  console.warn(`docs screenshots not found at ${source}; skipping copy`)
-  process.exit(0)
+// This directory contains generated copies of the screenshots used by Vue.
+await rm(target, { recursive: true, force: true })
+for (const path of images) {
+  const destination = join(target, path)
+  await mkdir(dirname(destination), { recursive: true })
+  await copyFile(join(source, path), destination)
 }
-
-await mkdir(dirname(target), { recursive: true })
-await cp(source, target, { recursive: true })
-console.log(`copied docs screenshots to ${target}`)
+console.log(`copied ${images.size} docs screenshots to ${target}`)

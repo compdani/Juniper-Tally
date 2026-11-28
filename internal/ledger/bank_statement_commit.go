@@ -848,7 +848,7 @@ func loadReadyImportCommitContextInTx(
 
 	homeCurrency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
 	if homeCurrency == "" {
-		homeCurrency = "CAD"
+		homeCurrency = "USD"
 	}
 	accRawCurrency := strings.ToUpper(strings.TrimSpace(bankAcc.GetString("currency_code")))
 	isForeign := accRawCurrency != "" && accRawCurrency != homeCurrency

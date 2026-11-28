@@ -15,7 +15,6 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
-import type { MessageKey } from '@/i18n/en'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
@@ -107,10 +106,6 @@ function frequencyLabel(frequency: string): string {
     default:
       return frequency
   }
-}
-
-function provinceLabel(province: string): string {
-  return t(`payrollProvince${province}` as MessageKey)
 }
 
 function statusLabel(status: string): string {
@@ -376,12 +371,7 @@ function accountLabel(account: AccountSummary): string {
 const postingOpen = ref(false)
 const postWages = ref<number | null>(null)
 const postEmployerTax = ref<number | null>(null)
-const postCpp = ref<number | null>(null)
-const postQpp = ref<number | null>(null)
-const postEi = ref<number | null>(null)
-const postQpip = ref<number | null>(null)
 const postIncomeTax = ref<number | null>(null)
-const postQuebecTax = ref<number | null>(null)
 const postClearing = ref<number | null>(null)
 const postError = ref('')
 
@@ -397,12 +387,7 @@ function openPosting(): void {
   postingOpen.value = true
   postWages.value = expenseAccounts.value[0]?.id ?? null
   postEmployerTax.value = expenseAccounts.value[1]?.id ?? expenseAccounts.value[0]?.id ?? null
-  postCpp.value = liabilityAccounts.value[0]?.id ?? null
-  postQpp.value = null
-  postEi.value = null
-  postQpip.value = null
   postIncomeTax.value = null
-  postQuebecTax.value = null
   postClearing.value = clearingAccounts.value[0]?.id ?? null
   postError.value = ''
 }
@@ -418,25 +403,16 @@ function buildPostingAccounts(): PayRunPostingAccounts | null {
     postError.value = t('payrollRequiredWagesAccount')
     return null
   }
-  if (!postEmployerTax.value) {
-    postError.value = t('payrollRequiredEmployerTaxAccount')
-    return null
-  }
   if (!postClearing.value) {
     postError.value = t('payrollRequiredNetPayAccount')
     return null
   }
   const payload: PayRunPostingAccounts = {
     wages_expense_account_id: postWages.value,
-    employer_tax_expense_account_id: postEmployerTax.value,
     net_pay_clearing_account_id: postClearing.value,
   }
-  if (postCpp.value) payload.cpp_payable_account_id = postCpp.value
-  if (postQpp.value) payload.qpp_payable_account_id = postQpp.value
-  if (postEi.value) payload.ei_payable_account_id = postEi.value
-  if (postQpip.value) payload.qpip_payable_account_id = postQpip.value
+  if (postEmployerTax.value) payload.employer_tax_expense_account_id = postEmployerTax.value
   if (postIncomeTax.value) payload.income_tax_payable_account_id = postIncomeTax.value
-  if (postQuebecTax.value) payload.quebec_tax_payable_account_id = postQuebecTax.value
   return payload
 }
 
@@ -968,62 +944,6 @@ async function recalculate(): Promise<void> {
               </select>
             </div>
             <div>
-              <label class="text-sm font-medium" for="post-cpp">{{ t('payrollCppPayable') }}</label>
-              <select
-                id="post-cpp"
-                v-model.number="postCpp"
-                data-testid="post-cpp"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-qpp">{{ t('payrollQppPayable') }}</label>
-              <select
-                id="post-qpp"
-                v-model.number="postQpp"
-                data-testid="post-qpp"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-ei">{{ t('payrollEiPayable') }}</label>
-              <select
-                id="post-ei"
-                v-model.number="postEi"
-                data-testid="post-ei"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-qpip">{{ t('payrollQpipPayable') }}</label>
-              <select
-                id="post-qpip"
-                v-model.number="postQpip"
-                data-testid="post-qpip"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
               <label class="text-sm font-medium" for="post-income-tax">
                 {{ t('payrollIncomeTaxPayable') }}
               </label>
@@ -1031,22 +951,6 @@ async function recalculate(): Promise<void> {
                 id="post-income-tax"
                 v-model.number="postIncomeTax"
                 data-testid="post-income-tax"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-quebec-tax">
-                {{ t('payrollQuebecTaxPayable') }}
-              </label>
-              <select
-                id="post-quebec-tax"
-                v-model.number="postQuebecTax"
-                data-testid="post-quebec-tax"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
               >
                 <option :value="null">{{ t('payrollAccountNone') }}</option>
@@ -1099,17 +1003,12 @@ async function recalculate(): Promise<void> {
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('payrollLineEmployee') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollColProvince') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollLineHours') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollLineRegularPay') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColVacation') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColGross') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipCpp') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQpp') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipEi') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQpip') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipIncomeTax') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQuebecTax') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColTaxWithheld') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColNet') }}</th>
               </tr>
             </thead>
@@ -1121,7 +1020,6 @@ async function recalculate(): Promise<void> {
                 :data-testid="`run-line-row-${item.contact_id}`"
               >
                 <td class="px-3 py-2 font-medium">{{ employeeName(item.contact_id) }}</td>
-                <td class="px-3 py-2">{{ provinceLabel(item.province) }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">{{ item.hours }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
                   {{ formatCents(item.regular_pay_cents) }}
@@ -1133,22 +1031,10 @@ async function recalculate(): Promise<void> {
                   {{ formatCents(item.gross_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.cpp_cents) }}
+                  {{ formatCents(item.tax_withheld_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.qpp_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.ei_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.qpip_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.federal_tax_cents) }}
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.quebec_tax_cents) }}
+                  {{ formatCents(item.employee_deductions_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
                   {{ formatCents(item.net_pay_cents) }}

@@ -46,7 +46,7 @@ const ACCOUNTS = [
   account(10, '1000', 'Chequing', 'asset', 'bank'),
   account(40, '5000', 'Wages expense', 'expense', 'expense'),
   account(41, '5010', 'Employer taxes', 'expense', 'expense'),
-  account(50, '2100', 'CPP payable', 'liability', 'liability'),
+  account(50, '2100', 'Payroll tax payable', 'liability', 'liability'),
   account(51, '2110', 'EI payable', 'liability', 'liability'),
   account(52, '2120', 'Income tax payable', 'liability', 'liability'),
 ]
@@ -87,27 +87,15 @@ function line(contactId: number, overrides: Partial<PayRunItemResult> = {}): Pay
   return {
     id: contactId * 10,
     contact_id: contactId,
-    province: 'ON',
     hours: '80',
     regular_pay_cents: 300000,
     vacation_pay_cents: 12000,
     gross_cents: 312000,
-    cpp_cents: 12000,
-    cpp2_cents: 0,
-    qpp_cents: 0,
-    qpp2_cents: 0,
-    ei_cents: 5000,
-    qpip_cents: 0,
-    federal_tax_cents: 40000,
-    provincial_tax_cents: 18000,
-    quebec_tax_cents: 0,
+    tax_withheld_cents: 0,
+    employee_deductions_cents: 80000,
+    employer_tax_cents: 0,
+    employer_contributions_cents: 12000,
     net_pay_cents: 237000,
-    employer_cpp_cents: 12000,
-    employer_cpp2_cents: 0,
-    employer_qpp_cents: 0,
-    employer_qpp2_cents: 0,
-    employer_ei_cents: 7000,
-    employer_qpip_cents: 0,
     ...overrides,
   }
 }
@@ -203,7 +191,6 @@ function makeFake() {
     createTaxReturn: vi.fn(),
     fileTaxReturn: vi.fn(),
     voidTaxReturn: vi.fn(),
-    getCCASchedule: vi.fn(),
   } as unknown as PayrollApi
 
   const accounts = { listAllAccounts: vi.fn(async () => ACCOUNTS) }
@@ -371,7 +358,6 @@ describe('PayRunsView', () => {
     await wrapper.get('[data-testid="post-run"]').trigger('click')
     await wrapper.get('[data-testid="post-wages"]').setValue('40')
     await wrapper.get('[data-testid="post-employer-tax"]').setValue('41')
-    await wrapper.get('[data-testid="post-cpp"]').setValue('50')
     await wrapper.get('[data-testid="post-income-tax"]').setValue('52')
     await wrapper.get('[data-testid="post-clearing"]').setValue('10')
     await wrapper.get('[data-testid="post-run-form"]').trigger('submit')
@@ -381,7 +367,6 @@ describe('PayRunsView', () => {
     expect(fake.postPayRun).toHaveBeenCalledWith('acme', 1, {
       wages_expense_account_id: 40,
       employer_tax_expense_account_id: 41,
-      cpp_payable_account_id: 50,
       income_tax_payable_account_id: 52,
       net_pay_clearing_account_id: 10,
     })

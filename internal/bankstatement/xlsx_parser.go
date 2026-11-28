@@ -8,7 +8,7 @@ import (
 // XLSXParser parses OOXML (.xlsx) bank statements with the same column
 // mapping path as CSVParser. It reads only the first worksheet.
 // Mirrors App\Services\Banking\Import\Parsers\TabularStatementParser for Excel
-// and RawTabularReader::readXlsx (first sheet, OpenSpout cell stringification).
+// and RawTabularReader::readXlsx (first sheet, OpenSpout cell-to-text conversion).
 type XLSXParser struct {
 	Detector ColumnMappingDetector
 	Limits   Limits

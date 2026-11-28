@@ -78,7 +78,6 @@ type Principal struct {
 	Collection  string
 	Email       string
 	Name        string
-	Locale      string
 	SiteAdmin   bool
 	CompanyID   string
 	CompanySlug string

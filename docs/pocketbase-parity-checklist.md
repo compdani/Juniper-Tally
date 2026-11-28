@@ -2,6 +2,8 @@
 
 **As of 2026-11-27**. This is the to-do list for finishing the Laravel → PocketBase migration and reaching release parity. It is derived from the [migration plan](pocketbase-migration-plan.md), the [release evidence](../migration/release-evidence.md), the [parity manifest](../migration/parity-manifest.yaml), the [QuickBooks parity manifest](../migration/quickbooks-parity.yaml) and the [review](../migration/review-to-date.md). When an item closes, record proof in the release evidence and flip the matching manifest rows. Then tick the item here.
 
+**Out of scope:** Canada, Québec, the UK and French. See branch `pocketbase-ca-uk`.
+
 Parity is reached when `python3 migration/check_parity_manifest.py --release` passes. Every release-blocking row must be `verified`, with a passing test link and an available fixture, and every approval in [Release gates](#18-release-gates-and-sign-offs) must be recorded.
 
 ## Where things stand
@@ -52,7 +54,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Add operator export and verification of off-database audit-chain checkpoints and checks for reversal links and residual foreign units.
 - [x] Detect cross-contact or cross-company payment applications and inconsistent durable work leases.
 - [ ] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
-- [ ] Reference data: add regional chart seeding (CA/US/UK), account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
+- [ ] Reference data: add US chart seeding, account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
 - [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
 - [ ] Add Vue leases to remaining editors, including journal templates, and enforce the rest of the staff write routes (`feature.edit-locks`).
 - [ ] Reporting dimensions (classes, locations, funds) on all documents and journal lines.
@@ -61,7 +63,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 ## 3. Master data and workspace (items 30–31)
 
 - [ ] Build the company settings UI: users, invitations, sections and roles, regional settings, and the 14 reference lists (`web.settings.*`, `web.lists.*`; `feature.roles-sections`, `feature.companies-onboarding`).
-- [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Known gaps keep asset categories (no CCA class), payment methods (card flag is not jurisdiction-gated) and tax codes (agency auto-created payable account and catalog prefill) at `in_progress`. Item categories stay create-only until the inventory schema gains parent and active fields.
+- [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Tax code catalog prefill and automatic payable-account setup remain in progress. Item categories stay create-only until the inventory schema gains parent and active fields.
 - [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
 - [ ] Dashboard, section-aware global search, navigation and insights (`web.dashboard.*`, `web.insights.*`, `web.navigation.*`).
@@ -128,42 +130,36 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 ## 8. Assets, budgets and nonprofit (item 36)
 
 - [ ] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
-- [ ] CCA pools and export.
 - [ ] Budget vs. actuals.
-- [ ] Funds and restricted accounting, grants and recognition, donations, official donation receipts, member dues and membership reports (`web.donations.*`, `web.donation-receipts.*`, `web.grants.*`, `web.members.*`; `feature.nonprofit-membership-fundraising`).
+- [ ] Funds and restricted accounting, grants and recognition, donations, member dues and membership reports (`web.donations.*`, `web.grants.*`, `web.members.*`; `feature.nonprofit-membership-fundraising`).
 
 ## 9. Payroll and employee portal (item 37)
 
-- [x] Staff payroll screens: pay-run list, create and calculated preview with post/void, employee profiles with recurring items and masked SIN, remittances, and T4/RL-1/ROE download (`web.payroll.*`, `web.pay-runs.*`).
+- [x] Staff payroll screens: pay-run list, create and calculated preview with post/void, and employee profiles with recurring items and encrypted tax IDs (`web.payroll.*`, `web.pay-runs.*`).
 - [ ] Payroll schedules, time-entry integration, time-off policies and requests (`web.payroll-schedules.*`, `web.time-*`).
 - [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
-- [x] Provincial and Québec statutory calculations match the Laravel verification matrix across all 117 cases.
-- [x] Staff profile and recurring item saves, manual earnings, year-to-date limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
-- [x] CRA, Revenu Québec and workers' compensation remittance posting and reversal.
-- [x] T4, RL-1 and ROE XML exports (`export.cra-xml` T4, `export.rl1-xml`, `export.roe-xml`).
+- [x] Staff profile and recurring item saves, manual earnings, year-to-date balances and recurring deduction limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
 - [ ] Payroll cheque and pay stub PDFs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`).
-- [ ] Employee portal: record permission matrix and self-service (`web.employee-portal.*` 10, `export.employee-portal-*`).
-- [x] Payroll verification commands for loaded calculation references and contribution constants.
-- [x] Payroll slip template verification and payroll account backfill.
-- [x] Keep SIN encrypted at rest and out of logs.
+- [ ] Employee portal: record permission matrix and self-service (`web.employee-portal.*`, `export.employee-portal-pay-stub-pdf`).
+- [x] Payroll posting account backfill.
+- [x] Keep employee tax IDs encrypted at rest and out of logs.
+- [ ] US payroll (federal/state withholding, FICA, W-2) — after parity.
 
 ## 10. Tax and statutory (item 38)
 
 - [x] REST v1 `tax-returns` and `tax-return-payments` lifecycle, including prepared and filed snapshots, adjustments, exclusions, overlap checks, locks, remittance and refund accounting, and reversal.
-- [ ] Align the staff tax return workflow and UK nine-box filing snapshot, and verify the REST lifecycle against the Laravel oracle.
+- [ ] Align the staff sales tax return workflow and verify the REST lifecycle against the Laravel oracle.
 - [x] Allow the staff tax-code editor five decimal places to match storage.
-- [x] Staff GIFI01 download from stored chart mappings and verified exact-cent balances.
-- [ ] GIFI chart mapping and company header settings, report UI, and tax-software rehearsal.
-- [ ] Canada: CRA XML (`export.cra-xml`). US: 1099. UK: VAT nine-box and FRS 102/105 statutory PDF/DOCX (`export.uk-statutory-*`).
+- [ ] US vendor 1099 reporting.
 
 ## 11. Reports, documents and inbox (item 39)
 
 Trial balance, aging and accrual financial statements are available. Staff Profit and Loss and Balance Sheet APIs support prior-period and prior-year comparisons.
 
 - [x] Staff Report Center catalog and shared report parameters, table output, and drill-through.
-- [x] Staff General Ledger, Transactions, cash and accrual Income Statement, Cash Flow, Cash on Hand, AR/AP aging and open documents, Inventory Stock Status, and Sales Tax report APIs with Laravel golden comparisons. The same oracle verifies the existing Inventory Valuation API and the new Payroll Register.
+- [x] Staff General Ledger, Transactions, cash and accrual Income Statement, Cash Flow, Cash on Hand, AR/AP aging and open documents, Inventory Stock Status, and Sales Tax report APIs with Laravel golden comparisons. The same oracle verifies the existing Inventory Valuation API. Go fixtures verify the Payroll Register.
 - [x] Staff Sales by Rep and its account/document drill-through. The Laravel oracle also covers the available document types in customer, item, and vendor reports.
-- [ ] Port the rest of the report catalog: 57 report routes covering sales, purchases, GL, cash flow, budget, inventory, payroll and statutory. Include comparisons, filters, cash/accrual modes and drill-through (`web.reports.*`; `fixtures.reports-golden`).
+- [ ] Port the remaining report routes covering sales, purchases, GL, cash flow, budget, inventory, payroll and statutory. Include comparisons, filters, cash/accrual modes and drill-through (`web.reports.*`; `fixtures.reports-golden`).
 - [ ] Memorized reports, favourites, report groups, management packages and consolidated multi-company groups (`web.report-groups.*`, `export.management-package-pdf`, `export.memorized-group-zip`).
 - [ ] Scheduled report email (`job.*.reports.send-scheduled`).
 - [ ] Report export to PDF, XLSX and CSV (`export.report-*`), and all 16 document PDFs (`export.document-*`).
@@ -187,7 +183,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
 - [ ] Operator email alerts for failed jobs and the security monitor.
 - [ ] **Stripe Connect:** onboarding, webhooks with durable receipts, and payment application (`web.stripe.*`; `fixtures.portal-customer`).
-- [ ] **Mail:** PocketBase MailClient for all product email, with original subjects, locales and links. Inbound email webhook.
+- [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [ ] **Operator CLI:** tenant backup export/import/restore, audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
 - [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
 
@@ -203,7 +199,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 Each family must be marked `available` before the release check passes:
 
 - [ ] `public-smoke`, `identity`, `role-matrix`
-- [ ] `mixed-currency-ca`, `quebec-payroll`, `us-1099`, `uk-vat-statutory`
+- [ ] `mixed-currency-us`, `us-payroll`, `us-1099`
 - [ ] `restricted-funds-cross-company`, `portal-customer`
 - [ ] `large-qb-import`, `tenant-bundle`, `reports-golden`
 - [ ] `api-v1`, `mcp`, `jobs`, `files-inbox`

@@ -2,6 +2,8 @@ package ledger
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -12,7 +14,6 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
-	"github.com/compdani/lineledger/internal/payroll"
 )
 
 const payrollRecurringCollection = "employee_recurring_items"
@@ -27,20 +28,13 @@ type PayrollRecurringItem struct {
 	AmountCents        Cents  `json:"amount_cents"`
 	PercentBP          int64  `json:"percent_bp"`
 	AnnualMaximumCents *Cents `json:"annual_maximum_cents"`
-	Pensionable        *bool  `json:"cpp_qpp"`
-	Insurable          *bool  `json:"ei_insurable_earnings"`
-	QPIPInsurable      *bool  `json:"qpip"`
-	TaxableFederal     *bool  `json:"taxable_federal"`
-	TaxableProvincial  *bool  `json:"taxable_provincial"`
-	PreTaxFederal      *bool  `json:"pre_tax_federal"`
-	PreTaxProvincial   *bool  `json:"pre_tax_provincial"`
-	BonusMethod        *bool  `json:"tax_as_bonus"`
+	Taxable            *bool  `json:"taxable"`
+	PreTax             *bool  `json:"pre_tax"`
 	NetPayOnly         *bool  `json:"add_to_net_pay_only"`
 	BasesOnly          bool   `json:"add_to_bases_only"`
 	SubtractFromSalary bool   `json:"subtract_from_salary"`
 	ExpenseAccountID   int64  `json:"expense_account_id,omitempty"`
 	LiabilityAccountID int64  `json:"liability_account_id,omitempty"`
-	T4Box              string `json:"t4_box,omitempty"`
 	Active             bool   `json:"active"`
 }
 
@@ -51,7 +45,6 @@ type PayrollRecurringAmount struct {
 	ExpenseAccountID   int64  `json:"expense_account_id,omitempty"`
 	LiabilityAccountID int64  `json:"liability_account_id,omitempty"`
 	ReducesTaxable     bool   `json:"reduces_taxable,omitempty"`
-	T4Box              string `json:"t4_box,omitempty"`
 }
 
 type payrollRecurringCalculation struct {
@@ -64,7 +57,6 @@ type payrollRecurringCalculation struct {
 }
 
 var payrollRecurringCode = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
-var payrollT4Box = regexp.MustCompile(`^[0-9]{2}$`)
 
 func normalizePayrollRecurringItem(item *PayrollRecurringItem) error {
 	item.Code = strings.ToLower(strings.TrimSpace(item.Code))
@@ -72,8 +64,7 @@ func normalizePayrollRecurringItem(item *PayrollRecurringItem) error {
 	if !payrollRecurringCode.MatchString(item.Code) || item.Name == "" || len([]rune(item.Name)) > 255 ||
 		item.AmountCents < 0 || item.PercentBP < 0 || item.PercentBP > 100000 ||
 		(item.AnnualMaximumCents != nil && *item.AnnualMaximumCents < 0) ||
-		item.ExpenseAccountID < 0 || item.LiabilityAccountID < 0 ||
-		(item.T4Box != "" && !payrollT4Box.MatchString(item.T4Box)) {
+		item.ExpenseAccountID < 0 || item.LiabilityAccountID < 0 {
 		return fmt.Errorf("%w: invalid payroll recurring item", ErrInvalidDocument)
 	}
 	switch item.Kind {
@@ -99,7 +90,7 @@ func normalizePayrollRecurringItem(item *PayrollRecurringItem) error {
 func (s *Service) PayrollRecurringItems(ctx context.Context, actor *access.Principal, companyID string, contactID int64) ([]PayrollRecurringItem, error) {
 	var items []PayrollRecurringItem
 	err := s.app.RunInTransaction(func(app core.App) error {
-		if _, err := s.authorizer.AuthorizeInTx(app, actor, companyID, payrollFilingReadOptions); err != nil {
+		if _, err := s.authorizer.AuthorizeInTx(app, actor, companyID, payrollReadOptions); err != nil {
 			return err
 		}
 		profile, err := payrollRecurringProfile(app, companyID, contactID)
@@ -176,8 +167,9 @@ func payrollRecurringProfile(app core.App, companyID string, contactID int64) (*
 	if err != nil {
 		return nil, err
 	}
-	profile, err := payrollFilingProfile(app, companyID, contact.Id)
-	if err == nil && profile == nil {
+	profile, err := app.FindFirstRecordByFilter(CollectionEmployeePayrollProfiles, "company = {:company} && contact = {:contact}",
+		dbx.Params{"company": companyID, "contact": contact.Id})
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDocumentNotFound
 	}
 	return profile, err
@@ -233,16 +225,10 @@ func recurringPayrollEarnings(items []PayrollRecurringItem, regular int64) ([]Pa
 		}
 		expenseAdvance := item.Type == "expense_advance"
 		net := recurringFlag(item.NetPayOnly, expenseAdvance || item.Code == "reimbursement")
-		pension := recurringFlag(item.Pensionable, !expenseAdvance && item.Type != "severance_pay")
-		insurable := recurringFlag(item.Insurable, !expenseAdvance && item.Type != "directors_fees" && item.Type != "severance_pay")
-		// Independent flag default comes from the earning code, with a
-		// normal earning contributing to the QPIP base.
-		qpip := !net && recurringFlag(item.QPIPInsurable, true)
-		tax := recurringFlag(item.TaxableFederal, !expenseAdvance) || recurringFlag(item.TaxableProvincial, !expenseAdvance)
+		taxable := recurringFlag(item.Taxable, !expenseAdvance)
 		lines = append(lines, PayrollManualEarning{
 			PayrollManualEarningInput: PayrollManualEarningInput{Code: item.Code, Name: item.Name, AmountCents: amount, ExpenseAccountID: item.ExpenseAccountID},
-			Pensionable:               !net && pension, Insurable: !net && insurable, Taxable: !net && tax, QPIPInsurable: &qpip,
-			BonusMethod: !net && recurringFlag(item.BonusMethod, item.Type == "bonus"), BasesOnly: item.BasesOnly, NetPayOnly: net, T4Box: item.T4Box,
+			Taxable:                   !net && taxable, BasesOnly: item.BasesOnly, NetPayOnly: net,
 		})
 	}
 	return lines, nil
@@ -269,13 +255,9 @@ func calculatePayrollRecurringAmounts(app core.App, run, profile *core.Record, i
 			continue
 		}
 		snapshot := PayrollRecurringAmount{Code: item.Code, Name: item.Name, AmountCents: amount, ExpenseAccountID: item.ExpenseAccountID,
-			LiabilityAccountID: item.LiabilityAccountID, T4Box: item.T4Box}
+			LiabilityAccountID: item.LiabilityAccountID}
 		if item.Kind == "deduction" {
-			defaultPretax := item.Type == "pension" || item.Type == "savings_plan" || item.Type == "union"
-			snapshot.ReducesTaxable = recurringFlag(item.PreTaxFederal, defaultPretax) || recurringFlag(item.PreTaxProvincial, defaultPretax)
-			if snapshot.T4Box == "" {
-				snapshot.T4Box = map[string]string{"pension": "20", "union": "44", "charitable_donations": "46"}[item.Type]
-			}
+			snapshot.ReducesTaxable = recurringFlag(item.PreTax, false)
 			result.Voluntary += int64(amount)
 			if snapshot.ReducesTaxable {
 				result.PreTax += int64(amount)
@@ -283,19 +265,12 @@ func calculatePayrollRecurringAmounts(app core.App, run, profile *core.Record, i
 			result.Deductions = append(result.Deductions, snapshot)
 			continue
 		}
-		benefit := item.Type == "insurance" || item.Type == "auto" || item.Type == "board" || item.Type == "misc_taxable" || item.Type == "allowances"
-		if benefit && snapshot.T4Box == "" {
-			snapshot.T4Box = "40"
-		}
 		result.EmployerCost += int64(amount)
 		result.Contributions = append(result.Contributions, snapshot)
-		pension := recurringFlag(item.Pensionable, benefit)
-		insurable := recurringFlag(item.Insurable, false)
-		tax := recurringFlag(item.TaxableFederal, benefit) || recurringFlag(item.TaxableProvincial, benefit)
-		if pension || insurable || tax {
+		if recurringFlag(item.Taxable, false) {
 			result.Earnings = append(result.Earnings, PayrollManualEarning{
 				PayrollManualEarningInput: PayrollManualEarningInput{Code: item.Code, Name: item.Name, AmountCents: amount},
-				Pensionable:               pension, Insurable: insurable, Taxable: tax, BasesOnly: true,
+				Taxable:                   true, BasesOnly: true,
 			})
 		}
 	}
@@ -307,16 +282,14 @@ func payrollRecurringYTDAmount(app core.App, run, profile *core.Record, item Pay
 	if item.Kind == "contribution" {
 		column = "i.recurring_contributions"
 	}
-	date := run.GetString("pay_date")
+	params := payrollYTDParams(run, profile)
+	params["code"] = item.Code
 	var amount Cents
 	err := app.DB().NewQuery(`
 		SELECT COALESCE(SUM(json_extract(j.value, '$.amount_cents')),0)
 		FROM pay_run_items i JOIN pay_runs r ON r.id = i.pay_run AND r.company = i.company
 		JOIN json_each(` + column + `) j
-		WHERE i.company = {:company} AND i.contact = {:contact} AND json_extract(j.value,'$.code') = {:code}
-		  AND r.status IN ('posted','paid') AND r.pay_date >= {:start} AND r.pay_date < {:date}
-	`).Bind(dbx.Params{"company": profile.GetString("company"), "contact": profile.GetString("contact"),
-		"code": item.Code, "start": date[:4] + "-01-01", "date": date}).Row(&amount)
+		WHERE json_extract(j.value, '$.code') = {:code} AND ` + payrollYTDRunFilter).Bind(params).Row(&amount)
 	return amount, err
 }
 
@@ -412,10 +385,4 @@ func payrollRecurringJournalLines(app core.App, item *core.Record) ([]subledgerJ
 			subledgerJournalLine{account: liability, credit: int64(row.AmountCents), memo: row.Name})
 	}
 	return lines, nil
-}
-
-func clampPayrollBonus(bases payroll.EarningsBases, preTax int64) payroll.EarningsBases {
-	bases.TaxableCents = max(0, bases.TaxableCents)
-	bases.BonusTaxableCents = min(bases.BonusTaxableCents, max(0, bases.TaxableCents-preTax))
-	return bases
 }

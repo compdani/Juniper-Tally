@@ -1071,7 +1071,7 @@ func buildExpenseResultInTx(app core.App, company *core.Record, rec *core.Record
 		currency = strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
 	}
 	if currency == "" {
-		currency = "CAD"
+		currency = "USD"
 	}
 
 	fxRate := strings.TrimSpace(rec.GetString("fx_rate"))

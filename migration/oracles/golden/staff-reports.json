@@ -1288,44 +1288,6 @@
                 }
             }
         },
-        "payroll_register": {
-            "rows": [
-                {
-                    "cpp_cents": 7550,
-                    "deductions_cents": 123,
-                    "ei_cents": 1850,
-                    "employer_cents": 10630,
-                    "gross_cents": 123456,
-                    "name": "Oracle Employee",
-                    "net_cents": 97560,
-                    "pay_date": "2025-06-20",
-                    "run_no": "ORACLE-1",
-                    "tax_cents": 16373
-                },
-                {
-                    "cpp_cents": 7550,
-                    "deductions_cents": 123,
-                    "ei_cents": 1850,
-                    "employer_cents": 10630,
-                    "gross_cents": 123456,
-                    "name": "Oracle Employee",
-                    "net_cents": 97560,
-                    "pay_date": "2025-06-21",
-                    "run_no": "ORACLE-2",
-                    "tax_cents": 16373
-                }
-            ],
-            "totals": {
-                "cpp_cents": 15100,
-                "deductions_cents": 246,
-                "ei_cents": 3700,
-                "employer_cents": 21260,
-                "gross_cents": 246912,
-                "line_count": 2,
-                "net_cents": 195120,
-                "tax_cents": 32746
-            }
-        },
         "purchases_by_item": [
             {
                 "amount_cents": 53500,

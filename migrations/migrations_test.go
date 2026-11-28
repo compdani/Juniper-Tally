@@ -103,9 +103,6 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700113_stock_adjustment_line_notes.go",
 		"1795700114_item_components.go",
 		"1795700115_payroll_ytd.go",
-		"1795700116_payroll_remittances.go",
-		"1795700117_payroll_slips.go",
-		"1795700118_payroll_sin_encryption.go",
 		"1795700119_payroll_cheques.go",
 		"1795700120_payroll_policy_accruals.go",
 		"1795700121_payroll_run_earnings.go",
@@ -364,9 +361,6 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700121_payroll_run_earnings.go",
 		"1795700120_payroll_policy_accruals.go",
 		"1795700119_payroll_cheques.go",
-		"1795700118_payroll_sin_encryption.go",
-		"1795700117_payroll_slips.go",
-		"1795700116_payroll_remittances.go",
 		"1795700115_payroll_ytd.go",
 		"1795700114_item_components.go",
 		"1795700113_stock_adjustment_line_notes.go",
@@ -416,7 +410,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		}
 	}
 
-	// Verify reverting migration 0011 drops tax, CCA, and payroll collections.
+	// Verify reverting migration 0011 drops tax and payroll collections.
 	reverted0011, err := runner.Down(1)
 	if err != nil {
 		t.Fatalf("revert migration 0011: %v", err)
@@ -424,7 +418,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	if !slices.Equal(reverted0011, []string{"1795700011_phase3_tax_payroll.go"}) {
 		t.Fatalf("reverted migration 0011 = %v", reverted0011)
 	}
-	for _, name := range []string{"cca_pools", "tax_agencies", "tax_codes", "tax_returns", "employee_payroll_profiles", "pay_runs", "pay_run_items"} {
+	for _, name := range []string{"tax_agencies", "tax_codes", "tax_returns", "employee_payroll_profiles", "pay_runs", "pay_run_items"} {
 		if _, err := app.FindCollectionByNameOrId(name); err == nil {
 			t.Fatalf("%s should be deleted after reverting 0011", name)
 		}

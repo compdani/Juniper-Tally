@@ -103,7 +103,7 @@ func TestV1BankingRejectsChangingChequeInFiledTaxPeriod(t *testing.T) {
 	a.bankRecAccount(a.company.Id, 210, "6100", "Utilities", "expense", "expense", "debit", "")
 	payable := a.bankRecAccount(a.company.Id, 212, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
 	agency := a.save(ledger.CollectionTaxAgencies, map[string]any{
-		"public_id": 701, "company": a.company.Id, "name": "CRA", "is_active": true,
+		"public_id": 701, "company": a.company.Id, "name": "State Revenue", "is_active": true,
 		"liability_account": payable.Id,
 	})
 	a.save(ledger.CollectionTaxCodes, map[string]any{

@@ -20,14 +20,12 @@ const (
 	taxAgenciesPath = APIPrefix + "/companies/{slug}/tax-agencies"
 	taxCodesPath    = APIPrefix + "/companies/{slug}/tax-codes"
 	taxReturnsPath  = APIPrefix + "/companies/{slug}/tax-returns"
-	ccaPoolsPath    = APIPrefix + "/companies/{slug}/cca-pools"
-	ccaReportPath   = APIPrefix + "/companies/{slug}/reports/cca"
 
 	portalCustomerInvoicesPath = APIPrefix + "/portal/customer/{slug}/invoices"
 	portalEmployeePayStubsPath = APIPrefix + "/portal/employee/{slug}/pay-stubs"
 )
 
-// RegisterTaxAndPortalRoutes mounts staff tax and CCA routes plus the
+// RegisterTaxAndPortalRoutes mounts staff sales tax routes plus the
 // customer and employee portal self-service projections.
 func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.GET(taxAgenciesPath, func(e *core.RequestEvent) error {
@@ -53,12 +51,6 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 	})
 	r.POST(taxReturnsPath+"/{id}/actions/void", func(e *core.RequestEvent) error {
 		return voidTaxReturn(e, policy, service)
-	})
-	r.POST(ccaPoolsPath, func(e *core.RequestEvent) error {
-		return upsertCCAPool(e, policy, service)
-	})
-	r.GET(ccaReportPath, func(e *core.RequestEvent) error {
-		return ccaSchedule(e, policy, service)
 	})
 	r.GET(portalCustomerInvoicesPath, func(e *core.RequestEvent) error {
 		return portalCustomerInvoices(e, policy)
@@ -173,53 +165,6 @@ func voidTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.
 		return taxAPIError(e, err)
 	}
 	return e.JSON(http.StatusOK, result)
-}
-
-func upsertCCAPool(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
-	if err != nil {
-		return err
-	}
-	if service == nil {
-		return e.InternalServerError("Tax routes are not configured.", nil)
-	}
-	var body struct {
-		TaxYear         int    `json:"tax_year"`
-		CCAClass        string `json:"cca_class"`
-		OpeningUCCCents int64  `json:"opening_ucc_cents"`
-	}
-	if err := decodeStrictJSON(e, &body); err != nil {
-		return err
-	}
-	opening, err := ledger.NewCents(body.OpeningUCCCents)
-	if err != nil {
-		return e.BadRequestError("The opening UCC is out of range.", nil)
-	}
-	result, err := service.UpsertCCAPool(e.Request.Context(), tenant.Principal, tenant.Company.Id, body.TaxYear, body.CCAClass, opening)
-	if err != nil {
-		return taxAPIError(e, err)
-	}
-	return e.JSON(http.StatusOK, result)
-}
-
-func ccaSchedule(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxRead(e, policy)
-	if err != nil {
-		return err
-	}
-	if service == nil {
-		return e.InternalServerError("Tax routes are not configured.", nil)
-	}
-	raw := strings.TrimSpace(e.Request.URL.Query().Get("tax_year"))
-	year, err := strconv.Atoi(raw)
-	if err != nil || raw == "" || strconv.Itoa(year) != raw {
-		return e.BadRequestError("tax_year must be a four-digit year.", nil)
-	}
-	report, err := service.CCASchedule(e.Request.Context(), tenant.Principal, tenant.Company.Id, year)
-	if err != nil {
-		return taxAPIError(e, err)
-	}
-	return e.JSON(http.StatusOK, report)
 }
 
 func listTaxAgencies(e *core.RequestEvent, policy *access.Access) error {
@@ -348,22 +293,19 @@ type portalInvoice struct {
 }
 
 type portalPayStub struct {
-	ID                 int64  `json:"id"`
-	PayRunID           int64  `json:"pay_run_id"`
-	PayRunNo           string `json:"pay_run_no"`
-	PeriodStart        string `json:"period_start"`
-	PeriodEnd          string `json:"period_end"`
-	PayDate            string `json:"pay_date"`
-	Province           string `json:"province"`
-	Hours              string `json:"hours"`
-	RegularPayCents    int64  `json:"regular_pay_cents"`
-	VacationPayCents   int64  `json:"vacation_pay_cents"`
-	GrossCents         int64  `json:"gross_cents"`
-	CPPCents           int64  `json:"cpp_cents"`
-	EICents            int64  `json:"ei_cents"`
-	FederalTaxCents    int64  `json:"federal_tax_cents"`
-	ProvincialTaxCents int64  `json:"provincial_tax_cents"`
-	NetPayCents        int64  `json:"net_pay_cents"`
+	TaxWithheldCents        int64  `json:"tax_withheld_cents"`
+	EmployeeDeductionsCents int64  `json:"employee_deductions_cents"`
+	ID                      int64  `json:"id"`
+	PayRunID                int64  `json:"pay_run_id"`
+	PayRunNo                string `json:"pay_run_no"`
+	PeriodStart             string `json:"period_start"`
+	PeriodEnd               string `json:"period_end"`
+	PayDate                 string `json:"pay_date"`
+	Hours                   string `json:"hours"`
+	RegularPayCents         int64  `json:"regular_pay_cents"`
+	VacationPayCents        int64  `json:"vacation_pay_cents"`
+	GrossCents              int64  `json:"gross_cents"`
+	NetPayCents             int64  `json:"net_pay_cents"`
 }
 
 func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access) error {
@@ -438,22 +380,19 @@ func portalEmployeePayStubs(e *core.RequestEvent, policy *access.Access) error {
 			continue
 		}
 		items = append(items, portalPayStub{
-			ID:                 int64(rec.GetFloat("public_id")),
-			PayRunID:           int64(run.GetFloat("public_id")),
-			PayRunNo:           run.GetString("pay_run_no"),
-			PeriodStart:        run.GetString("period_start"),
-			PeriodEnd:          run.GetString("period_end"),
-			PayDate:            run.GetString("pay_date"),
-			Province:           rec.GetString("province"),
-			Hours:              rec.GetString("hours"),
-			RegularPayCents:    int64(rec.GetFloat("regular_pay_cents")),
-			VacationPayCents:   int64(rec.GetFloat("vacation_pay_cents")),
-			GrossCents:         int64(rec.GetFloat("gross_cents")),
-			CPPCents:           int64(rec.GetFloat("cpp_cents")),
-			EICents:            int64(rec.GetFloat("ei_cents")),
-			FederalTaxCents:    int64(rec.GetFloat("federal_tax_cents")),
-			ProvincialTaxCents: int64(rec.GetFloat("provincial_tax_cents")),
-			NetPayCents:        int64(rec.GetFloat("net_pay_cents")),
+			TaxWithheldCents:        rec.GetInt64("tax_withheld_cents"),
+			EmployeeDeductionsCents: rec.GetInt64("employee_deductions_cents"),
+			ID:                      int64(rec.GetFloat("public_id")),
+			PayRunID:                int64(run.GetFloat("public_id")),
+			PayRunNo:                run.GetString("pay_run_no"),
+			PeriodStart:             run.GetString("period_start"),
+			PeriodEnd:               run.GetString("period_end"),
+			PayDate:                 run.GetString("pay_date"),
+			Hours:                   rec.GetString("hours"),
+			RegularPayCents:         int64(rec.GetFloat("regular_pay_cents")),
+			VacationPayCents:        int64(rec.GetFloat("vacation_pay_cents")),
+			GrossCents:              int64(rec.GetFloat("gross_cents")),
+			NetPayCents:             int64(rec.GetFloat("net_pay_cents")),
 		})
 	}
 	sort.Slice(items, func(i, j int) bool {

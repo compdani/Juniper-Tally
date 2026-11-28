@@ -47,19 +47,13 @@ var (
 		"auth": {}, "authorization": {}, "seq": {}, "txn": {}, "trn": {},
 		"id": {}, "no": {}, "nbr": {}, "num": {},
 	}
-
-	merchantProvinces = map[string]struct{}{
-		"ab": {}, "bc": {}, "mb": {}, "nb": {}, "nl": {}, "ns": {},
-		"nt": {}, "nu": {}, "on": {}, "pe": {}, "qc": {}, "sk": {}, "yt": {},
-	}
 )
 
 // BankStatementMerchantKey computes the variable-noise-stripped payee key of a
-// bank statement description, matching App\Services\Classification\Support\MerchantKey::from().
+// bank statement description.
 //
 // It strips currency amounts, dates, reference/store/card numbers, stop labels,
-// punctuation, and trailing Canadian province branch codes, while leaving the
-// byte-stable bankstatement.NormalizeDescription fingerprint normalizer untouched.
+// and punctuation.
 func BankStatementMerchantKey(description string) string {
 	text := strings.ToLower(bankstatement.NormalizeDescription(description))
 	if text == "" {
@@ -85,12 +79,6 @@ func BankStatementMerchantKey(description string) string {
 			continue
 		}
 		kept = append(kept, tok)
-	}
-
-	if len(kept) >= 3 {
-		if _, isProv := merchantProvinces[kept[len(kept)-1]]; isProv {
-			kept = kept[:len(kept)-1]
-		}
 	}
 
 	return truncateRunes(strings.Join(kept, " "), MerchantKeyMaxLength)

@@ -36,7 +36,7 @@ func TestChequesV1LifecycleTaxAndControls(t *testing.T) {
 	a.bankRecAccount(other.Id, 301, "1000", "Other Bank", "asset", "bank", "debit", "")
 	a.bankRecAccount(other.Id, 310, "6100", "Other Expense", "expense", "expense", "debit", "")
 	agency := a.save("tax_agencies", map[string]any{
-		"public_id": 701, "company": a.company.Id, "name": "CRA", "is_active": true,
+		"public_id": 701, "company": a.company.Id, "name": "State Revenue", "is_active": true,
 		"liability_account": taxPayable.Id,
 	})
 	a.save(ledger.CollectionTaxCodes, map[string]any{

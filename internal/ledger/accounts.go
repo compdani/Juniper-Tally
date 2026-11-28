@@ -54,7 +54,7 @@ var accountWriteAuthOptions = access.CompanyAuthOptions{
 // current timestamp. A request that already matches the stored account succeeds
 // without writing, including when ExpectedUpdated is stale or empty.
 //
-// System, balance, currency, GIFI, cash-flow, and transfer flags are not
+// System, balance, currency, cash-flow, and transfer flags are not
 // accepted here. Saves preserve those stored values.
 //
 // DefaultTaxCodeSet reports a v1 default_tax_code_id write. The fields have no

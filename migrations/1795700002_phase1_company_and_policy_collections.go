@@ -122,11 +122,6 @@ func createCompaniesCollection(txApp core.App) (*core.Collection, error) {
 			Name: "timezone",
 			Max:  100,
 		},
-		&core.SelectField{
-			Name:      "locale",
-			Values:    supportedLocales,
-			MaxSelect: 1,
-		},
 		&core.TextField{
 			Name: "organization_type",
 			Max:  64,

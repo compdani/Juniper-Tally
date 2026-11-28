@@ -68,7 +68,7 @@ The production bootstrap requires:
 2. An explicit sender address and SMTP relay.
 3. An explicit operator VPN egress allowlist.
 4. Native superuser MFA, which needs SMTP for the OTP factor.
-5. PocketBase settings encryption via `--encryptionEnv`.
+5. PocketBase settings encryption via `--encryptionEnv`. Payroll uses that key for employee tax IDs unless `LINELEDGER_PAYROLL_TAX_ID_KEY` supplies a separate 32-byte key.
 
 Create the SMTP credential as a protected file. Do not put it in a command
 argument, unit file, or shell history:

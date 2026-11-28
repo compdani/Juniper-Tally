@@ -30,7 +30,7 @@ func TestInvoiceAndCreditMemoLineTaxAndItems(t *testing.T) {
 	cogs := env.insertAccount(t, env.company, 9815000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
 
 	gstAgency, err := svc.SaveTaxAgency(ctx, env.actor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "CRA", LiabilityAccountID: accountPublicID(gstPay), IsActive: true,
+		Name: "State Revenue", LiabilityAccountID: accountPublicID(gstPay), IsActive: true,
 	})
 	if err != nil {
 		t.Fatal(err)

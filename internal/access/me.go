@@ -82,7 +82,7 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 		ID:               principal.ActorID,
 		Email:            principal.Email,
 		Name:             principal.Name,
-		Locale:           principal.Locale,
+		Locale:           "en",
 		Audience:         string(principal.Kind),
 		Companies:        companies,
 		OutstandingLegal: outstanding,

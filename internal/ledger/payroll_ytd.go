@@ -9,41 +9,38 @@ import (
 	"github.com/compdani/lineledger/internal/payroll"
 )
 
-type PayrollYTDAmounts struct {
-	Pensionable   Cents `db:"pensionable_cents" json:"pensionable_cents"`
-	Insurable     Cents `db:"insurable_cents" json:"insurable_cents"`
-	QPIPInsurable Cents `db:"qpip_insurable_cents" json:"qpip_insurable_cents"`
-	CPP           Cents `db:"cpp_cents" json:"cpp_cents"`
-	CPP2          Cents `db:"cpp2_cents" json:"cpp2_cents"`
-	QPP           Cents `db:"qpp_cents" json:"qpp_cents"`
-	QPP2          Cents `db:"qpp2_cents" json:"qpp2_cents"`
-	EI            Cents `db:"ei_cents" json:"ei_cents"`
-	QPIP          Cents `db:"qpip_cents" json:"qpip_cents"`
-}
+type PayrollYTDAmounts = payroll.YearToDate
 
-func (a *PayrollYTDAmounts) fields() []struct {
+func payrollOpeningFields(a *PayrollYTDAmounts) []struct {
 	name  string
-	value *Cents
+	value *int64
 } {
 	return []struct {
 		name  string
-		value *Cents
+		value *int64
 	}{
-		{"pensionable_cents", &a.Pensionable}, {"insurable_cents", &a.Insurable},
-		{"qpip_insurable_cents", &a.QPIPInsurable}, {"cpp_cents", &a.CPP},
-		{"cpp2_cents", &a.CPP2}, {"qpp_cents", &a.QPP}, {"qpp2_cents", &a.QPP2},
-		{"ei_cents", &a.EI}, {"qpip_cents", &a.QPIP},
+		{"gross_cents", &a.GrossCents},
+		{"tax_withheld_cents", &a.TaxWithheldCents},
+		{"employee_deductions_cents", &a.EmployeeDeductionsCents},
+		{"net_pay_cents", &a.NetPayCents},
+		{"employer_contributions_cents", &a.EmployerContributionsCents},
 	}
 }
 
+const payrollYTDRunFilter = `i.company = {:company} AND i.contact = {:contact} AND r.id != {:run}
+		  AND r.pay_date BETWEEN {:year_start} AND {:year_end}
+		  AND (r.status IN ('posted', 'paid') OR
+		       (r.status = 'calculated' AND (r.pay_date < {:date} OR
+		        (r.pay_date = {:date} AND r.public_id < {:public_id}))))`
+
 type payrollYTDBasis struct {
 	PayrollYTDAmounts
-	EarlierCalculated int   `db:"earlier_calculated"`
-	BonusTaxableCents int64 `db:"bonus_taxable_cents"`
+	EarlierCalculated int    `db:"earlier_calculated"`
+	RecurringHistory  string `db:"recurring_history"`
 }
 
 func (y payrollYTDBasis) fingerprint() string {
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, y.PayrollYTDAmounts, y.BonusTaxableCents)))
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, y.PayrollYTDAmounts, y.RecurringHistory)))
 }
 
 // payrollYTD counts all posted runs in the year, including backdated corrections,
@@ -54,37 +51,35 @@ func payrollYTD(app core.App, run, profile *core.Record) (payrollYTDBasis, error
 	var y payrollYTDBasis
 	err := app.DB().NewQuery(`
 		SELECT
-			COALESCE(SUM(CASE WHEN i.ytd_basis_hash = '' THEN i.gross_cents ELSE i.pensionable_cents END), 0) AS pensionable_cents,
-			COALESCE(SUM(CASE WHEN i.ytd_basis_hash = '' THEN i.gross_cents ELSE i.insurable_cents END), 0) AS insurable_cents,
-			COALESCE(SUM(CASE WHEN i.ytd_basis_hash = '' AND i.province = 'QC' THEN i.gross_cents ELSE i.qpip_insurable_cents END), 0) AS qpip_insurable_cents,
-			COALESCE(SUM(i.cpp_cents), 0) AS cpp_cents,
-			COALESCE(SUM(i.cpp2_cents), 0) AS cpp2_cents,
-			COALESCE(SUM(i.qpp_cents), 0) AS qpp_cents,
-			COALESCE(SUM(i.qpp2_cents), 0) AS qpp2_cents,
-			COALESCE(SUM(i.ei_cents), 0) AS ei_cents,
-			COALESCE(SUM(i.qpip_cents), 0) AS qpip_cents,
-			COALESCE(SUM(i.bonus_taxable_cents), 0) AS bonus_taxable_cents,
-			COALESCE(SUM(r.status = 'calculated'), 0) AS earlier_calculated
+			COALESCE(SUM(i.gross_cents), 0) AS gross_cents,
+			COALESCE(SUM(i.tax_withheld_cents), 0) AS tax_withheld_cents,
+			COALESCE(SUM(i.employee_deductions_cents), 0) AS employee_deductions_cents,
+			COALESCE(SUM(i.net_pay_cents), 0) AS net_pay_cents,
+			COALESCE(SUM(i.employer_contributions_cents), 0) AS employer_contributions_cents,
+			COALESCE(SUM(r.status = 'calculated'), 0) AS earlier_calculated,
+			COALESCE(GROUP_CONCAT(i.recurring_deductions || '/' || i.recurring_contributions, char(10)
+				ORDER BY r.pay_date, r.public_id), '') AS recurring_history
 		FROM pay_run_items i
 		JOIN pay_runs r ON r.id = i.pay_run AND r.company = i.company
-		WHERE i.company = {:company} AND i.contact = {:contact} AND r.id != {:run}
-		  AND r.pay_date BETWEEN {:year_start} AND {:year_end}
-		  AND (r.status IN ('posted', 'paid') OR
-		       (r.status = 'calculated' AND (r.pay_date < {:date} OR
-		        (r.pay_date = {:date} AND r.public_id < {:public_id}))))
-	`).Bind(dbx.Params{
-		"company": run.GetString("company"), "contact": profile.GetString("contact"), "run": run.Id,
-		"year_start": year + "-01-01", "year_end": year + "-12-31", "date": date, "public_id": run.GetInt64("public_id"),
-	}).One(&y)
+		WHERE ` + payrollYTDRunFilter).Bind(payrollYTDParams(run, profile)).One(&y)
 	if err != nil {
 		return payrollYTDBasis{}, err
 	}
 	if stringsDateYear(profile.GetString("opening_balances_as_of")) == year {
-		for _, field := range y.fields() {
-			*field.value += Cents(profile.GetInt64("opening_" + field.name))
+		for _, field := range payrollOpeningFields(&y.PayrollYTDAmounts) {
+			*field.value += profile.GetInt64("opening_" + field.name)
 		}
 	}
 	return y, nil
+}
+
+func payrollYTDParams(run, profile *core.Record) dbx.Params {
+	date := run.GetString("pay_date")
+	year := date[:4]
+	return dbx.Params{
+		"company": run.GetString("company"), "contact": profile.GetString("contact"), "run": run.Id,
+		"year_start": year + "-01-01", "year_end": year + "-12-31", "date": date, "public_id": run.GetInt64("public_id"),
+	}
 }
 
 func stringsDateYear(date string) string {
@@ -104,11 +99,7 @@ func payrollProfileForItem(app core.App, item *core.Record) (*core.Record, error
 		dbx.Params{"company": item.GetString("company"), "contact": item.GetString("contact")})
 }
 
-func assertPayrollYTD(app core.App, run, item *core.Record, date DateOnly) error {
-	constants, err := payroll.ConstantsFor(string(date), item.GetString("province"))
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidDocument, err)
-	}
+func assertPayrollYTD(app core.App, run, item *core.Record) error {
 	profile, err := payrollProfileForItem(app, item)
 	if err != nil {
 		return err
@@ -122,30 +113,6 @@ func assertPayrollYTD(app core.App, run, item *core.Record, date DateOnly) error
 	}
 	if item.GetString("ytd_basis_hash") != basis.fingerprint() {
 		return fmt.Errorf("%w: payroll year-to-date changed, recalculate the run", ErrDocumentConflict)
-	}
-	pension, pension2, ei, qpip := constants.EmployeeContributionLimits()
-	type contributionLimit struct {
-		field   string
-		prior   Cents
-		maximum int64
-	}
-	limits := []contributionLimit{{"ei_cents", basis.EI, ei}}
-	if constants.IsQuebec() {
-		limits = append(limits,
-			contributionLimit{"qpp_cents", basis.QPP, pension},
-			contributionLimit{"qpp2_cents", basis.QPP2, pension2},
-			contributionLimit{"qpip_cents", basis.QPIP, qpip},
-		)
-	} else {
-		limits = append(limits,
-			contributionLimit{"cpp_cents", basis.CPP, pension},
-			contributionLimit{"cpp2_cents", basis.CPP2, pension2},
-		)
-	}
-	for _, limit := range limits {
-		if amount := item.GetInt64(limit.field); amount > 0 && amount+int64(limit.prior) > limit.maximum {
-			return fmt.Errorf("%w: %s exceeds the employee's annual maximum", ErrDocumentConflict, limit.field)
-		}
 	}
 	return nil
 }

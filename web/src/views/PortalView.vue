@@ -14,14 +14,12 @@ import {
   writeActivePortalCompany,
   type PortalChallenge,
 } from '@/auth/portal'
-import { cachedMe, rememberMe, signOut, validateSession } from '@/auth/session'
+import { rememberMe, signOut, validateSession } from '@/auth/session'
 import { tokenAcceptable } from '@/auth/session-store'
 import type { AuthFailure, Me } from '@/auth/types'
 import AuthLayout from '@/components/AuthLayout.vue'
-import LocaleSwitch from '@/components/LocaleSwitch.vue'
 import Notice from '@/components/Notice.vue'
 import { formatRemaining } from '@/format'
-import { applyLocale } from '@/i18n'
 import { failureMessageKey } from '@/i18n/failure'
 import {
   createPortalApi,
@@ -136,13 +134,9 @@ async function load(): Promise<void> {
     return
   }
   try {
-    const previous = cachedMe(props.audience)
     const session = await validateSession(props.audience)
     if (current !== generation) {
       return
-    }
-    if (previous?.id !== session.id && (session.locale === 'en' || session.locale === 'fr')) {
-      applyLocale(session.locale)
     }
     me.value = session
     const decision = portalDecision(session, slug.value, readActivePortalCompany(browserStorage(), props.audience))
@@ -220,9 +214,6 @@ async function onCode(): Promise<void> {
     return
   }
   rememberMe(result.me)
-  if (result.me.locale === 'en' || result.me.locale === 'fr') {
-    applyLocale(result.me.locale)
-  }
   me.value = result.me
   stopTimer()
   const decision = portalDecision(result.me, slug.value, null)
@@ -395,7 +386,6 @@ onBeforeUnmount(() => {
       <div class="mx-auto flex max-w-3xl flex-wrap items-center gap-4 px-4 py-3">
         <p class="text-lg font-semibold text-primary">{{ t('appName') }}</p>
         <p class="flex-1 text-sm">{{ title }}</p>
-        <LocaleSwitch />
         <button type="button" class="text-sm underline-offset-2 hover:underline" @click="onSignOut">{{ t('signOut') }}</button>
       </div>
     </header>
@@ -537,15 +527,12 @@ onBeforeUnmount(() => {
                     <th class="px-3 py-2 font-medium">{{ t('portalColPayRun') }}</th>
                     <th class="px-3 py-2 font-medium">{{ t('portalColPeriod') }}</th>
                     <th class="px-3 py-2 font-medium">{{ t('portalColPayDate') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColProvince') }}</th>
                     <th class="px-3 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
                     <th class="px-3 py-2 text-right font-medium">{{ t('portalColRegularPay') }}</th>
                     <th class="px-3 py-2 text-right font-medium">{{ t('portalColVacationPay') }}</th>
                     <th class="px-3 py-2 text-right font-medium">{{ t('portalColGross') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColCpp') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColEi') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColFederalTax') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColProvincialTax') }}</th>
+                    <th class="px-3 py-2 text-right font-medium">{{ t('payrollColTaxWithheld') }}</th>
+                    <th class="px-3 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
                     <th class="px-3 py-2 text-right font-medium">{{ t('portalColNetPay') }}</th>
                   </tr>
                 </thead>
@@ -559,7 +546,6 @@ onBeforeUnmount(() => {
                     <td class="px-3 py-2 font-medium">{{ stub.pay_run_no }}</td>
                     <td class="px-3 py-2">{{ stub.period_start }} – {{ stub.period_end }}</td>
                     <td class="px-3 py-2">{{ stub.pay_date }}</td>
-                    <td class="px-3 py-2">{{ stub.province }}</td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums">{{ stub.hours }}</td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums">
                       {{ formatCents(stub.regular_pay_cents) }}
@@ -571,16 +557,10 @@ onBeforeUnmount(() => {
                       {{ formatCents(stub.gross_cents) }}
                     </td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.cpp_cents) }}
+                      {{ formatCents(stub.tax_withheld_cents) }}
                     </td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.ei_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.federal_tax_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.provincial_tax_cents) }}
+                      {{ formatCents(stub.employee_deductions_cents) }}
                     </td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums">
                       {{ formatCents(stub.net_pay_cents) }}

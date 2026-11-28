@@ -95,7 +95,7 @@ func TestPostedDocumentRepostKeepsJournalAndLocks(t *testing.T) {
 
 	liability := a.bankRecAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
 	agency := a.save(ledger.CollectionTaxAgencies, map[string]any{
-		"public_id": int64(1), "company": a.company.Id, "name": "CRA",
+		"public_id": int64(1), "company": a.company.Id, "name": "State Revenue",
 		"liability_account": liability.Id, "is_active": true,
 	})
 	code := a.save(ledger.CollectionTaxCodes, map[string]any{
@@ -267,7 +267,7 @@ func TestSalesOrderTaxTermsAndCompanyDate(t *testing.T) {
 	}
 	liability := a.bankRecAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
 	agency := a.save(ledger.CollectionTaxAgencies, map[string]any{
-		"public_id": int64(1), "company": a.company.Id, "name": "CRA",
+		"public_id": int64(1), "company": a.company.Id, "name": "State Revenue",
 		"liability_account": liability.Id, "is_active": true,
 	})
 	code := a.save(ledger.CollectionTaxCodes, map[string]any{

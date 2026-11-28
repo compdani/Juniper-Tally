@@ -496,7 +496,7 @@ func recordBankStatementLineInTx(
 	// every posting branch (direct journal and bill payment).
 	homeCurrency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
 	if homeCurrency == "" {
-		homeCurrency = "CAD"
+		homeCurrency = "USD"
 	}
 	bankRawCurrency := strings.ToUpper(strings.TrimSpace(bankAcc.GetString("currency_code")))
 	isForeign := bankRawCurrency != "" && bankRawCurrency != homeCurrency

@@ -2,7 +2,7 @@ import { clientFor } from '@/auth/clients'
 
 /**
  * Payroll and tax API: employee payroll profiles, pay runs, tax agencies and
- * codes, sales-tax returns, and the CCA (capital cost allowance) schedule.
+ * codes, and sales-tax returns.
  *
  * Payroll requests mirror internal/web/payroll.go; tax requests mirror
  * internal/web/tax_portal.go. Amounts are exact integer cents on the wire and
@@ -17,7 +17,7 @@ function companyBase(slug: string): string {
 
 export type PayFrequency = 'weekly' | 'biweekly' | 'semi_monthly' | 'monthly'
 
-export type PayType = 'salary' | 'hourly'
+export type PayType = 'salary' | 'hourly' | 'commission'
 
 export type PayRunStatus = 'draft' | 'posted' | 'voided' | (string & {})
 
@@ -30,99 +30,44 @@ export const PAY_FREQUENCIES: PayFrequency[] = [
   'monthly',
 ]
 
-/** Canadian provinces and territories accepted by the payroll engine. */
-export const PROVINCES = [
-  'AB',
-  'BC',
-  'MB',
-  'NB',
-  'NL',
-  'NS',
-  'NT',
-  'NU',
-  'ON',
-  'PE',
-  'QC',
-  'SK',
-  'YT',
-] as const
-
-export type ProvinceCode = (typeof PROVINCES)[number]
-
 export interface EmployeePayrollProfileWritePayload {
   contact_id: number
-  province: string
   pay_frequency: PayFrequency
   pay_type: PayType
   rate_cents: number
-  federal_td1_cents: number
-  provincial_td1_cents: number
   vacation_rate_bps: number
-  cpp_exempt: boolean
-  ei_exempt: boolean
-  qpip_exempt: boolean
-  /** Plaintext SIN for the write only; the API never returns it. */
-  sin?: string
+  /** Write-only tax ID. An empty string clears the stored value. */
+  tax_id?: string
   active: boolean
   accrue_vacation?: boolean
-  income_tax_exempt?: boolean
-  federal_claim_zero?: boolean
-  provincial_claim_zero?: boolean
-  annual_tax_deductions_cents?: number
-  additional_tax_cents?: number
   date_of_birth?: string
-  cpt30_election_date?: string
-  workers_comp_exempt?: boolean
-  workers_comp_rate_bp?: number | null
   hire_date?: string
   employee_id?: string
   job_title?: string
-  document_locale?: string
-  dental_benefits_code?: number
-  default_hours_per_period?: number
-  indian_act_exempt?: boolean
   banked_overtime_enabled?: boolean
   banked_overtime_agreement_date?: string
   banked_overtime_multiplier_bp?: number | null
 }
 
-/** Employee profile projection; the raw or encrypted SIN is never returned. */
+/** Employee profile projection with tax ID presence only. */
 export interface EmployeePayrollProfileResult {
   id: number
   contact_id: number
-  province: string
   pay_frequency: PayFrequency | (string & {})
   pay_type: PayType | (string & {})
   rate_cents: number
-  federal_td1_cents: number
-  provincial_td1_cents: number
   vacation_rate_bps: number
-  cpp_exempt: boolean
-  ei_exempt: boolean
-  qpip_exempt: boolean
-  has_sin: boolean
+  has_tax_id: boolean
   active: boolean
 }
 
-/** Read projection of one employee profile. The SIN itself is never present. */
+/** Read projection of one employee profile. */
 export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResult {
   accrue_vacation: boolean
-  income_tax_exempt: boolean
-  federal_claim_zero: boolean
-  provincial_claim_zero: boolean
-  workers_comp_exempt: boolean
-  workers_comp_rate_bp?: number | null
-  annual_tax_deductions_cents: number
-  additional_tax_cents: number
   date_of_birth?: string
   hire_date: string
-  cpt30_election_date?: string
   employee_id: string
   job_title: string
-  document_locale: string
-  dental_benefits_code: number
-  default_hours_per_period: number
-  indian_act_exempt: boolean
   banked_overtime_enabled: boolean
   banked_overtime_agreement_date: string
   banked_overtime_multiplier_bp?: number | null
@@ -144,20 +89,13 @@ export interface PayrollRecurringItem {
   amount_cents: number
   percent_bp: number
   annual_maximum_cents?: number | null
-  cpp_qpp?: boolean | null
-  ei_insurable_earnings?: boolean | null
-  qpip?: boolean | null
-  taxable_federal?: boolean | null
-  taxable_provincial?: boolean | null
-  pre_tax_federal?: boolean | null
-  pre_tax_provincial?: boolean | null
-  tax_as_bonus?: boolean | null
+  taxable?: boolean | null
+  pre_tax?: boolean | null
   add_to_net_pay_only?: boolean | null
   add_to_bases_only: boolean
   subtract_from_salary: boolean
   expense_account_id?: number
   liability_account_id?: number
-  t4_box?: string
   active: boolean
 }
 
@@ -182,29 +120,17 @@ export interface PayRunWritePayload {
 }
 
 export interface PayRunItemResult {
+  tax_withheld_cents: number
+  employee_deductions_cents: number
+  employer_tax_cents: number
+  employer_contributions_cents: number
   id: number
   contact_id: number
-  province: string
   hours: string
   regular_pay_cents: number
   vacation_pay_cents: number
   gross_cents: number
-  cpp_cents: number
-  cpp2_cents: number
-  qpp_cents: number
-  qpp2_cents: number
-  ei_cents: number
-  qpip_cents: number
-  federal_tax_cents: number
-  provincial_tax_cents: number
-  quebec_tax_cents: number
   net_pay_cents: number
-  employer_cpp_cents: number
-  employer_cpp2_cents: number
-  employer_qpp_cents: number
-  employer_qpp2_cents: number
-  employer_ei_cents: number
-  employer_qpip_cents: number
 }
 
 export interface PayRunSummary {
@@ -233,13 +159,8 @@ export interface PayRunListResponse {
 
 export interface PayRunPostingAccounts {
   wages_expense_account_id: number
-  employer_tax_expense_account_id: number
-  cpp_payable_account_id?: number
-  qpp_payable_account_id?: number
-  ei_payable_account_id?: number
-  qpip_payable_account_id?: number
+  employer_tax_expense_account_id?: number
   income_tax_payable_account_id?: number
-  quebec_tax_payable_account_id?: number
   net_pay_clearing_account_id: number
 }
 
@@ -318,22 +239,6 @@ export interface TaxReturnFilePayload {
   settlement_account_id: number
 }
 
-export interface CCAScheduleRow {
-  class: string | number
-  label: string
-  rate: number
-  opening_cents: number
-  additions_cents: number
-  cca_cents: number
-  closing_cents: number
-}
-
-export interface CCAScheduleReport {
-  tax_year: number
-  rows: CCAScheduleRow[]
-  total_cca_cents: number
-}
-
 export interface PayrollChequeSummary {
   id: number
   cheque_no: string
@@ -345,110 +250,6 @@ export interface PayrollChequeSummary {
 
 export interface PayrollChequeListResponse {
   items: PayrollChequeSummary[]
-}
-
-export type RemittanceAgency = 'cra' | 'revenu_quebec' | 'workers_comp'
-
-export interface PayrollRemittanceSummaryRow {
-  id: number
-  agency: RemittanceAgency | (string & {})
-  frequency: string
-  period_start: string
-  period_end: string
-  due_date: string
-  payment_date: string
-  status: string
-  total_cents: number
-  breakdown?: Record<string, number>
-  reference: string
-  notes: string
-}
-
-export interface PayrollRemittanceListResponse {
-  items: PayrollRemittanceSummaryRow[]
-}
-
-export interface PayrollRemittanceWritePayload {
-  agency: RemittanceAgency
-  period_start: string
-  period_end: string
-  due_date: string
-  payment_date: string
-  bank_account_id: number
-  reference?: string
-  notes?: string
-}
-
-export interface PayrollRemittanceResult extends PayrollRemittanceWritePayload {
-  id: number
-  status: string
-  frequency: string
-  total_cents: number
-  breakdown: Record<string, number>
-  journal_entry_id?: number
-}
-
-/** Breakdown returned by the PD7A, Revenu Québec and workers' compensation previews. */
-export interface PayrollRemittancePreview {
-  [key: string]: number
-}
-
-export interface PayrollSlipAmounts {
-  employment_cents: number
-  indian_act_employment_cents: number
-  cpp_cents: number
-  cpp2_cents: number
-  qpp_cents: number
-  qpp2_cents: number
-  ei_cents: number
-  income_tax_cents: number
-  quebec_tax_cents: number
-  insurable_cents: number
-  pensionable_cents: number
-  qpip_cents: number
-  qpip_insurable_cents: number
-  employer_cpp_cents: number
-  employer_cpp2_cents: number
-  employer_qpp_cents: number
-  employer_qpp2_cents: number
-  employer_ei_cents: number
-  employer_qpip_cents: number
-  qhsf_cents: number
-}
-
-export interface PayrollSlipRow extends PayrollSlipAmounts {
-  contact_id: number
-  name: string
-  province: string
-  other?: Record<string, number>
-}
-
-export interface PayrollSlipReport {
-  type: 't4' | 'rl1' | (string & {})
-  year: number
-  finalized_at?: string
-  wsdrf_applicable?: boolean
-  slips: PayrollSlipRow[]
-  totals: PayrollSlipAmounts
-}
-
-export interface PayrollROEPeriod {
-  period_end: string
-  insurable_hours: number
-  insurable_earnings_cents: number
-}
-
-export interface PayrollROEReport {
-  employee: string
-  first_day: string
-  last_day: string
-  final_period_end: string
-  pay_period_type: string
-  reason: string
-  total_insurable_hours: number
-  total_insurable_earnings_cents: number
-  block_15b_periods: number
-  periods: PayrollROEPeriod[]
 }
 
 export interface PayrollApi {
@@ -475,38 +276,6 @@ export interface PayrollApi {
   voidPayRun(slug: string, id: number): Promise<PayRunResult>
   listPayrollCheques(slug: string): Promise<PayrollChequeListResponse>
   voidPayrollCheque(slug: string, id: number): Promise<void>
-  listPayrollRemittances(slug: string): Promise<PayrollRemittanceListResponse>
-  createPayrollRemittance(
-    slug: string,
-    payload: PayrollRemittanceWritePayload,
-  ): Promise<PayrollRemittanceResult>
-  voidPayrollRemittance(slug: string, id: number): Promise<void>
-  getPayrollRemittancePreview(
-    slug: string,
-    report: 'pd7a' | 'revenu-quebec' | 'workers-comp',
-    periodStart: string,
-    periodEnd: string,
-  ): Promise<PayrollRemittancePreview>
-  getPayrollSlips(slug: string, kind: 't4' | 'rl1', year: number): Promise<PayrollSlipReport>
-  setPayrollSlipsFinalized(
-    slug: string,
-    kind: 't4' | 'rl1',
-    year: number,
-    finalized: boolean,
-  ): Promise<void>
-  downloadPayrollSlipXml(slug: string, kind: 't4' | 'rl1', year: number): Promise<Blob>
-  getPayrollROE(
-    slug: string,
-    contactId: number,
-    lastDay: string,
-    reason: string,
-  ): Promise<PayrollROEReport>
-  downloadPayrollROEXml(
-    slug: string,
-    contactId: number,
-    lastDay: string,
-    reason: string,
-  ): Promise<Blob>
   listTaxAgencies(slug: string): Promise<TaxAgencyListResponse>
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
@@ -519,7 +288,6 @@ export interface PayrollApi {
     payload: TaxReturnFilePayload,
   ): Promise<TaxReturnSummary>
   voidTaxReturn(slug: string, id: number): Promise<TaxReturnSummary>
-  getCCASchedule(slug: string, taxYear: number): Promise<CCAScheduleReport>
 }
 
 export interface PayrollApiOptions {
@@ -587,26 +355,6 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       method,
       ...(body === undefined ? {} : { body: body as BodyInit }),
     })
-  }
-
-  async function requestBlob(path: string): Promise<Blob> {
-    const headers = new Headers({ Accept: 'application/xml' })
-    const token = staffToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
-    let response: Response
-    try {
-      response = await fetchImpl(`${baseURL}${path}`, { headers })
-    } catch {
-      throw new PayrollApiError(0, 'network')
-    }
-    if (!response.ok) {
-      const payload = await readPayload(response)
-      throw new PayrollApiError(response.status, errorMessage(payload, response.status), payload)
-    }
-    return response.blob()
   }
 
   function documentPath(slug: string, segment: string, id?: number): string {
@@ -693,76 +441,6 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       )
     },
 
-    listPayrollRemittances(slug) {
-      return request<PayrollRemittanceListResponse>(`${companyBase(slug)}/payroll/remittances`)
-    },
-
-    createPayrollRemittance(slug, payload) {
-      return json<PayrollRemittanceResult>(
-        `${companyBase(slug)}/payroll/remittances`,
-        'POST',
-        payload,
-      )
-    },
-
-    async voidPayrollRemittance(slug, id) {
-      await json<unknown>(
-        `${companyBase(slug)}/payroll/remittances/${encodeURIComponent(String(id))}/actions/void`,
-        'POST',
-      )
-    },
-
-    getPayrollRemittancePreview(slug, report, periodStart, periodEnd) {
-      const query = new URLSearchParams({ period_start: periodStart, period_end: periodEnd })
-      return request<PayrollRemittancePreview>(
-        `${companyBase(slug)}/payroll/reports/${report}?${query.toString()}`,
-      )
-    },
-
-    getPayrollSlips(slug, kind, year) {
-      const query = new URLSearchParams({ year: String(year) })
-      return request<PayrollSlipReport>(
-        `${companyBase(slug)}/payroll/reports/${kind}?${query.toString()}`,
-      )
-    },
-
-    async setPayrollSlipsFinalized(slug, kind, year, finalized) {
-      const query = new URLSearchParams({ year: String(year) })
-      await json<unknown>(
-        `${companyBase(slug)}/payroll/reports/${kind}/actions/${finalized ? 'finalize' : 'unlock'}?${query.toString()}`,
-        'POST',
-      )
-    },
-
-    downloadPayrollSlipXml(slug, kind, year) {
-      const query = new URLSearchParams({ year: String(year) })
-      return requestBlob(
-        `${companyBase(slug)}/payroll/reports/${kind}.xml?${query.toString()}`,
-      )
-    },
-
-    getPayrollROE(slug, contactId, lastDay, reason) {
-      const query = new URLSearchParams({
-        contact_id: String(contactId),
-        last_day: lastDay,
-        reason,
-      })
-      return request<PayrollROEReport>(
-        `${companyBase(slug)}/payroll/reports/roe?${query.toString()}`,
-      )
-    },
-
-    downloadPayrollROEXml(slug, contactId, lastDay, reason) {
-      const query = new URLSearchParams({
-        contact_id: String(contactId),
-        last_day: lastDay,
-        reason,
-      })
-      return requestBlob(
-        `${companyBase(slug)}/payroll/reports/roe.xml?${query.toString()}`,
-      )
-    },
-
     listTaxAgencies(slug) {
       return request<TaxAgencyListResponse>(documentPath(slug, 'tax-agencies'))
     },
@@ -802,12 +480,6 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       )
     },
 
-    getCCASchedule(slug, taxYear) {
-      const query = new URLSearchParams({ tax_year: String(taxYear) })
-      return request<CCAScheduleReport>(
-        `${companyBase(slug)}/reports/cca?${query.toString()}`,
-      )
-    },
   }
 }
 

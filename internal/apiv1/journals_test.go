@@ -772,7 +772,7 @@ func TestJournalEntriesTaxCodeRoundTripNullDeleteAndReversal(t *testing.T) {
 	expense := a.journalAccount(a.company.Id, 101, "5100", "Office Supplies", "expense", "expense", "debit", "")
 	bank := a.journalAccount(a.company.Id, 102, "1000", "Chequing", "asset", "bank", "debit", "")
 	taxPayable := a.journalAccount(a.company.Id, 103, "2200", "GST/HST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", taxPayable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", taxPayable.Id)
 	gst := a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	hst := a.journalTaxCode(a.company.Id, agency.Id, 702, "HST", "HST 13%", "13", true)
 	inactiveCode := a.journalTaxCode(a.company.Id, agency.Id, 703, "OLD", "Inactive Tax", "7", false)
@@ -949,14 +949,14 @@ func TestJournalEntriesTaxCodeValidationCrossTenantAndRollback(t *testing.T) {
 	expense := a.journalAccount(a.company.Id, 101, "5100", "Office Supplies", "expense", "expense", "debit", "")
 	a.journalAccount(a.company.Id, 102, "1000", "Chequing", "asset", "bank", "debit", "")
 	taxPayable := a.journalAccount(a.company.Id, 103, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", taxPayable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", taxPayable.Id)
 	ownTax := a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	ownTax2 := a.journalTaxCode(a.company.Id, agency.Id, 702, "HST", "HST 13%", "13", true)
 
 	// Second tenant with its own tax code.
 	other := a.createCompany("second")
 	otherTaxPayable := a.journalAccount(other.Id, 203, "2200", "Other Tax Payable", "liability", "tax_payable", "credit", "")
-	otherAgency := a.journalTaxAgency(other.Id, 602, "Other CRA", otherTaxPayable.Id)
+	otherAgency := a.journalTaxAgency(other.Id, 602, "Other State Revenue", otherTaxPayable.Id)
 	foreignTax := a.journalTaxCode(other.Id, otherAgency.Id, 801, "GST", "Foreign GST 5%", "5", true)
 
 	// 1. Cross-tenant tax_code_id on POST -> 422, nothing persisted.

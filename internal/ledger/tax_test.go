@@ -10,7 +10,6 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
-	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -26,7 +25,7 @@ func TestTaxAgenciesCodesFilingAndPeriodLock(t *testing.T) {
 	contact := insertTaxContact(t, env, env.company, 93001, "Tax Customer", true, false)
 
 	if _, err := svc.SaveTaxAgency(ctx, env.salesActor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "CRA", LiabilityAccountID: publicID(t, liability), IsActive: true,
+		Name: "State Revenue", LiabilityAccountID: publicID(t, liability), IsActive: true,
 	}); !errors.Is(err, access.ErrSectionForbidden) {
 		t.Fatalf("sales agency err = %v", err)
 	}
@@ -41,22 +40,22 @@ func TestTaxAgenciesCodesFilingAndPeriodLock(t *testing.T) {
 		t.Fatalf("foreign liability err = %v", err)
 	}
 	if _, err := svc.SaveTaxAgency(ctx, env.otherActor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "CRA", LiabilityAccountID: publicID(t, liability), IsActive: true,
+		Name: "State Revenue", LiabilityAccountID: publicID(t, liability), IsActive: true,
 	}); !errors.Is(err, access.ErrAccessDenied) {
 		t.Fatalf("cross-tenant agency err = %v", err)
 	}
 
 	agency, err := svc.SaveTaxAgency(ctx, env.actor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "  CRA  ", RegistrationNumber: "123456789", LiabilityAccountID: publicID(t, liability), IsActive: true,
+		Name: "  State Revenue  ", RegistrationNumber: "123456789", LiabilityAccountID: publicID(t, liability), IsActive: true,
 	})
 	if err != nil {
 		t.Fatalf("save agency: %v", err)
 	}
-	if agency.ID != 1 || agency.Name != "CRA" || agency.LiabilityAccountID != publicID(t, liability) || !agency.IsActive {
+	if agency.ID != 1 || agency.Name != "State Revenue" || agency.LiabilityAccountID != publicID(t, liability) || !agency.IsActive {
 		t.Fatalf("agency = %+v", agency)
 	}
 	if _, err := svc.SaveTaxAgency(ctx, env.actor, env.company.Id, ledger.TaxAgencyInput{
-		Name: "cra", LiabilityAccountID: publicID(t, liability), IsActive: true,
+		Name: "state revenue", LiabilityAccountID: publicID(t, liability), IsActive: true,
 	}); !errors.Is(err, ledger.ErrDocumentConflict) {
 		t.Fatalf("duplicate agency err = %v", err)
 	}
@@ -257,89 +256,6 @@ func TestTaxAgenciesCodesFilingAndPeriodLock(t *testing.T) {
 	}
 }
 
-func TestCCAScheduleHalfYearRule(t *testing.T) {
-	env := newAccountEnv(t)
-	svc := ledger.NewService(env.app, env.access)
-	ctx := context.Background()
-	assetAccount := env.insertAccount(t, env.company, 9401600, "1600", "Equipment", "asset", "fixed_asset", "debit", false)
-
-	reportsStaff := env.createStaff("cca.reports@example.test")
-	env.acceptLegal(reportsStaff)
-	env.addMembership(env.company, reportsStaff, auth.RoleCustom, []auth.Section{auth.SectionReports})
-	reportsActor := env.principal(reportsStaff, env.company)
-
-	if _, err := svc.UpsertCCAPool(ctx, env.salesActor, env.company.Id, 2026, "8", 100); !errors.Is(err, access.ErrSectionForbidden) {
-		t.Fatalf("sales pool err = %v", err)
-	}
-	if _, err := svc.CCASchedule(ctx, env.salesActor, env.company.Id, 2026); !errors.Is(err, access.ErrSectionForbidden) {
-		t.Fatalf("sales schedule err = %v", err)
-	}
-	if _, err := svc.UpsertCCAPool(ctx, env.actor, env.company.Id, 2026, "99", 100); !errors.Is(err, ledger.ErrInvalidDocument) {
-		t.Fatalf("bad class err = %v", err)
-	}
-	if _, err := svc.CCASchedule(ctx, reportsActor, env.company.Id, 1999); !errors.Is(err, ledger.ErrInvalidDocument) {
-		t.Fatalf("bad year err = %v", err)
-	}
-
-	if _, err := svc.UpsertCCAPool(ctx, env.actor, env.company.Id, 2026, "8", 50000); err != nil {
-		t.Fatalf("class 8 pool: %v", err)
-	}
-	updated, err := svc.UpsertCCAPool(ctx, env.actor, env.company.Id, 2026, "8", 50000)
-	if err != nil || updated.OpeningUCCCents != 50000 || updated.CCAClass != "8" || updated.TaxYear != 2026 {
-		t.Fatalf("updated pool = %+v err=%v", updated, err)
-	}
-	if _, err := svc.UpsertCCAPool(ctx, env.actor, env.company.Id, 2026, "1", 13); err != nil {
-		t.Fatalf("class 1 pool: %v", err)
-	}
-	insertTaxAsset(t, env, env.company, assetAccount, 94101, "CAT-8", "8", 94201, "A-8", "2026-06-01", 100000)
-	insertTaxAsset(t, env, env.company, assetAccount, 94102, "CAT-50", "50", 94202, "A-50", "2026-03-01", 100000)
-	insertTaxAsset(t, env, env.company, assetAccount, 94103, "CAT-50-OLD", "50", 94203, "A-50-OLD", "2025-03-01", 999900)
-	insertTaxAsset(t, env, env.company, assetAccount, 94104, "CAT-12", "12", 94204, "A-12", "2026-07-01", 10000)
-
-	schedule, err := svc.CCASchedule(ctx, reportsActor, env.company.Id, 2026)
-	if err != nil {
-		t.Fatalf("schedule: %v", err)
-	}
-	rows := map[string]ledger.CCAScheduleRow{}
-	for _, row := range schedule.Rows {
-		rows[row.Class] = row
-	}
-	class1 := rows["1"]
-	if class1.OpeningCents != 13 || class1.AdditionsCents != 0 || class1.CCACents != 1 || class1.ClosingCents != 12 || class1.Rate != 0.04 {
-		t.Fatalf("class 1 = %+v", class1)
-	}
-	class8 := rows["8"]
-	if class8.OpeningCents != 50000 || class8.AdditionsCents != 100000 || class8.CCACents != 20000 || class8.ClosingCents != 130000 || class8.Label == "" {
-		t.Fatalf("class 8 = %+v", class8)
-	}
-	class12 := rows["12"]
-	if class12.AdditionsCents != 10000 || class12.CCACents != 5000 || class12.ClosingCents != 5000 || class12.Rate != 1 {
-		t.Fatalf("class 12 = %+v", class12)
-	}
-	class50 := rows["50"]
-	if class50.OpeningCents != 0 || class50.AdditionsCents != 100000 || class50.CCACents != 27500 || class50.ClosingCents != 72500 || class50.Rate != 0.55 {
-		t.Fatalf("class 50 = %+v", class50)
-	}
-	if _, ok := rows["10"]; ok {
-		t.Fatal("empty class 10 should be omitted")
-	}
-	if schedule.TotalCCACents != 1+20000+5000+27500 {
-		t.Fatalf("total = %d rows=%+v", schedule.TotalCCACents, schedule.Rows)
-	}
-	if schedule.Rows[0].Class != "1" || schedule.Rows[1].Class != "8" || schedule.Rows[2].Class != "12" || schedule.Rows[3].Class != "50" {
-		t.Fatalf("row order = %+v", schedule.Rows)
-	}
-
-	report, err := ledger.CheckIntegrity(ctx, env.app, env.company.Id)
-	if err != nil || !report.OK {
-		t.Fatalf("integrity = %+v err=%v", report, err)
-	}
-	auditReport, err := audit.Verify(env.app, env.company.Id)
-	if err != nil || !auditReport.OK {
-		t.Fatalf("audit = %+v err=%v", auditReport, err)
-	}
-}
-
 func insertTaxContact(t *testing.T, env *accountEnv, company *core.Record, publicID int64, name string, customer, employee bool) *core.Record {
 	t.Helper()
 	record := core.NewRecord(env.collection(ledger.CollectionContacts))
@@ -421,26 +337,4 @@ func insertTaxCheque(t *testing.T, env *accountEnv, company, bank, expense *core
 	line.Set("tax_cents", tax)
 	line.Set("line_order", 0)
 	env.save(line, number+" line")
-}
-
-func insertTaxAsset(t *testing.T, env *accountEnv, company, assetAccount *core.Record, categoryID int64, categoryName, class string, assetID int64, assetNo, inService string, cost int64) {
-	t.Helper()
-	category := core.NewRecord(env.collection(ledger.CollectionAssetCategories))
-	category.Set("public_id", categoryID)
-	category.Set("company", company.Id)
-	category.Set("name", categoryName)
-	category.Set("cca_class", class)
-	env.save(category, categoryName)
-	asset := core.NewRecord(env.collection(ledger.CollectionAssets))
-	asset.Set("public_id", assetID)
-	asset.Set("company", company.Id)
-	asset.Set("asset_category", category.Id)
-	asset.Set("asset_no", assetNo)
-	asset.Set("name", assetNo)
-	asset.Set("asset_account", assetAccount.Id)
-	asset.Set("acquired_date", inService)
-	asset.Set("in_service_date", inService)
-	asset.Set("cost_cents", cost)
-	asset.Set("status", "active")
-	env.save(asset, assetNo)
 }

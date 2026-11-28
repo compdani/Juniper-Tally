@@ -8,10 +8,8 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
-import type { MessageKey } from '@/i18n/en'
 import {
   PAY_FREQUENCIES,
-  PROVINCES,
   PayrollApiError,
   payrollApi,
   type EmployeePayrollProfileDetail,
@@ -19,7 +17,6 @@ import {
   type PayFrequency,
   type PayrollApi,
   type PayrollRecurringItem,
-  type ProvinceCode,
 } from '@/payroll/api'
 
 const props = defineProps<{
@@ -91,10 +88,6 @@ function frequencyLabel(frequency: string): string {
   }
 }
 
-function provinceLabel(province: string): string {
-  return t(`payrollProvince${province}` as MessageKey)
-}
-
 function payTypeLabel(payType: string): string {
   switch (payType) {
     case 'salary':
@@ -155,41 +148,21 @@ async function loadList(): Promise<void> {
 const contact = ref<ContactRecord | null>(null)
 const hasProfile = ref(false)
 const profileId = ref(0)
-const profileProvince = ref<ProvinceCode>('ON')
 const profileFrequency = ref<PayFrequency>('biweekly')
-const profilePayType = ref<'salary' | 'hourly'>('salary')
+const profilePayType = ref<'salary' | 'hourly' | 'commission'>('salary')
 const profileRate = ref('')
-const profileFederalTd1 = ref('')
-const profileProvincialTd1 = ref('')
 const profileVacation = ref('4')
-const profileDefaultHours = ref('')
-const profileAdditionalTax = ref('')
-const profileAnnualDeductions = ref('')
 const profileHireDate = ref('')
 const profileDateOfBirth = ref('')
-const profileCpt30Date = ref('')
 const profileEmployeeId = ref('')
 const profileJobTitle = ref('')
-const profileDocumentLocale = ref('')
-const profileDentalCode = ref(0)
-const profileIndianActExempt = ref(false)
 const profileBankedOvertimeEnabled = ref(false)
 const profileBankedOvertimeAgreementDate = ref('')
 const profileBankedOvertimeMultiplierBp = ref<number | null>(null)
-const profileWorkersCompRate = ref('')
 const profileAccrueVacation = ref(false)
-const profileIncomeTaxExempt = ref(false)
-const profileFederalClaimZero = ref(false)
-const profileProvincialClaimZero = ref(false)
-const profileCppExempt = ref(false)
-const profileEiExempt = ref(false)
-const profileQpipExempt = ref(false)
-const profileWorkersCompExempt = ref(false)
 const profileActive = ref(true)
-const profileSin = ref('')
-const maskedSin = ref('')
-const hasSavedSin = ref(false)
-const sinError = ref('')
+const profileTaxId = ref('')
+const hasSavedTaxId = ref(false)
 const formError = ref('')
 
 interface RecurringRow {
@@ -210,41 +183,21 @@ const preservedAccruals = ref<PayrollRecurringItem[]>([])
 function resetProfileForm(): void {
   hasProfile.value = false
   profileId.value = 0
-  profileProvince.value = 'ON'
   profileFrequency.value = 'biweekly'
   profilePayType.value = 'salary'
   profileRate.value = ''
-  profileFederalTd1.value = ''
-  profileProvincialTd1.value = ''
   profileVacation.value = '4'
-  profileDefaultHours.value = ''
-  profileAdditionalTax.value = ''
-  profileAnnualDeductions.value = ''
   profileHireDate.value = ''
   profileDateOfBirth.value = ''
-  profileCpt30Date.value = ''
   profileEmployeeId.value = ''
   profileJobTitle.value = ''
-  profileDocumentLocale.value = ''
-  profileDentalCode.value = 0
-  profileIndianActExempt.value = false
   profileBankedOvertimeEnabled.value = false
   profileBankedOvertimeAgreementDate.value = ''
   profileBankedOvertimeMultiplierBp.value = null
-  profileWorkersCompRate.value = ''
   profileAccrueVacation.value = false
-  profileIncomeTaxExempt.value = false
-  profileFederalClaimZero.value = false
-  profileProvincialClaimZero.value = false
-  profileCppExempt.value = false
-  profileEiExempt.value = false
-  profileQpipExempt.value = false
-  profileWorkersCompExempt.value = false
   profileActive.value = true
-  profileSin.value = ''
-  maskedSin.value = ''
-  hasSavedSin.value = false
-  sinError.value = ''
+  profileTaxId.value = ''
+  hasSavedTaxId.value = false
   formError.value = ''
   recurringRows.value = []
   preservedAccruals.value = []
@@ -253,43 +206,21 @@ function resetProfileForm(): void {
 function fillProfile(profile: EmployeePayrollProfileDetail): void {
   hasProfile.value = true
   profileId.value = profile.id
-  profileProvince.value = (profile.province as ProvinceCode) || 'ON'
   profileFrequency.value = (profile.pay_frequency as PayFrequency) || 'biweekly'
-  profilePayType.value = profile.pay_type === 'hourly' ? 'hourly' : 'salary'
+  profilePayType.value = profile.pay_type === 'commission' ? 'commission' : profile.pay_type === 'hourly' ? 'hourly' : 'salary'
   profileRate.value = centsToInput(profile.rate_cents)
-  profileFederalTd1.value = centsToInput(profile.federal_td1_cents)
-  profileProvincialTd1.value = centsToInput(profile.provincial_td1_cents)
   profileVacation.value = (profile.vacation_rate_bps / 100).toFixed(2)
-  profileDefaultHours.value = profile.default_hours_per_period
-    ? String(profile.default_hours_per_period)
-    : ''
-  profileAdditionalTax.value = centsToInput(profile.additional_tax_cents)
-  profileAnnualDeductions.value = centsToInput(profile.annual_tax_deductions_cents)
   profileHireDate.value = profile.hire_date || ''
   profileDateOfBirth.value = profile.date_of_birth || ''
-  profileCpt30Date.value = profile.cpt30_election_date || ''
   profileEmployeeId.value = profile.employee_id || ''
   profileJobTitle.value = profile.job_title || ''
-  profileDocumentLocale.value = profile.document_locale || ''
-  profileDentalCode.value = profile.dental_benefits_code ?? 0
-  profileIndianActExempt.value = profile.indian_act_exempt
   profileBankedOvertimeEnabled.value = profile.banked_overtime_enabled
   profileBankedOvertimeAgreementDate.value = profile.banked_overtime_agreement_date || ''
   profileBankedOvertimeMultiplierBp.value = profile.banked_overtime_multiplier_bp ?? null
-  profileWorkersCompRate.value =
-    profile.workers_comp_rate_bp != null ? String(profile.workers_comp_rate_bp / 100) : ''
   profileAccrueVacation.value = profile.accrue_vacation
-  profileIncomeTaxExempt.value = profile.income_tax_exempt
-  profileFederalClaimZero.value = profile.federal_claim_zero
-  profileProvincialClaimZero.value = profile.provincial_claim_zero
-  profileCppExempt.value = profile.cpp_exempt
-  profileEiExempt.value = profile.ei_exempt
-  profileQpipExempt.value = profile.qpip_exempt
-  profileWorkersCompExempt.value = profile.workers_comp_exempt
   profileActive.value = profile.active
-  hasSavedSin.value = profile.has_sin
-  profileSin.value = ''
-  maskedSin.value = ''
+  hasSavedTaxId.value = profile.has_tax_id
+  profileTaxId.value = ''
 }
 
 function centsToInput(cents: number): string {
@@ -417,7 +348,6 @@ function recurringPayload(): PayrollRecurringItem[] | null {
 
 function saveProfile(): void {
   formError.value = ''
-  sinError.value = ''
   if (!contact.value) {
     formError.value = t('payrollRequiredEmployeeProfile')
     return
@@ -427,44 +357,14 @@ function saveProfile(): void {
     formError.value = t('payrollRequiredRate')
     return
   }
-  const federal = profileFederalTd1.value.trim()
-    ? parseDecimalToCents(profileFederalTd1.value)
-    : 0
-  const provincial = profileProvincialTd1.value.trim()
-    ? parseDecimalToCents(profileProvincialTd1.value)
-    : 0
-  const additional = profileAdditionalTax.value.trim()
-    ? parseDecimalToCents(profileAdditionalTax.value)
-    : 0
-  const deductions = profileAnnualDeductions.value.trim()
-    ? parseDecimalToCents(profileAnnualDeductions.value)
-    : 0
-  if (
-    federal === null ||
-    provincial === null ||
-    additional === null ||
-    deductions === null ||
-    federal < 0 ||
-    provincial < 0 ||
-    additional < 0 ||
-    deductions < 0
-  ) {
-    formError.value = t('payrollInvalidAmount')
-    return
-  }
   const vacation = parseDecimalToCents(profileVacation.value)
   if (vacation === null || vacation < 0 || vacation > 2500) {
     formError.value = t('payrollRequiredVacation')
     return
   }
-  if (profileDefaultHours.value.trim() && !/^\d+(?:\.\d{1,2})?$/.test(profileDefaultHours.value.trim())) {
-    formError.value = t('payrollRequiredDefaultHours')
-    return
-  }
   for (const value of [
     profileHireDate.value,
     profileDateOfBirth.value,
-    profileCpt30Date.value,
     profileBankedOvertimeAgreementDate.value,
   ]) {
     if (value.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
@@ -473,22 +373,8 @@ function saveProfile(): void {
     }
   }
 
-  // The raw SIN is copied to a local, cleared from component state before the
-  // request starts, and never retained or rendered.
-  const rawSin = profileSin.value.replace(/\D/g, '')
-  profileSin.value = ''
-  if (rawSin && rawSin.length !== 9) {
-    sinError.value = t('payrollSinInvalid')
-    return
-  }
-  const lastThree = rawSin ? rawSin.slice(-3) : ''
-
-  const workersCompRate = profileWorkersCompRate.value.trim()
-  const workersCompBp = workersCompRate ? Math.round(Number(workersCompRate) * 100) : null
-  if (workersCompRate && (!Number.isFinite(workersCompBp) || (workersCompBp ?? 0) < 0)) {
-    formError.value = t('payrollRequiredRateWithDecimals')
-    return
-  }
+  const taxId = profileTaxId.value.trim()
+  profileTaxId.value = ''
 
   const items = recurringPayload()
   if (!items) {
@@ -498,40 +384,21 @@ function saveProfile(): void {
 
   const payload: EmployeePayrollProfileWritePayload = {
     contact_id: contact.value.id,
-    province: profileProvince.value,
     pay_frequency: profileFrequency.value,
     pay_type: profilePayType.value,
     rate_cents: rate,
-    federal_td1_cents: federal,
-    provincial_td1_cents: provincial,
     vacation_rate_bps: vacation,
-    cpp_exempt: profileCppExempt.value,
-    ei_exempt: profileEiExempt.value,
-    qpip_exempt: profileQpipExempt.value,
-    ...(rawSin ? { sin: rawSin } : {}),
+    ...(taxId ? { tax_id: taxId } : {}),
     active: profileActive.value,
     accrue_vacation: profileAccrueVacation.value,
-    income_tax_exempt: profileIncomeTaxExempt.value,
-    federal_claim_zero: profileFederalClaimZero.value,
-    provincial_claim_zero: profileProvincialClaimZero.value,
-    annual_tax_deductions_cents: deductions,
-    additional_tax_cents: additional,
     hire_date: profileHireDate.value.trim(),
     date_of_birth: profileDateOfBirth.value.trim(),
-    cpt30_election_date: profileCpt30Date.value.trim(),
     employee_id: profileEmployeeId.value.trim(),
     job_title: profileJobTitle.value.trim(),
-    document_locale: profileDocumentLocale.value,
-    dental_benefits_code: profileDentalCode.value,
-    indian_act_exempt: profileIndianActExempt.value,
     banked_overtime_enabled: profileBankedOvertimeEnabled.value,
     banked_overtime_agreement_date: profileBankedOvertimeAgreementDate.value.trim(),
     banked_overtime_multiplier_bp: profileBankedOvertimeMultiplierBp.value,
-    workers_comp_exempt: profileWorkersCompExempt.value,
-    workers_comp_rate_bp: workersCompBp,
-    ...(profileDefaultHours.value.trim()
-      ? { default_hours_per_period: Number(profileDefaultHours.value.trim()) }
-      : {}),
+
   }
 
   void perform(async () => {
@@ -539,10 +406,7 @@ function saveProfile(): void {
     await api.savePayrollRecurringItems(slug.value, contact.value?.id ?? 0, allItems)
     hasProfile.value = true
     profileId.value = result.id
-    hasSavedSin.value = rawSin ? true : hasSavedSin.value
-    if (lastThree) {
-      maskedSin.value = `••• ••• ${lastThree}`
-    }
+    hasSavedTaxId.value = result.has_tax_id
     statusText.value = t('payrollProfileSaved', {
       name: contact.value ? contactLabel(contact.value) : String(payload.contact_id),
     })
@@ -622,7 +486,6 @@ function rateFor(contactId: number): string {
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColEmployee') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColStatus') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollColProvince') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColType') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColRate') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColActions') }}</th>
@@ -646,9 +509,6 @@ function rateFor(contactId: number): string {
                   <span v-else class="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
                     {{ t('payrollNotEnrolled') }}
                   </span>
-                </td>
-                <td class="px-3 py-2">
-                  {{ profileByContact.get(employee.id)?.province ?? '—' }}
                 </td>
                 <td class="px-3 py-2">
                   {{
@@ -690,22 +550,8 @@ function rateFor(contactId: number): string {
             {{ contact ? contactLabel(contact) : t('payrollProfileFormHeading') }}
           </h2>
           <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-          <Notice v-if="sinError" kind="error" :message="sinError" class="mt-3" />
 
           <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="profile-province">{{ t('payrollProvince') }}</label>
-              <select
-                id="profile-province"
-                v-model="profileProvince"
-                data-testid="profile-province"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option v-for="province in PROVINCES" :key="province" :value="province">
-                  {{ province }} — {{ provinceLabel(province) }}
-                </option>
-              </select>
-            </div>
             <div>
               <label class="text-sm font-medium" for="profile-frequency">
                 {{ t('payrollFrequency') }}
@@ -731,6 +577,7 @@ function rateFor(contactId: number): string {
               >
                 <option value="salary">{{ t('payrollPayTypeSalary') }}</option>
                 <option value="hourly">{{ t('payrollPayTypeHourly') }}</option>
+                <option value="commission">{{ t('payrollPayTypeCommission') }}</option>
               </select>
             </div>
             <div>
@@ -745,19 +592,6 @@ function rateFor(contactId: number): string {
               />
             </div>
             <div>
-              <label class="text-sm font-medium" for="profile-default-hours">
-                {{ t('payrollDefaultHours') }}
-              </label>
-              <input
-                id="profile-default-hours"
-                v-model="profileDefaultHours"
-                data-testid="profile-default-hours"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
               <label class="text-sm font-medium" for="profile-vacation">
                 {{ t('payrollVacationRate') }}
               </label>
@@ -765,58 +599,6 @@ function rateFor(contactId: number): string {
                 id="profile-vacation"
                 v-model="profileVacation"
                 data-testid="profile-vacation"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-federal-td1">
-                {{ t('payrollFederalTd1') }}
-              </label>
-              <input
-                id="profile-federal-td1"
-                v-model="profileFederalTd1"
-                data-testid="profile-federal-td1"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-provincial-td1">
-                {{ t('payrollProvincialTd1') }}
-              </label>
-              <input
-                id="profile-provincial-td1"
-                v-model="profileProvincialTd1"
-                data-testid="profile-provincial-td1"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-additional-tax">
-                {{ t('payrollAdditionalTax') }}
-              </label>
-              <input
-                id="profile-additional-tax"
-                v-model="profileAdditionalTax"
-                data-testid="profile-additional-tax"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-annual-deductions">
-                {{ t('payrollAnnualTaxDeductions') }}
-              </label>
-              <input
-                id="profile-annual-deductions"
-                v-model="profileAnnualDeductions"
-                data-testid="profile-annual-deductions"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
                 type="text"
                 inputmode="decimal"
@@ -871,42 +653,23 @@ function rateFor(contactId: number): string {
               />
             </div>
             <div>
-              <label class="text-sm font-medium" for="profile-workers-comp-rate">
-                {{ t('payrollWorkersCompRate') }}
-              </label>
+              <label class="text-sm font-medium" for="profile-tax-id">{{ t('payrollTaxId') }}</label>
               <input
-                id="profile-workers-comp-rate"
-                v-model="profileWorkersCompRate"
-                data-testid="profile-workers-comp-rate"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-sin">{{ t('payrollSin') }}</label>
-              <input
-                id="profile-sin"
-                v-model="profileSin"
-                data-testid="profile-sin"
+                id="profile-tax-id"
+                v-model="profileTaxId"
+                data-testid="profile-tax-id"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
                 type="password"
+                maxlength="128"
                 autocomplete="off"
-                :placeholder="hasSavedSin ? t('payrollSinOnFile') : t('payrollSinHint')"
+                :placeholder="hasSavedTaxId ? t('payrollTaxIdOnFile') : t('payrollTaxIdHint')"
               />
               <p
-                v-if="maskedSin"
+                v-if="hasSavedTaxId"
                 class="mt-1 text-xs text-muted-foreground"
-                data-testid="profile-sin-masked"
+                data-testid="profile-tax-id-on-file"
               >
-                {{ t('payrollSinMasked', { masked: maskedSin }) }}
-              </p>
-              <p
-                v-else-if="hasSavedSin"
-                class="mt-1 text-xs text-muted-foreground"
-                data-testid="profile-sin-on-file"
-              >
-                {{ t('payrollSinOnFile') }}
+                {{ t('payrollTaxIdOnFile') }}
               </p>
             </div>
           </div>
@@ -915,34 +678,6 @@ function rateFor(contactId: number): string {
             <label class="inline-flex items-center gap-2 text-sm">
               <input v-model="profileAccrueVacation" data-testid="profile-accrue-vacation" type="checkbox" />
               {{ t('payrollAccrueVacation') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileIncomeTaxExempt" data-testid="profile-income-tax-exempt" type="checkbox" />
-              {{ t('payrollIncomeTaxExempt') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileFederalClaimZero" data-testid="profile-federal-claim-zero" type="checkbox" />
-              {{ t('payrollFederalClaimZero') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileProvincialClaimZero" data-testid="profile-provincial-claim-zero" type="checkbox" />
-              {{ t('payrollProvincialClaimZero') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileCppExempt" data-testid="profile-cpp-exempt" type="checkbox" />
-              {{ t('payrollCppExempt') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileEiExempt" data-testid="profile-ei-exempt" type="checkbox" />
-              {{ t('payrollEiExempt') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileQpipExempt" data-testid="profile-qpip-exempt" type="checkbox" />
-              {{ t('payrollQpipExempt') }}
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileWorkersCompExempt" data-testid="profile-workers-comp-exempt" type="checkbox" />
-              {{ t('payrollWorkersCompExempt') }}
             </label>
             <label class="inline-flex items-center gap-2 text-sm">
               <input v-model="profileActive" data-testid="profile-active" type="checkbox" />

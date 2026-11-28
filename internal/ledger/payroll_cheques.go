@@ -107,7 +107,8 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 		now := time.Now().UTC()
 		for index, item := range pending {
 			number := strconv.FormatInt(input.StartingChequeNumber+int64(index), 10)
-			contact, err := payrollFilingContact(app, companyID, item.GetString("contact"))
+			contact, err := app.FindFirstRecordByFilter(CollectionContacts, "company = {:company} && id = {:id}",
+				dbx.Params{"company": companyID, "id": item.GetString("contact")})
 			if err != nil {
 				return err
 			}

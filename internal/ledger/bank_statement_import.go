@@ -736,7 +736,7 @@ func (s *Service) PreviewBankStatementImport(
 	// Step 3: Sniff/resolve mapping priority and parse OUTSIDE the write transaction.
 	homeCurrency := strings.ToUpper(strings.TrimSpace(preTenant.Company.GetString("currency_code")))
 	if homeCurrency == "" {
-		homeCurrency = "CAD"
+		homeCurrency = "USD"
 	}
 
 	plan, err := s.parseStatementOutsideTx(
@@ -964,7 +964,7 @@ func (s *Service) ApplyBankStatementImportMapping(
 	mgr := bankstatement.NewManager(input.Limits)
 	homeCurrency := strings.ToUpper(strings.TrimSpace(preTenant.Company.GetString("currency_code")))
 	if homeCurrency == "" {
-		homeCurrency = "CAD"
+		homeCurrency = "USD"
 	}
 
 	plan, err := s.parseStatementOutsideTx(

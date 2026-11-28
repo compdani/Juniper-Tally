@@ -1,6 +1,6 @@
 import type PocketBase from 'pocketbase'
 import { browserStorage, clientFor } from './clients'
-import { type Audience, isAudience, LOCALE_STORAGE_KEY } from './constants'
+import { type Audience, isAudience } from './constants'
 import { classifyAuthError } from './errors'
 import { fetchMe } from './me'
 import { clearActivePortalCompany } from './portal'
@@ -8,22 +8,6 @@ import { tokenAcceptable } from './session-store'
 import type { AuthFailure, Me } from './types'
 
 const cache = new Map<Audience, Me>()
-
-export type LocaleCode = 'en' | 'fr'
-
-export function readLocale(storage: Storage, language: string): LocaleCode {
-  const saved = storage.getItem(LOCALE_STORAGE_KEY)
-  if (saved === 'fr' || saved === 'en') {
-    return saved
-  }
-  return language.toLowerCase().startsWith('fr') ? 'fr' : 'en'
-}
-
-export function writeLocale(storage: Storage, locale: string): LocaleCode {
-  const next: LocaleCode = locale === 'fr' ? 'fr' : 'en'
-  storage.setItem(LOCALE_STORAGE_KEY, next)
-  return next
-}
 
 export function cachedMe(audience: Audience): Me | undefined {
   return cache.get(audience)

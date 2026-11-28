@@ -22,14 +22,14 @@ func TestAccountDefaultTaxCodeRoundTripOmissionNullAndDelete(t *testing.T) {
 	taxWriter := a.issue(a.path, a.token, `["tax-codes:write"]`)
 
 	payable := a.journalAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", payable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", payable.Id)
 	gst := a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	hst := a.journalTaxCode(a.company.Id, agency.Id, 702, "HST", "HST 13%", "13", true)
 	inactive := a.journalTaxCode(a.company.Id, agency.Id, 703, "OLD", "Inactive Tax", "7", false)
 
 	other := a.createCompany("second")
 	otherPayable := a.journalAccount(other.Id, 3200, "2200", "Other GST Payable", "liability", "tax_payable", "credit", "")
-	otherAgency := a.journalTaxAgency(other.Id, 602, "Other CRA", otherPayable.Id)
+	otherAgency := a.journalTaxAgency(other.Id, 602, "Other State Revenue", otherPayable.Id)
 	foreign := a.journalTaxCode(other.Id, otherAgency.Id, 801, "GST", "Foreign GST", "5", true)
 
 	base := `{"code":"7811","name":"Consulting Income","subtype":"income"}`
@@ -158,7 +158,7 @@ func TestAccountDefaultTaxCodeRollsBackWithTheAccountWrite(t *testing.T) {
 	writer := a.issue(a.path, a.token, `["accounts:write"]`)
 
 	payable := a.journalAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", payable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", payable.Id)
 	a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	a.journalTaxCode(a.company.Id, agency.Id, 702, "HST", "HST 13%", "13", true)
 
@@ -211,7 +211,7 @@ func TestAccountDefaultTaxCodeMachineWriteRespectsLease(t *testing.T) {
 	a := newAPITest(t)
 	writer := a.issue(a.path, a.token, `["accounts:read","accounts:write"]`)
 	payable := a.journalAccount(a.company.Id, 2200, "2200", "GST Payable", "liability", "tax_payable", "credit", "")
-	agency := a.journalTaxAgency(a.company.Id, 601, "CRA", payable.Id)
+	agency := a.journalTaxAgency(a.company.Id, 601, "State Revenue", payable.Id)
 	a.journalTaxCode(a.company.Id, agency.Id, 701, "GST", "GST 5%", "5", true)
 	a.journalTaxCode(a.company.Id, agency.Id, 702, "HST", "HST 13%", "13", true)
 

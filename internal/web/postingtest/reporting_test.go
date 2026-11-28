@@ -204,16 +204,12 @@ func TestStaffReportCatalogAccess(t *testing.T) {
 	anonymous.token = ""
 	anonymous.get(t, "", http.StatusUnauthorized)
 	body := env.get(t, "", http.StatusOK)
-	if !strings.Contains(string(body), "reports.audit-log") || strings.Contains(string(body), "reports.form-1099") {
-		t.Fatalf("unexpected Canadian owner catalog: %s", body)
+	if !strings.Contains(string(body), "reports.audit-log") || !strings.Contains(string(body), "reports.form-1099") {
+		t.Fatalf("unexpected owner catalog: %s", body)
 	}
 	env.member.Set("role", auth.RoleCustom)
 	env.member.Set("sections", []string{string(auth.SectionReports)})
 	if err := env.app.Save(env.member); err != nil {
-		t.Fatal(err)
-	}
-	env.company.Set("address_country", "US")
-	if err := env.app.Save(env.company); err != nil {
 		t.Fatal(err)
 	}
 	body = env.get(t, "", http.StatusOK)
@@ -698,15 +694,8 @@ func TestStaffInventoryReportsMatchLaravel(t *testing.T) {
 		map[string]any{"rows": rows, "total_value_cents": valuation.TotalValuationCents})
 }
 
-func TestStaffPayrollRegisterMatchesLaravel(t *testing.T) {
+func TestStaffPayrollRegister(t *testing.T) {
 	env := newReportTest(t)
-	var snapshot struct {
-		Evidence struct {
-			Period   reporting.Period `json:"range"`
-			Register any              `json:"payroll_register"`
-		} `json:"evidence"`
-	}
-	readReportOracle(t, "staff-reports", &snapshot)
 	employee := saveJournalRouteRecord(t, env.app, ledger.CollectionContacts, map[string]any{
 		"company": env.company.Id, "public_id": 1, "display_name": "Oracle Employee", "is_active": true, "is_employee": true,
 	})
@@ -718,22 +707,22 @@ func TestStaffPayrollRegisterMatchesLaravel(t *testing.T) {
 		})
 		saveJournalRouteRecord(t, env.app, ledger.CollectionPayRunItems, map[string]any{
 			"company": env.company.Id, "public_id": i + 1, "pay_run": run.Id, "contact": employee.Id,
-			"province": "QC", "gross_cents": 123456, "net_pay_cents": 97560,
-			"qpp_cents": 7000, "qpp2_cents": 550, "employer_qpp_cents": 7000, "employer_qpp2_cents": 550,
-			"ei_cents": 1250, "employer_ei_cents": 1750, "qpip_cents": 600, "employer_qpip_cents": 840,
-			"employer_qhsf_cents": 200, "employer_cnesst_cents": 100, "employer_wc_cents": 190,
-			"federal_tax_cents": 8000, "quebec_tax_cents": 8200, "additional_tax_cents": 173,
+			"gross_cents": 123456, "net_pay_cents": 123333,
+			"employee_deductions_cents": 123, "employer_contributions_cents": 200,
 			"recurring_deductions": []ledger.PayrollRecurringAmount{{Code: "union", Name: "Union", AmountCents: 123}},
 		})
 	}
-	path := "/payroll/reports/register?from=" + snapshot.Evidence.Period.Start + "&to=" + snapshot.Evidence.Period.End
+	path := "/payroll/reports/register?from=2025-01-01&to=2025-12-31"
 	var result reporting.Result
 	if err := json.Unmarshal(env.getCompany(t, path, http.StatusOK), &result); err != nil {
 		t.Fatal(err)
 	}
 	table := result.Tables[0]
-	assertReportOracle(t, "payroll register", snapshot.Evidence.Register,
-		map[string]any{"rows": reportRowValues(table.Rows), "totals": table.Totals})
+	if len(table.Rows) != 2 || table.Totals["gross_cents"] != float64(246912) ||
+		table.Totals["deductions_cents"] != float64(246) || table.Totals["net_cents"] != float64(246666) ||
+		table.Totals["employer_cents"] != float64(400) || table.Totals["tax_cents"] != float64(0) {
+		t.Fatalf("payroll register = %+v", table)
+	}
 
 	env.member.Set("role", auth.RoleCustom)
 	env.member.Set("sections", []string{string(auth.SectionReports)})

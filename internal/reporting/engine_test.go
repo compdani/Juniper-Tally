@@ -19,7 +19,7 @@ func TestCatalogMatchesLaravel(t *testing.T) {
 		t.Fatalf("Laravel catalog: %v\n%s", err, got)
 	}
 	if !bytes.Equal(got, catalogJSON) {
-		t.Fatal("catalog.json differs from Laravel ReportCatalog; run go generate ./internal/reporting")
+		t.Fatal("catalog.json differs from the US subset of Laravel ReportCatalog; run go generate ./internal/reporting")
 	}
 }
 

@@ -19,12 +19,8 @@ async function mountView() {
       { path: '/:company/pay-runs', name: 'pay-runs', component: { template: '<div />' } },
       {
         path: '/:company/payroll/reports/remittances',
-        name: 'payroll-remittances',
         component: { template: '<div />' },
       },
-      { path: '/:company/payroll/reports/t4', name: 'payroll-t4', component: { template: '<div />' } },
-      { path: '/:company/payroll/reports/rl1', name: 'payroll-rl1', component: { template: '<div />' } },
-      { path: '/:company/payroll/reports/roe', name: 'payroll-roe', component: { template: '<div />' } },
     ],
   })
   await router.push('/acme/payroll')
@@ -44,18 +40,6 @@ describe('PayrollView hub', () => {
       '/acme/payroll/employees',
     )
     expect(wrapper.get('[data-testid="payroll-hub-runs"]').attributes('href')).toBe('/acme/pay-runs')
-    expect(wrapper.get('[data-testid="payroll-hub-remittances"]').attributes('href')).toBe(
-      '/acme/payroll/reports/remittances',
-    )
-    expect(wrapper.get('[data-testid="payroll-hub-t4"]').attributes('href')).toBe(
-      '/acme/payroll/reports/t4',
-    )
-    expect(wrapper.get('[data-testid="payroll-hub-rl1"]').attributes('href')).toBe(
-      '/acme/payroll/reports/rl1',
-    )
-    expect(wrapper.get('[data-testid="payroll-hub-roe"]').attributes('href')).toBe(
-      '/acme/payroll/reports/roe',
-    )
   })
 
   it('moves to the pay-runs screen when its card is opened', async () => {

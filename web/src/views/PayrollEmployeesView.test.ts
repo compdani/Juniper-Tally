@@ -53,35 +53,17 @@ function profile(overrides: Partial<EmployeePayrollProfileDetail> = {}): Employe
   return {
     id: 7,
     contact_id: 22,
-    province: 'QC',
     pay_frequency: 'monthly',
     pay_type: 'hourly',
     rate_cents: 3250,
-    federal_td1_cents: 1500000,
-    provincial_td1_cents: 0,
     vacation_rate_bps: 600,
-    cpp_exempt: false,
-    ei_exempt: false,
-    qpip_exempt: false,
-    has_sin: true,
+    has_tax_id: true,
     active: true,
     accrue_vacation: true,
-    income_tax_exempt: false,
-    federal_claim_zero: false,
-    provincial_claim_zero: false,
-    workers_comp_exempt: false,
-    workers_comp_rate_bp: 250,
-    annual_tax_deductions_cents: 0,
-    additional_tax_cents: 0,
     date_of_birth: '1990-05-01',
     hire_date: '2024-01-15',
-    cpt30_election_date: '',
     employee_id: 'EMP-22',
     job_title: 'Engineer',
-    document_locale: 'en',
-    dental_benefits_code: 1,
-    default_hours_per_period: 40,
-    indian_act_exempt: false,
     banked_overtime_enabled: false,
     banked_overtime_agreement_date: '',
     banked_overtime_multiplier_bp: null,
@@ -122,17 +104,11 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
   const saveEmployeePayrollProfile = vi.fn(async (_slug: string, _payload: Record<string, unknown>) => ({
     id: hasProfile ? 7 : 8,
     contact_id: 22,
-    province: 'QC',
     pay_frequency: 'monthly',
     pay_type: 'hourly',
     rate_cents: 3250,
-    federal_td1_cents: 1500000,
-    provincial_td1_cents: 0,
     vacation_rate_bps: 600,
-    cpp_exempt: false,
-    ei_exempt: false,
-    qpip_exempt: false,
-    has_sin: true,
+    has_tax_id: true,
     active: true,
   }))
   const savePayrollRecurringItems = vi.fn(async () => undefined)
@@ -219,7 +195,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/payrol
 }
 
 describe('PayrollEmployeesView', () => {
-  it('lists employees with enrolment status, province, pay type and rate', async () => {
+  it('lists employees with enrollment status, pay type and rate', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
@@ -227,7 +203,6 @@ describe('PayrollEmployeesView', () => {
     const row = wrapper.get('[data-testid="employee-row-22"]').text()
     expect(row).toContain('Ada Lovelace')
     expect(row).toContain('Enrolled')
-    expect(row).toContain('QC')
     expect(row).toContain('Hourly')
     expect(row).toContain('32.50/hour')
     expect(wrapper.get('[data-testid="employee-row-23"]').text()).toContain('Not enrolled')
@@ -247,15 +222,12 @@ describe('PayrollEmployeesView', () => {
     expect(wrapper.find('[data-testid="employee-row-23"]').exists()).toBe(true)
   })
 
-  it('loads a profile and recurring items, saves a one-time SIN and masks it', async () => {
+  it('loads a profile and recurring items, saves a tax ID without displaying it', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/payroll/employees/22/setup')
 
     expect(fake.getEmployeeProfile).toHaveBeenCalledWith('acme', 22)
     expect(fake.listPayrollRecurringItems).toHaveBeenCalledWith('acme', 22)
-    expect((wrapper.get('[data-testid="profile-province"]').element as HTMLSelectElement).value).toBe(
-      'QC',
-    )
     expect((wrapper.get('[data-testid="profile-rate"]').element as HTMLInputElement).value).toBe(
       '32.50',
     )
@@ -263,7 +235,7 @@ describe('PayrollEmployeesView', () => {
       (wrapper.get('[data-testid="recurring-name-0"]').element as HTMLInputElement).value,
     ).toBe('Union dues')
 
-    await wrapper.get('[data-testid="profile-sin"]').setValue('046 454 286')
+    await wrapper.get('[data-testid="profile-tax-id"]').setValue('TEST-ID-042')
     await wrapper.get('[data-testid="profile-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
@@ -272,16 +244,13 @@ describe('PayrollEmployeesView', () => {
       'acme',
       expect.objectContaining({
         contact_id: 22,
-        province: 'QC',
         pay_frequency: 'monthly',
         pay_type: 'hourly',
         rate_cents: 3250,
-        federal_td1_cents: 1500000,
         vacation_rate_bps: 600,
-        sin: '046454286',
+        tax_id: 'TEST-ID-042',
         hire_date: '2024-01-15',
         employee_id: 'EMP-22',
-        workers_comp_rate_bp: 250,
         active: true,
       }),
     )
@@ -296,23 +265,9 @@ describe('PayrollEmployeesView', () => {
       }),
     ])
 
-    expect((wrapper.get('[data-testid="profile-sin"]').element as HTMLInputElement).value).toBe('')
-    expect(wrapper.get('[data-testid="profile-sin-masked"]').text()).toContain('••• ••• 286')
-    expect(wrapper.html()).not.toContain('046454286')
-    expect(wrapper.html()).not.toContain('046 454 286')
-  })
-
-  it('rejects a SIN that is not nine digits without sending it', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake, '/acme/payroll/employees/22/setup')
-
-    await wrapper.get('[data-testid="profile-sin"]').setValue('12345')
-    await wrapper.get('[data-testid="profile-form"]').trigger('submit')
-    await flushPromises()
-
-    expect(fake.saveEmployeePayrollProfile).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('9-digit')
-    expect(wrapper.html()).not.toContain('12345')
+    expect((wrapper.get('[data-testid="profile-tax-id"]').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.get('[data-testid="profile-tax-id-on-file"]').text()).toContain('Tax ID on file')
+    expect(wrapper.html()).not.toContain('TEST-ID-042')
   })
 
   it('starts a new profile and adds a recurring deduction', async () => {
@@ -337,7 +292,7 @@ describe('PayrollEmployeesView', () => {
 
     const payload = fake.saveEmployeePayrollProfile.mock.calls[0][1]
     expect(payload).toMatchObject({ contact_id: 22, rate_cents: 400000 })
-    expect(payload).not.toHaveProperty('sin')
+    expect(payload).not.toHaveProperty('tax_id')
     expect(fake.savePayrollRecurringItems).toHaveBeenCalledWith('acme', 22, [
       expect.objectContaining({
         kind: 'deduction',

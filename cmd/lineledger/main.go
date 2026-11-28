@@ -128,7 +128,6 @@ func run() error {
 		web.RegisterExpenseOptionRoutes(se.Router, policy, journals)
 		web.RegisterReferenceListRoutes(se.Router, policy)
 		web.RegisterBankingAssetsReportsRoutes(se.Router, policy, journals)
-		web.RegisterGIFIExport(se.Router, policy, journals, buildVersion)
 		web.RegisterBankReconciliationRoutes(se.Router, policy, journals)
 		web.RegisterBankStatementImportRoutes(se.Router, policy, journals)
 		web.RegisterBankStatementLineOpenBillRoutes(se.Router, policy, journals)

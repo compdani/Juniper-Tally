@@ -20,7 +20,6 @@ func updatePayrollEarningFields(app core.App, add bool) error {
 	}{
 		{"pay_run_items", []core.Field{
 			&core.JSONField{Name: "manual_earnings"},
-			centsField("bonus_taxable_cents", false),
 		}},
 		{"companies", []core.Field{&core.NumberField{Name: "payroll_standard_annual_hours", OnlyInt: true}}},
 	} {

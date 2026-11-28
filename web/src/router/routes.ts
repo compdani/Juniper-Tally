@@ -27,9 +27,6 @@ import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
 import LegalAcceptanceView from '@/views/LegalAcceptanceView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import PayrollEmployeesView from '@/views/PayrollEmployeesView.vue'
-import PayrollRemittancesView from '@/views/PayrollRemittancesView.vue'
-import PayrollRoeView from '@/views/PayrollRoeView.vue'
-import PayrollSlipsView from '@/views/PayrollSlipsView.vue'
 import PayrollView from '@/views/PayrollView.vue'
 import PayRunsView from '@/views/PayRunsView.vue'
 import PortalView from '@/views/PortalView.vue'
@@ -347,48 +344,6 @@ export const routes: RouteRecordRaw[] = [
       query: to.query,
     }),
     meta: { audience: 'staff', title: 'payrollRunsHeading' },
-  },
-  {
-    path: '/:company/payroll/reports/remittances',
-    name: 'payroll-remittances',
-    component: PayrollRemittancesView,
-    meta: { audience: 'staff', title: 'payrollRemittancesHeading' },
-  },
-  // Laravel's separate agency report pages now open the combined remittance
-  // screen with that agency selected.
-  ...(
-    [
-      ['pd7a', 'cra'],
-      ['revenu-quebec', 'revenu_quebec'],
-      ['workers-comp', 'workers_comp'],
-    ] as const
-  ).map(([report, agency]) => ({
-    path: `/:company/payroll/reports/${report}`,
-    name: `payroll-${report}-legacy`,
-    redirect: (to: RouteLocation) => ({
-      name: 'payroll-remittances',
-      params: { company: to.params.company },
-      query: { ...to.query, agency },
-    }),
-    meta: { audience: 'staff' as const, title: 'payrollRemittancesHeading' },
-  })),
-  {
-    path: '/:company/payroll/reports/t4',
-    name: 'payroll-t4',
-    component: PayrollSlipsView,
-    meta: { audience: 'staff', title: 'payrollT4Title' },
-  },
-  {
-    path: '/:company/payroll/reports/rl1',
-    name: 'payroll-rl1',
-    component: PayrollSlipsView,
-    meta: { audience: 'staff', title: 'payrollRl1Title' },
-  },
-  {
-    path: '/:company/payroll/reports/roe',
-    name: 'payroll-roe',
-    component: PayrollRoeView,
-    meta: { audience: 'staff', title: 'payrollRoeTitle' },
   },
   {
     path: '/:company/tax',

@@ -29,7 +29,7 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "Everything you record elsewhere — invoices, bills, payments, deposits — eventually lands here as balanced entries against your accounts. The Accounting area lets you shape that ledger directly: organize your chart of accounts, post manual journal entries for things that do not fit the everyday forms, and lock finished periods so the numbers cannot move. The examples below use our sample business, Demo Company Inc.",
       "The chart of accounts is the master list of categories your money flows through — the buckets behind every report. Each account has a code (a number you choose for sorting), a name, a type that decides where it appears on your financial statements, and a balance. Open Accounting → Chart of Accounts from the sidebar to see them grouped by type.",
-      "Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus GIFI when your organization files a T2, T5013, or T2125, and Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, mapped accounts a GIFI badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge….",
+      "Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge….",
       "Accounts are organized into five top-level types. Within each type, a subtype tells the app exactly how the account behaves and where it belongs on the balance sheet or income statement.",
       "To add an account:",
       "Group similar accounts with shared number ranges — assets in the 1000s, liabilities in the 2000s, equity in the 3000s, income in the 4000s, expenses in the 5000s and up. It keeps the chart easy to scan as it grows.",
@@ -80,7 +80,7 @@ export const docPages: DocPage[] =
       "From the Type dropdown, pick the subtype that best describes the account. The options are grouped under the five top-level types, so you will see entries like “Asset: Bank” or “Expense: Cost Of Goods Sold”.",
       "Optionally pick a Parent account to nest it underneath another for grouped reporting, and add a Description.",
       "Leave Cash flow activity on “Auto (classify by type)” unless you want to force a balance-sheet account into a particular section of the Statement of Cash Flows.",
-      "For a Canadian organization, map the account to a GIFI line — the CRA code it rolls up to on the GIFI statement when you file a T2, T5013, or T2125. For an Income or Expense account, pick a Default tax code to pre-select whenever a transaction line posts here.",
+      "For an Income or Expense account, pick a Default tax code to pre-select whenever a transaction line posts here.",
       "With multi-currency on, a Bank or Credit Card account also offers a Currency. It is fixed once the account has activity.",
       "For most balance-sheet accounts you can enter an Opening balance (optional) and the As of date it starts from — see Opening balances below.",
       "Switch on Include in transfers if this account should appear in the From / To dropdowns when recording a transfer (a line of credit, for example). Bank and credit card accounts are always included.",
@@ -147,7 +147,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus GIFI when your organization files a T2, T5013, or T2125, and Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, mapped accounts a GIFI badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge…."
+        "text": "Search by code or name, and switch on Show inactive to include accounts you no longer use. Code and Name always show, and Subtype and Balance are on by default. The Columns menu switches Subtype, Balance, Description, and Account ID (API) on and off — plus Currency once multi-currency is on — and remembers your choice. Built-in accounts carry a System badge, and a parent account’s balance also shows an “incl. sub-accounts” total. An account’s code and name are links to the General Ledger filtered to that account; the row menu offers the same View ledger, plus Edit, Deactivate, and Merge…."
       },
       {
         "type": "figure",
@@ -207,7 +207,7 @@ export const docPages: DocPage[] =
           "From the Type dropdown, pick the subtype that best describes the account. The options are grouped under the five top-level types, so you will see entries like “Asset: Bank” or “Expense: Cost Of Goods Sold”.",
           "Optionally pick a Parent account to nest it underneath another for grouped reporting, and add a Description.",
           "Leave Cash flow activity on “Auto (classify by type)” unless you want to force a balance-sheet account into a particular section of the Statement of Cash Flows.",
-          "For a Canadian organization, map the account to a GIFI line — the CRA code it rolls up to on the GIFI statement when you file a T2, T5013, or T2125. For an Income or Expense account, pick a Default tax code to pre-select whenever a transaction line posts here.",
+          "For an Income or Expense account, pick a Default tax code to pre-select whenever a transaction line posts here.",
           "With multi-currency on, a Bank or Credit Card account also offers a Currency. It is fixed once the account has activity.",
           "For most balance-sheet accounts you can enter an Opening balance (optional) and the As of date it starts from — see Opening balances below.",
           "Switch on Include in transfers if this account should appear in the From / To dropdowns when recording a transfer (a line of credit, for example). Bank and credit card accounts are always included.",
@@ -667,7 +667,7 @@ export const docPages: DocPage[] =
       "Nothing was removed or renamed, so a 1.0.0 client keeps working. What changed:",
       "The Business Q&A server is a read-only MCP endpoint that lets an AI assistant — Claude, ChatGPT desktop, Cursor, or anything else that speaks Model Context Protocol — query Demo Company Inc.'s books in plain English. The assistant calls one of the tools below, the server runs the same reporting services the web app uses, and the answer comes back with the numbers already crunched. No data is written and no journal entries are created.",
       "The server exposes twenty read-only tools. Each one runs the same reporting service that powers the matching page in the web app, so the numbers always agree. The assistant picks whichever fits the question, and every figure is already in your home currency. The first column gives each tool's title and, beneath it, the name your MCP client may show when it asks permission to call it.",
-      "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile and the CRA GIFI catalog, is also published as a resource the assistant can read on its own (seven in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist.",
+      "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile, is also published as a resource the assistant can read on its own (six in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist.",
       "You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. Either way the assistant sees exactly one organization.",
       "To connect with an API key:",
       "To connect with OAuth:",
@@ -1035,12 +1035,12 @@ export const docPages: DocPage[] =
           ],
           [
             "Company profile company-profile-tool",
-            "Organization type, jurisdiction, home currency, fiscal year with the current year's start and end dates, tax numbers, CRA filing profile, and enabled feature modules.",
+            "Organization type, jurisdiction, home currency, fiscal year with the current year's start and end dates, tax numbers, and enabled feature modules.",
             "Frames reporting periods correctly."
           ],
           [
             "Chart of accounts chart-of-accounts-tool",
-            "Every account with its code, name, subtype, GIFI code, API id, and current balance, grouped by type.",
+            "Every account with its code, name, subtype, API id, and current balance, grouped by type.",
             "Finds the account_id the REST API and the propose tools expect — the code is not the id."
           ],
           [
@@ -1067,7 +1067,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile and the CRA GIFI catalog, is also published as a resource the assistant can read on its own (seven in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist."
+        "text": "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile, is also published as a resource the assistant can read on its own (six in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist."
       },
       {
         "type": "heading",
@@ -2205,686 +2205,27 @@ export const docPages: DocPage[] =
     "slug": "creating-a-company",
     "title": "Create an organization",
     "heading": "Create an organization",
-    "subheading": "Set up a new organization with the setup wizard — for any entity type.",
+    "subheading": "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed.",
     "paragraphs": [
-      "A LineLedger account starts empty. The setup wizard appears automatically the first time you sign in, asks a few quick questions, and uses your answers to tailor the chart of accounts, sales-tax setup, and terminology to your organization. The whole thing takes a couple of minutes, and you can change almost everything later in settings.",
-      "You will meet the wizard again every time you add another organization — one login can keep the books for as many businesses, clubs, or charities as you like, each fully separate. Reach it later from the organization switcher at the top of the sidebar by choosing New organization. Picking one of your other organizations in that same menu opens it in a new browser tab, so the page you were working on stays put.",
-      "To create an organization:",
-      "A side panel tracks your progress through the eight steps. You can step back to any earlier answer with Back or by selecting a completed step in the panel; Continue moves you forward, validating the current step as it goes. The button changes its name where the path branches — it reads Begin import or Upload backup on step 6 when you choose one of those routes, and Create organization on the last step. The sections below walk through each step in turn.",
-      "The browser’s Back and Forward buttons walk the wizard one step at a time, just like the Back button in the page. A refresh, a bookmark, or a pasted link is different: it starts the wizard over at step 1 with empty fields, because nothing is saved until you select Create organization. Finish the wizard in one sitting.",
-      "Start with the basics about your organization. These settings establish the jurisdiction, money, and calendar your books run on. Some fields may already be filled in when you arrive: the wizard guesses your Country from your connection and your Province or State from your browser’s timezone. Check them before moving on.",
-      "To enter your organization info:",
-      "Choose your country carefully — it cannot be changed after the organization is created. It determines the core chart of accounts, the sales-tax model (GST/HST in Canada, Sales Tax in the United States, VAT in the United Kingdom), and which features are offered. Everything else on this step can be adjusted later in settings, but the country is fixed for the life of the organization.",
-      "This step decides how your equity section is named and whether you get non-profit fund accounting. There are seven organization types: Sole proprietorship, Partnership, Corporation, Club / Association, Non-profit, Charity, and Other / None. In the wizard the three not-for-profit types are collapsed into a single \"Non-profit or charity\" choice, and a follow-up question pins down which one.",
-      "To set how your organization is organized:",
-      "The hover help (the question-mark icons) explains each option in plain language if you are unsure of the legal terms. Outside Canada the choice is simply “Non-profit”, and the Registered charity tier and the CRA wording are hidden, since they are Canada Revenue Agency concepts.",
-      "Because most not-for-profits do not sell to “customers”, a new club, non-profit, or charity hides five sales-oriented sidebar links for its owner: Customers, Sales receipts, Credit memos, Purchase orders, and Vendor credits. Nothing is switched off — the features are all still there. To bring any of them back, open Settings → Sidebar and turn the link on again.",
-      "Now choose how to build your chart of accounts. A segmented control at the top of the step offers three ways to start, and the rest of the step changes to match your pick.",
-      "To choose your chart of accounts:",
-      "When you choose Standardized accounts, the wizard offers ten industries: General business, Contractor / Construction, Non-profit, Manufacturing, Retail, Professional services, Health & Wellness, Restaurant / Food & Beverage, Real estate / Property management, and Freelancer / Creative. Your industry choice also pre-selects sensible defaults on the next step — for example, a manufacturer starts with inventory turned on. You can override every one of those toggles.",
-      "Not sure which industry to pick? Choose the closest match, or use General business. The chart is just a starting point — you can add, rename, and deactivate accounts at any time, so nothing here locks you in.",
-      "A copied chart brings over every account the source organization still has, including ones it has made inactive — and those arrive active in the new organization. Accounts it deleted or merged into another account are left out. The organization type, sales-tax and feature answers you give in this wizard do not reshape a copied chart the way they reshape a standardized one. Trim it on step 7, then deactivate or tidy the rest under Accounting → Chart of Accounts afterwards.",
-      "Turn on the modules your organization needs. Each switch adds a feature area to the app; leaving one off keeps the interface lean. Every toggle can be changed later under Settings → Organizations.",
-      "To choose what you track:",
-      "The switches are arranged in four groups, in this order:",
-      "Sales & Income",
-      "Costs & Expenses",
-      "Non-Profit & Associations",
-      "Planning & Accounting",
-      "If the person running your LineLedger site has turned a section off site-wide, its switch disappears from this step: that can happen to Inventory, Employees, Payroll, and Donations & grants. Two modules are also never asked about here. Purchase orders is on for every new organization, and Fund accounting only appears once your contribution method is the Restricted fund method. Both live with the other toggles under Settings → Organizations.",
-      "Tell the wizard whether you charge sales tax so it can set up the right tax codes and payable accounts. The wording follows your country: Canada asks about GST/HST, the United States asks about Sales Tax, and the United Kingdom asks about VAT.",
-      "To set up sales tax:",
-      "The provincial switch only appears for provinces that actually levy a separate tax. HST provinces (such as Ontario) and GST-only provinces (such as Alberta) collect everything through the single GST/HST line, so no second switch is shown. In the United States and the United Kingdom the step asks a single Sales Tax or VAT question.",
-      "Setting up in the United Kingdom or on the Isle of Man? The UK organization types, the Companies House number, VAT numbers, and the VAT Return are covered on\n United Kingdom & VAT .",
-      "Choose how to bring your books to life: begin from scratch, import from QuickBooks, or restore a backup from another LineLedger instance.",
-      "To choose how to start:",
-      "The import and restore paths branch off here, and the main button changes to match. Begin import creates the organization and opens the QuickBooks import right inside the wizard, where you can choose “Finish later” to do it from the dashboard instead. Upload backup takes you to the Restore from backup screen. The Fresh path continues to the chart review in step 7.\n Migrating from QuickBooks covers the import itself.",
-      "The wizard shows the exact chart it will create, grouped by Asset, Liability, Equity, Income, and Expense. The equity group is titled for your organization type — Net Assets for a non-profit, for example. This is your chance to trim the chart before any accounts exist.",
-      "To review the chart of accounts:",
-      "You can always edit, add, or deactivate accounts later, so trimming here is purely to keep the starting chart tidy. On the minimal-chart path a for-profit organization sees only the locked required accounts — there is nothing to uncheck. A minimal non-profit still receives its fund-accounting scaffolding (the deferred-contribution liabilities and net-asset classes listed in the examples below), and those rows can be unchecked. The QuickBooks import path skips ahead instead: the organization is created at step 6 and the import opens right away, since QuickBooks supplies the operating accounts.",
-      "The final step, Ready to create your company, summarizes your choices in rows labelled Company, Jurisdiction (the country and currency, such as Canada · CAD), Organization, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts.",
-      "To create the organization:",
-      "Creating the organization seeds more than the chart. You also get a starter set of payment methods: Cash, Cheque, E-transfer, EFT, Wire, and Credit card in Canada; Cash, Check, ACH, Wire, and Credit card in the United States; or Cash, Cheque, BACS, Faster Payments, Direct Debit, Wire, and Credit card in the United Kingdom. If you turned on I charge GST/HST (I charge Sales Tax in the United States, I charge VAT in the United Kingdom), you get your main tax agency — the Canada Revenue Agency, a State Department of Revenue agency in the United States, or HM Revenue & Customs in the United Kingdom — and its starter tax codes; with that switch off, no main tax agency or tax codes are created. Turning on the provincial tax adds the provincial agency and its tax code. Those two switches work this way on a standardized or minimal chart, but a copied chart ignores them: you get the main agency and its codes whenever the copy includes the source’s system tax-payable account (GST/HST Payable, Sales Tax Payable, or VAT Payable), which is locked on, and a provincial agency whenever it includes a tax-payable account coded 2210 (such as PST Payable) and your province levies its own sales tax — the agency and code are your province’s, whatever the copied account was for. The QuickBooks import path always starts with the main agency and its codes and no provincial agency, whatever the switches say. The account numbers you typed are saved on the matching agencies, so a provincial number is kept only when a provincial agency was created. The dashboard opens with a getting-started tips box that points you to the next things worth setting up, such as customizing your sidebar and the bank register; close it when you are done, or bring it back later with Show tips under Settings → Organizations.",
-      "If you chose Start fresh but are moving from another system, your first job is to load the balances you are carrying over. Open Accounting → Opening balances from the sidebar — the link appears only for the organization’s Owner. The workspace keeps a draft trial balance as your target and quietly maintains one opening journal entry to match it, so you can enter figures in any order and come back to correct them.",
-      "To bring in your opening balances:",
-      "Every save re-posts a single opening journal entry dated on your conversion date: each account is debited or credited up to its target, and whatever the detail documents have not yet explained sits as a plug in Opening Balance Equity (Opening Balance Net Assets for a non-profit). Finalize & lock sets the organization’s period lock to the conversion date so nothing can be posted into the history you just closed; Un-finalize lifts that lock again if you need to fix something.",
-      "The Overview tab also carries Inventory on hand and Fixed assets importers and a Payroll year-to-date pointer, for the balances that live outside the general ledger.\n Opening balances has the full walkthrough, including the CSV layouts.",
-      "Your Step 2 answers reshape the equity section of the chart — and, for non-profits, add fund-accounting accounts. Here is what four common setups produce. So you can compare them side by side, every example uses the General business industry, and each screenshot shows the whole proposed chart on step 7, Review your chart of accounts, with the equity group titled for the organization type. Picking a different industry — Non-profit, say — changes the other lines around these accounts, not the accounts listed below.",
-      "Choose Sole proprietorship in Step 2. The equity section is named for a single owner:",
-      "Alongside the locked core accounts (3000 Opening Balance Equity and the system 3900 Retained Earnings). A partnership is identical except the lines read Partner Contributions and Partner Draws.",
-      "Choose Corporation in Step 2. The equity section uses share-capital terminology that follows your country:",
-      "Again sitting beside 3000 Opening Balance Equity and the system 3900 Retained Earnings.",
-      "Choose Non-profit or charity in Step 2, then the Non-profit corporation tier. The chart switches to fund accounting: the system 3900 line is relabeled Net Assets, 3000 becomes Opening Balance Net Assets so the word “Equity” never appears on your statement of financial position, and the wizard adds net-asset classes and deferred-contribution liabilities:",
-      "A registered charity gets the same set plus 3300 Endowment Net Assets and a CRA registration number for issuing donation receipts. Demo Community Society is set up this way.",
-      "Choose Non-profit or charity in Step 2, then the Unincorporated association tier — the option for a club or association funded by member dues. The wizard records this as the Club / Association organization type and uses the Deferral method. The 3900 line is relabeled Net Assets, 3000 becomes Opening Balance Net Assets, and the wizard adds only three accounts, renaming a line already in that spot where there is one:",
-      "That gives you membership-dues income, a deferred-dues liability for dues paid in advance, and an unrestricted net-asset line. Unlike the other tiers, the wizard adds no grant, restricted-fund or endowment accounts — but it does not remove the lines your industry chart brought with it either. On the General business chart, 3200 Owner Draws stays in the Net Assets group; on the Non-profit chart, 2500 Deferred / Restricted Grants, 3200 Restricted Net Assets and 4100 Grant Revenue stay. Uncheck any your club does not need on step 7.",
-      "Most of the wizard’s answers are ordinary settings. Under Settings → Organizations you can rename the organization, change its province or state, currency, fiscal year start and timezone, and flip any feature module on or off. The tax number printed on your invoices is edited under Settings → Invoices instead: change it in Tax / GST/HST registration number, and use Show tax number on invoices to print or hide it. The wizard also saved your account numbers on the tax agencies under Settings → Tax codes, and the invoice, estimate and credit memo pages inside LineLedger list an agency’s number whenever that document uses one of its taxes — but changing an agency’s Registration number there does not change the number printed on the forms you send. A non-profit can also change its Legal structure, its CRA charity registration number, and its contribution method — though changing the method only affects new restricted contributions, never entries already posted.",
-      "The Country is fixed when the organization is created. The Organization type is too: Settings → Organizations shows it as read-only text with the note “The organization type is set once and cannot be changed,” because it drives your equity labels and CRA filing guidance. The industry you picked only shaped the starting chart and does not appear in settings at all — if you want a different mix of accounts, edit the chart itself under Accounting → Chart of Accounts.",
-      "Enter your organization info — name, country, region, currency, timezone, and fiscal-year start.",
-      "Tell the wizard how your organization is organized — sole proprietorship, corporation, non-profit, and so on.",
-      "Pick your industry and chart-of-accounts style.",
-      "Choose what you want to track by turning feature modules on or off.",
-      "Set up sales tax — whether you charge federal (and any provincial) sales tax and your registration numbers.",
-      "Choose how to start — fresh, by importing from QuickBooks, or by restoring a backup.",
-      "Review the proposed chart of accounts and uncheck anything you do not need.",
-      "Confirm the summary and create the organization.",
-      "Type the Organization name — the legal or trading name your customers will recognize. It appears on invoices, statements, and emails.",
-      "Choose your Country — Canada, the United States, or the United Kingdom. This sets jurisdiction-specific accounts and tax wording.",
-      "Pick your Province (Canada), State (United States), or Nation (United Kingdom) from the list.",
-      "Select your Base currency — Canadian dollars, US dollars, or pounds sterling. It is pre-filled to match the country.",
-      "Set your Timezone. The wizard takes it from your browser; transaction dates default to today in this zone.",
-      "Choose your Fiscal year start month. The wizard shows the matching year-end date as you pick. It starts at January in Canada and the United States and at April in the United Kingdom, to match the UK tax year — change it to your company’s accounting reference date if that differs.",
-      "Choose the category that fits. For a for-profit business (sole proprietorship, partnership, corporation) or Other / None, your choice is the organization type — you are done with this step.",
-      "If you choose Non-profit or charity, a second question — What is your legal structure? — asks for your tier: Unincorporated association, Non-profit corporation, or Registered charity.",
-      "Pick Registered charity and the wizard asks for your CRA charity registration number (a Business Number with an RR program account, like 123456789RR0001). You can add it later in settings to start issuing donation receipts.",
-      "Pick Unincorporated association and the books are set up for member dues using the Deferral method — no grants or restricted funds. The other two tiers ask How do you account for restricted contributions? and let you choose between the Deferral method and the Restricted fund method.",
-      "Standardized accounts — start with a complete, industry-tailored chart, then select your industry from the list below. This is the usual choice.",
-      "Copy an existing organization — reuse the chart from another organization you already keep books for. Choose it under Copy accounts from, and the wizard copies its account codes, names, descriptions, GIFI codes, and sub-account nesting so you can review and trim it on the next steps. If you do not belong to any other organization, this option simply tells you there is nothing to copy.",
-      "Start minimal — I'll add my own — create only the required system accounts (bank, receivables, payables, tax, and equity) and build the rest by hand.",
-      "Review the suggested toggles — the wizard pre-sets them from the industry you picked.",
-      "Switch each module on or off to match how you work.",
-      "Estimates — send customer estimates and convert them to invoices.",
-      "Sales orders — track customer sales orders and fulfil them with invoices.",
-      "Recurring invoices — schedule recurring customer invoices.",
-      "Inventory — track stock on hand, costing, and cost of goods sold.",
-      "Employees — track employees and reimbursements.",
-      "Payroll — run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE. Offered for Canadian organizations only.",
-      "Fixed assets — track capital assets and depreciation.",
-      "Recurring bills — schedule recurring vendor bills.",
-      "Membership — track members and membership levels, and bill recurring dues as invoices.",
-      "Donations & grants — record donation and grant income, track restricted funding, and issue donation receipts.",
-      "Budgets — plan account-level budgets and compare them against actuals.",
-      "Locations — tag transactions with a location to slice reports by site, branch, or property.",
-      "Classes — tag transactions with a class to slice reports by segment, department, or program.",
-      "Turn the I charge GST/HST switch on if you charge federal sales tax, or off if you do not.",
-      "If your province also levies its own provincial sales tax — PST in British Columbia and Saskatchewan, RST in Manitoba, or QST in Quebec — a second switch appears. Turn it on to add a provincial tax-payable account and tax code for that province.",
-      "In the United Kingdom the step asks whether you are VAT-registered. Switched on, it adds a VAT Payable account, HM Revenue & Customs as your VAT agency (Isle of Man Customs and Excise for a company on the Isle of Man), and Standard 20%, Reduced 5%, Zero-rated and Exempt tax codes. Your VAT registration number is checked for the GB format (for example GB123456789) and printed as “VAT No.” on your invoices.",
-      "When a tax is switched on, you can enter its account number: GST/HST account number (Sales Tax in the United States, VAT in the United Kingdom), plus a separate field for the provincial tax when that switch is on. Both are optional. The GST/HST number becomes your organization’s tax number, which prints in the footer of your invoices and other printed forms. The provincial number is kept on the provincial tax agency for your records and does not print on the forms you send.",
-      "Start fresh — begin from a Start date with the chart of accounts you just chose. Set the date, usually the beginning of your fiscal year or today. If you have history to carry over from a previous system, this is still the right choice: bring the balances in afterwards with the Opening balances workspace described below.",
-      "Import from QuickBooks — bring in your existing data. Under What do you want to import?, pick Opening balances / trial balance to load lists and balances as of a conversion date, or Full transaction history to replay every QuickBooks transaction into the ledger. The wizard seeds only the required accounts and the import supplies the rest.",
-      "Restore from a backup — upload a backup ZIP exported from another LineLedger instance to rebuild an organization here. You choose the file on the next screen.",
-      "Scan each group of accounts.",
-      "Uncheck any account you do not need. Required system accounts are locked on and marked System or Required — they cannot be removed.",
-      "Check the summary. Use Back or the step panel to fix anything that is off.",
-      "Select Create organization. The wizard builds the chart of accounts, applies your settings, and drops you on the new organization’s dashboard.",
-      "On the Overview tab, set the Conversion date — the As of date your balances are carried over, usually your last fiscal year-end in the old system — and select Save.",
-      "Open the Trial balance tab and enter the closing balance of each account, or select Import to load them from a CSV.",
-      "Use Customers (AR) and Vendors (AP) to enter what each customer owed you and what you owed each vendor. Each figure becomes a real opening invoice or bill, so it ages and can be paid like any other.",
-      "Record any Outstanding cheques and Deposits in transit that had not cleared the bank on the conversion date, so your first reconciliation matches the statement.",
-      "Back on the Overview tab, watch the Unexplained balance card fall to zero, then select Finalize & lock.",
-      "3100 Owner Contributions",
-      "3200 Owner Draws",
-      "3100 Common Shares (Canada), Common Stock (United States), or Ordinary Shares (United Kingdom)",
-      "3200 Shareholder Distributions",
-      "2500 Deferred / Restricted Grants",
-      "2510 Deferred Membership / Program Revenue",
-      "3100 Unrestricted Net Assets",
-      "3200 Restricted Net Assets",
-      "2510 Deferred Membership Dues",
-      "3100 Unrestricted Net Assets",
-      "4200 Membership Dues (income)",
-      "Opening balances — carry your balances over from a previous system after choosing Start fresh.",
-      "Migrating from QuickBooks — the import that runs when you choose Import from QuickBooks.",
-      "Dashboard — what you see first after Create organization, including the getting-started tips.",
-      "Members — track members and bill recurring dues if you turned on Membership.",
-      "Donations & grants — record contributions and issue receipts if you turned on Donations & grants.",
-      "Funds — track restricted funding against your net-asset classes.",
-      "Settings — revisit any of these choices, except the country and organization type, after setup."
+      "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed.",
+      "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."
     ],
     "blocks": [
       {
-        "type": "paragraph",
-        "text": "A LineLedger account starts empty. The setup wizard appears automatically the first time you sign in, asks a few quick questions, and uses your answers to tailor the chart of accounts, sales-tax setup, and terminology to your organization. The whole thing takes a couple of minutes, and you can change almost everything later in settings."
+        "type": "heading",
+        "text": "Set up a US company"
       },
       {
         "type": "paragraph",
-        "text": "You will meet the wizard again every time you add another organization — one login can keep the books for as many businesses, clubs, or charities as you like, each fully separate. Reach it later from the organization switcher at the top of the sidebar by choosing New organization. Picking one of your other organizations in that same menu opens it in a new browser tab, so the page you were working on stays put."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create an organization:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Enter your organization info — name, country, region, currency, timezone, and fiscal-year start.",
-          "Tell the wizard how your organization is organized — sole proprietorship, corporation, non-profit, and so on.",
-          "Pick your industry and chart-of-accounts style.",
-          "Choose what you want to track by turning feature modules on or off.",
-          "Set up sales tax — whether you charge federal (and any provincial) sales tax and your registration numbers.",
-          "Choose how to start — fresh, by importing from QuickBooks, or by restoring a backup.",
-          "Review the proposed chart of accounts and uncheck anything you do not need.",
-          "Confirm the summary and create the organization."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "A side panel tracks your progress through the eight steps. You can step back to any earlier answer with Back or by selecting a completed step in the panel; Continue moves you forward, validating the current step as it goes. The button changes its name where the path branches — it reads Begin import or Upload backup on step 6 when you choose one of those routes, and Create organization on the last step. The sections below walk through each step in turn."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Your answers live only in the open page",
-        "text": "The browser’s Back and Forward buttons walk the wizard one step at a time, just like the Back button in the page. A refresh, a bookmark, or a pasted link is different: it starts the wizard over at step 1 with empty fields, because nothing is saved until you select Create organization. Finish the wizard in one sitting."
+        "text": "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed."
       },
       {
         "type": "heading",
-        "text": "Step 1 — Organization info"
+        "text": "Prepare your books"
       },
       {
         "type": "paragraph",
-        "text": "Start with the basics about your organization. These settings establish the jurisdiction, money, and calendar your books run on. Some fields may already be filled in when you arrive: the wizard guesses your Country from your connection and your Province or State from your browser’s timezone. Check them before moving on."
-      },
-      {
-        "type": "paragraph",
-        "text": "To enter your organization info:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Type the Organization name — the legal or trading name your customers will recognize. It appears on invoices, statements, and emails.",
-          "Choose your Country — Canada, the United States, or the United Kingdom. This sets jurisdiction-specific accounts and tax wording.",
-          "Pick your Province (Canada), State (United States), or Nation (United Kingdom) from the list.",
-          "Select your Base currency — Canadian dollars, US dollars, or pounds sterling. It is pre-filled to match the country.",
-          "Set your Timezone. The wizard takes it from your browser; transaction dates default to today in this zone.",
-          "Choose your Fiscal year start month. The wizard shows the matching year-end date as you pick. It starts at January in Canada and the United States and at April in the United Kingdom, to match the UK tax year — change it to your company’s accounting reference date if that differs."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-organization.png",
-        "alt": "Step 1 of the wizard with the step panel on the left and fields for Organization name, Country, Province, Base currency, Timezone, and Fiscal year start month",
-        "caption": "Step 1 — Organization info. The country drives the currency, tax wording, and jurisdiction-specific accounts for the rest of the wizard."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Country is permanent",
-        "text": "Choose your country carefully — it cannot be changed after the organization is created. It determines the core chart of accounts, the sales-tax model (GST/HST in Canada, Sales Tax in the United States, VAT in the United Kingdom), and which features are offered. Everything else on this step can be adjusted later in settings, but the country is fixed for the life of the organization."
-      },
-      {
-        "type": "heading",
-        "text": "Step 2 — How your organization is organized"
-      },
-      {
-        "type": "paragraph",
-        "text": "This step decides how your equity section is named and whether you get non-profit fund accounting. There are seven organization types: Sole proprietorship, Partnership, Corporation, Club / Association, Non-profit, Charity, and Other / None. In the wizard the three not-for-profit types are collapsed into a single \"Non-profit or charity\" choice, and a follow-up question pins down which one."
-      },
-      {
-        "type": "paragraph",
-        "text": "To set how your organization is organized:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Choose the category that fits. For a for-profit business (sole proprietorship, partnership, corporation) or Other / None, your choice is the organization type — you are done with this step.",
-          "If you choose Non-profit or charity, a second question — What is your legal structure? — asks for your tier: Unincorporated association, Non-profit corporation, or Registered charity.",
-          "Pick Registered charity and the wizard asks for your CRA charity registration number (a Business Number with an RR program account, like 123456789RR0001). You can add it later in settings to start issuing donation receipts.",
-          "Pick Unincorporated association and the books are set up for member dues using the Deferral method — no grants or restricted funds. The other two tiers ask How do you account for restricted contributions? and let you choose between the Deferral method and the Restricted fund method."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-structure-nonprofit.png",
-        "alt": "Step 2 of the wizard with Non-profit or charity selected, showing the What is your legal structure? choices with Non-profit corporation picked and the How do you account for restricted contributions? question below",
-        "caption": "Step 2 — How your organization is organized. Choosing “Non-profit or charity” reveals the legal-structure tier that pins down the exact type."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The hover help (the question-mark icons) explains each option in plain language if you are unsure of the legal terms. Outside Canada the choice is simply “Non-profit”, and the Registered charity tier and the CRA wording are hidden, since they are Canada Revenue Agency concepts."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "A new non-profit starts with a leaner sidebar",
-        "text": "Because most not-for-profits do not sell to “customers”, a new club, non-profit, or charity hides five sales-oriented sidebar links for its owner: Customers, Sales receipts, Credit memos, Purchase orders, and Vendor credits. Nothing is switched off — the features are all still there. To bring any of them back, open Settings → Sidebar and turn the link on again."
-      },
-      {
-        "type": "heading",
-        "text": "Step 3 — Industry & accounts"
-      },
-      {
-        "type": "paragraph",
-        "text": "Now choose how to build your chart of accounts. A segmented control at the top of the step offers three ways to start, and the rest of the step changes to match your pick."
-      },
-      {
-        "type": "paragraph",
-        "text": "To choose your chart of accounts:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Standardized accounts — start with a complete, industry-tailored chart, then select your industry from the list below. This is the usual choice.",
-          "Copy an existing organization — reuse the chart from another organization you already keep books for. Choose it under Copy accounts from, and the wizard copies its account codes, names, descriptions, GIFI codes, and sub-account nesting so you can review and trim it on the next steps. If you do not belong to any other organization, this option simply tells you there is nothing to copy.",
-          "Start minimal — I'll add my own — create only the required system accounts (bank, receivables, payables, tax, and equity) and build the rest by hand."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "When you choose Standardized accounts, the wizard offers ten industries: General business, Contractor / Construction, Non-profit, Manufacturing, Retail, Professional services, Health & Wellness, Restaurant / Food & Beverage, Real estate / Property management, and Freelancer / Creative. Your industry choice also pre-selects sensible defaults on the next step — for example, a manufacturer starts with inventory turned on. You can override every one of those toggles."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-chart-mode.png",
-        "alt": "Step 3 of the wizard showing the Standardized accounts, Copy an existing organization, and Start minimal options above the industry list",
-        "caption": "Step 3 — Industry & accounts. Start from a standardized industry chart, copy the chart from an organization you already keep, or begin with only the required accounts."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "Not sure which industry to pick? Choose the closest match, or use General business. The chart is just a starting point — you can add, rename, and deactivate accounts at any time, so nothing here locks you in."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "A copied chart brings over every account the source organization still has, including ones it has made inactive — and those arrive active in the new organization. Accounts it deleted or merged into another account are left out. The organization type, sales-tax and feature answers you give in this wizard do not reshape a copied chart the way they reshape a standardized one. Trim it on step 7, then deactivate or tidy the rest under Accounting → Chart of Accounts afterwards."
-      },
-      {
-        "type": "heading",
-        "text": "Step 4 — What do you want to track"
-      },
-      {
-        "type": "paragraph",
-        "text": "Turn on the modules your organization needs. Each switch adds a feature area to the app; leaving one off keeps the interface lean. Every toggle can be changed later under Settings → Organizations."
-      },
-      {
-        "type": "paragraph",
-        "text": "To choose what you track:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Review the suggested toggles — the wizard pre-sets them from the industry you picked.",
-          "Switch each module on or off to match how you work."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The switches are arranged in four groups, in this order:"
-      },
-      {
-        "type": "paragraph",
-        "text": "Sales & Income"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Estimates — send customer estimates and convert them to invoices.",
-          "Sales orders — track customer sales orders and fulfil them with invoices.",
-          "Recurring invoices — schedule recurring customer invoices."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Costs & Expenses"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Inventory — track stock on hand, costing, and cost of goods sold.",
-          "Employees — track employees and reimbursements.",
-          "Payroll — run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE. Offered for Canadian organizations only.",
-          "Fixed assets — track capital assets and depreciation.",
-          "Recurring bills — schedule recurring vendor bills."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Non-Profit & Associations"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Membership — track members and membership levels, and bill recurring dues as invoices.",
-          "Donations & grants — record donation and grant income, track restricted funding, and issue donation receipts."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Planning & Accounting"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Budgets — plan account-level budgets and compare them against actuals.",
-          "Locations — tag transactions with a location to slice reports by site, branch, or property.",
-          "Classes — tag transactions with a class to slice reports by segment, department, or program."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-features.png",
-        "alt": "Step 4 of the wizard listing feature switches in four groups — Sales & Income, Costs & Expenses, Non-Profit & Associations, and Planning & Accounting",
-        "caption": "Step 4 — What do you want to track. Payroll appears only for Canadian organizations; the rest are available everywhere."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Switches you may not see — and two you will not",
-        "text": "If the person running your LineLedger site has turned a section off site-wide, its switch disappears from this step: that can happen to Inventory, Employees, Payroll, and Donations & grants. Two modules are also never asked about here. Purchase orders is on for every new organization, and Fund accounting only appears once your contribution method is the Restricted fund method. Both live with the other toggles under Settings → Organizations."
-      },
-      {
-        "type": "heading",
-        "text": "Step 5 — Sales tax"
-      },
-      {
-        "type": "paragraph",
-        "text": "Tell the wizard whether you charge sales tax so it can set up the right tax codes and payable accounts. The wording follows your country: Canada asks about GST/HST, the United States asks about Sales Tax, and the United Kingdom asks about VAT."
-      },
-      {
-        "type": "paragraph",
-        "text": "To set up sales tax:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Turn the I charge GST/HST switch on if you charge federal sales tax, or off if you do not.",
-          "If your province also levies its own provincial sales tax — PST in British Columbia and Saskatchewan, RST in Manitoba, or QST in Quebec — a second switch appears. Turn it on to add a provincial tax-payable account and tax code for that province.",
-          "In the United Kingdom the step asks whether you are VAT-registered. Switched on, it adds a VAT Payable account, HM Revenue & Customs as your VAT agency (Isle of Man Customs and Excise for a company on the Isle of Man), and Standard 20%, Reduced 5%, Zero-rated and Exempt tax codes. Your VAT registration number is checked for the GB format (for example GB123456789) and printed as “VAT No.” on your invoices.",
-          "When a tax is switched on, you can enter its account number: GST/HST account number (Sales Tax in the United States, VAT in the United Kingdom), plus a separate field for the provincial tax when that switch is on. Both are optional. The GST/HST number becomes your organization’s tax number, which prints in the footer of your invoices and other printed forms. The provincial number is kept on the provincial tax agency for your records and does not print on the forms you send."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-sales-tax-bc.png",
-        "alt": "Step 5 of the wizard for a British Columbia organization with the I charge GST/HST and I charge PST switches both on, and the GST/HST account number and PST account number fields below them",
-        "caption": "Step 5 — Sales tax for a British Columbia organization. Provinces that levy a separate provincial sales tax get a second switch and its own account-number field."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The provincial switch only appears for provinces that actually levy a separate tax. HST provinces (such as Ontario) and GST-only provinces (such as Alberta) collect everything through the single GST/HST line, so no second switch is shown. In the United States and the United Kingdom the step asks a single Sales Tax or VAT question."
-      },
-      {
-        "type": "paragraph",
-        "text": "Setting up in the United Kingdom or on the Isle of Man? The UK organization types, the Companies House number, VAT numbers, and the VAT Return are covered on\n United Kingdom & VAT ."
-      },
-      {
-        "type": "heading",
-        "text": "Step 6 — How do you want to start"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose how to bring your books to life: begin from scratch, import from QuickBooks, or restore a backup from another LineLedger instance."
-      },
-      {
-        "type": "paragraph",
-        "text": "To choose how to start:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Start fresh — begin from a Start date with the chart of accounts you just chose. Set the date, usually the beginning of your fiscal year or today. If you have history to carry over from a previous system, this is still the right choice: bring the balances in afterwards with the Opening balances workspace described below.",
-          "Import from QuickBooks — bring in your existing data. Under What do you want to import?, pick Opening balances / trial balance to load lists and balances as of a conversion date, or Full transaction history to replay every QuickBooks transaction into the ledger. The wizard seeds only the required accounts and the import supplies the rest.",
-          "Restore from a backup — upload a backup ZIP exported from another LineLedger instance to rebuild an organization here. You choose the file on the next screen."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The import and restore paths branch off here, and the main button changes to match. Begin import creates the organization and opens the QuickBooks import right inside the wizard, where you can choose “Finish later” to do it from the dashboard instead. Upload backup takes you to the Restore from backup screen. The Fresh path continues to the chart review in step 7.\n Migrating from QuickBooks covers the import itself."
-      },
-      {
-        "type": "heading",
-        "text": "Step 7 — Review chart of accounts"
-      },
-      {
-        "type": "paragraph",
-        "text": "The wizard shows the exact chart it will create, grouped by Asset, Liability, Equity, Income, and Expense. The equity group is titled for your organization type — Net Assets for a non-profit, for example. This is your chance to trim the chart before any accounts exist."
-      },
-      {
-        "type": "paragraph",
-        "text": "To review the chart of accounts:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Scan each group of accounts.",
-          "Uncheck any account you do not need. Required system accounts are locked on and marked System or Required — they cannot be removed."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/wizard-chart-review.png",
-        "alt": "Step 7 of the wizard listing the proposed accounts by group with checkboxes, and System and Required badges on the locked accounts",
-        "caption": "Step 7 — Review your chart of accounts. Locked accounts carry a System or Required badge; everything else can be unchecked."
-      },
-      {
-        "type": "paragraph",
-        "text": "You can always edit, add, or deactivate accounts later, so trimming here is purely to keep the starting chart tidy. On the minimal-chart path a for-profit organization sees only the locked required accounts — there is nothing to uncheck. A minimal non-profit still receives its fund-accounting scaffolding (the deferred-contribution liabilities and net-asset classes listed in the examples below), and those rows can be unchecked. The QuickBooks import path skips ahead instead: the organization is created at step 6 and the import opens right away, since QuickBooks supplies the operating accounts."
-      },
-      {
-        "type": "heading",
-        "text": "Step 8 — Ready to create"
-      },
-      {
-        "type": "paragraph",
-        "text": "The final step, Ready to create your company, summarizes your choices in rows labelled Company, Jurisdiction (the country and currency, such as Canada · CAD), Organization, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create the organization:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Check the summary. Use Back or the step panel to fix anything that is off.",
-          "Select Create organization. The wizard builds the chart of accounts, applies your settings, and drops you on the new organization’s dashboard."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Creating the organization seeds more than the chart. You also get a starter set of payment methods: Cash, Cheque, E-transfer, EFT, Wire, and Credit card in Canada; Cash, Check, ACH, Wire, and Credit card in the United States; or Cash, Cheque, BACS, Faster Payments, Direct Debit, Wire, and Credit card in the United Kingdom. If you turned on I charge GST/HST (I charge Sales Tax in the United States, I charge VAT in the United Kingdom), you get your main tax agency — the Canada Revenue Agency, a State Department of Revenue agency in the United States, or HM Revenue & Customs in the United Kingdom — and its starter tax codes; with that switch off, no main tax agency or tax codes are created. Turning on the provincial tax adds the provincial agency and its tax code. Those two switches work this way on a standardized or minimal chart, but a copied chart ignores them: you get the main agency and its codes whenever the copy includes the source’s system tax-payable account (GST/HST Payable, Sales Tax Payable, or VAT Payable), which is locked on, and a provincial agency whenever it includes a tax-payable account coded 2210 (such as PST Payable) and your province levies its own sales tax — the agency and code are your province’s, whatever the copied account was for. The QuickBooks import path always starts with the main agency and its codes and no provincial agency, whatever the switches say. The account numbers you typed are saved on the matching agencies, so a provincial number is kept only when a provincial agency was created. The dashboard opens with a getting-started tips box that points you to the next things worth setting up, such as customizing your sidebar and the bank register; close it when you are done, or bring it back later with Show tips under Settings → Organizations."
-      },
-      {
-        "type": "heading",
-        "text": "After the wizard — bringing in opening balances"
-      },
-      {
-        "type": "paragraph",
-        "text": "If you chose Start fresh but are moving from another system, your first job is to load the balances you are carrying over. Open Accounting → Opening balances from the sidebar — the link appears only for the organization’s Owner. The workspace keeps a draft trial balance as your target and quietly maintains one opening journal entry to match it, so you can enter figures in any order and come back to correct them."
-      },
-      {
-        "type": "paragraph",
-        "text": "To bring in your opening balances:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "On the Overview tab, set the Conversion date — the As of date your balances are carried over, usually your last fiscal year-end in the old system — and select Save.",
-          "Open the Trial balance tab and enter the closing balance of each account, or select Import to load them from a CSV.",
-          "Use Customers (AR) and Vendors (AP) to enter what each customer owed you and what you owed each vendor. Each figure becomes a real opening invoice or bill, so it ages and can be paid like any other.",
-          "Record any Outstanding cheques and Deposits in transit that had not cleared the bank on the conversion date, so your first reconciliation matches the statement.",
-          "Back on the Overview tab, watch the Unexplained balance card fall to zero, then select Finalize & lock."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/opening-balances-workspace.png",
-        "alt": "The Opening balances Overview tab showing the Conversion date card with the Finalize & lock button, the Draft trial balance summary, the Unexplained balance card, and the Customers owe you and You owe vendors cards",
-        "caption": "Accounting → Opening balances, Overview tab. Enter your targets, explain them with detail, and finalize when the unexplained balance reaches zero."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What this does to your books",
-        "text": "Every save re-posts a single opening journal entry dated on your conversion date: each account is debited or credited up to its target, and whatever the detail documents have not yet explained sits as a plug in Opening Balance Equity (Opening Balance Net Assets for a non-profit). Finalize & lock sets the organization’s period lock to the conversion date so nothing can be posted into the history you just closed; Un-finalize lifts that lock again if you need to fix something."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Overview tab also carries Inventory on hand and Fixed assets importers and a Payroll year-to-date pointer, for the balances that live outside the general ledger.\n Opening balances has the full walkthrough, including the CSV layouts."
-      },
-      {
-        "type": "heading",
-        "text": "Examples by organization type"
-      },
-      {
-        "type": "paragraph",
-        "text": "Your Step 2 answers reshape the equity section of the chart — and, for non-profits, add fund-accounting accounts. Here is what four common setups produce. So you can compare them side by side, every example uses the General business industry, and each screenshot shows the whole proposed chart on step 7, Review your chart of accounts, with the equity group titled for the organization type. Picking a different industry — Non-profit, say — changes the other lines around these accounts, not the accounts listed below."
-      },
-      {
-        "type": "heading",
-        "text": "Sole proprietorship"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose Sole proprietorship in Step 2. The equity section is named for a single owner:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "3100 Owner Contributions",
-          "3200 Owner Draws"
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Alongside the locked core accounts (3000 Opening Balance Equity and the system 3900 Retained Earnings). A partnership is identical except the lines read Partner Contributions and Partner Draws."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/chart-soleprop.png",
-        "alt": "Step 7 of the wizard for a sole proprietorship on the General business chart, with the equity group titled Owner’s Equity listing 3000 Opening Balance Equity, 3100 Owner Contributions, 3200 Owner Draws, and 3900 Retained Earnings",
-        "caption": "A sole proprietorship on step 7. The equity group, Owner’s Equity, holds Owner Contributions and Owner Draws."
-      },
-      {
-        "type": "heading",
-        "text": "Corporation"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose Corporation in Step 2. The equity section uses share-capital terminology that follows your country:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "3100 Common Shares (Canada), Common Stock (United States), or Ordinary Shares (United Kingdom)",
-          "3200 Shareholder Distributions"
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Again sitting beside 3000 Opening Balance Equity and the system 3900 Retained Earnings."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/chart-corporation.png",
-        "alt": "Step 7 of the wizard for a Canadian corporation on the General business chart, with the equity group titled Shareholders’ Equity listing 3000 Opening Balance Equity, 3100 Common Shares, 3200 Shareholder Distributions, and 3900 Retained Earnings",
-        "caption": "A Canadian corporation on step 7. The equity group, Shareholders’ Equity, holds Common Shares and Shareholder Distributions. In the United States the 3100 line reads Common Stock."
-      },
-      {
-        "type": "heading",
-        "text": "Non-profit corporation"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose Non-profit or charity in Step 2, then the Non-profit corporation tier. The chart switches to fund accounting: the system 3900 line is relabeled Net Assets, 3000 becomes Opening Balance Net Assets so the word “Equity” never appears on your statement of financial position, and the wizard adds net-asset classes and deferred-contribution liabilities:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "2500 Deferred / Restricted Grants",
-          "2510 Deferred Membership / Program Revenue",
-          "3100 Unrestricted Net Assets",
-          "3200 Restricted Net Assets"
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "A registered charity gets the same set plus 3300 Endowment Net Assets and a CRA registration number for issuing donation receipts. Demo Community Society is set up this way."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/chart-nonprofit.png",
-        "alt": "Step 7 of the wizard for a non-profit corporation on the General business chart, showing 2500 Deferred / Restricted Grants and 2510 Deferred Membership / Program Revenue under Liability, and a Net Assets group listing 3000 Opening Balance Net Assets, 3100 Unrestricted Net Assets, 3200 Restricted Net Assets, and 3900 Net Assets",
-        "caption": "A non-profit corporation on step 7: Net Assets and Opening Balance Net Assets in place of the equity lines, deferred-contribution liabilities, and unrestricted and restricted net-asset classes."
-      },
-      {
-        "type": "heading",
-        "text": "Unincorporated association"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose Non-profit or charity in Step 2, then the Unincorporated association tier — the option for a club or association funded by member dues. The wizard records this as the Club / Association organization type and uses the Deferral method. The 3900 line is relabeled Net Assets, 3000 becomes Opening Balance Net Assets, and the wizard adds only three accounts, renaming a line already in that spot where there is one:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "2510 Deferred Membership Dues",
-          "3100 Unrestricted Net Assets",
-          "4200 Membership Dues (income)"
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "That gives you membership-dues income, a deferred-dues liability for dues paid in advance, and an unrestricted net-asset line. Unlike the other tiers, the wizard adds no grant, restricted-fund or endowment accounts — but it does not remove the lines your industry chart brought with it either. On the General business chart, 3200 Owner Draws stays in the Net Assets group; on the Non-profit chart, 2500 Deferred / Restricted Grants, 3200 Restricted Net Assets and 4100 Grant Revenue stay. Uncheck any your club does not need on step 7."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/chart-association.png",
-        "alt": "Step 7 of the wizard for an unincorporated association on the General business chart, showing 2510 Deferred Membership Dues under Liability, a Net Assets group listing 3000 Opening Balance Net Assets, 3100 Unrestricted Net Assets, 3200 Owner Draws, and 3900 Net Assets, and 4200 Membership Dues under Income",
-        "caption": "An unincorporated association on step 7: the lightest non-profit set, built around membership dues. The General business chart’s 3200 Owner Draws is still listed — uncheck it if you do not need it."
-      },
-      {
-        "type": "heading",
-        "text": "What you can change later"
-      },
-      {
-        "type": "paragraph",
-        "text": "Most of the wizard’s answers are ordinary settings. Under Settings → Organizations you can rename the organization, change its province or state, currency, fiscal year start and timezone, and flip any feature module on or off. The tax number printed on your invoices is edited under Settings → Invoices instead: change it in Tax / GST/HST registration number, and use Show tax number on invoices to print or hide it. The wizard also saved your account numbers on the tax agencies under Settings → Tax codes, and the invoice, estimate and credit memo pages inside LineLedger list an agency’s number whenever that document uses one of its taxes — but changing an agency’s Registration number there does not change the number printed on the forms you send. A non-profit can also change its Legal structure, its CRA charity registration number, and its contribution method — though changing the method only affects new restricted contributions, never entries already posted."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Three things are set once",
-        "text": "The Country is fixed when the organization is created. The Organization type is too: Settings → Organizations shows it as read-only text with the note “The organization type is set once and cannot be changed,” because it drives your equity labels and CRA filing guidance. The industry you picked only shaped the starting chart and does not appear in settings at all — if you want a different mix of accounts, edit the chart itself under Accounting → Chart of Accounts."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/creating-a-company/settings-organization-type-locked.png",
-        "alt": "The Organization type card on the Settings → Organizations edit page showing the type as read-only text with the note that it is set once and cannot be changed",
-        "caption": "Settings → Organizations. The Organization type card is read-only once the wizard has set it."
-      },
-      {
-        "type": "heading",
-        "text": "Where to go next"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Opening balances — carry your balances over from a previous system after choosing Start fresh.",
-          "Migrating from QuickBooks — the import that runs when you choose Import from QuickBooks.",
-          "Dashboard — what you see first after Create organization, including the getting-started tips.",
-          "Members — track members and bill recurring dues if you turned on Membership.",
-          "Donations & grants — record contributions and issue receipts if you turned on Donations & grants.",
-          "Funds — track restricted funding against your net-asset classes.",
-          "Settings — revisit any of these choices, except the country and organization type, after setup."
-        ]
+        "text": "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."
       }
     ]
   },
@@ -2899,7 +2240,6 @@ export const docPages: DocPage[] =
       "Sign-in is passwordless. There are no passwords for your customers to manage or for you to reset — they get a one-time link by email each time. Most customers never sign in on purpose: every invoice, payment reminder, and statement you email carries its own one-time link that signs them in and drops them straight onto that document. The portal’s own address is your LineLedger address followed by /pay/ and your organization’s slug — for Demo Company Inc. that is /pay/demo. The app does not print that address on invoices, so add it to your invoice footer or email signature if you want customers to bookmark it.",
       "To sign in to the portal directly:",
       "The screen always answers “If an account exists for that address, we just sent a sign-in link” — whether or not the email matched — so nobody can use the form to find out who your customers are. Requests are rate-limited too: after five for the same address, the form asks the customer to wait before trying again. Customer sessions are entirely separate from your staff logins, and a customer you mark inactive can no longer request a sign-in link.",
-      "The portal opens in the customer’s document language, and an English · Français switcher on every portal page lets them change it — see\n Languages .",
       "Three staff-side actions email a customer a one-click portal link. Each link is minted fresh for that send, works once, and expires after 15 minutes — after that, the customer simply signs in from the portal address instead.",
       "A recurring schedule that posts and emails invoices only emails customers with Email invoices to this customer switched on; a person selecting Send always gets through. Sending invoices, reminders, and statements is covered on the\n Customers page.",
       "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”",
@@ -2965,20 +2305,10 @@ export const docPages: DocPage[] =
         ]
       },
       {
-        "type": "figure",
-        "src": "/docs/screenshots/customer-portal/login.png",
-        "alt": "The customer portal sign-in screen, headed “View & pay your invoices”, with an Email address field and a Send sign-in link button, the organization’s name at the top left and the English · Français switcher at the top right",
-        "caption": "The portal sign-in screen. The customer enters their email and receives a one-time sign-in link."
-      },
-      {
         "type": "callout",
         "kind": "note",
         "heading": "Note",
         "text": "The screen always answers “If an account exists for that address, we just sent a sign-in link” — whether or not the email matched — so nobody can use the form to find out who your customers are. Requests are rate-limited too: after five for the same address, the form asks the customer to wait before trying again. Customer sessions are entirely separate from your staff logins, and a customer you mark inactive can no longer request a sign-in link."
-      },
-      {
-        "type": "paragraph",
-        "text": "The portal opens in the customer’s document language, and an English · Français switcher on every portal page lets them change it — see\n Languages ."
       },
       {
         "type": "heading",
@@ -3018,12 +2348,6 @@ export const docPages: DocPage[] =
           "Open an invoice’s own page — line items, totals, payment schedule, and payment instructions — from the link in the email you sent them.",
           "Pay their whole outstanding balance online by card, when online payments are turned on."
         ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/customer-portal/dashboard.png",
-        "alt": "The customer portal dashboard headed “Hello, Northwind Traders”, showing the Total due card with a Pay now button, a View statement button, a table of open invoices with a PDF button on each row, and the English · Français switcher in the header",
-        "caption": "The portal dashboard. Total due sums every open invoice; Pay now appears whenever there is a balance, and View statement opens the account statement."
       },
       {
         "type": "heading",
@@ -3155,7 +2479,6 @@ export const docPages: DocPage[] =
       "Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -120.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.",
       "Before you can invoice someone, they need a customer record. You only have to set this up once — every future invoice, statement, and payment reuses it. The form is split into six tabs: Profile, Address, Payment & billing, Tax info, Notes, and Attachments. Only the display name is required, so fill in the rest as you go.",
       "To add a customer:",
-      "The Payment & billing tab also has a Document language. Leave it on Organization default, or pick English or Français to send this customer invoices, statements, emails, and portal pages in that language — see\n Languages .",
       "Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a cheque or expense offers “Create … as a new customer”, which opens this form with the name already filled in.",
       "If a teammate already has a customer open for editing, you see who is editing instead of the form, and Owners and Admins can take over. The same applies to every invoice, credit memo, and receipt described on this page, and to actions such as voiding, merging, or deactivating while someone is editing. See\n Settings → Edit locks \n for how a lock is held and released.",
       "If a customer owed you money before you started using LineLedger, enter it in the Opening balance box on the Payment & billing tab while you create them: the Amount owed and the As of date. Saving posts an opening invoice — it debits Accounts Receivable and credits Opening Balance Equity — so the amount shows on their statement and on AR Aging from day one. The box is only offered on a new customer. Once the Opening Balances workspace has been opened at least once, owners also see a tip in the box that links to it — the workspace edits these per customer and keeps them tied to your draft trial balance. See\n Opening balances .",
@@ -3176,7 +2499,6 @@ export const docPages: DocPage[] =
       "The invoice and credit memo forms ship with a lean default layout, but a long list of optional fields and line columns is one click away. Turn on only the ones Demo Company Inc. actually uses so the rest of the team is not staring at empty boxes.",
       "To change which fields and columns appear:",
       "The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due.",
-      "The Fields menu is the right place to declutter: hide any column the business never fills in, and new invoices stop showing it for everyone on the team. You can turn a column back on later without losing the data on past invoices. Four of these switches are shared with Settings → Invoices: Item, Qty, Tax, and Service date are the same settings as its Line columns section (Show Item column, Show Quantity column, Show Tax column, Show Service date column), and they also decide which columns print on the PDF — so hiding one of them here leaves it off the printed and emailed invoice too. Most of the rest of Settings → Invoices shapes the printed document: your logo, which organization details appear, the tax registration line and footer message, and Hide zero-quantity lines in that same Line columns section, which leaves lines with a quantity of 0 and no amount off the PDF. Three sections reach beyond the PDF: Defaults sets the sales account a line is coded to when it has none (an item’s own income account still wins), Emailing invoices sets the sender name, reply-to address, and default message the send dialog uses, and Payment instructions shows under How to pay when a customer views or pays an invoice online. The registration number in the Tax & footer section reaches further still: it is saved as your organization’s own tax number, which the T4, T4A, RL-1, and ROE filings use as your business number, so change it there only when the number itself has changed.",
       "A single invoice can be collected in stages — a deposit up front, progress payments through a project, or a balance on completion. The payment schedule on an invoice lets you spell out those milestones so you and the customer both know what is due and when. It is available on any invoice that has not been voided, drafts included.",
       "To set up a payment schedule:",
       "Each milestone shows a status: Requested until it is covered, or Paid once enough payments have landed against the invoice. Paid is worked out automatically from the payments applied to the invoice — you never mark a milestone paid by hand. To drop a milestone, select Edit, remove its row with the trash button, and select Save schedule: the milestone is deleted outright.",
@@ -3296,10 +2618,6 @@ export const docPages: DocPage[] =
           "Use the Tax info tab for the customer’s Business / Tax number, Notes for internal notes the customer never sees, and Attachments for contracts or other files (PDF, images, or Office docs up to 10 MB each).",
           "Select Save."
         ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The Payment & billing tab also has a Document language. Leave it on Organization default, or pick English or Français to send this customer invoices, statements, emails, and portal pages in that language — see\n Languages ."
       },
       {
         "type": "figure",
@@ -3502,12 +2820,6 @@ export const docPages: DocPage[] =
         "src": "/docs/screenshots/customers/invoice-extra-fields.png",
         "alt": "An invoice form with the optional fields enabled — sales rep, customer PO, ship date, ship via, FOB, tracking no, and a per-line discount column",
         "caption": "An invoice form with the optional fields turned on. Hide the ones you do not use to keep new invoices fast to fill in."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "The Fields menu is the right place to declutter: hide any column the business never fills in, and new invoices stop showing it for everyone on the team. You can turn a column back on later without losing the data on past invoices. Four of these switches are shared with Settings → Invoices: Item, Qty, Tax, and Service date are the same settings as its Line columns section (Show Item column, Show Quantity column, Show Tax column, Show Service date column), and they also decide which columns print on the PDF — so hiding one of them here leaves it off the printed and emailed invoice too. Most of the rest of Settings → Invoices shapes the printed document: your logo, which organization details appear, the tax registration line and footer message, and Hide zero-quantity lines in that same Line columns section, which leaves lines with a quantity of 0 and no amount off the PDF. Three sections reach beyond the PDF: Defaults sets the sales account a line is coded to when it has none (an item’s own income account still wins), Emailing invoices sets the sender name, reply-to address, and default message the send dialog uses, and Payment instructions shows under How to pay when a customer views or pays an invoice online. The registration number in the Tax & footer section reaches further still: it is saved as your organization’s own tax number, which the T4, T4A, RL-1, and ROE filings use as your business number, so change it there only when the number itself has changed."
       },
       {
         "type": "heading",
@@ -4417,322 +3729,27 @@ export const docPages: DocPage[] =
     "slug": "employee-portal",
     "title": "Employee portal",
     "heading": "Employee portal",
-    "subheading": "A self-serve site where your employees see their own pay statements and tax slips, log hours, request time off, and keep their address and TD1 amounts current.",
+    "subheading": "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements.",
     "paragraphs": [
-      "The employee portal is a separate, employee-facing site for your organization. It lives at a /my-pay address, needs no staff account, and shows each employee only their own records — never your books, never anyone else’s pay. An employee signs in to download pay statements and year-end slips, check vacation and sick balances, log time, request leave, and update the details you would otherwise have to type in for them. It is part of Payroll, so it exists only for a Canadian organization with Payroll turned on. The examples below use our sample business, Demo Company Inc., and its employee Jordan Avery.",
-      "Like the customer portal, the page is deliberately plain: your logo (or your organization’s name if you have not uploaded one), the signed-in employee’s name, a Sign out button, and nothing else. Customers have a portal of their own at a separate /pay address — see the\n Customer portal page. Everything below is about employees.",
-      "Access starts with an invite from you. The portal has no sign-up page: an employee can only get in if their record is active, has an email address, and has an active payroll profile. You send the invite from that profile, and the same button works again any time they need a fresh link.",
-      "To invite an employee:",
-      "If the employee has no email, or their record or payroll profile is inactive, nothing is sent and the app shows a warning: “Add an email address and save the profile before inviting this employee.” The warning is the same whatever the reason, so if the employee already has an email, check that Active is switched on in their record under Employees and Active for payroll is switched on in their payroll profile. The email itself is branded as your organization — your name (or Brand name) in the header and footer and as the sender name — and comes from a no-reply address, so replies do not reach anyone. The link inside it works once and expires 15 minutes after it was sent; an employee who misses that window simply requests their own link from the portal, as described next.",
-      "A payroll profile is edit-locked while someone has it open, and the employee’s own Edit my info page respects the same lock: while you are editing their profile they are asked to try again in a few minutes, and if you save while their page is open they are asked to reload before saving. Owners and Admins can take over a lock a teammate holds. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "The portal’s address is your LineLedger address followed by /my-pay/ and your organization’s slug — for Demo Company Inc. that is /my-pay/demo. The sign-in screen is headed “View your pay statements & tax slips” and offers two ways in: an email and password, or a one-time link by email. Nobody needs a password to start; the emailed link is the default, and a password is something the employee chooses to set later so they can skip the email step.",
-      "To sign in with an emailed link:",
-      "To sign in with a password:",
-      "The screen always says a link was sent if an account exists, whether or not the email matched, so the form cannot be used to discover who works for you; a wrong password gets the same generic “These credentials do not match our records.” Each link works once and dies after 15 minutes — a used or expired one bounces back to the sign-in screen with “That sign-in link is invalid or has expired. Please request a new one.” After five attempts for the same address in a short span, the form asks the employee to wait. Employee sessions are entirely separate from your staff logins. The portal never asks an employee for a SIN or banking details, but it does show the SIN on their own documents: a T4 printed on the official CRA form shows the full SIN, while pay statements, RL-1 slips, and a T4 printed as a labelled facsimile show only its last four digits.",
-      "The portal appears in the organization’s document language unless a language has already been chosen in that browser — see\n Languages .",
-      "There is no separate “revoke portal access” switch, because access follows the employee’s status. Switch off Active in the employee’s edit dialog under Employees, switch off Active for payroll on their payroll profile, or run Terminate & issue ROE (which deactivates the profile for you), and from that moment no new sign-in link can be requested for them and their password no longer signs them in. A sign-in link already in their inbox is different: only switching off Active under Employees stops it, so if you deactivate just the payroll profile, a link sent in the previous 15 minutes still signs them in. To close every door, switch off Active under Employees as well. None of these ends a session that is already open — it lasts until they select Sign out or it times out on its own.",
-      "After signing in you land on a page headed “Hello,” and your name, with three buttons in the corner — My time, Time off, and Edit my info — and everything about your pay below them. Two cards come first. Year to date shows your Gross, Deductions, and Net pay for the year as of your most recent pay statement (or “No posted pay yet.” before your first). Balances shows your Vacation pay in dollars, if your employer accrues it for you, and the hours left in each time-off type you have been assigned — “No balances to show.” if neither applies yet.",
-      "Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft.",
-      "Tax slips shows a button for each year you have a T4 slip, and — if you work in Quebec — each year you have an RL-1 slip. Select a year to download the slip as a PDF. Slips appear only after your employer has finalized that year’s filing, and disappear again if they unlock it to make a correction. Until you have at least one slip, the section reads “Your employer hasn’t issued your tax slips for this year yet.” Once you have a slip from an earlier year, a year that is not finalized yet simply has no button, and no message appears. Employers: Finalize sits on the T4 slips and RL-1 slips pages, and the confirmation spells out that it publishes the slips to the portal — see\n Payroll .",
-      "My time is where you record the hours you have worked, or hours of overtime or time off you have taken, so payroll can pay them. Every entry you log arrives as Pending and is reviewed by your employer before it is paid; the page says so under its heading. It opens on a Calendar of the current month — each day shows its total hours and a coloured dot per entry (amber for pending, green for approved, red for rejected) — with the month’s total in the corner and arrows or Today to move around. List switches to a table of every entry with its Date, Hours, Pay type, Notes, and Status.",
-      "To log time:",
-      "While an entry is still Pending you can edit or remove it from its row (or from the day panel); once it has been approved, rejected, paid, or billed it is locked. Editing an entry also shows its Edit history — who changed what and when, with your own changes marked “You” — so an approval or a correction by your employer is never a mystery. Employers: pending entries land on the Time entries page for approval, and approved hours are pulled into the next pay run; see Time tracking on the\n Payroll page.",
-      "Time off shows a balance card for each time-off type you have — hours for most, dollars for a vacation-pay type — followed by the Request time off form, the team calendar if your employer has it on, and a table of your requests with their status. If no cards appear, the page explains that no time-off types have been assigned to you yet and that your employer can assign one on your employee setup page.",
-      "To request time off:",
-      "Your request starts as Pending. A manager first accepts the absence (Manager approved), then payroll confirms how it will be paid, which moves it to Approved and schedules the days so the next pay run pays them — or it is Denied. You get an email at the decision — “Your time-off request was approved”, for example — with the comment payroll left on the final decision or, if there is none, the comment from the manager who accepted the absence. Only the final decision’s comment shows in your table, as a speech-bubble icon beside the status; a manager’s comment reaches you by email only. You can Withdraw a request while it is Pending or Manager approved; after that, ask your employer to cancel it. The Team time off calendar, when your employer shows it, lists who is away on each day — names and dates of approved absences only, never the reason or anyone’s balance.",
-      "A new request emails the employee’s Time-off approver — set on their payroll profile — or, when that is blank, every member with access to Payroll. The email’s Review the request button opens Time-off requests, which is also reachable from the Time-off requests button on Payroll → Staff calendar. Approve absence, Approve + confirm pay, and Deny are described under Time-off requests and approvals on the\n Payroll \n page. The team calendar is switched on and off under Settings → Payroll → Show the team time-off calendar in the employee portal.",
-      "Edit my info is the one place an employee can change their own records, and it is deliberately narrow: a mailing address, the TD1 claim amounts, and a portal password. Nothing else on the employee record — pay rate, SIN, exemptions, deductions — can be touched from the portal.",
-      "To update your address or TD1 amounts:",
-      "To set or change your password:",
-      "Your employer edits the same record from their side. If they have it open when you save, you see “Your employer is updating your details right now. Please try again in a few minutes.” If they saved a change while your page was open, you see “Your details were opened or updated by your employer while this page was open. Reload to see the latest before saving.” Neither message loses anything you typed — reload, check the values, and save again. Every change you make here is recorded, so your employer can see exactly what was updated and when.",
-      "The claim amounts decide how much income tax is withheld from each pay: a higher total claim means less tax deducted. When your circumstances change — a new dependant, tuition, a second job — complete a new TD1 and enter the new totals here rather than waiting for a year-end surprise.",
-      "Open Employees from the sidebar and make sure the employee’s record has an Email — it is the address the invite goes to, and the address they will sign in with. See Employees .",
-      "Open Payroll → Employee setup and select Set up (or Edit) on the employee. Complete their payroll profile, leave Active for payroll switched on, and select Save payroll setup. The app confirms “Payroll setup saved.” and returns you to the Employee payroll setup list. Setting up a profile is covered on the Payroll page.",
-      "Select Edit on the employee to reopen the saved profile, then select Send portal invite in the header — the button only appears once the profile exists. The app confirms with “Portal invite sent to jordan@demo.example.”",
-      "The employee receives an email headed “Sign in to your pay portal” with a View my pay button. Opening it signs them straight in.",
-      "On the sign-in screen, enter your Email address and select Email me a sign-in link.",
-      "The screen changes to “Check your email — If an account exists for that address, we just sent a sign-in link. It expires in 15 minutes.” Use a different email takes you back if you mistyped.",
-      "Open the “Sign in to your … pay portal” email and select View my pay. You land on your dashboard.",
-      "Sign in once with an emailed link, open Edit my info, and set a password under Account & security (see Edit my info below).",
-      "From then on, enter your Email address and Password on the sign-in screen and select Sign in. Forgot it? Email me a sign-in link still works and doubles as the reset path — sign in with the link, then set a new password.",
-      "Select Log time, or select an empty day on the calendar (a day that already has entries opens a panel listing them, with its own Log time button).",
-      "Confirm the Date and enter the Hours (in quarter-hour steps, up to 24).",
-      "Choose the Pay type: Regular pay for ordinary work, an overtime type, or one of your time-off types such as Sick leave. You only see the types that apply to you.",
-      "Add Notes, and a Class / project if your employer uses them. If the hours are for a client, turn on Billable to a customer and pick the Customer and the Service — the billing rate is your employer’s decision, so there is nothing to price.",
-      "Select Save. The app confirms “Time logged. It will be reviewed before it’s paid.”",
-      "Choose the Type of leave. For an hours-based type the form immediately shows a projection: how many hours you have available, how many are already requested or scheduled, and how many would remain.",
-      "Check Hours per day — it is pre-filled from your usual working day — then set the First day and Last day. Weekends are skipped, so a Monday-to-Friday request counts five days.",
-      "Add a Note for your approver and select Send request. The app confirms “Request sent — you’ll get an email once it’s decided.”",
-      "Under Mailing address, fill in Address line 1, Address line 2, City, Province / region, Postal code, and the two-letter Country code. This is the address that prints on your tax slips.",
-      "Under Tax credits (TD1), enter the total claim amounts from your federal and provincial TD1 forms — Federal claim amount and Provincial claim amount — and, if your form gives one, the Federal claim code and Provincial claim code. Changes apply to future pay runs; pay already posted is not recalculated.",
-      "Select Save changes. The app confirms “Your info has been updated.” and returns you to the dashboard.",
-      "Under Account & security, enter a New password and Confirm new password. If you already have one, enter your Current password first.",
-      "Select Set password (or Change password). The app confirms “Your password has been saved.”, and from now on Email address plus Password signs you in directly.",
-      "T4 slips (Payroll → T4 slips) — the year-end slips employees download from the portal once you Finalize the year.",
-      "RL-1 slips (Reports → Employees & Payroll) — the Quebec equivalent, published to the portal the same way.",
-      "Payroll register — every posted pay run by employee; each employee’s Pay statements list is their own slice of it."
+      "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements.",
+      "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."
     ],
     "blocks": [
       {
-        "type": "paragraph",
-        "text": "The employee portal is a separate, employee-facing site for your organization. It lives at a /my-pay address, needs no staff account, and shows each employee only their own records — never your books, never anyone else’s pay. An employee signs in to download pay statements and year-end slips, check vacation and sick balances, log time, request leave, and update the details you would otherwise have to type in for them. It is part of Payroll, so it exists only for a Canadian organization with Payroll turned on. The examples below use our sample business, Demo Company Inc., and its employee Jordan Avery."
+        "type": "heading",
+        "text": "Sign in"
       },
       {
         "type": "paragraph",
-        "text": "Like the customer portal, the page is deliberately plain: your logo (or your organization’s name if you have not uploaded one), the signed-in employee’s name, a Sign out button, and nothing else. Customers have a portal of their own at a separate /pay address — see the\n Customer portal page. Everything below is about employees."
+        "text": "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements."
       },
       {
         "type": "heading",
-        "text": "Invite an employee"
+        "text": "View pay statements"
       },
       {
         "type": "paragraph",
-        "text": "Access starts with an invite from you. The portal has no sign-up page: an employee can only get in if their record is active, has an email address, and has an active payroll profile. You send the invite from that profile, and the same button works again any time they need a fresh link."
-      },
-      {
-        "type": "paragraph",
-        "text": "To invite an employee:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Employees from the sidebar and make sure the employee’s record has an Email — it is the address the invite goes to, and the address they will sign in with. See Employees .",
-          "Open Payroll → Employee setup and select Set up (or Edit) on the employee. Complete their payroll profile, leave Active for payroll switched on, and select Save payroll setup. The app confirms “Payroll setup saved.” and returns you to the Employee payroll setup list. Setting up a profile is covered on the Payroll page.",
-          "Select Edit on the employee to reopen the saved profile, then select Send portal invite in the header — the button only appears once the profile exists. The app confirms with “Portal invite sent to jordan@demo.example.”",
-          "The employee receives an email headed “Sign in to your pay portal” with a View my pay button. Opening it signs them straight in."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/employee-portal/invite.png",
-        "alt": "The header of Jordan Avery’s payroll profile under Payroll → Employee setup, with the Send portal invite and Terminate & issue ROE buttons beside the employee’s name",
-        "caption": "Send portal invite sits in the header of a saved payroll profile. Select it again whenever an employee needs a new sign-in link."
-      },
-      {
-        "type": "paragraph",
-        "text": "If the employee has no email, or their record or payroll profile is inactive, nothing is sent and the app shows a warning: “Add an email address and save the profile before inviting this employee.” The warning is the same whatever the reason, so if the employee already has an email, check that Active is switched on in their record under Employees and Active for payroll is switched on in their payroll profile. The email itself is branded as your organization — your name (or Brand name) in the header and footer and as the sender name — and comes from a no-reply address, so replies do not reach anyone. The link inside it works once and expires 15 minutes after it was sent; an employee who misses that window simply requests their own link from the portal, as described next."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "One person edits a record at a time",
-        "text": "A payroll profile is edit-locked while someone has it open, and the employee’s own Edit my info page respects the same lock: while you are editing their profile they are asked to try again in a few minutes, and if you save while their page is open they are asked to reload before saving. Owners and Admins can take over a lock a teammate holds. See\n Settings → Edit locks \n for how a lock is held and released."
-      },
-      {
-        "type": "heading",
-        "text": "How an employee signs in"
-      },
-      {
-        "type": "paragraph",
-        "text": "The portal’s address is your LineLedger address followed by /my-pay/ and your organization’s slug — for Demo Company Inc. that is /my-pay/demo. The sign-in screen is headed “View your pay statements & tax slips” and offers two ways in: an email and password, or a one-time link by email. Nobody needs a password to start; the emailed link is the default, and a password is something the employee chooses to set later so they can skip the email step."
-      },
-      {
-        "type": "paragraph",
-        "text": "To sign in with an emailed link:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "On the sign-in screen, enter your Email address and select Email me a sign-in link.",
-          "The screen changes to “Check your email — If an account exists for that address, we just sent a sign-in link. It expires in 15 minutes.” Use a different email takes you back if you mistyped.",
-          "Open the “Sign in to your … pay portal” email and select View my pay. You land on your dashboard."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "To sign in with a password:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Sign in once with an emailed link, open Edit my info, and set a password under Account & security (see Edit my info below).",
-          "From then on, enter your Email address and Password on the sign-in screen and select Sign in. Forgot it? Email me a sign-in link still works and doubles as the reset path — sign in with the link, then set a new password."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What keeps the door secure",
-        "text": "The screen always says a link was sent if an account exists, whether or not the email matched, so the form cannot be used to discover who works for you; a wrong password gets the same generic “These credentials do not match our records.” Each link works once and dies after 15 minutes — a used or expired one bounces back to the sign-in screen with “That sign-in link is invalid or has expired. Please request a new one.” After five attempts for the same address in a short span, the form asks the employee to wait. Employee sessions are entirely separate from your staff logins. The portal never asks an employee for a SIN or banking details, but it does show the SIN on their own documents: a T4 printed on the official CRA form shows the full SIN, while pay statements, RL-1 slips, and a T4 printed as a labelled facsimile show only its last four digits."
-      },
-      {
-        "type": "paragraph",
-        "text": "The portal appears in the organization’s document language unless a language has already been chosen in that browser — see\n Languages ."
-      },
-      {
-        "type": "heading",
-        "text": "Ending someone’s access"
-      },
-      {
-        "type": "paragraph",
-        "text": "There is no separate “revoke portal access” switch, because access follows the employee’s status. Switch off Active in the employee’s edit dialog under Employees, switch off Active for payroll on their payroll profile, or run Terminate & issue ROE (which deactivates the profile for you), and from that moment no new sign-in link can be requested for them and their password no longer signs them in. A sign-in link already in their inbox is different: only switching off Active under Employees stops it, so if you deactivate just the payroll profile, a link sent in the previous 15 minutes still signs them in. To close every door, switch off Active under Employees as well. None of these ends a session that is already open — it lasts until they select Sign out or it times out on its own."
-      },
-      {
-        "type": "heading",
-        "text": "For employees: your dashboard"
-      },
-      {
-        "type": "paragraph",
-        "text": "After signing in you land on a page headed “Hello,” and your name, with three buttons in the corner — My time, Time off, and Edit my info — and everything about your pay below them. Two cards come first. Year to date shows your Gross, Deductions, and Net pay for the year as of your most recent pay statement (or “No posted pay yet.” before your first). Balances shows your Vacation pay in dollars, if your employer accrues it for you, and the hours left in each time-off type you have been assigned — “No balances to show.” if neither applies yet."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/employee-portal/dashboard.png",
-        "alt": "The employee portal dashboard headed “Hello, Jordan Avery” with My time, Time off, and Edit my info buttons, a Year to date card, a Balances card, the Pay statements table with a PDF button on each row, and the Tax slips section",
-        "caption": "The dashboard. Year to date and Balances come from your posted pay runs; every row under Pay statements has a PDF button, and tax slips appear once your employer has issued them."
-      },
-      {
-        "type": "heading",
-        "text": "Pay statements"
-      },
-      {
-        "type": "paragraph",
-        "text": "Pay statements lists one row per pay you have received — the Pay date, the Run number, and your Net pay — newest first. Select PDF on a row to open that pay statement in your browser, where you can save or print it. It is the same statement your employer prints: Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current and a YTD column, then Gross, Deductions, and Net pay. Only pay runs your employer has posted appear here; a run still being prepared is not a statement yet, so you never see a preview or a draft."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/employee-portal/pay-stub.png",
-        "alt": "Jordan Avery’s pay statement PDF opened from the portal, showing the Earnings, Employer-paid benefits & accruals, and Deductions tables with Current and YTD columns and the Gross, Deductions, and Net pay totals",
-        "caption": "A pay statement opened from the PDF button. It is identical to the copy your employer prints from the pay run."
-      },
-      {
-        "type": "heading",
-        "text": "Tax slips"
-      },
-      {
-        "type": "paragraph",
-        "text": "Tax slips shows a button for each year you have a T4 slip, and — if you work in Quebec — each year you have an RL-1 slip. Select a year to download the slip as a PDF. Slips appear only after your employer has finalized that year’s filing, and disappear again if they unlock it to make a correction. Until you have at least one slip, the section reads “Your employer hasn’t issued your tax slips for this year yet.” Once you have a slip from an earlier year, a year that is not finalized yet simply has no button, and no message appears. Employers: Finalize sits on the T4 slips and RL-1 slips pages, and the confirmation spells out that it publishes the slips to the portal — see\n Payroll ."
-      },
-      {
-        "type": "heading",
-        "text": "Log your hours (My time)"
-      },
-      {
-        "type": "paragraph",
-        "text": "My time is where you record the hours you have worked, or hours of overtime or time off you have taken, so payroll can pay them. Every entry you log arrives as Pending and is reviewed by your employer before it is paid; the page says so under its heading. It opens on a Calendar of the current month — each day shows its total hours and a coloured dot per entry (amber for pending, green for approved, red for rejected) — with the month’s total in the corner and arrows or Today to move around. List switches to a table of every entry with its Date, Hours, Pay type, Notes, and Status."
-      },
-      {
-        "type": "paragraph",
-        "text": "To log time:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Select Log time, or select an empty day on the calendar (a day that already has entries opens a panel listing them, with its own Log time button).",
-          "Confirm the Date and enter the Hours (in quarter-hour steps, up to 24).",
-          "Choose the Pay type: Regular pay for ordinary work, an overtime type, or one of your time-off types such as Sick leave. You only see the types that apply to you.",
-          "Add Notes, and a Class / project if your employer uses them. If the hours are for a client, turn on Billable to a customer and pick the Customer and the Service — the billing rate is your employer’s decision, so there is nothing to price.",
-          "Select Save. The app confirms “Time logged. It will be reviewed before it’s paid.”"
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/employee-portal/my-time.png",
-        "alt": "The My time page in Calendar view with the month grid, a day showing logged hours and a pending dot, the Calendar and List toggles, the month total, and the Log time button",
-        "caption": "My time. Select a day or Log time to add an entry; dots show each entry’s status until your employer has reviewed it."
-      },
-      {
-        "type": "paragraph",
-        "text": "While an entry is still Pending you can edit or remove it from its row (or from the day panel); once it has been approved, rejected, paid, or billed it is locked. Editing an entry also shows its Edit history — who changed what and when, with your own changes marked “You” — so an approval or a correction by your employer is never a mystery. Employers: pending entries land on the Time entries page for approval, and approved hours are pulled into the next pay run; see Time tracking on the\n Payroll page."
-      },
-      {
-        "type": "heading",
-        "text": "Request time off"
-      },
-      {
-        "type": "paragraph",
-        "text": "Time off shows a balance card for each time-off type you have — hours for most, dollars for a vacation-pay type — followed by the Request time off form, the team calendar if your employer has it on, and a table of your requests with their status. If no cards appear, the page explains that no time-off types have been assigned to you yet and that your employer can assign one on your employee setup page."
-      },
-      {
-        "type": "paragraph",
-        "text": "To request time off:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Choose the Type of leave. For an hours-based type the form immediately shows a projection: how many hours you have available, how many are already requested or scheduled, and how many would remain.",
-          "Check Hours per day — it is pre-filled from your usual working day — then set the First day and Last day. Weekends are skipped, so a Monday-to-Friday request counts five days.",
-          "Add a Note for your approver and select Send request. The app confirms “Request sent — you’ll get an email once it’s decided.”"
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/employee-portal/time-off-request.png",
-        "alt": "The Time off page showing the Sick leave balance card, the Request time off form with Type, Hours per day, First day, Last day, the available-hours projection and a Note for your approver, and the request table below",
-        "caption": "Requesting time off. Pick the type and dates, read the projection of what would remain, and Send request."
-      },
-      {
-        "type": "paragraph",
-        "text": "Your request starts as Pending. A manager first accepts the absence (Manager approved), then payroll confirms how it will be paid, which moves it to Approved and schedules the days so the next pay run pays them — or it is Denied. You get an email at the decision — “Your time-off request was approved”, for example — with the comment payroll left on the final decision or, if there is none, the comment from the manager who accepted the absence. Only the final decision’s comment shows in your table, as a speech-bubble icon beside the status; a manager’s comment reaches you by email only. You can Withdraw a request while it is Pending or Manager approved; after that, ask your employer to cancel it. The Team time off calendar, when your employer shows it, lists who is away on each day — names and dates of approved absences only, never the reason or anyone’s balance."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Employers: how requests reach you",
-        "text": "A new request emails the employee’s Time-off approver — set on their payroll profile — or, when that is blank, every member with access to Payroll. The email’s Review the request button opens Time-off requests, which is also reachable from the Time-off requests button on Payroll → Staff calendar. Approve absence, Approve + confirm pay, and Deny are described under Time-off requests and approvals on the\n Payroll \n page. The team calendar is switched on and off under Settings → Payroll → Show the team time-off calendar in the employee portal."
-      },
-      {
-        "type": "heading",
-        "text": "Edit my info"
-      },
-      {
-        "type": "paragraph",
-        "text": "Edit my info is the one place an employee can change their own records, and it is deliberately narrow: a mailing address, the TD1 claim amounts, and a portal password. Nothing else on the employee record — pay rate, SIN, exemptions, deductions — can be touched from the portal."
-      },
-      {
-        "type": "paragraph",
-        "text": "To update your address or TD1 amounts:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Under Mailing address, fill in Address line 1, Address line 2, City, Province / region, Postal code, and the two-letter Country code. This is the address that prints on your tax slips.",
-          "Under Tax credits (TD1), enter the total claim amounts from your federal and provincial TD1 forms — Federal claim amount and Provincial claim amount — and, if your form gives one, the Federal claim code and Provincial claim code. Changes apply to future pay runs; pay already posted is not recalculated.",
-          "Select Save changes. The app confirms “Your info has been updated.” and returns you to the dashboard."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "To set or change your password:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Under Account & security, enter a New password and Confirm new password. If you already have one, enter your Current password first.",
-          "Select Set password (or Change password). The app confirms “Your password has been saved.”, and from now on Email address plus Password signs you in directly."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "If your employer is editing your record",
-        "text": "Your employer edits the same record from their side. If they have it open when you save, you see “Your employer is updating your details right now. Please try again in a few minutes.” If they saved a change while your page was open, you see “Your details were opened or updated by your employer while this page was open. Reload to see the latest before saving.” Neither message loses anything you typed — reload, check the values, and save again. Every change you make here is recorded, so your employer can see exactly what was updated and when."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Why TD1 amounts matter",
-        "text": "The claim amounts decide how much income tax is withheld from each pay: a higher total claim means less tax deducted. When your circumstances change — a new dependant, tuition, a second job — complete a new TD1 and enter the new totals here rather than waiting for a year-end surprise."
-      },
-      {
-        "type": "heading",
-        "text": "Reports tied to this area"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "T4 slips (Payroll → T4 slips) — the year-end slips employees download from the portal once you Finalize the year.",
-          "RL-1 slips (Reports → Employees & Payroll) — the Quebec equivalent, published to the portal the same way.",
-          "Payroll register — every posted pay run by employee; each employee’s Pay statements list is their own slice of it."
-        ]
+        "text": "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."
       }
     ]
   },
@@ -4759,10 +3776,7 @@ export const docPages: DocPage[] =
       "If you sent the money by e-transfer or online bill payment, you can settle the reimbursement while importing your bank statement instead of recording the payment first. On the Import statement wizard (or the For Review page), set the outflow’s payee to the employee, select Pay bills…, and enter the amount against each open reimbursement in the Pay bills from this transaction dialog — reimbursements are badged so you can tell them from vendor bills. Confirming the line posts the same payment the Pay employee button would. Three rules apply: the payee must be an employee, a single line cannot pay vendor bills and reimbursements together, and the bank account must be in your home currency. See the Banking guide for the import itself.",
       "A posted reimbursement shows its status badge, a GL entry link to the journal entry it created, the lines with their tax breakdown, and the Paid and Owed totals. The Actions menu lets you Print it, Edit it, Void it, or — for a draft that has not been posted yet — Delete draft. Editing a posted reimbursement rewrites the same journal entry in place; the button reads Save changes rather than Post reimbursement.",
       "A posted reimbursement should not simply be deleted — that would leave a gap in your numbered REIM records. To cancel one, void it: the app reverses the ledger entry and keeps the voided reimbursement on file for your audit trail. Only drafts that were never posted can be deleted outright.",
-      "The same employee records feed payroll. To start paying someone, open Payroll → Employee setup and complete their payroll profile — province of employment, pay basis and rate, TD1 claim amounts, and vacation handling. Payroll appears only when it is turned on for your organization.",
-      "Pay runs, CPP/EI deductions, remittances, and T4 / RL-1 slips all live in the Payroll area. See the Payroll guide for the full walkthrough.",
       "Open Payroll → Staff calendar to see who is away at a glance; its Time-off requests button opens the list of requests where you approve or deny leave. Time-off policies, which set how each kind of leave accrues, are a setup screen under Settings → Payroll → Time-off policies. Each employee’s vacation and accrual balances tie back to the same employee record you set up here. The Payroll guide covers them in detail.",
-      "Each organization has an employee self-service portal — a separate, employee-facing site where your team can see their own pay statements, year-to-date totals, vacation balances, and tax slips, request time off, log hours, and update their own address and TD1 amounts, without ever seeing your books or anyone else’s records.",
       "To invite someone, give them an email address here, save their payroll profile under Payroll → Employee setup, and select Send portal invite at the top of that profile — the button appears once the profile has been saved, and the invite only goes out to an active employee with an active profile. Signing in is passwordless by default. The Employee portal guide covers inviting, signing in, and everything an employee can do there.",
       "Employees can also be credited for sales. The invoice, credit memo, estimate, and sales order forms each have a Sales rep field that lists your active employees — pick whoever closed the work, and it stays with the document. On invoices and credit memos the field is shown by default; if someone has hidden it, open the Fields menu in the top-right corner of the form and tick Sales rep to bring it back. The field only exists while the Employees feature is on, since reps are drawn from the employee list.",
       "Camille Tremblay, Demo Company Inc.’s sales associate, is the natural rep for its customer invoices. Sales receipts have no rep field — they are paid on the spot and are not part of rep reporting.",
@@ -4788,8 +3802,7 @@ export const docPages: DocPage[] =
       "Select Save & post, or Save, post & print cheque when the method is a cheque.",
       "Sales by Rep — revenue per sales rep over a period, with a drill-down into each rep’s invoices and credit memos by revenue account.",
       "Contact statement (customer) — every transaction on a customer’s account, with a Rep column on the staff view.",
-      "Balance Sheet and General Ledger — the Employee Reimbursements Payable account (2300) is the total still owed to staff, and the ledger shows every reimbursement and payment behind it.",
-      "Payroll Register, T4 Slips, RL-1 Slips, and Record of Employment — per-employee payroll reporting, covered in the Payroll guide."
+      "Balance Sheet and General Ledger — the Employee Reimbursements Payable account (2300) is the total still owed to staff, and the ledger shows every reimbursement and payment behind it."
     ],
     "blocks": [
       {
@@ -4966,14 +3979,6 @@ export const docPages: DocPage[] =
         "text": "Put an employee on payroll"
       },
       {
-        "type": "paragraph",
-        "text": "The same employee records feed payroll. To start paying someone, open Payroll → Employee setup and complete their payroll profile — province of employment, pay basis and rate, TD1 claim amounts, and vacation handling. Payroll appears only when it is turned on for your organization."
-      },
-      {
-        "type": "paragraph",
-        "text": "Pay runs, CPP/EI deductions, remittances, and T4 / RL-1 slips all live in the Payroll area. See the Payroll guide for the full walkthrough."
-      },
-      {
         "type": "heading",
         "text": "Time off and the staff calendar"
       },
@@ -4984,10 +3989,6 @@ export const docPages: DocPage[] =
       {
         "type": "heading",
         "text": "The employee self-service portal"
-      },
-      {
-        "type": "paragraph",
-        "text": "Each organization has an employee self-service portal — a separate, employee-facing site where your team can see their own pay statements, year-to-date totals, vacation balances, and tax slips, request time off, log hours, and update their own address and TD1 amounts, without ever seeing your books or anyone else’s records."
       },
       {
         "type": "paragraph",
@@ -5049,8 +4050,7 @@ export const docPages: DocPage[] =
         "items": [
           "Sales by Rep — revenue per sales rep over a period, with a drill-down into each rep’s invoices and credit memos by revenue account.",
           "Contact statement (customer) — every transaction on a customer’s account, with a Rep column on the staff view.",
-          "Balance Sheet and General Ledger — the Employee Reimbursements Payable account (2300) is the total still owed to staff, and the ledger shows every reimbursement and payment behind it.",
-          "Payroll Register, T4 Slips, RL-1 Slips, and Record of Employment — per-employee payroll reporting, covered in the Payroll guide."
+          "Balance Sheet and General Ledger — the Employee Reimbursements Payable account (2300) is the total still owed to staff, and the ledger shows every reimbursement and payment behind it."
         ]
       }
     ]
@@ -5350,7 +4350,7 @@ export const docPages: DocPage[] =
       "The Fixed assets entry appears in the sidebar only while the Fixed assets feature is switched on for your organization — several industry presets start with it off. To turn it on, open Settings → Organizations, select your organization, flip Fixed assets in the Features section, and Save. Turning it off later only hides the register; it never deletes your assets. See\n Settings → Feature toggles .",
       "Add an asset when you buy something that will serve the business for more than a year. You record it once; the register then holds its details and the accounts it depreciates against.",
       "To record an asset:",
-      "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories — see Capital cost allowance below for the CCA class they can carry.",
+      "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories.",
       "When you buy an asset, you usually record the purchase first — as a bill, a cheque, or a journal entry — and code the line to a fixed-asset account. LineLedger can turn that line straight into an asset record so you do not retype the details.",
       "To create an asset from a purchase:",
       "An asset created this way keeps a Source link back to the bill, cheque, or journal entry it came from, so you can always trace the asset to the transaction that paid for it. The link shows on both the asset’s detail page and its edit form.",
@@ -5370,10 +4370,6 @@ export const docPages: DocPage[] =
       "If you would rather not use automatic depreciation — or you need to cover a locked month, or you follow a method other than straight-line — record depreciation yourself with a journal entry on whatever schedule your accountant follows.",
       "To record depreciation by hand:",
       "Because manual depreciation usually repeats every month for the same amount, you can save it as a schedule under Accounting → Recurring entries so you do not have to rewrite it. A schedule never posts on its own: on each due date it creates a draft journal entry, and you still open that draft and post it. Keeping the three accounts on the asset record makes the entry quick to fill in. See\n Accounting → Recurring (memorized) journal entries .",
-      "Book depreciation is what you record above. Capital cost allowance (CCA) is the deduction the CRA allows instead, calculated by class at a fixed rate. For a Canadian organization, LineLedger links the two through asset categories: each category can carry a CCA class, and the T2125 report reads your register to fill in the year’s additions for each class.",
-      "To set up CCA classes:",
-      "On the T2125 report — Reports → All Reports, in the Accountant & Taxes group as T2125 Business Activities, offered only to a sole proprietorship — Part 7 — Capital cost allowance (Area A) lists every class with its rate. Enter the Opening UCC for each class by hand; the Additions column comes from your register, and the heading tells you which year it is reading.",
-      "An asset lands in a class only when all three are true: it has a Category, that category has a CCA class, and its In-service date falls inside the tax year. The addition is the asset’s full Cost — not its net book value, and salvage value is ignored. An asset with no category, or one whose category has no class, never reaches the schedule, so check both before you rely on the number.",
       "When an asset is sold, scrapped, or lost, mark it so on the record. Open the asset, select Edit, and in the Status section choose Disposed, Sold, or Lost. A Disposal date appears — it is required — along with a Disposal notes field. Save the asset and its detail page shows a Disposal section. The record stays in the register for history.",
       "Changing the status does not move money, and it stops automatic depreciation from the disposal month onward. Book any gain or loss and remove the asset and its accumulated depreciation from the balance sheet with a journal entry dated at the disposal — credit the asset account, debit accumulated depreciation, record the proceeds, and post the difference to a gain or loss account.",
       "Use the Actions menu on an asset’s detail page to Archive it, or turn off the Active switch on its edit form — the two do the same thing. An archived asset drops out of the register unless you turn on “Show inactive,” and LineLedger stops drafting its depreciation while it is archived, but its history stays intact, which is the right choice for an asset you no longer track. Restore brings it back and resumes any months still uncovered. Delete takes the asset out of the app for good — it no longer appears in the register, even with “Show inactive” on, and the app warns that it cannot be undone through the UI — so reach for it only when you created an asset by mistake. A deleted asset’s Asset # stays taken, and saving another asset with that number fails, so give any replacement a new number.",
@@ -5407,19 +4403,14 @@ export const docPages: DocPage[] =
       "Debit the depreciation-expense account for the period’s depreciation.",
       "Credit the accumulated-depreciation account for the same amount.",
       "Post the entry.",
-      "Open Settings → Lists → Asset categories and select New category (or the pencil on an existing one).",
-      "Enter a Name, set the Default asset account, Default accumulated depreciation account, Default depreciation expense account, and Default useful life (months), then choose a CCA class — for example Class 10 — Vehicles & general equipment (30%) for a Vehicles category that holds the Delivery Van. The CCA class field appears only for a Canadian organization.",
-      "Select Save, then put each asset in its category.",
       "Accounting → Journal — review and post the drafted depreciation entries, and record disposal entries.",
       "Accounting → Recurring entries — schedule a manual depreciation entry so a draft is ready to review and post every month.",
       "Accounting → Opening balances (Owners) — load an existing register with cost and accumulated depreciation from CSV; see Opening balances .",
-      "Settings → Lists → Asset categories — set default accounts, a default useful life, and (for a Canadian organization) a CCA class so new assets fill in consistently; see Lists .",
       "Purchases → Bills and Banking → Cheques — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
       "Settings → Organizations — the Fixed assets feature toggle; see Settings .",
       "API — assets and asset categories are available at /api/v1/assets and /api/v1/asset-categories, and answer 423 while someone is editing the record in the app; see API .",
       "Balance Sheet — your fixed-asset accounts and accumulated depreciation as of a date, which together give the net book value on the statement.",
-      "General Ledger — every posted depreciation and disposal entry, account by account, with running balances.",
-      "T2125 Business Activities — the capital cost allowance schedule, with additions read from the asset register (Canadian sole proprietors)."
+      "General Ledger — every posted depreciation and disposal entry, account by account, with running balances."
     ],
     "blocks": [
       {
@@ -5478,7 +4469,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories — see Capital cost allowance below for the CCA class they can carry."
+        "text": "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories."
       },
       {
         "type": "heading",
@@ -5669,49 +4660,6 @@ export const docPages: DocPage[] =
       },
       {
         "type": "heading",
-        "text": "Capital cost allowance (Canada)"
-      },
-      {
-        "type": "paragraph",
-        "text": "Book depreciation is what you record above. Capital cost allowance (CCA) is the deduction the CRA allows instead, calculated by class at a fixed rate. For a Canadian organization, LineLedger links the two through asset categories: each category can carry a CCA class, and the T2125 report reads your register to fill in the year’s additions for each class."
-      },
-      {
-        "type": "paragraph",
-        "text": "To set up CCA classes:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Lists → Asset categories and select New category (or the pencil on an existing one).",
-          "Enter a Name, set the Default asset account, Default accumulated depreciation account, Default depreciation expense account, and Default useful life (months), then choose a CCA class — for example Class 10 — Vehicles & general equipment (30%) for a Vehicles category that holds the Delivery Van. The CCA class field appears only for a Canadian organization.",
-          "Select Save, then put each asset in its category."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/fixed-assets/asset-category-form.png",
-        "alt": "The New asset category dialog with Name, Description, the three default account pickers, Default useful life (months), the CCA class select showing Class 10 — Vehicles & general equipment (30%), and the Active switch",
-        "caption": "The New asset category dialog. The three default accounts and useful life pre-fill new assets in the category; the CCA class feeds the T2125 schedule."
-      },
-      {
-        "type": "paragraph",
-        "text": "On the T2125 report — Reports → All Reports, in the Accountant & Taxes group as T2125 Business Activities, offered only to a sole proprietorship — Part 7 — Capital cost allowance (Area A) lists every class with its rate. Enter the Opening UCC for each class by hand; the Additions column comes from your register, and the heading tells you which year it is reading."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Which assets count as additions",
-        "text": "An asset lands in a class only when all three are true: it has a Category, that category has a CCA class, and its In-service date falls inside the tax year. The addition is the asset’s full Cost — not its net book value, and salvage value is ignored. An asset with no category, or one whose category has no class, never reaches the schedule, so check both before you rely on the number."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/fixed-assets/t2125-cca-schedule.png",
-        "alt": "The T2125 report’s Part 7 — Capital cost allowance (Area A) table listing each class with its rate, an editable Opening UCC input, and Additions, CCA, and Closing UCC columns, with the Additions come from your asset register subheading",
-        "caption": "Part 7 of the T2125. Opening UCC is typed in per class; Additions are read from the asset register for the tax year."
-      },
-      {
-        "type": "heading",
         "text": "Dispose of an asset"
       },
       {
@@ -5743,7 +4691,6 @@ export const docPages: DocPage[] =
           "Accounting → Journal — review and post the drafted depreciation entries, and record disposal entries.",
           "Accounting → Recurring entries — schedule a manual depreciation entry so a draft is ready to review and post every month.",
           "Accounting → Opening balances (Owners) — load an existing register with cost and accumulated depreciation from CSV; see Opening balances .",
-          "Settings → Lists → Asset categories — set default accounts, a default useful life, and (for a Canadian organization) a CCA class so new assets fill in consistently; see Lists .",
           "Purchases → Bills and Banking → Cheques — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
           "Settings → Organizations — the Fixed assets feature toggle; see Settings .",
           "API — assets and asset categories are available at /api/v1/assets and /api/v1/asset-categories, and answer 423 while someone is editing the record in the app; see API ."
@@ -5758,8 +4705,7 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Balance Sheet — your fixed-asset accounts and accumulated depreciation as of a date, which together give the net book value on the statement.",
-          "General Ledger — every posted depreciation and disposal entry, account by account, with running balances.",
-          "T2125 Business Activities — the capital cost allowance schedule, with additions read from the asset register (Canadian sole proprietors)."
+          "General Ledger — every posted depreciation and disposal entry, account by account, with running balances."
         ]
       },
       {
@@ -5772,18 +4718,16 @@ export const docPages: DocPage[] =
     "slug": "fundraising",
     "title": "Fundraising",
     "heading": "Fundraising",
-    "subheading": "Record donations and grants, and issue official donation receipts.",
+    "subheading": "",
     "paragraphs": [
-      "The Fundraising area is where you track the money your organization raises: donations (cash or gifts in kind), grants from funders, and — for registered charities — the official donation receipts donors need at tax time. Each record links to the journal entry it creates, so you can always trace a gift from the donor through to your financial statements. The examples below use our sample charity, Demo Community Society — the demo organization with Donations & grants switched on — rather than the for-profit Demo Company Inc.",
-      "Fundraising is an opt-in module, and any organization type can switch it on. The choices that shape how gifts are booked — your contribution accounting method, fund accounting, and your CRA charity registration number — live on the same settings page but only appear for a club, non-profit, or charity.",
       "To turn on fundraising:",
       "Donations and grants can be tagged to a Fund so you can report on money the donor restricted to a specific purpose separately from your general, unrestricted giving. Set your funds up first — the Funds list has no entry in the Settings sidebar yet, so see\n Funds under Lists \n for how to reach it. The Fund picker then appears on the donation and grant forms whenever you mark a gift restricted. The Fund dimension is available only when your organization uses the Restricted fund method with Fund accounting on (how Demo Community Society is set up, with a General Fund, a Building Fund, and an Endowment). Under the Deferral method there is no per-gift fund tag; restricted gifts are held in a deferred-liability account instead. Changing the method later only affects new gifts — it never reclassifies entries already posted.",
       "Who sees the Fundraising group is up to you: Owners, Admins, and Accountants reach it automatically, while a member with the Custom role sees it only when Fundraising is among their selected sections. Whoever sends the invitation — an Owner or Admin — ticks those sections when they invite; after that, only the Owner can change a member’s role or sections, from the Edit button on the member’s row. See\n Settings → Team and permissions .",
       "A donation records a gift your organization received — a cash contribution or a gift in kind. Recording one books the gift as revenue and moves the money (or the donated asset) onto your books. Donations start as drafts you can keep editing; posting locks the amounts into the ledger.",
       "To record a donation:",
-      "Saving leaves the donation as a draft. Its page shows an Edit button and a Post button; select Post to record it on the books. A posted donation shows its Gift type, Date, Amount, Deposited to account, Fund and Restriction, a View journal entry link to the entry it created, and a View linked donation receipt link if one was spawned. It also shows a Void button that reverses the journal entry if you need to back the gift out — the app asks you to confirm first.",
-      "If a teammate already has a donation, grant, or receipt open for editing, you see who is editing instead of the form, and Owners and Admins can take over. While someone holds a record, Post, Void, Issue receipt, Reissue and Recognize revenue wait until they are done, and the same applies to the Funds list dialog. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "Posting a donation debits the deposit-to account (the bank, undeposited funds, or the asset or expense account receiving an in-kind gift) and credits donation revenue for the same amount. For a restricted gift under the Deferral method it credits the deferred / restricted-liability account instead, holding the money until it is spent; under the Restricted fund method it credits donation revenue tagged with the Fund. A receipt spawned from a donation carries no debit account, so issuing it never re-books the gift — there is no double count.",
+      "Saving leaves the donation as a draft. Its page shows an Edit button and a Post button; select Post to record it on the books. A posted donation shows its Gift type, Date, Amount, Deposited to account, Fund and Restriction, a View journal entry link to the entry it created. It also shows a Void button that reverses the journal entry if you need to back the gift out — the app asks you to confirm first.",
+      "If a teammate already has a donation or grant open for editing, you see who is editing instead of the form, and Owners and Admins can take over. While someone holds a record, Post, Void and Recognize revenue wait until they are done, and the same applies to the Funds list dialog. See\n Settings → Edit locks \n for how a lock is held and released.",
+      "Posting a donation debits the deposit-to account (the bank, undeposited funds, or the asset or expense account receiving an in-kind gift) and credits donation revenue for the same amount. For a restricted gift under the Deferral method it credits the deferred / restricted-liability account instead, holding the money until it is spent; under the Restricted fund method it credits donation revenue tagged with the Fund.",
       "The app refuses to post a donation dated on or before your closing date, one with no Deposit to / record against account, or one with a zero amount. When you leave a revenue or deferred picker on its default, posting looks for an active income account whose name contains “donation” or “contribution” (falling back to your lowest-numbered income account), and for a current liability named “deferred” or coded 2500. If neither exists, posting stops with a message telling you which account to set up.",
       "Open Donations from the sidebar to see the list. Each row shows the Donation #, Donor, Date, Amount, Restriction (a Restricted badge or Unrestricted), and Status — Draft, Posted, or Void. Search by donation number or donor, and use the Status filter to narrow the list.",
       "A grant records an award from a funder — a foundation, a government program, or another organization. Grants are usually restricted to a purpose and, under the Deferral method, recognized as revenue over the funding period rather than all at once. Like donations, a grant starts as a draft and posts its award to the ledger when you are ready.",
@@ -5794,20 +4738,10 @@ export const docPages: DocPage[] =
       "To recognize grant revenue:",
       "Each recognition debits the deferred / restricted-liability account and credits grant revenue, adds a row to the grant’s Revenue recognized table, and advances its Recognized and Deferred balance figures. The app refuses to recognize more than the award total. When the full award has been recognized the grant’s status flips from Active to Completed.",
       "Voiding a grant reverses both the original award entry and every revenue recognition posted against it, then keeps the voided grant on file for your audit trail. The Void button is offered on any posted grant, Completed ones included, and asks you to confirm first. There is no delete: a posted grant cannot be edited or removed, only voided.",
-      "An official donation receipt is the tax receipt a donor uses to claim their gift. Issuing one is reserved for registered charities — the Donation receipts page and its New receipt button only appear once the organization is set up as a registered charity. Each receipt gets its own serial number the moment the draft is saved, and freezes when issued, so the numbered audit trail the CRA expects stays intact.",
-      "To issue an official donation receipt:",
-      "Issuing a cash receipt posts no general-ledger entry — the money was already booked when you recorded the donation or the deposit, so posting again would double-count the revenue. An in-kind receipt you create here with an Asset / expense account to debit is different: issuing it debits that account and credits donation revenue for the fair market value, putting the donated property on your books. A receipt created from a donation never posts, in kind or not: the donation already booked the gift, so its form has no debit account to pick. Issuing also runs the CRA checks first — the eligible amount must be greater than zero, an advantage needs a description, and an in-kind gift needs its property description (plus an appraisal at $1,000 or more).",
-      "A receipt created by Create an official donation receipt stays linked to its donation, and the donation is the record of the gift: it books the gift to the ledger and owns the donor, gift type, gift date and amount. The receipt’s form shows those four read-only, with a link to the donation, and you fill in only what belongs to the receipt itself — any advantage and, for a gift in kind, the property description and appraisal. There is no debit account to pick, because issuing a receipt created from a donation never posts anything.",
-      "There is no delete anywhere in Fundraising, and an issued receipt cannot be edited. The CRA requires that cancelled receipts be kept so the numbered sequence has no gaps, so LineLedger gives you two ways to change one: void it, or reissue it.",
-      "To cancel an issued receipt:",
-      "To correct an issued receipt:",
-      "The Donation receipts list shows each receipt’s Receipt #, Donor, Gift date, Eligible amount, and Status — Draft, Issued, or Void. Search by receipt number or donor name, and use the Status filter to find drafts still waiting to be issued.",
       "All of these are described under\n Reports .",
       "Open Settings → Organizations and open your organization. You need to be an Owner or Admin.",
       "Under Features, switch on Donations & grants. If the switch is missing, the person running your LineLedger site has turned the section off site-wide — see Site administration .",
-      "On the Non-profit & charity card, set your Legal structure. Choosing Registered charity reveals the CRA charity registration number field — your Business Number with its RR program account, such as 123456789RR0001.",
       "Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund.",
-      "Select Save. A Fundraising group appears in the sidebar with Donations and Grants. Donation receipts joins the group once the organization is a registered charity — the Charity organization type, a Canadian jurisdiction, and a CRA registration number on file. Demo Community Society is set up this way.",
       "Open Donations from the Fundraising group in the sidebar, then select Record donation.",
       "Choose the Donor. Leave it on “Anonymous / no contact” for an unattributed gift. Picking a contact flags them as a donor, and donors sort to the top of the picker from then on.",
       "Pick the Gift type — Cash for money, or Gift in kind for donated goods or property recorded at fair market value.",
@@ -5815,7 +4749,6 @@ export const docPages: DocPage[] =
       "In Deposit to / record against, choose the bank or undeposited-funds account for cash, or the asset account that receives an in-kind gift. The list also offers expense accounts, so a gift of supplies you will use straight away can be expensed rather than capitalized.",
       "Pick a Donation revenue account, or leave it on Default donation income account.",
       "Optionally switch on Restricted gift. Under the Restricted fund method a Fund picker appears; under the Deferral method a Deferred / restricted liability picker appears instead (leave it on Default deferred-grants account or choose one). Either way, note how the gift may be used in the Restriction box.",
-      "Registered charities also see Create an official donation receipt while recording a new donation. Switch it on to spawn a linked draft receipt you can review and issue. The switch is not offered when you reopen a draft, and a donation never spawns a second receipt.",
       "Add any internal Notes, then select Save draft.",
       "Open Grants from the Fundraising group, then select New grant.",
       "Enter the Grant name, choose the Funder (or leave it on No funder), and enter the Award amount.",
@@ -5828,44 +4761,14 @@ export const docPages: DocPage[] =
       "Open a posted, restricted grant that still has a Deferred balance. A Recognize revenue button appears in the top-right.",
       "Select Recognize revenue. In the Recognize grant revenue dialog, the Amount is pre-filled with an even slice — the award divided across the calendar months of the grant period, or the whole remaining deferred balance if the grant has no period. Accept it or type the amount you want to release; the final slice may need topping up to clear the balance exactly.",
       "Set the Date (it defaults to today) and select Recognize.",
-      "Open Donation receipts from the Fundraising group, then select New receipt. (Switching on Create an official donation receipt when you record a donation spawns one of these drafts for you — open it from the donation’s View linked donation receipt link.)",
-      "Choose the Donor, or leave it on No linked contact. Saving copies the donor’s name and billing address from their contact record onto the receipt, and that snapshot is what prints — so check the contact’s address before you save.",
-      "Pick the Gift type and set the Gift date.",
-      "Enter the Fair market value of the gift.",
-      "If the donor received anything in return — a meal, a ticket, goods or services — enter its Advantage value and an Advantage description. The advantage reduces the amount the donor can claim.",
-      "For a gift in kind, fill in the Gift in kind box: the Description of property, the Asset / expense account to debit at fair market value, and Appraised by with the Appraisal date. The app insists on the appraisal for a gift of $1,000 or more.",
-      "Pick the Donation revenue account, or leave it on Default donation income account.",
-      "Select Save draft. The receipt now carries its serial number, and the Eligible amount shown on its page is the fair market value minus the advantage.",
-      "When everything is correct, open the receipt and select Issue receipt. Issuing freezes the receipt, records today as its issued date, fixes the eligible amount, and posts the in-kind ledger entry if there is one.",
-      "Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes.",
-      "While the receipt is a draft, saving the donation updates it, so a corrected donor, gift type, date or amount always reaches the receipt.",
-      "Issue receipt waits until the donation is posted: a draft donation may still be a pledge, and the CRA allows no receipt for a gift not yet received. Issuing takes the donation’s figures as they stand.",
-      "Voiding the donation voids its receipt too, issued or draft, with the reason “Donation DON-… was voided.” The receipt keeps its number, the T3010 Summary stops counting it, and the void waits while someone has the receipt open for editing.",
-      "A receipt issued before its donation was posted, as earlier versions allowed, is replaced rather than edited: changing the donation’s donor, gift type, date or amount voids it and opens a corrected draft in its place, as Reissue does. Issue the corrected draft once the donation is posted and send it to the donor.",
-      "Reissue keeps the corrected draft linked to the donation. To change the donor, gift type, date or amount, edit the donation while it is a draft; once it is posted, void it and record the gift again.",
-      "Open the receipt and select Void. The Void receipt dialog reminds you that the serial number is retained on the record, as the CRA requires, and that any in-kind ledger entry is reversed.",
-      "Type a Reason — it is required — and select Void receipt.",
-      "The receipt keeps its number, shows a Void badge and “Voided:” followed by your reason, and can still be printed: the PDF comes out stamped CANCELLED, so you can produce it if the CRA asks.",
-      "Open the receipt and select Reissue. The app voids the original with the reason “Reissued as a corrected receipt.” and opens a fresh draft on the next serial number, carrying over the donor snapshot, amounts, advantage, in-kind details, and accounts, and linked back to the cancelled receipt.",
-      "Select Edit, fix what was wrong, and select Save draft.",
-      "Select Issue receipt, then Print the corrected receipt for the donor.",
       "Donations by Donor — posted donation revenue from each donor over a period.",
       "Donations by Fund — posted donations grouped by the restricted fund they were tagged to (only with Fund accounting on).",
-      "Grants Summary — every grant except voided ones, with its award, recognized-to-date revenue, and deferred balance.",
-      "T3010 Summary — for registered charities, the receipted donations, revenue, expenditures, and balance-sheet totals you need for the annual charity information return. It sits in the Accountant & Taxes group."
+      "Grants Summary — every grant except voided ones, with its award, recognized-to-date revenue, and deferred balance."
     ],
     "blocks": [
       {
-        "type": "paragraph",
-        "text": "The Fundraising area is where you track the money your organization raises: donations (cash or gifts in kind), grants from funders, and — for registered charities — the official donation receipts donors need at tax time. Each record links to the journal entry it creates, so you can always trace a gift from the donor through to your financial statements. The examples below use our sample charity, Demo Community Society — the demo organization with Donations & grants switched on — rather than the for-profit Demo Company Inc."
-      },
-      {
         "type": "heading",
         "text": "Turn on Donations & grants"
-      },
-      {
-        "type": "paragraph",
-        "text": "Fundraising is an opt-in module, and any organization type can switch it on. The choices that shape how gifts are booked — your contribution accounting method, fund accounting, and your CRA charity registration number — live on the same settings page but only appear for a club, non-profit, or charity."
       },
       {
         "type": "paragraph",
@@ -5877,16 +4780,8 @@ export const docPages: DocPage[] =
         "items": [
           "Open Settings → Organizations and open your organization. You need to be an Owner or Admin.",
           "Under Features, switch on Donations & grants. If the switch is missing, the person running your LineLedger site has turned the section off site-wide — see Site administration .",
-          "On the Non-profit & charity card, set your Legal structure. Choosing Registered charity reveals the CRA charity registration number field — your Business Number with its RR program account, such as 123456789RR0001.",
-          "Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund.",
-          "Select Save. A Fundraising group appears in the sidebar with Donations and Grants. Donation receipts joins the group once the organization is a registered charity — the Charity organization type, a Canadian jurisdiction, and a CRA registration number on file. Demo Community Society is set up this way."
+          "Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund."
         ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/fundraising/nonprofit-charity-card.png",
-        "alt": "The organization settings page showing the Donations & grants feature switch and the Non-profit & charity card with Legal structure, CRA charity registration number, Contribution accounting method, and Fund accounting",
-        "caption": "Settings → Organizations for Demo Community Society: Donations & grants switched on under Features, and the Non-profit & charity card set to Registered charity with the Restricted fund method and Fund accounting on."
       },
       {
         "type": "callout",
@@ -5921,31 +4816,24 @@ export const docPages: DocPage[] =
           "In Deposit to / record against, choose the bank or undeposited-funds account for cash, or the asset account that receives an in-kind gift. The list also offers expense accounts, so a gift of supplies you will use straight away can be expensed rather than capitalized.",
           "Pick a Donation revenue account, or leave it on Default donation income account.",
           "Optionally switch on Restricted gift. Under the Restricted fund method a Fund picker appears; under the Deferral method a Deferred / restricted liability picker appears instead (leave it on Default deferred-grants account or choose one). Either way, note how the gift may be used in the Restriction box.",
-          "Registered charities also see Create an official donation receipt while recording a new donation. Switch it on to spawn a linked draft receipt you can review and issue. The switch is not offered when you reopen a draft, and a donation never spawns a second receipt.",
           "Add any internal Notes, then select Save draft."
         ]
       },
       {
-        "type": "figure",
-        "src": "/docs/screenshots/fundraising/donation-form.png",
-        "alt": "The Record donation form showing the Donor, Gift type, Date, Amount, Deposit to / record against, Donation revenue account, the Restricted gift switch with the Fund and Restriction fields open, and the Create an official donation receipt switch",
-        "caption": "The Record donation form on Demo Community Society. Switching on Restricted gift reveals the Fund picker (Restricted fund method); under the Deferral method a Deferred / restricted liability picker appears there instead. The receipt switch shows only for a registered charity."
-      },
-      {
         "type": "paragraph",
-        "text": "Saving leaves the donation as a draft. Its page shows an Edit button and a Post button; select Post to record it on the books. A posted donation shows its Gift type, Date, Amount, Deposited to account, Fund and Restriction, a View journal entry link to the entry it created, and a View linked donation receipt link if one was spawned. It also shows a Void button that reverses the journal entry if you need to back the gift out — the app asks you to confirm first."
+        "text": "Saving leaves the donation as a draft. Its page shows an Edit button and a Post button; select Post to record it on the books. A posted donation shows its Gift type, Date, Amount, Deposited to account, Fund and Restriction, a View journal entry link to the entry it created. It also shows a Void button that reverses the journal entry if you need to back the gift out — the app asks you to confirm first."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "One person edits a record at a time",
-        "text": "If a teammate already has a donation, grant, or receipt open for editing, you see who is editing instead of the form, and Owners and Admins can take over. While someone holds a record, Post, Void, Issue receipt, Reissue and Recognize revenue wait until they are done, and the same applies to the Funds list dialog. See\n Settings → Edit locks \n for how a lock is held and released."
+        "text": "If a teammate already has a donation or grant open for editing, you see who is editing instead of the form, and Owners and Admins can take over. While someone holds a record, Post, Void and Recognize revenue wait until they are done, and the same applies to the Funds list dialog. See\n Settings → Edit locks \n for how a lock is held and released."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "What posting does to your books",
-        "text": "Posting a donation debits the deposit-to account (the bank, undeposited funds, or the asset or expense account receiving an in-kind gift) and credits donation revenue for the same amount. For a restricted gift under the Deferral method it credits the deferred / restricted-liability account instead, holding the money until it is spent; under the Restricted fund method it credits donation revenue tagged with the Fund. A receipt spawned from a donation carries no debit account, so issuing it never re-books the gift — there is no double count."
+        "text": "Posting a donation debits the deposit-to account (the bank, undeposited funds, or the asset or expense account receiving an in-kind gift) and credits donation revenue for the same amount. For a restricted gift under the Deferral method it credits the deferred / restricted-liability account instead, holding the money until it is spent; under the Restricted fund method it credits donation revenue tagged with the Fund."
       },
       {
         "type": "callout",
@@ -6052,109 +4940,6 @@ export const docPages: DocPage[] =
       },
       {
         "type": "heading",
-        "text": "Issue an official donation receipt"
-      },
-      {
-        "type": "paragraph",
-        "text": "An official donation receipt is the tax receipt a donor uses to claim their gift. Issuing one is reserved for registered charities — the Donation receipts page and its New receipt button only appear once the organization is set up as a registered charity. Each receipt gets its own serial number the moment the draft is saved, and freezes when issued, so the numbered audit trail the CRA expects stays intact."
-      },
-      {
-        "type": "paragraph",
-        "text": "To issue an official donation receipt:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Donation receipts from the Fundraising group, then select New receipt. (Switching on Create an official donation receipt when you record a donation spawns one of these drafts for you — open it from the donation’s View linked donation receipt link.)",
-          "Choose the Donor, or leave it on No linked contact. Saving copies the donor’s name and billing address from their contact record onto the receipt, and that snapshot is what prints — so check the contact’s address before you save.",
-          "Pick the Gift type and set the Gift date.",
-          "Enter the Fair market value of the gift.",
-          "If the donor received anything in return — a meal, a ticket, goods or services — enter its Advantage value and an Advantage description. The advantage reduces the amount the donor can claim.",
-          "For a gift in kind, fill in the Gift in kind box: the Description of property, the Asset / expense account to debit at fair market value, and Appraised by with the Appraisal date. The app insists on the appraisal for a gift of $1,000 or more.",
-          "Pick the Donation revenue account, or leave it on Default donation income account.",
-          "Select Save draft. The receipt now carries its serial number, and the Eligible amount shown on its page is the fair market value minus the advantage.",
-          "When everything is correct, open the receipt and select Issue receipt. Issuing freezes the receipt, records today as its issued date, fixes the eligible amount, and posts the in-kind ledger entry if there is one.",
-          "Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/fundraising/donation-receipt-form.png",
-        "alt": "The New donation receipt form showing the Donor, Gift type, Gift date, Fair market value, Advantage value, Advantage description, and Donation revenue account fields",
-        "caption": "The New donation receipt form. The eligible amount is the fair market value less any advantage given back to the donor. Choosing Gift in kind adds the Gift in kind box with the property description, debit account, and appraisal fields."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What issuing does to your books",
-        "text": "Issuing a cash receipt posts no general-ledger entry — the money was already booked when you recorded the donation or the deposit, so posting again would double-count the revenue. An in-kind receipt you create here with an Asset / expense account to debit is different: issuing it debits that account and credits donation revenue for the fair market value, putting the donated property on your books. A receipt created from a donation never posts, in kind or not: the donation already booked the gift, so its form has no debit account to pick. Issuing also runs the CRA checks first — the eligible amount must be greater than zero, an advantage needs a description, and an in-kind gift needs its property description (plus an appraisal at $1,000 or more)."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/fundraising/donation-receipt-issued.png",
-        "alt": "An issued donation receipt showing the receipt number, the Issued badge, the donor name, the Gift type, Gift date, Fair market value, Advantage, Eligible amount, and Issued date, with Print, Reissue, and Void buttons",
-        "caption": "An issued receipt on Demo Community Society. Print opens the official PDF; Reissue and Void are the only ways to change it once issued."
-      },
-      {
-        "type": "heading",
-        "text": "Receipts created from a donation"
-      },
-      {
-        "type": "paragraph",
-        "text": "A receipt created by Create an official donation receipt stays linked to its donation, and the donation is the record of the gift: it books the gift to the ledger and owns the donor, gift type, gift date and amount. The receipt’s form shows those four read-only, with a link to the donation, and you fill in only what belongs to the receipt itself — any advantage and, for a gift in kind, the property description and appraisal. There is no debit account to pick, because issuing a receipt created from a donation never posts anything."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "While the receipt is a draft, saving the donation updates it, so a corrected donor, gift type, date or amount always reaches the receipt.",
-          "Issue receipt waits until the donation is posted: a draft donation may still be a pledge, and the CRA allows no receipt for a gift not yet received. Issuing takes the donation’s figures as they stand.",
-          "Voiding the donation voids its receipt too, issued or draft, with the reason “Donation DON-… was voided.” The receipt keeps its number, the T3010 Summary stops counting it, and the void waits while someone has the receipt open for editing.",
-          "A receipt issued before its donation was posted, as earlier versions allowed, is replaced rather than edited: changing the donation’s donor, gift type, date or amount voids it and opens a corrected draft in its place, as Reissue does. Issue the corrected draft once the donation is posted and send it to the donor.",
-          "Reissue keeps the corrected draft linked to the donation. To change the donor, gift type, date or amount, edit the donation while it is a draft; once it is posted, void it and record the gift again."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Cancel or correct an issued receipt"
-      },
-      {
-        "type": "paragraph",
-        "text": "There is no delete anywhere in Fundraising, and an issued receipt cannot be edited. The CRA requires that cancelled receipts be kept so the numbered sequence has no gaps, so LineLedger gives you two ways to change one: void it, or reissue it."
-      },
-      {
-        "type": "paragraph",
-        "text": "To cancel an issued receipt:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the receipt and select Void. The Void receipt dialog reminds you that the serial number is retained on the record, as the CRA requires, and that any in-kind ledger entry is reversed.",
-          "Type a Reason — it is required — and select Void receipt.",
-          "The receipt keeps its number, shows a Void badge and “Voided:” followed by your reason, and can still be printed: the PDF comes out stamped CANCELLED, so you can produce it if the CRA asks."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "To correct an issued receipt:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the receipt and select Reissue. The app voids the original with the reason “Reissued as a corrected receipt.” and opens a fresh draft on the next serial number, carrying over the donor snapshot, amounts, advantage, in-kind details, and accounts, and linked back to the cancelled receipt.",
-          "Select Edit, fix what was wrong, and select Save draft.",
-          "Select Issue receipt, then Print the corrected receipt for the donor."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The Donation receipts list shows each receipt’s Receipt #, Donor, Gift date, Eligible amount, and Status — Draft, Issued, or Void. Search by receipt number or donor name, and use the Status filter to find drafts still waiting to be issued."
-      },
-      {
-        "type": "heading",
         "text": "Reports tied to this area"
       },
       {
@@ -6163,8 +4948,7 @@ export const docPages: DocPage[] =
         "items": [
           "Donations by Donor — posted donation revenue from each donor over a period.",
           "Donations by Fund — posted donations grouped by the restricted fund they were tagged to (only with Fund accounting on).",
-          "Grants Summary — every grant except voided ones, with its award, recognized-to-date revenue, and deferred balance.",
-          "T3010 Summary — for registered charities, the receipted donations, revenue, expenditures, and balance-sheet totals you need for the annual charity information return. It sits in the Accountant & Taxes group."
+          "Grants Summary — every grant except voided ones, with its award, recognized-to-date revenue, and deferred balance."
         ]
       },
       {
@@ -6185,7 +4969,6 @@ export const docPages: DocPage[] =
       "Picking a different organization opens it in a new browser tab and leaves the tab you are in alone, so you can keep two organizations open side by side — say, Demo Company Inc. in one tab and Demo Community Society in the other. New organization, at the bottom of the same menu, starts the setup wizard.",
       "Underneath the app is a standard double-entry ledger. When you post an invoice, bill, payment, or journal entry, the system writes balanced debits and credits to the affected accounts. Reports read from those entries — nothing is calculated by hand.",
       "When several people work in the same organization, whoever opens a record for editing holds it until they save and leave. Anyone else who opens it sees who is editing instead of the form, and Owners and Admins can take over. There is nothing to set up — see\n Settings \n for how edit locks behave.",
-      "A new account starts empty — you create your first organization explicitly. When you do, you choose a country (Canada, the United States, or the United Kingdom). That choice seeds a starting chart of accounts, tax codes and tax agency, default payment methods, and currency, and sets the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT). Pick carefully: the country can't be changed once the organization exists.",
       "An 8-step wizard walks you through your organization type, industry and chart of accounts, the features you want, sales tax, and how to start. See the full walkthrough — including examples for sole proprietorships, corporations, and non-profits — on the\n Create an organization \n page. If you are moving from another system and need to carry over balances after the wizard, the\n Opening balances \n workspace is where that happens.",
       "Everything you do lives in the left sidebar. Right under the organization switcher sit a Search… box (⌘K on a Mac, Ctrl+K on Windows) that finds invoices, bills, contacts, and more across the organization, and a small Calculator button. Dashboard and Insights always come next; below them the groups are arranged by what you are working on.",
       "Demo Company Inc. sees the groups below. Your own list depends on the features you turned on when you created the organization and on your role — a group you have no access to simply does not appear, and a feature you switched off takes its links with it:",
@@ -6195,7 +4978,6 @@ export const docPages: DocPage[] =
       "Invoices, bills, and the other numbered documents fill in the next number for you, but the number is an ordinary field: overwrite it if your numbering has a shape of its own. The app checks that the number is not already in use in the organization before it saves, so two documents can never share one.",
       "Star a report on the All Reports page and it becomes a link of its own in the sidebar's Reports group, listed after All Reports and Budgets (when budgets are turned on). There is no separate heading — starred reports simply sit beneath the group's regular links for one-click access, and un-starring removes them. See\n Reports \n for the full list.",
       "Two pages under Settings shape how the app looks and feels for you alone — nothing on them affects your teammates. Open Settings from the account menu at the bottom of the sidebar.",
-      "Prefer to work in French? Choose Français as your Interface language under Settings → Profile — see\n Languages .",
       "Once you have hidden something, a Show all sections button appears at the bottom of the sidebar. It reveals everything temporarily — handy when you need a page you tucked away — and turns into Show fewer to put your tidy sidebar back, without touching your saved choices. See\n Settings \n for everything else you can configure.",
       "Anyone can confirm the books always balance on the public\n Verification \n page — no login needed. It shows the results of automated accounting tests run against sample books: that the trial balance balances, ties to the balance sheet and income statement, and that the audit log verifies end to end, with the source data there to download and check yourself.",
       "The account menu at the bottom of the sidebar is where help lives. Documentation opens these pages. Support opens your ticket list, where you can ask a question, report a problem, or suggest a feature and read the replies — tickets are reviewed and typically answered within 24 hours. Site administrators also see a Site Admin link to the operator's portal.",
@@ -6203,12 +4985,11 @@ export const docPages: DocPage[] =
       "When someone replies, a blue dot appears on your avatar in the sidebar and a count badge beside Support in the account menu. Open the ticket, read the reply, and answer with Add a reply → Send reply. Feature ideas go in the same way — choose the Feature request type and they reach the same queue.",
       "Running LineLedger on your own server? The\n Self-hosting & upgrades \n page covers installation and updates, and\n Site administration \n explains the portal where support tickets are answered and organizations are managed.",
       "Banking — Bank register, Cheques (labelled Checks in a US organization), Deposits, and Transfers.",
-      "Fundraising — Donations, Grants, and, for registered charities, Donation receipts. Only organizations with fundraising turned on see this group; Demo Community Society does.",
+      "Fundraising — Donations and Grants. Only organizations with fundraising turned on see this group; Demo Community Society does.",
       "Sales — Customers, Members (when membership is turned on), Estimates, Sales orders, Invoices, Invoice templates, Sales receipts, Credit memos, Recurring, and Receipts. Non-profits see this group labelled Revenues.",
       "Purchases — Vendors, Purchase orders, Bills, Vendor credits, Bill payments, Expenses, and Recurring.",
       "Inventory — Stock on hand and Adjustments.",
       "Employees — Employees and Reimbursements.",
-      "Payroll — Overview, Employee setup, Staff calendar, and Pay runs, then a Reports list: Remittance history, PD7A, Workers' comp, T4 slips, Record of Employment, and Calculation check. The group appears once payroll is turned on.",
       "Accounting — Chart of Accounts, Journal, Journal templates, Recurring entries, Fixed assets, and — for Owners only — Opening balances.",
       "Reports — All Reports and Budgets, followed by any reports you have starred, each as a link of its own.",
       "Documents — Repository and Attachment index.",
@@ -6236,7 +5017,6 @@ export const docPages: DocPage[] =
       "Inventory — stock on hand, adjustments, history.",
       "Employees — reimbursements and expenses.",
       "Employee portal — where your staff see their pay stubs and slips and keep their details current.",
-      "Payroll — pay runs, CPP/EI, and T4 filings (Canada).",
       "Accounting — chart of accounts and journal entries.",
       "Opening balances — carry balances over from your old books after setup.",
       "Fixed assets — the equipment and property you own.",
@@ -6309,10 +5089,6 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A new account starts empty — you create your first organization explicitly. When you do, you choose a country (Canada, the United States, or the United Kingdom). That choice seeds a starting chart of accounts, tax codes and tax agency, default payment methods, and currency, and sets the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT). Pick carefully: the country can't be changed once the organization exists."
-      },
-      {
-        "type": "paragraph",
         "text": "An 8-step wizard walks you through your organization type, industry and chart of accounts, the features you want, sales tax, and how to start. See the full walkthrough — including examples for sole proprietorships, corporations, and non-profits — on the\n Create an organization \n page. If you are moving from another system and need to carry over balances after the wizard, the\n Opening balances \n workspace is where that happens."
       },
       {
@@ -6332,12 +5108,11 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Banking — Bank register, Cheques (labelled Checks in a US organization), Deposits, and Transfers.",
-          "Fundraising — Donations, Grants, and, for registered charities, Donation receipts. Only organizations with fundraising turned on see this group; Demo Community Society does.",
+          "Fundraising — Donations and Grants. Only organizations with fundraising turned on see this group; Demo Community Society does.",
           "Sales — Customers, Members (when membership is turned on), Estimates, Sales orders, Invoices, Invoice templates, Sales receipts, Credit memos, Recurring, and Receipts. Non-profits see this group labelled Revenues.",
           "Purchases — Vendors, Purchase orders, Bills, Vendor credits, Bill payments, Expenses, and Recurring.",
           "Inventory — Stock on hand and Adjustments.",
           "Employees — Employees and Reimbursements.",
-          "Payroll — Overview, Employee setup, Staff calendar, and Pay runs, then a Reports list: Remittance history, PD7A, Workers' comp, T4 slips, Record of Employment, and Calculation check. The group appears once payroll is turned on.",
           "Accounting — Chart of Accounts, Journal, Journal templates, Recurring entries, Fixed assets, and — for Owners only — Opening balances.",
           "Reports — All Reports and Budgets, followed by any reports you have starred, each as a link of its own.",
           "Documents — Repository and Attachment index.",
@@ -6417,7 +5192,6 @@ export const docPages: DocPage[] =
           "Inventory — stock on hand, adjustments, history.",
           "Employees — reimbursements and expenses.",
           "Employee portal — where your staff see their pay stubs and slips and keep their details current.",
-          "Payroll — pay runs, CPP/EI, and T4 filings (Canada).",
           "Accounting — chart of accounts and journal entries.",
           "Opening balances — carry balances over from your old books after setup.",
           "Fixed assets — the equipment and property you own.",
@@ -6473,10 +5247,6 @@ export const docPages: DocPage[] =
           "Settings → Appearance — pick a Theme (Light, Dark, or System, which follows your operating system), choose a Calculator mode for the sidebar calculator (Standard, or Adding machine, which works like an accountant's 10-key with a running total and a Total key), and switch Escape goes back on or off.",
           "Settings → Sidebar — a switch for every group below Dashboard and Insights, and for every link in those groups. Dashboard and Insights have no switch and always show; starred reports have no switch either — un-star a report to take it off the sidebar. Turn off a whole group and all of its links go with it; select Save to apply, or Reset to defaults to bring everything back."
         ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Prefer to work in French? Choose Français as your Interface language under Settings → Profile — see\n Languages ."
       },
       {
         "type": "paragraph",
@@ -6846,7 +5616,6 @@ export const docPages: DocPage[] =
       "By default every insight uses LineLedger’s own built-in wording — the sentences in the list above — and nothing leaves your server. Optionally, an organization can have the wording written by Claude, Anthropic’s AI model, which picks the most useful of the top-ranked candidates and phrases it in plain language. The figures never change: they are computed by the app before anything is sent, and the AI is only allowed to quote them.",
       "The option is doubly opt-in, and off on both sides until someone acts. The site operator first enables it server-wide by setting INSIGHTS_AI_ENABLED=true and an Anthropic API key (ANTHROPIC_API_KEY) in the server’s environment, as described in the README that ships with LineLedger; only then does the switch appear on the organization’s edit page. Then an Owner or Admin turns it on for the organization.",
       "To have AI write your organization’s daily insight:",
-      "With the switch on, the nightly job sends Anthropic: today’s date; the organization’s type, whether it is a non-profit, whether it tracks membership, and its home currency; for up to three top-ranked candidates, the kind, the category, the pre-formatted figures (whole-dollar amounts, counts, dates, percentages) and the built-in reference wording; and the date, kind, and headline of the last seven insights, so the phrasing varies. It never sends customer, vendor, member, donor, or employee names, transaction descriptions or memos, or individual ledger lines. Two named things can be included: an expense account’s own name — a chart-of-accounts category, never a payee — when the expense-category insight is a candidate, and the tax agency’s name, such as Canada Revenue Agency, when the sales-tax insight is a candidate. Exact cents stay home; only rounded display values cross the wire. If the request fails, times out, picks something it was not offered, or quotes a dollar amount it was not given, the app discards the response and uses the built-in wording instead, so you never see a gap.",
       "Insights show the same class of aggregate figures as the Dashboard, so they follow the same rule: every member of the organization can see the Daily insight card, the Insights page, and the Financial health panel, whatever their role or section access — a Custom member limited to, say, Customers still sees them. The buttons on an insight are a different matter: they open ordinary pages, so a member without access to Banking or Reports is stopped at the page itself. Only an Owner or Admin can change the Write my daily insight with AI switch, and the Show daily insights on my dashboard switch is personal to each user. Roles and section access are described on the\n Settings \n page.",
       "All of them are described on the\n Reports \n page.",
       "Anti-repeat — a kind of insight is held back after it has been shown: 4 days for a Deadline, 10 days for a Heads-up, 21 days for a Did you know. Hard deadlines are exempt — a payroll remittance or a cash shortfall keeps coming back as its date nears.",
@@ -6854,7 +5623,6 @@ export const docPages: DocPage[] =
       "Rotation — a small, fixed weekly nudge per kind keeps quiet books from showing the same thing every time.",
       "Tie-break — when scores are equal, action beats trivia: Deadline first, then Heads-up, then Did you know.",
       "Deadline \n Bills due this week — open bills falling due within the next seven days, the same window the Dashboard’s Accounts payable card counts. View AP aging.",
-      "Payroll remittance due — a CRA source-deduction due date is approaching, or has just passed, for a period that had payroll but no remittance recorded. Open PD7A report.",
       "Cash may run short around … — the committed cash forecast falls below zero within the next 13 weeks. View forecast.",
       "Invoices overdue — at least one open invoice past its due date and at least $100 overdue in total; the body says how old the oldest is. View AR aging.",
       "Bank lines waiting to be matched — ten or more imported statement lines still Unmatched or Suggested. Open reconcile.",
@@ -6888,7 +5656,6 @@ export const docPages: DocPage[] =
       "AR Aging and AP Aging — behind the overdue-invoice, days-to-get-paid, receivables-concentration, and bills-due insights.",
       "Cash Flow — where a 30-day change in cash went.",
       "Sales Tax — the balance the sales-tax insight asks you to set aside.",
-      "PD7A — the payroll remittance figures behind the remittance-due insight.",
       "Income Statement (Statement of Operations for a non-profit) and Balance Sheet — the statements behind the Financial health tiles and the revenue insights.",
       "Donations by Donor — behind the donations insight for organizations with Fundraising turned on."
     ],
@@ -6970,7 +5737,6 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Deadline \n Bills due this week — open bills falling due within the next seven days, the same window the Dashboard’s Accounts payable card counts. View AP aging.",
-          "Payroll remittance due — a CRA source-deduction due date is approaching, or has just passed, for a period that had payroll but no remittance recorded. Open PD7A report.",
           "Cash may run short around … — the committed cash forecast falls below zero within the next 13 weeks. View forecast."
         ]
       },
@@ -7119,12 +5885,6 @@ export const docPages: DocPage[] =
         ]
       },
       {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What leaves the server",
-        "text": "With the switch on, the nightly job sends Anthropic: today’s date; the organization’s type, whether it is a non-profit, whether it tracks membership, and its home currency; for up to three top-ranked candidates, the kind, the category, the pre-formatted figures (whole-dollar amounts, counts, dates, percentages) and the built-in reference wording; and the date, kind, and headline of the last seven insights, so the phrasing varies. It never sends customer, vendor, member, donor, or employee names, transaction descriptions or memos, or individual ledger lines. Two named things can be included: an expense account’s own name — a chart-of-accounts category, never a payee — when the expense-category insight is a candidate, and the tax agency’s name, such as Canada Revenue Agency, when the sales-tax insight is a candidate. Exact cents stay home; only rounded display values cross the wire. If the request fails, times out, picks something it was not offered, or quotes a dollar amount it was not given, the app discards the response and uses the built-in wording instead, so you never see a gap."
-      },
-      {
         "type": "heading",
         "text": "Who can see insights"
       },
@@ -7144,7 +5904,6 @@ export const docPages: DocPage[] =
           "AR Aging and AP Aging — behind the overdue-invoice, days-to-get-paid, receivables-concentration, and bills-due insights.",
           "Cash Flow — where a 30-day change in cash went.",
           "Sales Tax — the balance the sales-tax insight asks you to set aside.",
-          "PD7A — the payroll remittance figures behind the remittance-due insight.",
           "Income Statement (Statement of Operations for a non-profit) and Balance Sheet — the statements behind the Financial health tiles and the revenue insights.",
           "Donations by Donor — behind the donations insight for organizations with Fundraising turned on."
         ]
@@ -7471,185 +6230,6 @@ export const docPages: DocPage[] =
     ]
   },
   {
-    "slug": "languages",
-    "title": "Languages",
-    "heading": "Languages",
-    "subheading": "Work in English or French, and send each customer documents in their own language.",
-    "paragraphs": [
-      "LineLedger speaks English and French. The language is chosen in three separate places, and they do not affect one another: each person picks the language of the app they work in, each organization picks the language its documents go out in, and each customer can override that with a language of their own. A bookkeeper can work in English all day and still send a Montréal client invoices in French.",
-      "The language of the app itself — menus, forms, on-screen reports, and this documentation — is a personal setting. It follows you into every organization you belong to and changes nothing for your teammates.",
-      "To change your interface language:",
-      "Before you sign in, the sign-in, registration, and password screens show an English · Français switcher below the form. Choosing a language there is remembered by that browser. Once you are signed in, your profile setting wins; if you have never set one, the browser’s choice applies, and failing that the server default.",
-      "Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. Owners and Admins set it on the organization’s edit page under Settings → Organizations, beside the timezone.",
-      "A new organization in Quebec starts in French. Anywhere else it starts in the language of the person who created it, so someone working in French who sets up an Ontario or UK organization gets French documents — check the setting after creating one. Organizations that existed before languages were added start in English.",
-      "A customer can have a Document language of their own, on the Payment & billing tab of the customer form. Leave it on Organization default and the customer gets the organization’s language; pick English or Français and that customer’s invoices, estimates, credit memos, sales orders, receipts, and statements print in it, the emails that carry them are written in it, and their portal opens in it.",
-      "Vendors have no language setting, so bills, purchase orders, vendor credits, and bill payments print in the organization’s document language.",
-      "A document in French prints its dates as year-month-day (2026-03-04), which reads the same way in both languages. A UK organization’s day-first dates (04/03/2026) are kept as they are in French too.",
-      "The customer payment portal opens in the signed-in customer’s document language, or in the organization’s when the customer has none. Its pages carry the same English · Français switcher, so a customer can change it themselves; their choice is remembered by their browser and overrides the setting on their record. Adding ?lang=fr or ?lang=en to any portal address does the same thing.",
-      "The employee portal has no switcher of its own. It follows a language already chosen in that browser, then the organization’s document language.",
-      "The accounts, tax codes, tax agencies, and payment methods a new organization starts with are stored in English and shown in your interface language: Chequing reads Compte de chèques and QST-QC reads TVQ for someone working in French, while a teammate working in English still sees Chequing. Names you add or rename yourself are shown as you typed them.",
-      "A few things print in English whatever language is chosen:",
-      "Open Settings → Profile.",
-      "Choose English or Français under Interface language. Default follows the server’s default language, which is English unless the person running your LineLedger site has changed it.",
-      "Select Save. The new language applies from the next page you open.",
-      "Emails to a customer — a sent invoice, a payment reminder, a statement — are written in that customer’s document language.",
-      "Notifications to a person with an account use their interface language, or the server default if they have none.",
-      "An invitation to join an organization is written in the invitee’s interface language when they already have an account, and in the organization’s document language when they do not.",
-      "A report you email from the Reports area is written in the organization’s document language.",
-      "Most report downloads. On screen every report is translated, but the PDF of a financial statement, the general ledger, the aging and sales tax reports, and the government slips and remittance reports (T4, T4A, RL-1, PD7A, and the rest) is in English. The payroll register and the T2125 are the exceptions.",
-      "The bank reconciliation PDF and the official donation receipt.",
-      "The way most amounts are written. Totals on screen and on printed documents keep the 1,234.56 style in French too, with the currency symbol in front.",
-      "The screenshots on these documentation pages, which were taken in English.",
-      "Settings — your profile and the organization’s edit page.",
-      "Customers — the customer form and sending invoices and statements.",
-      "Customer portal — what customers see once they sign in."
-    ],
-    "blocks": [
-      {
-        "type": "paragraph",
-        "text": "LineLedger speaks English and French. The language is chosen in three separate places, and they do not affect one another: each person picks the language of the app they work in, each organization picks the language its documents go out in, and each customer can override that with a language of their own. A bookkeeper can work in English all day and still send a Montréal client invoices in French."
-      },
-      {
-        "type": "heading",
-        "text": "Your interface language"
-      },
-      {
-        "type": "paragraph",
-        "text": "The language of the app itself — menus, forms, on-screen reports, and this documentation — is a personal setting. It follows you into every organization you belong to and changes nothing for your teammates."
-      },
-      {
-        "type": "paragraph",
-        "text": "To change your interface language:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Profile.",
-          "Choose English or Français under Interface language. Default follows the server’s default language, which is English unless the person running your LineLedger site has changed it.",
-          "Select Save. The new language applies from the next page you open."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/languages/profile-language.png",
-        "alt": "Settings → Profile with the Name and Email fields and Français chosen in the Interface language list, above the Save button",
-        "caption": "Settings → Profile. The interface language is yours alone; it does not change what your customers receive."
-      },
-      {
-        "type": "paragraph",
-        "text": "Before you sign in, the sign-in, registration, and password screens show an English · Français switcher below the form. Choosing a language there is remembered by that browser. Once you are signed in, your profile setting wins; if you have never set one, the browser’s choice applies, and failing that the server default."
-      },
-      {
-        "type": "heading",
-        "text": "An organization’s document language"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. Owners and Admins set it on the organization’s edit page under Settings → Organizations, beside the timezone."
-      },
-      {
-        "type": "paragraph",
-        "text": "A new organization in Quebec starts in French. Anywhere else it starts in the language of the person who created it, so someone working in French who sets up an Ontario or UK organization gets French documents — check the setting after creating one. Organizations that existed before languages were added start in English."
-      },
-      {
-        "type": "heading",
-        "text": "A customer’s language"
-      },
-      {
-        "type": "paragraph",
-        "text": "A customer can have a Document language of their own, on the Payment & billing tab of the customer form. Leave it on Organization default and the customer gets the organization’s language; pick English or Français and that customer’s invoices, estimates, credit memos, sales orders, receipts, and statements print in it, the emails that carry them are written in it, and their portal opens in it."
-      },
-      {
-        "type": "paragraph",
-        "text": "Vendors have no language setting, so bills, purchase orders, vendor credits, and bill payments print in the organization’s document language."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/languages/invoice-french.png",
-        "alt": "An invoice PDF printed in French, headed FACTURE, with Facturer à, the dates, and the totals labelled in French",
-        "caption": "The same invoice for a customer whose document language is Français. Only the printed wording changes — the amounts, accounts, and numbers are identical."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Dates on French documents",
-        "text": "A document in French prints its dates as year-month-day (2026-03-04), which reads the same way in both languages. A UK organization’s day-first dates (04/03/2026) are kept as they are in French too."
-      },
-      {
-        "type": "heading",
-        "text": "The portals"
-      },
-      {
-        "type": "paragraph",
-        "text": "The customer payment portal opens in the signed-in customer’s document language, or in the organization’s when the customer has none. Its pages carry the same English · Français switcher, so a customer can change it themselves; their choice is remembered by their browser and overrides the setting on their record. Adding ?lang=fr or ?lang=en to any portal address does the same thing."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/languages/portal-switcher.png",
-        "alt": "The customer portal sign-in screen in French, with the organization’s name at the top left and the English · Français switcher at the top right",
-        "caption": "The customer portal in French. The switcher at the top right lets a customer change language for themselves."
-      },
-      {
-        "type": "paragraph",
-        "text": "The employee portal has no switcher of its own. It follows a language already chosen in that browser, then the organization’s document language."
-      },
-      {
-        "type": "heading",
-        "text": "Email"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Emails to a customer — a sent invoice, a payment reminder, a statement — are written in that customer’s document language.",
-          "Notifications to a person with an account use their interface language, or the server default if they have none.",
-          "An invitation to join an organization is written in the invitee’s interface language when they already have an account, and in the organization’s document language when they do not.",
-          "A report you email from the Reports area is written in the organization’s document language."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Account and tax names"
-      },
-      {
-        "type": "paragraph",
-        "text": "The accounts, tax codes, tax agencies, and payment methods a new organization starts with are stored in English and shown in your interface language: Chequing reads Compte de chèques and QST-QC reads TVQ for someone working in French, while a teammate working in English still sees Chequing. Names you add or rename yourself are shown as you typed them."
-      },
-      {
-        "type": "heading",
-        "text": "What stays in English"
-      },
-      {
-        "type": "paragraph",
-        "text": "A few things print in English whatever language is chosen:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Most report downloads. On screen every report is translated, but the PDF of a financial statement, the general ledger, the aging and sales tax reports, and the government slips and remittance reports (T4, T4A, RL-1, PD7A, and the rest) is in English. The payroll register and the T2125 are the exceptions.",
-          "The bank reconciliation PDF and the official donation receipt.",
-          "The way most amounts are written. Totals on screen and on printed documents keep the 1,234.56 style in French too, with the currency symbol in front.",
-          "The screenshots on these documentation pages, which were taken in English."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Related pages"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Settings — your profile and the organization’s edit page.",
-          "Customers — the customer form and sending invoices and statements.",
-          "Customer portal — what customers see once they sign in."
-        ]
-      }
-    ]
-  },
-  {
     "slug": "lists",
     "title": "Lists",
     "heading": "Lists",
@@ -7669,7 +6249,6 @@ export const docPages: DocPage[] =
       "Item categories group your products and services so they are faster to pick on sales forms and easier to slice in reporting. A category is just a name, and categories can nest: set a Parent category to build a simple hierarchy — for example Merchandise as the parent of Caskets and Urns. QuickBooks calls these Categories. Assign a category to an item from the Item form.",
       "To add an item category:",
       "Categories import from a CSV too — select Import on the Item categories list and download its template (columns: name, parent_name, is_active). Names that already exist are skipped; to nest a category, list the parent before its children.",
-      "Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and the standard GST, HST, zero-rated, and exempt codes already set up.",
       "To add a tax code:",
       "To add a tax agency:",
       "Open an existing tax code, agency, payment term, or payment method for editing and the dialog shows its API id, labelled “Payment Method ID (API)” on a payment method. That is the number the REST API takes as tax_code_id, agency_id, terms_id, or payment_method_id. A tax code’s id is also what the AI assistant’s proposed invoices and bills take as tax_code_id on a line. Codes and names can be renamed; the id never changes. See\n API .",
@@ -7691,7 +6270,6 @@ export const docPages: DocPage[] =
       "Membership levels define the dues tiers used by your membership roster. Each level carries a name, a default dues amount, a billing frequency, the revenue account dues post to, and optional default terms and a default tax code. When you add a member at a level, those defaults flow onto the dues invoices the app raises for them. Demo Community Society bills Individual members $50.00 and Family members $90.00, both annually. This list requires the Membership switch on the organization’s edit page.",
       "To add a membership level:",
       "Levels are the tiers you assign on the\n Members \n roster, where dues, renewals, and billing run from each member’s level.",
-      "Asset categories group your fixed assets and carry the default GL accounts — asset, accumulated depreciation, and depreciation expense — plus a Default useful life (months) that pre-fill whenever you add a new asset to the category. A Canadian organization can also set a CCA class — the Capital Cost Allowance class the assets fall into — which flows onto the T2125 / CCA depreciation schedule at tax time. Maintain them under Settings → Lists → Asset categories: select New category, enter a Name and optional Description, set the default accounts, useful life, and CCA class, then Save. This list requires the Fixed assets switch on the organization’s edit page; see\n Fixed assets \n for how assets and depreciation post.",
       "A form style is a named invoice template. Each style picks a layout and can override your logo, an accent colour, and the footer message, so you can keep, say, a branded style for customers and a plain one for internal copies. You pick a style on an individual invoice; invoices that do not pick one fall back to the default style, or to your plain invoice settings if you have not added any styles yet.",
       "To add a form style:",
       "No form styles yet? Invoices print with your Settings → Invoices options — the document logo when Show document logo is on, and your Footer message — and no accent colour. Adding a style only matters when you want a coloured look or more than one look.",
@@ -7883,10 +6461,6 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Tax codes describe how much tax to apply to a line and which agency the tax is owed to. Define one code per rate you have to collect or pay — for example GST 5%, HST Ontario 13%, or Exempt 0%. Posting tax to its own liability account is what makes the Sales Tax report and tax returns work. A code can be tied to a tax agency, which carries the registration number and the payable account the tax collects into; a Canadian organization starts with the Canada Revenue Agency and the standard GST, HST, zero-rated, and exempt codes already set up."
-      },
-      {
-        "type": "paragraph",
         "text": "To add a tax code:"
       },
       {
@@ -7913,12 +6487,6 @@ export const docPages: DocPage[] =
           "Enter the Registration number (it prints on your invoices) and choose a Payable account. Leave it on “Create a new account automatically” and a Tax Payable account is created to hold tax collected for this authority.",
           "Select Save."
         ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/lists/tax-codes.png",
-        "alt": "The Tax codes list with GST, HST, zero-rated, and exempt codes and their rates, with the Tax agencies table below showing the Canada Revenue Agency",
-        "caption": "The Tax codes page. The Tax agencies section below shows each agency’s registration number and the account its tax collects into."
       },
       {
         "type": "callout",
@@ -8135,10 +6703,6 @@ export const docPages: DocPage[] =
       {
         "type": "heading",
         "text": "Asset categories"
-      },
-      {
-        "type": "paragraph",
-        "text": "Asset categories group your fixed assets and carry the default GL accounts — asset, accumulated depreciation, and depreciation expense — plus a Default useful life (months) that pre-fill whenever you add a new asset to the category. A Canadian organization can also set a CCA class — the Capital Cost Allowance class the assets fall into — which flows onto the T2125 / CCA depreciation schedule at tax time. Maintain them under Settings → Lists → Asset categories: select New category, enter a Name and optional Description, set the default accounts, useful life, and CCA class, then Save. This list requires the Fixed assets switch on the organization’s edit page; see\n Fixed assets \n for how assets and depreciation post."
       },
       {
         "type": "heading",
@@ -8926,7 +7490,7 @@ export const docPages: DocPage[] =
       "Each line keeps its foreign amount and rate. The entry’s page shows them under the account, editing the entry shows them as saved, and saving it unchanged leaves them exactly as they were. Rounding each converted line to the cent can leave an entry that balances in the foreign currency a cent out in home currency; when it does, the cent goes onto the largest converted line, as on a foreign document. A journal entry template or recurring schedule holds home amounts only, so a line from one on a foreign account works its foreign amount out at the entry date’s rate — check it before you post.",
       "To write off part of a foreign invoice with a journal entry, credit the currency’s receivable account in that currency at the invoice’s own rate, the one beside Home equivalent on the invoice, so the receivable comes off at the value it was booked at. The customer’s balance in their currency drops by the amount written off, and Close settled balance on the invoice can then close it. A payable works the same way against a bill.",
       "If a teammate already has an account, customer, vendor, or transfer open for editing, you see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "Rates are expressed as home-currency units per one foreign unit — so a USD rate of 1.35 means one US dollar is worth 1.35 Canadian dollars. Daily rates are fetched automatically each morning, but you can enter a rate by hand for a specific date, and your manual rate always wins over the fetched one.",
+      "Rates are expressed as home-currency units per one foreign unit — so a CAD rate of 0.74 means one Canadian dollar is worth 0.74 US dollars. Daily rates are fetched automatically each morning, but you can enter a rate by hand for a specific date, and your manual rate always wins over the fetched one.",
       "When the app needs a rate for a date, it looks in this order: your manual rate for that date (or the most recent one before it), then the daily fetched rate on or before that date, then a one-time fetch for that exact date. Fetched rates come from a free European Central Bank feed (Frankfurter), which publishes on weekdays only and serves the last published rate on weekends and holidays. If you self-host, the morning fetch is one of the scheduled jobs your operator sets up — see\n Self-hosting .",
       "To enter a rate by hand:",
       "Each rate you save (and each one the app fetches) shows up in the recent-rates table below the form — Date, Pair (for example USD → CAD), Rate, and a Source badge reading Manual or Api so you can tell which is which. When you post a foreign invoice, bill, or payment, the rate in force on its date is locked onto that document — it never moves afterward, even if the rate changes the next day.",
@@ -9115,7 +7679,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Rates are expressed as home-currency units per one foreign unit — so a USD rate of 1.35 means one US dollar is worth 1.35 Canadian dollars. Daily rates are fetched automatically each morning, but you can enter a rate by hand for a specific date, and your manual rate always wins over the fetched one."
+        "text": "Rates are expressed as home-currency units per one foreign unit — so a CAD rate of 0.74 means one Canadian dollar is worth 0.74 US dollars. Daily rates are fetched automatically each morning, but you can enter a rate by hand for a specific date, and your manual rate always wins over the fetched one."
       },
       {
         "type": "paragraph",
@@ -9348,7 +7912,6 @@ export const docPages: DocPage[] =
       "Select Save. Deposits are numbered automatically with an OBD prefix.",
       "Inventory on hand — Import CSV loads sku, qty_on_hand, and unit_cost per item and posts one stock adjustment with the reason Opening balance (debit the inventory asset account, credit Opening Balance Equity). Stock on hand jumps to the inventory list to check the result. Set your costing method under Settings → Inventory first; it locks on the first movement. See Inventory .",
       "Fixed assets — Import CSV loads the register, one asset per row with its cost and accumulated_depreciation_to_date, and posts a journal entry that debits each asset account for cost, credits accumulated depreciation, and books the net to Opening Balance Equity. Fixed assets opens the register. See Fixed assets .",
-      "Payroll year-to-date — not an import. The card counts how many employees have year-to-date opening figures and Employee setup takes you to the employee list, where each mid-year hire’s profile has a Year-to-date opening balances card for pensionable and insurable earnings and the deductions already taken. Nothing posts to the ledger; the figures only keep CPP and EI ceilings right. See Payroll .",
       "Run the checks under Check your work below.",
       "On the Overview tab, select Finalize & lock and confirm “Finalize opening balances? This locks the books through the as-of date. You can un-finalize later.”",
       "Trial Balance — every account should match your draft line for line, and Opening Balance Equity should show zero (or only the amount you deliberately left there).",
@@ -9615,8 +8178,7 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Inventory on hand — Import CSV loads sku, qty_on_hand, and unit_cost per item and posts one stock adjustment with the reason Opening balance (debit the inventory asset account, credit Opening Balance Equity). Stock on hand jumps to the inventory list to check the result. Set your costing method under Settings → Inventory first; it locks on the first movement. See Inventory .",
-          "Fixed assets — Import CSV loads the register, one asset per row with its cost and accumulated_depreciation_to_date, and posts a journal entry that debits each asset account for cost, credits accumulated depreciation, and books the net to Opening Balance Equity. Fixed assets opens the register. See Fixed assets .",
-          "Payroll year-to-date — not an import. The card counts how many employees have year-to-date opening figures and Employee setup takes you to the employee list, where each mid-year hire’s profile has a Year-to-date opening balances card for pensionable and insurable earnings and the deductions already taken. Nothing posts to the ledger; the figures only keep CPP and EI ceilings right. See Payroll ."
+          "Fixed assets — Import CSV loads the register, one asset per row with its cost and accumulated_depreciation_to_date, and posts a journal entry that debits each asset account for cost, credits accumulated depreciation, and books the net to Opening Balance Equity. Fixed assets opens the register. See Fixed assets ."
         ]
       },
       {
@@ -9692,763 +8254,36 @@ export const docPages: DocPage[] =
     "slug": "payroll",
     "title": "Payroll",
     "heading": "Payroll",
-    "subheading": "Pay Canadian employees, track time and time off, calculate CPP/EI and income tax, write cheques and pay statements, and prepare your remittances and year-end slips.",
+    "subheading": "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved.",
     "paragraphs": [
-      "Payroll runs Canadian payroll end to end: you set up each employee once, run pay on a schedule, and the app calculates every statutory deduction, posts the wages to your books, writes the cheques, and produces a pay statement for each employee. Around the pay run it also tracks hours, vacation, sick and other time off, and lets staff request leave and log time from the employee portal. Each remitting period it tells you what to send the CRA and records the payment; at year end it produces T4s and the rest. Payroll is a Canada-only feature and is turned off until you enable it. The examples below use our sample business, Demo Company Inc.",
-      "Payroll is off by default. Switch it on for a Canadian organization and a Payroll group appears in the sidebar with Overview, Employee setup, Staff calendar, Pay runs, and a Reports section underneath (Remittance history, PD7A, Workers’ comp, T4 slips, Record of Employment, and Calculation check). The rest of the payroll reports — Payroll register, Revenu Québec remittance, T4A and RL-1 slips — sit in the Employees & Payroll group of the Reports page. The setup screens live under Settings → Payroll, with Pay schedules and Time-off policies indented beneath it.",
-      "To enable payroll:",
-      "The Payroll toggle only appears on Canadian organizations — the calculations, remittances, and slips are built around the CRA’s rules. United States and United Kingdom payroll are not part of the app today.",
-      "The Overview page (Payroll → Overview) is the hub. It tracks how many of your employees are enrolled in payroll and how many pay schedules are active, and lays out the order to set things up: create a schedule, set up each employee, run payroll, then remit. Work through it in that order the first time — after filling in the settings below.",
-      "Settings → Payroll holds the employer-wide details that every pay run, remittance, and slip reads. Fill it in before your first run; the CRA numbers in particular are printed on the PD7A and the T4 Summary.",
-      "Select Save at the bottom. Two setup screens — Pay schedules and Time-off policies — are indented under Settings → Payroll, and Calculation tips opens the Calculation check report.",
-      "A pay schedule says how often you pay — weekly, bi-weekly, semi-monthly, or monthly. It does more than set a calendar: the frequency tells the app how to annualize each pay cheque so CPP, EI, and income tax come out right. Set up one schedule for each pay cadence you run. Demo Company Inc. pays on a single Bi-weekly schedule.",
-      "To create a pay schedule:",
-      "Every employee you pay needs a payroll profile — the province they work in, their pay rate, the claim amounts from their TD1 forms, a vacation policy, and any time-off types they earn. The app reads all of it each pay run, so you only enter it once. Employees come from the Employees area; here you enrol them in payroll. On the Employee setup list, an employee without a profile shows Set up and one with a profile shows Edit.",
-      "To set up an employee:",
-      "Most employees need none of these. If one is genuinely exempt, turn on CPP exempt (QPP exempt in Quebec), EI exempt, or Income tax exempt (no tax withheld, but the pay is still taxable; CPP and EI still apply) on the Tax credits (TD1) card and the app stops deducting it. For a status Indian employee whose employment income is exempt under section 87 of the Indian Act, turn on Indian Act exempt income instead: no tax is withheld and the T4 reports the income under code 71, not box 14. EI still applies, but CPP (QPP in Quebec) applies only if you elected coverage on form CPT124 (RR-2-V in Quebec), so without that election also turn on CPP exempt. An employee aged 65 to 70 who filed a CPT30 gets a CPT30 election date, which stops CPP from that date; CRA- or Revenu Québec-approved deductions such as a T1213 go in Authorized annual deductions. Outside Quebec you can also mark someone Workers’ comp exempt or give them a WC rate override / $100 for their rate group. Under Vacation & posting, Wage expense account points this employee’s wages at an account other than Wages & Salaries Expense. By default every deduction applies and is capped automatically once the employee reaches the annual CPP and EI maximums.",
-      "Anything that recurs on every cheque beyond regular pay and vacation — a car allowance, union dues, an RRSP match, a garnishment, group insurance — lives on the Earnings, deductions, benefits & accruals card of the payroll profile. Each item posts to the ledger on every pay run and, if you tag it, flows to the right T4 box.",
-      "To add a standing item:",
-      "If an employee was paid earlier this year by you on another system or by a previous employer, open Year-to-date opening balances, turn on This employee has prior year-to-date payroll this year, and enter the Balances as of date, their Pensionable earnings to date and Insurable earnings to date, and the CPP, CPP2, and EI premiums withheld to date (QPP, QPP2, and QPIP for a Quebec employee). Without these the app would keep deducting CPP and EI past the annual maximums.",
-      "Select Terminate & issue ROE in the header of the payroll profile. Enter the Last day for which paid (Block 11) and the Reason for issuing (Block 16), then select Terminate & open ROE: the app stamps the termination date, deactivates the profile, and opens the Record of Employment report prefilled for that employee. Pay any final cheque before you terminate, so the ROE picks up every insurable hour and dollar.",
-      "A time-off policy is an organization-wide preset for one kind of leave — how it accrues, its annual cap, how much carries over, and whether it is paid. You build the policies once, then assign them to employees on the setup page. Balances roll forward across pay runs, so the app always knows how much vacation or sick time someone has banked. Demo Company Inc. has two: Sick leave, which accrues 1.5 hours per pay period, and Personal days, granted as 24 hours at the start of each year.",
-      "To create a time-off policy:",
-      "Per-pay-period and per-hour-worked policies top up the balance every time you post a pay run. Beginning-of-year and anniversary policies are granted once a year by a nightly task (payroll:accrue-time-off), which also rolls last year’s balance over within the carryover limit — so you do not have to grant or reset anything by hand.",
-      "When someone wants vacation or a sick day, it flows through a two-step approval. An employee submits a request from the portal (or you record one on their behalf); a manager accepts the absence; then payroll confirms the pay treatment, which schedules the days as time entries for a pay run to pull in. Each step keeps everyone — and the books — in sync.",
-      "To review a request:",
-      "Confirming the pay treatment creates an approved time entry for each working day of the request, tagged with the policy as its pay type. Nothing is paid yet: the entries wait until you select Pull hours from time entries on a pay run covering those dates. That run pays the time according to the policy (paid or unpaid), and posting it draws the matching balance down — so a five-day vacation lowers the employee’s vacation balance by five days’ worth of hours.",
-      "Need to enter leave for someone yourself? Select Record a request on the Time-off requests page, pick the employee, the time-off type, the dates, and the hours per day, and it enters the same approval pipeline.",
-      "The staff calendar (Payroll → Staff calendar) is a month grid of who is away when. Approved time off shows as a solid chip in the leave type’s colour; requests still in approval show as a dashed amber chip, so you can spot clashes before you say yes.",
-      "To use the staff calendar:",
-      "Hourly staff (and anyone with overtime or time off to record) can log their hours, and you bring those hours into the pay run instead of typing them in. Every entry carries a Pay type that tells payroll how to treat it.",
-      "The Pay type list starts with the wage types every organization has — Regular pay, Overtime (1.5×), Overtime (2×), and Stat holiday pay — adds Overtime (bank the hours) once any active employee is set up to bank overtime, and ends with one entry for each active time-off policy (for Demo Company Inc., Personal days and Sick leave). A wage type prices the hours by its multiplier; a time-off type pays according to the policy and draws that balance down. In the list of entries, regular hours show simply as Regular.",
-      "To record time for an employee:",
-      "Employees with a portal login get a My time page to log hours, a Time off page that shows their balances and lets them request leave (with a live “what would be left” projection), their pay statements, and — unless you turn it off under Settings → Payroll — a team calendar of who else is away. They only ever see the pay types and time-off types that apply to them. To give someone access, add an email address to their record and select Send portal invite in the header of their payroll profile. See\n Employee portal \n for what they see there.",
-      "A pay run pays a group of employees for one pay period. You pick the period and who is in it, the app calculates everyone’s deductions, you review the numbers, and then you post the run to your books and write the cheques.",
-      "To run payroll:",
-      "Posting writes one balanced journal entry dated the pay date. It debits Wages & Salaries Expense (or the employee’s wage account override) for gross pay, debits the employer-cost accounts for the employer’s share of CPP or QPP, EI, and QPIP plus any workers’ comp, QHSF, and CNESST, and — under an Accrue to liability vacation policy — debits Vacation Pay Expense. It credits a payable for each statutory deduction (CPP Payable, EI Payable, Income Tax Payable, and their Quebec counterparts), Vacation Payable, the liability account of each standing deduction and benefit, and Net Pay Clearing for every employee’s net pay. The bank is not touched yet: each cheque you write afterwards debits Net Pay Clearing and credits the bank, so every payroll cheque reconciles on its own. A run moves Draft → Calculated → Posted → Paid (once every cheque is posted), or to Void if you Void it, which reverses the whole journal entry. The app will not void a run while any of its cheques is still posted: Void each cheque in the Cheques table first (the run drops back from Paid to Posted), then Void the run.",
-      "Under Accrue to liability, vacation pay is expensed as it is earned: each run debits Vacation Pay Expense, credits Vacation Payable, and adds to the employee’s vacation pay balance. When they take that vacation — on a time-off policy whose Code is vacation, or on a Dollars policy of its own — the pay is still paid and taxed as gross pay, but the part their balance covers is charged to Vacation Payable (or the policy’s own liability account) instead of to wages, and their balance goes down by the same amount. A policy named Vacation is given that code automatically; for any other name, enter vacation as its Code. A salaried employee’s salary keeps paying through vacation, so the hours taken, at their hourly rate, are settled the same way. Pay beyond what has accrued is still paid, and is expensed as wages: the dollar balance stops at zero, though the hours balance can go below it. Voiding the run puts it all back. Under Pay on every cheque nothing accrues, so the vacation pay on each cheque is simply wages.",
-      "If a teammate already has a pay run, an employee’s payroll setup, or a pay schedule or time-off policy open for editing, you see who is editing instead of the form, and Post pay run, Write cheques, Recalculate, Adjust, and Void wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "Every province requires a written statement with each pay, and the app produces one per employee per run. Once a run is calculated, each line on the pay run page has a Stub button that opens the employee’s pay statement as a PDF in a new tab; on a run that is not yet posted it is watermarked PREVIEW — not yet posted. The statement lists Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current column and a YTD column, then Gross, Deductions, and Net pay, and names the employment-standards legislation it follows. Employees can download the same statement from the employee portal.",
-      "To choose what a statement shows, open Settings → Payroll and scroll to Pay statement. Turn on Federally regulated employer only if you are a bank, telecom, interprovincial carrier, or similar — the statement then follows the Canada Labour Code Part III instead of the province’s standards. Under Optional items, untick anything you would rather not print: Year-to-date (YTD) columns, Employer-paid benefits & accruals section, Pay rate, Hours, Employer address, or Employee occupation / job title — all six are on by default. The panel beneath lists what your organization’s own province (or the Canada Labour Code, if you are federally regulated) always requires. Each statement follows the rules of the province where that employee works, and anything that province requires prints even if you untick it. Select Save.",
-      "For each employee on a pay run, the deduction engine works out:",
-      "Year-to-date totals carry across pay runs (and start from the Year-to-date opening balances you entered for anyone who joined mid-year), so the annual CPP and EI maximums are respected automatically — an employee who has already hit the ceiling stops having it deducted.",
-      "The Calculation check report (Payroll → Calculation check) runs the deduction engine against a matrix of reference cases and shows where each figure lands: Cases verified, Reference values matched, Awaiting a reference, and an overall Passing or Failing status. CPP, CPP2, and EI are verified to the exact cent against the CRA’s formulas. The income-tax figures are computed by the same engine, but a number of their reference values are still marked Awaiting a reference until they are confirmed against the CRA’s Payroll Deductions Online Calculator — so check a sample cheque against PDOC before you rely on the tax withholdings. The same check runs from the command line as php artisan payroll:verify-calculations, which fails on any mismatch.",
-      "The app carries the CRA Payroll Deductions Formulas (T4127) tables for CPP, EI, and federal and provincial income tax, plus Quebec’s QPP, QPIP, and Quebec-EI figures. The CRA revises these every January 1, and again on July 1 when a budget changes the rules mid-year. Each pay run automatically uses the table in effect on its pay date, so a June and a July cheque in the same year can be calculated on different rates without you doing anything.",
-      "Quebec’s provincial income-tax brackets come from Revenu Québec (TP-1015) rather than the CRA. A few minor adjustments are intentionally left out. Ontario’s low-income tax reduction and Alberta’s supplemental tax credit are not applied, so a little extra is withheld, which the employee recovers when they file. Manitoba’s basic personal amount is not phased out for incomes between $200,000 and $400,000, so a very high earner there may have slightly too little withheld. British Columbia’s low-income tax reduction is applied. A pay run uses the latest table on or before its pay date, but never a table from an earlier year: the CRA issues new tables every January 1, so a pay run dated January 1, 2027 or later can’t be calculated or posted until the 2027 tables are added to the app — the pay run says so instead of withholding at 2026 rates. Update the app before your first pay run of a new year. Pay dates before January 1, 2025 cannot be calculated at all.",
-      "Quebec runs its own parallel system, and the app handles it automatically. Set an employee’s Province of employment to Quebec and their deductions switch from the federal set to the Quebec one — there is nothing extra to configure on the pay run itself. Demo Company Inc.’s Camille Tremblay is set up this way.",
-      "Two of the Quebec amounts are employer levies you set once on the organization, because they apply to the whole Quebec payroll rather than to one person. Open Settings → Organizations → your organization, scroll to Quebec payroll (it appears once Payroll is on), and enter:",
-      "Leave the QHSF and CNESST rates at 0 if you have no Quebec employees or no levy to pay — nothing Quebec-specific is calculated until an employee’s province of employment is set to Quebec.",
-      "Each payroll report reads straight from your posted pay runs, so they are always in step with what you actually paid. Pick the year (or the remitting period, for remittances) and the figures fill in. The app never sends money to an agency; you pay the CRA or Revenu Québec the way you normally do, then record the payment here so the payables clear and Remittance history stays complete.",
-      "To record a remittance:",
-      "Recording a remittance posts a journal entry that debits the statutory payables the period’s pay runs built up — CPP Payable, EI Payable, and Income Tax Payable for the CRA; the QPP, QPIP, Quebec income tax, QHSF, and CNESST payables for Revenu Québec; Workers’ Compensation Payable for the board — and credits the bank account you paid from. A period that already has a Paid remittance for that agency cannot be recorded twice.",
-      "The CRA files T4 and T4A slips under your payroll (RP) program account, so Settings → Payroll needs your Business Number and Payroll (RP) account, the payroll contact’s name, phone, and email, and the Employer-offered dental benefits code (T4 box 45 — override it on an employee’s payroll setup when theirs differs). Until those are set, or while a SIN on file fails the CRA check digit, the T4 and T4A pages list what to fix and won’t download the CRA XML. Upload the file through Internet File Transfer, signed in to My Business Account or with a web access code under that same payroll account; a representative using Represent a Client also enters their RepID in Settings → Payroll.",
-      "Most reports keep their exports under a Download button; Workers’ comp has a single CSV button, and Record of Employment has separate ROE Web XML and Download worksheet buttons. T4 and RL-1 produce both the printable slips and the XML file the CRA and Revenu Québec accept for electronic filing, so a small employer can prepare and file year-end slips without separate software.",
-      "Open Settings → Organizations and select your organization to open its edit page.",
-      "Scroll to the Features section and turn on Payroll.",
-      "Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque.",
-      "CRA payroll program — your Business Number and Payroll (RP) account, and your Remittance frequency: Quarterly, Monthly (regular), Accelerated — Threshold 1 (twice monthly), or Accelerated — Threshold 2 (up to 4× monthly). The frequency sets the remitting periods on the PD7A and Revenu Québec reports, and a hint under the field spells out when each period is due (a monthly remitter pays by the 15th of the following month).",
-      "Revenu Québec source deductions — your Identification number (10 digits) and File number (RS and 4 digits, such as RS0001), as printed on your Remittance of Source Deductions and Employer Contributions. RL-1 slips for employees who work in Quebec are filed under them, so the RL-1 XML waits until both are set; leave them blank if no one works in Quebec.",
-      "Defaults — Standard annual hours (2080 by default, 52 weeks × 40 hours; used to derive a salaried employee’s hourly rate for overtime); Weekly overtime threshold (hours), so weekly hours past it are paid at 1.5× when you pull time entries into a pay run (blank means no automatic split; 44 is typical); Post banked overtime as a dollar liability, which posts banked hours to Banked Time Payable as they are earned rather than only when they are taken; and Show the team time-off calendar in the employee portal, on by default — employees see names and dates of approved time off only, never reasons or balances.",
-      "Contact & work location — the Payroll contact name, Contact email, and Contact phone the CRA can reach, and your primary Work location.",
-      "Workers’ compensation (WSIB/WCB) — one row per province with the Province, Rate / $100 of payroll, an optional Annual max ($) per worker, and your Board account #. Select Add province rate for each province you employ people in. Quebec is covered by CNESST instead, set on the organization (see Quebec payroll below).",
-      "Pay statement — what each employee’s statement shows; see Pay statements below.",
-      "Open Settings → Payroll → Pay schedules — or use the Pay schedules card on the Payroll overview — and select New schedule.",
-      "Give it a Name (for example “Bi-weekly”) and choose the Frequency.",
-      "Set the Anchor period end date — the end of any one reference pay period; the app projects future periods from it.",
-      "Optionally set Pay date offset (days after period end) — how many days after a period closes that payday falls — and leave Active on.",
-      "Select Save.",
-      "Open Payroll → Employee setup and select Set up next to the employee.",
-      "Under Identity, enter the Social Insurance Number, date of birth, and hire date. Leave the Termination date blank until they leave — see When an employee leaves below.",
-      "Under Pay, choose the Province of employment, a Pay schedule, and the Pay basis — Salary, Hourly, or Commission — then the annual salary, or the hourly rate and default hours per period (commission-only staff are paid from commission earnings you add on the run).",
-      "Under Tax credits (TD1), enter the Federal claim amount and the Provincial claim amount from the employee’s TD1 forms — or select Use current basic amounts to fill in this year’s basic personal amounts. Enter 0 for an employee who claims no personal amounts with you, such as on a second job (claim code 0). A partial claim, such as a newcomer’s prorated amount, is used as entered, and a claim of an earlier year’s basic amount counts as this year’s. Add an Additional tax per pay if they have asked for extra withheld.",
-      "Under Vacation & posting, pick a Vacation policy — Accrue to liability or Pay on every cheque — a Vacation rate (%) (4% by default), and a Time-off approver — the person emailed when this employee submits a leave request from the portal (leave it blank to email everyone with Payroll access). The approver does not limit who can decide: anyone with Payroll access can approve or deny the request. Leave Active for payroll on.",
-      "Under Time off, select Assign policy for each time-off policy the employee earns and give it an Opening balance, so their vacation, sick, or personal time starts from the right number. Current balances shows what they have accrued and used so far.",
-      "Optionally, under Banked overtime, turn on Allow banking overtime so the employee can bank overtime as paid time off instead of being paid it out. Enter the Written agreement date — employment standards require a written agreement, and the setup will not save without it — and leave the Bank rate on the province’s default (1.5× in most provinces, 1.0× in Alberta and Yukon) unless your agreement says otherwise. New Brunswick does not allow banking, so the switch does not appear there.",
-      "Select Save payroll setup.",
-      "On the employee’s payroll profile, select Add earning, Add deduction, Add benefit (an employer-paid contribution), or Add accrual.",
-      "Give it a Name and Code, and pick a Type. Choose the Calculation — Fixed $ or % of gross — and enter the Amount per pay (Employer amount per pay for a benefit) or the Percent of gross. An accrual uses a Calculation basis instead.",
-      "Tick the Tax treatment boxes that apply. A deduction has two: Pre-tax — Federal and Pre-tax — Provincial. Earnings and benefits have Taxable — Federal, Taxable — Provincial, CPP/QPP, PPIP (QPIP), EI insurable — earnings, and WCB eligible; earnings also offer EI insurable — hours, Add to net pay only, Tax as bonus, Primary earnings, Subtract from salary, Stat holiday eligible, and Stat holiday payout. Accruals have no tax treatment. The Type fills in sensible defaults.",
-      "Optionally override the account — Expense account on an earning, Liability account on a deduction, and both on a benefit or accrual. A deduction or benefit can take an Annual maximum (optional), so it stops once the yearly total is reached, and an earning, deduction, or benefit can carry a T4 box (optional) such as 20 or 40.",
-      "Leave Active on and select Save payroll setup. Turn Active off later to pause an item without losing it.",
-      "Open Settings → Payroll → Time-off policies and select New policy.",
-      "Give it a Name and pick a Category — Vacation, Sick, Personal, Bereavement, Banked time, Other, or Unpaid. The category sets the colour the leave shows in on the calendars.",
-      "Choose a Unit: Hours for most leave, or Dollars for a percent-of-earnings policy like vacation pay.",
-      "Choose an Accrual method and the rate beside it (the rate label changes to match): Per pay period or Per hour worked accrue automatically on each pay run; Beginning of year and On work anniversary grant an annual lump; Manual only never auto-accrues.",
-      "Optionally set an Annual cap (the most that accrues in a year) and a Carryover max (the most that carries into the next year). Leave them blank for no limit.",
-      "Turn on Paid time off if the leave is paid, Use for new employees to assign it automatically, and Active to keep it selectable. Select Save.",
-      "Open Time-off requests (from the Staff calendar’s Time-off requests button, or the link in the approval email). Open requests — pending, manager-approved, and approved — show first.",
-      "Select Review on a request to see the dates, hours, the approver, and a Balance check that shows how much the employee has, how much is already in flight, and what would be left.",
-      "As a manager, select Approve absence to accept it (payroll confirms pay next), or Deny.",
-      "To finish it in one step, select Approve + confirm pay; payroll users can also Confirm pay treatment on an already-accepted request.",
-      "Leave the “Schedule the days as approved time entries for payroll” switch on so the leave comes into the next pay run when you select Pull hours from time entries.",
-      "Open Payroll → Staff calendar. Use the arrows or Today to move between months.",
-      "Filter by a single employee or a single leave type, or hide in-flight requests with the Show pending toggle.",
-      "Select a day to open its panel, then approve or deny the requests on that day right from the calendar.",
-      "Open the Time entries page. It has no sidebar entry: add /time-entries after your organization’s address (for Demo Company Inc., /demo/time-entries).",
-      "Select Log time, pick the Employee, the Date, the Hours, and the Pay type, and add a Description or a Class / project if you use them. Turn on Billable to a customer and pick the Customer, a Service item, and a Rate / hour to bill the hours on later.",
-      "Entries an employee logs from the portal’s My time page arrive as Pending. Approve or reject each one from its row, or tick several and select Approve selected. Filter the list by status, employee, customer, or pay type.",
-      "Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice.",
-      "Open Payroll → Pay runs and select New pay run.",
-      "Choose the Pay schedule and the Pay from bank account. The Period start, Period end, and Pay date fill in from the schedule — edit any of them, or select Reset to schedule to put them back. A click anywhere in a date field opens the calendar.",
-      "Tick the employees to include, and enter hours for anyone paid hourly — or select Pull hours from time entries to bring in their approved, unpaid hours for the period; weekly hours past the overtime threshold in Settings → Payroll are split out as overtime at 1.5×.",
-      "For anything extra this period, select Add earning under the employee: Overtime (1.5×), Overtime (2×), Overtime (bank the hours), Bonus, Retroactive pay, Commission, Sick pay, Stat holiday pay, Taxable allowance, or Other earnings. Hourly types take hours; the rest take an amount. Bonuses and retroactive pay are taxed by the CRA’s bonus method rather than as ordinary period income.",
-      "Select Calculate. The app computes gross pay and every deduction and opens the pay run for review. (Save draft keeps it without calculating.)",
-      "Check each line — Gross, CPP, EI, Fed tax, Prov tax, and Net. Use Adjust on a line to override any single deduction, or Recalculate after a change; Edit takes you back to the form.",
-      "Select Post pay run to record the wages, deductions, and employer cost in the general ledger. Each employee’s annual CPP, EI, QPP, and QPIP maximums count every posted pay run and every calculated one that comes before it (by pay date, then the order the runs were created), so runs post in that order: the app holds a run back until an earlier calculated run for the same employees is posted or saved back as a draft, and asks you to recalculate when another run was posted or voided after this one was calculated.",
-      "Select Write cheques, confirm the Bank account, and enter the Starting cheque number. One cheque is written per employee with positive net pay, numbered sequentially. Select Print beside any cheque for pre-printed cheque stock, or Void a single cheque to reverse just its bank entry if you misprint one.",
-      "Select Stub on any line to open that employee’s pay statement — see Pay statements below.",
-      "CPP — Canada Pension Plan, including the second-tier CPP2 above the higher earnings threshold, capped at the annual maximum.",
-      "EI — Employment Insurance, capped at the annual maximum.",
-      "Federal and provincial income tax — from the TD1 claim amounts and the pay frequency, with any Additional tax per pay added on top.",
-      "Vacation and other time off — accrued to a liability account or paid out on the cheque, at the rate on each policy and the employee’s profile.",
-      "Standing items — every active earning, deduction, benefit, and accrual on the profile, with its tax treatment applied.",
-      "Employer cost — the employer’s matching CPP and EI, workers’ comp, and any employer-paid benefits, so you can see the true cost of the run, not just the net pay.",
-      "QPP replaces CPP — the Quebec Pension Plan, with its own QPP2 second tier.",
-      "QPIP — the Quebec Parental Insurance Plan, deducted alongside EI. You can mark a specific employee QPIP exempt on their profile.",
-      "Quebec provincial income tax — withheld to Revenu Québec using the employee’s Quebec source-deductions claim (TP-1015.3) instead of a regular provincial claim.",
-      "QHSF rate (%) — the Health Services Fund, charged on Quebec gross pay.",
-      "CNESST rate (%) — the occupational health-and-safety levy, charged on Quebec insurable earnings.",
-      "Subject to the 1% workforce skills development levy (WSDRF) — tick it if it applies; it is reconciled on the RL-1 Summary.",
-      "Open Payroll → PD7A (or the Revenu Québec remittance or Workers’ comp report) and pick the Remitting period. The tiles show what is due, the period’s due date, and whether it is Remitted or Not remitted.",
-      "Pay the agency — for the CRA, enter the totals on your PD7A statement in My Business Account; for Quebec, on the TPZ-1015.R.14 in My Account for businesses.",
-      "Select Record remittance. Choose the bank account under Paid from, set the Payment date, put the confirmation number in Reference, and select Record payment.",
-      "Open Payroll → Remittance history to see every remittance by Agency, Period, Due, Paid, Amount, and Status. Select Void on one recorded by mistake; its journal entry is reversed and the period can be recorded again.",
-      "PD7A — income tax, CPP, and EI owed to the CRA per remitting period.",
-      "Revenu Québec remittance — Quebec tax, QPP, QPIP, QHSF, and CNESST per period.",
-      "Workers’ comp — the WSIB/WCB employer assessment to remit per period.",
-      "Remittance history — every remittance recorded, with its status.",
-      "Payroll register — earnings and deductions line by line across your pay runs.",
-      "T4 / T4A / RL-1 — year-end slips with file-ready XML exports.",
-      "Record of Employment — the ROE for a departing employee.",
-      "Calculation check — the deduction engine against its reference figures."
+      "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved.",
+      "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity.",
+      "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."
     ],
     "blocks": [
       {
+        "type": "heading",
+        "text": "Set up an employee"
+      },
+      {
         "type": "paragraph",
-        "text": "Payroll runs Canadian payroll end to end: you set up each employee once, run pay on a schedule, and the app calculates every statutory deduction, posts the wages to your books, writes the cheques, and produces a pay statement for each employee. Around the pay run it also tracks hours, vacation, sick and other time off, and lets staff request leave and log time from the employee portal. Each remitting period it tells you what to send the CRA and records the payment; at year end it produces T4s and the rest. Payroll is a Canada-only feature and is turned off until you enable it. The examples below use our sample business, Demo Company Inc."
+        "text": "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved."
       },
       {
         "type": "heading",
-        "text": "Turning payroll on"
+        "text": "Calculate and post"
       },
       {
         "type": "paragraph",
-        "text": "Payroll is off by default. Switch it on for a Canadian organization and a Payroll group appears in the sidebar with Overview, Employee setup, Staff calendar, Pay runs, and a Reports section underneath (Remittance history, PD7A, Workers’ comp, T4 slips, Record of Employment, and Calculation check). The rest of the payroll reports — Payroll register, Revenu Québec remittance, T4A and RL-1 slips — sit in the Employees & Payroll group of the Reports page. The setup screens live under Settings → Payroll, with Pay schedules and Time-off policies indented beneath it."
-      },
-      {
-        "type": "paragraph",
-        "text": "To enable payroll:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Organizations and select your organization to open its edit page.",
-          "Scroll to the Features section and turn on Payroll.",
-          "Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The Payroll toggle only appears on Canadian organizations — the calculations, remittances, and slips are built around the CRA’s rules. United States and United Kingdom payroll are not part of the app today."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/overview.png",
-        "alt": "The Payroll overview page with Employee setup, Pay schedules, Pay runs, Staff calendar, and Reports cards and a getting-started checklist",
-        "caption": "The Payroll overview. The cards jump to employee setup, pay schedules, pay runs, the staff calendar, and the payroll register; an amber banner appears when banked overtime is past its deadline, and the Getting started checklist walks you through first-time setup."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Overview page (Payroll → Overview) is the hub. It tracks how many of your employees are enrolled in payroll and how many pay schedules are active, and lays out the order to set things up: create a schedule, set up each employee, run payroll, then remit. Work through it in that order the first time — after filling in the settings below."
+        "text": "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity."
       },
       {
         "type": "heading",
-        "text": "Payroll settings"
+        "text": "Pay and reverse"
       },
       {
         "type": "paragraph",
-        "text": "Settings → Payroll holds the employer-wide details that every pay run, remittance, and slip reads. Fill it in before your first run; the CRA numbers in particular are printed on the PD7A and the T4 Summary."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "CRA payroll program — your Business Number and Payroll (RP) account, and your Remittance frequency: Quarterly, Monthly (regular), Accelerated — Threshold 1 (twice monthly), or Accelerated — Threshold 2 (up to 4× monthly). The frequency sets the remitting periods on the PD7A and Revenu Québec reports, and a hint under the field spells out when each period is due (a monthly remitter pays by the 15th of the following month).",
-          "Revenu Québec source deductions — your Identification number (10 digits) and File number (RS and 4 digits, such as RS0001), as printed on your Remittance of Source Deductions and Employer Contributions. RL-1 slips for employees who work in Quebec are filed under them, so the RL-1 XML waits until both are set; leave them blank if no one works in Quebec.",
-          "Defaults — Standard annual hours (2080 by default, 52 weeks × 40 hours; used to derive a salaried employee’s hourly rate for overtime); Weekly overtime threshold (hours), so weekly hours past it are paid at 1.5× when you pull time entries into a pay run (blank means no automatic split; 44 is typical); Post banked overtime as a dollar liability, which posts banked hours to Banked Time Payable as they are earned rather than only when they are taken; and Show the team time-off calendar in the employee portal, on by default — employees see names and dates of approved time off only, never reasons or balances.",
-          "Contact & work location — the Payroll contact name, Contact email, and Contact phone the CRA can reach, and your primary Work location.",
-          "Workers’ compensation (WSIB/WCB) — one row per province with the Province, Rate / $100 of payroll, an optional Annual max ($) per worker, and your Board account #. Select Add province rate for each province you employ people in. Quebec is covered by CNESST instead, set on the organization (see Quebec payroll below).",
-          "Pay statement — what each employee’s statement shows; see Pay statements below."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Select Save at the bottom. Two setup screens — Pay schedules and Time-off policies — are indented under Settings → Payroll, and Calculation tips opens the Calculation check report."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/settings.png",
-        "alt": "The Settings → Payroll page with the CRA payroll program, Defaults, Contact & work location, Workers’ compensation, and Pay statement blocks",
-        "caption": "Settings → Payroll. The remittance frequency drives the remitting periods and due dates on the PD7A; the workers’ comp table feeds the Workers’ comp report."
-      },
-      {
-        "type": "heading",
-        "text": "Create a pay schedule"
-      },
-      {
-        "type": "paragraph",
-        "text": "A pay schedule says how often you pay — weekly, bi-weekly, semi-monthly, or monthly. It does more than set a calendar: the frequency tells the app how to annualize each pay cheque so CPP, EI, and income tax come out right. Set up one schedule for each pay cadence you run. Demo Company Inc. pays on a single Bi-weekly schedule."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create a pay schedule:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Payroll → Pay schedules — or use the Pay schedules card on the Payroll overview — and select New schedule.",
-          "Give it a Name (for example “Bi-weekly”) and choose the Frequency.",
-          "Set the Anchor period end date — the end of any one reference pay period; the app projects future periods from it.",
-          "Optionally set Pay date offset (days after period end) — how many days after a period closes that payday falls — and leave Active on.",
-          "Select Save."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Set up an employee for payroll"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every employee you pay needs a payroll profile — the province they work in, their pay rate, the claim amounts from their TD1 forms, a vacation policy, and any time-off types they earn. The app reads all of it each pay run, so you only enter it once. Employees come from the Employees area; here you enrol them in payroll. On the Employee setup list, an employee without a profile shows Set up and one with a profile shows Edit."
-      },
-      {
-        "type": "paragraph",
-        "text": "To set up an employee:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Payroll → Employee setup and select Set up next to the employee.",
-          "Under Identity, enter the Social Insurance Number, date of birth, and hire date. Leave the Termination date blank until they leave — see When an employee leaves below.",
-          "Under Pay, choose the Province of employment, a Pay schedule, and the Pay basis — Salary, Hourly, or Commission — then the annual salary, or the hourly rate and default hours per period (commission-only staff are paid from commission earnings you add on the run).",
-          "Under Tax credits (TD1), enter the Federal claim amount and the Provincial claim amount from the employee’s TD1 forms — or select Use current basic amounts to fill in this year’s basic personal amounts. Enter 0 for an employee who claims no personal amounts with you, such as on a second job (claim code 0). A partial claim, such as a newcomer’s prorated amount, is used as entered, and a claim of an earlier year’s basic amount counts as this year’s. Add an Additional tax per pay if they have asked for extra withheld.",
-          "Under Vacation & posting, pick a Vacation policy — Accrue to liability or Pay on every cheque — a Vacation rate (%) (4% by default), and a Time-off approver — the person emailed when this employee submits a leave request from the portal (leave it blank to email everyone with Payroll access). The approver does not limit who can decide: anyone with Payroll access can approve or deny the request. Leave Active for payroll on.",
-          "Under Time off, select Assign policy for each time-off policy the employee earns and give it an Opening balance, so their vacation, sick, or personal time starts from the right number. Current balances shows what they have accrued and used so far.",
-          "Optionally, under Banked overtime, turn on Allow banking overtime so the employee can bank overtime as paid time off instead of being paid it out. Enter the Written agreement date — employment standards require a written agreement, and the setup will not save without it — and leave the Bank rate on the province’s default (1.5× in most provinces, 1.0× in Alberta and Yukon) unless your agreement says otherwise. New Brunswick does not allow banking, so the switch does not appear there.",
-          "Select Save payroll setup."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/employee-setup.png",
-        "alt": "The employee payroll profile page for Jordan Avery with Send portal invite and Terminate & issue ROE buttons above the Identity, Pay, Tax credits (TD1), Vacation & posting, Banked overtime, Earnings, deductions, benefits & accruals, Time off, and Year-to-date opening balances cards",
-        "caption": "An employee’s payroll profile. The province of employment decides which deductions apply; the TD1 claim amounts set how much tax is withheld; the cards further down hold standing pay items, time-off policies, and mid-year opening balances. Send portal invite and Terminate & issue ROE sit in the header once the profile is saved."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Exemptions and special cases",
-        "text": "Most employees need none of these. If one is genuinely exempt, turn on CPP exempt (QPP exempt in Quebec), EI exempt, or Income tax exempt (no tax withheld, but the pay is still taxable; CPP and EI still apply) on the Tax credits (TD1) card and the app stops deducting it. For a status Indian employee whose employment income is exempt under section 87 of the Indian Act, turn on Indian Act exempt income instead: no tax is withheld and the T4 reports the income under code 71, not box 14. EI still applies, but CPP (QPP in Quebec) applies only if you elected coverage on form CPT124 (RR-2-V in Quebec), so without that election also turn on CPP exempt. An employee aged 65 to 70 who filed a CPT30 gets a CPT30 election date, which stops CPP from that date; CRA- or Revenu Québec-approved deductions such as a T1213 go in Authorized annual deductions. Outside Quebec you can also mark someone Workers’ comp exempt or give them a WC rate override / $100 for their rate group. Under Vacation & posting, Wage expense account points this employee’s wages at an account other than Wages & Salaries Expense. By default every deduction applies and is capped automatically once the employee reaches the annual CPP and EI maximums."
-      },
-      {
-        "type": "heading",
-        "text": "Standing earnings, deductions, benefits, and accruals"
-      },
-      {
-        "type": "paragraph",
-        "text": "Anything that recurs on every cheque beyond regular pay and vacation — a car allowance, union dues, an RRSP match, a garnishment, group insurance — lives on the Earnings, deductions, benefits & accruals card of the payroll profile. Each item posts to the ledger on every pay run and, if you tag it, flows to the right T4 box."
-      },
-      {
-        "type": "paragraph",
-        "text": "To add a standing item:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "On the employee’s payroll profile, select Add earning, Add deduction, Add benefit (an employer-paid contribution), or Add accrual.",
-          "Give it a Name and Code, and pick a Type. Choose the Calculation — Fixed $ or % of gross — and enter the Amount per pay (Employer amount per pay for a benefit) or the Percent of gross. An accrual uses a Calculation basis instead.",
-          "Tick the Tax treatment boxes that apply. A deduction has two: Pre-tax — Federal and Pre-tax — Provincial. Earnings and benefits have Taxable — Federal, Taxable — Provincial, CPP/QPP, PPIP (QPIP), EI insurable — earnings, and WCB eligible; earnings also offer EI insurable — hours, Add to net pay only, Tax as bonus, Primary earnings, Subtract from salary, Stat holiday eligible, and Stat holiday payout. Accruals have no tax treatment. The Type fills in sensible defaults.",
-          "Optionally override the account — Expense account on an earning, Liability account on a deduction, and both on a benefit or accrual. A deduction or benefit can take an Annual maximum (optional), so it stops once the yearly total is reached, and an earning, deduction, or benefit can carry a T4 box (optional) such as 20 or 40.",
-          "Leave Active on and select Save payroll setup. Turn Active off later to pause an item without losing it."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/recurring-items.png",
-        "alt": "The Earnings, deductions, benefits & accruals card with one deduction expanded to show its Type, Calculation, amount, Liability account, annual maximum, T4 box, and Pre-tax Tax treatment checkboxes",
-        "caption": "A standing deduction on the payroll profile. The Tax treatment boxes decide which source deductions the item affects; the T4 box tag carries it onto the year-end slip."
-      },
-      {
-        "type": "heading",
-        "text": "Joining mid-year"
-      },
-      {
-        "type": "paragraph",
-        "text": "If an employee was paid earlier this year by you on another system or by a previous employer, open Year-to-date opening balances, turn on This employee has prior year-to-date payroll this year, and enter the Balances as of date, their Pensionable earnings to date and Insurable earnings to date, and the CPP, CPP2, and EI premiums withheld to date (QPP, QPP2, and QPIP for a Quebec employee). Without these the app would keep deducting CPP and EI past the annual maximums."
-      },
-      {
-        "type": "heading",
-        "text": "When an employee leaves"
-      },
-      {
-        "type": "paragraph",
-        "text": "Select Terminate & issue ROE in the header of the payroll profile. Enter the Last day for which paid (Block 11) and the Reason for issuing (Block 16), then select Terminate & open ROE: the app stamps the termination date, deactivates the profile, and opens the Record of Employment report prefilled for that employee. Pay any final cheque before you terminate, so the ROE picks up every insurable hour and dollar."
-      },
-      {
-        "type": "heading",
-        "text": "Time-off policies"
-      },
-      {
-        "type": "paragraph",
-        "text": "A time-off policy is an organization-wide preset for one kind of leave — how it accrues, its annual cap, how much carries over, and whether it is paid. You build the policies once, then assign them to employees on the setup page. Balances roll forward across pay runs, so the app always knows how much vacation or sick time someone has banked. Demo Company Inc. has two: Sick leave, which accrues 1.5 hours per pay period, and Personal days, granted as 24 hours at the start of each year."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create a time-off policy:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Payroll → Time-off policies and select New policy.",
-          "Give it a Name and pick a Category — Vacation, Sick, Personal, Bereavement, Banked time, Other, or Unpaid. The category sets the colour the leave shows in on the calendars.",
-          "Choose a Unit: Hours for most leave, or Dollars for a percent-of-earnings policy like vacation pay.",
-          "Choose an Accrual method and the rate beside it (the rate label changes to match): Per pay period or Per hour worked accrue automatically on each pay run; Beginning of year and On work anniversary grant an annual lump; Manual only never auto-accrues.",
-          "Optionally set an Annual cap (the most that accrues in a year) and a Carryover max (the most that carries into the next year). Leave them blank for no limit.",
-          "Turn on Paid time off if the leave is paid, Use for new employees to assign it automatically, and Active to keep it selectable. Select Save."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/time-off-policy.png",
-        "alt": "The New time-off policy dialog with Name, Category, Unit, Accrual method, rate, Annual cap, Carryover max, and the Paid time off, Use for new employees, and Active switches",
-        "caption": "A time-off policy. The accrual method decides how the balance grows; the cap and carryover keep it in bounds; “Use for new employees” hands it to everyone automatically."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "Per-pay-period and per-hour-worked policies top up the balance every time you post a pay run. Beginning-of-year and anniversary policies are granted once a year by a nightly task (payroll:accrue-time-off), which also rolls last year’s balance over within the carryover limit — so you do not have to grant or reset anything by hand."
-      },
-      {
-        "type": "heading",
-        "text": "Time-off requests and approvals"
-      },
-      {
-        "type": "paragraph",
-        "text": "When someone wants vacation or a sick day, it flows through a two-step approval. An employee submits a request from the portal (or you record one on their behalf); a manager accepts the absence; then payroll confirms the pay treatment, which schedules the days as time entries for a pay run to pull in. Each step keeps everyone — and the books — in sync."
-      },
-      {
-        "type": "paragraph",
-        "text": "To review a request:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Time-off requests (from the Staff calendar’s Time-off requests button, or the link in the approval email). Open requests — pending, manager-approved, and approved — show first.",
-          "Select Review on a request to see the dates, hours, the approver, and a Balance check that shows how much the employee has, how much is already in flight, and what would be left.",
-          "As a manager, select Approve absence to accept it (payroll confirms pay next), or Deny.",
-          "To finish it in one step, select Approve + confirm pay; payroll users can also Confirm pay treatment on an already-accepted request.",
-          "Leave the “Schedule the days as approved time entries for payroll” switch on so the leave comes into the next pay run when you select Pull hours from time entries."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/time-off-request.png",
-        "alt": "The time-off request review panel showing dates, hours, approver, a balance check, and the Approve absence, Approve + confirm pay, and Deny buttons",
-        "caption": "Reviewing a time-off request. The balance check warns when approving would take the balance negative — it still lets you approve, but flags it."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "How leave becomes paid time",
-        "text": "Confirming the pay treatment creates an approved time entry for each working day of the request, tagged with the policy as its pay type. Nothing is paid yet: the entries wait until you select Pull hours from time entries on a pay run covering those dates. That run pays the time according to the policy (paid or unpaid), and posting it draws the matching balance down — so a five-day vacation lowers the employee’s vacation balance by five days’ worth of hours."
-      },
-      {
-        "type": "paragraph",
-        "text": "Need to enter leave for someone yourself? Select Record a request on the Time-off requests page, pick the employee, the time-off type, the dates, and the hours per day, and it enters the same approval pipeline."
-      },
-      {
-        "type": "heading",
-        "text": "The staff calendar"
-      },
-      {
-        "type": "paragraph",
-        "text": "The staff calendar (Payroll → Staff calendar) is a month grid of who is away when. Approved time off shows as a solid chip in the leave type’s colour; requests still in approval show as a dashed amber chip, so you can spot clashes before you say yes."
-      },
-      {
-        "type": "paragraph",
-        "text": "To use the staff calendar:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Payroll → Staff calendar. Use the arrows or Today to move between months.",
-          "Filter by a single employee or a single leave type, or hide in-flight requests with the Show pending toggle.",
-          "Select a day to open its panel, then approve or deny the requests on that day right from the calendar."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/staff-calendar.png",
-        "alt": "The staff calendar month grid with employee absence chips, colour-coded by leave type, the employee and type filters, the Show pending toggle, and the Time-off requests button",
-        "caption": "The staff calendar. Solid chips are approved absences; dashed amber chips are requests still waiting on a decision. The Time-off requests button opens the approval queue."
-      },
-      {
-        "type": "heading",
-        "text": "Time tracking and pay types"
-      },
-      {
-        "type": "paragraph",
-        "text": "Hourly staff (and anyone with overtime or time off to record) can log their hours, and you bring those hours into the pay run instead of typing them in. Every entry carries a Pay type that tells payroll how to treat it."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Pay type list starts with the wage types every organization has — Regular pay, Overtime (1.5×), Overtime (2×), and Stat holiday pay — adds Overtime (bank the hours) once any active employee is set up to bank overtime, and ends with one entry for each active time-off policy (for Demo Company Inc., Personal days and Sick leave). A wage type prices the hours by its multiplier; a time-off type pays according to the policy and draws that balance down. In the list of entries, regular hours show simply as Regular."
-      },
-      {
-        "type": "paragraph",
-        "text": "To record time for an employee:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the Time entries page. It has no sidebar entry: add /time-entries after your organization’s address (for Demo Company Inc., /demo/time-entries).",
-          "Select Log time, pick the Employee, the Date, the Hours, and the Pay type, and add a Description or a Class / project if you use them. Turn on Billable to a customer and pick the Customer, a Service item, and a Rate / hour to bill the hours on later.",
-          "Entries an employee logs from the portal’s My time page arrive as Pending. Approve or reject each one from its row, or tick several and select Approve selected. Filter the list by status, employee, customer, or pay type.",
-          "Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/time-entries.png",
-        "alt": "The Time entries page with status, employee, customer, and pay type filters, a Log time button, and rows showing hours, pay type, billable customer, and Approved, Paid, and Billed badges",
-        "caption": "The Time entries page. Approve pending hours here; the Paid and Billed badges show which entries a pay run or an invoice has already consumed."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "The employee portal",
-        "text": "Employees with a portal login get a My time page to log hours, a Time off page that shows their balances and lets them request leave (with a live “what would be left” projection), their pay statements, and — unless you turn it off under Settings → Payroll — a team calendar of who else is away. They only ever see the pay types and time-off types that apply to them. To give someone access, add an email address to their record and select Send portal invite in the header of their payroll profile. See\n Employee portal \n for what they see there."
-      },
-      {
-        "type": "heading",
-        "text": "Run payroll"
-      },
-      {
-        "type": "paragraph",
-        "text": "A pay run pays a group of employees for one pay period. You pick the period and who is in it, the app calculates everyone’s deductions, you review the numbers, and then you post the run to your books and write the cheques."
-      },
-      {
-        "type": "paragraph",
-        "text": "To run payroll:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Payroll → Pay runs and select New pay run.",
-          "Choose the Pay schedule and the Pay from bank account. The Period start, Period end, and Pay date fill in from the schedule — edit any of them, or select Reset to schedule to put them back. A click anywhere in a date field opens the calendar.",
-          "Tick the employees to include, and enter hours for anyone paid hourly — or select Pull hours from time entries to bring in their approved, unpaid hours for the period; weekly hours past the overtime threshold in Settings → Payroll are split out as overtime at 1.5×.",
-          "For anything extra this period, select Add earning under the employee: Overtime (1.5×), Overtime (2×), Overtime (bank the hours), Bonus, Retroactive pay, Commission, Sick pay, Stat holiday pay, Taxable allowance, or Other earnings. Hourly types take hours; the rest take an amount. Bonuses and retroactive pay are taxed by the CRA’s bonus method rather than as ordinary period income.",
-          "Select Calculate. The app computes gross pay and every deduction and opens the pay run for review. (Save draft keeps it without calculating.)",
-          "Check each line — Gross, CPP, EI, Fed tax, Prov tax, and Net. Use Adjust on a line to override any single deduction, or Recalculate after a change; Edit takes you back to the form.",
-          "Select Post pay run to record the wages, deductions, and employer cost in the general ledger. Each employee’s annual CPP, EI, QPP, and QPIP maximums count every posted pay run and every calculated one that comes before it (by pay date, then the order the runs were created), so runs post in that order: the app holds a run back until an earlier calculated run for the same employees is posted or saved back as a draft, and asks you to recalculate when another run was posted or voided after this one was calculated.",
-          "Select Write cheques, confirm the Bank account, and enter the Starting cheque number. One cheque is written per employee with positive net pay, numbered sequentially. Select Print beside any cheque for pre-printed cheque stock, or Void a single cheque to reverse just its bank entry if you misprint one.",
-          "Select Stub on any line to open that employee’s pay statement — see Pay statements below."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/pay-run.png",
-        "alt": "A posted pay run showing per-employee Gross, CPP, EI, Fed tax, Prov tax, and Net with a Stub button on each row, Gross, Deductions, Net pay, and Employer cost tiles across the top, and the Cheques table beneath",
-        "caption": "A posted pay run. The tiles total gross, deductions, net pay, and employer cost; each row breaks down one employee’s cheque and opens their pay statement; the Cheques table lists what was written."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What posting a pay run does to your books",
-        "text": "Posting writes one balanced journal entry dated the pay date. It debits Wages & Salaries Expense (or the employee’s wage account override) for gross pay, debits the employer-cost accounts for the employer’s share of CPP or QPP, EI, and QPIP plus any workers’ comp, QHSF, and CNESST, and — under an Accrue to liability vacation policy — debits Vacation Pay Expense. It credits a payable for each statutory deduction (CPP Payable, EI Payable, Income Tax Payable, and their Quebec counterparts), Vacation Payable, the liability account of each standing deduction and benefit, and Net Pay Clearing for every employee’s net pay. The bank is not touched yet: each cheque you write afterwards debits Net Pay Clearing and credits the bank, so every payroll cheque reconciles on its own. A run moves Draft → Calculated → Posted → Paid (once every cheque is posted), or to Void if you Void it, which reverses the whole journal entry. The app will not void a run while any of its cheques is still posted: Void each cheque in the Cheques table first (the run drops back from Paid to Posted), then Void the run."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Taking vacation you have accrued",
-        "text": "Under Accrue to liability, vacation pay is expensed as it is earned: each run debits Vacation Pay Expense, credits Vacation Payable, and adds to the employee’s vacation pay balance. When they take that vacation — on a time-off policy whose Code is vacation, or on a Dollars policy of its own — the pay is still paid and taxed as gross pay, but the part their balance covers is charged to Vacation Payable (or the policy’s own liability account) instead of to wages, and their balance goes down by the same amount. A policy named Vacation is given that code automatically; for any other name, enter vacation as its Code. A salaried employee’s salary keeps paying through vacation, so the hours taken, at their hourly rate, are settled the same way. Pay beyond what has accrued is still paid, and is expensed as wages: the dollar balance stops at zero, though the hours balance can go below it. Voiding the run puts it all back. Under Pay on every cheque nothing accrues, so the vacation pay on each cheque is simply wages."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "One person edits a record at a time",
-        "text": "If a teammate already has a pay run, an employee’s payroll setup, or a pay schedule or time-off policy open for editing, you see who is editing instead of the form, and Post pay run, Write cheques, Recalculate, Adjust, and Void wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
-      },
-      {
-        "type": "heading",
-        "text": "Pay statements"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every province requires a written statement with each pay, and the app produces one per employee per run. Once a run is calculated, each line on the pay run page has a Stub button that opens the employee’s pay statement as a PDF in a new tab; on a run that is not yet posted it is watermarked PREVIEW — not yet posted. The statement lists Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current column and a YTD column, then Gross, Deductions, and Net pay, and names the employment-standards legislation it follows. Employees can download the same statement from the employee portal."
-      },
-      {
-        "type": "paragraph",
-        "text": "To choose what a statement shows, open Settings → Payroll and scroll to Pay statement. Turn on Federally regulated employer only if you are a bank, telecom, interprovincial carrier, or similar — the statement then follows the Canada Labour Code Part III instead of the province’s standards. Under Optional items, untick anything you would rather not print: Year-to-date (YTD) columns, Employer-paid benefits & accruals section, Pay rate, Hours, Employer address, or Employee occupation / job title — all six are on by default. The panel beneath lists what your organization’s own province (or the Canada Labour Code, if you are federally regulated) always requires. Each statement follows the rules of the province where that employee works, and anything that province requires prints even if you untick it. Select Save."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/pay-statement.png",
-        "alt": "A rendered pay statement PDF for Jordan Avery showing the Earnings, Employer-paid benefits & accruals, and Deductions tables with Current and YTD columns and the Net pay summary",
-        "caption": "A pay statement opened from the Stub button. The YTD columns and the employer-paid section are optional; the required items for the employee’s province always print."
-      },
-      {
-        "type": "heading",
-        "text": "What the app calculates"
-      },
-      {
-        "type": "paragraph",
-        "text": "For each employee on a pay run, the deduction engine works out:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "CPP — Canada Pension Plan, including the second-tier CPP2 above the higher earnings threshold, capped at the annual maximum.",
-          "EI — Employment Insurance, capped at the annual maximum.",
-          "Federal and provincial income tax — from the TD1 claim amounts and the pay frequency, with any Additional tax per pay added on top.",
-          "Vacation and other time off — accrued to a liability account or paid out on the cheque, at the rate on each policy and the employee’s profile.",
-          "Standing items — every active earning, deduction, benefit, and accrual on the profile, with its tax treatment applied.",
-          "Employer cost — the employer’s matching CPP and EI, workers’ comp, and any employer-paid benefits, so you can see the true cost of the run, not just the net pay."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Year-to-date totals carry across pay runs (and start from the Year-to-date opening balances you entered for anyone who joined mid-year), so the annual CPP and EI maximums are respected automatically — an employee who has already hit the ceiling stops having it deducted."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Check the math against the CRA",
-        "text": "The Calculation check report (Payroll → Calculation check) runs the deduction engine against a matrix of reference cases and shows where each figure lands: Cases verified, Reference values matched, Awaiting a reference, and an overall Passing or Failing status. CPP, CPP2, and EI are verified to the exact cent against the CRA’s formulas. The income-tax figures are computed by the same engine, but a number of their reference values are still marked Awaiting a reference until they are confirmed against the CRA’s Payroll Deductions Online Calculator — so check a sample cheque against PDOC before you rely on the tax withholdings. The same check runs from the command line as php artisan payroll:verify-calculations, which fails on any mismatch."
-      },
-      {
-        "type": "heading",
-        "text": "Tax rates and effective dates"
-      },
-      {
-        "type": "paragraph",
-        "text": "The app carries the CRA Payroll Deductions Formulas (T4127) tables for CPP, EI, and federal and provincial income tax, plus Quebec’s QPP, QPIP, and Quebec-EI figures. The CRA revises these every January 1, and again on July 1 when a budget changes the rules mid-year. Each pay run automatically uses the table in effect on its pay date, so a June and a July cheque in the same year can be calculated on different rates without you doing anything."
-      },
-      {
-        "type": "table",
-        "columns": [
-          "Effective",
-          "What changed"
-        ],
-        "rows": [
-          [
-            "January 1, 2025",
-            "Baseline 2025 tables — CPP (YMPE $71,300) and EI ($65,700), and the 2025 federal and provincial income-tax brackets (T4127 120th edition)."
-          ],
-          [
-            "July 1, 2025",
-            "Federal lowest tax rate cut from 15% to 14%; Alberta’s new 8% bracket on the first $60,000 (prorated); Manitoba’s basic personal amount frozen; PEI and Saskatchewan basic personal amounts raised (121st edition)."
-          ],
-          [
-            "January 1, 2026",
-            "Indexed brackets and amounts; CPP YMPE $74,600 and EI maximum $68,900; Quebec’s QPP rate cut to 6.30% and QPIP rate cut with a higher $103,000 ceiling (122nd edition)."
-          ],
-          [
-            "July 1, 2026",
-            "British Columbia’s lowest rate raised (prorated); Newfoundland and Labrador’s basic personal amount increased; PEI’s new bracket on income over $200,000 (123rd edition)."
-          ]
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "Quebec’s provincial income-tax brackets come from Revenu Québec (TP-1015) rather than the CRA. A few minor adjustments are intentionally left out. Ontario’s low-income tax reduction and Alberta’s supplemental tax credit are not applied, so a little extra is withheld, which the employee recovers when they file. Manitoba’s basic personal amount is not phased out for incomes between $200,000 and $400,000, so a very high earner there may have slightly too little withheld. British Columbia’s low-income tax reduction is applied. A pay run uses the latest table on or before its pay date, but never a table from an earlier year: the CRA issues new tables every January 1, so a pay run dated January 1, 2027 or later can’t be calculated or posted until the 2027 tables are added to the app — the pay run says so instead of withholding at 2026 rates. Update the app before your first pay run of a new year. Pay dates before January 1, 2025 cannot be calculated at all."
-      },
-      {
-        "type": "heading",
-        "text": "Quebec payroll"
-      },
-      {
-        "type": "paragraph",
-        "text": "Quebec runs its own parallel system, and the app handles it automatically. Set an employee’s Province of employment to Quebec and their deductions switch from the federal set to the Quebec one — there is nothing extra to configure on the pay run itself. Demo Company Inc.’s Camille Tremblay is set up this way."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "QPP replaces CPP — the Quebec Pension Plan, with its own QPP2 second tier.",
-          "QPIP — the Quebec Parental Insurance Plan, deducted alongside EI. You can mark a specific employee QPIP exempt on their profile.",
-          "Quebec provincial income tax — withheld to Revenu Québec using the employee’s Quebec source-deductions claim (TP-1015.3) instead of a regular provincial claim."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Two of the Quebec amounts are employer levies you set once on the organization, because they apply to the whole Quebec payroll rather than to one person. Open Settings → Organizations → your organization, scroll to Quebec payroll (it appears once Payroll is on), and enter:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "QHSF rate (%) — the Health Services Fund, charged on Quebec gross pay.",
-          "CNESST rate (%) — the occupational health-and-safety levy, charged on Quebec insurable earnings.",
-          "Subject to the 1% workforce skills development levy (WSDRF) — tick it if it applies; it is reconciled on the RL-1 Summary."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/revenu-quebec.png",
-        "alt": "The Revenu Québec — Payroll remittance report showing Quebec income tax withheld, total QPP, total QPIP, employer levies (QHSF + CNESST), the total remittance due, and a Record remittance button",
-        "caption": "The Revenu Québec remittance brings together Quebec tax, QPP, QPIP, and the QHSF and CNESST employer levies for the period, with the TPZ-1015.R.14 total to remit."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "Leave the QHSF and CNESST rates at 0 if you have no Quebec employees or no levy to pay — nothing Quebec-specific is calculated until an employee’s province of employment is set to Quebec."
-      },
-      {
-        "type": "heading",
-        "text": "Remittances and year-end slips"
-      },
-      {
-        "type": "paragraph",
-        "text": "Each payroll report reads straight from your posted pay runs, so they are always in step with what you actually paid. Pick the year (or the remitting period, for remittances) and the figures fill in. The app never sends money to an agency; you pay the CRA or Revenu Québec the way you normally do, then record the payment here so the payables clear and Remittance history stays complete."
-      },
-      {
-        "type": "paragraph",
-        "text": "To record a remittance:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Payroll → PD7A (or the Revenu Québec remittance or Workers’ comp report) and pick the Remitting period. The tiles show what is due, the period’s due date, and whether it is Remitted or Not remitted.",
-          "Pay the agency — for the CRA, enter the totals on your PD7A statement in My Business Account; for Quebec, on the TPZ-1015.R.14 in My Account for businesses.",
-          "Select Record remittance. Choose the bank account under Paid from, set the Payment date, put the confirmation number in Reference, and select Record payment.",
-          "Open Payroll → Remittance history to see every remittance by Agency, Period, Due, Paid, Amount, and Status. Select Void on one recorded by mistake; its journal entry is reversed and the period can be recorded again."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/record-remittance.png",
-        "alt": "The PD7A report with the Record remittance dialog open, showing the period and amount to the CRA, the Paid from bank account, Payment date, Reference, and Record payment button",
-        "caption": "Recording a PD7A remittance. The dialog carries the period’s total; you supply the bank account, the date you paid, and the CRA confirmation number."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What recording a remittance does to your books",
-        "text": "Recording a remittance posts a journal entry that debits the statutory payables the period’s pay runs built up — CPP Payable, EI Payable, and Income Tax Payable for the CRA; the QPP, QPIP, Quebec income tax, QHSF, and CNESST payables for Revenu Québec; Workers’ Compensation Payable for the board — and credits the bank account you paid from. A period that already has a Paid remittance for that agency cannot be recorded twice."
-      },
-      {
-        "type": "table",
-        "columns": [
-          "Report",
-          "What it is for",
-          "Exports"
-        ],
-        "rows": [
-          [
-            "PD7A",
-            "The income tax withheld (federal plus provincial), CPP, and EI you owe the CRA for a remitting period, with Record remittance.",
-            "CSV, PDF"
-          ],
-          [
-            "Revenu Québec remittance",
-            "The Quebec tax, QPP, QPIP, QHSF, and CNESST you owe Revenu Québec, with Record remittance.",
-            "CSV, PDF"
-          ],
-          [
-            "Workers’ comp",
-            "The WSIB/WCB employer assessment to remit for a period, at each province’s rate from Settings → Payroll (Quebec is covered by CNESST instead), with Record remittance.",
-            "CSV"
-          ],
-          [
-            "Remittance history",
-            "Every remittance you have recorded, by agency and period, with its status and a Void action.",
-            "—"
-          ],
-          [
-            "Payroll register",
-            "Per-employee earnings, deductions, employer cost, and net for the posted pay runs in a date range.",
-            "CSV, PDF, Excel"
-          ],
-          [
-            "T4 slips",
-            "Year-end employment-income slips for each employee. Finalize locks the year’s amounts as issued and publishes the slips to the employee portal; you can unlock later to amend.",
-            "All slips (PDF), Slips CSV, T4 Summary PDF, CRA XML (e-file); T4 PDF per employee"
-          ],
-          [
-            "T4A slips",
-            "Year-end fees-for-services slips for vendors you mark for T4A. Totals posted bill payments, posted cheques, and posted pay-now expenses to each contractor in the year; only totals over $500 show unless you switch on Show below $500.",
-            "CSV, PDF, CRA XML (e-file)"
-          ],
-          [
-            "RL-1 slips",
-            "Quebec year-end employment-income slips, with the same Finalize step; the Summary reconciles the WSDRF levy.",
-            "Slips CSV, RL-1 Summary PDF, Revenu Québec XML (e-file); RL-1 PDF per employee"
-          ],
-          [
-            "Record of Employment",
-            "The ROE for an employee who has left — pick the Employee, the Reason for issuing (Block 16), and the Last day paid (Block 11); Terminate & issue ROE opens it prefilled. Transcribe the blocks into Service Canada’s ROE Web, or upload the ROE Web XML there with Upload a Payroll Extract File: the ROE arrives as a draft for you to check and submit, since the app does not submit it. The XML needs your CRA payroll account and payroll contact from Settings → Payroll.",
-            "ROE Web XML, Download worksheet (PDF)"
-          ],
-          [
-            "Calculation check",
-            "A live check that the CPP/EI/tax engine matches its reference figures — see Check the math against the CRA above.",
-            "—"
-          ]
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Before you file T4 or T4A XML",
-        "text": "The CRA files T4 and T4A slips under your payroll (RP) program account, so Settings → Payroll needs your Business Number and Payroll (RP) account, the payroll contact’s name, phone, and email, and the Employer-offered dental benefits code (T4 box 45 — override it on an employee’s payroll setup when theirs differs). Until those are set, or while a SIN on file fails the CRA check digit, the T4 and T4A pages list what to fix and won’t download the CRA XML. Upload the file through Internet File Transfer, signed in to My Business Account or with a web access code under that same payroll account; a representative using Represent a Client also enters their RepID in Settings → Payroll."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/payroll/pd7a.png",
-        "alt": "The PD7A remittance report for a remitting period showing income tax, CPP, and EI owed to the CRA, the Not remitted status with its due date, the Record remittance button, and the per-run breakdown",
-        "caption": "The PD7A remittance. Run it each remitting period to see exactly what to send the CRA, then record the payment from the same screen."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "File-ready exports",
-        "text": "Most reports keep their exports under a Download button; Workers’ comp has a single CSV button, and Record of Employment has separate ROE Web XML and Download worksheet buttons. T4 and RL-1 produce both the printable slips and the XML file the CRA and Revenu Québec accept for electronic filing, so a small employer can prepare and file year-end slips without separate software."
-      },
-      {
-        "type": "heading",
-        "text": "Reports tied to this area"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "PD7A — income tax, CPP, and EI owed to the CRA per remitting period.",
-          "Revenu Québec remittance — Quebec tax, QPP, QPIP, QHSF, and CNESST per period.",
-          "Workers’ comp — the WSIB/WCB employer assessment to remit per period.",
-          "Remittance history — every remittance recorded, with its status.",
-          "Payroll register — earnings and deductions line by line across your pay runs.",
-          "T4 / T4A / RL-1 — year-end slips with file-ready XML exports.",
-          "Record of Employment — the ROE for a departing employee.",
-          "Calculation check — the deduction engine against its reference figures."
-        ]
+        "text": "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."
       }
     ]
   },
@@ -10740,7 +8575,7 @@ export const docPages: DocPage[] =
       "An invoice that is issued automatically posts exactly as one you post by hand: it debits Accounts Receivable for the total and credits the revenue account on each line, with any sales tax credited to its own tax account. If a line uses an inventory-tracked item, posting also reduces the quantity on hand and books its cost to cost of goods sold. The generated invoice takes the next invoice number in sequence; open it afterwards if you need to change the number, and the app will insist it stays unique.",
       "Automation applies to invoice schedules only. A vendor bill schedule always generates a draft for you to review and post — there is no auto-post option, because you decide when a bill is approved for payment.",
       "Issue and email only sends to a customer who has an email address on file and whose Email invoices to this customer switch is turned on — and that switch is off for every new customer. Open the customer, go to the Payment & billing tab, and switch it on under Email preferences. When either condition is missing, the invoice is still posted but nothing is sent, and the app does not warn you; the invoice simply sits in the Generated documents table unsent. If an automatic post would land in a locked period, the app leaves that invoice as a draft (which is never emailed) and keeps the run going instead of failing. The default email wording comes from Settings → Invoices.",
-      "A background task runs once a day at 2:00 a.m. UTC and generates every document that has come due, following each schedule's automation setting: draft, post, or post-and-email. It judges \"today\" by your organization's own time zone, and in Canada 2:00 a.m. UTC falls on the previous evening — around 10 p.m. in Toronto or 7 p.m. in Vancouver during daylight time. So a document due on the 1st is generated on the evening of the 1st, local time, not first thing that morning. The same run also generates your recurring journal entries (see Accounting → Recurring (memorized) journal entries ). Tax is recalculated at generation time, so a rate change automatically flows through to future documents. To see what a schedule has produced, open the schedule: its Generated documents table links to each invoice or bill. The link only runs that way — an invoice or bill does not show which schedule created it.",
+      "A background task runs once a day at 2:00 a.m. UTC and generates every document that has come due, following each schedule's automation setting: draft, post, or post-and-email. It judges \"today\" by your organization's own time zone, and 2:00 a.m. UTC falls on the previous evening in the continental US — around 10 p.m. in New York and 7 p.m. in Los Angeles during daylight time. So a document due on the 1st is generated on the evening of the 1st, local time, not first thing that morning. The same run also generates your recurring journal entries (see Accounting → Recurring (memorized) journal entries ). Tax is recalculated at generation time, so a rate change automatically flows through to future documents. To see what a schedule has produced, open the schedule: its Generated documents table links to each invoice or bill. The link only runs that way — an invoice or bill does not show which schedule created it.",
       "If the scheduler misses a few days, or a schedule starts with a date in the past, it catches up the missed occurrences rather than skipping them — up to 60 in a single run, with anything beyond that picked up the following night. On a catch-up that generates several invoices at once, a post-and-email schedule posts them all but emails only the most recent one, so a backdated start date does not blast the customer with a stack of messages.",
       "You do not have to wait for the nightly run. Open an Active schedule and select Generate now to create its next occurrence immediately, dated for the Next run date. It follows the same automation setting as a scheduled run, counts as that occurrence — Generated goes up by one and Next run moves on a period — and drops you straight into the new invoice's or bill's edit form. If the schedule's contact or a line account no longer exists, Generate now tells you so instead of creating anything.",
       "Everything you can change about a schedule after it is saved lives in the Actions menu on its page.",
@@ -10933,7 +8768,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A background task runs once a day at 2:00 a.m. UTC and generates every document that has come due, following each schedule's automation setting: draft, post, or post-and-email. It judges \"today\" by your organization's own time zone, and in Canada 2:00 a.m. UTC falls on the previous evening — around 10 p.m. in Toronto or 7 p.m. in Vancouver during daylight time. So a document due on the 1st is generated on the evening of the 1st, local time, not first thing that morning. The same run also generates your recurring journal entries (see Accounting → Recurring (memorized) journal entries ). Tax is recalculated at generation time, so a rate change automatically flows through to future documents. To see what a schedule has produced, open the schedule: its Generated documents table links to each invoice or bill. The link only runs that way — an invoice or bill does not show which schedule created it."
+        "text": "A background task runs once a day at 2:00 a.m. UTC and generates every document that has come due, following each schedule's automation setting: draft, post, or post-and-email. It judges \"today\" by your organization's own time zone, and 2:00 a.m. UTC falls on the previous evening in the continental US — around 10 p.m. in New York and 7 p.m. in Los Angeles during daylight time. So a document due on the 1st is generated on the evening of the 1st, local time, not first thing that morning. The same run also generates your recurring journal entries (see Accounting → Recurring (memorized) journal entries ). Tax is recalculated at generation time, so a rate change automatically flows through to future documents. To see what a schedule has produced, open the schedule: its Generated documents table links to each invoice or bill. The link only runs that way — an invoice or bill does not show which schedule created it."
       },
       {
         "type": "paragraph",
@@ -11054,17 +8889,12 @@ export const docPages: DocPage[] =
       "Posted Accounts Receivable lines that are not tied to a customer — usually the residue of an import or a manual journal entry. The report lets you select those lines and assign them to a customer in bulk, so receivables that were sitting against the control account without a name get attributed correctly and show up on the right statement.",
       "Per-agency tax collected on your sales versus the input tax credits you claimed on purchases, for a chosen period. Each row shows the agency, its payable account, tax collected on sales, tax paid (ITC), and the net owing — what you remit to the agency. A negative net owing means the agency owes you a refund. Select a Collected on sales or Paid (ITC) figure to open the line-by-line breakdown behind it. This report is the source of truth when filing a sales-tax return.",
       "The Sales Tax report feeds the Tax returns workflow — its collected, paid, and net-owing figures are exactly the numbers you file. When you file a period, a tax return captures it as a permanent record, and the lines and dates of bills and invoices touching that period become read-only to protect the filed numbers. See\n Tax returns for how to file a period, record remittances, and reopen a filing.",
-      "For UK organizations, the VAT Return report works out the nine boxes of your HMRC VAT return for a quarter — VAT due on sales (Box 1), VAT reclaimed on purchases (Box 4), the net to pay or reclaim (Box 5), and the ex-VAT value of your sales and purchases (Boxes 6 and 7, in whole pounds). Boxes 6 and 7 count every line coded to a VAT rate, including zero-rated and exempt ones; lines with no tax code are treated as outside the scope of VAT. Boxes 2, 8 and 9 only apply to Northern Ireland trade in goods with the EU and show as zero. It opens on your last complete quarter and exports to CSV. A UK tax return shows the same nine boxes and freezes them when you file. The report does not appear for Canadian or US organizations.",
-      "How each box is worked out is set out on\n United Kingdom & VAT .",
-      "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record. The report does not appear for Canadian organizations.",
+      "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record.",
       "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Cheques, ACH and wire payments always count.",
       "These reports slice your activity by who, what, and which seller, so you can spot your best customers, your top-selling items, and where the money goes. They live in the Sales, Purchases, and Inventory groups.",
       "On Sales by Rep, each rep’s name is a link. Select it to open that rep’s own report for the same period. The View control offers two layouts: Accounts & documents (the default) groups the rep’s invoices and credit memos under each revenue account with a subtotal per account and a link on every Doc #; Accounts only collapses that to one row per revenue account, ordered by account code so it reads like a mini Income Statement. The Accounts only view also accepts the Compare control, adding Prior, Change, and % Change columns you can show or hide with Columns. Only invoices and credit memos carry a rep, so sales receipts are not included, and the drill-down’s total always ties back to the rep’s row on the summary. Select All reps to return.",
       "When your organization is set up as a non-profit, a Non-profit group appears with statements that follow the accounting standards for not-for-profit organizations (ASNPO) — presenting net assets by class rather than owner’s equity:",
       "Turn on membership or fundraising and matching groups appear too. Membership adds a Membership Roster of every member with their level and term, plus Dues Revenue by Level. Fundraising adds Donations by Donor, Donations by Fund (once you track funds), and a Grants Summary. Demo Community Society shows both. See\n Members and Fundraising for the workflows that feed these reports.",
-      "The Accountant & Taxes group gathers the reports your accountant reaches for at year-end. The Trial Balance and General Ledger covered above live here too, alongside the CRA-format schedules. Which of these you see depends on how the organization is set up, so the schedule that matches your filing is the one that appears:",
-      "The GIFI Statement’s Download menu also offers a GIFI file for tax software (.gfi): the standard file that DT Max, Taxprep, ProFile, TaxCycle, and Pro Tax import Schedule 100 and Schedule 125 from, so the figures arrive on the T2 without retyping. Set the period to the fiscal year, and give every account under Unassigned accounts a GIFI line first — the file is refused while one is missing, because the return would not balance. Amounts keep their cents, which the tax software rounds to dollars, and totals such as Total assets are left for it to compute. Notes to the financial statements are not included; add them in the tax software.",
-      "Payroll has its own set of reports — the payroll register, PD7A and Revenu Québec remittances, T4, T4A and RL-1 slips, the Record of Employment, and more — under the Employees & Payroll group when payroll is turned on. See the\n Payroll guide for those.",
       "A timeline of every change made inside the organization — who did what, when, and what changed. Only owners see it. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, cheques, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered.",
       "The Lists group holds plain reference exports rather than financial statements: an Account List (every account with its type, currency, and balance), a Customer Contact List, and a Vendor Contact List (names, contact details, terms, and open balances). All three hide inactive records until you switch on Include inactive, and the two contact lists have a Search box that matches name, company, or email. They are handy for a quick directory or a spreadsheet hand-off, and can be memorized, emailed, and printed like any other report.",
       "If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-company group takes you to the same place.",
@@ -11122,10 +8952,6 @@ export const docPages: DocPage[] =
       "Statement of Financial Position — the non-profit balance sheet: assets, liabilities, and net assets by class.",
       "Statement of Operations — revenue and expenses with the excess (or deficiency) of revenue over expenses for the period.",
       "Statement of Changes in Net Assets — opening to closing net assets by class, with the period’s surplus and any transfers between funds.",
-      "GIFI Statement (corporations) — your balance sheet (S100) and income statement (S125) mapped to the CRA’s General Index of Financial Information codes for the T2 corporate return.",
-      "T5013 Partnership — the partnership GIFI schedules plus the income allocation across partners.",
-      "T2125 Business Activities (sole proprietors) — the statement of business or professional activities, including the capital cost allowance (CCA) schedule.",
-      "T3010 Summary (registered charities) — the receipted donations, revenue, expenditures, and balance-sheet totals you need for the annual charity information return.",
       "Go to Settings → Combined reports and select New group.",
       "Give the group a name and tick the two to ten organizations you want to combine. Each one shows its currency beside its name.",
       "Select Create. The app auto-maps the members’ accounts by account code: accounts that share a code go onto one combined line, and an account whose code no other member uses gets its own line.",
@@ -11592,23 +9418,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "heading",
-        "text": "VAT Return (UK only)"
-      },
-      {
-        "type": "paragraph",
-        "text": "For UK organizations, the VAT Return report works out the nine boxes of your HMRC VAT return for a quarter — VAT due on sales (Box 1), VAT reclaimed on purchases (Box 4), the net to pay or reclaim (Box 5), and the ex-VAT value of your sales and purchases (Boxes 6 and 7, in whole pounds). Boxes 6 and 7 count every line coded to a VAT rate, including zero-rated and exempt ones; lines with no tax code are treated as outside the scope of VAT. Boxes 2, 8 and 9 only apply to Northern Ireland trade in goods with the EU and show as zero. It opens on your last complete quarter and exports to CSV. A UK tax return shows the same nine boxes and freezes them when you file. The report does not appear for Canadian or US organizations."
-      },
-      {
-        "type": "paragraph",
-        "text": "How each box is worked out is set out on\n United Kingdom & VAT ."
-      },
-      {
-        "type": "heading",
         "text": "1099 Summary (US only)"
       },
       {
         "type": "paragraph",
-        "text": "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record. The report does not appear for Canadian organizations."
+        "text": "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record."
       },
       {
         "type": "paragraph",
@@ -11675,28 +9489,6 @@ export const docPages: DocPage[] =
       {
         "type": "heading",
         "text": "Accountant and tax filings"
-      },
-      {
-        "type": "paragraph",
-        "text": "The Accountant & Taxes group gathers the reports your accountant reaches for at year-end. The Trial Balance and General Ledger covered above live here too, alongside the CRA-format schedules. Which of these you see depends on how the organization is set up, so the schedule that matches your filing is the one that appears:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "GIFI Statement (corporations) — your balance sheet (S100) and income statement (S125) mapped to the CRA’s General Index of Financial Information codes for the T2 corporate return.",
-          "T5013 Partnership — the partnership GIFI schedules plus the income allocation across partners.",
-          "T2125 Business Activities (sole proprietors) — the statement of business or professional activities, including the capital cost allowance (CCA) schedule.",
-          "T3010 Summary (registered charities) — the receipted donations, revenue, expenditures, and balance-sheet totals you need for the annual charity information return."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The GIFI Statement’s Download menu also offers a GIFI file for tax software (.gfi): the standard file that DT Max, Taxprep, ProFile, TaxCycle, and Pro Tax import Schedule 100 and Schedule 125 from, so the figures arrive on the T2 without retyping. Set the period to the fiscal year, and give every account under Unassigned accounts a GIFI line first — the file is refused while one is missing, because the return would not balance. Amounts keep their cents, which the tax software rounds to dollars, and totals such as Total assets are left for it to compute. Notes to the financial statements are not included; add them in the tax software."
-      },
-      {
-        "type": "paragraph",
-        "text": "Payroll has its own set of reports — the payroll register, PD7A and Revenu Québec remittances, T4, T4A and RL-1 slips, the Record of Employment, and more — under the Employees & Payroll group when payroll is turned on. See the\n Payroll guide for those."
       },
       {
         "type": "heading",
@@ -12348,7 +10140,6 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "This page is for whoever runs the LineLedger server — the person who installed it with Docker or on a Laravel Forge host and who is on the hook when a release comes out. It stays at the level of what to run and why. Everyone else on the team can skip it: the pages under Settings cover what an organization Owner can do from inside the app.",
       "There are two supported ways to run LineLedger. With Docker, one prebuilt image runs the web app, the queue worker, and the scheduler as three containers beside a MySQL database, and everything below assumes you are in the folder holding your docker-compose.yml and .env. On Laravel Forge (or any bare-metal Laravel host), the same commands run from the site directory with php artisan in front of them. The queue worker matters in both: organization backups, restores, recurring documents, reminders, and the emails LineLedger sends on an organization’s behalf — invoices, statements, invitations, portal sign-in links — are queued jobs, and without a worker they simply wait. Only the account emails (confirming an email address and resetting a password) and the operator alerts go out straight away — the failed-job and crashed-task alerts sent to OPS_ALERT_EMAIL, and the ledger-integrity, security, and exchange-rate alerts sent to LEDGER_INTEGRITY_ALERT_EMAIL, SECURITY_ALERT_EMAIL, and EXCHANGE_RATE_HEALTH_ALERT_EMAIL — so a failed job or a crashed scheduled task still gets reported. A worker that has simply stopped does not: its jobs wait without ever failing, and nothing sends an alert, so check now and then that the worker is running.",
-      "APP_KEY in your .env encrypts sessions, cookies, and the few secrets stored in the database — employees’ SINs and each user’s two-factor secret and recovery codes; PASSKEYS_USER_HANDLE_SECRET anchors every passkey your users have registered (left unset, it falls back to APP_KEY). Neither can be regenerated. Restore a database under a different APP_KEY and the books, contacts, documents, and user accounts all come back, but every employee SIN and two-factor secret is unrecoverable and everyone is signed out; a rotated passkey secret silently invalidates every passkey. Keep a copy of .env with every backup, and never rotate either value as part of an upgrade.",
       "Everything LineLedger knows is in three places, and a complete backup of an installation means all three:",
       "On Docker, docker compose down -v deletes every named volume the stack declares in one go — the database (dbdata) and the storage volume, along with Caddy’s certificate store and the Redis and MinIO data if you use those. Nothing under a plain docker compose down or a container restart touches them, but treat -v as “erase the installation”. Backups written to BACKUP_DIR survive it because that is a folder on the host, not a volume.",
       "LineLedger has two kinds of backup, and they answer different questions. An organization backup is a ZIP an Owner creates from Settings → Backup & Export inside the app. It holds every record scoped to that one organization — chart of accounts, transactions, attachments, settings, and API keys — and it is built by the queue worker, so it shows as Pending, then Running, then Ready, and each Download link works for one hour. Its purpose is portability: an Owner can upload it on any LineLedger server, using Restore from backup on the organization picker or the Restore from a backup option in the new-organization wizard, and get a brand-new organization with themselves as Owner. It is the right tool for moving one organization between servers or handing an accountant an archive.",
@@ -12364,7 +10155,6 @@ export const docPages: DocPage[] =
       "If you would rather see a dry run first, or keep the container boot short, set MIGRATE_ON_BOOT=false in .env before you bring the stack up. The app container then starts on the existing database without touching it and prints the command to run: docker compose exec app php artisan app:upgrade. Do it straight away — until you do, the site is serving new code against the old database schema.",
       "To upgrade a Forge installation:",
       "app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.",
-      "Take the backup first — it is the only way back. One of 1.2.0’s migrations moves Canadian organizations in British Columbia and Yukon that were left on US Pacific time onto America/Vancouver and America/Whitehorse, and it cannot be reversed. Another sets every existing organization’s document language to English. The release adds no new backfills, so app:upgrade runs the migrations and the same two backfills as 1.1.0; finish with app:upgrade --verify as usual. On a bare-metal host, check that PHP has the intl extension, which 1.2.0 requires, and that the server’s time-zone data is current enough to keep British Columbia on UTC−7 all year. UPGRADING.md lists the behaviour changes that are on by default.",
       "Two housekeeping items are not part of app:upgrade. php artisan storage:check proves each file-storage role (attachments, logos, backups) can be written and read back, which is worth a run after any change to disks or S3 settings. And php artisan proof:generate rebuilds the public /verification page from the current code; nothing runs it for you, so add it to your deploy script or run it after each upgrade if you publish that page.",
       "A rollback is a restore of the backup you took before the upgrade, onto the previous release’s code. Re-pinning the old version on its own is not enough — that runs old code against a newer database — and you should never use migrate:rollback on a live ledger: its reverse steps drop columns and tables that now hold data, and some changes cannot be reversed at all. Anything entered after the backup was taken is lost either way, so decide quickly.",
       "To roll back a Docker installation:",
@@ -12413,8 +10203,6 @@ export const docPages: DocPage[] =
       "BRAND_FOOTER_OWNER is the name in the footer’s copyright line — whoever operates this installation.",
       "BRAND_SHOW_PROJECT_LINKS=false drops the version link and the AGPL-3.0, Source, and Legal links from the footer, leaving the copyright line and a plain version number. Read the note in config/brand.php first: the Source link is how the app offers its source code to the people using it, which section 13 of the AGPL-3.0 requires of anyone running a modified version as a network service. Hiding the link does not remove that obligation.",
       "SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.",
-      "APP_LOCALE sets the default language — en or fr — for anyone who has not picked one, and for documents of an organization or customer with no language set. It ships as en.",
-      "APP_REGION (CA, US, or GB) picks which LineLedger marketing site the footer’s Legal link points to and, when files are on S3, which bucket region storage:check expects (ca-central-1 for CA, eu-west-2 for GB). Left blank it follows the host name: .ca is Canada, .uk is the United Kingdom, anything else the United States. It has nothing to do with the country of the organizations you host — any installation can hold Canadian, US, and UK organizations side by side.",
       "APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher shown to signed-out visitors only appears on those hosts, so on your own domain you never need to change them.",
       "CHANGELOG.md \n — the release notes: what was added, changed, and fixed in each version, newest first. The footer’s version link opens that release’s page on GitHub rather than this file.",
       "UPGRADING.md \n — the operator’s guide: one section per release listing what you have to do about it. Each section says how to back up first, gives the Docker and Forge steps, explains what the migrations and backfills touch, lists behaviour changes that are on by default, and spells out the rollback for that version.",
@@ -12430,12 +10218,6 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "There are two supported ways to run LineLedger. With Docker, one prebuilt image runs the web app, the queue worker, and the scheduler as three containers beside a MySQL database, and everything below assumes you are in the folder holding your docker-compose.yml and .env. On Laravel Forge (or any bare-metal Laravel host), the same commands run from the site directory with php artisan in front of them. The queue worker matters in both: organization backups, restores, recurring documents, reminders, and the emails LineLedger sends on an organization’s behalf — invoices, statements, invitations, portal sign-in links — are queued jobs, and without a worker they simply wait. Only the account emails (confirming an email address and resetting a password) and the operator alerts go out straight away — the failed-job and crashed-task alerts sent to OPS_ALERT_EMAIL, and the ledger-integrity, security, and exchange-rate alerts sent to LEDGER_INTEGRITY_ALERT_EMAIL, SECURITY_ALERT_EMAIL, and EXCHANGE_RATE_HEALTH_ALERT_EMAIL — so a failed job or a crashed scheduled task still gets reported. A worker that has simply stopped does not: its jobs wait without ever failing, and nothing sends an alert, so check now and then that the worker is running."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "The two values you can never lose",
-        "text": "APP_KEY in your .env encrypts sessions, cookies, and the few secrets stored in the database — employees’ SINs and each user’s two-factor secret and recovery codes; PASSKEYS_USER_HANDLE_SECRET anchors every passkey your users have registered (left unset, it falls back to APP_KEY). Neither can be regenerated. Restore a database under a different APP_KEY and the books, contacts, documents, and user accounts all come back, but every employee SIN and two-factor secret is unrecoverable and everyone is signed out; a rotated passkey secret silently invalidates every passkey. Keep a copy of .env with every backup, and never rotate either value as part of an upgrade."
       },
       {
         "type": "heading",
@@ -12600,12 +10382,6 @@ export const docPages: DocPage[] =
         "text": "app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going."
       },
       {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Upgrading from 1.1.0 to 1.2.0",
-        "text": "Take the backup first — it is the only way back. One of 1.2.0’s migrations moves Canadian organizations in British Columbia and Yukon that were left on US Pacific time onto America/Vancouver and America/Whitehorse, and it cannot be reversed. Another sets every existing organization’s document language to English. The release adds no new backfills, so app:upgrade runs the migrations and the same two backfills as 1.1.0; finish with app:upgrade --verify as usual. On a bare-metal host, check that PHP has the intl extension, which 1.2.0 requires, and that the server’s time-zone data is current enough to keep British Columbia on UTC−7 all year. UPGRADING.md lists the behaviour changes that are on by default."
-      },
-      {
         "type": "paragraph",
         "text": "Two housekeeping items are not part of app:upgrade. php artisan storage:check proves each file-storage role (attachments, logos, backups) can be written and read back, which is worth a run after any change to disks or S3 settings. And php artisan proof:generate rebuilds the public /verification page from the current code; nothing runs it for you, so add it to your deploy script or run it after each upgrade if you publish that page."
       },
@@ -12729,8 +10505,6 @@ export const docPages: DocPage[] =
           "BRAND_FOOTER_OWNER is the name in the footer’s copyright line — whoever operates this installation.",
           "BRAND_SHOW_PROJECT_LINKS=false drops the version link and the AGPL-3.0, Source, and Legal links from the footer, leaving the copyright line and a plain version number. Read the note in config/brand.php first: the Source link is how the app offers its source code to the people using it, which section 13 of the AGPL-3.0 requires of anyone running a modified version as a network service. Hiding the link does not remove that obligation.",
           "SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.",
-          "APP_LOCALE sets the default language — en or fr — for anyone who has not picked one, and for documents of an organization or customer with no language set. It ships as en.",
-          "APP_REGION (CA, US, or GB) picks which LineLedger marketing site the footer’s Legal link points to and, when files are on S3, which bucket region storage:check expects (ca-central-1 for CA, eu-west-2 for GB). Left blank it follows the host name: .ca is Canada, .uk is the United Kingdom, anything else the United States. It has nothing to do with the country of the organizations you host — any installation can hold Canadian, US, and UK organizations side by side.",
           "APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher shown to signed-out visitors only appears on those hosts, so on your own domain you never need to change them."
         ]
       },
@@ -12807,7 +10581,6 @@ export const docPages: DocPage[] =
       "The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a Company group for the organization you are working in (Invoices, Tax & filing, Payroll, Currencies, Inventory, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:\n Reports , Tax returns , Payroll , and Lists .",
       "Your profile holds the Name and Email used to sign in and to deliver account notifications. It is account-level — the same no matter which organization you are working in. If you change your email, the page shows “Your email address is unverified” with a link to re-send the verification email until you confirm the new address.",
       "To update your profile:",
-      "Profile also holds your Interface language — English, Français, or Default, the server’s default language. It changes the app for you alone; what your customers receive follows the organization’s and each customer’s document language. See\n Languages .",
       "Settings → Security gathers everything about how you sign in: Update password, Two-factor authentication, Passkeys, and Browser sessions, followed by the API keys panel for the organization you are working in and the Authorized applications panel for your whole account (see API keys below). Two-factor authentication is TOTP-based — you pair an authenticator app and enter a rotating code at sign-in. Passkeys let you sign in without a password using your device’s fingerprint, face, or PIN.",
       "Opening Settings → Security or an organization’s edit page is a sensitive step, so the app first checks it is really you. If two-factor authentication is on, you land on a Confirm your identity screen and enter a fresh code from your authenticator app — or select “confirm using a recovery code” — and the confirmation lasts 15 minutes. A passkey does not satisfy this check, and neither does a device you asked the app to remember at sign-in. If you do not use two-factor, the app asks for your password instead.",
       "To turn on two-factor authentication:",
@@ -12817,7 +10590,6 @@ export const docPages: DocPage[] =
       "Owners and Admins can make two-factor authentication mandatory for an organization. On its edit page, turn on “Require two-factor authentication for owners & admins” and save. Every Owner and Admin is then prompted to set up 2FA before they can use that organization; lower-privilege roles such as Accountant and Custom members are unaffected.",
       "Settings → Organizations lists every organization you belong to, and a New organization button that asks for an Organization name, Country, province or state, Base currency, and Timezone. Each organization keeps its own books, contacts, and reports; organizations never share data. The button at the end of each row opens the edit page: Edit organization for Owners and Admins, View organization (read-only) for everyone else. See\n Creating a company \n for the full setup wizard and for restoring an organization from a backup.",
       "The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.",
-      "The same block holds the Document language: the language of the organization’s invoices, invoice emails, and customer payment portal for every customer who has no language of their own (see\n Languages ). A UK organization also has a Company number field for its Companies House number, which prints on invoices and other forms beneath the VAT number (see\n United Kingdom & VAT ).",
       "The organization switcher at the top of the sidebar lists your organizations under an Organizations heading, with a check mark on the current one. Choosing another opens it in a new browser tab — the tab you were in stays on the organization you were in — so you can keep two sets of books open side by side. The same menu ends with New organization.",
       "At the bottom of the edit page, Owners see a Delete company section. Select Delete company and type the organization’s name to confirm. It disappears for every member at once, but it is not erased on the spot — a site administrator can still restore it or purge it permanently (see\n Site administration ). An organization badged Personal on the Organizations list cannot be deleted.",
       "Invite teammates to an organization and control what each can reach. Beyond the role, every member has section access: an Owner or Admin sees everything, an Accountant sees the books, and a Custom member is granted only the specific areas you choose — Customers, Vendors, Banking, Reports, and so on. People only see the sidebar sections they have access to, and the app blocks the rest even by direct link.",
@@ -12830,16 +10602,12 @@ export const docPages: DocPage[] =
       "What your teammates see while you are editing:",
       "To take over a record someone else is editing (Owners and Admins only):",
       "Saving and leaving the page releases the record straight away — pressing Escape to go back counts as leaving, too. If someone closes the tab, loses their connection or their computer goes to sleep, the lock expires on its own about 2 minutes after the page was closed. A page left open without any typing or clicking pauses editing after 15 minutes, so the record is free for others; select Continue editing to pick up where you left off, as long as nobody else opened or changed the record in the meantime.",
-      "The same rule applies outside the web app. Integrations using the API get a 423 response while a record is being edited and should retry a little later, and never see who is editing — see the\n API documentation . Employees updating their address or TD1 amounts in the\n employee portal \n are asked to try again in a few minutes while someone is editing their employee record, or to reload if it was opened or changed by someone else while their page was open.",
       "Between the address block and the Features list, the organization edit page carries a handful of preferences that shape day-to-day bookkeeping. Most save with the form’s Save button; Show tips and the two AI switches apply the moment you use them.",
       "The AI assistant writes (MCP) block sits alongside these and is covered under AI assistant below. For what the daily insight shows and the per-person switch that hides it, see\n Insights ; for printing cheques, see\n Banking .",
       "Not every organization needs every module. The Features section of the edit page switches modules on or off: Employees, Payroll, Inventory, Fixed assets, Estimates, Sales orders, Purchase orders, Recurring invoices, Recurring bills, Classes and Locations (the two reporting dimensions), Budgets, Membership, and — when the Fundraising section is available to your organization — Donations & grants. Turning a feature off simply hides its sidebar entries and forms; it never deletes data, so you can turn it back on later and find everything intact. Fund accounting is not here: it lives in the Non-profit & charity block described below.",
       "To turn a feature on or off:",
       "Owners and Admins can set a closing date that freezes every transaction on or before it, so a finished period cannot be changed by accident. The control lives in the Close the books section of the edit page: select Close the books (or Change lock date once one is set), pick a Lock date — a click anywhere in the field opens the calendar, and leaving it blank removes the lock — enter Your account password, and select Confirm. Every change is recorded in the audit log. See\n Accounting → Period locking \n for exactly what it protects.",
       "A period lock is not the same as an edit lock: the period lock freezes every transaction dated on or before the closing date for everyone until an Owner or Admin moves the date, while an edit lock only stops two people changing the same record at the same moment and clears itself when the editor is done.",
-      "You choose a Country — Canada, the United States, or the United Kingdom — when you create an organization. The choice shapes a lot: the starting chart of accounts, the seeded tax codes and tax agency, the default payment methods, the currency, and even the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT, Province vs. State vs. Nation, Postal Code vs. ZIP Code vs. Postcode). Because changing it would invalidate posted history, the country is permanent once the organization is created.",
-      "Organization type — how your organization is legally structured — is set on the edit page and determines which CRA returns apply and how equity is presented. It too can be set only once: pick it from the Organization type list and save, and from then on the block shows the type with a note that it cannot be changed. Choosing a non-profit type reveals a Non-profit & charity block with a Legal structure (Unincorporated association, Non-profit corporation, or Registered charity), a CRA charity registration number when the structure requires one — your Business Number with RR program account, needed to issue official donation receipts and file the T3010 — and a Contribution accounting method. The Restricted fund method adds a Fund accounting switch, which tags transaction lines with a fund and seeds a default General Fund when turned on. Changing the contribution method only affects how new restricted contributions are recorded and how statements present — it never reclassifies existing entries. Demo Community Society is set up this way; see\n Fundraising .",
-      "Canadian organizations with Payroll turned on also see a Quebec payroll block — QHSF rate (%), CNESST rate (%), and the WSDRF levy switch — for employer levies remitted to Revenu Québec; leave the rates at 0 if you have no Quebec employees.",
       "The edit page carries two branding controls. The Sidebar branding section sets the badge shown above the organization switcher: a Display name (leave it blank to use the Company name), Initials with your own Text color and Background color, or a Logo (PNG, JPG, or SVG up to 2 MB) that replaces the initials.",
       "The Document logo section is a separate Logo image for your printed and PDF documents — invoices, estimates, and the rest — where it prints in place of the organization name. Logo height on documents (px) controls how large it appears (48–80 px is recommended), and if you leave the image blank the sidebar logo is used instead.",
       "Settings → Inventory holds the organization-wide inventory defaults: the costing method (weighted average or FIFO) and the default inventory-asset and cost-of-goods-sold accounts that new tracked items inherit. The costing method locks as soon as any item records its first stock movement, so set it before you begin trading. See\n Inventory \n for per-item tracking.",
@@ -12860,7 +10628,6 @@ export const docPages: DocPage[] =
       "To create a backup:",
       "A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members are matched by email address where they already have an account on the server, and anything recorded by someone who is not matched is attributed to you.",
       "API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations.",
-      "Employee SINs are encrypted again with this server’s key as they are restored, so they come back readable whichever server made the backup. If a SIN could not be read when the backup was made, the preview says so and that employee comes back without one; enter it again on their payroll profile.",
       "Inbox email comes back switched off, so mail sent to the original organization’s forwarding address never reaches the restored one; turn on Accept documents by email in Settings → Inbox email for a new address. Invitations that were never accepted come back expired, as do proposals from an AI assistant still waiting to be confirmed, so invite those people or ask the assistant again. The restored organization is not connected to Stripe, and card payments taken through Stripe keep the Stripe payment id in their reference.",
       "To restore a backup into a new organization:",
       "See\n Creating a company \n for the new-organization wizard.",
@@ -12975,16 +10742,6 @@ export const docPages: DocPage[] =
         ]
       },
       {
-        "type": "paragraph",
-        "text": "Profile also holds your Interface language — English, Français, or Default, the server’s default language. It changes the app for you alone; what your customers receive follows the organization’s and each customer’s document language. See\n Languages ."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/profile.png",
-        "alt": "The Profile settings page with Name and Email fields, the Interface language list, a Save button, and the Delete account section below",
-        "caption": "The Profile page. The Delete account section at the bottom permanently removes your account and everything it owns."
-      },
-      {
         "type": "heading",
         "text": "Security"
       },
@@ -13074,10 +10831,6 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below."
-      },
-      {
-        "type": "paragraph",
-        "text": "The same block holds the Document language: the language of the organization’s invoices, invoice emails, and customer payment portal for every customer who has no language of their own (see\n Languages ). A UK organization also has a Company number field for its Companies House number, which prints on invoices and other forms beneath the VAT number (see\n United Kingdom & VAT )."
       },
       {
         "type": "heading",
@@ -13208,10 +10961,6 @@ export const docPages: DocPage[] =
         "text": "Saving and leaving the page releases the record straight away — pressing Escape to go back counts as leaving, too. If someone closes the tab, loses their connection or their computer goes to sleep, the lock expires on its own about 2 minutes after the page was closed. A page left open without any typing or clicking pauses editing after 15 minutes, so the record is free for others; select Continue editing to pick up where you left off, as long as nobody else opened or changed the record in the meantime."
       },
       {
-        "type": "paragraph",
-        "text": "The same rule applies outside the web app. Integrations using the API get a 423 response while a record is being edited and should retry a little later, and never see who is editing — see the\n API documentation . Employees updating their address or TD1 amounts in the\n employee portal \n are asked to try again in a few minutes while someone is editing their employee record, or to reload if it was opened or changed by someone else while their page was open."
-      },
-      {
         "type": "heading",
         "text": "Bookkeeping and dashboard preferences"
       },
@@ -13283,18 +11032,6 @@ export const docPages: DocPage[] =
       {
         "type": "heading",
         "text": "Country, organization type and jurisdiction"
-      },
-      {
-        "type": "paragraph",
-        "text": "You choose a Country — Canada, the United States, or the United Kingdom — when you create an organization. The choice shapes a lot: the starting chart of accounts, the seeded tax codes and tax agency, the default payment methods, the currency, and even the wording the app uses (Cheque vs. Check, GST/HST vs. Sales Tax vs. VAT, Province vs. State vs. Nation, Postal Code vs. ZIP Code vs. Postcode). Because changing it would invalidate posted history, the country is permanent once the organization is created."
-      },
-      {
-        "type": "paragraph",
-        "text": "Organization type — how your organization is legally structured — is set on the edit page and determines which CRA returns apply and how equity is presented. It too can be set only once: pick it from the Organization type list and save, and from then on the block shows the type with a note that it cannot be changed. Choosing a non-profit type reveals a Non-profit & charity block with a Legal structure (Unincorporated association, Non-profit corporation, or Registered charity), a CRA charity registration number when the structure requires one — your Business Number with RR program account, needed to issue official donation receipts and file the T3010 — and a Contribution accounting method. The Restricted fund method adds a Fund accounting switch, which tags transaction lines with a fund and seeds a default General Fund when turned on. Changing the contribution method only affects how new restricted contributions are recorded and how statements present — it never reclassifies existing entries. Demo Community Society is set up this way; see\n Fundraising ."
-      },
-      {
-        "type": "paragraph",
-        "text": "Canadian organizations with Payroll turned on also see a Quebec payroll block — QHSF rate (%), CNESST rate (%), and the WSDRF levy switch — for employer levies remitted to Revenu Québec; leave the rates at 0 if you have no Quebec employees."
       },
       {
         "type": "heading",
@@ -13481,10 +11218,6 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations."
-      },
-      {
-        "type": "paragraph",
-        "text": "Employee SINs are encrypted again with this server’s key as they are restored, so they come back readable whichever server made the backup. If a SIN could not be read when the backup was made, the preview says so and that employee comes back without one; enter it again on their payroll profile."
       },
       {
         "type": "paragraph",
@@ -13679,7 +11412,7 @@ export const docPages: DocPage[] =
       "A ticket is Open whenever it is your turn: when it is new, and again whenever the user replies — even to a Resolved ticket — because a user reply always reopens it and emails the site admins. Answered means the ball is in the user’s court. The Support badge in the portal navigation counts Open tickets, so a clear badge means nothing is waiting on you.",
       "Companies lists every organization on the platform, including deleted ones, with its Name, Slug (the part of the address after /), Owner, Members count, Created date, and Status — Active, Personal (an organization flagged as someone’s personal one, which its owner cannot delete from inside the app), or Deleted. Search by name or slug, filter by All, Active, or Deleted, and select Manage to open the detail page. This is a directory and lifecycle page: it does not open the organization’s books, and there is no way to browse a tenant’s transactions from the portal.",
       "The detail page opens with an Identity card — Slug, Owner, Created, and Country — followed by Payroll access and the Danger zone. All companies takes you back to the list.",
-      "The Payroll access switch grants payroll to this one organization even while the platform-wide Payroll section is turned off under Feature toggles, and it counts as the organization’s own payroll opt-in too, so their owner does not have to turn anything on. When it is on, the card shows Enabled and records when it was granted and by whom; switch it off to remove the override. Because it stands in for the owner’s opt-in, it still matters while the Payroll section is on for everyone: it turns payroll on for this organization even if its owner never switched it on. Payroll is Canadian-only, so the override does nothing for an organization set up for another country.",
+      "The Payroll access switch grants payroll to this one organization even while the platform-wide Payroll section is turned off under Feature toggles, and it counts as the organization’s own payroll opt-in too, so their owner does not have to turn anything on. When it is on, the card shows Enabled and records when it was granted and by whom; switch it off to remove the override. Because it stands in for the owner’s opt-in, it still matters while the Payroll section is on for everyone: it turns payroll on for this organization even if its owner never switched it on.",
       "Removing an organization is a two-step affair, and only the first step is reversible. Mark as deleted takes the organization offline without destroying anything; Delete permanently, which is only offered once it is marked deleted, destroys it for good. When an owner deletes their own organization from its settings page, it takes exactly the same first step, so it shows up here as Deleted and you can restore or purge it from this page.",
       "To mark an organization as deleted:",
       "Nothing is destroyed at this stage. The ledger, documents, files, memberships, and roles all stay put, the organization is counted under Deleted companies on Overview, and a red Deleted banner with the date appears at the top of its detail page.",
@@ -13964,7 +11697,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Payroll access switch grants payroll to this one organization even while the platform-wide Payroll section is turned off under Feature toggles, and it counts as the organization’s own payroll opt-in too, so their owner does not have to turn anything on. When it is on, the card shows Enabled and records when it was granted and by whom; switch it off to remove the override. Because it stands in for the owner’s opt-in, it still matters while the Payroll section is on for everyone: it turns payroll on for this organization even if its owner never switched it on. Payroll is Canadian-only, so the override does nothing for an organization set up for another country."
+        "text": "The Payroll access switch grants payroll to this one organization even while the platform-wide Payroll section is turned off under Feature toggles, and it counts as the organization’s own payroll opt-in too, so their owner does not have to turn anything on. When it is on, the card shows Enabled and records when it was granted and by whom; switch it off to remove the override. Because it stands in for the owner’s opt-in, it still matters while the Payroll section is on for everyone: it turns payroll on for this organization even if its owner never switched it on."
       },
       {
         "type": "heading",
@@ -14081,508 +11814,27 @@ export const docPages: DocPage[] =
     "slug": "tax-returns",
     "title": "Tax returns",
     "heading": "Tax returns",
-    "subheading": "Record tax filings and the payments you make against them.",
+    "subheading": "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts.",
     "paragraphs": [
-      "A tax return records a filing with a tax agency — for a Canadian organization, typically a CRA GST/HST return — for a single period, tracking what you collected and what you paid (your input tax credits), the net owing, and any payment you make against it. Its figures are drawn straight from the journal entries in the period, so the return always reflects what is actually in your books. The examples below use our sample business, Demo Company Inc.",
-      "Tax returns live in the Reports area. Open Reports → All Reports from the sidebar and select Tax Returns under the Sales Tax heading. The list leads with the Period end and the Return # — the number opens the return’s page — followed by the Agency, the Period, the Collected, Paid, and Net amounts, and the Status: Draft, Filed, or Void. Filter by status, or search by return number or agency name. A draft shows its figures as of its last save; filing recalculates them from the ledger.",
-      "Select the star on the Tax Returns card in the Reports hub (Add to favorites) and a Tax Returns shortcut pins to your sidebar, so you do not have to dig through Reports each time you file.",
-      "LineLedger does not keep a deadline calendar or send filing reminders — you record each filing as a tax return at the time you file it with the agency. To see which CRA returns your organization is responsible for, open Settings → Tax & filing. The page opens with a Your organization panel showing your Type and Legal tier, then Forms you file: one card per return, marked Primary or Information return, with the form code, its name, a short description, a note on when it applies, and a CRA form page link to the CRA’s own page. Most cards also have an Open report button that jumps to the matching report in the Reports hub. The exception is the T1044 non-profit information return — listed beside the T2 for a non-profit corporation, and on its own for an unincorporated association — which the app does not prepare, so its card has only the CRA form page link. If no CRA income-tax return is generated for your organization type, the page says so and points you at the Sales Tax report instead.",
-      "Settings → Tax & filing is for Canadian organizations only — the entry appears in the Settings menu only when your organization is set up in Canada. A United States organization files sales tax returns exactly the same way — the Tax returns list keeps its heading, and only the line beneath it changes, reading “Filed Sales Tax and other tax returns” instead of “Filed GST/HST and other tax returns” — but it has no CRA forms page.",
-      "A return starts as a draft so you can review the numbers before committing them. The app reads your posted journal entries for the period and lists every line that contributes, so you can check the figures against what the agency expects. The lines come from the agency’s payable account — the account each of its tax codes collects into — so the agency you pick must have one. Agencies are set up under Settings → Lists → Tax codes, where a new agency gets a payable account created for it automatically; see\n Lists .",
-      "To file a tax return:",
-      "A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, or back-dating a transaction that uses that agency’s tax codes inside the filed period is refused, so the snapshot stays a faithful record of what you reported.",
-      "An adjustment changes the return by any amount before you file it. Each one has a Type, an Account, an Amount, and a Memo. Collected and ITC adjustments add to that box — enter a negative amount to lower it. Other covers everything else on the return: a collector’s commission, a bank fee, or a balance carried from an earlier period. Its amount is signed by its effect on the net owing, so a commission you keep is negative.",
-      "The Account decides what filing does with it. Coded to the agency’s payable account, listed first as “no ledger entry”, an adjustment only changes the return — use it for an amount that is already in the ledger, such as a small underpayment left over from last period. Coded to any other account, filing posts it against the payable account. A −100.00 commission coded to a PST Commission Income account posts debit PST Payable 100.00, credit PST Commission Income 100.00. When you later pay the agency, the payment debits PST Payable for the net owing, adjustments included.",
-      "The Reconciliation panel sets the return beside the agency’s payable account in the general ledger. On the ledger side it starts from the Opening balance on the first day of the period, then adds the Payments and refunds made in the period, the tax Collected and the ITCs, and any lines you left off the return, to reach the Balance at the end of the period. It then adds the adjustments filing will post, giving the Balance after filing. The Difference is that balance less the return’s Net owing. When last period’s payment didn’t clear the account exactly, the leftover shows up here as the difference; add it as an Other adjustment on the payable account and the difference comes to 0.00.",
-      "A payment to the agency is not tax, so it never counts on the return. That covers a payment recorded against a return, and a cheque, expense, deposit, or journal entry that moves money straight between the payable account and a bank or credit card. It appears only in the reconciliation, listed under the panel. One case looks like a payment but isn’t: a cheque that pays nothing but customs GST. Add its amount as an ITC adjustment on the payable account to claim it.",
-      "You cannot file two returns that overlap for the same agency. If a filed return already covers part of the period, filing is refused — void the existing return first, or adjust your dates so the periods do not overlap. Only filed returns count, so overlapping drafts are allowed while you work.",
-      "Only a saved draft is locked. If a teammate already has one open on the Edit form, you see who is editing instead of the form, and Owners and Admins can take over. File new return has no saved record yet, so it is never locked — two people can open it at once. The return’s page shows a banner naming who is editing it, with a Take over editing button for Owners and Admins, and while they hold the lock File return and Void are refused straight away with a message — try again once they are done. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void.",
-      "Below the header, four tiles show Collected, Paid (ITCs), Adjustments, and Net owing, and the table lists the lines on the return with their Date, Entry #, Document, Bucket, and Amount. For a draft these are worked out live from the ledger and recalculate until you file; for a filed return they are the frozen snapshot. Any adjustments follow in their own table — a filed return links to the journal entry they posted — and then the Reconciliation panel. Beneath them the agency’s registration number appears when one is on file, followed by your Notes. Only a draft can be edited; a filed return is frozen, so to change one, void it and file a new return.",
-      "Every Entry # in the snapshot table is a link. It opens the invoice, bill, or cheque behind the line, or the journal entry itself for anything else — a sales receipt, an expense, a manual entry — so you can check a figure without leaving the return.",
-      "Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason.",
-      "A UK organization’s return page also shows the nine boxes of the HMRC VAT return, worked out live on a draft and frozen when you file, and its tiles read Paid (Input VAT) rather than Paid (ITCs). See\n United Kingdom & VAT .",
-      "Once a return is filed, record the money you send the agency (or the refund you receive) so it clears the tax payable and moves through your bank. Payments can only be recorded against filed returns. When the net is owing the button reads Record payment and the form is headed Record tax payment; when the return is in a refund position it reads Record refund and the form is headed Record tax refund.",
-      "To record a payment:",
-      "A payment to the agency debits the agency’s Tax Payable account for the net amount, debits the expense account you chose for any penalty, interest, or commission, and credits your bank for the total that leaves it. A refund reverses this: it debits your bank for the total received, credits Tax Payable for the net, and credits an income account for any interest received. The bank leg is labelled Tax payment (or Tax refund) followed by your Notes, so the bank register row says which remittance it was. Like any other transaction, a payment dated on or before your closing date is refused — see\n Accounting → Period locking .",
-      "Recording a payment lands on its own page, headed Tax payment (or Tax refund) and its number, with a link back to the return, the agency, and the date beneath. Badges show Posted, a GL entry link that opens the journal entry it created, and Ref: with your reference. Two cards show the Bank account (with the Method, if you picked one) and the Direction. The table beneath breaks the money down — Net tax remitted (or Net tax refunded), then Penalty, Interest paid or Interest received, and Commission, each with the code of the account it posted to — and totals it as Total through bank. A Posted stamp records when and by whom.",
-      "A return takes one payment at a time — while a posted payment exists, the Record payment button is hidden. Made a mistake? Open the payment and select Void: the app posts a reversing journal entry, marks the payment Void with a stamp of who voided it and when, and the return’s Record payment button comes back so you can record a corrected one.",
-      "A return moves through three statuses: Draft → Filed → Void. A draft can still be edited from Actions → Edit, and its numbers keep recalculating from your journal entries. Filing freezes the snapshot, posts any adjustments coded to other accounts, locks the period for that agency, and unlocks Record payment. Voiding reverses the adjustments’ journal entry on its original date (refused if that date is on or before your closing date), marks the return Void, keeps the snapshot rows for your audit trail, and unlocks the period so you can post in it again.",
-      "To void a filed return:",
-      "A voided return cannot be reopened. To correct a filing, void it and file a new return for the period — the voided one no longer counts for the overlap check. Voiding a return leaves any payment posted against it in place; void the payment separately if it should not stand.",
-      "Tax returns lean on the figures you can see any time on the\n Sales tax report , which shows the tax collected and the input tax credits paid, ready for filing. See\n Reports \n for the full list of financial statements and tax reports.",
-      "Integrations can file and void returns and post payments through the API — see\n API .",
-      "Open the Tax returns list and select File new return.",
-      "The Return # is filled in for you — TR-000001, then counting up. You can type your own, but it must be unique within the organization — a duplicate is refused when you save.",
-      "Choose the Tax agency you are filing with. Only active agencies are listed.",
-      "Set the Period start and Period end. The form defaults to the previous calendar quarter; change the dates to match your filing period. A click anywhere in a date field opens the calendar.",
-      "Review the Preview. The Collected, Paid (ITCs), Adjustments, and Net owing tiles total the return, and the table lists each line on it with its Date, Entry #, Document, Bucket, and Amount. Tax on an invoice or sales receipt is Collected, and a credit memo lowers it; tax on a bill, cheque, or expense is Paid — an input tax credit — and a vendor credit lowers it. A manual journal entry is classified by which side of the payable account it hit. An empty period reads “No transactions in this period for this agency.”",
-      "Uncheck Include on any line you want to leave out. Excluded lines fade out and the tiles update as you toggle them.",
-      "Add any adjustments — a correction to the tax collected or the ITCs, a collector’s commission, a fee — with Add adjustment. See Adjustments and the reconciliation below.",
-      "Check the Reconciliation panel beneath: the return’s net owing beside what the agency’s payable account will hold once you file. The Difference should be 0.00. If it isn’t and you are sure of the return, tick File with a difference to accept it.",
-      "Add an optional Filing reference (the government confirmation number) and any Notes.",
-      "Select Save draft to come back to it later, or File return and confirm to lock in the snapshot. Either way you land on the return’s page, where a saved draft can also be filed later.",
-      "Open the filed return and select Record payment (or Record refund).",
-      "The Payment # (TRP-000001 and counting, editable and unique like any document number) and the Payment date (today) are filled in for you. The Bank account defaults to your first bank account — change it if the money moves through a different one. Optionally pick a Payment method and type a Reference (the confirmation or tracking number).",
-      "Under Amounts, the Net tax payment (Net tax refund on a refund) is pre-filled with the return’s net — adjust it if you are paying a different amount.",
-      "If they apply, enter a Penalty, Interest paid, or Commission / processing fee. Each amount you enter reveals its own selector — Penalty account, Interest account, or Commission account — listing your expense accounts, and you must pick one before the payment can be recorded. The commission here is a fee paid on top of the remittance; a collector’s commission you keep belongs on the return as an adjustment instead. On a refund the only extra is Interest received, which needs an Interest income account.",
-      "Add Notes if you like — they appear on the bank register row for this payment.",
-      "Check the Total moving through bank, then select Record payment (or Record refund) and confirm. It posts to your books immediately and opens the payment’s page.",
-      "Open the return and choose Void from the Actions menu.",
-      "In the Void tax return dialog, type a Reason — it is required.",
-      "Select Confirm void. The page confirms that the period is unlocked.",
-      "Sales Tax — per-agency tax collected on sales versus input tax credits claimed on purchases, ready for filing. Its Download menu offers CSV, Excel, and PDF, and the per-agency drill-down has its own Download — tax returns themselves have no export or print, so this is where to get a file.",
-      "Audit Logs — the Accounting tab records each return filed or voided and each payment posted (with a snapshot of its journal entry) or voided, with who did it and when.",
-      "GIFI Statement, T2125 Business Activities, T5013 Partnership, and T3010 Summary — CRA income-tax figures for Canadian organizations, where applicable; Settings → Tax & filing tells you which."
+      "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts.",
+      "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."
     ],
     "blocks": [
       {
-        "type": "paragraph",
-        "text": "A tax return records a filing with a tax agency — for a Canadian organization, typically a CRA GST/HST return — for a single period, tracking what you collected and what you paid (your input tax credits), the net owing, and any payment you make against it. Its figures are drawn straight from the journal entries in the period, so the return always reflects what is actually in your books. The examples below use our sample business, Demo Company Inc."
+        "type": "heading",
+        "text": "Prepare a return"
       },
       {
         "type": "paragraph",
-        "text": "Tax returns live in the Reports area. Open Reports → All Reports from the sidebar and select Tax Returns under the Sales Tax heading. The list leads with the Period end and the Return # — the number opens the return’s page — followed by the Agency, the Period, the Collected, Paid, and Net amounts, and the Status: Draft, Filed, or Void. Filter by status, or search by return number or agency name. A draft shows its figures as of its last save; filing recalculates them from the ledger."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "Select the star on the Tax Returns card in the Reports hub (Add to favorites) and a Tax Returns shortcut pins to your sidebar, so you do not have to dig through Reports each time you file."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/list.png",
-        "alt": "The Tax returns list showing each return’s period end, return number, agency, period, collected and paid amounts, net, and a Draft or Filed status badge, with the search box, status filter, and File new return button above",
-        "caption": "The Tax returns list. The Return # opens the return; filter by status or search by return number or agency."
+        "text": "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts."
       },
       {
         "type": "heading",
-        "text": "Which returns apply to you"
+        "text": "File or void"
       },
       {
         "type": "paragraph",
-        "text": "LineLedger does not keep a deadline calendar or send filing reminders — you record each filing as a tax return at the time you file it with the agency. To see which CRA returns your organization is responsible for, open Settings → Tax & filing. The page opens with a Your organization panel showing your Type and Legal tier, then Forms you file: one card per return, marked Primary or Information return, with the form code, its name, a short description, a note on when it applies, and a CRA form page link to the CRA’s own page. Most cards also have an Open report button that jumps to the matching report in the Reports hub. The exception is the T1044 non-profit information return — listed beside the T2 for a non-profit corporation, and on its own for an unincorporated association — which the app does not prepare, so its card has only the CRA form page link. If no CRA income-tax return is generated for your organization type, the page says so and points you at the Sales Tax report instead."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "Settings → Tax & filing is for Canadian organizations only — the entry appears in the Settings menu only when your organization is set up in Canada. A United States organization files sales tax returns exactly the same way — the Tax returns list keeps its heading, and only the line beneath it changes, reading “Filed Sales Tax and other tax returns” instead of “Filed GST/HST and other tax returns” — but it has no CRA forms page."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/filing-forms.png",
-        "alt": "Settings → Tax & filing for Demo Community Society, showing the Your organization panel with its Type and Legal tier, and under Forms you file the T3010 card with its Primary badge, Open report button, and CRA form page link",
-        "caption": "Settings → Tax & filing lists the CRA returns that apply to a Canadian organization — here Demo Community Society, a registered charity, which files the T3010. It is general guidance, not tax advice — confirm your obligations with the CRA or your accountant."
-      },
-      {
-        "type": "heading",
-        "text": "File a tax return"
-      },
-      {
-        "type": "paragraph",
-        "text": "A return starts as a draft so you can review the numbers before committing them. The app reads your posted journal entries for the period and lists every line that contributes, so you can check the figures against what the agency expects. The lines come from the agency’s payable account — the account each of its tax codes collects into — so the agency you pick must have one. Agencies are set up under Settings → Lists → Tax codes, where a new agency gets a payable account created for it automatically; see\n Lists ."
-      },
-      {
-        "type": "paragraph",
-        "text": "To file a tax return:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the Tax returns list and select File new return.",
-          "The Return # is filled in for you — TR-000001, then counting up. You can type your own, but it must be unique within the organization — a duplicate is refused when you save.",
-          "Choose the Tax agency you are filing with. Only active agencies are listed.",
-          "Set the Period start and Period end. The form defaults to the previous calendar quarter; change the dates to match your filing period. A click anywhere in a date field opens the calendar.",
-          "Review the Preview. The Collected, Paid (ITCs), Adjustments, and Net owing tiles total the return, and the table lists each line on it with its Date, Entry #, Document, Bucket, and Amount. Tax on an invoice or sales receipt is Collected, and a credit memo lowers it; tax on a bill, cheque, or expense is Paid — an input tax credit — and a vendor credit lowers it. A manual journal entry is classified by which side of the payable account it hit. An empty period reads “No transactions in this period for this agency.”",
-          "Uncheck Include on any line you want to leave out. Excluded lines fade out and the tiles update as you toggle them.",
-          "Add any adjustments — a correction to the tax collected or the ITCs, a collector’s commission, a fee — with Add adjustment. See Adjustments and the reconciliation below.",
-          "Check the Reconciliation panel beneath: the return’s net owing beside what the agency’s payable account will hold once you file. The Difference should be 0.00. If it isn’t and you are sure of the return, tick File with a difference to accept it.",
-          "Add an optional Filing reference (the government confirmation number) and any Notes.",
-          "Select Save draft to come back to it later, or File return and confirm to lock in the snapshot. Either way you land on the return’s page, where a saved draft can also be filed later."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/return-form.png",
-        "alt": "The File a tax return form showing the Tax agency, Return #, Period start, and Period end fields, the Filing reference and Notes fields, the Preview with its Collected, Paid (ITCs), Adjustments, and Net owing tiles above the line-by-line table with Include checkboxes, the Adjustments section with an Add adjustment button, the Reconciliation to the tax payable account with its Difference, and the Save draft and File return buttons",
-        "caption": "The File a tax return form. The Preview recalculates as you change the agency or dates; uncheck a line to leave it out of the totals and the filed snapshot."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What filing does",
-        "text": "A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, or back-dating a transaction that uses that agency’s tax codes inside the filed period is refused, so the snapshot stays a faithful record of what you reported."
-      },
-      {
-        "type": "heading",
-        "text": "Adjustments and the reconciliation"
-      },
-      {
-        "type": "paragraph",
-        "text": "An adjustment changes the return by any amount before you file it. Each one has a Type, an Account, an Amount, and a Memo. Collected and ITC adjustments add to that box — enter a negative amount to lower it. Other covers everything else on the return: a collector’s commission, a bank fee, or a balance carried from an earlier period. Its amount is signed by its effect on the net owing, so a commission you keep is negative."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Account decides what filing does with it. Coded to the agency’s payable account, listed first as “no ledger entry”, an adjustment only changes the return — use it for an amount that is already in the ledger, such as a small underpayment left over from last period. Coded to any other account, filing posts it against the payable account. A −100.00 commission coded to a PST Commission Income account posts debit PST Payable 100.00, credit PST Commission Income 100.00. When you later pay the agency, the payment debits PST Payable for the net owing, adjustments included."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Reconciliation panel sets the return beside the agency’s payable account in the general ledger. On the ledger side it starts from the Opening balance on the first day of the period, then adds the Payments and refunds made in the period, the tax Collected and the ITCs, and any lines you left off the return, to reach the Balance at the end of the period. It then adds the adjustments filing will post, giving the Balance after filing. The Difference is that balance less the return’s Net owing. When last period’s payment didn’t clear the account exactly, the leftover shows up here as the difference; add it as an Other adjustment on the payable account and the difference comes to 0.00."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Payments are not ITCs",
-        "text": "A payment to the agency is not tax, so it never counts on the return. That covers a payment recorded against a return, and a cheque, expense, deposit, or journal entry that moves money straight between the payable account and a bank or credit card. It appears only in the reconciliation, listed under the panel. One case looks like a payment but isn’t: a cheque that pays nothing but customs GST. Add its amount as an ITC adjustment on the payable account to claim it."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "You cannot file two returns that overlap for the same agency. If a filed return already covers part of the period, filing is refused — void the existing return first, or adjust your dates so the periods do not overlap. Only filed returns count, so overlapping drafts are allowed while you work."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "One person edits a record at a time",
-        "text": "Only a saved draft is locked. If a teammate already has one open on the Edit form, you see who is editing instead of the form, and Owners and Admins can take over. File new return has no saved record yet, so it is never locked — two people can open it at once. The return’s page shows a banner naming who is editing it, with a Take over editing button for Owners and Admins, and while they hold the lock File return and Void are refused straight away with a message — try again once they are done. See\n Settings → Edit locks \n for how a lock is held and released."
-      },
-      {
-        "type": "heading",
-        "text": "The return’s page"
-      },
-      {
-        "type": "paragraph",
-        "text": "Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void."
-      },
-      {
-        "type": "paragraph",
-        "text": "Below the header, four tiles show Collected, Paid (ITCs), Adjustments, and Net owing, and the table lists the lines on the return with their Date, Entry #, Document, Bucket, and Amount. For a draft these are worked out live from the ledger and recalculate until you file; for a filed return they are the frozen snapshot. Any adjustments follow in their own table — a filed return links to the journal entry they posted — and then the Reconciliation panel. Beneath them the agency’s registration number appears when one is on file, followed by your Notes. Only a draft can be edited; a filed return is frozen, so to change one, void it and file a new return."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "Every Entry # in the snapshot table is a link. It opens the invoice, bill, or cheque behind the line, or the journal entry itself for anything else — a sales receipt, an expense, a manual entry — so you can check a figure without leaving the return."
-      },
-      {
-        "type": "paragraph",
-        "text": "Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/return-detail.png",
-        "alt": "A filed tax return’s page showing the Filed and Ref badges, the Filed-by stamp, the Record payment button and Actions menu, the Collected, Paid (ITCs), Adjustments, and Net owing tiles, the snapshot table with underlined Entry # links, and the Reconciliation to the tax payable account frozen at filing",
-        "caption": "A filed return. Record payment is offered until a payment is posted; Actions holds Void. Each Entry # opens the document behind the line."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "UK VAT returns",
-        "text": "A UK organization’s return page also shows the nine boxes of the HMRC VAT return, worked out live on a draft and frozen when you file, and its tiles read Paid (Input VAT) rather than Paid (ITCs). See\n United Kingdom & VAT ."
-      },
-      {
-        "type": "heading",
-        "text": "Record a payment"
-      },
-      {
-        "type": "paragraph",
-        "text": "Once a return is filed, record the money you send the agency (or the refund you receive) so it clears the tax payable and moves through your bank. Payments can only be recorded against filed returns. When the net is owing the button reads Record payment and the form is headed Record tax payment; when the return is in a refund position it reads Record refund and the form is headed Record tax refund."
-      },
-      {
-        "type": "paragraph",
-        "text": "To record a payment:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the filed return and select Record payment (or Record refund).",
-          "The Payment # (TRP-000001 and counting, editable and unique like any document number) and the Payment date (today) are filled in for you. The Bank account defaults to your first bank account — change it if the money moves through a different one. Optionally pick a Payment method and type a Reference (the confirmation or tracking number).",
-          "Under Amounts, the Net tax payment (Net tax refund on a refund) is pre-filled with the return’s net — adjust it if you are paying a different amount.",
-          "If they apply, enter a Penalty, Interest paid, or Commission / processing fee. Each amount you enter reveals its own selector — Penalty account, Interest account, or Commission account — listing your expense accounts, and you must pick one before the payment can be recorded. The commission here is a fee paid on top of the remittance; a collector’s commission you keep belongs on the return as an adjustment instead. On a refund the only extra is Interest received, which needs an Interest income account.",
-          "Add Notes if you like — they appear on the bank register row for this payment.",
-          "Check the Total moving through bank, then select Record payment (or Record refund) and confirm. It posts to your books immediately and opens the payment’s page."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/payment-form.png",
-        "alt": "The Record tax payment form with the Payment #, Payment date, Bank account, and Payment method fields, the Reference field, the Amounts section with Net tax payment, Penalty and its Penalty account selector, Interest paid, and Commission / processing fee, the Notes box, and the Total moving through bank beside the Record payment button",
-        "caption": "The Record tax payment form. Penalty, interest, and commission are optional — each reveals its own account selector once you enter an amount."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What recording a payment does to your books",
-        "text": "A payment to the agency debits the agency’s Tax Payable account for the net amount, debits the expense account you chose for any penalty, interest, or commission, and credits your bank for the total that leaves it. A refund reverses this: it debits your bank for the total received, credits Tax Payable for the net, and credits an income account for any interest received. The bank leg is labelled Tax payment (or Tax refund) followed by your Notes, so the bank register row says which remittance it was. Like any other transaction, a payment dated on or before your closing date is refused — see\n Accounting → Period locking ."
-      },
-      {
-        "type": "heading",
-        "text": "The payment record"
-      },
-      {
-        "type": "paragraph",
-        "text": "Recording a payment lands on its own page, headed Tax payment (or Tax refund) and its number, with a link back to the return, the agency, and the date beneath. Badges show Posted, a GL entry link that opens the journal entry it created, and Ref: with your reference. Two cards show the Bank account (with the Method, if you picked one) and the Direction. The table beneath breaks the money down — Net tax remitted (or Net tax refunded), then Penalty, Interest paid or Interest received, and Commission, each with the code of the account it posted to — and totals it as Total through bank. A Posted stamp records when and by whom."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/tax-returns/payment-detail.png",
-        "alt": "A posted tax payment’s page showing the Posted badge, the GL entry link, the Ref badge, the Bank account and Direction cards, the breakdown table with Net tax remitted and Penalty rows and the Total through bank, the Posted-by stamp, and the red Void button",
-        "caption": "A posted tax payment. The GL entry badge opens the journal entry; Void posts a reversing entry and frees the return for a corrected payment."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "A return takes one payment at a time — while a posted payment exists, the Record payment button is hidden. Made a mistake? Open the payment and select Void: the app posts a reversing journal entry, marks the payment Void with a stamp of who voided it and when, and the return’s Record payment button comes back so you can record a corrected one."
-      },
-      {
-        "type": "heading",
-        "text": "Statuses"
-      },
-      {
-        "type": "paragraph",
-        "text": "A return moves through three statuses: Draft → Filed → Void. A draft can still be edited from Actions → Edit, and its numbers keep recalculating from your journal entries. Filing freezes the snapshot, posts any adjustments coded to other accounts, locks the period for that agency, and unlocks Record payment. Voiding reverses the adjustments’ journal entry on its original date (refused if that date is on or before your closing date), marks the return Void, keeps the snapshot rows for your audit trail, and unlocks the period so you can post in it again."
-      },
-      {
-        "type": "paragraph",
-        "text": "To void a filed return:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open the return and choose Void from the Actions menu.",
-          "In the Void tax return dialog, type a Reason — it is required.",
-          "Select Confirm void. The page confirms that the period is unlocked."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "A voided return cannot be reopened. To correct a filing, void it and file a new return for the period — the voided one no longer counts for the overlap check. Voiding a return leaves any payment posted against it in place; void the payment separately if it should not stand."
-      },
-      {
-        "type": "paragraph",
-        "text": "Tax returns lean on the figures you can see any time on the\n Sales tax report , which shows the tax collected and the input tax credits paid, ready for filing. See\n Reports \n for the full list of financial statements and tax reports."
-      },
-      {
-        "type": "heading",
-        "text": "Reports tied to this area"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Sales Tax — per-agency tax collected on sales versus input tax credits claimed on purchases, ready for filing. Its Download menu offers CSV, Excel, and PDF, and the per-agency drill-down has its own Download — tax returns themselves have no export or print, so this is where to get a file.",
-          "Audit Logs — the Accounting tab records each return filed or voided and each payment posted (with a snapshot of its journal entry) or voided, with who did it and when.",
-          "GIFI Statement, T2125 Business Activities, T5013 Partnership, and T3010 Summary — CRA income-tax figures for Canadian organizations, where applicable; Settings → Tax & filing tells you which."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Integrations can file and void returns and post payments through the API — see\n API ."
-      }
-    ]
-  },
-  {
-    "slug": "united-kingdom",
-    "title": "United Kingdom & VAT",
-    "heading": "United Kingdom & VAT",
-    "subheading": "Keep a UK or Isle of Man organization’s books in pounds, charge VAT, and work out the nine boxes of your VAT return.",
-    "paragraphs": [
-      "An organization created with the United Kingdom as its country is set up the way a British business expects: pounds sterling, an April year end, a British chart of accounts, HM Revenue & Customs as its VAT agency, and day-first dates on everything it prints. This page covers what is different from a Canadian or US organization. Everything else — invoicing, bills, banking, reports — works exactly as the rest of this documentation describes.",
-      "Choose United Kingdom as the Country on the first step of the setup wizard, then pick your Nation: England, Scotland, Wales, Northern Ireland, or the Isle of Man. The base currency fills in as pounds sterling and the fiscal year starts in April; change the month to your company’s accounting reference date if it differs. The Timezone comes from your browser rather than the country, so check that it reads London, Dublin, Lisbon. The country cannot be changed once the organization exists, so pick it carefully.",
-      "Isle of Man businesses are inside the UK VAT area, but their VAT is run by the Isle of Man Customs and Excise Division. Pick Isle of Man as the Nation and the VAT agency is named Isle of Man Customs and Excise instead of HM Revenue & Customs. Moving an existing organization onto or off the island in its settings renames the agency to match, unless you have renamed it yourself.",
-      "The VAT registration number is entered on the wizard’s VAT step or later under Settings → Invoices, and is checked for the shape HMRC issues: GB followed by 9 digits, or 12 for a branch or group member, or GBGD or GBHA followed by 3 digits for a government department or health authority. Northern Ireland traders can enter an XI number. Spaces, dots, and dashes are dropped and a bare 9- or 12-digit number gets its GB prefix, so 123 4567 89 is stored as GB123456789. A number that does not fit is refused when you save.",
-      "A UK organization’s printed forms — invoices, estimates, credit memos, sales orders, receipts, statements, bills, purchase orders, vendor credits, and bill payments — write dates day first, so 04/03/2026 is 4 March, and show amounts with the document’s own currency symbol: £ on a sterling invoice, € on one in euros. The footer prints the VAT number as VAT No. (when Show tax number on invoices is on in Settings → Invoices) and, beneath it, the Company number whenever one is on file.",
-      "Reports → All Reports → VAT Return (under Sales Tax) works out the nine boxes of an HMRC VAT return from your books. It opens on the last complete calendar quarter; the Quarter menu offers Last quarter and This quarter, and the Start and End dates take any other period — type them in if your VAT quarters do not follow the calendar. With more than one VAT agency, an Agency list picks which one. CSV downloads the boxes.",
-      "Nothing is submitted to HMRC. Copy the boxes into Making Tax Digital–compatible software to file, and check them there. Special schemes — the Flat Rate Scheme, cash accounting, and the reverse charge — are not worked out.",
-      "To review the transactions behind the boxes, leave some out, or add adjustments, file a tax return for the quarter as described in\n Tax returns . A UK return’s page adds a VAT return (nine boxes) panel under the tiles. On a draft it is worked out live and follows every line you leave out — a document left out comes off Boxes 6 and 7 as well as Box 1 or Box 4. An Other adjustment has no box of its own, so it goes where HMRC puts small corrections: an increase in what you owe in Box 1, a decrease in Box 4. Box 5 therefore always equals the return’s Net owing.",
-      "Filing freezes the nine boxes with the rest of the snapshot, and the panel then reads As filed. They no longer change if a document in the period is edited later, so the return keeps showing what you sent HMRC.",
-      "Reports → Accountant & Taxes → Statutory Accounts produces the year-end accounts a small company files, as one PDF laid out the way an accountant presents them: a cover, company information and contents, then numbered pages with the directors’ report, the primary statements and the notes, each with the prior year alongside. Download it as a PDF to file, or as a Word document to edit the wording first — the Word version has the same layout, and its page numbers and contents page are live fields that Word updates when the file opens. Choose the framework at the top: FRS 102 Section 1A (small entities) gives the Statement of Comprehensive Income, Statement of Financial Position, Statement of Changes in Equity and full notes; FRS 105 (micro-entities) gives the shorter balance sheet, an optional profit and loss account and the three notes a micro-entity discloses. The documents are always in English, whatever language you use LineLedger in, because Companies House takes accounts in English.",
-      "The period is a pair of dates rather than the fiscal-year setting, so a year ending on 5 April works as well as one ending on 31 March: set the year-end day and month once on the Company details tab, and Last year end picks the most recent completed year. The summary on the Accounts tab runs from the year you pick to the latest completed one, a column per year, so you can see the trend at a glance; the documents themselves always show the year you picked with its comparative. Every figure is worked to the penny and then each line is rounded to the pound on its own, with totals adding up the rounded lines; retained earnings is the balancing figure, so the balance sheet always balances. Each balance sheet is shown exactly as it rounds, so last year’s column matches last year’s accounts; the pound or two that rounding leaves between two balance sheets is taken up on the year’s largest expense line, so the change in equity reconciles.",
-      "The Account mapping tab shows the line every account presents on. Each account starts on a sensible default worked out from its type and name — a dividend account is shown as a distribution in the change in equity rather than as an expense, a depreciation account as the year’s charge, a director’s loan as a creditor — and you can move any account to another line. The caption groups accounts within a line: accounts sharing a caption are added together on the income statement, in the debtors and creditors notes, and as one asset class in the tangible fixed assets note. An overdrawn bank account is shown as an overdraft under creditors, not netted against your other bank accounts, unless you give them the same caption.",
-      "The Company details tab holds what the accounts say beyond the numbers: the legislation they are prepared under (UK Companies Act 2006 with the section 477 audit-exemption statements, or the Isle of Man Companies Acts), the company number and registered office, directors and their shareholdings, the secretary, principal activity, depreciation rates, the text of the taxation, related-party and other notes, the approval date and who signs. Changing the account mapping or the company details needs access to Accounting; anyone who can open Reports can view and download the accounts.",
-      "The tangible fixed assets note reads cost and accumulated depreciation from separate accounts for each asset class. An asset class kept net in a single account still shows the right net book value, additions and charge, but its cost and depreciation brought forward restart each year — split it into cost and depreciation accounts for a complete note.",
-      "Download the PDF and file it with Companies House or the Isle of Man Companies Registry yourself, or hand it to your accountant. LineLedger does not produce iXBRL or a CT600 corporation tax return.",
-      "Running your own LineLedger server for UK customers? APP_REGION and the .uk host settings are covered on\n Self-hosting & upgrades .",
-      "The organization types use UK names: Sole trader, Partnership / LLP, Limited company (Ltd), Non-profit, and Other / None. Non-profit then asks for an Unincorporated association or a Non-profit corporation. Registered charity is a Canadian (CRA) structure and is not offered, so a UK charity can keep its books as a non-profit but cannot issue Gift Aid or other donation receipts from LineLedger.",
-      "A limited company or an LLP is asked for its Company number — the Companies House number, or the Isle of Man Companies Registry number. It is optional, and you can add or change it later on the organization’s edit page. A number of up to seven digits is padded with leading zeros to the usual eight (12345 becomes 00012345); a number with a prefix, such as SC123456, is kept as typed, in capitals and without spaces.",
-      "The sales tax step asks Are you VAT-registered? Switch on I’m VAT-registered and charge VAT to add a VAT Payable account, HM Revenue & Customs as your VAT agency, and four tax codes: VAT (Standard VAT, 20%), VAT-R (Reduced VAT, 5%), ZR (Zero-rated, 0%), and EX (Exempt). Leave it off if you are not registered.",
-      "Equity follows the organization type — a limited company gets 3100 Ordinary Shares — and the bank account is named Current Account. The starting payment methods are Cash, Cheque, BACS, Faster Payments, Direct Debit, Wire, and Credit card.",
-      "Box 1, VAT due on sales, and Box 4, VAT reclaimed on purchases, are the same figures a tax return for the period shows as Collected and Paid (Input VAT). They come from the VAT Payable account in the ledger, so VAT keyed in a journal entry counts too.",
-      "Box 3 is Box 1 plus Box 2, and Box 5 is Box 3 less Box 4. When Box 4 is larger, Box 5 reads Net VAT to be reclaimed from HMRC and the line beneath the table says the agency owes you.",
-      "Box 6 is the value before VAT of your sales — invoices and sales receipts less credit memos — and Box 7 of your purchases — bills, expenses, and cheques less vendor credits. Only lines coded to one of the agency’s tax codes count, including zero-rated and exempt ones; a line with no tax code is treated as outside the scope of VAT and left out, as are opening-balance documents. Amounts are in pounds, converted at each document’s own rate, with the pence dropped as HMRC asks.",
-      "Boxes 2, 8, and 9 cover Northern Ireland’s trade in goods with the EU, which the books do not separate, so they always show zero. Fill them in when you file if they apply to you.",
-      "A voided document counts where the ledger puts it: in its own period, and again — taken off — in the period of its reversing entry.",
-      "Payroll. The payroll engine is built on Canadian rules, so the Payroll switch is not offered; run UK payroll in other software and post its totals with a journal entry.",
-      "Gift Aid and charity donation receipts — see Set up a UK organization above.",
-      "Making Tax Digital submission, and the VAT special schemes.",
-      "Online filing of statutory accounts (iXBRL) and the CT600 corporation tax return.",
-      "Settings → Tax & filing and the CRA income-tax reports, which are for Canadian organizations."
-    ],
-    "blocks": [
-      {
-        "type": "paragraph",
-        "text": "An organization created with the United Kingdom as its country is set up the way a British business expects: pounds sterling, an April year end, a British chart of accounts, HM Revenue & Customs as its VAT agency, and day-first dates on everything it prints. This page covers what is different from a Canadian or US organization. Everything else — invoicing, bills, banking, reports — works exactly as the rest of this documentation describes."
-      },
-      {
-        "type": "heading",
-        "text": "Set up a UK organization"
-      },
-      {
-        "type": "paragraph",
-        "text": "Choose United Kingdom as the Country on the first step of the setup wizard, then pick your Nation: England, Scotland, Wales, Northern Ireland, or the Isle of Man. The base currency fills in as pounds sterling and the fiscal year starts in April; change the month to your company’s accounting reference date if it differs. The Timezone comes from your browser rather than the country, so check that it reads London, Dublin, Lisbon. The country cannot be changed once the organization exists, so pick it carefully."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/united-kingdom/wizard-uk.png",
-        "alt": "Step 1 of the setup wizard with United Kingdom chosen as the Country, England as the Nation, pounds sterling as the Base currency, London, Dublin, Lisbon as the Timezone, and April as the Fiscal year start month",
-        "caption": "Step 1 of the wizard for a UK organization. Pounds sterling and an April year start are filled in for you."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "The organization types use UK names: Sole trader, Partnership / LLP, Limited company (Ltd), Non-profit, and Other / None. Non-profit then asks for an Unincorporated association or a Non-profit corporation. Registered charity is a Canadian (CRA) structure and is not offered, so a UK charity can keep its books as a non-profit but cannot issue Gift Aid or other donation receipts from LineLedger.",
-          "A limited company or an LLP is asked for its Company number — the Companies House number, or the Isle of Man Companies Registry number. It is optional, and you can add or change it later on the organization’s edit page. A number of up to seven digits is padded with leading zeros to the usual eight (12345 becomes 00012345); a number with a prefix, such as SC123456, is kept as typed, in capitals and without spaces.",
-          "The sales tax step asks Are you VAT-registered? Switch on I’m VAT-registered and charge VAT to add a VAT Payable account, HM Revenue & Customs as your VAT agency, and four tax codes: VAT (Standard VAT, 20%), VAT-R (Reduced VAT, 5%), ZR (Zero-rated, 0%), and EX (Exempt). Leave it off if you are not registered.",
-          "Equity follows the organization type — a limited company gets 3100 Ordinary Shares — and the bank account is named Current Account. The starting payment methods are Cash, Cheque, BACS, Faster Payments, Direct Debit, Wire, and Credit card."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "The Isle of Man",
-        "text": "Isle of Man businesses are inside the UK VAT area, but their VAT is run by the Isle of Man Customs and Excise Division. Pick Isle of Man as the Nation and the VAT agency is named Isle of Man Customs and Excise instead of HM Revenue & Customs. Moving an existing organization onto or off the island in its settings renames the agency to match, unless you have renamed it yourself."
-      },
-      {
-        "type": "heading",
-        "text": "Your VAT number"
-      },
-      {
-        "type": "paragraph",
-        "text": "The VAT registration number is entered on the wizard’s VAT step or later under Settings → Invoices, and is checked for the shape HMRC issues: GB followed by 9 digits, or 12 for a branch or group member, or GBGD or GBHA followed by 3 digits for a government department or health authority. Northern Ireland traders can enter an XI number. Spaces, dots, and dashes are dropped and a bare 9- or 12-digit number gets its GB prefix, so 123 4567 89 is stored as GB123456789. A number that does not fit is refused when you save."
-      },
-      {
-        "type": "heading",
-        "text": "Invoices and other forms"
-      },
-      {
-        "type": "paragraph",
-        "text": "A UK organization’s printed forms — invoices, estimates, credit memos, sales orders, receipts, statements, bills, purchase orders, vendor credits, and bill payments — write dates day first, so 04/03/2026 is 4 March, and show amounts with the document’s own currency symbol: £ on a sterling invoice, € on one in euros. The footer prints the VAT number as VAT No. (when Show tax number on invoices is on in Settings → Invoices) and, beneath it, the Company number whenever one is on file."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/united-kingdom/invoice-uk.png",
-        "alt": "A UK invoice PDF with amounts in pounds, a 20% VAT line, day-first invoice and due dates, and the VAT No. and Company number in the footer",
-        "caption": "An invoice from Thames Valley Trading Ltd. Dates are day first, amounts are in pounds, and the VAT and company numbers print in the footer."
-      },
-      {
-        "type": "heading",
-        "text": "The VAT Return report"
-      },
-      {
-        "type": "paragraph",
-        "text": "Reports → All Reports → VAT Return (under Sales Tax) works out the nine boxes of an HMRC VAT return from your books. It opens on the last complete calendar quarter; the Quarter menu offers Last quarter and This quarter, and the Start and End dates take any other period — type them in if your VAT quarters do not follow the calendar. With more than one VAT agency, an Agency list picks which one. CSV downloads the boxes."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/united-kingdom/vat-return.png",
-        "alt": "The VAT Return report showing Boxes 1 to 9 with their descriptions and amounts, Boxes 3 and 5 in bold, the Start and End dates, the Quarter menu, and the CSV button",
-        "caption": "The VAT Return report for a quarter. Boxes 1 to 5 carry pence; Boxes 6 to 9 are whole pounds."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Box 1, VAT due on sales, and Box 4, VAT reclaimed on purchases, are the same figures a tax return for the period shows as Collected and Paid (Input VAT). They come from the VAT Payable account in the ledger, so VAT keyed in a journal entry counts too.",
-          "Box 3 is Box 1 plus Box 2, and Box 5 is Box 3 less Box 4. When Box 4 is larger, Box 5 reads Net VAT to be reclaimed from HMRC and the line beneath the table says the agency owes you.",
-          "Box 6 is the value before VAT of your sales — invoices and sales receipts less credit memos — and Box 7 of your purchases — bills, expenses, and cheques less vendor credits. Only lines coded to one of the agency’s tax codes count, including zero-rated and exempt ones; a line with no tax code is treated as outside the scope of VAT and left out, as are opening-balance documents. Amounts are in pounds, converted at each document’s own rate, with the pence dropped as HMRC asks.",
-          "Boxes 2, 8, and 9 cover Northern Ireland’s trade in goods with the EU, which the books do not separate, so they always show zero. Fill them in when you file if they apply to you.",
-          "A voided document counts where the ledger puts it: in its own period, and again — taken off — in the period of its reversing entry."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "LineLedger does not file with HMRC",
-        "text": "Nothing is submitted to HMRC. Copy the boxes into Making Tax Digital–compatible software to file, and check them there. Special schemes — the Flat Rate Scheme, cash accounting, and the reverse charge — are not worked out."
-      },
-      {
-        "type": "heading",
-        "text": "Filing a UK VAT return"
-      },
-      {
-        "type": "paragraph",
-        "text": "To review the transactions behind the boxes, leave some out, or add adjustments, file a tax return for the quarter as described in\n Tax returns . A UK return’s page adds a VAT return (nine boxes) panel under the tiles. On a draft it is worked out live and follows every line you leave out — a document left out comes off Boxes 6 and 7 as well as Box 1 or Box 4. An Other adjustment has no box of its own, so it goes where HMRC puts small corrections: an increase in what you owe in Box 1, a decrease in Box 4. Box 5 therefore always equals the return’s Net owing."
-      },
-      {
-        "type": "paragraph",
-        "text": "Filing freezes the nine boxes with the rest of the snapshot, and the panel then reads As filed. They no longer change if a document in the period is edited later, so the return keeps showing what you sent HMRC."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/united-kingdom/tax-return-filed.png",
-        "alt": "A filed UK tax return showing the Collected, Paid (Input VAT), Adjustments, and Net owing tiles above the VAT return (nine boxes) panel marked As filed",
-        "caption": "A filed UK return. The nine boxes are frozen at filing, beside the usual tiles and snapshot."
-      },
-      {
-        "type": "heading",
-        "text": "Statutory accounts"
-      },
-      {
-        "type": "paragraph",
-        "text": "Reports → Accountant & Taxes → Statutory Accounts produces the year-end accounts a small company files, as one PDF laid out the way an accountant presents them: a cover, company information and contents, then numbered pages with the directors’ report, the primary statements and the notes, each with the prior year alongside. Download it as a PDF to file, or as a Word document to edit the wording first — the Word version has the same layout, and its page numbers and contents page are live fields that Word updates when the file opens. Choose the framework at the top: FRS 102 Section 1A (small entities) gives the Statement of Comprehensive Income, Statement of Financial Position, Statement of Changes in Equity and full notes; FRS 105 (micro-entities) gives the shorter balance sheet, an optional profit and loss account and the three notes a micro-entity discloses. The documents are always in English, whatever language you use LineLedger in, because Companies House takes accounts in English."
-      },
-      {
-        "type": "paragraph",
-        "text": "The period is a pair of dates rather than the fiscal-year setting, so a year ending on 5 April works as well as one ending on 31 March: set the year-end day and month once on the Company details tab, and Last year end picks the most recent completed year. The summary on the Accounts tab runs from the year you pick to the latest completed one, a column per year, so you can see the trend at a glance; the documents themselves always show the year you picked with its comparative. Every figure is worked to the penny and then each line is rounded to the pound on its own, with totals adding up the rounded lines; retained earnings is the balancing figure, so the balance sheet always balances. Each balance sheet is shown exactly as it rounds, so last year’s column matches last year’s accounts; the pound or two that rounding leaves between two balance sheets is taken up on the year’s largest expense line, so the change in equity reconciles."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Account mapping tab shows the line every account presents on. Each account starts on a sensible default worked out from its type and name — a dividend account is shown as a distribution in the change in equity rather than as an expense, a depreciation account as the year’s charge, a director’s loan as a creditor — and you can move any account to another line. The caption groups accounts within a line: accounts sharing a caption are added together on the income statement, in the debtors and creditors notes, and as one asset class in the tangible fixed assets note. An overdrawn bank account is shown as an overdraft under creditors, not netted against your other bank accounts, unless you give them the same caption."
-      },
-      {
-        "type": "paragraph",
-        "text": "The Company details tab holds what the accounts say beyond the numbers: the legislation they are prepared under (UK Companies Act 2006 with the section 477 audit-exemption statements, or the Isle of Man Companies Acts), the company number and registered office, directors and their shareholdings, the secretary, principal activity, depreciation rates, the text of the taxation, related-party and other notes, the approval date and who signs. Changing the account mapping or the company details needs access to Accounting; anyone who can open Reports can view and download the accounts."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Fixed asset notes",
-        "text": "The tangible fixed assets note reads cost and accumulated depreciation from separate accounts for each asset class. An asset class kept net in a single account still shows the right net book value, additions and charge, but its cost and depreciation brought forward restart each year — split it into cost and depreciation accounts for a complete note."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "LineLedger does not file accounts",
-        "text": "Download the PDF and file it with Companies House or the Isle of Man Companies Registry yourself, or hand it to your accountant. LineLedger does not produce iXBRL or a CT600 corporation tax return."
-      },
-      {
-        "type": "heading",
-        "text": "What is not available for UK organizations"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Payroll. The payroll engine is built on Canadian rules, so the Payroll switch is not offered; run UK payroll in other software and post its totals with a journal entry.",
-          "Gift Aid and charity donation receipts — see Set up a UK organization above.",
-          "Making Tax Digital submission, and the VAT special schemes.",
-          "Online filing of statutory accounts (iXBRL) and the CT600 corporation tax return.",
-          "Settings → Tax & filing and the CRA income-tax reports, which are for Canadian organizations."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Running your own LineLedger server for UK customers? APP_REGION and the .uk host settings are covered on\n Self-hosting & upgrades ."
+        "text": "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."
       }
     ]
   },
@@ -14598,7 +11850,6 @@ export const docPages: DocPage[] =
       "Every form in this area — the vendor dialog, bills, bill payments, vendor credits, and expenses — is held by whoever opens it first. Anyone else who opens the same record sees who is editing instead of the form, and actions such as posting or voiding wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for the details.",
       "Before you can enter a bill, the supplier needs a vendor record. You only set this up once — every future bill, payment, and expense reuses it.",
       "To add a vendor:",
-      "Canadian organizations can flag a vendor with Track for T4A and record their Business number / SIN. Once flagged, everything you pay that contractor — bill payments, cheques, and posted pay-now expenses coded to expense — feeds the year-end T4A Slips report (Box 048, fees for services). US organizations get the equivalent instead — Track for 1099-NEC with a Tax ID (EIN or SSN), feeding the 1099 Summary report. Only the option that matches your organization’s country appears.",
       "When you stop buying from a vendor, open the row’s actions menu (the … button) and choose Deactivate instead of deleting: they disappear from selectors but their history stays intact for your reports. Toggle Show inactive on the list to find them again, and choose Activate to bring them back.",
       "If the same supplier was entered twice — “Office Supply Co.” and “Office Supply Company” — choose Merge… on the duplicate, pick the vendor to Merge into (only active vendors in the same currency are offered), tick I understand this cannot be undone, and select Merge. All bills, payments, and other history move to the vendor you chose, and the duplicate is deactivated and removed from the list.",
       "Merging cannot be undone. Check the summary in the dialog — it tells you how many bills and payments will move — before you confirm.",
@@ -14625,7 +11876,6 @@ export const docPages: DocPage[] =
       "The batch run groups the rows you filled in by supplier and posts one bill payment per supplier — each one debits Accounts Payable and credits the account you paid from. So a batch covering four bills from two vendors writes two payments, not four, keeping each vendor’s statement tidy.",
       "Not every purchase passes through Accounts Payable. When you pay on the spot — a company card at the supply store, an Interac transfer, an EFT, a debit tap, or petty cash — record it as an expense instead of a bill. There is no “owe then pay” step: the money leaves your account in a single entry.",
       "To record a pay-now expense:",
-      "Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a contact links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see\n Lists .",
       "Use a bill when you owe the vendor and will pay later; use an expense when the money is already gone. Both land the same cost in your books — the difference is whether it passes through Accounts Payable on the way.",
       "Posting an expense debits the account on each line and books any recoverable sales tax as an input tax credit (non-recoverable tax is folded into the expense), then credits the bank or credit-card account you paid from. Unlike bills, bill payments, and vendor credits, an expense has no repost path: a draft can be edited, but to fix a posted expense you void it and record a fresh one, which keeps the audit trail intact.",
       "You do not have to type every card purchase by hand. When you import a bank statement, an outflow you match to a vendor posts as a pay-now expense with the tax split out of the statement amount, and an outflow you match to open bills posts as one bill payment across them. See\n Banking → Import a bank statement .",
@@ -14688,8 +11938,7 @@ export const docPages: DocPage[] =
       "Purchases by Vendor — spend per vendor over a period, net of vendor credits and including posted pay-now expenses.",
       "Purchases by Item and Open Purchase Orders — what you bought by item, and which purchase orders are not yet fully received.",
       "Vendor Contact List — names, contact details, terms, and open balances, ready to export.",
-      "Sales Tax — input tax paid on bills and expenses, ready for filing.",
-      "1099 Summary (US) and T4A Slips (Canada) — year-end totals paid to vendors flagged for contractor tracking; T4A Slips sits under Employees & Payroll."
+      "Sales Tax — input tax paid on bills and expenses, ready for filing."
     ],
     "blocks": [
       {
@@ -14755,18 +12004,6 @@ export const docPages: DocPage[] =
           "Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See\n Multi-currency .",
           "Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms."
         ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/vendors/vendor-form-details.png",
-        "alt": "The Edit vendor dialog scrolled to Account no., Default expense account, Currency, and the Track for T4A switch with the Business number / SIN field revealed",
-        "caption": "The vendor dialog. Account no. prefills payment memos; Currency locks once the vendor has posted transactions; Track for T4A reveals the Business number / SIN field."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Contractor tax tracking (T4A and 1099)",
-        "text": "Canadian organizations can flag a vendor with Track for T4A and record their Business number / SIN. Once flagged, everything you pay that contractor — bill payments, cheques, and posted pay-now expenses coded to expense — feeds the year-end T4A Slips report (Box 048, fees for services). US organizations get the equivalent instead — Track for 1099-NEC with a Tax ID (EIN or SSN), feeding the 1099 Summary report. Only the option that matches your organization’s country appears."
       },
       {
         "type": "heading",
@@ -15036,10 +12273,6 @@ export const docPages: DocPage[] =
         "text": "Who you paid"
       },
       {
-        "type": "paragraph",
-        "text": "Paid to is one searchable picker over your vendors, customers, employees, and other names, with a badge showing each match’s role. Picking a contact links the expense to them, so it shows up on their Vendor Activity, in the 1099 and T4A totals, and on Purchases by Vendor. The field is required: if nobody matches, the picker offers Add “…” as Other name, which creates a one-time payee without inventing a fake vendor, or Create “…” as a new vendor (or customer, or employee), which opens that page in a new tab with the name already filled in — come back and pick the new record. Other names live under Settings → Lists → Other names; see\n Lists ."
-      },
-      {
         "type": "figure",
         "src": "/docs/screenshots/vendors/expense-payee-combo.png",
         "alt": "The Paid to picker open on the expense form, showing a matching vendor with a role badge, the Add as Other name option, and the Create as a new vendor option",
@@ -15138,8 +12371,7 @@ export const docPages: DocPage[] =
           "Purchases by Vendor — spend per vendor over a period, net of vendor credits and including posted pay-now expenses.",
           "Purchases by Item and Open Purchase Orders — what you bought by item, and which purchase orders are not yet fully received.",
           "Vendor Contact List — names, contact details, terms, and open balances, ready to export.",
-          "Sales Tax — input tax paid on bills and expenses, ready for filing.",
-          "1099 Summary (US) and T4A Slips (Canada) — year-end totals paid to vendors flagged for contractor tracking; T4A Slips sits under Employees & Payroll."
+          "Sales Tax — input tax paid on bills and expenses, ready for filing."
         ]
       }
     ]

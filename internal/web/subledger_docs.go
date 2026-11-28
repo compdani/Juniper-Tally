@@ -388,7 +388,7 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 	if collection == ledger.CollectionBills {
 		home := strings.ToUpper(strings.TrimSpace(tenant.Company.GetString("currency_code")))
 		if home == "" {
-			home = "CAD"
+			home = "USD"
 		}
 		response["home_currency_code"] = home
 	}

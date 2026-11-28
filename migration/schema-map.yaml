@@ -23,7 +23,7 @@ source_tables:
   budgets: {disposition: collection, target: budgets, models: [Budget]}
   cache: {disposition: retire, target: null, note: "Retire Laravel cache storage. Derive business caches in their owning collections."}
   cache_locks: {disposition: retire, target: null, note: "Retire Laravel cache locks. Use transactions and use-case-specific leases."}
-  cca_pools: {disposition: collection, target: cca_pools, models: [CcaPool]}
+  cca_pools: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [CcaPool]}
   cheque_lines: {disposition: collection, target: cheque_lines, models: [ChequeLine]}
   cheques: {disposition: collection, target: cheques, models: [Cheque]}
   classifications: {disposition: collection, target: classifications, models: [Classification]}
@@ -44,7 +44,7 @@ source_tables:
   deposit_lines: {disposition: collection, target: deposit_lines, models: [DepositLine]}
   deposits: {disposition: collection, target: deposits, models: [Deposit]}
   document_folders: {disposition: collection, target: document_folders, models: [DocumentFolder]}
-  donation_receipts: {disposition: collection, target: donation_receipts, models: [DonationReceipt]}
+  donation_receipts: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [DonationReceipt]}
   donations: {disposition: collection, target: donations, models: [Donation]}
   edit_locks: {disposition: collection, target: edit_locks, models: [EditLock]}
   employee_accrual_balances: {disposition: collection, target: employee_accrual_balances, models: [EmployeeAccrualBalance]}
@@ -109,10 +109,10 @@ source_tables:
   payment_methods: {disposition: collection, target: payment_methods, models: [PaymentMethod]}
   payment_terms: {disposition: collection, target: payment_terms, models: [PaymentTerm]}
   payroll_cheques: {disposition: collection, target: payroll_cheques, models: [PayrollCheque]}
-  payroll_remittances: {disposition: collection, target: payroll_remittances, models: [PayrollRemittance]}
+  payroll_remittances: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [PayrollRemittance]}
   payroll_schedules: {disposition: collection, target: payroll_schedules, models: [PayrollSchedule]}
-  payroll_slip_filing_lines: {disposition: collection, target: payroll_slip_filing_lines, models: [PayrollSlipFilingLine]}
-  payroll_slip_filings: {disposition: collection, target: payroll_slip_filings, models: [PayrollSlipFiling]}
+  payroll_slip_filing_lines: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [PayrollSlipFilingLine]}
+  payroll_slip_filings: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [PayrollSlipFiling]}
   portal_login_links: {disposition: replacement, target: [portal_contact_links, customer_portal_accounts, employee_portal_accounts], models: [PortalLoginLink], note: "Use native OTP with live contact eligibility."}
   purchase_order_lines: {disposition: collection, target: purchase_order_lines, models: [PurchaseOrderLine]}
   purchase_orders: {disposition: collection, target: purchase_orders, models: [PurchaseOrder]}
@@ -160,7 +160,7 @@ source_tables:
   users: {disposition: phase1, target: users, models: [User], note: "Create identities through PocketBase."}
   vendor_credit_lines: {disposition: collection, target: vendor_credit_lines, models: [VendorCreditLine]}
   vendor_credits: {disposition: collection, target: vendor_credits, models: [VendorCredit]}
-  workers_comp_settings: {disposition: collection, target: workers_comp_settings, models: [WorkersCompSetting]}
+  workers_comp_settings: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [WorkersCompSetting]}
 
 posting:
   status: native_foundations
@@ -196,7 +196,6 @@ posting:
         report_section_id: {target: report_section, kind: relation, collection: report_sections, source_nullable: true, native: deferred, deferred_reason: "report_sections is not created in the posting foundations migration"}
         currency_code: {target: currency_code, kind: text, max_length: 3, source_nullable: true}
         cash_flow_activity: {target: cash_flow_activity, kind: enum, values_from: CashFlowActivity, max_length: 12, source_nullable: true}
-        gifi_code: {target: gifi_code, kind: text, max_length: 4, source_nullable: true}
         default_tax_code_id: {target: default_tax_code, kind: relation, collection: tax_codes, source_nullable: true}
         use_in_transfers: {target: use_in_transfers, kind: bool, source_nullable: false, default: false}
         use_for_expenses: {target: use_for_expenses, kind: bool, source_nullable: false, default: false}
@@ -288,7 +287,7 @@ phase2:
     - journal_lines.class
     - journal_lines.location
     - journal_lines.fund
-  posting_source_kinds: [bank_reconciliation, bank_statement_import, bill, bill_payment, cheque, credit_memo, currency_revaluation, customer_receipt, deposit, donation, expense, grant, invoice, opening_balance, pay_run, payroll_cheque, payroll_remittance, qbd_import, sales_receipt, stock_adjustment, tax_return, tax_return_payment, transfer, vendor_credit]
+  posting_source_kinds: [bank_reconciliation, bank_statement_import, bill, bill_payment, cheque, credit_memo, currency_revaluation, customer_receipt, deposit, donation, expense, grant, invoice, opening_balance, pay_run, payroll_cheque, qbd_import, sales_receipt, stock_adjustment, tax_return, tax_return_payment, transfer, vendor_credit]
   operations:
     ll_audit_rows: {status: extended, migration: 1795700006_phase2_audit.go}
     ll_sequences:

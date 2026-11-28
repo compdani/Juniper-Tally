@@ -231,13 +231,13 @@ func TestSaveAndPostExpensePrimitivesMultiLineOverridesAndGuards(t *testing.T) {
 	_ = nonPayAcc
 
 	agCol, _ := app.FindCollectionByNameOrId(CollectionTaxAgencies)
-	cra := core.NewRecord(agCol)
-	cra.Set("public_id", int64(201))
-	cra.Set("company", company.Id)
-	cra.Set("name", "CRA")
-	cra.Set("liability_account", gstPay.Id)
-	cra.Set("is_active", true)
-	if err := app.Save(cra); err != nil {
+	stateAgency := core.NewRecord(agCol)
+	stateAgency.Set("public_id", int64(201))
+	stateAgency.Set("company", company.Id)
+	stateAgency.Set("name", "State Revenue")
+	stateAgency.Set("liability_account", gstPay.Id)
+	stateAgency.Set("is_active", true)
+	if err := app.Save(stateAgency); err != nil {
 		t.Fatalf("save agency: %v", err)
 	}
 
@@ -245,7 +245,7 @@ func TestSaveAndPostExpensePrimitivesMultiLineOverridesAndGuards(t *testing.T) {
 	gst := core.NewRecord(tcCol)
 	gst.Set("public_id", int64(301))
 	gst.Set("company", company.Id)
-	gst.Set("tax_agency", cra.Id)
+	gst.Set("tax_agency", stateAgency.Id)
 	gst.Set("code", "GST")
 	gst.Set("name", "GST 5%")
 	gst.Set("rate", "5")
