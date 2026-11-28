@@ -29,7 +29,7 @@ type workspaceTest struct {
 
 func newWorkspaceTest(t *testing.T) workspaceTest {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

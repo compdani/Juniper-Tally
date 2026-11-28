@@ -24,7 +24,7 @@ import (
 
 func TestPayrollRoutesCalculatePostVoidAndAuthorize(t *testing.T) {
 	t.Setenv("LINELEDGER_PAYROLL_TAX_ID_KEY", "0123456789abcdef0123456789abcdef")
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

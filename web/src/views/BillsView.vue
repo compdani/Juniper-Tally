@@ -2,7 +2,7 @@
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   accountingApi,
   centsToDecimalString,
@@ -25,6 +25,8 @@ import {
   documentsApi,
   lineSubtotalCents,
   parseQuantityToScaledUnits,
+  type BillResult,
+  type BillOptions,
   type BillSummary,
   type BillWritePayload,
   type DocumentLineInput,
@@ -53,8 +55,10 @@ const ledger = props.accounts ?? accountingApi
 const referenceLists = props.taxCodesApi ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -90,6 +94,10 @@ function blankLine(): LineDraft {
 }
 
 const bills = ref<BillSummary[]>([])
+const billRecord = ref<BillResult | null>(null)
+const billOptions = ref<BillOptions | null>(null)
+const mode = computed(() => String(route.name))
+const detail = computed(() => mode.value === 'purchases-bills-show')
 const vendors = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const classOptions = ref<ClassificationRow[]>([])
@@ -99,7 +107,7 @@ const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
-const { withLease } = useRecordActionLease({
+const { lock, withLease } = useRecordActionLease({
   locks: props.locks,
   onBlocked: (message) => {
     errorText.value = message
@@ -126,6 +134,7 @@ const homeCurrency = ref('')
 const paymentDate = ref(todayDateString())
 const paymentAmount = ref('')
 const paymentAccount = ref<number | null>(null)
+const paymentMethod = ref<number | null>(null)
 const paymentReference = ref('')
 const paymentMemo = ref('')
 const paymentError = ref('')
@@ -220,7 +229,8 @@ function statusClass(status: string): string {
   }
 }
 
-function balanceOf(bill: BillSummary): number {
+function balanceOf(bill: BillSummary | null): number {
+  if (!bill) return 0
   return bill.total_cents - bill.amount_paid_cents - (bill.reconciled_cents ?? 0)
 }
 
@@ -262,16 +272,26 @@ async function refreshList(): Promise<void> {
 async function loadInitial(): Promise<void> {
   loading.value = true
   loadError.value = ''
+  billRecord.value = null
   try {
-    const [page, contactList, accountList] = await Promise.all([
-      api.listBills(slug.value),
+    const [contactList, accountList, options] = await Promise.all([
       loadVendors(),
       ledger.listAllAccounts(slug.value),
+      api.getBillOptions(slug.value),
     ])
-    bills.value = page.items
-    homeCurrency.value = page.home_currency_code ?? ''
     vendors.value = contactList
     accounts.value = accountList
+    billOptions.value = options
+    homeCurrency.value = options.company_currency_code
+    if (detail.value) {
+      const id = Number(route.params.id)
+      billRecord.value = Number.isSafeInteger(id) && id > 0 ? await api.getBill(slug.value, id) : null
+      if (!billRecord.value) loadError.value = 'Bill not found.'
+    } else {
+      const page = await api.listBills(slug.value)
+      bills.value = page.items
+      if (page.home_currency_code) homeCurrency.value = page.home_currency_code
+    }
     void loadDimensionOptions()
   } catch (err) {
     loadError.value = describe(err)
@@ -460,18 +480,24 @@ async function saveDraft(): Promise<void> {
   })
 }
 
-async function postBill(bill: BillSummary): Promise<void> {
+async function postBill(bill: BillSummary | null): Promise<void> {
+  if (!bill) return
   await withLease(slug.value, 'bills', bill.record_id, async () => {
     await perform(async () => {
-      const result = await api.runBillAction(slug.value, bill.id, 'post')
+      const result = await api.runBillAction(slug.value, bill.id, 'post', lock.credentials.value)
       statusText.value = t('billsPosted', { no: billTitle(result) })
       pendingVoid.value = null
-      await refreshList()
+      if (detail.value) {
+        billRecord.value = result
+      } else {
+        await refreshList()
+      }
     })
   })
 }
 
-function requestVoid(bill: BillSummary): void {
+function requestVoid(bill: BillSummary | null): void {
+  if (!bill) return
   errorText.value = ''
   pendingVoid.value = bill
 }
@@ -483,15 +509,20 @@ async function confirmVoid(): Promise<void> {
   }
   await withLease(slug.value, 'bills', bill.record_id, async () => {
     await perform(async () => {
-      const result = await api.runBillAction(slug.value, bill.id, 'void')
+      const result = await api.runBillAction(slug.value, bill.id, 'void', lock.credentials.value)
       statusText.value = t('billsVoided', { no: billTitle(result) })
       pendingVoid.value = null
-      await refreshList()
+      if (detail.value) {
+        await router.push({ name: 'purchases-bills', params: { company: slug.value } })
+      } else {
+        await refreshList()
+      }
     })
   })
 }
 
-function openPayment(bill: BillSummary): void {
+function openPayment(bill: BillSummary | null): void {
+  if (!bill) return
   pendingVoid.value = null
   errorText.value = ''
   statusText.value = ''
@@ -501,6 +532,7 @@ function openPayment(bill: BillSummary): void {
   paymentDate.value = todayDateString()
   paymentAmount.value = centsToDecimalString(balanceOf(bill))
   paymentAccount.value = preferredAccountId()
+  paymentMethod.value = null
   paymentReference.value = ''
   paymentMemo.value = ''
 }
@@ -536,6 +568,7 @@ async function submitPayment(): Promise<void> {
       contact_id: paymentVendor.value as number,
       payment_date: paymentDate.value.trim(),
       paid_from_account_id: paymentAccount.value as number,
+      ...(paymentMethod.value ? { payment_method_id: paymentMethod.value } : {}),
       ...(paymentReference.value.trim() ? { reference: paymentReference.value.trim() } : {}),
       amount_cents: amount,
       ...(currency ? { currency_code: currency } : {}),
@@ -561,7 +594,7 @@ async function reconcile(id: number): Promise<void> {
 }
 
 watch(
-  () => route.params.company,
+  () => route.fullPath,
   () => {
     void loadInitial()
   },
@@ -923,6 +956,20 @@ onMounted(loadInitial)
           </select>
         </div>
         <div>
+          <label class="text-sm font-medium" for="payment-method">{{ t('paymentMethod') }}</label>
+          <select
+            id="payment-method"
+            v-model.number="paymentMethod"
+            data-testid="payment-method"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('paymentMethodPlaceholder') }}</option>
+            <option v-for="method in billOptions?.payment_methods ?? []" :key="method.id" :value="method.id">
+              {{ method.name }}
+            </option>
+          </select>
+        </div>
+        <div>
           <label class="text-sm font-medium" for="payment-reference">{{ t('paymentReference') }}</label>
           <input
             id="payment-reference"
@@ -967,6 +1014,48 @@ onMounted(loadInitial)
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
 
+    <section v-else-if="detail && billRecord" class="mt-6 space-y-4">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ billRecord.bill_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Due</dt><dd>{{ billRecord.due_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ billRecord.status }}</dd></div>
+      </dl>
+      <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
+      <div class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted"><tr>
+            <th class="p-3">Description</th><th class="p-3">Account</th>
+            <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
+            <th class="p-3 text-right">Tax</th><th class="p-3 text-right">Total</th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="line in billRecord.lines" :key="line.id" class="border-t border-border">
+              <td class="p-3">{{ line.description }}</td>
+              <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
+              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_tax_cents) }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_total_cents) }} {{ billRecord.currency_code }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
+        <dt>Subtotal</dt><dd class="text-right">{{ formatCents(billRecord.subtotal_cents) }}</dd>
+        <dt>Tax</dt><dd class="text-right">{{ formatCents(billRecord.tax_cents) }}</dd>
+        <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{{ formatCents(billRecord.total_cents) }} {{ billRecord.currency_code }}</dd>
+        <dt>Paid</dt><dd class="text-right">{{ formatCents(billRecord.amount_paid_cents) }}</dd>
+        <dt class="font-semibold">Balance</dt><dd class="text-right font-semibold">{{ formatCents(balanceOf(billRecord)) }}</dd>
+      </dl>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="billRecord.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postBill(billRecord)">{{ t('billsPost') }}</button>
+        <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="openPayment(billRecord)">{{ t('billsPay') }}</button>
+        <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="requestVoid(billRecord)">{{ t('billsVoid') }}</button>
+      </div>
+      <AttachmentsPanel :slug="slug" document-type="bill" :document-id="billRecord.id" />
+    </section>
+
     <template v-else>
       <p
         v-if="!bills.length"
@@ -997,7 +1086,11 @@ onMounted(loadInitial)
               class="border-t border-border align-top"
               :data-testid="`bill-row-${bill.id}`"
             >
-              <td class="px-3 py-2 font-medium">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2 font-medium">
+                <RouterLink class="text-primary hover:underline" :to="{ name: 'purchases-bills-show', params: { company: slug, id: bill.id } }">
+                  {{ bill.bill_no }}
+                </RouterLink>
+              </td>
               <td class="px-3 py-2">{{ bill.vendor_reference }}</td>
               <td class="px-3 py-2">{{ bill.bill_date }}</td>
               <td class="px-3 py-2">{{ bill.due_date }}</td>

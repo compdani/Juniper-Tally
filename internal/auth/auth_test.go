@@ -24,6 +24,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
 
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/pbtest"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
 )
@@ -50,7 +51,7 @@ func newTestEnv(t testing.TB, opts ...auth.Options) *testEnv {
 	t.Helper()
 
 	app := core.NewBaseApp(core.BaseAppConfig{
-		DataDir: t.TempDir(),
+		DataDir: pbtest.Dir(t),
 	})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatalf("bootstrap fresh temp app: %v", err)

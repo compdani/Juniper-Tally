@@ -64,7 +64,7 @@ var attachmentDocuments = map[string]attachmentDocumentSpec{
 	"sales_receipt":       {collection: "sales_receipts", section: auth.SectionCustomers},
 	"customer_receipt":    {collection: "customer_receipts", section: auth.SectionCustomers},
 	"bill":                {collection: "bills", section: auth.SectionVendors, billVariant: true, variantCol: "bill_type"},
-	"bill_payment":        {collection: "bill_payments", section: auth.SectionVendors, billVariant: true, variantCol: "payment_type"},
+	"bill_payment":        {collection: "bill_payments", section: auth.SectionVendors},
 	"purchase_order":      {collection: "purchase_orders", section: auth.SectionVendors},
 	"vendor_credit":       {collection: "vendor_credits", section: auth.SectionVendors},
 	"expense":             {collection: "expenses", section: auth.SectionVendors},

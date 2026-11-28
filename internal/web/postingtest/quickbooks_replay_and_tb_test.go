@@ -21,7 +21,7 @@ import (
 )
 
 func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

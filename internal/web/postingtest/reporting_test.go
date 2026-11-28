@@ -34,7 +34,7 @@ type reportTest struct {
 
 func newReportTest(t *testing.T) reportTest {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

@@ -24,6 +24,12 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 
 ## 0. Bookkeeping (do first and keep current)
 
+- [ ] Link server tests beside the Vue tests for the `web.*` manifest rows that cite only a mocked-API Vue test, and return a row to `in_progress` when it has none.
+- [ ] Run `govulncheck ./cmd/lineledger` in CI. A dependency added on 2026-11-28 brought seven reachable advisories that no test could show.
+- [ ] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF.
+- [ ] Review each MCP read tool's query for company scope and soft deletes, beyond the catalog isolation test.
+- [ ] Decide whether approving an MCP app requires password confirmation.
+- [ ] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
 - [x] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
 - [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.
 - [x] Refresh the "Implementation status" table in the migration plan. Rows 30–39 and 50–56 don't reflect Phase 3–4 progress.
@@ -77,7 +83,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Account history/register.
 - [ ] Manual opening-balance workspace for fresh companies (`web.opening-balances.*`, 7 routes).
 - [ ] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
-- [ ] Budgets (`web.budgets.*`).
+- [x] Budgets (`web.budgets.*`): list, create, edit and delete with class/location scope, prior-year-actuals and copy seeding, duplicate, and the staff edit lease (`web/src/views/BudgetsView.vue`).
 
 ## 4. Inventory (item 32)
 
@@ -95,7 +101,7 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [x] Sales order screens with fulfilment and cancellation (`web.sales-orders.*`): list/create/edit/show at the Laravel paths, item and account lines with quantity, price, discount, primary and secondary tax, class/location, terms and sales rep; partial-quantity fulfilment into a draft invoice through the existing service, cancel, delete draft, print, and a staff edit lease on the editor and all actions.
 - [x] Sales receipt list, create, show, and edit screens, staff posting and void, and draft soft deletion.
 - [x] Sales receipt print and PDF (`web.sales-receipts.print`, `export.document-sales-receipt-pdf`).
-- [ ] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
+- [x] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
 - [x] Scheduled reminder tier selection, consent recheck, and durable SMTP dispatch.
 - [ ] Invoice templates and layout, share/print/email, statements and the reminder worklist (`web.invoice-templates.*`, `web.reminders.*`).
 - [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
@@ -115,11 +121,11 @@ Bills, foreign bills, bill payments with realized FX, and expenses are done.
 
 - [x] Port InvoiceReconciler and BillReconciler: `reconciled_cents` on invoices and bills, closing document balances the ledger already settled outside payments (write-off journals, vendor credits and credit memos netted in the GL) without posting, never below the contact's GL balance, and `releaseExcessReconciliation` when a credit memo, vendor credit or cheque is voided.
 - [x] Purchase orders and receipt-to-bill conversion, and vendor credits (`web.purchase-orders.*`, `web.vendor-credits.*`).
-- [ ] Employee reimbursements, including foreign ones (`web.reimbursements.*`).
+- [x] Employee reimbursements (`web.reimbursements.*`): list, create, detail, edit/repost, pay, void, delete draft and print under the Employees section. Lines post to Employee Reimbursements Payable; an employee contact's currency still flows through the shared bill-currency path, as in Laravel, although the reimbursement form has no currency controls.
 - [x] Per-line bill tax codes and agency attribution, including recoverable foreign input tax. Uncoded foreign bill tax stays outside returns.
 - [x] Foreign unapplied amounts and third-currency funding in AR and AP posting services and REST v1.
 - [ ] Third-currency funding inputs in staff forms.
-- [ ] Payment-method links on bill payments and receipts in the write forms.
+- [x] Payment-method links on bill payments and receipts in the write forms.
 - [ ] Recurring bills, vendor activity, and payment/cheque output (`export.document-bill-payment-cheque-pdf`).
 - [x] REST v1 `bills` and `bill-payments` (12 operations). List, show, create, update, post, and delete are mounted, including foreign-currency bills, posted repost, item lines, and `terms_id`. Coded bill lines carry recoverable amounts to the filing agency.
 
@@ -142,7 +148,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 ## 8. Assets, budgets and nonprofit (item 36)
 
 - [ ] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
-- [ ] Budget vs. actuals.
+- [x] Budget vs. actuals, including the budget's class/location scope when the report does not choose one (`internal/reporting/budget.go`).
 - [ ] Funds and restricted accounting, grants and recognition, donations, member dues and membership reports (`web.donations.*`, `web.grants.*`, `web.members.*`; `feature.nonprofit-membership-fundraising`).
 
 ## 9. Payroll and employee portal (item 37)

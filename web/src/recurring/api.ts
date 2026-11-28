@@ -133,6 +133,7 @@ export interface RecurringGeneratedDocument {
   document_date: string
   total_cents: number
   status: string
+  path?: string
 }
 
 export interface RecurringGenerateResult {

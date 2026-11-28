@@ -128,7 +128,7 @@ func (s *Service) TrialBalance(
 	companyID string,
 	asOf string,
 ) (TrialBalance, error) {
-	return s.trialBalance(ctx, actor, companyID, asOf, trialBalanceCumulative)
+	return s.trialBalance(ctx, actor, companyID, asOf, trialBalanceCumulative, false)
 }
 
 // FiscalTrialBalance returns the fiscal-year-scoped trial balance as of an
@@ -157,7 +157,19 @@ func (s *Service) FiscalTrialBalance(
 	companyID string,
 	asOf string,
 ) (TrialBalance, error) {
-	return s.trialBalance(ctx, actor, companyID, asOf, trialBalanceFiscal)
+	return s.trialBalance(ctx, actor, companyID, asOf, trialBalanceFiscal, false)
+}
+
+func (s *Service) MCPTrialBalance(ctx context.Context, actor *access.Principal, companyID, asOf string) (TrialBalance, error) {
+	return s.trialBalance(ctx, actor, companyID, asOf, trialBalanceFiscal, true)
+}
+
+func statementAuthOptions(actor *access.Principal, mcp bool) access.CompanyAuthOptions {
+	options := trialBalanceAuthOptions
+	if mcp && actor != nil && actor.Kind == access.ActorAPIKey {
+		options.AllSections = nil
+	}
+	return options
 }
 
 func (s *Service) trialBalance(
@@ -166,6 +178,7 @@ func (s *Service) trialBalance(
 	companyID string,
 	asOf string,
 	mode trialBalanceMode,
+	mcp bool,
 ) (TrialBalance, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return TrialBalance{}, access.ErrInvalidActor
@@ -187,7 +200,7 @@ func (s *Service) trialBalance(
 	}
 
 	err = s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, trialBalanceAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, statementAuthOptions(actor, mcp))
 		if err != nil {
 			return err
 		}
@@ -202,7 +215,7 @@ func (s *Service) trialBalance(
 				return err
 			}
 			fyStart = string(fiscalYearStartDate(date, startMonth))
-			retainedAccount, err = loadRetainedEarningsAccount(ctx, txApp, tenant.Company.Id)
+			retainedAccount, err = loadRetainedEarningsAccount(ctx, txApp, tenant.Company.Id, mcp)
 			if err != nil {
 				return err
 			}
@@ -228,6 +241,7 @@ func (s *Service) trialBalance(
 			INNER JOIN accounts AS account
 				ON account.id = line.account
 				AND account.company = line.company
+				AND (NOT {:mcp} OR account.deleted_at = '')
 			WHERE line.company = {:company}
 				AND line.is_posted = 1
 				AND entry.is_posted = 1
@@ -237,6 +251,7 @@ func (s *Service) trialBalance(
 		`).Bind(dbx.Params{
 			"company": tenant.Company.Id,
 			"as_of":   string(date),
+			"mcp":     mcp,
 		})
 		if ctx != nil {
 			query = query.WithContext(ctx)
@@ -466,7 +481,7 @@ func fiscalYearStartDate(asOf DateOnly, startMonth int) DateOnly {
 	return DateOnly(fmt.Sprintf("%04d-%02d-01", year, startMonth))
 }
 
-func loadRetainedEarningsAccount(ctx context.Context, txApp core.App, companyID string) (*trialBalanceAccountMeta, error) {
+func loadRetainedEarningsAccount(ctx context.Context, txApp core.App, companyID string, mcp bool) (*trialBalanceAccountMeta, error) {
 	// Include soft-deleted and inactive accounts and order by code ASC,
 	// public_id ASC so selection matches Laravel's
 	// Account::withoutGlobalScopes()->where('company_id', ...)->orderBy('code')->get()->first(subtype === retained_earnings).
@@ -479,12 +494,13 @@ func loadRetainedEarningsAccount(ctx context.Context, txApp core.App, companyID 
 			normal_balance AS normal_balance
 		FROM accounts
 		WHERE company = {:company}
-			AND subtype = {:subtype}
+			AND subtype = {:subtype} AND (NOT {:mcp} OR deleted_at = '')
 		ORDER BY code ASC, public_id ASC
 		LIMIT 1
 	`).Bind(dbx.Params{
 		"company": companyID,
 		"subtype": accountSubtypeRetainedEarnings,
+		"mcp":     mcp,
 	})
 	if ctx != nil {
 		query = query.WithContext(ctx)

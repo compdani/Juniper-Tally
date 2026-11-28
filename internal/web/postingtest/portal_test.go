@@ -30,7 +30,7 @@ type portalTestEnv struct {
 
 func newPortalTestEnv(t *testing.T) *portalTestEnv {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

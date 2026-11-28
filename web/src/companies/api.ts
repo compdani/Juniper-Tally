@@ -81,6 +81,8 @@ export interface CreatedCompany extends CompanyView {
 export interface CompanySettings extends CompanyView {
   lock_date: string
   warn_date: string
+  agentic_writes?: boolean
+  mcp_writes_available?: boolean
   brand_name?: string
   brand_initials?: string
   brand_text_color?: string
@@ -111,6 +113,7 @@ export interface UpdateCompanySettingsPayload {
   accounting_basis?: AccountingBasis
   lock_date?: string
   warn_date?: string
+  agentic_writes?: boolean
   expected_updated: string
 }
 

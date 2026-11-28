@@ -527,6 +527,80 @@ func refundedCentsFor(txApp core.App, companyID, column, sourceID string) (int64
 	return byCheque - byCard, nil
 }
 
+// RefundedCentsForReceipt returns the positive cents already refunded from a
+// customer payment by non-void cheques and card refunds.
+func RefundedCentsForReceipt(app core.App, companyID, receiptRecordID string) (int64, error) {
+	return refundedCentsFor(app, companyID, "refunded_receipt", receiptRecordID)
+}
+
+// RefundedCentsForCreditMemo returns the positive cents already refunded from a
+// posted credit memo.
+func RefundedCentsForCreditMemo(app core.App, companyID, creditMemoRecordID string) (int64, error) {
+	return refundedCentsFor(app, companyID, "credit_memo", creditMemoRecordID)
+}
+
+// Refund is the read projection of one card receipt or cheque refund linked to
+// a source record.
+type Refund struct {
+	Kind        string `json:"kind"`
+	ID          int64  `json:"id"`
+	RecordID    string `json:"record_id,omitempty"`
+	Number      string `json:"number"`
+	Date        string `json:"date"`
+	AmountCents int64  `json:"amount_cents"`
+	Status      string `json:"status"`
+}
+
+// RefundsForReceipt lists the live refunds that spend a payment's credit.
+func RefundsForReceipt(app core.App, companyID, receiptRecordID string) ([]Refund, error) {
+	return collectRefunds(app, companyID, "refunded_receipt", receiptRecordID)
+}
+
+// RefundsForCreditMemo lists the live refunds that spend a credit memo.
+func RefundsForCreditMemo(app core.App, companyID, memoRecordID string) ([]Refund, error) {
+	return collectRefunds(app, companyID, "credit_memo", memoRecordID)
+}
+
+func collectRefunds(app core.App, companyID, column, sourceRecordID string) ([]Refund, error) {
+	type row struct {
+		ID          int64  `db:"public_id"`
+		RecordID    string `db:"record_id"`
+		Number      string `db:"number"`
+		Date        string `db:"date"`
+		AmountCents int64  `db:"amount_cents"`
+		Status      string `db:"status"`
+		Kind        string `db:"kind"`
+	}
+	var rows []row
+	query := `
+		SELECT public_id, id AS record_id, cheque_no AS number, cheque_date AS date,
+		       amount_cents, status, 'cheque' AS kind
+		FROM cheques
+		WHERE company = {:company} AND ` + column + ` = {:source}
+		  AND status != 'voided' AND (deleted_at = '' OR deleted_at IS NULL)
+		UNION ALL
+		SELECT public_id, id AS record_id, receipt_no AS number, receipt_date AS date,
+		       -amount_cents AS amount_cents, status, 'card' AS kind
+		FROM customer_receipts
+		WHERE company = {:company} AND ` + column + ` = {:source}
+		  AND status != 'voided' AND (deleted_at = '' OR deleted_at IS NULL)
+		ORDER BY date, public_id`
+	if err := app.DB().NewQuery(query).Bind(dbx.Params{"company": companyID, "source": sourceRecordID}).All(&rows); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return []Refund{}, nil
+		}
+		return nil, err
+	}
+	out := make([]Refund, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Refund{
+			Kind: r.Kind, ID: r.ID, RecordID: r.RecordID, Number: r.Number,
+			Date: r.Date, AmountCents: r.AmountCents, Status: r.Status,
+		})
+	}
+	return out, nil
+}
+
 func receiptAppliedCents(txApp core.App, companyID, receiptID string) (int64, error) {
 	var applied int64
 	err := txApp.DB().NewQuery(`

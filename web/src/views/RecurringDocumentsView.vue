@@ -1466,7 +1466,12 @@ watch(
               data-testid="recurring-document-generated-row"
             >
               <td class="px-3 py-2 whitespace-nowrap">{{ document.document_date }}</td>
-              <td class="px-3 py-2 font-mono">{{ document.document_no }}</td>
+              <td class="px-3 py-2 font-mono">
+                <RouterLink v-if="document.path" :to="document.path" class="text-primary hover:underline">
+                  {{ document.document_no }}
+                </RouterLink>
+                <span v-else>{{ document.document_no }}</span>
+              </td>
               <td class="px-3 py-2 text-right font-mono">
                 {{ formatCents(document.total_cents) }}
               </td>

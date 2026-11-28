@@ -1,7 +1,9 @@
 package web
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -37,7 +39,22 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 
 	// Invoices
 	r.GET(base+"/invoices", func(e *core.RequestEvent) error {
-		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionInvoices, "invoice_no,invoice_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,reconciled_cents,memo,updated")
+		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionInvoices, "invoice_no,invoice_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,reconciled_cents,customer_po,memo,updated")
+	})
+	r.GET(base+"/invoices/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested invoice wasn't found.", nil)
+		}
+		detail, err := loadInvoiceDetail(e, tenant, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, detail)
 	})
 	r.POST(base+"/invoices", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
@@ -96,6 +113,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 				return documentAPIError(e, err)
 			}
 			return e.JSON(http.StatusOK, result)
+		case "refund":
+			return runStaffRefund(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service, req refundRequest) (ledger.CustomerRefundResult, error) {
+				if req.RefundedReceiptID == 0 {
+					return ledger.CustomerRefundResult{}, fmt.Errorf("%w: refunded_receipt_id is required", ledger.ErrInvalidDocument)
+				}
+				return s.RefundCustomerCredit(e.Request.Context(), tenant.Principal, tenant.Company.Id, req.toInput(0, 0, id))
+			})
 		case "post":
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoiceResult, error) {
 				return s.PostInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
@@ -112,6 +136,21 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 	// Credit Memos
 	r.GET(base+"/credit-memos", func(e *core.RequestEvent) error {
 		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionCreditMemos, "credit_memo_no,credit_memo_date,status,subtotal_cents,tax_cents,total_cents,memo,updated")
+	})
+	r.GET(base+"/credit-memos/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested credit memo wasn't found.", nil)
+		}
+		detail, err := loadCreditMemoDetail(e, tenant, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, detail)
 	})
 	r.POST(base+"/credit-memos", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
@@ -134,6 +173,57 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		return e.JSON(http.StatusCreated, res)
 	})
+	r.PUT(base+"/credit-memos/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested credit memo wasn't found.", nil)
+		}
+		var input ledger.CreditMemoInput
+		if err := decodeStrictJSON(e, &input); err != nil {
+			return err
+		}
+		if input.ID != 0 {
+			return e.BadRequestError("Submit the credit memo ID in the path.", nil)
+		}
+		input.ID = id
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCreditMemos, id, func(s *ledger.Service) (ledger.CreditMemoResult, error) {
+			return s.SaveCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		})
+	})
+	r.DELETE(base+"/credit-memos/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested credit memo wasn't found.", nil)
+		}
+		record, err := findCompanyDocument(e, tenant, ledger.CollectionCreditMemos, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			finish, err := beginStaffActionLease(e, tx, tenant, ledger.CollectionCreditMemos, record.Id)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				if err := finish(tx); err != nil {
+					return err
+				}
+			}
+			return ledger.NewService(tx, policy).DeleteDraftCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		})
+		if err != nil {
+			return staffActionLeaseError(e, err)
+		}
+		return e.NoContent(http.StatusNoContent)
+	})
 	r.POST(base+"/credit-memos/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
 		if err != nil {
@@ -152,12 +242,61 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCreditMemos, id, func(s *ledger.Service) (ledger.CreditMemoResult, error) {
 				return s.VoidCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 			})
+		case "refund":
+			return runStaffRefund(e, policy, tenant, ledger.CollectionCreditMemos, id, func(s *ledger.Service, req refundRequest) (ledger.CustomerRefundResult, error) {
+				return s.RefundCustomerCredit(e.Request.Context(), tenant.Principal, tenant.Company.Id, req.toInput(id, 0, req.FromInvoiceID))
+			})
 		default:
 			return e.NotFoundError("The requested credit memo action wasn't found.", nil)
 		}
 	})
 
 	// Customer Receipts
+	r.GET(base+"/customer-receipts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		query := e.Request.URL.Query()
+		filter := "company = {:company} && deleted_at = ''"
+		params := dbx.Params{"company": tenant.Company.Id}
+		if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
+			filter += " && status = {:status}"
+			params["status"] = status
+		}
+		if search := strings.TrimSpace(query.Get("q")); search != "" {
+			filter += " && (receipt_no ~ {:search} || reference ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+			params["search"] = search
+		}
+		records, err := e.App.FindRecordsByFilter(ledger.CollectionCustomerReceipts, filter, "-receipt_date,-public_id", 500, 0, params)
+		if err != nil {
+			return e.InternalServerError("Couldn't load receipts.", err)
+		}
+		items := make([]map[string]any, 0, len(records))
+		for _, record := range records {
+			result, err := ledger.ReadCustomerReceipt(e.App, record)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			items = append(items, customerReceiptRow(e.App, tenant.Company.Id, record, result))
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+	r.GET(base+"/customer-receipts/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested receipt wasn't found.", nil)
+		}
+		detail, err := loadCustomerReceiptDetail(e, tenant, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, detail)
+	})
 	r.POST(base+"/customer-receipts", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
 		if err != nil {
@@ -179,6 +318,57 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		return e.JSON(http.StatusCreated, res)
 	})
+	r.PUT(base+"/customer-receipts/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested receipt wasn't found.", nil)
+		}
+		var input ledger.CustomerReceiptInput
+		if err := decodeStrictJSON(e, &input); err != nil {
+			return err
+		}
+		if input.ID != 0 {
+			return e.BadRequestError("Submit the receipt ID in the path.", nil)
+		}
+		input.ID = id
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCustomerReceipts, id, func(s *ledger.Service) (ledger.CustomerReceiptResult, error) {
+			return s.SaveCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		})
+	})
+	r.DELETE(base+"/customer-receipts/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested receipt wasn't found.", nil)
+		}
+		record, err := findCompanyDocument(e, tenant, ledger.CollectionCustomerReceipts, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			finish, err := beginStaffActionLease(e, tx, tenant, ledger.CollectionCustomerReceipts, record.Id)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				if err := finish(tx); err != nil {
+					return err
+				}
+			}
+			return ledger.NewService(tx, policy).DeleteDraftCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		})
+		if err != nil {
+			return staffActionLeaseError(e, err)
+		}
+		return e.NoContent(http.StatusNoContent)
+	})
 	r.POST(base+"/customer-receipts/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
 		if err != nil {
@@ -196,6 +386,10 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		case "void":
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCustomerReceipts, id, func(s *ledger.Service) (ledger.CustomerReceiptResult, error) {
 				return s.VoidCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
+		case "refund":
+			return runStaffRefund(e, policy, tenant, ledger.CollectionCustomerReceipts, id, func(s *ledger.Service, req refundRequest) (ledger.CustomerRefundResult, error) {
+				return s.RefundCustomerCredit(e.Request.Context(), tenant.Principal, tenant.Company.Id, req.toInput(0, id, req.FromInvoiceID))
 			})
 		default:
 			return e.NotFoundError("The requested receipt action wasn't found.", nil)
@@ -223,6 +417,39 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 	// Bills
 	r.GET(base+"/bills", func(e *core.RequestEvent) error {
 		return listSubledgerDocs(e, policy, auth.SectionVendors, ledger.CollectionBills, "bill_type,bill_no,vendor_reference,bill_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,reconciled_cents,currency_code,fx_rate,has_home_total_cents,home_total_cents,memo,updated")
+	})
+	r.GET(base+"/bills/options", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
+		if err != nil {
+			return err
+		}
+		options, err := loadBillOptions(e.App, tenant)
+		if err != nil {
+			return e.InternalServerError("Couldn't load bill options.", err)
+		}
+		return e.JSON(http.StatusOK, options)
+	})
+	r.GET(base+"/bills/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested bill wasn't found.", nil)
+		}
+		record, err := findCompanyDocument(e, tenant, ledger.CollectionBills, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		if record.GetString("bill_type") != "vendor" {
+			return e.NotFoundError("The requested bill wasn't found.", nil)
+		}
+		result, err := ledger.ReadBill(e.App, record)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
 	})
 	r.POST(base+"/bills", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
@@ -383,13 +610,34 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 	if err != nil {
 		return err
 	}
+	query := e.Request.URL.Query()
+	filter := "company = {:company} && deleted_at = ''"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if collection == ledger.CollectionBills {
+		// Bill::query()->vendor(): reimbursements have their own Employees list.
+		filter += " && bill_type = 'vendor'"
+	}
+	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
+		filter += " && status = {:status}"
+		params["status"] = status
+	} else if query.Get("open") == "1" {
+		filter += " && (status = 'posted' || status = 'partial')"
+	}
+	numberField := "invoice_no"
+	if collection == ledger.CollectionCreditMemos {
+		numberField = "credit_memo_no"
+	}
+	if search := strings.TrimSpace(query.Get("q")); search != "" {
+		filter += " && (" + numberField + " ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+		params["search"] = search
+	}
 	records, err := e.App.FindRecordsByFilter(
 		collection,
-		"company = {:company} && deleted_at = ''",
+		filter,
 		"-public_id",
 		100,
 		0,
-		dbx.Params{"company": tenant.Company.Id},
+		params,
 	)
 	if err != nil {
 		return e.InternalServerError("Couldn't load documents.", err)
@@ -405,6 +653,7 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 			if cRec, err := e.App.FindRecordById(ledger.CollectionContacts, contactRecID); err == nil &&
 				cRec != nil && cRec.GetString("company") == tenant.Company.Id {
 				row["contact_id"] = int64(cRec.GetFloat("public_id"))
+				row["contact_name"] = cRec.GetString("display_name")
 			}
 		}
 		for _, f := range fields {
@@ -424,6 +673,354 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		response["home_currency_code"] = home
 	}
 	return e.JSON(http.StatusOK, response)
+}
+
+type refundRequest struct {
+	Method             string       `json:"method"`
+	AmountCents        ledger.Cents `json:"amount_cents"`
+	RefundDate         string       `json:"refund_date"`
+	DepositToAccountID int64        `json:"deposit_to_account_id"`
+	BankAccountID      int64        `json:"bank_account_id"`
+	ChequeNo           string       `json:"cheque_no"`
+	PaymentMethodID    int64        `json:"payment_method_id"`
+	Reference          string       `json:"reference"`
+	ReceiptNo          string       `json:"receipt_no"`
+	Memo               string       `json:"memo"`
+	RefundedReceiptID  int64        `json:"refunded_receipt_id"`
+	FromInvoiceID      int64        `json:"from_invoice_id"`
+}
+
+func (r refundRequest) toInput(creditMemoID, refundedReceiptID, fromInvoiceID int64) ledger.CustomerRefundInput {
+	if refundedReceiptID == 0 {
+		refundedReceiptID = r.RefundedReceiptID
+	}
+	if fromInvoiceID == 0 {
+		fromInvoiceID = r.FromInvoiceID
+	}
+	return ledger.CustomerRefundInput{
+		Method:             r.Method,
+		AmountCents:        int64(r.AmountCents),
+		RefundDate:         r.RefundDate,
+		DepositToAccountID: r.DepositToAccountID,
+		BankAccountID:      r.BankAccountID,
+		ChequeNo:           r.ChequeNo,
+		PaymentMethodID:    r.PaymentMethodID,
+		Reference:          r.Reference,
+		ReceiptNo:          r.ReceiptNo,
+		Memo:               r.Memo,
+		CreditMemoID:       creditMemoID,
+		RefundedReceiptID:  refundedReceiptID,
+		FromInvoiceID:      fromInvoiceID,
+	}
+}
+
+func runStaffRefund(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant, resource string, id int64,
+	apply func(*ledger.Service, refundRequest) (ledger.CustomerRefundResult, error)) error {
+	var req refundRequest
+	if err := decodeStrictJSON(e, &req); err != nil {
+		return err
+	}
+	if resource == ledger.CollectionInvoices {
+		// A refund from an invoice spends the payment's credit and leaves the
+		// invoice untouched, so the invoice's lease is deliberately not taken
+		// (matching Laravel's IssuesCustomerRefunds on the invoice page).
+		result, err := apply(ledger.NewService(e.App, policy), req)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
+	}
+	return runStaffLedgerAction(e, policy, tenant, resource, id, func(s *ledger.Service) (ledger.CustomerRefundResult, error) {
+		return apply(s, req)
+	})
+}
+
+type invoicePaymentRow struct {
+	ApplicationID int64  `json:"application_id"`
+	ReceiptID     int64  `json:"receipt_id"`
+	ReceiptNo     string `json:"receipt_no"`
+	ReceiptDate   string `json:"receipt_date"`
+	Method        string `json:"payment_method"`
+	Reference     string `json:"reference"`
+	AmountCents   int64  `json:"amount_cents"`
+}
+
+type invoiceOverpaymentRow struct {
+	ReceiptID          int64           `json:"receipt_id"`
+	ReceiptNo          string          `json:"receipt_no"`
+	ReceiptDate        string          `json:"receipt_date"`
+	Method             string          `json:"payment_method"`
+	PaymentMethodID    int64           `json:"payment_method_id"`
+	DepositToAccountID int64           `json:"deposit_to_account_id"`
+	Reference          string          `json:"reference"`
+	AmountCents        int64           `json:"amount_cents"`
+	AppliedCents       int64           `json:"applied_cents"`
+	RefundedCents      int64           `json:"refunded_cents"`
+	RemainingCents     int64           `json:"remaining_cents"`
+	Refunds            []ledger.Refund `json:"refunds"`
+}
+
+type invoiceDetail struct {
+	ledger.InvoiceResult
+	ContactName  string                  `json:"contact_name"`
+	SalesRepName string                  `json:"sales_rep_name,omitempty"`
+	TermsName    string                  `json:"terms_name,omitempty"`
+	Payments     []invoicePaymentRow     `json:"payments"`
+	Overpayments []invoiceOverpaymentRow `json:"overpayments"`
+}
+
+func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (invoiceDetail, error) {
+	record, err := findCompanyDocument(e, tenant, ledger.CollectionInvoices, id)
+	if err != nil {
+		return invoiceDetail{}, err
+	}
+	result, err := ledger.ReadInvoice(e.App, record)
+	if err != nil {
+		return invoiceDetail{}, err
+	}
+	detail := invoiceDetail{
+		InvoiceResult: result,
+		ContactName:   relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("contact")),
+		SalesRepName:  relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("sales_rep")),
+		TermsName:     relationDisplayName(e.App, tenant.Company.Id, "payment_terms", record.GetString("terms")),
+		Payments:      []invoicePaymentRow{},
+		Overpayments:  []invoiceOverpaymentRow{},
+	}
+
+	type paymentRow struct {
+		ApplicationID int64  `db:"application_id"`
+		ReceiptID     int64  `db:"receipt_id"`
+		ReceiptNo     string `db:"receipt_no"`
+		ReceiptDate   string `db:"receipt_date"`
+		Method        string `db:"method"`
+		Reference     string `db:"reference"`
+		AmountCents   int64  `db:"amount_cents"`
+	}
+	var payments []paymentRow
+	if err := e.App.DB().NewQuery(`
+		SELECT ra.public_id AS application_id, cr.public_id AS receipt_id,
+		       cr.receipt_no, cr.receipt_date, COALESCE(pm.name, '') AS method,
+		       COALESCE(cr.reference, '') AS reference, ra.amount_cents
+		FROM ` + ledger.CollectionReceiptApplications + ` ra
+		INNER JOIN ` + ledger.CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt
+		LEFT JOIN payment_methods pm ON pm.id = cr.payment_method AND pm.company = cr.company
+		WHERE ra.company = {:company} AND ra.invoice = {:invoice}
+		  AND cr.status = 'posted' AND (cr.deleted_at = '' OR cr.deleted_at IS NULL)
+		ORDER BY cr.receipt_date, cr.public_id
+	`).Bind(dbx.Params{"company": tenant.Company.Id, "invoice": record.Id}).All(&payments); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return invoiceDetail{}, err
+	}
+	for _, row := range payments {
+		detail.Payments = append(detail.Payments, invoicePaymentRow{
+			ApplicationID: row.ApplicationID, ReceiptID: row.ReceiptID, ReceiptNo: row.ReceiptNo,
+			ReceiptDate: row.ReceiptDate, Method: row.Method, Reference: row.Reference, AmountCents: row.AmountCents,
+		})
+	}
+
+	type overpaymentRow struct {
+		RecordID           string `db:"record_id"`
+		ReceiptID          int64  `db:"receipt_id"`
+		ReceiptNo          string `db:"receipt_no"`
+		ReceiptDate        string `db:"receipt_date"`
+		Method             string `db:"method"`
+		PaymentMethodID    int64  `db:"payment_method_id"`
+		DepositToAccountID int64  `db:"deposit_to_account_id"`
+		Reference          string `db:"reference"`
+		AmountCents        int64  `db:"amount_cents"`
+		AppliedCents       int64  `db:"applied_cents"`
+	}
+	home := ledger.CompanyHomeCurrency(tenant.Company)
+	var overpayments []overpaymentRow
+	if err := e.App.DB().NewQuery(`
+		SELECT cr.id AS record_id, cr.public_id AS receipt_id, cr.receipt_no, cr.receipt_date,
+		       COALESCE(pm.name, '') AS method, COALESCE(pm.public_id, 0) AS payment_method_id,
+		       COALESCE(dep.public_id, 0) AS deposit_to_account_id,
+		       COALESCE(cr.reference, '') AS reference, cr.amount_cents,
+		       COALESCE((SELECT SUM(ra.amount_cents) FROM ` + ledger.CollectionReceiptApplications + ` ra
+		                 WHERE ra.customer_receipt = cr.id AND ra.company = cr.company), 0) AS applied_cents
+		FROM ` + ledger.CollectionCustomerReceipts + ` cr
+		LEFT JOIN payment_methods pm ON pm.id = cr.payment_method AND pm.company = cr.company
+		INNER JOIN accounts dep ON dep.id = cr.deposit_to_account AND dep.company = cr.company
+		WHERE cr.company = {:company} AND cr.contact = {:contact}
+		  AND cr.status = 'posted' AND cr.amount_cents > 0
+		  AND (cr.credit_memo = '' OR cr.credit_memo IS NULL)
+		  AND (cr.refunded_receipt = '' OR cr.refunded_receipt IS NULL)
+		  AND (cr.deleted_at = '' OR cr.deleted_at IS NULL)
+		  AND (cr.currency_code = '' OR cr.currency_code = {:home})
+		ORDER BY cr.receipt_date, cr.public_id
+	`).Bind(dbx.Params{"company": tenant.Company.Id, "contact": record.GetString("contact"), "home": home}).All(&overpayments); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return invoiceDetail{}, err
+	}
+	for _, row := range overpayments {
+		refunded, err := ledger.RefundedCentsForReceipt(e.App, tenant.Company.Id, row.RecordID)
+		if err != nil {
+			return invoiceDetail{}, err
+		}
+		remaining := row.AmountCents - row.AppliedCents - refunded
+		if remaining <= 0 {
+			continue
+		}
+		refunds, err := ledger.RefundsForReceipt(e.App, tenant.Company.Id, row.RecordID)
+		if err != nil {
+			return invoiceDetail{}, err
+		}
+		detail.Overpayments = append(detail.Overpayments, invoiceOverpaymentRow{
+			ReceiptID: row.ReceiptID, ReceiptNo: row.ReceiptNo, ReceiptDate: row.ReceiptDate,
+			Method: row.Method, PaymentMethodID: row.PaymentMethodID, DepositToAccountID: row.DepositToAccountID,
+			Reference: row.Reference, AmountCents: row.AmountCents, AppliedCents: row.AppliedCents,
+			RefundedCents: refunded, RemainingCents: remaining, Refunds: refunds,
+		})
+	}
+	return detail, nil
+}
+
+type creditMemoDetail struct {
+	ledger.CreditMemoResult
+	ContactName   string          `json:"contact_name"`
+	SalesRepName  string          `json:"sales_rep_name,omitempty"`
+	RefundedCents int64           `json:"refunded_cents"`
+	Refunds       []ledger.Refund `json:"refunds"`
+}
+
+func loadCreditMemoDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (creditMemoDetail, error) {
+	record, err := findCompanyDocument(e, tenant, ledger.CollectionCreditMemos, id)
+	if err != nil {
+		return creditMemoDetail{}, err
+	}
+	result, err := ledger.ReadCreditMemo(e.App, record)
+	if err != nil {
+		return creditMemoDetail{}, err
+	}
+	refunded, err := ledger.RefundedCentsForCreditMemo(e.App, tenant.Company.Id, record.Id)
+	if err != nil {
+		return creditMemoDetail{}, err
+	}
+	refunds, err := ledger.RefundsForCreditMemo(e.App, tenant.Company.Id, record.Id)
+	if err != nil {
+		return creditMemoDetail{}, err
+	}
+	return creditMemoDetail{
+		CreditMemoResult: result,
+		ContactName:      relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("contact")),
+		SalesRepName:     relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("sales_rep")),
+		RefundedCents:    refunded,
+		Refunds:          refunds,
+	}, nil
+}
+
+type customerReceiptDetail struct {
+	ledger.CustomerReceiptResult
+	ContactName        string          `json:"contact_name"`
+	DepositAccountName string          `json:"deposit_account_name"`
+	PaymentMethodName  string          `json:"payment_method_name"`
+	Refunds            []ledger.Refund `json:"refunds"`
+}
+
+func loadCustomerReceiptDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (customerReceiptDetail, error) {
+	record, err := findCompanyDocument(e, tenant, ledger.CollectionCustomerReceipts, id)
+	if err != nil {
+		return customerReceiptDetail{}, err
+	}
+	result, err := ledger.ReadCustomerReceipt(e.App, record)
+	if err != nil {
+		return customerReceiptDetail{}, err
+	}
+	refunds, err := ledger.RefundsForReceipt(e.App, tenant.Company.Id, record.Id)
+	if err != nil {
+		return customerReceiptDetail{}, err
+	}
+	return customerReceiptDetail{
+		CustomerReceiptResult: result,
+		ContactName:           relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("contact")),
+		DepositAccountName:    relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionAccounts, record.GetString("deposit_to_account")),
+		PaymentMethodName:     relationDisplayName(e.App, tenant.Company.Id, "payment_methods", record.GetString("payment_method")),
+		Refunds:               refunds,
+	}, nil
+}
+
+func customerReceiptRow(app core.App, companyID string, record *core.Record, result ledger.CustomerReceiptResult) map[string]any {
+	return map[string]any{
+		"id":                    result.ID,
+		"record_id":             record.Id,
+		"contact_id":            result.ContactID,
+		"contact_name":          relationDisplayName(app, companyID, ledger.CollectionContacts, record.GetString("contact")),
+		"receipt_no":            result.ReceiptNo,
+		"receipt_date":          result.ReceiptDate,
+		"deposit_to_account_id": result.DepositToAccountID,
+		"payment_method_id":     result.PaymentMethodID,
+		"payment_method":        relationDisplayName(app, companyID, "payment_methods", record.GetString("payment_method")),
+		"reference":             result.Reference,
+		"amount_cents":          result.AmountCents,
+		"refunded_cents":        result.RefundedCents,
+		"unapplied_cents":       result.UnappliedCents,
+		"memo":                  result.Memo,
+		"status":                result.Status,
+		"journal_entry_id":      result.JournalEntryID,
+		"updated":               result.Updated,
+	}
+}
+
+func findCompanyDocument(e *core.RequestEvent, tenant *access.AuthorizedTenant, collection string, id int64) (*core.Record, error) {
+	record, err := e.App.FindFirstRecordByFilter(collection,
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": tenant.Company.Id, "id": id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ledger.ErrDocumentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return record, nil
+}
+
+func loadBillOptions(app core.App, tenant *access.AuthorizedTenant) (map[string]any, error) {
+	accounts, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
+		"company = {:company} && deleted_at = '' && is_active = true", "code", 1000, 0,
+		dbx.Params{"company": tenant.Company.Id})
+	if err != nil {
+		return nil, err
+	}
+	accountRows := make([]reimbursementAccountOption, 0, len(accounts))
+	for _, account := range accounts {
+		subtype := account.GetString("subtype")
+		if subtype != "bank" && subtype != "credit_card" {
+			continue
+		}
+		accountRows = append(accountRows, reimbursementAccountOption{
+			ID: int64(account.GetFloat("public_id")), Code: account.GetString("code"),
+			Name: account.GetString("name"), Type: account.GetString("type"), Subtype: subtype,
+		})
+	}
+	methods, err := app.FindRecordsByFilter("payment_methods",
+		"company = {:company} && is_active = true", "name", 200, 0, dbx.Params{"company": tenant.Company.Id})
+	if err != nil {
+		return nil, err
+	}
+	methodRows := make([]reimbursementOption, 0, len(methods))
+	for _, method := range methods {
+		methodRows = append(methodRows, reimbursementOption{ID: int64(method.GetFloat("public_id")), Name: method.GetString("name")})
+	}
+	return map[string]any{
+		"today":                 string(ledger.CompanyToday(tenant.Company)),
+		"payment_accounts":      accountRows,
+		"payment_methods":       methodRows,
+		"company_currency_code": ledger.CompanyHomeCurrency(tenant.Company),
+	}, nil
+}
+
+func relationDisplayName(app core.App, companyID, collection, recordID string) string {
+	recordID = strings.TrimSpace(recordID)
+	if recordID == "" {
+		return ""
+	}
+	record, err := app.FindRecordById(collection, recordID)
+	if err != nil || record == nil || record.GetString("company") != companyID {
+		return ""
+	}
+	if name := record.GetString("display_name"); name != "" {
+		return name
+	}
+	return record.GetString("name")
 }
 
 func documentAPIError(e *core.RequestEvent, err error) error {

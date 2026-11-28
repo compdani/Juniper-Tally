@@ -133,6 +133,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700302_late_reporting_dimension_lines.go",
 		"1795700303_bank_statement_original_files.go",
 		"1795700304_create_attachments.go",
+		"1795700400_mcp_write_proposals.go",
+		"1795700401_mcp_oauth.go",
+		"1795700500_budget_scope_and_edit_locks.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -236,6 +239,14 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"legal_acceptances",
 		"security_events",
 		"ll_audit_rows",
+		"mcp_write_proposals",
+		"ll_oauth_clients",
+		"ll_oauth_auth_codes",
+		"ll_oauth_access_tokens",
+		"ll_oauth_refresh_tokens",
+		"ll_oauth_pkce",
+		"ll_oauth_keys",
+		"ll_oauth_consents",
 	}
 	for _, name := range lockedCollections {
 		col, err := app.FindCollectionByNameOrId(name)
@@ -394,6 +405,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700500_budget_scope_and_edit_locks.go",
+		"1795700401_mcp_oauth.go",
+		"1795700400_mcp_write_proposals.go",
 		"1795700304_create_attachments.go",
 		"1795700303_bank_statement_original_files.go",
 		"1795700302_late_reporting_dimension_lines.go",

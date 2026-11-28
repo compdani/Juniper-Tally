@@ -20,6 +20,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/pbtest"
 	_ "github.com/compdani/lineledger/migrations"
 )
 
@@ -36,7 +37,7 @@ func newTestEnv(t testing.TB, opts ...access.Options) *testEnv {
 	t.Helper()
 
 	app := core.NewBaseApp(core.BaseAppConfig{
-		DataDir: t.TempDir(),
+		DataDir: pbtest.Dir(t),
 	})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatalf("bootstrap test app: %v", err)

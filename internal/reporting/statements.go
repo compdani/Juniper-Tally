@@ -37,7 +37,7 @@ func (a statementAccount) natural() ledger.Cents {
 }
 
 func accountActivity(ctx context.Context, app core.App, company string, p Parameters, cash bool) ([]statementAccount, error) {
-	params := dbx.Params{"company": company, "start": p.Start, "end": p.End}
+	params := dbx.Params{"company": company, "start": p.Start, "end": p.End, "exclude_deleted": p.ExcludeDeletedAccounts}
 	dimensions, err := lineDimensions(app, ledger.CollectionJournalLines, company, p, params)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func accountActivity(ctx context.Context, app core.App, company string, p Parame
 				AND l.entry_date BETWEEN {:start} AND {:end}` + dimensions + filter + `
 			GROUP BY l.account
 		) activity ON activity.account = a.id
-		WHERE a.company = {:company}
+		WHERE a.company = {:company} AND (NOT {:exclude_deleted} OR a.deleted_at = '')
 		ORDER BY a.code, a.public_id`).Bind(params).WithContext(ctx).All(&accounts)
 	return accounts, err
 }
@@ -410,7 +410,7 @@ func CashFlow(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 
 func cashFlowPeriod(ctx context.Context, app core.App, company string, p Parameters, accounts []statementAccount) (map[int64]ledger.Cents, cashFlowTotals, error) {
 	first, _ := time.Parse(time.DateOnly, p.Start)
-	opening, err := accountActivity(ctx, app, company, Parameters{Period: Period{Start: "0001-01-01", End: first.AddDate(0, 0, -1).Format(time.DateOnly)}}, false)
+	opening, err := accountActivity(ctx, app, company, Parameters{Period: Period{Start: "0001-01-01", End: first.AddDate(0, 0, -1).Format(time.DateOnly)}, ExcludeDeletedAccounts: p.ExcludeDeletedAccounts}, false)
 	if err != nil {
 		return nil, cashFlowTotals{}, err
 	}
@@ -485,7 +485,7 @@ func cashFlowBucket(account statementAccount) int {
 }
 
 func CashOnHand(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
-	accounts, err := accountActivity(ctx, app, tenant.Company.Id, Parameters{Period: Period{Start: "0001-01-01", End: p.AsOf}}, false)
+	accounts, err := accountActivity(ctx, app, tenant.Company.Id, Parameters{Period: Period{Start: "0001-01-01", End: p.AsOf}, ExcludeDeletedAccounts: p.ExcludeDeletedAccounts}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -498,6 +498,9 @@ func CashOnHand(ctx context.Context, app core.App, tenant *access.AuthorizedTena
 		case "bank":
 			label = "Bank"
 		case "undeposited_funds":
+			if p.Kind == "bank" {
+				continue
+			}
 			label = "Undeposited Funds"
 		default:
 			continue

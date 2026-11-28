@@ -3,6 +3,7 @@ import AgingReportView from '@/views/AgingReportView.vue'
 import BankReconciliationsView from '@/views/BankReconciliationsView.vue'
 import BankRulesView from '@/views/BankRulesView.vue'
 import BankStatementImportsView from '@/views/BankStatementImportsView.vue'
+import BudgetsView from '@/views/BudgetsView.vue'
 import BankingView from '@/views/BankingView.vue'
 import BillsView from '@/views/BillsView.vue'
 import ChartOfAccountsView from '@/views/ChartOfAccountsView.vue'
@@ -43,8 +44,10 @@ import RemindersView from '@/views/RemindersView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
+import ReceiptsView from '@/views/ReceiptsView.vue'
 import RecurringDocumentsView from '@/views/RecurringDocumentsView.vue'
 import RecurringJournalsView from '@/views/RecurringJournalsView.vue'
+import ReimbursementsView from '@/views/ReimbursementsView.vue'
 import SessionErrorView from '@/views/SessionErrorView.vue'
 import StaffHomeView from '@/views/StaffHomeView.vue'
 import StaffLoginView from '@/views/StaffLoginView.vue'
@@ -144,6 +147,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'companySettingsTitle' },
   },
   { path: '/settings', redirect: '/settings/profile' },
+  {
+    path: '/settings/security',
+    name: 'authorized-apps',
+    component: () => import('@/views/AuthorizedAppsView.vue'),
+    meta: { audience: 'staff', title: 'authorizedAppsTitle' },
+  },
+  {
+    path: '/oauth/consent',
+    name: 'oauth-consent',
+    component: () => import('@/views/OAuthConsentView.vue'),
+    meta: { audience: 'staff', title: 'oauthConsentTitle' },
+  },
   {
     path: '/docs',
     redirect: '/docs/getting-started',
@@ -485,6 +500,54 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'invoicesTitle' },
   },
   {
+    path: '/:company/sales/invoices/create',
+    name: 'sales-invoices-create',
+    component: InvoicesView,
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/sales/invoices/:id',
+    name: 'sales-invoices-show',
+    component: InvoicesView,
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/sales/invoices/:id/edit',
+    name: 'sales-invoices-edit',
+    component: InvoicesView,
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/receipts',
+    name: 'receipts',
+    component: ReceiptsView,
+    meta: { audience: 'staff', title: 'receiptsTitle' },
+  },
+  {
+    path: '/:company/receipts/create',
+    name: 'receipts-create',
+    component: ReceiptsView,
+    meta: { audience: 'staff', title: 'receiptsTitle' },
+  },
+  {
+    path: '/:company/receipts/:id',
+    name: 'receipts-show',
+    component: ReceiptsView,
+    meta: { audience: 'staff', title: 'receiptsTitle' },
+  },
+  {
+    path: '/:company/receipts/:id/edit',
+    name: 'receipts-edit',
+    component: ReceiptsView,
+    meta: { audience: 'staff', title: 'receiptsTitle' },
+  },
+  {
+    path: '/:company/sales/receipts',
+    name: 'sales-receipts-legacy',
+    redirect: (to) => ({ name: 'receipts', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'receiptsTitle' },
+  },
+  {
     path: '/:company/sales-receipts',
     name: 'sales-receipts',
     component: SalesReceiptsView,
@@ -539,6 +602,24 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'creditMemosTitle' },
   },
   {
+    path: '/:company/sales/credit-memos/create',
+    name: 'credit-memos-create',
+    component: CreditMemosView,
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/sales/credit-memos/:id',
+    name: 'credit-memos-show',
+    component: CreditMemosView,
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/sales/credit-memos/:id/edit',
+    name: 'credit-memos-edit',
+    component: CreditMemosView,
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
     // Laravel's estimates.* pages. The list, create, show, and edit URLs match
     // routes/web.php, so no redirect is needed.
     path: '/:company/estimates',
@@ -571,6 +652,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'billsTitle' },
   },
   {
+    path: '/:company/purchases/bills/:id',
+    name: 'purchases-bills-show',
+    component: BillsView,
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
     path: '/:company/purchase-orders',
     name: 'purchase-orders',
     component: PurchaseOrdersView,
@@ -593,6 +680,30 @@ export const routes: RouteRecordRaw[] = [
     name: 'purchase-orders-edit',
     component: PurchaseOrdersView,
     meta: { audience: 'staff', title: 'purchaseOrdersTitle' },
+  },
+  {
+    path: '/:company/reimbursements',
+    name: 'reimbursements',
+    component: ReimbursementsView,
+    meta: { audience: 'staff', title: 'reimbursementsTitle' },
+  },
+  {
+    path: '/:company/reimbursements/create',
+    name: 'reimbursements-create',
+    component: ReimbursementsView,
+    meta: { audience: 'staff', title: 'reimbursementsTitle' },
+  },
+  {
+    path: '/:company/reimbursements/:id',
+    name: 'reimbursements-show',
+    component: ReimbursementsView,
+    meta: { audience: 'staff', title: 'reimbursementsTitle' },
+  },
+  {
+    path: '/:company/reimbursements/:id/edit',
+    name: 'reimbursements-edit',
+    component: ReimbursementsView,
+    meta: { audience: 'staff', title: 'reimbursementsTitle' },
   },
   {
     path: '/:company/vendor-credits',
@@ -626,11 +737,46 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'invoicesTitle' },
   },
   {
+    path: '/:company/invoices/create',
+    redirect: (to) => ({ name: 'sales-invoices-create', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/invoices/:id/edit',
+    redirect: (to) => ({ name: 'sales-invoices-edit', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/invoices/:id',
+    redirect: (to) => ({ name: 'sales-invoices-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
     // Laravel URL; keeps bookmarks working.
     path: '/:company/credit-memos',
     name: 'sales-credit-memos-legacy',
     redirect: (to) => ({ name: 'sales-credit-memos', params: { company: to.params.company }, query: to.query }),
     meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/credit-memos/create',
+    redirect: (to) => ({ name: 'credit-memos-create', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/credit-memos/:id/edit',
+    redirect: (to) => ({ name: 'credit-memos-edit', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/credit-memos/:id',
+    redirect: (to) => ({ name: 'credit-memos-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/bills/:id',
+    redirect: (to) => ({ name: 'purchases-bills-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'billsTitle' },
   },
   {
     // Laravel URL; keeps bookmarks working.
@@ -662,6 +808,24 @@ export const routes: RouteRecordRaw[] = [
     name: 'expenses',
     component: ExpensesView,
     meta: { audience: 'staff', title: 'expensesTitle' },
+  },
+  {
+    path: '/:company/budgets',
+    name: 'budgets',
+    component: BudgetsView,
+    meta: { audience: 'staff', title: 'budgetsTitle' },
+  },
+  {
+    path: '/:company/budgets/create',
+    name: 'budgets-create',
+    component: BudgetsView,
+    meta: { audience: 'staff', title: 'budgetsNewTitle' },
+  },
+  {
+    path: '/:company/budgets/:budget/edit',
+    name: 'budgets-edit',
+    component: BudgetsView,
+    meta: { audience: 'staff', title: 'budgetsEditTitle' },
   },
   {
     path: '/:company/reports',

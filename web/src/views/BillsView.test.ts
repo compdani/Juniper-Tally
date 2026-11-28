@@ -151,6 +151,15 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
     createCustomerReceipt: vi.fn(),
     runCustomerReceiptAction: vi.fn(),
     listBills,
+    getBill: vi.fn(async () => ({ ...bill({ id: 2, status: 'posted' }), contact_id: 4, lines: [] })),
+    getBillOptions: vi.fn(async () => ({
+      today: todayDateString(),
+      payment_accounts: [
+        { id: 1, code: '1000', name: 'Chequing', type: 'asset', subtype: 'bank' },
+      ],
+      payment_methods: [{ id: 2, name: 'Cheque' }],
+      company_currency_code: 'CAD',
+    })),
     createBill,
     runBillAction,
     createBillPayment,
@@ -174,6 +183,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/purchases/bills', name: 'purchases-bills', component: BillsView },
+      { path: '/:company/purchases/bills/:id', name: 'purchases-bills-show', component: BillsView },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
@@ -243,7 +253,7 @@ describe('BillsView', () => {
     await wrapper.get('[data-testid="post-bill-1"]').trigger('click')
     await flushPromises()
 
-    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 1, 'post')
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 1, 'post', undefined)
     expect(fake.listBills).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[role="status"]').text()).toContain('BILL-000001')
   })
@@ -261,6 +271,7 @@ describe('BillsView', () => {
     expect(vendor.value).toBe('4')
     const paidFrom = wrapper.get('[data-testid="payment-account"]').element as HTMLSelectElement
     expect(paidFrom.value).toBe('1')
+    await wrapper.get('[data-testid="payment-method"]').setValue('2')
 
     await wrapper.get('[data-testid="payment-form"]').trigger('submit')
     await flushPromises()
@@ -270,6 +281,8 @@ describe('BillsView', () => {
       contact_id: 4,
       payment_date: todayDateString(),
       paid_from_account_id: 1,
+      payment_method_id: 2,
+      currency_code: 'CAD',
       amount_cents: 56500,
       applications: [{ bill_id: 2, amount_cents: 56500 }],
     })
@@ -365,7 +378,7 @@ describe('BillsView', () => {
     await wrapper.get('[data-testid="bill-void-yes"]').trigger('click')
     await flushPromises()
 
-    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void')
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void', undefined)
     expect(fake.listBills).toHaveBeenCalledTimes(2)
   })
 })

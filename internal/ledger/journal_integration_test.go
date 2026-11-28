@@ -53,7 +53,7 @@ type journalEnv struct {
 func newJournalEnv(t *testing.T) *journalEnv {
 	t.Helper()
 
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatalf("bootstrap disposable PocketBase app: %v", err)
 	}

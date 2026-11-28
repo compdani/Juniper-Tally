@@ -82,6 +82,7 @@ const form = reactive({
   basis: 'accrual' as AccountingBasis,
   lockDate: '',
   warnDate: '',
+  agenticWrites: false,
 })
 
 const brandForm = reactive({
@@ -164,6 +165,7 @@ function applySettings(next: CompanySettings): void {
   form.basis = next.accounting_basis
   form.lockDate = next.lock_date
   form.warnDate = next.warn_date
+  form.agenticWrites = next.agentic_writes ?? false
   brandForm.brandName = next.brand_name ?? brandForm.brandName
   brandForm.brandInitials = next.brand_initials ?? brandForm.brandInitials
   brandForm.brandTextColor = next.brand_text_color || '#ffffff'
@@ -264,6 +266,7 @@ async function save(): Promise<void> {
         accounting_basis: form.basis,
         lock_date: form.lockDate,
         warn_date: form.warnDate,
+        ...(form.agenticWrites !== (settings.value.agentic_writes ?? false) ? { agentic_writes: form.agenticWrites } : {}),
         expected_updated: settings.value.updated,
       },
       lock.credentials.value,
@@ -655,6 +658,16 @@ onMounted(() => {
               <span v-if="errorFor('warn_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('warn_date') }}</span>
             </label>
           </div>
+        </fieldset>
+
+        <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <legend class="px-1 font-medium">AI assistant writes</legend>
+          <label class="flex items-center gap-2">
+            <input v-model="form.agenticWrites" type="checkbox" :disabled="!settings.mcp_writes_available && !form.agenticWrites" />
+            Allow AI assistants to propose and confirm ledger entries
+          </label>
+          <p v-if="!settings.mcp_writes_available" class="mt-2 text-muted-foreground">The site operator has disabled assistant writes.</p>
+          <span v-if="errorFor('agentic_writes')" class="mt-1 block text-destructive">{{ errorFor('agentic_writes') }}</span>
         </fieldset>
 
         <div class="rounded-lg border border-border bg-card px-4 py-3 text-sm">

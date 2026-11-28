@@ -10,12 +10,13 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/pbtest"
 	_ "github.com/compdani/lineledger/migrations"
 )
 
 func newOperatorTestCompany(t *testing.T) (*core.BaseApp, *core.Record) {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: pbtest.Dir(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

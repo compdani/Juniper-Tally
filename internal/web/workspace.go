@@ -397,6 +397,7 @@ func dashboardRecentActivity(ctx context.Context, app core.App, workspace *works
 				d.bill_date AS date, CAST(d.total_cents AS INTEGER) AS cents
 			FROM bills d LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
 			WHERE d.company = {:company} AND d.deleted_at = '' AND d.status NOT IN ('draft', 'voided')
+			  AND d.bill_type = 'vendor'
 			ORDER BY d.bill_date DESC, d.public_id DESC LIMIT 8
 		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id}).WithContext(ctx).All(&bills)
 		for _, row := range bills {
@@ -552,6 +553,7 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 			{Key: "sales.invoices", Label: "Invoices", Path: "/" + slug + "/sales/invoices"},
 			{Key: "sales.sales_receipts", Label: "Sales receipts", Path: "/" + slug + "/sales-receipts"},
 			{Key: "sales.credit_memos", Label: "Credit memos", Path: "/" + slug + "/sales/credit-memos"},
+			{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"},
 			{Key: "sales.recurring_invoices", Label: "Recurring", Path: "/" + slug + "/recurring?type=invoice"},
 			{Key: "sales.reminders", Label: "Payment reminders", Path: "/" + slug + "/reminders"},
 		}})
@@ -574,6 +576,7 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 	if workspace.can(auth.SectionEmployees) {
 		groups = append(groups, navigationGroup{Key: "employees", Label: "Employees", Items: []navigationItem{
 			{Key: "employees.employees", Label: "Employees", Path: "/" + slug + "/payroll/employees"},
+			{Key: "employees.reimbursements", Label: "Reimbursements", Path: "/" + slug + "/reimbursements"},
 		}})
 	}
 	if workspace.can(auth.SectionPayroll) {
@@ -596,6 +599,7 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 	if workspace.can(auth.SectionReports) {
 		groups = append(groups, navigationGroup{Key: "reports", Label: "Reports", Items: []navigationItem{
 			{Key: "reports.all_reports", Label: "All Reports", Path: "/" + slug + "/reports"},
+			{Key: "reports.budgets", Label: "Budgets", Path: "/" + slug + "/budgets"},
 			{Key: "reports.memorized", Label: "Memorized", Path: "/" + slug + "/reports/memorized"},
 			{Key: "reports.aging", Label: "Aging", Path: "/" + slug + "/reports/aging"},
 			{Key: "reports.statements", Label: "Financial statements", Path: "/" + slug + "/reports/financial-statements"},

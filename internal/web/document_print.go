@@ -47,6 +47,11 @@ func registerDocumentPrintRoutes(r *router.Router[*core.RequestEvent], policy *a
 	for _, spec := range documentPrintSpecs {
 		handler := func(cheque bool) func(*core.RequestEvent) error {
 			return func(e *core.RequestEvent) error {
+				if spec.path == "bill-payments" {
+					return withBillPaymentPrintTenant(e, policy, func(tx core.App, tenant *access.AuthorizedTenant, id int64) (reporting.DocumentPDF, string, error) {
+						return loadDocumentPrint(tx, tenant.Company, spec, id, cheque)
+					}, "inline")
+				}
 				return withDocumentPrintTenant(e, policy, spec.section, func(tx core.App, tenant *access.AuthorizedTenant, id int64) (reporting.DocumentPDF, string, error) {
 					return loadDocumentPrint(tx, tenant.Company, spec, id, cheque)
 				}, "inline")
@@ -67,6 +72,57 @@ func registerDocumentPrintRoutes(r *router.Router[*core.RequestEvent], policy *a
 			}, route.disposition)
 		})
 	}
+}
+
+func withBillPaymentPrintTenant(e *core.RequestEvent, policy *access.Access, load func(core.App, *access.AuthorizedTenant, int64) (reporting.DocumentPDF, string, error), disposition string) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	})
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	id, err := positivePublicID(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested document wasn't found.", nil)
+	}
+	_, err = e.App.FindFirstRecordByFilter(ledger.CollectionBillPayments,
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": tenant.Company.Id, "id": id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.NotFoundError("The requested document wasn't found.", nil)
+	}
+	if err != nil {
+		return documentAPIError(e, err)
+	}
+	// Every bill-payments page is under Vendors in Laravel, whoever was paid.
+	tenant, err = policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), auth.SectionVendors)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	var doc reporting.DocumentPDF
+	var filename string
+	if err := e.App.RunInTransaction(func(tx core.App) error {
+		current, err := policy.AuthorizeSection(tx, tenant.Principal, tenant.Company.GetString("slug"), auth.SectionVendors)
+		if err != nil {
+			return err
+		}
+		doc, filename, err = load(tx, current, id)
+		return err
+	}); err != nil {
+		return documentAPIError(e, err)
+	}
+	var pdf bytes.Buffer
+	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
+		return err
+	}
+	filename = documentFilenameCharacters.ReplaceAllString(filename, "")
+	e.Response.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename + ".pdf"}))
+	return e.Stream(http.StatusOK, "application/pdf", &pdf)
 }
 
 func withDocumentPrintTenant(e *core.RequestEvent, policy *access.Access, section auth.Section, load func(core.App, *access.AuthorizedTenant, int64) (reporting.DocumentPDF, string, error), disposition string) error {

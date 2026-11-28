@@ -99,8 +99,10 @@ type CreatedCompany struct {
 // Settings is the company settings screen projection.
 type Settings struct {
 	CompanyView
-	LockDate string `json:"lock_date"`
-	WarnDate string `json:"warn_date"`
+	LockDate           string `json:"lock_date"`
+	WarnDate           string `json:"warn_date"`
+	AgenticWrites      bool   `json:"agentic_writes"`
+	MCPWritesAvailable bool   `json:"mcp_writes_available"`
 	BrandingFields
 }
 
@@ -114,6 +116,7 @@ type UpdateInput struct {
 	AccountingBasis      *string `json:"accounting_basis"`
 	LockDate             *string `json:"lock_date"`
 	WarnDate             *string `json:"warn_date"`
+	AgenticWrites        *bool   `json:"agentic_writes"`
 	ExpectedUpdated      string  `json:"expected_updated"`
 }
 
@@ -750,6 +753,18 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 	company.Set("lock_date", lockDate)
 	company.Set("warn_date", warnDate)
 	settings["accounting_basis"] = basis
+	if input.AgenticWrites != nil {
+		if *input.AgenticWrites && !MCPWritesOperatorEnabled() {
+			validation.add("agentic_writes", "The site operator has not enabled AI assistant writes.")
+			return nil, validation
+		}
+		mcp, _ := settings["mcp"].(map[string]any)
+		if mcp == nil {
+			mcp = make(map[string]any)
+		}
+		mcp["agentic_writes"] = *input.AgenticWrites
+		settings["mcp"] = mcp
+	}
 	company.Set("settings", settings)
 	return company, nil
 }
@@ -757,10 +772,12 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 func companySettingsView(company *core.Record) Settings {
 	view := companyView(company)
 	return Settings{
-		CompanyView:    view,
-		LockDate:       strings.TrimSpace(company.GetString("lock_date")),
-		WarnDate:       strings.TrimSpace(company.GetString("warn_date")),
-		BrandingFields: brandingFields(company),
+		CompanyView:        view,
+		LockDate:           strings.TrimSpace(company.GetString("lock_date")),
+		WarnDate:           strings.TrimSpace(company.GetString("warn_date")),
+		BrandingFields:     brandingFields(company),
+		AgenticWrites:      CompanyMCPWritesEnabled(company),
+		MCPWritesAvailable: MCPWritesOperatorEnabled(),
 	}
 }
 

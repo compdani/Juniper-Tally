@@ -1,791 +1,687 @@
 <script setup lang="ts">
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
-import { computed, onMounted, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
-  todayDateString,
-  type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
-import type { EditLocksApi } from '@/editlock/api'
-import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
-import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
-import { assessCreditMemoForm, type CreditMemoMoneyLine } from '@/documents/creditMemoLines'
-import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDefaults'
-import { inventoryApi, type InventoryApi } from '@/inventory/api'
 import {
-  referenceListsApi,
-  type ClassificationRow,
-  type FundRow,
-  type LocationRow,
-  type ReferenceListsApi,
-  type TaxCodeRow,
-} from '@/reference/api'
-import {
-  DocumentsApiError,
   documentsApi,
+  DocumentsApiError,
+  lineSubtotalCents,
+  parseQuantityToScaledUnits,
+  type CreditMemoResult,
   type CreditMemoSummary,
-  type CreditMemoWritePayload,
-  type DocumentLineInput,
   type DocumentsApi,
+  type SalesDocumentOptions,
 } from '@/documents/api'
+import { CREDIT_MEMO_TOTAL_ERROR, creditMemoQuantityScaled } from '@/documents/creditMemoLines'
+import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDefaults'
+import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
 
-const props = defineProps<{
-  locks?: EditLocksApi
-  api?: DocumentsApi
-  contacts?: Pick<ContactsApi, 'listContacts'>
-  accounts?: Pick<AccountingApi, 'listAllAccounts'>
-  catalog?: Pick<InventoryApi, 'listAllItems'>
-  taxCodesApi?: Pick<ReferenceListsApi, 'get'>
-}>()
-
+const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi }>()
 const api = props.api ?? documentsApi
-const directory = props.contacts ?? contactsApi
-const catalog = props.catalog ?? inventoryApi
-const taxCodeLists = props.taxCodesApi ?? referenceListsApi
-const ledger = props.accounts ?? accountingApi
-const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
+const slug = computed(() => String(route.params.company ?? ''))
+const params = computed(() => ({ company: slug.value }))
+const mode = computed(() => String(route.name))
+const editing = computed(() => mode.value === 'credit-memos-edit')
+const form = computed(() => editing.value || mode.value === 'credit-memos-create')
+const listing = computed(() => mode.value === 'credit-memos')
+const lock = useServerEditLock({ locks: props.locks })
 
-const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
-
-interface LineDraft extends CreditMemoMoneyLine {
+interface Line {
   key: number
-  account_id: number | null
   item_id: number | null
+  account_id: number | null
+  description: string
+  quantity: string
+  unit_price: string
+  tax: string
   tax_code_id: number | null
   secondary_tax_code_id: number | null
   class_id: number | null
   location_id: number | null
-  fund_id: number | null
-  description: string
-  unitPrice: string
-  discountPct: string
+  discount_pct: string
 }
 
-let nextLineKey = 0
-
-function blankLine(): LineDraft {
-  nextLineKey += 1
+let nextKey = 0
+function newLine(): Line {
   return {
-    key: nextLineKey,
-    account_id: null,
+    key: ++nextKey,
     item_id: null,
+    account_id: null,
+    description: '',
+    quantity: '1',
+    unit_price: '',
+    tax: '',
     tax_code_id: null,
     secondary_tax_code_id: null,
     class_id: null,
     location_id: null,
-    fund_id: null,
-    description: '',
-    quantity: '1',
-    unitPrice: '',
-    tax: '',
-    taxRate: '',
-    secondaryTaxRate: '',
-    discountPct: '',
+    discount_pct: '',
   }
 }
 
-const memos = ref<CreditMemoSummary[]>([])
-const customers = ref<ContactRecord[]>([])
-const accounts = ref<AccountSummary[]>([])
-const catalogItems = ref<CatalogSalesItem[]>([])
-const salesTaxCodes = ref<TaxCodeRow[]>([])
-const classOptions = ref<ClassificationRow[]>([])
-const locationOptions = ref<LocationRow[]>([])
-const fundOptions = ref<FundRow[]>([])
+const rows = ref<CreditMemoSummary[]>([])
+const memoRecord = ref<CreditMemoResult | null>(null)
+const options = ref<SalesDocumentOptions | null>(null)
 const loading = ref(true)
 const busy = ref(false)
-const loadError = ref('')
-const errorText = ref('')
-const { withLease } = useRecordActionLease({
-  locks: props.locks,
-  onBlocked: (message) => {
-    errorText.value = message
-  },
+const error = ref('')
+const notice = ref('')
+const search = ref('')
+const status = ref('')
+const confirming = ref<'void' | null>(null)
+const customer = ref<number | null>(null)
+const number = ref('')
+const date = ref('')
+const salesRep = ref<number | null>(null)
+const memo = ref('')
+const lines = ref<Line[]>([newLine()])
+const refunding = ref(false)
+const refundError = ref('')
+const refundMethod = ref<'card' | 'cheque'>('card')
+const refundAmount = ref('')
+const refundDate = ref('')
+const refundDeposit = ref<number | null>(null)
+const refundBank = ref<number | null>(null)
+const refundMethodID = ref<number | null>(null)
+const refundReference = ref('')
+
+const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm'
+const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
+const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
+
+const visibleRows = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return rows.value.filter((row) =>
+    (!status.value || row.status === status.value) &&
+    [row.credit_memo_no, row.contact_name, row.memo].some((text) => text?.toLowerCase().includes(term)),
+  )
 })
-const statusText = ref('')
-const formOpen = ref(false)
-const formCustomer = ref<number | null>(null)
-const formNumber = ref('')
-const formDate = ref(todayDateString())
-const formMemo = ref('')
-const formLines = ref<LineDraft[]>([blankLine()])
-const formError = ref('')
-
-const selectableAccounts = computed(() =>
-  [...accounts.value].sort(
-    (a, b) =>
-      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
-      a.name.localeCompare(b.name) ||
-      a.id - b.id,
-  ),
-)
-
-const formAssessment = computed(() => assessCreditMemoForm(formLines.value))
-
-function accountOptionLabel(account: AccountSummary): string {
-  return `${account.code} — ${account.name}`
-}
+const incomeAccounts = computed(() => options.value?.accounts.filter((account) =>
+  (account.active && account.type === 'income') || lines.value.some((line) => line.account_id === account.id)) ?? [])
+const depositAccounts = computed(() => options.value?.deposit_accounts ?? [])
+const bankAccounts = computed(() => options.value?.accounts.filter((account) =>
+  account.active && account.subtype === 'bank') ?? [])
+const catalogItems = computed<CatalogSalesItem[]>(() => (options.value?.items ?? []).filter((item) =>
+  item.active || lines.value.some((line) => line.item_id === item.id)))
 
 function describe(err: unknown): string {
   if (err instanceof DocumentsApiError) {
-    if (err.status === 0) {
-      return t('documentNetworkError')
+    if (err.payload && typeof err.payload === 'object' && 'errors' in err.payload) {
+      const fields = (err.payload as { errors?: Record<string, string[]> }).errors ?? {}
+      const text = Object.values(fields).flat().join(' ')
+      if (text) return text
     }
-    return err.message || t('documentUnexpectedError')
+    return err.message || 'The credit memo request failed.'
   }
-  if (err instanceof Error && err.message) {
-    return err.message
-  }
-  return t('documentUnexpectedError')
+  return err instanceof Error ? err.message : 'The credit memo request failed.'
 }
 
-async function perform(fn: () => Promise<void>): Promise<boolean> {
-  if (busy.value) {
-    return false
+function accountName(id: number | null): string {
+  if (!id) return ''
+  return options.value?.accounts.find((account) => account.id === id)?.name ?? String(id)
+}
+
+function codeRate(id: number | null): string {
+  if (!id) return '0'
+  return options.value?.tax_codes.find((code) => code.id === id)?.rate ?? '0'
+}
+
+function lineAmounts(line: Line) {
+  const unit = line.unit_price.trim() === '' ? null : parseDecimalToCents(line.unit_price)
+  const quantity = parseQuantityToScaledUnits(line.quantity)
+  const gross = unit !== null && quantity !== null ? lineSubtotalCents(unit, line.quantity) : null
+  const adjusted = gross === null ? null : lineAdjustmentCents(gross, line.discount_pct, '')
+  const subtotal = adjusted?.subtotal ?? null
+  let tax: number | null
+  if (line.tax_code_id || line.secondary_tax_code_id) {
+    const primary = line.tax_code_id && subtotal !== null ? taxCentsFromPercent(subtotal, codeRate(line.tax_code_id)) : 0
+    const secondary = line.secondary_tax_code_id && subtotal !== null ? taxCentsFromPercent(subtotal, codeRate(line.secondary_tax_code_id)) : 0
+    tax = primary === null || secondary === null ? null : primary + secondary
+  } else {
+    tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
   }
-  busy.value = true
-  errorText.value = ''
-  statusText.value = ''
+  return { subtotal: subtotal ?? 0, tax: tax ?? 0, total: (subtotal ?? 0) + (tax ?? 0) }
+}
+
+const totals = computed(() => {
+  let subtotal = 0
+  let tax = 0
+  for (const line of lines.value) {
+    const amounts = lineAmounts(line)
+    subtotal += amounts.subtotal
+    tax += amounts.tax
+  }
+  return { subtotal, tax, total: subtotal + tax }
+})
+
+function chooseItem(line: Line): void {
+  const item = catalogItems.value.find((row) => row.id === line.item_id)
+  if (item) Object.assign(line, applyCatalogItem(line, item, centsToDecimalString))
+}
+
+function chooseAccount(line: Line): void {
+  if (line.tax_code_id) return
+  const account = options.value?.accounts.find((row) => row.id === line.account_id)
+  if (account?.default_tax_code_id) line.tax_code_id = account.default_tax_code_id
+}
+
+function addLine(): void {
+  lines.value = [...lines.value, newLine()]
+}
+
+function removeLine(index: number): void {
+  if (lines.value.length <= 1) return
+  lines.value = lines.value.filter((_, position) => position !== index)
+}
+
+function loadForm(value: CreditMemoResult | null, opts: SalesDocumentOptions): void {
+  customer.value = value?.contact_id ?? null
+  number.value = value?.credit_memo_no ?? opts.next_credit_memo_number ?? ''
+  date.value = value?.credit_memo_date ?? opts.today
+  salesRep.value = value?.sales_rep_id || null
+  memo.value = value?.memo ?? ''
+  lines.value = value?.lines?.map((line) => ({
+    key: ++nextKey,
+    item_id: line.item_id || null,
+    account_id: line.account_id || null,
+    description: line.description,
+    quantity: line.quantity,
+    unit_price: centsToDecimalString(line.unit_price_cents),
+    tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
+    tax_code_id: line.tax_code_id || null,
+    secondary_tax_code_id: line.secondary_tax_code_id || null,
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    discount_pct: line.line_discount_pct ?? '',
+  })) ?? [newLine()]
+  if (!lines.value.length) lines.value = [newLine()]
+}
+
+watch(() => route.fullPath, async (_, __, onCleanup) => {
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const company = slug.value
+  await lock.release()
+  if (cancelled || !mode.value.startsWith('credit-memos')) return
+  loading.value = true
+  error.value = ''
+  notice.value = ''
+  confirming.value = null
+  refunding.value = false
+  memoRecord.value = null
   try {
-    await fn()
-    return true
+    if (listing.value) {
+      const page = await api.listCreditMemos(company)
+      if (!cancelled) rows.value = page.items
+      return
+    }
+    const id = Number(route.params.id)
+    const current = Number.isSafeInteger(id) && id > 0 ? await api.getCreditMemo(company, id) : null
+    if (cancelled) return
+    memoRecord.value = current
+    const loaded = await api.getSalesDocumentOptions(company, 'credit-memos')
+    if (cancelled) return
+    options.value = loaded
+    if (!form.value) {
+      if (!current) error.value = 'Credit memo not found.'
+      return
+    }
+    if (editing.value) {
+      if (!current || current.status === 'voided') {
+        error.value = 'This credit memo cannot be edited.'
+        return
+      }
+      await lock.begin(company, 'credit_memos', current.record_id ?? '')
+      if (cancelled) return
+    }
+    loadForm(current, loaded)
+    const invoiceID = Number(route.query.invoice)
+    if (!current && Number.isSafeInteger(invoiceID) && invoiceID > 0) {
+      const invoice = await api.getInvoice(company, invoiceID)
+      if (cancelled) return
+      customer.value = invoice.contact_id
+      memo.value = `Credit for invoice ${invoice.invoice_no}`
+      lines.value = invoice.lines.map((line) => ({
+        key: ++nextKey,
+        item_id: line.item_id || null,
+        account_id: line.account_id || null,
+        description: line.description,
+        quantity: line.quantity,
+        unit_price: centsToDecimalString(line.unit_price_cents),
+        tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
+        tax_code_id: line.tax_code_id || null,
+        secondary_tax_code_id: line.secondary_tax_code_id || null,
+        class_id: line.class_id || null,
+        location_id: line.location_id || null,
+        discount_pct: line.line_discount_pct ?? '',
+      }))
+    }
   } catch (err) {
-    errorText.value = describe(err)
-    return false
+    if (!cancelled) error.value = describe(err)
+  } finally {
+    if (!cancelled) loading.value = false
+  }
+}, { immediate: true })
+
+function payload() {
+  if (!customer.value) {
+    error.value = 'Select a customer.'
+    return null
+  }
+  const bodyLines = []
+  for (const [index, line] of lines.value.entries()) {
+    const unit = parseDecimalToCents(line.unit_price)
+    const quantity = creditMemoQuantityScaled(line.quantity)
+    if (!line.account_id || unit === null || unit < 0 || quantity === null) {
+      error.value = `Check the account, quantity and price on line ${index + 1}.`
+      return null
+    }
+    const amounts = lineAmounts(line)
+    bodyLines.push({
+      account_id: line.account_id,
+      description: line.description.trim(),
+      quantity: line.quantity.trim(),
+      unit_price_cents: unit,
+      line_tax_cents: line.tax_code_id || line.secondary_tax_code_id ? 0 : amounts.tax,
+      ...(line.item_id ? { item_id: line.item_id } : {}),
+      ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
+      ...(line.secondary_tax_code_id ? { secondary_tax_code_id: line.secondary_tax_code_id } : {}),
+      ...(line.class_id ? { class_id: line.class_id } : {}),
+      ...(line.location_id ? { location_id: line.location_id } : {}),
+      ...(line.discount_pct.trim() ? { line_discount_pct: line.discount_pct.trim() } : {}),
+    })
+  }
+  if (totals.value.total <= 0) {
+    error.value = CREDIT_MEMO_TOTAL_ERROR
+    return null
+  }
+  return {
+    contact_id: customer.value,
+    ...(number.value.trim() ? { credit_memo_no: number.value.trim() } : {}),
+    credit_memo_date: date.value,
+    ...(salesRep.value ? { sales_rep_id: salesRep.value } : {}),
+    memo: memo.value.trim(),
+    lines: bodyLines,
+  }
+}
+
+async function save(post: boolean): Promise<void> {
+  if (busy.value || (editing.value && lock.blocked.value)) return
+  error.value = ''
+  notice.value = ''
+  const body = payload()
+  if (!body) return
+  busy.value = true
+  try {
+    const current = memoRecord.value
+    const saved = editing.value && current
+      ? await api.updateCreditMemo(slug.value, current.id, body, lock.credentials.value)
+      : await api.createCreditMemo(slug.value, body)
+    if (post && !saved.journal_entry_id) {
+      const posted = await api.runCreditMemoAction(slug.value, saved.id, 'post', editing.value ? lock.credentials.value : undefined)
+      await router.push({ name: 'credit-memos-show', params: { ...params.value, id: posted.id } })
+    } else {
+      await router.push(post
+        ? { name: 'credit-memos-show', params: { ...params.value, id: saved.id } }
+        : { name: 'credit-memos-edit', params: { ...params.value, id: saved.id } })
+    }
+  } catch (err) {
+    error.value = describe(err)
   } finally {
     busy.value = false
   }
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'draft':
-      return t('documentStatusDraft')
-    case 'posted':
-      return t('documentStatusPosted')
-    case 'voided':
-      return t('documentStatusVoided')
-    default:
-      return status
-  }
-}
-
-async function loadCustomers(): Promise<ContactRecord[]> {
-  const items: ContactRecord[] = []
-  const seen = new Set<number>()
-  let after: number | undefined
-  for (let page = 0; page < 100; page += 1) {
-    const result = await directory.listContacts(slug.value, {
-      role: 'customer',
-      active: true,
-      limit: 100,
-      ...(after === undefined ? {} : { after }),
-    })
-    for (const contact of result.items) {
-      if (!seen.has(contact.id)) {
-        seen.add(contact.id)
-        items.push(contact)
-      }
-    }
-    if (result.next_after === null || result.next_after === undefined) {
-      break
-    }
-    after = result.next_after
-  }
-  return items
-}
-
-async function refreshList(): Promise<void> {
-  const page = await api.listCreditMemos(slug.value)
-  memos.value = page.items
-}
-
-async function loadInitial(): Promise<void> {
-  loading.value = true
-  loadError.value = ''
+async function act(action: 'post' | 'void'): Promise<void> {
+  const current = memoRecord.value
+  if (busy.value || !current) return
+  busy.value = true
+  error.value = ''
   try {
-    const [page, contactList, accountList] = await Promise.all([
-      api.listCreditMemos(slug.value),
-      loadCustomers(),
-      ledger.listAllAccounts(slug.value),
-    ])
-    memos.value = page.items
-    customers.value = contactList
-    accounts.value = accountList
-    void loadCatalog().catch(() => {
-      catalogItems.value = []
-      salesTaxCodes.value = []
-    })
+    if (!await lock.begin(slug.value, 'credit_memos', current.record_id ?? '')) {
+      error.value = lock.message.value
+      return
+    }
+    memoRecord.value = await api.runCreditMemoAction(slug.value, current.id, action, lock.credentials.value)
+    confirming.value = null
+    if (action === 'void') {
+      await router.push({ name: 'credit-memos', params: params.value })
+    }
   } catch (err) {
-    loadError.value = describe(err)
+    error.value = describe(err)
   } finally {
-    loading.value = false
+    await lock.release()
+    busy.value = false
   }
 }
 
-function openCreate(): void {
-  formCustomer.value = null
-  formNumber.value = ''
-  formDate.value = todayDateString()
-  formMemo.value = ''
-  formLines.value = [blankLine()]
-  formError.value = ''
-  errorText.value = ''
-  statusText.value = ''
-  formOpen.value = true
+function openRefund(): void {
+  const current = memoRecord.value
+  if (!current || !options.value) return
+  refunding.value = true
+  refundError.value = ''
+  refundMethod.value = 'card'
+  refundAmount.value = centsToDecimalString(Math.max(0, current.total_cents - (current.refunded_cents ?? 0)))
+  refundDate.value = options.value.today
+  refundDeposit.value = options.value.deposit_accounts[0]?.id ?? null
+  refundBank.value = bankAccounts.value[0]?.id ?? null
+  refundMethodID.value = null
+  refundReference.value = ''
 }
 
-function closeForm(): void {
-  formOpen.value = false
-  formError.value = ''
-}
-
-async function loadCatalog(): Promise<void> {
-  try {
-    const items = await catalog.listAllItems(slug.value)
-    catalogItems.value = items
-      .filter((item) => item.active)
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        income_account_id: item.income_account_id,
-        default_price_cents: item.default_price_cents,
-        default_tax_code_id: item.default_tax_code_id,
-        default_secondary_tax_code_id: item.default_secondary_tax_code_id,
-        track_inventory: item.track_inventory,
-      }))
-  } catch {
-    catalogItems.value = []
-  }
-  try {
-    const codes = await taxCodeLists.get<TaxCodeRow>(slug.value, 'tax-codes')
-    salesTaxCodes.value = codes.items.filter(
-      (code) => code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only'),
-    )
-  } catch {
-    salesTaxCodes.value = []
-  }
-  await loadDimensionOptions()
-}
-
-async function loadDimensionOptions(): Promise<void> {
-  try {
-    const classes = await taxCodeLists.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await taxCodeLists.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await taxCodeLists.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
-}
-
-function syncTaxRates(line: LineDraft): void {
-  line.taxRate = salesTaxCodes.value.find((code) => code.id === line.tax_code_id)?.rate ?? ''
-  line.secondaryTaxRate = salesTaxCodes.value.find((code) => code.id === line.secondary_tax_code_id)?.rate ?? ''
-}
-
-function onAccount(line: LineDraft): void {
-  if (!line.tax_code_id) {
-    const account = accounts.value.find((row) => row.id === line.account_id)
-    if (account?.default_tax_code_id) {
-      line.tax_code_id = account.default_tax_code_id
-    }
-  }
-  syncTaxRates(line)
-}
-
-function onItem(line: LineDraft): void {
-  const item = catalogItems.value.find((row) => row.id === line.item_id)
-  if (!item) {
+async function submitRefund(): Promise<void> {
+  const current = memoRecord.value
+  if (!current || !options.value) return
+  const cents = parseDecimalToCents(refundAmount.value)
+  if (cents === null || cents <= 0) {
+    refundError.value = 'Enter a refund amount greater than zero.'
     return
   }
-  const next = applyCatalogItem(
-    {
-      account_id: line.account_id,
-      description: line.description,
-      unit_price: line.unitPrice,
-      tax_code_id: line.tax_code_id,
-      secondary_tax_code_id: line.secondary_tax_code_id,
-    },
-    item,
-    centsToDecimalString,
-  )
-  formError.value = ''
-  line.account_id = next.account_id
-  line.description = next.description
-  line.unitPrice = next.unit_price
-  line.tax_code_id = next.tax_code_id
-  line.secondary_tax_code_id = next.secondary_tax_code_id
-  syncTaxRates(line)
-}
-
-function addLine(): void {
-  formLines.value = [...formLines.value, blankLine()]
-}
-
-function removeLine(index: number): void {
-  if (formLines.value.length <= 1) {
-    return
-  }
-  formLines.value = formLines.value.filter((_, position) => position !== index)
-}
-
-function buildPayload(): CreditMemoWritePayload | null {
-  formError.value = ''
-  if (!formCustomer.value) {
-    formError.value = t('creditMemosRequiredCustomer')
-    return null
-  }
-  const date = formDate.value.trim()
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    formError.value = t('creditMemosRequiredDate')
-    return null
-  }
-  const assessment = formAssessment.value
-  if (assessment.totalError) {
-    formError.value = assessment.totalError
-    return null
-  }
-  const lines: DocumentLineInput[] = []
-  for (const line of formLines.value) {
-    if (!line.account_id || !line.description.trim()) {
-      formError.value = t('creditMemosRequiredLines')
-      return null
+  busy.value = true
+  refundError.value = ''
+  try {
+    if (!await lock.begin(slug.value, 'credit_memos', current.record_id ?? '')) {
+      refundError.value = lock.message.value
+      return
     }
-    const amount = assessCreditMemoForm([line])
-    const unit = parseDecimalToCents(line.unitPrice)
-    const coded = Boolean(line.tax_code_id || line.secondary_tax_code_id)
-    const tax = coded ? amount.tax : line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
-    if (unit === null || tax === null) {
-      formError.value = t('creditMemosInvalidAmount')
-      return null
-    }
-    if (!amount.linesValid) {
-      formError.value = unit < 0 ? t('creditMemosInvalidAmount') : t('creditMemosInvalidQuantity')
-      return null
-    }
-    const row: DocumentLineInput = {
-      account_id: line.account_id,
-      description: line.description.trim(),
-      quantity: line.quantity.trim(),
-      unit_price_cents: unit,
-      line_tax_cents: coded ? 0 : amount.tax,
-    }
-    if (line.item_id) {
-      row.item_id = line.item_id
-    }
-    if (line.tax_code_id) {
-      row.tax_code_id = line.tax_code_id
-    }
-    if (line.secondary_tax_code_id) {
-      row.secondary_tax_code_id = line.secondary_tax_code_id
-    }
-    if (line.class_id) row.class_id = line.class_id
-    if (line.location_id) row.location_id = line.location_id
-    if (line.fund_id) row.fund_id = line.fund_id
-    if (line.discountPct.trim()) row.line_discount_pct = line.discountPct.trim()
-    lines.push(row)
+    await api.refundCreditMemo(slug.value, current.id, {
+      method: refundMethod.value,
+      amount_cents: cents,
+      refund_date: refundDate.value,
+      ...(refundMethod.value === 'card' && refundDeposit.value ? { deposit_to_account_id: refundDeposit.value } : {}),
+      ...(refundMethod.value === 'cheque' && refundBank.value ? { bank_account_id: refundBank.value } : {}),
+      ...(refundMethodID.value ? { payment_method_id: refundMethodID.value } : {}),
+      ...(refundReference.value.trim() ? { reference: refundReference.value.trim() } : {}),
+    }, lock.credentials.value)
+    memoRecord.value = await api.getCreditMemo(slug.value, current.id)
+    notice.value = refundMethod.value === 'cheque' ? 'Draft refund cheque recorded.' : 'Card refund recorded.'
+    refunding.value = false
+  } catch (err) {
+    refundError.value = describe(err)
+  } finally {
+    await lock.release()
+    busy.value = false
   }
-  if (!lines.length) {
-    formError.value = t('creditMemosRequiredLines')
-    return null
-  }
-  const payload: CreditMemoWritePayload = {
-    contact_id: formCustomer.value,
-    credit_memo_date: date,
-    memo: formMemo.value.trim(),
-    lines,
-  }
-  if (formNumber.value.trim()) {
-    payload.credit_memo_no = formNumber.value.trim()
-  }
-  return payload
 }
-
-async function saveDraft(): Promise<void> {
-  const payload = buildPayload()
-  if (!payload) {
-    return
-  }
-  await perform(async () => {
-    const result = await api.createCreditMemo(slug.value, payload)
-    statusText.value = t('creditMemosCreated', { no: result.credit_memo_no })
-    closeForm()
-    await refreshList()
-  })
-}
-
-async function postForm(): Promise<void> {
-  const payload = buildPayload()
-  if (!payload) {
-    return
-  }
-  await perform(async () => {
-    const created = await api.createCreditMemo(slug.value, payload)
-    const posted = await api.runCreditMemoAction(slug.value, created.id, 'post')
-    statusText.value = t('creditMemosPosted', { no: posted.credit_memo_no })
-    closeForm()
-    await refreshList()
-  })
-}
-
-async function postMemo(memo: CreditMemoSummary): Promise<void> {
-  await withLease(slug.value, 'credit_memos', memo.record_id, async () => {
-    await perform(async () => {
-      const posted = await api.runCreditMemoAction(slug.value, memo.id, 'post')
-      statusText.value = t('creditMemosPosted', { no: posted.credit_memo_no })
-      await refreshList()
-    })
-  })
-}
-
-watch(
-  () => route.params.company,
-  () => {
-    void loadInitial()
-  },
-)
-
-onMounted(loadInitial)
 </script>
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('creditMemosTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('creditMemosIntro') }}</p>
+        <RouterLink v-if="!listing" :to="{ name: 'credit-memos', params }" class="text-sm text-primary hover:underline">
+          Credit memos
+        </RouterLink>
+        <h1 class="text-2xl font-semibold">
+          {{ listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : memoRecord?.credit_memo_no || 'Credit memo' }}
+        </h1>
       </div>
-      <button
-        type="button"
-        data-testid="new-credit-memo"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-        :disabled="busy"
-        @click="openCreate"
-      >
-        {{ t('creditMemosNew') }}
-      </button>
-    </div>
-
-    <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
-      <Notice v-if="statusText" kind="status" :message="statusText" />
-    </div>
-
-    <form
-      v-if="formOpen"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
-      data-testid="credit-memo-form"
-      @submit.prevent="saveDraft"
-    >
-      <h2 class="text-lg font-semibold">{{ t('creditMemosFormHeading') }}</h2>
-      <p class="mt-1 text-sm text-muted-foreground">{{ t('creditMemosQuantityHint') }}</p>
-      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="credit-memo-customer">{{ t('creditMemosCustomer') }}</label>
-          <select
-            id="credit-memo-customer"
-            v-model.number="formCustomer"
-            data-testid="credit-memo-customer"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="null">{{ t('creditMemosCustomerPlaceholder') }}</option>
-            <option v-for="customer in customers" :key="customer.id" :value="customer.id">
-              {{ customer.display_name }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="credit-memo-number">{{ t('creditMemosNumber') }}</label>
-          <input
-            id="credit-memo-number"
-            v-model="formNumber"
-            data-testid="credit-memo-number"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-            :placeholder="t('creditMemosNumberHint')"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="credit-memo-date">{{ t('creditMemosDate') }}</label>
-          <input
-            id="credit-memo-date"
-            v-model="formDate"
-            data-testid="credit-memo-date"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="date"
-          />
-        </div>
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="credit-memo-memo">{{ t('creditMemosMemo') }}</label>
-          <input
-            id="credit-memo-memo"
-            v-model="formMemo"
-            data-testid="credit-memo-memo"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink v-if="listing" :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo">New credit memo</RouterLink>
+        <DocumentPrintButton :company="slug" :path="`credit-memos/${memoRecord.id}/print`" v-if="memoRecord && !form" />
+        <button v-if="memoRecord && !form && memoRecord.status !== 'voided'" type="button" :class="button"
+          @click="router.push({ name: 'credit-memos-edit', params: { ...params, id: memoRecord.id } })">
+          Edit
+        </button>
       </div>
+    </div>
+    <Notice kind="error" class="mt-4" :message="error" />
+    <Notice kind="status" class="mt-4" :message="notice" />
+    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading credit memos…</p>
 
-      <h3 class="mt-5 text-sm font-semibold">{{ t('documentLinesHeading') }}</h3>
-      <div class="mt-2 space-y-2">
-        <div
-          v-for="(line, index) in formLines"
-          :key="line.key"
-          class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_5rem_7rem_6rem_auto]"
-          data-testid="credit-memo-line"
-        >
-          <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
-            <select
-              v-model.number="line.item_id"
-              data-testid="credit-memo-line-item"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('salesLineItem')"
-              @change="onItem(line)"
-            >
-              <option :value="null">{{ t('salesLineItemPlaceholder') }}</option>
-              <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
+    <section v-else-if="listing" class="mt-5">
+      <div class="mb-4 flex flex-wrap gap-3">
+        <input v-model="search" type="search" aria-label="Search credit memos" placeholder="Search credit memo # or customer…" :class="field" class="max-w-sm">
+        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40">
+          <option value="">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="posted">Posted</option>
+          <option value="voided">Void</option>
+        </select>
+      </div>
+      <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted"><tr>
+            <th class="p-3">Date</th><th class="p-3">Credit memo #</th><th class="p-3">Customer</th>
+            <th class="p-3 text-right">Total</th><th class="p-3">Status</th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
+              <td class="p-3">{{ row.credit_memo_date }}</td>
+              <td class="p-3 font-mono">
+                <RouterLink class="text-primary hover:underline" :to="{ name: 'credit-memos-show', params: { ...params, id: row.id } }">
+                  {{ row.credit_memo_no }}
+                </RouterLink>
+              </td>
+              <td class="p-3">{{ row.contact_name || row.contact_id }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
+              <td class="p-3 capitalize">{{ row.status }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="text-sm text-muted-foreground">No credit memos found.</p>
+    </section>
+
+    <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
+      <Notice kind="status" :message="lock.message.value" />
+      <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label class="space-y-1 text-sm sm:col-span-2">Customer
+            <select v-model="customer" data-testid="credit-memo-customer" required :class="field">
+              <option :value="null" disabled>Select a customer</option>
+              <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
-            <select
-              v-model.number="line.tax_code_id"
-              data-testid="credit-memo-line-tax-code"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('salesLineTaxCode')"
-              @change="syncTaxRates(line)"
-            >
-              <option :value="null">{{ t('salesLineTaxPlaceholder') }}</option>
-              <option v-for="code in salesTaxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
+          </label>
+          <label class="space-y-1 text-sm">Credit memo #
+            <input v-model="number" maxlength="40" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Date
+            <input v-model="date" type="date" required :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Sales rep
+            <select v-model.number="salesRep" :class="field">
+              <option :value="null">None</option>
+              <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
-            <select
-              v-model.number="line.secondary_tax_code_id"
-              data-testid="credit-memo-line-secondary-tax"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('salesLineSecondaryTax')"
-              @change="syncTaxRates(line)"
-            >
-              <option :value="null">{{ t('salesLineSecondaryTaxPlaceholder') }}</option>
-              <option v-for="code in salesTaxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
-            </select>
+          </label>
+          <label class="space-y-1 text-sm sm:col-span-3">Memo
+            <input v-model="memo" :class="field">
+          </label>
+        </div>
+
+        <div class="space-y-3">
+          <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="credit-memo-line">
+            <label class="text-sm">Item
+              <select v-model.number="line.item_id" :class="field" @change="chooseItem(line)">
+                <option :value="null">No item</option>
+                <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </label>
+            <label class="text-sm">Account
+              <select v-model.number="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)">
+                <option :value="null" disabled>Select an account</option>
+                <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
+              </select>
+            </label>
+            <label class="text-sm sm:col-span-2">Description
+              <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
+            </label>
+            <label class="text-sm">Quantity
+              <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field">
+            </label>
+            <label class="text-sm">Unit price
+              <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field">
+            </label>
+            <label class="text-sm">Tax
+              <select v-model.number="line.tax_code_id" :class="field">
+                <option :value="null">None</option>
+                <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
+              </select>
+            </label>
+            <label class="text-sm">Second tax
+              <select v-model.number="line.secondary_tax_code_id" :class="field">
+                <option :value="null">None</option>
+                <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
+              </select>
+            </label>
+            <label class="text-sm">Discount %
+              <input v-model="line.discount_pct" inputmode="decimal" :class="field">
+            </label>
+            <label class="text-sm">Tax amount (uncoded)
+              <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
+            </label>
+            <label class="text-sm">Class
+              <select v-model.number="line.class_id" :class="field">
+                <option :value="null">None</option>
+                <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+            <label class="text-sm">Location
+              <select v-model.number="line.location_id" :class="field">
+                <option :value="null">None</option>
+                <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+            <div class="flex items-end justify-end gap-4 lg:col-span-2">
+              <output class="py-2 text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output>
+              <button v-if="lines.length > 1" type="button" :class="button" @click="removeLine(index)">Remove</button>
+            </div>
           </div>
-          <div class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
-            <select
-              v-model.number="line.class_id"
-              data-testid="credit-memo-line-class"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('documentLineClass')"
-            >
-              <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <select
-              v-model.number="line.location_id"
-              data-testid="credit-memo-line-location"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('documentLineLocation')"
-            >
-              <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <select
-              v-model.number="line.fund_id"
-              data-testid="credit-memo-line-fund"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('documentLineFund')"
-            >
-              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <input
-              v-model="line.discountPct"
-              data-testid="credit-memo-line-discount-pct"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-              type="text"
-              inputmode="decimal"
-              :aria-label="t('documentLineDiscountPct')"
-              :placeholder="t('documentLineDiscountPct')"
-            />
+          <div class="flex items-center justify-between">
+            <button type="button" data-testid="add-credit-memo-line" :class="button" @click="addLine">Add line</button>
+            <div class="flex gap-4 text-sm">
+              <span>Subtotal: <span class="font-mono tabular-nums" data-testid="credit-memo-subtotal">{{ formatCents(totals.subtotal) }}</span></span>
+              <span>Tax: <span class="font-mono tabular-nums" data-testid="credit-memo-tax">{{ formatCents(totals.tax) }}</span></span>
+              <span>Total: <span class="font-mono font-semibold tabular-nums" data-testid="credit-memo-total">{{ formatCents(totals.total) }}</span></span>
+            </div>
           </div>
-          <select
-            v-model.number="line.account_id"
-            data-testid="credit-memo-line-account"
-            @change="onAccount(line)"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-            :aria-label="t('documentLineAccount')"
-          >
-            <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
-            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-          <input
-            v-model="line.description"
-            data-testid="credit-memo-line-description"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-            type="text"
-            :aria-label="t('documentLineDescription')"
-            :placeholder="t('documentLineDescription')"
-          />
-          <input
-            v-model="line.quantity"
-            data-testid="credit-memo-line-quantity"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineQuantity')"
-          />
-          <input
-            v-model="line.unitPrice"
-            data-testid="credit-memo-line-unit-price"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineUnitPrice')"
-          />
-          <input
-            v-model="line.tax"
-            data-testid="credit-memo-line-tax"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineTax')"
-          />
-          <button
-            type="button"
-            data-testid="remove-credit-memo-line"
-            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
-            :disabled="formLines.length <= 1"
-            @click="removeLine(index)"
-          >
-            {{ t('documentRemoveLine') }}
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button v-if="!memoRecord?.journal_entry_id" type="submit" :class="button">Save draft</button>
+          <button type="button" data-testid="post-credit-memo" :class="primary" :disabled="busy" @click="save(true)">
+            {{ memoRecord?.journal_entry_id ? 'Save changes' : 'Post credit memo' }}
           </button>
+          <RouterLink :to="memoRecord ? { name: 'credit-memos-show', params: { ...params, id: memoRecord.id } } : { name: 'credit-memos', params }" :class="button">
+            Cancel
+          </RouterLink>
         </div>
-      </div>
-
-      <button
-        type="button"
-        data-testid="add-credit-memo-line"
-        class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
-        @click="addLine"
-      >
-        {{ t('documentAddLine') }}
-      </button>
-
-      <div
-        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
-        data-testid="credit-memo-totals"
-      >
-        <span>
-          {{ t('documentSubtotal') }}:
-          <span class="font-mono tabular-nums" data-testid="credit-memo-subtotal">{{ formatCents(formAssessment.subtotal) }}</span>
-        </span>
-        <span>
-          {{ t('documentTax') }}:
-          <span class="font-mono tabular-nums" data-testid="credit-memo-tax">{{ formatCents(formAssessment.tax) }}</span>
-        </span>
-        <span>
-          {{ t('documentTotal') }}:
-          <span class="font-mono tabular-nums font-semibold" data-testid="credit-memo-total">{{ formatCents(formAssessment.total) }}</span>
-        </span>
-      </div>
-
-      <div class="mt-5 flex flex-wrap gap-2">
-        <button
-          type="submit"
-          data-testid="save-credit-memo"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-          :disabled="busy"
-        >
-          {{ t('creditMemosSaveDraft') }}
-        </button>
-        <button
-          type="button"
-          data-testid="post-credit-memo"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
-          :disabled="busy"
-          @click="postForm"
-        >
-          {{ t('creditMemosPostNow') }}
-        </button>
-        <button
-          type="button"
-          data-testid="cancel-credit-memo"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-          @click="closeForm"
-        >
-          {{ t('creditMemosCancel') }}
-        </button>
-      </div>
+      </fieldset>
     </form>
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('creditMemosLoading') }}</p>
-    <p v-else-if="!memos.length" class="mt-6 text-sm text-muted-foreground">{{ t('creditMemosEmpty') }}</p>
-    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="credit-memo-table">
-      <table class="min-w-full text-sm">
-        <thead class="bg-muted text-left">
-          <tr>
-            <th class="px-3 py-2 font-medium">{{ t('creditMemosColNumber') }}</th>
-            <th class="px-3 py-2 font-medium">{{ t('creditMemosColDate') }}</th>
-            <th class="px-3 py-2 font-medium">{{ t('creditMemosColStatus') }}</th>
-            <th class="px-3 py-2 text-right font-medium">{{ t('creditMemosColTotal') }}</th>
-            <th class="px-3 py-2 font-medium">{{ t('creditMemosColActions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="memo in memos" :key="memo.id" class="border-t border-border">
-            <td class="px-3 py-2 font-mono">{{ memo.credit_memo_no }}</td>
-            <td class="px-3 py-2">{{ memo.credit_memo_date }}</td>
-            <td class="px-3 py-2">
-              <span :data-testid="`credit-memo-status-${memo.id}`">{{ statusLabel(memo.status) }}</span>
-            </td>
-            <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(memo.total_cents) }}</td>
-            <td class="px-3 py-2">
-              <DocumentPrintButton :company="slug" :path="`credit-memos/${memo.id}/print`" />
-              <AttachmentsPanel compact :slug="slug" document-type="credit_memo" :document-id="memo.id" />
-              <button
-                v-if="memo.status === 'draft'"
-                type="button"
-                :data-testid="`post-credit-memo-${memo.id}`"
-                class="text-sm font-medium text-primary underline-offset-2 hover:underline"
-                :disabled="busy"
-                @click="postMemo(memo)"
-              >
-                {{ t('creditMemosPost') }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <section v-else-if="memoRecord" class="mt-5 space-y-4">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">Customer</dt><dd>{{ memoRecord.contact_name || memoRecord.contact_id }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ memoRecord.credit_memo_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ memoRecord.status }}</dd></div>
+        <div v-if="memoRecord.refunded_cents"><dt class="text-muted-foreground">Refunded</dt><dd class="tabular-nums">{{ formatCents(memoRecord.refunded_cents) }}</dd></div>
+        <div v-if="memoRecord.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ memoRecord.sales_rep_name || memoRecord.sales_rep_id }}</dd></div>
+      </dl>
+      <p v-if="memoRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ memoRecord.memo }}</p>
+      <div class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted"><tr>
+            <th class="p-3">Description</th><th class="p-3">Account</th>
+            <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
+            <th class="p-3 text-right">Tax</th><th class="p-3 text-right">Total</th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="line in memoRecord.lines" :key="line.id" class="border-t border-border">
+              <td class="p-3">{{ line.description }}</td>
+              <td class="p-3">{{ accountName(line.account_id) }}</td>
+              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
+              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
+        <dt>Subtotal</dt><dd class="text-right">{{ formatCents(memoRecord.subtotal_cents) }}</dd>
+        <dt>Tax</dt><dd class="text-right">{{ formatCents(memoRecord.tax_cents) }}</dd>
+        <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{{ formatCents(memoRecord.total_cents) }}</dd>
+      </dl>
+
+      <div v-if="memoRecord.refunds?.length" class="rounded-lg border border-border p-4 text-sm">
+        <h2 class="font-semibold">Refunds</h2>
+        <ul class="mt-2 space-y-1">
+          <li v-for="refund in memoRecord.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between">
+            <span>{{ refund.kind === 'cheque' ? 'Cheque' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
+            <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button v-if="memoRecord.status === 'posted' && memoRecord.total_cents - (memoRecord.refunded_cents ?? 0) > 0"
+          type="button" data-testid="refund-credit-memo" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+        <button v-if="memoRecord.status === 'draft'" type="button" :class="button" :disabled="busy" @click="act('post')">Post</button>
+        <button v-if="memoRecord.status !== 'voided' && memoRecord.status !== 'draft'" type="button" :class="button"
+          :disabled="busy" @click="confirming = 'void'">Void</button>
+      </div>
+
+      <form v-if="refunding && options" data-testid="refund-form" class="space-y-3 rounded-lg border border-border p-4" @submit.prevent="submitRefund">
+        <h2 class="font-semibold">Refund to client</h2>
+        <Notice v-if="refundError" kind="error" :message="refundError" />
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label class="text-sm">Method
+            <select v-model="refundMethod" :class="field">
+              <option value="card">Card</option>
+              <option value="cheque">Cheque</option>
+            </select>
+          </label>
+          <label class="text-sm">Amount
+            <input v-model="refundAmount" inputmode="decimal" required :class="field">
+          </label>
+          <label class="text-sm">Date
+            <input v-model="refundDate" type="date" required :class="field">
+          </label>
+          <label v-if="refundMethod === 'card'" class="text-sm">Refund from
+            <select v-model.number="refundDeposit" required :class="field">
+              <option v-for="account in depositAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
+            </select>
+          </label>
+          <label v-if="refundMethod === 'cheque'" class="text-sm">Bank account
+            <select v-model.number="refundBank" required :class="field">
+              <option v-for="account in bankAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">Payment method
+            <select v-model.number="refundMethodID" :class="field">
+              <option :value="null">None</option>
+              <option v-for="row in options.payment_methods" :key="row.id" :value="row.id">{{ row.name }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <button type="submit" :class="primary" :disabled="busy">Record refund</button>
+          <button type="button" :class="button" @click="refunding = false">Cancel</button>
+        </div>
+      </form>
+
+      <div v-if="confirming" class="space-y-3 rounded-lg border border-border p-4 text-sm">
+        <p>Void this credit memo and reverse its posting?</p>
+        <div class="flex gap-2">
+          <button type="button" :class="button" :disabled="busy" @click="act('void')">Confirm void</button>
+          <button type="button" :class="button" :disabled="busy" @click="confirming = null">Cancel</button>
+        </div>
+      </div>
+
+      <AttachmentsPanel :slug="slug" document-type="credit_memo" :document-id="memoRecord.id" />
+    </section>
   </AppShell>
 </template>

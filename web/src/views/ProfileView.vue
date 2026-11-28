@@ -66,6 +66,8 @@ async function onLogoutOthers(): Promise<void> {
       </button>
     </form>
 
+    <RouterLink :to="{ name: 'authorized-apps' }" class="mt-6 inline-block text-sm font-medium text-primary underline">Manage authorized apps</RouterLink>
+
     <section class="mt-10 max-w-md border-t border-border pt-8">
       <h2 class="text-lg font-semibold">{{ t('logoutOthersHeading') }}</h2>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('logoutOthersIntro') }}</p>

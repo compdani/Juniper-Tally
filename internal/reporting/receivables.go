@@ -220,6 +220,11 @@ func Aging(receivable bool) Builder {
 		if err != nil {
 			return nil, err
 		}
+		if p.Kind == "named_contacts" {
+			if err := filterNamedContacts(ctx, app, tenant.Company.Id, contacts, receivable); err != nil {
+				return nil, err
+			}
+		}
 		for id, contact := range contacts {
 			if contact.total == 0 || (p.OpenOnly && contact.total < 0) || (p.Contact != 0 && p.Contact != id) {
 				delete(contacts, id)
@@ -485,4 +490,29 @@ func UnattributedAR(ctx context.Context, app core.App, tenant *access.Authorized
 	}
 	table.Totals = map[string]any{"net": total}
 	return []Table{table}, nil
+}
+
+// filterNamedContacts applies the MCP customer/vendor balance contract to the
+// aging calculation. Unattributed control balances are retained in staff
+// reconciliation reports.
+func filterNamedContacts(ctx context.Context, app core.App, company string, contacts map[int64]*contactAging, receivable bool) error {
+	role := "is_vendor"
+	if receivable {
+		role = "is_customer"
+	}
+	var available []int64
+	if err := app.DB().NewQuery("SELECT public_id FROM contacts WHERE company = {:company} AND deleted_at = '' AND " + role + " = TRUE").
+		WithContext(ctx).Bind(dbx.Params{"company": company}).Column(&available); err != nil {
+		return err
+	}
+	allowed := make(map[int64]bool, len(available))
+	for _, id := range available {
+		allowed[id] = true
+	}
+	for id := range contacts {
+		if !allowed[id] {
+			delete(contacts, id)
+		}
+	}
+	return nil
 }

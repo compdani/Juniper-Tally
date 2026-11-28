@@ -17,6 +17,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/pbtest"
 	_ "github.com/compdani/lineledger/migrations"
 )
 
@@ -34,7 +35,7 @@ type apiTest struct {
 
 func newAPITest(t *testing.T) *apiTest {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: pbtest.Dir(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

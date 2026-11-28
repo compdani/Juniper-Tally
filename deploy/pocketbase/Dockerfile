@@ -8,14 +8,14 @@
 #   docker build -f deploy/pocketbase/Dockerfile -t juniper-tally:local .
 #
 # The build pins match the source of truth:
-#   * Go version comes from go.mod (currently 1.27.3).
+#   * Go version comes from go.mod (currently 1.27.4).
 #   * Node version comes from web/.nvmrc (currently 24.22.1).
 #
 # The runtime image contains only the compiled binary, the built SPA, CA
 # certificates, and license/source notices. It has no PHP, MySQL, Node, Go
 # toolchain, package manager cache, or build tooling.
 
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.4
 ARG NODE_VERSION=24.22.1
 ARG ALPINE_VERSION=3.23
 

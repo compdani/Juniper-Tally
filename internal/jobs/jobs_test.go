@@ -10,12 +10,13 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
+	"github.com/compdani/lineledger/internal/pbtest"
 	_ "github.com/compdani/lineledger/migrations"
 )
 
 func testApp(t *testing.T) *core.BaseApp {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: pbtest.Dir(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

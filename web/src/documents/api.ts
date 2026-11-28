@@ -31,6 +31,7 @@ export interface InvoiceSummary {
   record_id?: string
   /** Present on write results and when the list projection includes it. */
   contact_id?: number
+  contact_name?: string
   invoice_no: string
   invoice_date: string
   due_date: string
@@ -40,6 +41,8 @@ export interface InvoiceSummary {
   total_cents: number
   amount_paid_cents: number
   reconciled_cents?: number
+  balance_cents?: number
+  customer_po?: string
   memo: string
   updated: string
 }
@@ -65,11 +68,15 @@ export interface DocumentLineInput {
 export interface DocumentLineResult {
   id: number
   account_id: number
+  item_id?: number
+  tax_code_id?: number
+  secondary_tax_code_id?: number
   description: string
   quantity: string
   unit_price_cents: number
   line_subtotal_cents: number
   line_tax_cents: number
+  secondary_tax_cents?: number
   line_total_cents: number
   line_order: number
   class_id?: number
@@ -86,14 +93,50 @@ export interface InvoiceWritePayload {
   invoice_no?: string
   invoice_date: string
   due_date?: string
+  terms_id?: number
+  sales_rep_id?: number
+  customer_po?: string
+  currency_code?: string
+  fx_rate?: string
   memo?: string
   lines: DocumentLineInput[]
 }
 
 export interface InvoiceResult extends InvoiceSummary {
   contact_id: number
+  sales_rep_id?: number
+  sales_rep_name?: string
+  terms_id?: number
+  terms_name?: string
   journal_entry_id?: number
   lines: DocumentLineResult[]
+  payments?: InvoicePaymentRow[]
+  overpayments?: InvoiceOverpaymentRow[]
+}
+
+export interface InvoicePaymentRow {
+  application_id: number
+  receipt_id: number
+  receipt_no: string
+  receipt_date: string
+  payment_method: string
+  reference: string
+  amount_cents: number
+}
+
+export interface InvoiceOverpaymentRow {
+  receipt_id: number
+  receipt_no: string
+  receipt_date: string
+  payment_method: string
+  payment_method_id: number
+  deposit_to_account_id: number
+  reference: string
+  amount_cents: number
+  applied_cents: number
+  refunded_cents: number
+  remaining_cents: number
+  refunds?: CustomerRefundRow[]
 }
 
 export interface InvoiceListResponse {
@@ -105,6 +148,7 @@ export interface CreditMemoSummary {
   /** Native record id used for the staff edit lease. */
   record_id?: string
   contact_id?: number
+  contact_name?: string
   credit_memo_no: string
   credit_memo_date: string
   status: DocumentStatus
@@ -119,12 +163,19 @@ export interface CreditMemoWritePayload {
   contact_id: number
   credit_memo_no?: string
   credit_memo_date: string
+  sales_rep_id?: number
+  currency_code?: string
+  fx_rate?: string
   memo?: string
   lines: DocumentLineInput[]
 }
 
 export interface CreditMemoResult extends CreditMemoSummary {
   contact_id: number
+  sales_rep_id?: number
+  sales_rep_name?: string
+  refunded_cents?: number
+  refunds?: CustomerRefundRow[]
   journal_entry_id?: number
   lines: DocumentLineResult[]
 }
@@ -177,10 +228,12 @@ export interface SalesReceipt {
   lines?: SalesReceiptLine[]
 }
 
-interface SalesReceiptLease {
+export interface DocumentLease {
   token: string
   version: string
 }
+
+interface SalesReceiptLease extends DocumentLease {}
 
 export interface SalesReceiptOptions {
   today: string
@@ -208,13 +261,18 @@ export interface SalesReceiptsApi {
 
 export interface ReceiptApplicationInput {
   invoice_id: number
+  invoice_no?: string
   amount_cents: number
 }
 
 export interface CustomerReceiptWritePayload {
   contact_id: number
+  receipt_no?: string
   receipt_date: string
   deposit_to_account_id: number
+  payment_method_id?: number
+  currency_code?: string
+  fx_rate?: string
   reference?: string
   amount_cents: number
   memo?: string
@@ -223,17 +281,195 @@ export interface CustomerReceiptWritePayload {
 
 export interface CustomerReceiptResult {
   id: number
+  record_id?: string
   contact_id: number
+  contact_name?: string
   receipt_no: string
   receipt_date: string
   deposit_to_account_id: number
+  payment_method_id?: number
   reference: string
   amount_cents: number
+  refunded_cents?: number
+  unapplied_cents?: number
+  credit_memo_id?: number
+  refunded_receipt_id?: number
+  from_invoice_id?: number
   memo: string
   status: DocumentStatus
   journal_entry_id?: number
   applications: ReceiptApplicationInput[]
+  refunds?: CustomerRefundRow[]
+  payment_method?: string
+  deposit_account_name?: string
+  payment_method_name?: string
   updated: string
+}
+
+export interface CustomerRefundRow {
+  kind: 'card' | 'cheque' | (string & {})
+  id: number
+  record_id?: string
+  number: string
+  date: string
+  amount_cents: number
+  status: string
+}
+
+export interface BillOptions {
+  today: string
+  payment_accounts: {
+    id: number
+    code: string
+    name: string
+    type: string
+    subtype: string
+  }[]
+  payment_methods: { id: number; name: string }[]
+  company_currency_code: string
+}
+
+export interface SalesDocumentOptions {
+  today: string
+  next_invoice_number?: string
+  next_credit_memo_number?: string
+  next_receipt_number?: string
+  company_currency_code: string
+  customers: {
+    id: number
+    display_name: string
+    active: boolean
+    default_tax_code_id?: number
+    default_terms_id?: number
+  }[]
+  accounts: {
+    id: number
+    code: string
+    name: string
+    type: string
+    subtype: string
+    active: boolean
+    default_tax_code_id?: number
+  }[]
+  items: {
+    id: number
+    name: string
+    description: string
+    sku: string
+    active: boolean
+    track_inventory: boolean
+    income_account_id: number
+    default_price_cents: number
+    default_tax_code_id?: number
+    default_secondary_tax_code_id?: number
+  }[]
+  tax_codes: {
+    id: number
+    code: string
+    rate: string
+    is_active: boolean
+    applies_to: string
+    agency?: string
+  }[]
+  terms: { id: number; name: string; days: number }[]
+  sales_reps: { id: number; name: string }[]
+  payment_methods: { id: number; name: string }[]
+  deposit_accounts: {
+    id: number
+    code: string
+    name: string
+    type: string
+    subtype: string
+    active: boolean
+    default_tax_code_id?: number
+  }[]
+  classes: { id: number; name: string }[]
+  locations: { id: number; name: string }[]
+  funds: { id: number; name: string }[]
+}
+
+export interface CustomerReceiptRefundPayload {
+  method: 'card' | 'cheque'
+  amount_cents: number
+  refund_date: string
+  deposit_to_account_id?: number
+  bank_account_id?: number
+  payment_method_id?: number
+  reference?: string
+  receipt_no?: string
+  cheque_no?: string
+  memo?: string
+  refunded_receipt_id?: number
+}
+
+export interface CustomerRefundResult {
+  kind: 'card' | 'cheque' | (string & {})
+  receipt?: CustomerReceiptResult
+  cheque_id?: number
+  cheque_no?: string
+}
+
+export interface ReimbursementSummary {
+  id: number
+  record_id?: string
+  contact_id?: number
+  contact_name?: string
+  bill_type?: string
+  bill_no: string
+  bill_date: string
+  due_date: string
+  status: DocumentStatus
+  subtotal_cents: number
+  tax_cents: number
+  total_cents: number
+  amount_paid_cents: number
+  reconciled_cents?: number
+  balance_cents?: number
+  memo: string
+  journal_entry_id?: number
+  updated: string
+}
+
+export interface ReimbursementWritePayload {
+  contact_id: number
+  bill_no?: string
+  bill_date: string
+  due_date?: string
+  memo?: string
+  lines: DocumentLineInput[]
+}
+
+export interface ReimbursementResult extends ReimbursementSummary {
+  contact_id: number
+  lines: DocumentLineResult[]
+}
+
+export interface ReimbursementPaymentPayload {
+  payment_date: string
+  paid_from_account_id: number
+  amount_cents: number
+  payment_method_id?: number
+  reference?: string
+  memo?: string
+}
+
+export interface ReimbursementAccountOption {
+  id: number
+  code: string
+  name: string
+  type: string
+  subtype: string
+}
+
+export interface ReimbursementOptions {
+  today: string
+  next_number: string
+  company_currency_code: string
+  employees: { id: number; name: string }[]
+  expense_accounts: ReimbursementAccountOption[]
+  payment_accounts: ReimbursementAccountOption[]
+  tax_codes: { id: number; code: string; rate: string; agency?: string; is_active: boolean; applies_to: string }[]
+  payment_methods: { id: number; name: string }[]
 }
 
 export interface BillSummary {
@@ -242,6 +478,7 @@ export interface BillSummary {
   record_id?: string
   /** Present on write results and when the list projection includes it. */
   contact_id?: number
+  contact_name?: string
   bill_type: BillType | (string & {})
   bill_no: string
   vendor_reference: string
@@ -289,6 +526,7 @@ export interface BillPaymentWritePayload {
   contact_id: number
   payment_date: string
   paid_from_account_id: number
+  payment_method_id?: number
   reference?: string
   amount_cents: number
   currency_code?: string
@@ -497,31 +735,89 @@ export interface VendorCreditListResponse {
 }
 
 export interface DocumentsApi {
-  listInvoices(slug: string): Promise<InvoiceListResponse>
+  listInvoices(slug: string, filters?: { q?: string; status?: string }): Promise<InvoiceListResponse>
+  getInvoice(slug: string, id: number): Promise<InvoiceResult>
   createInvoice(slug: string, payload: InvoiceWritePayload): Promise<InvoiceResult>
+  updateInvoice(slug: string, id: number, payload: InvoiceWritePayload, lease?: DocumentLease): Promise<InvoiceResult>
+  deleteInvoice(slug: string, id: number, lease?: DocumentLease): Promise<void>
+  refundInvoice(slug: string, id: number, payload: CustomerReceiptRefundPayload, lease?: DocumentLease): Promise<CustomerRefundResult>
   reconcileSettled(slug: string, collection: 'invoices' | 'bills', id?: number): Promise<{ cents: number; documents: number }>
-  runInvoiceAction(slug: string, id: number, action: DocumentAction): Promise<InvoiceResult>
-  listCreditMemos(slug: string): Promise<CreditMemoListResponse>
+  runInvoiceAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<InvoiceResult>
+  listCreditMemos(slug: string, filters?: { q?: string; status?: string }): Promise<CreditMemoListResponse>
+  getCreditMemo(slug: string, id: number): Promise<CreditMemoResult>
   createCreditMemo(slug: string, payload: CreditMemoWritePayload): Promise<CreditMemoResult>
-  runCreditMemoAction(slug: string, id: number, action: DocumentAction): Promise<CreditMemoResult>
+  updateCreditMemo(slug: string, id: number, payload: CreditMemoWritePayload, lease?: DocumentLease): Promise<CreditMemoResult>
+  deleteCreditMemo(slug: string, id: number, lease?: DocumentLease): Promise<void>
+  refundCreditMemo(slug: string, id: number, payload: CustomerReceiptRefundPayload, lease?: DocumentLease): Promise<CustomerRefundResult>
+  runCreditMemoAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<CreditMemoResult>
+  listCustomerReceipts(slug: string, filters?: { q?: string; status?: string }): Promise<{ items: CustomerReceiptResult[] }>
+  getCustomerReceipt(slug: string, id: number): Promise<CustomerReceiptResult>
   createCustomerReceipt(
     slug: string,
     payload: CustomerReceiptWritePayload,
   ): Promise<CustomerReceiptResult>
+  updateCustomerReceipt(
+    slug: string,
+    id: number,
+    payload: CustomerReceiptWritePayload,
+    lease?: DocumentLease,
+  ): Promise<CustomerReceiptResult>
+  deleteCustomerReceipt(slug: string, id: number, lease?: DocumentLease): Promise<void>
+  refundCustomerReceipt(
+    slug: string,
+    id: number,
+    payload: CustomerReceiptRefundPayload,
+    lease?: DocumentLease,
+  ): Promise<CustomerRefundResult>
   runCustomerReceiptAction(
     slug: string,
     id: number,
     action: DocumentAction,
+    lease?: DocumentLease,
   ): Promise<CustomerReceiptResult>
   listBills(slug: string): Promise<BillListResponse>
+  getBill(slug: string, id: number): Promise<BillResult>
+  getBillOptions(slug: string): Promise<BillOptions>
   createBill(slug: string, payload: BillWritePayload): Promise<BillResult>
-  runBillAction(slug: string, id: number, action: DocumentAction): Promise<BillResult>
+  updateBill(slug: string, id: number, payload: BillWritePayload, lease?: DocumentLease): Promise<BillResult>
+  runBillAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<BillResult>
   createBillPayment(slug: string, payload: BillPaymentWritePayload): Promise<BillPaymentResult>
   runBillPaymentAction(
     slug: string,
     id: number,
     action: DocumentAction,
+    lease?: DocumentLease,
   ): Promise<BillPaymentResult>
+  listReimbursements(
+    slug: string,
+    filters?: { q?: string; status?: string },
+  ): Promise<{ items: ReimbursementSummary[] }>
+  getReimbursement(slug: string, id: number): Promise<ReimbursementResult>
+  createReimbursement(slug: string, payload: ReimbursementWritePayload): Promise<ReimbursementResult>
+  updateReimbursement(
+    slug: string,
+    id: number,
+    payload: ReimbursementWritePayload,
+    lease?: DocumentLease,
+  ): Promise<ReimbursementResult>
+  deleteReimbursement(slug: string, id: number, lease?: DocumentLease): Promise<void>
+  payReimbursement(
+    slug: string,
+    id: number,
+    payload: ReimbursementPaymentPayload,
+    lease?: DocumentLease,
+  ): Promise<BillPaymentResult>
+  runReimbursementAction(
+    slug: string,
+    id: number,
+    action: DocumentAction,
+    lease?: DocumentLease,
+  ): Promise<ReimbursementResult>
+  getReimbursementOptions(slug: string): Promise<ReimbursementOptions>
+  getSalesDocumentOptions(
+    slug: string,
+    screen: 'invoices' | 'credit-memos' | 'customer-receipts',
+  ): Promise<SalesDocumentOptions>
   getAgingReport(slug: string, asOf: string, kind: AgingKind): Promise<AgingReport>
   listPurchaseOrders(slug: string, status?: string): Promise<PurchaseOrderListResponse>
   getPurchaseOrder(slug: string, id: number): Promise<PurchaseOrderResult>
@@ -685,17 +981,37 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
     return id === undefined ? base : `${base}/${encodeURIComponent(String(id))}`
   }
 
-  function actionPath(slug: string, segment: string, id: number, action: DocumentAction): string {
+  function actionPath(slug: string, segment: string, id: number, action: string): string {
     return `${documentPath(slug, segment, id)}/actions/${action}`
   }
 
   return {
-    listInvoices(slug) {
-      return request<InvoiceListResponse>(documentPath(slug, 'invoices'))
+    listInvoices(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      const path = documentPath(slug, 'invoices')
+      return request<InvoiceListResponse>(query.size ? `${path}?${query}` : path)
+    },
+
+    getInvoice(slug, id) {
+      return request<InvoiceResult>(documentPath(slug, 'invoices', id))
     },
 
     createInvoice(slug, payload) {
       return json<InvoiceResult>(documentPath(slug, 'invoices'), 'POST', payload)
+    },
+
+    updateInvoice(slug, id, payload, lease) {
+      return json<InvoiceResult>(documentPath(slug, 'invoices', id), 'PUT', payload, lease)
+    },
+
+    async deleteInvoice(slug, id, lease) {
+      await json<null>(documentPath(slug, 'invoices', id), 'DELETE', undefined, lease)
+    },
+
+    refundInvoice(slug, id, payload, lease) {
+      return json<CustomerRefundResult>(actionPath(slug, 'invoices', id, 'refund'), 'POST', payload, lease)
     },
 
     reconcileSettled(slug, collection, id) {
@@ -705,20 +1021,40 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return json<{ cents: number; documents: number }>(path, 'POST')
     },
 
-    runInvoiceAction(slug, id, action) {
-      return json<InvoiceResult>(actionPath(slug, 'invoices', id, action), 'POST')
+    runInvoiceAction(slug, id, action, lease) {
+      return json<InvoiceResult>(actionPath(slug, 'invoices', id, action), 'POST', undefined, lease)
     },
 
-    listCreditMemos(slug) {
-      return request<CreditMemoListResponse>(documentPath(slug, 'credit-memos'))
+    listCreditMemos(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      const path = documentPath(slug, 'credit-memos')
+      return request<CreditMemoListResponse>(query.size ? `${path}?${query}` : path)
+    },
+
+    getCreditMemo(slug, id) {
+      return request<CreditMemoResult>(documentPath(slug, 'credit-memos', id))
     },
 
     createCreditMemo(slug, payload) {
       return json<CreditMemoResult>(documentPath(slug, 'credit-memos'), 'POST', payload)
     },
 
-    runCreditMemoAction(slug, id, action) {
-      return json<CreditMemoResult>(actionPath(slug, 'credit-memos', id, action), 'POST')
+    updateCreditMemo(slug, id, payload, lease) {
+      return json<CreditMemoResult>(documentPath(slug, 'credit-memos', id), 'PUT', payload, lease)
+    },
+
+    async deleteCreditMemo(slug, id, lease) {
+      await json<null>(documentPath(slug, 'credit-memos', id), 'DELETE', undefined, lease)
+    },
+
+    refundCreditMemo(slug, id, payload, lease) {
+      return json<CustomerRefundResult>(actionPath(slug, 'credit-memos', id, 'refund'), 'POST', payload, lease)
+    },
+
+    runCreditMemoAction(slug, id, action, lease) {
+      return json<CreditMemoResult>(actionPath(slug, 'credit-memos', id, action), 'POST', undefined, lease)
     },
 
     getSalesReceiptOptions(slug) {
@@ -753,6 +1089,18 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return json(documentPath(slug, 'sales-receipts', id), 'DELETE', undefined, lease)
     },
 
+    listCustomerReceipts(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      const path = documentPath(slug, 'customer-receipts')
+      return request<{ items: CustomerReceiptResult[] }>(query.size ? `${path}?${query}` : path)
+    },
+
+    getCustomerReceipt(slug, id) {
+      return request<CustomerReceiptResult>(documentPath(slug, 'customer-receipts', id))
+    },
+
     createCustomerReceipt(slug, payload) {
       return json<CustomerReceiptResult>(
         documentPath(slug, 'customer-receipts'),
@@ -761,10 +1109,34 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       )
     },
 
-    runCustomerReceiptAction(slug, id, action) {
+    updateCustomerReceipt(slug, id, payload, lease) {
+      return json<CustomerReceiptResult>(
+        documentPath(slug, 'customer-receipts', id),
+        'PUT',
+        payload,
+        lease,
+      )
+    },
+
+    async deleteCustomerReceipt(slug, id, lease) {
+      await json<null>(documentPath(slug, 'customer-receipts', id), 'DELETE', undefined, lease)
+    },
+
+    refundCustomerReceipt(slug, id, payload, lease) {
+      return json<CustomerRefundResult>(
+        actionPath(slug, 'customer-receipts', id, 'refund'),
+        'POST',
+        payload,
+        lease,
+      )
+    },
+
+    runCustomerReceiptAction(slug, id, action, lease) {
       return json<CustomerReceiptResult>(
         actionPath(slug, 'customer-receipts', id, action),
         'POST',
+        undefined,
+        lease,
       )
     },
 
@@ -772,20 +1144,77 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return request<BillListResponse>(documentPath(slug, 'bills'))
     },
 
+    getBill(slug, id) {
+      return request<BillResult>(documentPath(slug, 'bills', id))
+    },
+
+    getBillOptions(slug) {
+      return request<BillOptions>(documentPath(slug, 'bills/options'))
+    },
+
     createBill(slug, payload) {
       return json<BillResult>(documentPath(slug, 'bills'), 'POST', payload)
     },
 
-    runBillAction(slug, id, action) {
-      return json<BillResult>(actionPath(slug, 'bills', id, action), 'POST')
+    updateBill(slug, id, payload, lease) {
+      return json<BillResult>(documentPath(slug, 'bills', id), 'PUT', payload, lease)
+    },
+
+    runBillAction(slug, id, action, lease) {
+      return json<BillResult>(actionPath(slug, 'bills', id, action), 'POST', undefined, lease)
+    },
+
+    listReimbursements(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      const path = documentPath(slug, 'reimbursements')
+      return request<{ items: ReimbursementSummary[] }>(query.size ? `${path}?${query}` : path)
+    },
+
+    getReimbursement(slug, id) {
+      return request<ReimbursementResult>(documentPath(slug, 'reimbursements', id))
+    },
+
+    createReimbursement(slug, payload) {
+      return json<ReimbursementResult>(documentPath(slug, 'reimbursements'), 'POST', payload)
+    },
+
+    updateReimbursement(slug, id, payload, lease) {
+      return json<ReimbursementResult>(documentPath(slug, 'reimbursements', id), 'PUT', payload, lease)
+    },
+
+    async deleteReimbursement(slug, id, lease) {
+      await json<null>(documentPath(slug, 'reimbursements', id), 'DELETE', undefined, lease)
+    },
+
+    payReimbursement(slug, id, payload, lease) {
+      return json<BillPaymentResult>(
+        `${documentPath(slug, 'reimbursements', id)}/payments`,
+        'POST',
+        payload,
+        lease,
+      )
+    },
+
+    runReimbursementAction(slug, id, action, lease) {
+      return json<ReimbursementResult>(actionPath(slug, 'reimbursements', id, action), 'POST', undefined, lease)
+    },
+
+    getReimbursementOptions(slug) {
+      return request<ReimbursementOptions>(documentPath(slug, 'reimbursements/options'))
+    },
+
+    getSalesDocumentOptions(slug, screen) {
+      return request<SalesDocumentOptions>(documentPath(slug, `${screen}/options`))
     },
 
     createBillPayment(slug, payload) {
       return json<BillPaymentResult>(documentPath(slug, 'bill-payments'), 'POST', payload)
     },
 
-    runBillPaymentAction(slug, id, action) {
-      return json<BillPaymentResult>(actionPath(slug, 'bill-payments', id, action), 'POST')
+    runBillPaymentAction(slug, id, action, lease) {
+      return json<BillPaymentResult>(actionPath(slug, 'bill-payments', id, action), 'POST', undefined, lease)
     },
 
     getAgingReport(slug, asOf, kind) {

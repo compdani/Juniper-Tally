@@ -9,11 +9,12 @@ import { staffDestination } from '@/auth/me'
 import { rememberMe, validateSession } from '@/auth/session'
 import { tokenAcceptable } from '@/auth/session-store'
 import { completeStaffSignIn, resendStaffOtp, startStaffSignIn } from '@/auth/staff'
-import type { AuthFailure, StaffChallenge } from '@/auth/types'
+import type { AuthFailure, Me, StaffChallenge } from '@/auth/types'
 import Notice from '@/components/Notice.vue'
 import AuthLayout from '@/components/AuthLayout.vue'
 import { formatRemaining } from '@/format'
 import { failureMessageKey } from '@/i18n/failure'
+import { consentRequest } from '@/oauth/api'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -46,12 +47,19 @@ watch(step, async (value) => {
 
 void restore()
 
+function proceed(me: Me): Promise<unknown> {
+  if (consentRequest(route.hash)) {
+    return router.replace({ name: 'oauth-consent', hash: route.hash })
+  }
+  return router.replace(staffDestination(me))
+}
+
 function restore(): void {
   if (!tokenAcceptable(client.authStore.token)) {
     return
   }
   void validateSession('staff').then(async (me) => {
-    await router.replace(staffDestination(me))
+    await proceed(me)
   }).catch((err: unknown) => {
     const codeName = failureCode(err)
     if (codeName === 'network' || codeName === 'unexpected') {
@@ -107,7 +115,7 @@ async function onCode(): Promise<void> {
   }
   rememberMe(result.me)
   stopTimer()
-  await router.replace(staffDestination(result.me))
+  await proceed(result.me)
 }
 
 async function onResend(): Promise<void> {

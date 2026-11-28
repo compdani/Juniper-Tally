@@ -20,6 +20,7 @@ import (
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
+	"github.com/compdani/lineledger/internal/mcp"
 	"github.com/compdani/lineledger/internal/ops"
 	"github.com/compdani/lineledger/internal/scheduler"
 	"github.com/compdani/lineledger/internal/web"
@@ -100,6 +101,9 @@ func run() error {
 		if err := scheduler.Register(se.App); err != nil {
 			return fmt.Errorf("register durable schedules: %w", err)
 		}
+		if err := mcp.RegisterPrune(se.App); err != nil {
+			return fmt.Errorf("register MCP cleanup: %w", err)
+		}
 		assets, close, err := resolveWebFS(webDir)
 		if err != nil {
 			return err
@@ -130,6 +134,8 @@ func run() error {
 		web.RegisterContactRoutes(se.Router, policy, journals)
 		web.RegisterInventoryRoutes(se.Router, policy, journals)
 		web.RegisterSubledgerDocumentRoutes(se.Router, policy, journals)
+		web.RegisterSalesDocumentOptionsRoutes(se.Router, policy)
+		web.RegisterReimbursementRoutes(se.Router, policy, journals)
 		web.RegisterPurchaseOrderRoutes(se.Router, policy, journals)
 		web.RegisterVendorCreditRoutes(se.Router, policy, journals)
 		web.RegisterEstimateRoutes(se.Router, policy, journals)
@@ -156,6 +162,7 @@ func run() error {
 		web.RegisterQuickBooksSubledgers(se.Router, policy, journals)
 		web.RegisterQuickBooksJobs(se.Router, policy, journals)
 		apiv1.RegisterRoutes(se.Router, policy)
+		mcp.RegisterRoutes(se.Router, policy)
 
 		if assets == nil {
 			se.App.Logger().Info(

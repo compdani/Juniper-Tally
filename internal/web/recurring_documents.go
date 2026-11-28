@@ -251,6 +251,7 @@ type recurringGeneratedDocument struct {
 	DocumentDate string `json:"document_date"`
 	TotalCents   int64  `json:"total_cents"`
 	Status       string `json:"status"`
+	Path         string `json:"path"`
 }
 
 func recurringDocumentRecord(e *core.RequestEvent, tx core.App, tenant *access.AuthorizedTenant) (*core.Record, func(core.App) error, error) {
@@ -288,10 +289,18 @@ func listRecurringDocumentGenerated(e *core.RequestEvent, policy *access.Access)
 	}
 	items := make([]recurringGeneratedDocument, 0, len(records))
 	for _, record := range records {
+		path := "/" + tenant.Company.GetString("slug") + "/sales/invoices/" + strconv.FormatInt(int64(record.GetFloat("public_id")), 10)
+		if kind == "bill" {
+			if record.GetString("bill_type") == "employee_reimbursement" {
+				path = "/" + tenant.Company.GetString("slug") + "/reimbursements/" + strconv.FormatInt(int64(record.GetFloat("public_id")), 10)
+			} else {
+				path = "/" + tenant.Company.GetString("slug") + "/purchases/bills/" + strconv.FormatInt(int64(record.GetFloat("public_id")), 10)
+			}
+		}
 		items = append(items, recurringGeneratedDocument{
 			ID: int64(record.GetFloat("public_id")), DocumentNo: record.GetString(noField),
 			DocumentDate: record.GetString(dateField), TotalCents: record.GetInt64("total_cents"),
-			Status: record.GetString("status"),
+			Status: record.GetString("status"), Path: path,
 		})
 	}
 	return e.JSON(http.StatusOK, map[string]any{"items": items})

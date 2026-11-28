@@ -87,6 +87,34 @@ func NextSequence(txApp core.App, scope string) (int64, error) {
 	return next, nil
 }
 
+// PeekSequence returns the value NextSequence would allocate without advancing
+// it. Staff forms use it to prefill the next document number; the save still
+// allocates the authoritative value inside its transaction.
+func PeekSequence(txApp core.App, scope string) (int64, error) {
+	if txApp == nil {
+		return 0, fmt.Errorf("%w: transaction app is required", ErrInvalidCommand)
+	}
+	scope = strings.TrimSpace(scope)
+	if scope == "" || utf8.RuneCountInString(scope) > maxSequenceScopeRunes {
+		return 0, fmt.Errorf("%w: invalid sequence scope %q", ErrInvalidCommand, scope)
+	}
+	rec, err := txApp.FindFirstRecordByFilter(CollectionSequences, "scope = {:scope}", dbx.Params{"scope": scope})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 1, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("lookup sequence %q: %w", scope, err)
+	}
+	current, err := int64FromRecord(rec, "value")
+	if err != nil {
+		return 0, fmt.Errorf("read sequence %q value: %w", scope, err)
+	}
+	if current < 0 || current >= MaxSafeCents {
+		return 0, fmt.Errorf("sequence %q exhausted: %w", scope, ErrAmountRange)
+	}
+	return current + 1, nil
+}
+
 // nextJournalEntryNo allocates the next available sequential JE-xxxxxx entry
 // number for companyID inside txApp, stepping past any manually typed entry_no
 // already present for that company (matching Laravel EntryNumberGenerator).

@@ -24,36 +24,37 @@ type Period struct {
 
 type Parameters struct {
 	Period
-	Prior        *Period      `json:"prior,omitempty"`
-	Preset       string       `json:"preset,omitempty"`
-	Compare      string       `json:"compare,omitempty"`
-	Basis        string       `json:"basis,omitempty"`
-	Account      int64        `json:"account,omitempty"`
-	Contact      int64        `json:"contact,omitempty"`
-	Item         int64        `json:"item,omitempty"`
-	Class        int64        `json:"class,omitempty"`
-	Location     int64        `json:"location,omitempty"`
-	Fund         int64        `json:"fund,omitempty"`
-	Rep          int64        `json:"rep,omitempty"`
-	View         string       `json:"view,omitempty"`
-	OpenOnly     bool         `json:"open_only,omitempty"`
-	Sort         string       `json:"sort,omitempty"`
-	Direction    string       `json:"dir,omitempty"`
-	Agency       int64        `json:"agency,omitempty"`
-	Bucket       string       `json:"bucket,omitempty"`
-	Inactive     bool         `json:"inactive,omitempty"`
-	Search       string       `json:"q,omitempty"`
-	Source       string       `json:"source,omitempty"`
-	Group        string       `json:"group,omitempty"`
-	Budget       int64        `json:"budget,omitempty"`
-	Metric       string       `json:"metric,omitempty"`
-	Kind         string       `json:"kind,omitempty"`
-	Year         int          `json:"year,omitempty"`
-	ShowAll      bool         `json:"show_all,omitempty"`
-	FloorCents   ledger.Cents `json:"floor_cents,omitempty"`
-	DoubtfulDays int          `json:"doubtful_days,omitempty"`
-	Page         int          `json:"page,omitempty"`
-	PerPage      int          `json:"per_page,omitempty"`
+	Prior                  *Period      `json:"prior,omitempty"`
+	Preset                 string       `json:"preset,omitempty"`
+	Compare                string       `json:"compare,omitempty"`
+	Basis                  string       `json:"basis,omitempty"`
+	Account                int64        `json:"account,omitempty"`
+	Contact                int64        `json:"contact,omitempty"`
+	Item                   int64        `json:"item,omitempty"`
+	Class                  int64        `json:"class,omitempty"`
+	Location               int64        `json:"location,omitempty"`
+	Fund                   int64        `json:"fund,omitempty"`
+	Rep                    int64        `json:"rep,omitempty"`
+	View                   string       `json:"view,omitempty"`
+	OpenOnly               bool         `json:"open_only,omitempty"`
+	Sort                   string       `json:"sort,omitempty"`
+	Direction              string       `json:"dir,omitempty"`
+	Agency                 int64        `json:"agency,omitempty"`
+	Bucket                 string       `json:"bucket,omitempty"`
+	Inactive               bool         `json:"inactive,omitempty"`
+	Search                 string       `json:"q,omitempty"`
+	Source                 string       `json:"source,omitempty"`
+	Group                  string       `json:"group,omitempty"`
+	Budget                 int64        `json:"budget,omitempty"`
+	Metric                 string       `json:"metric,omitempty"`
+	Kind                   string       `json:"kind,omitempty"`
+	Year                   int          `json:"year,omitempty"`
+	ShowAll                bool         `json:"show_all,omitempty"`
+	FloorCents             ledger.Cents `json:"floor_cents,omitempty"`
+	DoubtfulDays           int          `json:"doubtful_days,omitempty"`
+	Page                   int          `json:"page,omitempty"`
+	PerPage                int          `json:"per_page,omitempty"`
+	ExcludeDeletedAccounts bool         `json:"-"`
 }
 
 type CellType string

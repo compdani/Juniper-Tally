@@ -22,7 +22,7 @@ import (
 // cheque and deposit list/show/create/update/delete, a deposit batched from an
 // Undeposited Funds sales receipt, and sales-order create/update/fulfil/cancel.
 func TestStaffBankingAndSalesOrderDocuments(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ import (
 // the staff HTTP surface: list, show, create, edit, accept, reject, convert to
 // a draft invoice or sales order, and soft delete.
 func TestEstimateStaffRoutes(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}

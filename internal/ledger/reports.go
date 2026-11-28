@@ -38,21 +38,31 @@ type ProfitAndLossReport struct {
 
 // BalanceSheetReport is an accrual Balance Sheet as of an inclusive date.
 type BalanceSheetReport struct {
-	Comparison            *BalanceSheetReport `json:"comparison,omitempty"`
-	AsOf                  string              `json:"as_of"`
-	Assets                []StatementLine     `json:"assets"`
-	Liabilities           []StatementLine     `json:"liabilities"`
-	Equity                []StatementLine     `json:"equity"`
-	CurrentNetIncomeCents Cents               `json:"current_net_income_cents"`
-	TotalAssetsCents      Cents               `json:"total_assets_cents"`
-	TotalLiabilitiesCents Cents               `json:"total_liabilities_cents"`
-	TotalEquityCents      Cents               `json:"total_equity_cents"`
-	Balanced              bool                `json:"balanced"`
+	Comparison                 *BalanceSheetReport `json:"comparison,omitempty"`
+	AsOf                       string              `json:"as_of"`
+	Assets                     []StatementLine     `json:"assets"`
+	Liabilities                []StatementLine     `json:"liabilities"`
+	Equity                     []StatementLine     `json:"equity"`
+	PostedEquityCents          Cents               `json:"-"`
+	PriorRetainedEarningsCents Cents               `json:"-"`
+	CurrentNetIncomeCents      Cents               `json:"current_net_income_cents"`
+	TotalAssetsCents           Cents               `json:"total_assets_cents"`
+	TotalLiabilitiesCents      Cents               `json:"total_liabilities_cents"`
+	TotalEquityCents           Cents               `json:"total_equity_cents"`
+	Balanced                   bool                `json:"balanced"`
 }
 
 // ProfitAndLoss computes exact cent revenue, COGS, expenses, gross profit, and
 // net income from posted journal lines in [fromDate, toDate].
 func (s *Service) ProfitAndLoss(ctx context.Context, actor *access.Principal, companyID, fromDate, toDate string) (ProfitAndLossReport, error) {
+	return s.profitAndLoss(ctx, actor, companyID, fromDate, toDate, false)
+}
+
+func (s *Service) MCPProfitAndLoss(ctx context.Context, actor *access.Principal, companyID, fromDate, toDate string) (ProfitAndLossReport, error) {
+	return s.profitAndLoss(ctx, actor, companyID, fromDate, toDate, true)
+}
+
+func (s *Service) profitAndLoss(ctx context.Context, actor *access.Principal, companyID, fromDate, toDate string, mcp bool) (ProfitAndLossReport, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return ProfitAndLossReport{}, access.ErrInvalidActor
 	}
@@ -70,7 +80,7 @@ func (s *Service) ProfitAndLoss(ctx context.Context, actor *access.Principal, co
 
 	var out ProfitAndLossReport
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, trialBalanceAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, statementAuthOptions(actor, mcp))
 		if err != nil {
 			return err
 		}
@@ -88,19 +98,21 @@ func (s *Service) ProfitAndLoss(ctx context.Context, actor *access.Principal, co
 			       COALESCE(SUM(jl.debit_cents), 0) AS debits,
 			       COALESCE(SUM(jl.credit_cents), 0) AS credits
 			FROM ` + CollectionJournalLines + ` jl
-			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
+			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
 			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
 			WHERE jl.company = {:company}
-			  AND je.is_posted = true
+			  AND jl.is_posted = true AND je.is_posted = true
 			  AND jl.entry_date >= {:from}
 			  AND jl.entry_date <= {:to}
 			  AND a.type IN ('income', 'expense')
+			  AND (NOT {:mcp} OR a.deleted_at = '')
 			GROUP BY a.id
 			ORDER BY a.code ASC, a.public_id ASC
 		`).Bind(dbx.Params{
 			"company": tenant.Company.Id,
 			"from":    string(from),
 			"to":      string(to),
+			"mcp":     mcp,
 		}).WithContext(ctx).All(&rows); err != nil {
 			return err
 		}
@@ -150,6 +162,14 @@ func (s *Service) ProfitAndLoss(ctx context.Context, actor *access.Principal, co
 // fiscal-year earnings into Retained Earnings and surfacing Current-Year Net
 // Income in Equity so TotalAssetsCents == TotalLiabilitiesCents + TotalEquityCents.
 func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, companyID, asOf string) (BalanceSheetReport, error) {
+	return s.balanceSheet(ctx, actor, companyID, asOf, false)
+}
+
+func (s *Service) MCPBalanceSheet(ctx context.Context, actor *access.Principal, companyID, asOf string) (BalanceSheetReport, error) {
+	return s.balanceSheet(ctx, actor, companyID, asOf, true)
+}
+
+func (s *Service) balanceSheet(ctx context.Context, actor *access.Principal, companyID, asOf string, mcp bool) (BalanceSheetReport, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BalanceSheetReport{}, access.ErrInvalidActor
 	}
@@ -160,7 +180,7 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 
 	var out BalanceSheetReport
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, trialBalanceAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, statementAuthOptions(actor, mcp))
 		if err != nil {
 			return err
 		}
@@ -199,8 +219,9 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 				GROUP BY jl.account
 			) activity ON activity.account = a.id
 			WHERE a.company = {:company} AND a.type IN ('asset', 'liability', 'equity')
+			    AND (NOT {:mcp} OR a.deleted_at = '')
 			ORDER BY a.code ASC, a.public_id ASC
-		`).Bind(dbx.Params{"company": tenant.Company.Id, "as_of": string(cutoff)}).WithContext(ctx).All(&rows); err != nil {
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "as_of": string(cutoff), "mcp": mcp}).WithContext(ctx).All(&rows); err != nil {
 			return err
 		}
 
@@ -214,8 +235,8 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
 			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
 			WHERE jl.company = {:company} AND jl.is_posted = true AND je.is_posted = true
-			  AND jl.entry_date < {:fy_start} AND a.type IN ('income', 'expense')
-		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart}).WithContext(ctx).One(&priorPL); err != nil {
+			  AND jl.entry_date < {:fy_start} AND a.type IN ('income', 'expense') AND (NOT {:mcp} OR a.deleted_at = '')
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart, "mcp": mcp}).WithContext(ctx).One(&priorPL); err != nil {
 			return err
 		}
 		if err := txApp.DB().NewQuery(`
@@ -224,17 +245,18 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
 			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
 			WHERE jl.company = {:company} AND jl.is_posted = true AND je.is_posted = true
-			  AND jl.entry_date >= {:fy_start} AND jl.entry_date <= {:as_of} AND a.type IN ('income', 'expense')
-		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart, "as_of": string(cutoff)}).WithContext(ctx).One(&currentPL); err != nil {
+			  AND jl.entry_date >= {:fy_start} AND jl.entry_date <= {:as_of} AND a.type IN ('income', 'expense') AND (NOT {:mcp} OR a.deleted_at = '')
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart, "as_of": string(cutoff), "mcp": mcp}).WithContext(ctx).One(&currentPL); err != nil {
 			return err
 		}
 
 		report := BalanceSheetReport{
-			AsOf:                  string(cutoff),
-			Assets:                []StatementLine{},
-			Liabilities:           []StatementLine{},
-			Equity:                []StatementLine{},
-			CurrentNetIncomeCents: Cents(currentPL.NetCredit),
+			AsOf:                       string(cutoff),
+			Assets:                     []StatementLine{},
+			Liabilities:                []StatementLine{},
+			Equity:                     []StatementLine{},
+			CurrentNetIncomeCents:      Cents(currentPL.NetCredit),
+			PriorRetainedEarningsCents: Cents(priorPL.NetCredit),
 		}
 
 		priorApplied := false
@@ -256,6 +278,7 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 				report.TotalLiabilitiesCents += Cents(bal)
 			case "equity":
 				bal := r.Credits - r.Debits
+				report.PostedEquityCents += Cents(bal)
 				if r.Subtype == accountSubtypeRetainedEarnings && !priorApplied {
 					bal += priorPL.NetCredit
 					priorApplied = true

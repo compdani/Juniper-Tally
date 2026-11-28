@@ -134,32 +134,33 @@ type searchDocRow struct {
 	Status  string `db:"status"`
 	Cents   int64  `db:"cents"`
 	Contact string `db:"contact"`
+	DocType string `db:"doc_type"`
 }
 
 func searchInvoices(ctx context.Context, app core.App, company, slug, pattern string) []globalSearchResult {
 	return searchDocumentRows(ctx, app, company, slug, pattern,
-		`invoices`, `invoice_no`, `invoice_date`, `total_cents`, "invoice", "/sales/invoices",
+		`invoices`, `invoice_no`, `invoice_date`, `total_cents`, "invoice", "/sales/invoices", `''`,
 		`d.invoice_no LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\' OR c.display_name LIKE {:q} ESCAPE '\'`,
 		``)
 }
 
 func searchCreditMemos(ctx context.Context, app core.App, company, slug, pattern string) []globalSearchResult {
 	return searchDocumentRows(ctx, app, company, slug, pattern,
-		`credit_memos`, `credit_memo_no`, `credit_memo_date`, `total_cents`, "credit_memo", "/sales/credit-memos",
+		`credit_memos`, `credit_memo_no`, `credit_memo_date`, `total_cents`, "credit_memo", "/sales/credit-memos", `''`,
 		`d.credit_memo_no LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\' OR c.display_name LIKE {:q} ESCAPE '\'`,
 		``)
 }
 
 func searchReceipts(ctx context.Context, app core.App, company, slug, pattern string) []globalSearchResult {
 	return searchDocumentRows(ctx, app, company, slug, pattern,
-		`customer_receipts`, `receipt_no`, `receipt_date`, `amount_cents`, "receipt", "/sales/invoices",
+		`customer_receipts`, `receipt_no`, `receipt_date`, `amount_cents`, "receipt", "/receipts", `''`,
 		`d.receipt_no LIKE {:q} ESCAPE '\' OR d.reference LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\' OR c.display_name LIKE {:q} ESCAPE '\'`,
 		``)
 }
 
 func searchBillPayments(ctx context.Context, app core.App, company, slug, pattern string) []globalSearchResult {
 	return searchDocumentRows(ctx, app, company, slug, pattern,
-		`bill_payments`, `payment_no`, `payment_date`, `amount_cents`, "bill_payment", "/purchases/bills",
+		`bill_payments`, `payment_no`, `payment_date`, `amount_cents`, "bill_payment", "/purchases/bills", `''`,
 		`d.payment_no LIKE {:q} ESCAPE '\' OR d.reference LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\' OR c.display_name LIKE {:q} ESCAPE '\'`,
 		``)
 }
@@ -176,7 +177,7 @@ func searchBills(ctx context.Context, app core.App, workspace *workspaceAccess, 
 		return nil
 	}
 	return searchDocumentRows(ctx, app, company, slug, pattern,
-		`bills`, `bill_no`, `bill_date`, `total_cents`, "bill", "/purchases/bills",
+		`bills`, `bill_no`, `bill_date`, `total_cents`, "bill", "/purchases/bills", `d.bill_type`,
 		`d.bill_no LIKE {:q} ESCAPE '\' OR d.vendor_reference LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\' OR c.display_name LIKE {:q} ESCAPE '\'`,
 		` AND d.bill_type IN (`+strings.Join(types, ",")+`)`)
 }
@@ -238,21 +239,31 @@ func searchJournalEntries(ctx context.Context, app core.App, company, slug, patt
 }
 
 func searchDocumentRows(ctx context.Context, app core.App, company, slug, pattern string,
-	table, numberColumn, dateColumn, amountColumn, kind, path, match, extra string) []globalSearchResult {
+	table, numberColumn, dateColumn, amountColumn, kind, path, docTypeColumn, match, extra string) []globalSearchResult {
 	var rows []searchDocRow
 	_ = app.DB().NewQuery(fmt.Sprintf(`
 		SELECT d.public_id AS id, d.%[1]s AS no, COALESCE(c.display_name, '') AS contact,
-			d.status, CAST(d.%[2]s AS INTEGER) AS cents
+			d.status, CAST(d.%[2]s AS INTEGER) AS cents, %[8]s AS doc_type
 		FROM %[3]s d LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
 		WHERE d.company = {:company} AND d.deleted_at = '' AND (%[4]s)%[5]s
 		ORDER BY d.%[6]s DESC, d.public_id DESC LIMIT %[7]d`,
-		numberColumn, amountColumn, table, match, extra, dateColumn, searchLimitPerGroup)).
+		numberColumn, amountColumn, table, match, extra, dateColumn, searchLimitPerGroup, docTypeColumn)).
 		Bind(dbx.Params{"company": company, "q": pattern}).WithContext(ctx).All(&rows)
 	results := make([]globalSearchResult, 0, len(rows))
 	for _, row := range rows {
 		amount := row.Cents
+		target := "/" + slug + path
+		switch {
+		case kind == "bill" && row.DocType == "employee_reimbursement":
+			target = "/" + slug + "/reimbursements/" + strconv.FormatInt(row.ID, 10)
+		case kind == "bill_payment":
+			// Bill payments are shown on their bill's detail;
+			// the generic list keeps them reachable.
+		default:
+			target += "/" + strconv.FormatInt(row.ID, 10)
+		}
 		results = append(results, globalSearchResult{Type: kind, Label: row.No, Secondary: row.Contact,
-			Meta: row.Status, AmountCents: &amount, Path: "/" + slug + path})
+			Meta: row.Status, AmountCents: &amount, Path: target})
 	}
 	return results
 }

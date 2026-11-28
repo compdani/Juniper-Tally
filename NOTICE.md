@@ -21,3 +21,6 @@ For a network deployment, offer the corresponding source of the exact version
 users interact with, including any local changes and the scripts needed to
 build it. Configure the application's source link for that version. The
 upstream repository is the attribution link.
+
+The Go MCP OAuth implementation uses [Ory Fosite](https://github.com/ory/fosite),
+Copyright © Ory Corp, under the [Apache License, Version 2.0](https://github.com/ory/fosite/blob/v0.49.0/LICENSE).

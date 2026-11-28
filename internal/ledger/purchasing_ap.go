@@ -37,6 +37,51 @@ var billPaymentAuthOptions = access.CompanyAuthOptions{
 	RequiredScopes: []string{"bill-payments:write"},
 }
 
+// reimbursementAuthOptions gates the employee-reimbursement screens. Laravel
+// mounts reimbursements under the Employees section, not Vendors, even though
+// they share the bills collection and BillPoster.
+var reimbursementAuthOptions = access.CompanyAuthOptions{
+	AllowedAudiences: []access.ActorKind{
+		access.ActorStaff,
+		access.ActorAPIKey,
+		access.ActorIntegration,
+		access.ActorWorker,
+	},
+	AllSections:    []auth.Section{auth.SectionEmployees},
+	RequiredScopes: []string{"bills:write"},
+}
+
+// reimbursementPaymentAuthOptions gates paying a reimbursement. Laravel maps
+// every bill-payments page to Vendors (Section::forRouteName), so entering a
+// reimbursement (Employees) and paying it (Vendors) stay separate permissions.
+var reimbursementPaymentAuthOptions = access.CompanyAuthOptions{
+	AllowedAudiences: []access.ActorKind{
+		access.ActorStaff,
+		access.ActorAPIKey,
+		access.ActorIntegration,
+		access.ActorWorker,
+	},
+	AllSections:    []auth.Section{auth.SectionVendors},
+	RequiredScopes: []string{"bill-payments:write"},
+}
+
+// requireReimbursementAccess makes staff hold the Employees section to create,
+// edit, post, void or delete an employee reimbursement, whichever route or
+// service function they arrive through: both kinds share one collection, and
+// Laravel's bill form refuses a reimbursement (404). Payments stay under
+// Vendors. API keys and workers have no sections; their scopes gate both
+// kinds, like Laravel's v1 API.
+func (s *Service) requireReimbursementAccess(txApp core.App, tenant *access.AuthorizedTenant, documentType string) error {
+	if normalizedBillType(documentType) != "employee_reimbursement" || !tenant.Principal.IsStaff() {
+		return nil
+	}
+	_, err := s.authorizer.AuthorizeInTx(txApp, tenant.Principal, tenant.Company.Id, access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{auth.SectionEmployees},
+	})
+	return err
+}
+
 // BillInput creates (ID==0) or updates a draft vendor/reimbursement bill (ID>0).
 type BillInput struct {
 	ID              int64               `json:"id"`
@@ -58,6 +103,7 @@ type BillInput struct {
 // BillResult is the projection of one bill and its lines.
 type BillResult struct {
 	ID              int64                `json:"id"`
+	RecordID        string               `json:"record_id,omitempty"`
 	ContactID       int64                `json:"contact_id"`
 	BillType        string               `json:"bill_type"`
 	BillNo          string               `json:"bill_no"`
@@ -125,6 +171,7 @@ type BillPaymentResult struct {
 	HomeAmountCents     *Cents                        `json:"home_amount_cents,omitempty"`
 	Memo                string                        `json:"memo"`
 	Status              string                        `json:"status"`
+	PaymentMethodID     int64                         `json:"payment_method_id,omitempty"`
 	JournalEntryID      int64                         `json:"journal_entry_id,omitempty"`
 	Applications        []BillPaymentApplicationInput `json:"applications"`
 	Updated             string                        `json:"updated"`
@@ -133,6 +180,19 @@ type BillPaymentResult struct {
 
 // SaveBill creates or updates a draft bill and its lines in one transaction.
 func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, companyID string, input BillInput) (BillResult, error) {
+	return s.saveBill(ctx, actor, companyID, input, purchasingAPAuthOptions, "BILL", "")
+}
+
+// SaveReimbursement creates or updates a draft employee reimbursement, gated by
+// the Employees section. It reuses the bill storage and BillPoster paths.
+func (s *Service) SaveReimbursement(ctx context.Context, actor *access.Principal, companyID string, input BillInput) (BillResult, error) {
+	if normalizedBillType(input.BillType) != "employee_reimbursement" {
+		return BillResult{}, fmt.Errorf("%w: a reimbursement must have bill_type employee_reimbursement", ErrInvalidDocument)
+	}
+	return s.saveBill(ctx, actor, companyID, input, reimbursementAuthOptions, "REIM", "employee_reimbursement")
+}
+
+func (s *Service) saveBill(ctx context.Context, actor *access.Principal, companyID string, input BillInput, authOptions access.CompanyAuthOptions, numberPrefix, requiredBillType string) (BillResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillResult{}, access.ErrInvalidActor
 	}
@@ -143,11 +203,14 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 	var out BillResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, purchasingAPAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
 
+		if err := s.requireReimbursementAccess(txApp, tenant, normalizedBillType(input.BillType)); err != nil {
+			return err
+		}
 		idemKey, reqHash, replayed, found, err := checkV1Idempotency[BillResult](
 			txApp,
 			tenant,
@@ -166,6 +229,9 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 
 		billType := normalizedBillType(input.BillType)
 		if billType != "vendor" && billType != "employee_reimbursement" {
+			return fmt.Errorf("%w: unsupported bill_type %q", ErrInvalidDocument, billType)
+		}
+		if requiredBillType != "" && billType != requiredBillType {
 			return fmt.Errorf("%w: unsupported bill_type %q", ErrInvalidDocument, billType)
 		}
 		billDate, err := ParseDateOnly(strings.TrimSpace(input.BillDate))
@@ -201,6 +267,12 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 				return err
 			}
 			if isRecordSoftDeleted(rec) {
+				return ErrDocumentNotFound
+			}
+			if requiredBillType != "" && rec.GetString("bill_type") != requiredBillType {
+				return ErrDocumentNotFound
+			}
+			if err := s.requireReimbursementAccess(txApp, tenant, rec.GetString("bill_type")); err != nil {
 				return ErrDocumentNotFound
 			}
 			switch rec.GetString("status") {
@@ -270,7 +342,7 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 				if err != nil {
 					return err
 				}
-				billNo = fmt.Sprintf("BILL-%06d", seq)
+				billNo = fmt.Sprintf("%s-%06d", numberPrefix, seq)
 			}
 			rec = core.NewRecord(col)
 			rec.Set("public_id", pubID)
@@ -355,13 +427,23 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 // overrides without network calls, exact home+foreign balanced GL lines, and
 // Laravel-compatible rounding-plug placement.
 func (s *Service) PostBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) (BillResult, error) {
+	return s.postBill(ctx, actor, companyID, billPublicID, purchasingAPAuthOptions, "")
+}
+
+// PostReimbursement posts a draft employee reimbursement. A posted
+// reimbursement is reposted in place, like the bill poster.
+func (s *Service) PostReimbursement(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) (BillResult, error) {
+	return s.postBill(ctx, actor, companyID, billPublicID, reimbursementAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) postBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64, authOptions access.CompanyAuthOptions, requiredBillType string) (BillResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillResult{}, access.ErrInvalidActor
 	}
 	var out BillResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, purchasingAPAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -370,6 +452,12 @@ func (s *Service) PostBill(ctx context.Context, actor *access.Principal, company
 			return err
 		}
 		if isRecordSoftDeleted(bill) {
+			return ErrDocumentNotFound
+		}
+		if requiredBillType != "" && bill.GetString("bill_type") != requiredBillType {
+			return ErrDocumentNotFound
+		}
+		if err := s.requireReimbursementAccess(txApp, tenant, bill.GetString("bill_type")); err != nil {
 			return ErrDocumentNotFound
 		}
 		if bill.GetString("status") == "voided" {
@@ -492,13 +580,22 @@ func (s *Service) PostBill(ctx context.Context, actor *access.Principal, company
 // VoidBill voids an unpaid posted bill by posting an exact reversing journal
 // entry that mirrors both home cents and any foreign-currency memo/rate/amounts.
 func (s *Service) VoidBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) (BillResult, error) {
+	return s.voidBill(ctx, actor, companyID, billPublicID, purchasingAPAuthOptions, "")
+}
+
+// VoidReimbursement voids an unpaid posted employee reimbursement.
+func (s *Service) VoidReimbursement(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) (BillResult, error) {
+	return s.voidBill(ctx, actor, companyID, billPublicID, reimbursementAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) voidBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64, authOptions access.CompanyAuthOptions, requiredBillType string) (BillResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillResult{}, access.ErrInvalidActor
 	}
 	var out BillResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, purchasingAPAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -507,6 +604,12 @@ func (s *Service) VoidBill(ctx context.Context, actor *access.Principal, company
 			return err
 		}
 		if isRecordSoftDeleted(bill) {
+			return ErrDocumentNotFound
+		}
+		if requiredBillType != "" && bill.GetString("bill_type") != requiredBillType {
+			return ErrDocumentNotFound
+		}
+		if err := s.requireReimbursementAccess(txApp, tenant, bill.GetString("bill_type")); err != nil {
 			return ErrDocumentNotFound
 		}
 		if bill.GetString("status") != "posted" {
@@ -580,11 +683,20 @@ func (s *Service) VoidBill(ctx context.Context, actor *access.Principal, company
 // DeleteDraftBill soft-deletes a draft bill and removes its lines. Posted
 // bills are voided through VoidBill instead.
 func (s *Service) DeleteDraftBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) error {
+	return s.deleteDraftBill(ctx, actor, companyID, billPublicID, purchasingAPAuthOptions, "")
+}
+
+// DeleteDraftReimbursement soft-deletes a draft employee reimbursement.
+func (s *Service) DeleteDraftReimbursement(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) error {
+	return s.deleteDraftBill(ctx, actor, companyID, billPublicID, reimbursementAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) deleteDraftBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64, authOptions access.CompanyAuthOptions, requiredBillType string) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
 	return s.runV1Tx(ctx, func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, purchasingAPAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -593,6 +705,12 @@ func (s *Service) DeleteDraftBill(ctx context.Context, actor *access.Principal, 
 			return err
 		}
 		if isRecordSoftDeleted(bill) {
+			return ErrDocumentNotFound
+		}
+		if requiredBillType != "" && bill.GetString("bill_type") != requiredBillType {
+			return ErrDocumentNotFound
+		}
+		if err := s.requireReimbursementAccess(txApp, tenant, bill.GetString("bill_type")); err != nil {
 			return ErrDocumentNotFound
 		}
 		if bill.GetString("status") != "draft" || strings.TrimSpace(bill.GetString("journal_entry")) != "" {
@@ -611,6 +729,19 @@ func (s *Service) DeleteDraftBill(ctx context.Context, actor *access.Principal, 
 // bill applications, supporting home-currency payments and fully-allocated
 // foreign-currency vendor bill payments with strict account/bill currency checks.
 func (s *Service) SaveBillPayment(ctx context.Context, actor *access.Principal, companyID string, input BillPaymentInput) (BillPaymentResult, error) {
+	return s.saveBillPayment(ctx, actor, companyID, input, billPaymentAuthOptions, "")
+}
+
+// SaveReimbursementPayment creates or updates a draft payment for employee
+// reimbursements, gated by the Employees section.
+func (s *Service) SaveReimbursementPayment(ctx context.Context, actor *access.Principal, companyID string, input BillPaymentInput) (BillPaymentResult, error) {
+	if normalizedBillType(input.PaymentType) != "employee_reimbursement" {
+		return BillPaymentResult{}, fmt.Errorf("%w: a reimbursement payment must have payment_type employee_reimbursement", ErrInvalidDocument)
+	}
+	return s.saveBillPayment(ctx, actor, companyID, input, reimbursementPaymentAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) saveBillPayment(ctx context.Context, actor *access.Principal, companyID string, input BillPaymentInput, authOptions access.CompanyAuthOptions, requiredPaymentType string) (BillPaymentResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillPaymentResult{}, access.ErrInvalidActor
 	}
@@ -621,7 +752,7 @@ func (s *Service) SaveBillPayment(ctx context.Context, actor *access.Principal, 
 	var out BillPaymentResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillPaymentResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, billPaymentAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -639,6 +770,9 @@ func (s *Service) SaveBillPayment(ctx context.Context, actor *access.Principal, 
 			replayed.Replayed = true
 			out = replayed
 			return nil
+		}
+		if requiredPaymentType != "" && normalizedBillType(input.PaymentType) != requiredPaymentType {
+			return fmt.Errorf("%w: unsupported payment_type %q", ErrInvalidDocument, input.PaymentType)
 		}
 
 		rec, err := saveBillPaymentInTx(txApp, tenant, input)
@@ -669,13 +803,22 @@ func (s *Service) SaveBillPayment(ctx context.Context, actor *access.Principal, 
 // CR paid_from_account, plus realized exchange gain/loss on foreign vendor bill
 // settlements) and applies allocations to open bills.
 func (s *Service) PostBillPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64) (BillPaymentResult, error) {
+	return s.postBillPayment(ctx, actor, companyID, paymentPublicID, billPaymentAuthOptions, "")
+}
+
+// PostReimbursementPayment posts a draft reimbursement payment.
+func (s *Service) PostReimbursementPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64) (BillPaymentResult, error) {
+	return s.postBillPayment(ctx, actor, companyID, paymentPublicID, reimbursementPaymentAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) postBillPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64, authOptions access.CompanyAuthOptions, requiredPaymentType string) (BillPaymentResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillPaymentResult{}, access.ErrInvalidActor
 	}
 	var out BillPaymentResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillPaymentResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, billPaymentAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -684,6 +827,9 @@ func (s *Service) PostBillPayment(ctx context.Context, actor *access.Principal, 
 			return err
 		}
 		if isRecordSoftDeleted(rec) {
+			return ErrDocumentNotFound
+		}
+		if requiredPaymentType != "" && rec.GetString("payment_type") != requiredPaymentType {
 			return ErrDocumentNotFound
 		}
 		if _, err := postBillPaymentInTx(ctx, txApp, tenant, rec, billPaymentPostOptions{
@@ -1356,13 +1502,22 @@ func billOpenBalanceCentsInTx(txApp core.App, companyID string, billRec *core.Re
 // preserving its historical applications, and recomputing affected bills from
 // live posted applications.
 func (s *Service) VoidBillPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64) (BillPaymentResult, error) {
+	return s.voidBillPayment(ctx, actor, companyID, paymentPublicID, billPaymentAuthOptions, "")
+}
+
+// VoidReimbursementPayment voids a posted reimbursement payment.
+func (s *Service) VoidReimbursementPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64) (BillPaymentResult, error) {
+	return s.voidBillPayment(ctx, actor, companyID, paymentPublicID, reimbursementPaymentAuthOptions, "employee_reimbursement")
+}
+
+func (s *Service) voidBillPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64, authOptions access.CompanyAuthOptions, requiredPaymentType string) (BillPaymentResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillPaymentResult{}, access.ErrInvalidActor
 	}
 	var out BillPaymentResult
 	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = BillPaymentResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, billPaymentAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}
@@ -1371,6 +1526,9 @@ func (s *Service) VoidBillPayment(ctx context.Context, actor *access.Principal, 
 			return err
 		}
 		if isRecordSoftDeleted(rec) {
+			return ErrDocumentNotFound
+		}
+		if requiredPaymentType != "" && rec.GetString("payment_type") != requiredPaymentType {
 			return ErrDocumentNotFound
 		}
 		if rec.GetString("status") != "posted" {
@@ -1611,6 +1769,13 @@ func recomputeBillPaymentStateInTx(txApp core.App, companyID, billRecID string) 
 	return txApp.Save(bill)
 }
 
+// ReadBill projects a stored bill/reimbursement by record. It is the read path
+// for staff detail routes; the caller has already authorized the section and
+// scoped the record to its company.
+func ReadBill(app core.App, bill *core.Record) (BillResult, error) {
+	return loadBillResultInTx(app, bill.GetString("company"), bill)
+}
+
 func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (BillResult, error) {
 	contactPubID := lookupRecordPublicID(txApp, CollectionContacts, bill.GetString("contact"))
 	purchaseOrderID := lookupRecordPublicID(txApp, CollectionPurchaseOrders, bill.GetString("purchase_order"))
@@ -1626,6 +1791,7 @@ func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (Bi
 	}
 	return BillResult{
 		ID:              int64(bill.GetFloat("public_id")),
+		RecordID:        bill.Id,
 		ContactID:       contactPubID,
 		BillType:        bill.GetString("bill_type"),
 		BillNo:          bill.GetString("bill_no"),
@@ -1694,6 +1860,7 @@ func loadBillPaymentResultInTx(txApp core.App, companyID string, rec *core.Recor
 		HomeAmountCents:     homeAmt,
 		Memo:                rec.GetString("memo"),
 		Status:              rec.GetString("status"),
+		PaymentMethodID:     lookupRecordPublicID(txApp, "payment_methods", rec.GetString("payment_method")),
 		JournalEntryID:      jePubID,
 		Applications:        appInputs,
 		Updated:             rec.GetString("updated"),

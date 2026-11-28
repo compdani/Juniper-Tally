@@ -91,7 +91,16 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each shard carries the race detector, so coverage is unchanged.
+        # ledger and the HTTP posting suite are the slowest binaries; apiv1
+        # boots one migrated fixture per case; everything else shares the last
+        # runner. A migrated data directory is built once per test binary and
+        # copied per case, so a shard does not pay the migration cost per test.
+        shard: [ledger, http, api, rest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -99,13 +108,29 @@ jobs:
           go-version-file: go.mod
       - name: Verify Go backend
         run: |
-          unformatted=$(gofmt -l cmd internal migrations)
-          if [ -n "$unformatted" ]; then
-            printf '%s\n' "$unformatted"
-            exit 1
-          fi
-          go vet ./...
-          go test -race ./... -count=1
+          case "${{ matrix.shard }}" in
+            ledger)
+              packages="./internal/ledger"
+              unformatted=$(gofmt -l cmd internal migrations)
+              if [ -n "$unformatted" ]; then
+                printf '%s\n' "$unformatted"
+                exit 1
+              fi
+              go vet ./...
+              ;;
+            http)
+              packages="./internal/web/..."
+              ;;
+            api)
+              packages="./internal/apiv1"
+              ;;
+            rest)
+              packages=$(go list ./... | grep -v -e '^github.com/compdani/lineledger/internal/ledger$' \
+                -e '^github.com/compdani/lineledger/internal/web' \
+                -e '^github.com/compdani/lineledger/internal/apiv1$')
+              ;;
+          esac
+          go test -race -timeout=35m $packages -count=1
 
   manifest:
     runs-on: ubuntu-latest

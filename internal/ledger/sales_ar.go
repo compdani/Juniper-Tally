@@ -155,7 +155,10 @@ type InvoiceResult struct {
 	FXRate          string               `json:"fx_rate,omitempty"`
 	HomeTotalCents  Cents                `json:"home_total_cents,omitempty"`
 	ID              int64                `json:"id"`
+	RecordID        string               `json:"record_id,omitempty"`
 	ContactID       int64                `json:"contact_id"`
+	SalesRepID      int64                `json:"sales_rep_id,omitempty"`
+	TermsID         int64                `json:"terms_id,omitempty"`
 	InvoiceNo       string               `json:"invoice_no"`
 	InvoiceDate     string               `json:"invoice_date"`
 	DueDate         string               `json:"due_date"`
@@ -192,7 +195,9 @@ type CreditMemoResult struct {
 	FXRate         string               `json:"fx_rate,omitempty"`
 	HomeTotalCents Cents                `json:"home_total_cents,omitempty"`
 	ID             int64                `json:"id"`
+	RecordID       string               `json:"record_id,omitempty"`
 	ContactID      int64                `json:"contact_id"`
+	SalesRepID     int64                `json:"sales_rep_id,omitempty"`
 	CreditMemoNo   string               `json:"credit_memo_no"`
 	CreditMemoDate string               `json:"credit_memo_date"`
 	Status         string               `json:"status"`
@@ -207,8 +212,9 @@ type CreditMemoResult struct {
 
 // ReceiptApplicationInput specifies how much of a customer receipt applies to an invoice.
 type ReceiptApplicationInput struct {
-	InvoiceID   int64 `json:"invoice_id"`
-	AmountCents Cents `json:"amount_cents"`
+	InvoiceID   int64  `json:"invoice_id"`
+	InvoiceNo   string `json:"invoice_no,omitempty"`
+	AmountCents Cents  `json:"amount_cents"`
 }
 
 // CustomerReceiptInput creates a draft customer receipt.
@@ -238,12 +244,19 @@ type CustomerReceiptResult struct {
 	FundingFXRate       string                    `json:"funding_fx_rate,omitempty"`
 	HomeAmountCents     Cents                     `json:"home_amount_cents,omitempty"`
 	ID                  int64                     `json:"id"`
+	RecordID            string                    `json:"record_id,omitempty"`
 	ContactID           int64                     `json:"contact_id"`
 	ReceiptNo           string                    `json:"receipt_no"`
 	ReceiptDate         string                    `json:"receipt_date"`
 	DepositToAccountID  int64                     `json:"deposit_to_account_id"`
+	PaymentMethodID     int64                     `json:"payment_method_id,omitempty"`
 	Reference           string                    `json:"reference"`
 	AmountCents         Cents                     `json:"amount_cents"`
+	RefundedCents       Cents                     `json:"refunded_cents"`
+	UnappliedCents      Cents                     `json:"unapplied_cents"`
+	CreditMemoID        int64                     `json:"credit_memo_id,omitempty"`
+	RefundedReceiptID   int64                     `json:"refunded_receipt_id,omitempty"`
+	FromInvoiceID       int64                     `json:"from_invoice_id,omitempty"`
 	Memo                string                    `json:"memo"`
 	Status              string                    `json:"status"`
 	JournalEntryID      int64                     `json:"journal_entry_id,omitempty"`
@@ -2210,7 +2223,10 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		FXRate:          inv.GetString("fx_rate"),
 		HomeTotalCents:  Cents(inv.GetInt64("home_total_cents")),
 		ID:              int64(inv.GetFloat("public_id")),
+		RecordID:        inv.Id,
 		ContactID:       contactPubID,
+		SalesRepID:      lookupRecordPublicID(txApp, CollectionContacts, inv.GetString("sales_rep")),
+		TermsID:         lookupRecordPublicID(txApp, "payment_terms", inv.GetString("terms")),
 		InvoiceNo:       inv.GetString("invoice_no"),
 		InvoiceDate:     inv.GetString("invoice_date"),
 		DueDate:         inv.GetString("due_date"),
@@ -2241,7 +2257,9 @@ func loadCreditMemoResultInTx(txApp core.App, companyID string, cm *core.Record)
 		FXRate:         cm.GetString("fx_rate"),
 		HomeTotalCents: Cents(cm.GetInt64("home_total_cents")),
 		ID:             int64(cm.GetFloat("public_id")),
+		RecordID:       cm.Id,
 		ContactID:      contactPubID,
+		SalesRepID:     lookupRecordPublicID(txApp, CollectionContacts, cm.GetString("sales_rep")),
 		CreditMemoNo:   cm.GetString("credit_memo_no"),
 		CreditMemoDate: cm.GetString("credit_memo_date"),
 		Status:         cm.GetString("status"),
@@ -2272,10 +2290,32 @@ func loadCustomerReceiptResultInTx(txApp core.App, companyID string, rec *core.R
 	}
 	appInputs := make([]ReceiptApplicationInput, 0, len(apps))
 	for _, a := range apps {
+		invoicePubID := lookupRecordPublicID(txApp, CollectionInvoices, a.GetString("invoice"))
+		invoiceNo := ""
+		if invoiceRec, err := txApp.FindRecordById(CollectionInvoices, a.GetString("invoice")); err == nil {
+			invoiceNo = invoiceRec.GetString("invoice_no")
+		}
 		appInputs = append(appInputs, ReceiptApplicationInput{
-			InvoiceID:   lookupRecordPublicID(txApp, CollectionInvoices, a.GetString("invoice")),
+			InvoiceID:   invoicePubID,
+			InvoiceNo:   invoiceNo,
 			AmountCents: Cents(int64(a.GetFloat("amount_cents"))),
 		})
+	}
+	refunded, err := refundedCentsFor(txApp, companyID, "refunded_receipt", rec.Id)
+	if err != nil {
+		return CustomerReceiptResult{}, err
+	}
+	applied, err := receiptAppliedCents(txApp, companyID, rec.Id)
+	if err != nil {
+		return CustomerReceiptResult{}, err
+	}
+	unapplied := int64(rec.GetFloat("amount_cents")) - applied - refunded
+	if unapplied < 0 {
+		unapplied = 0
+	}
+	isRefund := strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != ""
+	if isRefund {
+		unapplied = 0
 	}
 	return CustomerReceiptResult{
 		FundingAmountCents:  Cents(rec.GetInt64("funding_amount_cents")),
@@ -2285,18 +2325,42 @@ func loadCustomerReceiptResultInTx(txApp core.App, companyID string, rec *core.R
 		FXRate:              rec.GetString("fx_rate"),
 		HomeAmountCents:     Cents(rec.GetInt64("home_amount_cents")),
 		ID:                  int64(rec.GetFloat("public_id")),
+		RecordID:            rec.Id,
 		ContactID:           contactPubID,
 		ReceiptNo:           rec.GetString("receipt_no"),
 		ReceiptDate:         rec.GetString("receipt_date"),
 		DepositToAccountID:  depPubID,
+		PaymentMethodID:     lookupRecordPublicID(txApp, "payment_methods", rec.GetString("payment_method")),
 		Reference:           rec.GetString("reference"),
 		AmountCents:         Cents(int64(rec.GetFloat("amount_cents"))),
+		RefundedCents:       Cents(refunded),
+		UnappliedCents:      Cents(unapplied),
+		CreditMemoID:        lookupRecordPublicID(txApp, CollectionCreditMemos, rec.GetString("credit_memo")),
+		RefundedReceiptID:   lookupRecordPublicID(txApp, CollectionCustomerReceipts, rec.GetString("refunded_receipt")),
+		FromInvoiceID:       lookupRecordPublicID(txApp, CollectionInvoices, rec.GetString("from_invoice")),
 		Memo:                rec.GetString("memo"),
 		Status:              rec.GetString("status"),
 		JournalEntryID:      jePubID,
 		Applications:        appInputs,
 		Updated:             rec.GetString("updated"),
 	}, nil
+}
+
+// ReadInvoice projects a stored invoice and its lines for a staff detail route.
+// Authorization and company scoping happen in the caller.
+func ReadInvoice(app core.App, inv *core.Record) (InvoiceResult, error) {
+	return loadInvoiceResultInTx(app, inv.GetString("company"), inv)
+}
+
+// ReadCreditMemo projects a stored credit memo and its lines.
+func ReadCreditMemo(app core.App, cm *core.Record) (CreditMemoResult, error) {
+	return loadCreditMemoResultInTx(app, cm.GetString("company"), cm)
+}
+
+// ReadCustomerReceipt projects a stored customer receipt, its applications and
+// refund totals.
+func ReadCustomerReceipt(app core.App, rec *core.Record) (CustomerReceiptResult, error) {
+	return loadCustomerReceiptResultInTx(app, rec.GetString("company"), rec)
 }
 
 func loadDocLinesInTx(txApp core.App, companyID, collection, parentField, parentID string) ([]DocumentLineResult, error) {

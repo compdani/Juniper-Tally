@@ -15,8 +15,10 @@ import (
 )
 
 type budgetData struct {
-	months [12]time.Time
-	lines  []*core.Record
+	months   [12]time.Time
+	lines    []*core.Record
+	class    int64
+	location int64
 }
 
 func loadBudget(app core.App, company *core.Record, id int64) (*budgetData, error) {
@@ -36,6 +38,16 @@ func loadBudget(app core.App, company *core.Record, id int64) (*budgetData, erro
 		return nil, err
 	}
 	data := &budgetData{lines: lines}
+	if record.GetString("class") != "" {
+		if scope, err := app.FindRecordById("classifications", record.GetString("class")); err == nil {
+			data.class = scope.GetInt64("public_id")
+		}
+	}
+	if record.GetString("location") != "" {
+		if scope, err := app.FindRecordById("locations", record.GetString("location")); err == nil {
+			data.location = scope.GetInt64("public_id")
+		}
+	}
 	month := company.GetInt("fiscal_year_start_month")
 	if month < 1 || month > 12 {
 		month = 1
@@ -77,11 +89,27 @@ func budgetVariance(actual, budget ledger.Cents, income bool) map[string]any {
 		"favorable": variance == 0 || (variance > 0) == income}
 }
 
+// applyBudgetScope narrows the actuals query to the selected budget's class or
+// location, matching Laravel: an explicit report filter wins, otherwise the
+// budget's own scope is the baseline.
+func applyBudgetScope(p *Parameters, data *budgetData) {
+	if data == nil {
+		return
+	}
+	if p.Class == 0 {
+		p.Class = data.class
+	}
+	if p.Location == 0 {
+		p.Location = data.location
+	}
+}
+
 func BudgetVsActual(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 	data, err := loadBudget(app, tenant.Company, p.Budget)
 	if err != nil {
 		return nil, err
 	}
+	applyBudgetScope(&p, data)
 	budgeted := make(map[string]ledger.Cents)
 	if data != nil {
 		for i, month := range data.months {
@@ -220,6 +248,7 @@ func BudgetVsActualByMonth(ctx context.Context, app core.App, tenant *access.Aut
 	if data == nil {
 		return tables, nil
 	}
+	applyBudgetScope(&p, data)
 	lines := make(map[string]*core.Record, len(data.lines))
 	for _, line := range data.lines {
 		lines[line.GetString("account")] = line
@@ -266,4 +295,53 @@ func BudgetVsActualByMonth(ctx context.Context, app core.App, tenant *access.Aut
 		}
 	}
 	return tables, nil
+}
+
+// BudgetSeedLine is one account's prior-year actuals, one entry per fiscal
+// month. The budget form uses it for Laravel's "start from prior-year
+// actuals" seed.
+type BudgetSeedLine struct {
+	Account int64          `json:"account"`
+	Months  []ledger.Cents `json:"months"`
+}
+
+// BudgetSeed returns the prior fiscal year's income and expense activity,
+// split into the twelve fiscal months the form edits. Income is credit-natural
+// and expenses debit-natural, matching the budget-vs-actual report.
+func BudgetSeed(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, fiscalYear int, classID, locationID int64) ([]BudgetSeedLine, error) {
+	startMonth := tenant.Company.GetInt("fiscal_year_start_month")
+	if startMonth < 1 || startMonth > 12 {
+		startMonth = 1
+	}
+	months := make([]time.Time, 12)
+	for i := range months {
+		months[i] = time.Date(fiscalYear-1, time.Month(startMonth+i), 1, 0, 0, 0, 0, time.UTC)
+	}
+	order := make([]int64, 0)
+	totals := make(map[int64][]ledger.Cents)
+	for i, month := range months {
+		p := Parameters{Period: Period{
+			Start: month.Format(time.DateOnly),
+			End:   month.AddDate(0, 1, -1).Format(time.DateOnly),
+		}, Class: classID, Location: locationID}
+		accounts, actual, err := accountAmounts(ctx, app, tenant, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, account := range accounts {
+			if account.Type != "income" && account.Type != "expense" {
+				continue
+			}
+			if totals[account.ID] == nil {
+				totals[account.ID] = make([]ledger.Cents, 12)
+				order = append(order, account.ID)
+			}
+			totals[account.ID][i] = actual[account.ID]
+		}
+	}
+	lines := make([]BudgetSeedLine, 0, len(order))
+	for _, account := range order {
+		lines = append(lines, BudgetSeedLine{Account: account, Months: totals[account]})
+	}
+	return lines, nil
 }

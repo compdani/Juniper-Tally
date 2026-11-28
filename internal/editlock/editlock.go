@@ -99,6 +99,9 @@ const (
 	// ResourceCompanies is the company settings lease. The locked record is the
 	// company row itself, so its record id is also the tenant id.
 	ResourceCompanies = "companies"
+	// ResourceBudgets is the account-budget editor lease. The staff form takes
+	// it on update, and the index delete takes it before soft-deleting.
+	ResourceBudgets = "budgets"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -157,6 +160,7 @@ func SupportedResources() []string {
 		ResourceLocations,
 		ResourceFunds,
 		ResourceEstimates,
+		ResourceBudgets,
 	}
 }
 
@@ -170,7 +174,7 @@ func Supports(resource string) bool {
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
 		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies,
-		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates,
+		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates, ResourceBudgets,
 		ResourceClassifications, ResourceLocations, ResourceFunds:
 		return true
 	default:
@@ -246,6 +250,8 @@ func Noun(resource string) string {
 		return "recurring document schedule"
 	case ResourceCompanies:
 		return "company"
+	case ResourceBudgets:
+		return "budget"
 	default:
 		return "record"
 	}
@@ -337,7 +343,9 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 	case ResourceInvoices, ResourceCreditMemos, ResourceCustomerReceipts, ResourceSalesOrders, ResourceSalesReceipts, ResourceEstimates:
 		return []auth.Section{auth.SectionCustomers}, true
 	case ResourceBills, ResourceBillPayments:
-		return []auth.Section{auth.SectionVendors}, true
+		// Both collections hold vendor and employee-reimbursement rows. The
+		// lease authorization narrows the record to Vendors or Employees.
+		return []auth.Section{auth.SectionVendors, auth.SectionEmployees}, true
 	case ResourceTransfers:
 		return []auth.Section{auth.SectionBanking}, true
 	case ResourceRecurringJournals:
@@ -353,6 +361,8 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionLists}, true
 	case ResourceCompanies:
 		return []auth.Section{auth.SectionSettings}, true
+	case ResourceBudgets:
+		return []auth.Section{auth.SectionReports}, true
 	case ResourceContacts:
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors, auth.SectionEmployees}, true
 	case ResourceDeposits, ResourceCheques:

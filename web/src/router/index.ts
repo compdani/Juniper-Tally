@@ -57,6 +57,9 @@ const COMPANY_ROUTES = new Set([
   'expenses-create',
   'expenses-show',
   'expenses-edit',
+  'budgets',
+  'budgets-create',
+  'budgets-edit',
   'reports',
   'report-viewer',
   'reports-memorized',
@@ -121,7 +124,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
       if (failure.code === 'forbidden') {
         return { name: 'staff-login', query: { notice: 'unavailable' } }
       }
-      return { name: 'staff-login' }
+      return to.name === 'oauth-consent' ? { name: 'staff-login', hash: to.hash } : { name: 'staff-login' }
     }
   })
 

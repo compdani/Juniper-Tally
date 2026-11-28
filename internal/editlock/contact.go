@@ -73,9 +73,52 @@ func (m *Manager) authorizeHeldRecord(app core.App, tenant *access.AuthorizedTen
 			return access.ErrCrossTenantRecord
 		}
 		return authorizeRecurringDocumentRecord(app, tenant.Company.Id, tenant.Membership, recordID)
+	case ResourceBills, ResourceBillPayments:
+		if tenant == nil || tenant.Membership == nil {
+			return access.ErrCrossTenantRecord
+		}
+		return billResourceSectionPermitted(app, tenant.Company.Id, tenant.Membership, resource, recordID)
 	default:
 		return nil
 	}
+}
+
+// billResourceSectionPermitted narrows the bills / bill_payments leases to the
+// section the particular record belongs to: reimbursements need Employees;
+// vendor bills and every bill payment need Vendors, like Laravel's routes.
+func billResourceSectionPermitted(app core.App, companyID string, membership *core.Record, resource, recordID string) error {
+	rec, err := app.FindRecordById(resource, recordID)
+	if err != nil {
+		if errors.Is(err, sqlErrNoRows) {
+			return access.ErrCrossTenantRecord
+		}
+		return err
+	}
+	if rec.GetString("company") != companyID || rec.GetString("deleted_at") != "" {
+		return access.ErrCrossTenantRecord
+	}
+	section := auth.SectionVendors
+	if resource == ResourceBills && rec.GetString("bill_type") == "employee_reimbursement" {
+		section = auth.SectionEmployees
+	}
+	if !auth.CanAccessSection(membership, section) {
+		return access.ErrCrossTenantRecord
+	}
+	company, err := app.FindRecordById(auth.CollectionCompanies, companyID)
+	if err != nil {
+		if errors.Is(err, sqlErrNoRows) {
+			return access.ErrCrossTenantRecord
+		}
+		return err
+	}
+	enabled, err := access.SectionEnabled(app, company, section)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return access.ErrSectionDisabled
+	}
+	return nil
 }
 
 func contactRolePermitted(app core.App, companyID string, membership *core.Record, recordID string) error {
