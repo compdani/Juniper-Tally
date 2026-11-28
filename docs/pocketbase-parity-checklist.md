@@ -17,7 +17,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 | MCP | 0 of 42 rows started. |
 | Scheduled jobs and commands | 3 of 51 started (edit-lock pruning, integrity schedule). |
 | Exports (PDF/XLSX/CSV/XML/ZIP) | 0 of 39 started. |
-| Vue staff screens | 50 route records exist, against roughly 360 Laravel web routes. |
+| Vue staff screens | 54 route records exist, against roughly 360 Laravel web routes. |
 | Sign-offs | Product, security, first-company reconciliation and restore rehearsal are all pending. |
 
 ---
@@ -37,7 +37,8 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Send real email through SMTP and run full browser journeys for sign-in, recovery, OTP, invitations and both portals (items 12, 15).
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
-- [ ] Build the remaining Vue shell: company creation and setup, public registration, invitation acceptance, full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`).
+- [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
+- [ ] Build the remaining Vue shell: public registration, invitation acceptance, full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`).
 - [ ] Approve the legal document links and versions (item 14).
 - [ ] Verify the operator proxy and network allowlist, managed encryption keys and protected attachment delivery (item 15).
 - [x] Mitigate the PocketBase v0.42.3 `tools/cron` shutdown race in the Go executable (review F-09).
@@ -54,7 +55,8 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Add operator export and verification of off-database audit-chain checkpoints and checks for reversal links and residual foreign units.
 - [x] Detect cross-contact or cross-company payment applications and inconsistent durable work leases.
 - [ ] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
-- [ ] Reference data: add US chart seeding, account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
+- [x] Regional seeding: US company creation seeds the full `AmericanDefaults` chart, the minimal posting core for QuickBooks imports, payment terms, payment methods, the State Department of Revenue agency and the TAX/EX codes, with a Laravel-captured golden comparing every row (`company-defaults-us.json`).
+- [ ] Reference data: account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
 - [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
 - [ ] Add Vue leases to remaining editors, including journal templates, and enforce the rest of the staff write routes (`feature.edit-locks`).
 - [ ] Reporting dimensions (classes, locations, funds) on all documents and journal lines.
@@ -62,7 +64,8 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 
 ## 3. Master data and workspace (items 30–31)
 
-- [ ] Build the company settings UI: users, invitations, sections and roles, regional settings, and the 14 reference lists (`web.settings.*`, `web.lists.*`; `feature.roles-sections`, `feature.companies-onboarding`).
+- [x] Company settings screen for regional, fiscal, accounting-basis and lock-date settings, owner-only with a staff edit lease (`web.companies.edit`).
+- [ ] Build the remaining company settings UI: users, invitations, sections and roles, branding, and the 14 reference lists (`web.settings.*`, `web.lists.*`; `feature.roles-sections`, `feature.companies-onboarding`).
 - [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Tax code catalog prefill and automatic payable-account setup remain in progress. Item categories stay create-only until the inventory schema gains parent and active fields.
 - [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
@@ -164,9 +167,12 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Staff saved reports, favourites, management package execution and combined statements with live access checks.
 - [x] CSV and XLSX downloads for staff reports available through the report engine, including saved and combined reports.
 - [ ] Complete the catalog with open purchase orders, membership and fundraising reports, and sales receipt and vendor credit activity in the sales and purchase reports.
-- [ ] Complete the report and group screens and their remaining Laravel parity cases (`web.reports.*`, `web.report-groups.*`).
+- [x] Generic Vue report catalog and viewer at the Laravel report paths, with URL filters, drill-through and CSV/XLSX exports.
+- [x] Laravel golden comparisons for nonprofit statement presentation, forecast detail and the audit log.
+- [x] Inline PDF printing for available reports in the Laravel print registry (`web.reports.print`).
+- [ ] Complete saved report, management package and report group screens and other specialized controls (`web.reports.*`, `web.report-groups.*`).
 - [ ] Download management packages as PDF and memorized groups as ZIP (`export.management-package-pdf`, `export.memorized-group-zip`).
-- [ ] Scheduled report email (`job.*.reports.send-scheduled`).
+- [x] Scheduled report email for saved reports and groups, with live owner access, CSV/XLSX attachments and durable send history (`job.*.reports.send-scheduled`).
 - [ ] Report PDFs, CSV and XLSX coverage for pending reports, and document PDFs (`export.report-*`, `export.document-*`).
 - [ ] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
 - [ ] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).

@@ -235,17 +235,30 @@ function listOptions(after?: number): ListContactsOptions {
   return opts
 }
 
+let listRequest = 0
+
 async function load(): Promise<void> {
+  const request = ++listRequest
+  const companySlug = slug.value
   loading.value = true
   loadError.value = ''
   try {
-    const page = await api.listContacts(slug.value, listOptions())
+    const id = route.params.contact
+    if (typeof id === 'string' && /^\d+$/.test(id)) {
+      const contact = await api.getContact(companySlug, Number(id))
+      if (request !== listRequest) return
+      contacts.value = [contact]
+      nextAfter.value = null
+      return
+    }
+    const page = await api.listContacts(companySlug, listOptions())
+    if (request !== listRequest) return
     contacts.value = page.items
     nextAfter.value = page.next_after
   } catch (err) {
-    loadError.value = describe(err)
+    if (request === listRequest) loadError.value = describe(err)
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -529,6 +542,13 @@ function referenceLabel(table: string): string {
 }
 
 watch([roleFilter, activeFilter], () => {
+  void load()
+})
+watch([() => route.params.company, () => route.params.contact], () => {
+  closeForm()
+  closeMerge()
+  contacts.value = []
+  nextAfter.value = null
   void load()
 })
 

@@ -16,6 +16,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
@@ -106,6 +107,7 @@ func run() error {
 		closeAssets = close
 
 		web.RegisterSessionRoutes(se.Router, policy)
+		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))
 		web.RegisterProtectedFileRoutes(se.Router, policy)
 		web.RegisterHealthRoutes(
 			se.Router,

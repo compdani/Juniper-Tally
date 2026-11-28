@@ -40,8 +40,20 @@ function roleLabel(role: string): string {
       <Notice kind="error" :message="t('companyUnavailable')" />
     </div>
     <p v-if="me && me.companies.length === 0" class="mt-6 text-sm">{{ t('companiesEmpty') }}</p>
-    <ul v-else-if="me" class="mt-6 divide-y divide-border rounded-lg border border-border bg-card">
-      <li v-for="company in me.companies" :key="company.id">
+    <div class="mt-6 flex flex-wrap gap-2">
+      <RouterLink
+        class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        to="/companies/new"
+        data-testid="picker-new-company"
+      >
+        {{ t('companiesNew') }}
+      </RouterLink>
+      <RouterLink class="rounded-md border border-border px-4 py-2 text-sm" to="/settings/profile">
+        {{ t('companiesAccountSettings') }}
+      </RouterLink>
+    </div>
+    <ul v-if="me && me.companies.length > 0" class="mt-6 divide-y divide-border rounded-lg border border-border bg-card">
+      <li v-for="company in me?.companies ?? []" :key="company.id">
         <RouterLink class="flex items-center justify-between gap-4 px-4 py-3 hover:bg-muted" :to="href(company.slug)">
           <span class="font-medium">{{ company.name }}</span>
           <span class="text-sm text-muted-foreground">{{ roleLabel(company.role) }}</span>

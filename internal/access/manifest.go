@@ -422,6 +422,7 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("budget_lines", "Company budget lines stay server-controlled."),
 		lockedBasePolicy("memorized_report_groups", "Memorized report groups are private to the company member."),
 		lockedBasePolicy("memorized_reports", "Memorized report settings are private to the company member."),
+		lockedBasePolicy("report_email_schedules", "Scheduled reports contain private recipients and are managed only through staff routes."),
 		lockedBasePolicy("report_favorites", "Report favorites are private to the company member."),
 		lockedBasePolicy("report_packages", "Management report packages are private to the company member."),
 		lockedBasePolicy("report_groups", "Combined report groups require authorization in every company."),

@@ -15,47 +15,8 @@ import (
 
 // RegisterReportingRoutes mounts the Staff Report Center and tabular reports.
 func RegisterReportingRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
-	builders := map[string]reporting.Builder{
-		"reports.general-ledger":                     reporting.GeneralLedger,
-		"reports.transactions":                       reporting.Transactions,
-		"reports.sales-by-customer":                  reporting.SalesSummary("contact"),
-		"reports.sales-by-customer-detail":           reporting.SalesCustomerDetail,
-		"reports.sales-by-item":                      reporting.SalesSummary("item"),
-		"reports.sales-by-rep":                       reporting.SalesSummary("sales_rep"),
-		"reports.sales-by-rep-detail":                reporting.SalesRepDetail,
-		"reports.purchases-by-vendor":                reporting.PurchaseSummary("contact"),
-		"reports.purchases-by-item":                  reporting.PurchaseSummary("item"),
-		"reports.income-statement":                   reporting.IncomeStatement,
-		"reports.statement-of-operations":            reporting.IncomeStatement,
-		"reports.statement-of-changes-in-net-assets": reporting.NetAssetRollForward,
-		"reports.profit-insights":                    reporting.ProfitInsights,
-		"reports.cash-flow":                          reporting.CashFlow,
-		"reports.cash-flow-forecast":                 reporting.CashFlowForecast,
-		"reports.cash-on-hand":                       reporting.CashOnHand,
-		"reports.budget-vs-actual":                   reporting.BudgetVsActual,
-		"reports.budget-overview":                    reporting.BudgetOverview,
-		"reports.budget-vs-actual-by-month":          reporting.BudgetVsActualByMonth,
-		"reports.ar-aging":                           reporting.Aging(true),
-		"reports.ap-aging":                           reporting.Aging(false),
-		"reports.open-invoices":                      reporting.OpenDocuments(true),
-		"reports.open-bills":                         reporting.OpenDocuments(false),
-		"reports.unattributed-ar":                    reporting.UnattributedAR,
-		"reports.vendor-activity":                    reporting.VendorActivity,
-		"reports.form-1099":                          reporting.Form1099,
-		"reports.contact-statement":                  reporting.ContactStatement,
-		"reports.inventory-stock-status":             reporting.InventoryStockStatus,
-		"reports.sales-tax":                          reporting.SalesTax,
-		"reports.account-list":                       reporting.AccountList,
-		"reports.audit-log":                          reporting.AuditLog,
-		"reports.customer-contact-list":              reporting.ContactList(true),
-		"reports.vendor-contact-list":                reporting.ContactList(false),
-		"payroll.reports.register":                   reporting.PayrollRegister,
-	}
+	builders := reporting.StaffBuilders(policy)
 	legacy := reporting.LegacyBuilders(policy)
-	for key, builder := range legacy {
-		builders[key] = builder
-	}
-	builders["reports.statement-of-financial-position"] = legacy["reports.balance-sheet"]
 	engine := reporting.NewEngine(policy, builders)
 	companyBase := APIPrefix + "/companies/{slug}"
 	base := companyBase + "/reports"
@@ -133,16 +94,7 @@ func RegisterReportingRoutes(r *router.Router[*core.RequestEvent], policy *acces
 			if key == "reports.form-1099" {
 				e.Response.Header().Set("Cache-Control", "no-store")
 			}
-			for _, table := range result.Tables {
-				for _, row := range table.Rows {
-					for cell, drill := range row.Drills {
-						if !strings.HasPrefix(drill.Path, APIPrefix+"/") {
-							drill.Path = APIPrefix + drill.Path
-							row.Drills[cell] = drill
-						}
-					}
-				}
-			}
+			prefixReportDrills(result)
 			return e.JSON(http.StatusOK, result)
 		}
 		if legacy[key] == nil {
@@ -155,6 +107,9 @@ func RegisterReportingRoutes(r *router.Router[*core.RequestEvent], policy *acces
 			r.GET(itemHistory+"/export/{format}", handle)
 		}
 	}
+	registerReportViewRoutes(r, policy, engine, base)
+	registerReportPrintRoute(r, policy, engine, base)
+	registerReportEmailRoutes(r, policy, engine, base)
 	registerSavedReportRoutes(r, policy, engine, base)
 	registerReportGroupRoutes(r, policy)
 	registerBudgetRoutes(r, policy, companyBase)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -18,6 +19,8 @@ type forecastItem struct {
 	Amount ledger.Cents `db:"amount"`
 	Label  string       `db:"label"`
 	Kind   string
+	Detail string
+	Source string `db:"source"`
 }
 
 type forecastPeriod struct {
@@ -63,10 +66,11 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 		Column{"committed_net_cents", "Committed Net", Cents}, Column{"committed_closing_cents", "Committed Closing", Cents},
 		Column{"runrate_net_cents", "Run Rate", Cents}, Column{"projected_closing_cents", "Projected Closing", Cents}, Column{"below_floor", "Below Floor", Boolean})
 	itemColumns := []Column{{"date", "Expected Date", Date}, {"kind", "Source", Text}, {"label", "Document", Text},
-		{"amount_cents", "Amount", Cents}}
+		{"amount_cents", "Amount", Cents}, {"detail", "Details", Text}}
 	items := newTable("items", append(itemColumns, Column{"period", "Period", Integer}, Column{"inflow", "Inflow", Boolean})...)
 	doubtful := newTable("doubtful_receivables", itemColumns...)
 	var doubtfulTotal ledger.Cents
+	itemGroups := make([][2][]forecastItem, len(periods))
 	add := func(item forecastItem, inflow bool) error {
 		date, err := parseDate(item.Date)
 		if err != nil {
@@ -77,16 +81,16 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 		}
 		i := slices.IndexFunc(periods, func(period forecastPeriod) bool { return !date.After(period.end) })
 		amount := &periods[i].out
+		direction := 1
 		if inflow {
 			amount = &periods[i].in
+			direction = 0
 		}
 		*amount, err = amount.Add(item.Amount)
 		if err != nil {
 			return err
 		}
-		values := forecastItemRow(item)
-		values["period"], values["inflow"] = i, inflow
-		items.Rows = append(items.Rows, Row{Values: values})
+		itemGroups[i][direction] = append(itemGroups[i][direction], item)
 		return nil
 	}
 	for _, source := range []documentSource{invoices, bills} {
@@ -97,13 +101,20 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 		for _, item := range documents {
 			item.Kind = "bill"
 			inflow := source.table == invoices.table
+			due, err := parseDate(item.Date)
+			if err != nil {
+				return nil, err
+			}
+			overdue := max(0, int((today.Unix()-due.Unix())/86400))
+			expected := due
+			detail := []string{"due " + due.Format("Jan 2")}
+			if overdue > 0 {
+				detail = append(detail, fmt.Sprintf("%d days overdue", overdue))
+			}
 			if inflow {
 				item.Kind = "invoice"
-				due, err := parseDate(item.Date)
-				if err != nil {
-					return nil, err
-				}
-				if due.Before(today.AddDate(0, 0, -p.DoubtfulDays)) {
+				if overdue > p.DoubtfulDays {
+					item.Detail = strings.Join(detail, ", ") + " — not counted"
 					doubtful.Rows = append(doubtful.Rows, Row{Values: forecastItemRow(item)})
 					doubtfulTotal, err = doubtfulTotal.Add(item.Amount)
 					if err != nil {
@@ -111,8 +122,15 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 					}
 					continue
 				}
-				item.Date = due.AddDate(0, 0, delay).Format(time.DateOnly)
+				expected = due.AddDate(0, 0, delay)
+				item.Date = expected.Format(time.DateOnly)
 			}
+			if expected.Before(today) {
+				detail = append(detail, "counted now")
+			} else if inflow && delay > 0 {
+				detail = append(detail, fmt.Sprintf("expected %s (customers typically pay %d days late)", expected.Format("Jan 2"), delay))
+			}
+			item.Detail = strings.Join(detail, " · ")
 			if err := add(item, inflow); err != nil {
 				return nil, err
 			}
@@ -120,13 +138,40 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 	}
 	for _, item := range scheduled {
 		item.Kind = "scheduled"
+		date, err := parseDate(item.Date)
+		if err != nil {
+			return nil, err
+		}
+		item.Detail = forecastSourceLabel(item.Source) + " dated " + date.Format("Jan 2")
 		inflow := item.Amount > 0
 		item.Amount = max(item.Amount, -item.Amount)
 		if err := add(item, inflow); err != nil {
 			return nil, err
 		}
 	}
-	var firstBreach any
+	for index, groups := range itemGroups {
+		for direction, group := range groups {
+			slices.SortStableFunc(group, func(a, b forecastItem) int { return cmp.Compare(b.Amount, a.Amount) })
+			const maxItems = 12
+			if len(group) > maxItems {
+				tail := group[maxItems-1:]
+				more := forecastItem{Kind: "more", Date: tail[0].Date, Label: fmt.Sprintf("%d more items", len(tail))}
+				for _, item := range tail {
+					more.Amount, err = more.Amount.Add(item.Amount)
+					if err != nil {
+						return nil, err
+					}
+				}
+				group = append(group[:maxItems-1], more)
+			}
+			for _, item := range group {
+				values := forecastItemRow(item)
+				values["period"], values["inflow"] = index, direction == 0
+				items.Rows = append(items.Rows, Row{Values: values})
+			}
+		}
+	}
+	var firstBreach, firstBreachIndex any
 	committed, projected, lowest := opening, opening, opening
 	lowestIndex := -1
 	for i, period := range periods {
@@ -144,7 +189,7 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 		end := period.end.Format(time.DateOnly)
 		below := committed < p.FloorCents
 		if below && firstBreach == nil {
-			firstBreach = end
+			firstBreach, firstBreachIndex = end, i
 		}
 		if committed < lowest {
 			lowest, lowestIndex = committed, i
@@ -160,6 +205,7 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 		"opening_cents": opening, "runrate_daily_cents": daily, "collection_delay_days": delay,
 		"doubtful_after_days": p.DoubtfulDays, "doubtful_receivables_cents": doubtfulTotal, "floor_cents": p.FloorCents,
 		"lowest_committed_cents": lowest, "lowest_committed_index": lowestIndex, "breaches_floor": firstBreach != nil, "first_breach_date": firstBreach,
+		"first_breach_index": firstBreachIndex,
 	}
 	doubtful.Totals = map[string]any{"amount_cents": doubtfulTotal}
 	return []Table{table, items, doubtful, position}, nil
@@ -184,7 +230,24 @@ func forecastPeriods(today time.Time, kind string) []forecastPeriod {
 }
 
 func forecastItemRow(item forecastItem) map[string]any {
-	return map[string]any{"date": item.Date, "kind": item.Kind, "label": item.Label, "amount_cents": item.Amount}
+	return map[string]any{"date": item.Date, "kind": item.Kind, "label": item.Label, "amount_cents": item.Amount, "detail": item.Detail}
+}
+
+func forecastSourceLabel(kind string) string {
+	switch kind {
+	case "", "manual":
+		return "Journal entry"
+	case "opening_balance":
+		return "Opening balances"
+	case "bank_reconciliation":
+		return "Bank reconciliation"
+	case "tax_return":
+		return "Tax return"
+	case "tax_return_payment", "tax_payment":
+		return "Tax return payment"
+	default:
+		return sourceLabel(kind)
+	}
 }
 
 func forecastCash(ctx context.Context, app core.App, company, cutoff string) (ledger.Cents, error) {
@@ -236,7 +299,7 @@ func forecastOpenDocuments(ctx context.Context, app core.App, company string, so
 func forecastScheduled(ctx context.Context, app core.App, company, today, horizon string) ([]forecastItem, error) {
 	var rows []forecastItem
 	err := app.DB().NewQuery(`
-		SELECT j.entry_date AS date, COALESCE(NULLIF(j.memo,''),j.entry_no) AS label,
+		SELECT j.entry_date AS date, COALESCE(NULLIF(j.memo,''),j.entry_no) AS label, j.source_kind AS source,
 			SUM(CAST(l.debit_cents AS INTEGER) - CAST(l.credit_cents AS INTEGER)) AS amount
 		FROM journal_lines l
 		JOIN journal_entries j ON j.id = l.journal_entry AND j.company = l.company

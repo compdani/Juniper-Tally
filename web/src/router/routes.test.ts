@@ -23,7 +23,10 @@ describe('canonical routes', () => {
       '/auth/confirm-password-reset',
       '/auth/confirm-email-change',
       '/companies',
+      '/welcome',
+      '/companies/new',
       '/:company/dashboard',
+      '/:company/settings/company',
       '/:company/settings/currencies',
       '/:company/settings/lists',
       '/:company/contacts',
@@ -87,6 +90,13 @@ describe('canonical routes', () => {
     const byPath = new Map(routes.map((route) => [route.path, route]))
     expect(byPath.get('/settings')?.redirect).toBe('/settings/profile')
     expect(byPath.get('/docs')?.redirect).toBe('/docs/getting-started')
+  })
+
+  it('redirects the Laravel company settings URL to the company settings screen', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/settings/companies/acme')
+    expect(router.currentRoute.value.name).toBe('settings-company')
+    expect(router.currentRoute.value.path).toBe('/acme/settings/company')
   })
 
   it('redirects the Laravel invoice, credit memo and bill URLs to their screens', async () => {
@@ -196,7 +206,9 @@ describe('canonical routes', () => {
       await router.push('/companies')
       allowed = false
       await router.push('/acme/dashboard')
-      expect(router.currentRoute.value.query.unavailable).toBe('1')
+      // A staff user with no remaining company lands on company creation, like
+      // Laravel's EnsureUserHasCompany middleware.
+      expect(router.currentRoute.value.name).toBe('welcome')
     } finally {
       fetchMock.restore()
     }

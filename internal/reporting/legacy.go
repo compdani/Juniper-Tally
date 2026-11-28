@@ -18,13 +18,14 @@ func LegacyBuilders(policy *access.Access) map[string]Builder {
 			if err != nil {
 				return nil, err
 			}
-			tables := balanceSheetTables(current)
+			nonprofit := isNonprofit(tenant.Company)
+			tables := balanceSheetTables(current, nonprofit)
 			if p.Prior != nil {
 				prior, err := service.BalanceSheet(ctx, tenant.Principal, tenant.Company.Id, p.Prior.AsOf)
 				if err != nil {
 					return nil, err
 				}
-				for _, table := range balanceSheetTables(prior) {
+				for _, table := range balanceSheetTables(prior, nonprofit) {
 					table.Key = "prior_" + table.Key
 					table.Label = "Prior " + table.Label
 					tables = append(tables, table)
@@ -89,7 +90,7 @@ func LegacyBuilders(policy *access.Access) map[string]Builder {
 	}
 }
 
-func balanceSheetTables(value ledger.BalanceSheetReport) []Table {
+func balanceSheetTables(value ledger.BalanceSheetReport, nonprofit bool) []Table {
 	var tables []Table
 	for _, section := range []struct {
 		key, label string
@@ -102,14 +103,30 @@ func balanceSheetTables(value ledger.BalanceSheetReport) []Table {
 	} {
 		table := newTable(section.key, Column{"code", "Code", Text}, Column{"name", "Account", Text}, Column{"balance_cents", "Balance", Cents})
 		table.Label = section.label
+		if nonprofit && section.key == "equity" {
+			table.Label = "Net Assets"
+			section.total -= value.CurrentNetIncomeCents
+		}
 		for _, row := range section.rows {
+			if nonprofit && row.ID == 0 && row.Subtype == "retained_earnings" {
+				row.Code, row.Name = "", "Net assets (prior years)"
+			}
 			table.Rows = append(table.Rows, Row{Values: map[string]any{"code": row.Code, "name": row.Name, "balance_cents": row.BalanceCents}})
 		}
 		table.Totals = map[string]any{"balance_cents": section.total}
 		tables = append(tables, table)
 	}
 	summary := newTable("summary", Column{"metric", "Metric", Text}, Column{"value_cents", "Balance", Cents})
-	summary.Rows = append(summary.Rows, Row{Values: map[string]any{"metric": "Current Net Income", "value_cents": value.CurrentNetIncomeCents}})
+	incomeLabel := "Current Net Income"
+	if nonprofit {
+		incomeLabel = nonprofitNetIncomeLabel
+	}
+	summary.Rows = append(summary.Rows, Row{Values: map[string]any{"metric": incomeLabel, "value_cents": value.CurrentNetIncomeCents}})
+	if nonprofit {
+		summary.Rows = append(summary.Rows, Row{Values: map[string]any{
+			"metric": "Total Liabilities & Net Assets", "value_cents": value.TotalLiabilitiesCents + value.TotalEquityCents,
+		}})
+	}
 	summary.Totals = map[string]any{"balanced": value.Balanced}
 	return append(tables, summary)
 }

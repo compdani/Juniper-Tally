@@ -3,11 +3,15 @@ package postingtest
 import (
 	"bytes"
 	"encoding/csv"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/reporting"
+	"github.com/compdani/lineledger/internal/web"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -73,4 +77,48 @@ func TestStaffReportExportsPreserveAmountsAndText(t *testing.T) {
 	if err != nil || formula != "" {
 		t.Fatalf("XLSX stored formula %q, err=%v", formula, err)
 	}
+}
+
+func TestStaffReportPrintUsesFiltersAndLiveAccess(t *testing.T) {
+	env := newReportTest(t)
+	replayReportJournal(t, env)
+	const path = "/reports/print/reports.income-statement?range=custom&start=2025-03-01&end=2025-03-31"
+	req := httptest.NewRequest(http.MethodGet, web.APIPrefix+"/companies/report-fixture"+path, nil)
+	req.Header.Set("Authorization", "Bearer "+env.token)
+	res := httptest.NewRecorder()
+	env.handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "application/pdf" ||
+		!strings.HasPrefix(res.Header().Get("Content-Disposition"), "inline;") ||
+		!strings.Contains(res.Header().Get("Content-Disposition"), "income-statement-2025-03-01-2025-03-31.pdf") ||
+		res.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(res.Body.Bytes(), []byte("%PDF")) {
+		t.Fatalf("print response: status %d, headers %v", res.Code, res.Header())
+	}
+	env.get(t, "/print/reports.general-ledger", http.StatusNotFound)
+	env.get(t, "/print/reports.membership-roster", http.StatusNotFound)
+	env.get(t, "/print/reports.nonexistent", http.StatusNotFound)
+	env.member.Set("active", false)
+	if err := env.app.Save(env.member); err != nil {
+		t.Fatal(err)
+	}
+	env.getCompany(t, path, http.StatusNotFound)
+	env.token = ""
+	env.getCompany(t, path, http.StatusUnauthorized)
+}
+
+func TestStaffReportViewerProjectsLegacyAndDetailReports(t *testing.T) {
+	env := newReportTest(t)
+	replayReportJournal(t, env)
+	env.get(t, "/view/reports.sales-by-rep-detail/definition", http.StatusOK)
+	env.get(t, "/view/reports.sales-by-rep-detail", http.StatusNotFound)
+	env.get(t, "/view/reports.inventory-movement/definition", http.StatusOK)
+	env.get(t, "/view/reports.missing/definition", http.StatusNotFound)
+	var result reporting.Result
+	if err := json.Unmarshal(env.get(t, "/view/reports.balance-sheet?as_of=2025-12-31", http.StatusOK), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Parameters.AsOf != "2025-12-31" || len(result.Tables) == 0 || result.Tables[0].Key != "assets" {
+		t.Fatalf("legacy endpoint did not use the tabular projection: %+v", result)
+	}
+	env.get(t, "/view/reports.balance-sheet/export/xlsx?as_of=2025-12-31", http.StatusOK)
+	env.get(t, "/view/reports.statement-of-operations/definition", http.StatusForbidden)
 }

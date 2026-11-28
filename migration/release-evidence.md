@@ -681,6 +681,55 @@ presentation, forecast detail and Laravel audit-log comparisons. Management
 package PDF, memorized group ZIP, scheduled report email and full Vue report
 screens remain open.
 
+
+### Staff report completion pass
+
+- **Sales and purchases.** `TestStaffSalesAndPurchasesReportsMatchLaravel`
+  still matches posted invoices, credit memos, bills and expenses. The Go
+  journal recognizes sales receipt and vendor credit source labels, but
+  PocketBase has no corresponding document or line records. Customer receipts
+  apply payments to invoices and would double-count sales if used as sales
+  receipts. The affected reports retain this source data gap in the manifest.
+- **Catalog and print.** Open purchase orders, donations by donor and fund,
+  grants summary, membership roster and membership revenue by level are
+  blocked on PocketBase source collections. The staff print endpoint returns
+  an inline PDF for an available report in Laravel's print registry and
+  reuses the viewer filters. `TestStaffReportPrintUsesFiltersAndLiveAccess`
+  covers date filters, unsupported keys and membership changes. The new Go
+  PDF renderer serves individual reports. The report baseline had no Go
+  package renderer or ZIP assembly for report groups. Both remain pending.
+- **Laravel evidence.** `php migration/oracles/bin/run.php
+  --scenario=staff-reports --verify` matches the updated fixture.
+  `TestStaffFinancialReportsMatchLaravel` compares forecast details and
+  doubtful receivables as well as the nonprofit position, operations and
+  net-asset presentation. `TestStaffAuditReportOwnerGateAndFilters` compares
+  accounting and security event projections and the audit chain result.
+- **Scheduled email.** Migration `1795700127` adds locked, member-owned
+  schedules. The 07:00 UTC job dispatches per company, skips missed
+  occurrences, resolves saved presets against the company calendar, checks
+  the owner again in the transaction that reserves the SMTP send, and
+  records delivery in the durable
+  outbox. The staff API at `/reports/email-schedules` returns send history.
+  Attachments are CSV with optional XLSX. The operator command
+  `reports:send-scheduled [company]` queues work. Laravel's inline `--sync`
+  option remains pending. Tests include
+  `TestScheduledReportEmailDedupeAttachmentsAndRevocation`,
+  `TestScheduledReportEmailDispatchesAtSevenUTC`, and
+  `TestStaffReportEmailScheduleAndHistory`.
+- **Vue.** English catalog, generic report viewer and print screens load at
+  the Laravel paths. The viewer uses server filter definitions and presents
+  tables, totals, pagination, drill-through and authenticated exports. The
+  older combined aging and financial-statement pages remain available at
+  their existing links. Saved-report, package, report-group and email
+  schedule administration have staff APIs. Their dedicated Vue controls
+  remain pending. `StaffReportsView.test.ts` and
+  `TestStaffReportViewerProjectsLegacyAndDetailReports` exercise the
+  tabular viewer and its routes.
+
+Verification passed for `go build ./...`, `go vet ./...`, `go test ./... -count=1`,
+`npm test`, `npm run typecheck`, `npm run build`, and both migration validators.
+`gofmt -l .` returned no files.
+
 ## Medium-tier review remediation
 
 A review of the medium-tier REST v1 and document work (2026-11-27) found the
@@ -854,3 +903,17 @@ Staff routes now include `GET .../{id}/generated`, `POST .../{id}/generate`, `PO
 Every draft destroy path (`DeleteDraftInvoice`, `DeleteDraftCreditMemo`, `DeleteDraftCustomerReceipt`, `DeleteDraftBill`, `DeleteDraftBillPayment`, `DeleteSalesOrder`, `DeleteDraftTransfer`) now sets `deleted_at` and keeps the row, so the unique company/number index keeps the number reserved. Readers changed to treat a soft-deleted row as absent: `findCompanyRecordByPublicID` (defensive `ErrDocumentNotFound` for every ledger lookup), staff `listSubledgerDocs`, REST v1 invoice/credit-memo/receipt/bill/bill-payment list and detail filters, sales-order and transfer selects/counts/record lookups, `listTransfers`, the account-register source link, bank-statement suggestion projections, AR/AP aging, receipt/bill-payment application and recompute queries, invoice/bill repost refund-source checks, sales-order fulfillment quantity and order lookups, edit leases (`editlock.requireRecord` already refused deleted rows), integrity application joins, and QuickBooks reconstruction/control-contact and FIFO targets. Tests: `TestRecurringJournalGenerateNowPauseAndLease`, `TestRecurringJournalGenerateNowRejectsDuplicateOccurrence`, `TestRecurringDocumentGenerateNowPostingPauseAndLease`, `TestRecurringBillGenerateNowStaysDraft`, `TestDraftSoftDeletesHideRowsAndKeepNumbers`, `TestSoftDeletedInvoiceV1HiddenAndNumberTaken`, `TestSoftDeletedSalesOrderAndTransferV1StayHidden`, plus the updated recurring Vue suites.
 
 Verification: `go build ./...`, `go vet ./...`, `gofmt -l` on the touched Go files, and `go test ./internal/ledger/ ./internal/apiv1/ ./internal/web/... ./internal/editlock/ ./migrations/ -count=1` passed, including the concurrent reporting suite. `npm test` passed 64 files / 383 tests, `npm run typecheck` and `npm run build` passed, and both `python3 migration/check_parity_manifest.py` and `python3 migration/check_schema_map.py` passed. Not matched: there is no restore or undelete action, soft-deleted lines/applications are removed exactly as Laravel's destroy paths do for invoices, credit memos, receipts, bills and bill payments, sales-order lines stay in place but are unreachable through the order, and receipt/bill-payment/sales-order/transfer deletes still record no audit event (unchanged from their prior hard-delete behavior).
+
+### US company onboarding and settings
+
+Migration `1795700208` adds the Laravel `companies.settings` JSON document and appends `companies` to the `edit_locks.resource` allowlist. The settings document stores the setup answers (`start_mode`, `start_date`, optional `import_mode`, `charges_tax`), the onboarding block (`enabled`, `completed`, `dismissed`) and `accounting_basis`. The company lease is keyed by the company row itself, so the settings editor takes and releases it through the existing `useServerEditLock` flow; `editlock.requireRecord` special-cases the tenant root.
+
+`internal/companies` is the US company creation command. It validates the name against Laravel's `CompanyName` reserved list (extended with the Vue entry paths), transliterates the slug like `Str::slug`, allocates the next `-N` suffix from the largest existing suffix including soft-deleted companies, and writes the company, creator owner membership and every default in one transaction. A fresh company receives all 33 `AmericanDefaults::accounts()` rows with the same type, subtype, normal balance, system flag and Bank Loan description; a QuickBooks import company receives only the 10 `coreAccounts()` rows. Both branches seed the four payment terms, five payment methods, the State Department of Revenue agency on `2200 Sales Tax Payable`, the TAX and EX zero-rate codes (`applies_to = both`), USD, January fiscal year, the region's timezone and `setup_completed_at`. The API returns `next` as the dashboard for a fresh company or `/{slug}/import-from-quickbooks?mode=` for the import branch. Company settings are owner-only (`settings` section plus owner role), return the in-scope US capabilities (`form_1099`, `vendor_1099_tracking`), and write with `expected_updated` returning `409` on a stale row. The setup options endpoint exposes only US states, the selectable currencies, fiscal months, timezones, bases and region defaults.
+
+The Vue shell adds `/welcome` and `/companies/new` (`CompanySetupView`), `/:company/settings/company` (`CompanySettingsView`) with the Laravel `/settings/companies/{company}` redirect, a "New organization" action on the picker, and the Laravel no-company redirect: `staffDestination` and the router guard send a staff user with no company to `/welcome`, while `/welcome` sends an existing member back to `/companies`.
+
+The Laravel oracle scenario `company-defaults-us` creates `Cedar Ridge Trading` in Washington through `CreateCompany` and captures the company fields, onboarding block, chart rows, payment terms, payment methods, tax agency and codes, inventory defaults and capabilities in `migration/oracles/golden/company-defaults-us.json`. `TestUSCompanyCreationSeedsLaravelGoldenDefaults` compares the Go-seeded rows with that golden; `TestUSImportCompanySeedsOnlyThePostingCore` compares the import core plus the shared lookups. Slug and duplicate behaviour is covered by `TestCompanySlugRulesReservedNamesAndDuplicates` (`acme-1`, `acme-5` soft-deleted and `acme-10` produce `acme-11`), reserved names by the same test, settings by `TestCompanySettingsReadUpdateOwnerAndStaleGuard`, the company edit lease by `TestCompanySettingsWriteRespectsEditLease`, and the current-legal-acceptance gate by `TestCompanyCreationRequiresCurrentLegalAcceptance`. Pure unit tests are `TestUSChartMatchesLaravelAmericanDefaults`, `TestUSCoreChartIsThePostingMinimum`, `TestUSPaymentAndTaxDefaults`, `TestUSCapabilities`, `TestUSRegionsAndTimezoneDefaults`, `TestSlugifyMatchesLaravelStrSlug`, `TestReservedCompanyNamesMatchLaravel` and `TestSlugSuffix`. Vue tests are `CompanySetupView.test.ts`, `CompanySettingsView.test.ts`, `CompanyPickerView.test.ts` and `companies/api.test.ts`, with updated `me`, `HomeRedirectView` and route suites.
+
+Not matched: the condensed wizard does not port organization type, industry, feature toggles, chart selection, the tax-number field, backup restore or invitation acceptance. The 8-step Laravel layout is reduced to organization, start mode and review. Accounting basis is stored on the company but reports still choose accrual or cash per report; Laravel has no persisted company basis. Lock dates use the port's existing `lock_date` (block) plus `warn_date` (confirm) instead of Laravel's single `lock_mode` switch. The manual opening-balance workspace does not exist in the port, so a fresh company links to its dashboard only.
+
+**Company onboarding verification.** `go build ./...`, `go vet ./...`, `gofmt -l` on the touched Go files, and `go test ./... -count=1` passed. `npm test` passed 66 files / 381 tests, `npm run typecheck` passed, and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=11, implemented=167, in_progress=183, planned=275, retired=39; release_blockers=625; unique_keys=675; planned_tests=675; fixtures=18`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`). The Laravel golden was captured with `php migration/oracles/bin/run.php --driver=sqlite --scenario=company-defaults-us --write` on PHP 8.5.9; the runner wrote `migration/oracles/golden/company-defaults-us.json`.

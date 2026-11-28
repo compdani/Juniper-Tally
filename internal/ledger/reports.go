@@ -189,16 +189,16 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 		}
 		if err := txApp.DB().NewQuery(`
 			SELECT a.public_id AS id, a.code, a.name, a.type, a.subtype, a.normal_balance,
-			       COALESCE(SUM(jl.debit_cents), 0) AS debits,
-			       COALESCE(SUM(jl.credit_cents), 0) AS credits
-			FROM ` + CollectionJournalLines + ` jl
-			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
-			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
-			WHERE jl.company = {:company}
-			  AND je.is_posted = true
-			  AND jl.entry_date <= {:as_of}
-			  AND a.type IN ('asset', 'liability', 'equity')
-			GROUP BY a.id
+			       COALESCE(activity.debits, 0) AS debits, COALESCE(activity.credits, 0) AS credits
+			FROM ` + CollectionAccounts + ` a
+			LEFT JOIN (
+				SELECT jl.account, SUM(jl.debit_cents) AS debits, SUM(jl.credit_cents) AS credits
+				FROM ` + CollectionJournalLines + ` jl
+				JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
+				WHERE jl.company = {:company} AND jl.is_posted = true AND je.is_posted = true AND jl.entry_date <= {:as_of}
+				GROUP BY jl.account
+			) activity ON activity.account = a.id
+			WHERE a.company = {:company} AND a.type IN ('asset', 'liability', 'equity')
 			ORDER BY a.code ASC, a.public_id ASC
 		`).Bind(dbx.Params{"company": tenant.Company.Id, "as_of": string(cutoff)}).WithContext(ctx).All(&rows); err != nil {
 			return err
@@ -211,9 +211,9 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 		if err := txApp.DB().NewQuery(`
 			SELECT COALESCE(SUM(jl.credit_cents - jl.debit_cents), 0) AS net_credit
 			FROM ` + CollectionJournalLines + ` jl
-			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
+			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
 			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
-			WHERE jl.company = {:company} AND je.is_posted = true
+			WHERE jl.company = {:company} AND jl.is_posted = true AND je.is_posted = true
 			  AND jl.entry_date < {:fy_start} AND a.type IN ('income', 'expense')
 		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart}).WithContext(ctx).One(&priorPL); err != nil {
 			return err
@@ -221,9 +221,9 @@ func (s *Service) BalanceSheet(ctx context.Context, actor *access.Principal, com
 		if err := txApp.DB().NewQuery(`
 			SELECT COALESCE(SUM(jl.credit_cents - jl.debit_cents), 0) AS net_credit
 			FROM ` + CollectionJournalLines + ` jl
-			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
+			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
 			INNER JOIN ` + CollectionAccounts + ` a ON a.id = jl.account AND a.company = jl.company
-			WHERE jl.company = {:company} AND je.is_posted = true
+			WHERE jl.company = {:company} AND jl.is_posted = true AND je.is_posted = true
 			  AND jl.entry_date >= {:fy_start} AND jl.entry_date <= {:as_of} AND a.type IN ('income', 'expense')
 		`).Bind(dbx.Params{"company": tenant.Company.Id, "fy_start": fyStart, "as_of": string(cutoff)}).WithContext(ctx).One(&currentPL); err != nil {
 			return err

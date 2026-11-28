@@ -27,7 +27,7 @@ source_tables:
   cheque_lines: {disposition: collection, target: cheque_lines, models: [ChequeLine]}
   cheques: {disposition: collection, target: cheques, models: [Cheque]}
   classifications: {disposition: collection, target: classifications, models: [Classification]}
-  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text."}
+  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document."}
   company_api_keys: {disposition: collection, target: company_api_keys, models: [CompanyApiKey]}
   company_backups: {disposition: collection, target: company_backups, models: [CompanyBackup]}
   company_currencies: {disposition: collection, target: company_currencies, models: [CompanyCurrency]}

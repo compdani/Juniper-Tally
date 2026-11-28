@@ -1,0 +1,157 @@
+import { clientFor } from '@/auth/clients'
+import { safeInternalPath } from '@/format'
+import { ReportsApiError } from './api'
+
+export interface CatalogReport {
+  key: string
+  label: string
+  description: string
+  path: string
+  companyScoped: boolean
+  available: boolean
+}
+
+export interface ReportCategory {
+  label: string
+  reports: CatalogReport[]
+}
+
+export interface ReportDefinition {
+  label: string
+  parameters: string[]
+  printable: boolean
+}
+
+export type ReportCell = string | number | boolean | string[] | null
+
+interface Drill {
+  path: string
+  query?: Record<string, string[]>
+}
+
+export interface ReportColumn {
+  key: string
+  label: string
+  type: 'text' | 'date' | 'cents' | 'integer' | 'decimal' | 'boolean' | 'list'
+}
+
+export interface ReportRow {
+  values: Record<string, ReportCell>
+  drills?: Record<string, Drill>
+}
+
+export interface ReportTable {
+  key: string
+  label?: string
+  columns: ReportColumn[]
+  rows: ReportRow[]
+  totals?: Record<string, ReportCell>
+}
+
+export interface StaffReport {
+  key: string
+  currency: string
+  parameters: {
+    start?: string
+    end?: string
+    as_of?: string
+    page?: number
+    per_page?: number
+    prior?: { start?: string; end?: string; as_of?: string }
+  }
+  tables: ReportTable[]
+}
+
+export interface ReportFile {
+  blob: Blob
+  name: string
+}
+
+export type ReportQuery = Record<string, string>
+
+export interface StaffReportApi {
+  catalog(company: string, signal?: AbortSignal): Promise<{ categories: ReportCategory[] }>
+  definition(company: string, key: string, signal?: AbortSignal): Promise<ReportDefinition>
+  run(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
+  export(company: string, key: string, query: ReportQuery, format: 'csv' | 'xlsx', signal?: AbortSignal): Promise<ReportFile>
+  print(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<ReportFile>
+}
+
+export function createStaffReportApi(
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  token = () => clientFor('staff').authStore.token,
+): StaffReportApi {
+  const base = (company: string) => `/api/lineledger/companies/${encodeURIComponent(company)}/reports`
+  const runPath = (company: string, key: string) => `${base(company)}/view/${encodeURIComponent(key)}`
+
+  async function request(path: string, query: ReportQuery, accept: string, signal?: AbortSignal): Promise<Response> {
+    const params = new URLSearchParams(query).toString()
+    const headers = new Headers({ Accept: accept })
+    const bearer = token()
+    if (bearer) headers.set('Authorization', `Bearer ${bearer}`)
+    let response: Response
+    try {
+      response = await fetchImpl(params ? `${path}?${params}` : path, { headers, signal })
+    } catch (error) {
+      if (signal?.aborted) throw error
+      throw new ReportsApiError(0, 'Could not reach LineLedger.')
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null)
+      throw new ReportsApiError(response.status, payload?.message || 'Could not load this report.', payload)
+    }
+    return response
+  }
+
+  async function json<T>(path: string, query: ReportQuery, signal?: AbortSignal): Promise<T> {
+    return (await request(path, query, 'application/json', signal)).json()
+  }
+
+  async function file(path: string, query: ReportQuery, fallback: string, signal?: AbortSignal): Promise<ReportFile> {
+    const response = await request(path, query, '*/*', signal)
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const name = /filename="?([a-z0-9._-]+)/i.exec(disposition)?.[1] ?? fallback
+    return { blob: await response.blob(), name }
+  }
+
+  return {
+    catalog: (company, signal) => json(base(company), {}, signal),
+    definition: (company, key, signal) => json(`${runPath(company, key)}/definition`, {}, signal),
+    run: (company, key, query, signal) => json(runPath(company, key), query, signal),
+    export: (company, key, query, format, signal) =>
+      file(`${runPath(company, key)}/export/${format}`, query, `${key}.${format}`, signal),
+    print: (company, key, query, signal) =>
+      file(`${base(company)}/print/${encodeURIComponent(key)}`, query, `${key}.pdf`, signal),
+  }
+}
+
+export const staffReportApi = createStaffReportApi()
+
+export function reportKey(path: string): string {
+  switch (path) {
+    case '1099-summary': return 'reports.form-1099'
+    case 'sales-by-rep-detail': return 'reports.sales-by-rep-detail'
+    case 'contact-statement': return 'reports.contact-statement'
+    case 'stock-history': return 'reports.inventory-movement'
+    case 'payroll-register': return 'payroll.reports.register'
+    default: return `reports.${path}`
+  }
+}
+
+export function reportDrill(company: string, drill?: Drill): { path: string; query?: Drill['query'] } | undefined {
+  if (!drill) return
+  const prefix = `/api/lineledger/companies/${company}/`
+  const path = safeInternalPath(drill.path)
+  if (!path?.startsWith(prefix)) return
+  const destination = path.slice(prefix.length)
+  if (/^journal-entries\/\d+$/.test(destination)) {
+    return { path: `/${company}/accounting/${destination}`, query: drill.query }
+  }
+  if (/^(reports\/[a-z0-9-]+(?:\/\d+)?|contacts\/\d+|inventory\/items\/\d+\/stock-history)$/.test(destination)) {
+    return { path: `/${company}/${destination}`, query: drill.query }
+  }
+}
+
+export function reportMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Could not load this report.'
+}

@@ -111,6 +111,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700124_report_budgets.go",
 		"1795700125_vendor_1099_tracking.go",
 		"1795700126_saved_reports.go",
+		"1795700127_report_email_schedules.go",
 		"1795700200_phase4_invoice_customer_po.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700202_phase4_credit_memo_edit_locks.go",
@@ -119,6 +120,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700205_phase4_credit_memo_line_tax.go",
 		"1795700206_phase4_recurring_edit_locks.go",
 		"1795700207_phase4_draft_soft_deletes.go",
+		"1795700208_company_settings.go",
 		"1795700300_phase4_journal_entry_templates.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
@@ -265,6 +267,16 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	assertPhase2PostingSchema(t, app)
 	assertPhase2AuditSchema(t, app)
 
+	// Migration 1795700208 adds the Laravel companies.settings JSON document.
+	companiesCol, err := app.FindCollectionByNameOrId("companies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsField, ok := companiesCol.Fields.GetByName("settings").(*core.JSONField)
+	if !ok || settingsField == nil || settingsField.MaxSize != 262144 {
+		t.Fatalf("companies.settings must be a JSON field with 262144 max size, got %#v", companiesCol.Fields.GetByName("settings"))
+	}
+
 	// Verify company_members roles and sections match Laravel enums.
 	membersCol, err := app.FindCollectionByNameOrId("company_members")
 	if err != nil {
@@ -351,6 +363,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	}
 	if !slices.Equal(revertedPhase4, []string{
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700208_company_settings.go",
 		"1795700207_phase4_draft_soft_deletes.go",
 		"1795700206_phase4_recurring_edit_locks.go",
 		"1795700205_phase4_credit_memo_line_tax.go",
@@ -359,6 +372,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700202_phase4_credit_memo_edit_locks.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700200_phase4_invoice_customer_po.go",
+		"1795700127_report_email_schedules.go",
 		"1795700126_saved_reports.go",
 		"1795700125_vendor_1099_tracking.go",
 		"1795700124_report_budgets.go",

@@ -192,6 +192,8 @@ async function loadInitial(): Promise<void> {
   try {
     accounts.value = await api.listAllAccounts(slug.value)
     await refreshList()
+    const entry = route.params.entry
+    if (typeof entry === 'string' && /^\d+$/.test(entry)) await selectEntry(Number(entry))
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -218,17 +220,22 @@ async function loadMore(): Promise<void> {
 }
 
 async function selectEntry(id: number): Promise<void> {
+  const companySlug = slug.value
+  const stillSelected = () => slug.value === companySlug && selectedId.value === id
   selectedId.value = id
   detailLoading.value = true
   errorText.value = ''
   pendingAction.value = null
   try {
-    detail.value = await api.getJournal(slug.value, id)
+    const entry = await api.getJournal(companySlug, id)
+    if (stillSelected()) detail.value = entry
   } catch (err) {
-    errorText.value = describe(err)
-    detail.value = null
+    if (stillSelected()) {
+      errorText.value = describe(err)
+      detail.value = null
+    }
   } finally {
-    detailLoading.value = false
+    if (stillSelected()) detailLoading.value = false
   }
 }
 
@@ -539,8 +546,14 @@ async function confirmWarning(): Promise<void> {
 }
 
 watch(
-  () => route.params.company,
+  () => [route.params.company, route.params.entry],
   () => {
+    closeEditor()
+    pendingAction.value = null
+    pendingWarning.value = null
+    selectedId.value = null
+    detail.value = null
+    detailLoading.value = false
     void loadInitial()
   },
 )

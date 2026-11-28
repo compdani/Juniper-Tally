@@ -1,0 +1,773 @@
+package companies
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+// CollectionCompanyMembers is the membership collection that receives the
+// creator as owner.
+const CollectionCompanyMembers = "company_members"
+
+// ErrCompanyChanged is returned when expected_updated does not match the stored
+// company row. The web adapter maps it to a 409.
+var ErrCompanyChanged = errors.New("the company changed since you opened it")
+
+// ValidationError carries Laravel-style field errors for the web adapter.
+type ValidationError struct {
+	Fields map[string][]string
+}
+
+// Error reports the first message so the error is useful in logs and tests.
+func (e *ValidationError) Error() string {
+	if e == nil || len(e.Fields) == 0 {
+		return "the given data was invalid"
+	}
+	for _, messages := range e.Fields {
+		if len(messages) > 0 {
+			return messages[0]
+		}
+	}
+	return "the given data was invalid"
+}
+
+func (e *ValidationError) add(field, message string) {
+	if e.Fields == nil {
+		e.Fields = map[string][]string{}
+	}
+	e.Fields[field] = append(e.Fields[field], message)
+}
+
+// Service creates companies and reads or writes their onboarding settings.
+type Service struct {
+	app        core.App
+	authorizer *access.Access
+}
+
+// New returns a company service. app and authorizer must be non-nil.
+func New(app core.App, authorizer *access.Access) *Service {
+	return &Service{app: app, authorizer: authorizer}
+}
+
+// CreateInput is the company creation command body.
+type CreateInput struct {
+	Name                 string `json:"name"`
+	Country              string `json:"country,omitempty"`
+	Region               string `json:"region,omitempty"`
+	CurrencyCode         string `json:"currency_code,omitempty"`
+	FiscalYearStartMonth *int   `json:"fiscal_year_start_month,omitempty"`
+	Timezone             string `json:"timezone,omitempty"`
+	AccountingBasis      string `json:"accounting_basis,omitempty"`
+	StartMode            string `json:"start_mode,omitempty"`
+	ImportMode           string `json:"import_mode,omitempty"`
+	StartDate            string `json:"start_date,omitempty"`
+}
+
+// CompanyView is the compact company projection returned to the setup screens.
+type CompanyView struct {
+	ID                   string          `json:"id"`
+	Name                 string          `json:"name"`
+	Slug                 string          `json:"slug"`
+	Country              string          `json:"country"`
+	Region               string          `json:"region"`
+	CurrencyCode         string          `json:"currency_code"`
+	FiscalYearStartMonth int             `json:"fiscal_year_start_month"`
+	Timezone             string          `json:"timezone"`
+	AccountingBasis      string          `json:"accounting_basis"`
+	SetupCompletedAt     string          `json:"setup_completed_at"`
+	Updated              string          `json:"updated"`
+	Capabilities         map[string]bool `json:"capabilities"`
+}
+
+// CreatedCompany adds the post-create destination to the company projection.
+type CreatedCompany struct {
+	CompanyView
+	Next string `json:"next"`
+}
+
+// Settings is the company settings screen projection.
+type Settings struct {
+	CompanyView
+	LockDate string `json:"lock_date"`
+	WarnDate string `json:"warn_date"`
+}
+
+// UpdateInput is a settings save. Omitted fields keep their stored value.
+type UpdateInput struct {
+	Name                 *string `json:"name"`
+	Region               *string `json:"region"`
+	CurrencyCode         *string `json:"currency_code"`
+	FiscalYearStartMonth *int    `json:"fiscal_year_start_month"`
+	Timezone             *string `json:"timezone"`
+	AccountingBasis      *string `json:"accounting_basis"`
+	LockDate             *string `json:"lock_date"`
+	WarnDate             *string `json:"warn_date"`
+	ExpectedUpdated      string  `json:"expected_updated"`
+}
+
+// LeaseHook lets the staff adapter take and release the company edit lease in
+// the same transaction as the write. It is nil for non-staff callers.
+type LeaseHook func(txApp core.App, tenant *access.AuthorizedTenant, company *core.Record) (func(core.App) error, error)
+
+// companySettingsAuthOptions is the owner settings gate. Laravel gates
+// companies.edit with EnsureCompanyMembership:owner.
+var companySettingsAuthOptions = access.CompanyAuthOptions{
+	AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	MinRole:          auth.RoleOwner,
+	AllSections:      []auth.Section{auth.SectionSettings},
+}
+
+type normalizedCreate struct {
+	Name         string
+	Region       string
+	CurrencyCode string
+	FiscalMonth  int
+	Timezone     string
+	Basis        string
+	StartMode    string
+	ImportMode   string
+	StartDate    string
+}
+
+// Create creates a US company, makes the creator owner, and seeds the Laravel
+// US defaults in one transaction.
+func (s *Service) Create(ctx context.Context, actor *access.Principal, input CreateInput) (CreatedCompany, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return CreatedCompany{}, access.ErrInvalidActor
+	}
+	if actor == nil || !actor.IsStaff() {
+		return CreatedCompany{}, access.ErrAudienceForbidden
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return CreatedCompany{}, err
+		}
+	}
+	norm, validation := normalizeCreate(input)
+	if validation != nil {
+		return CreatedCompany{}, validation
+	}
+
+	var created CreatedCompany
+	for attempt := 0; attempt < 3; attempt++ {
+		err := s.app.RunInTransaction(func(txApp core.App) error {
+			if _, err := s.authorizer.AuthorizeStaffOnboarding(txApp, actor); err != nil {
+				return err
+			}
+			slug, err := UniqueSlug(txApp, norm.Name, "")
+			if err != nil {
+				return err
+			}
+			company, err := saveCompany(txApp, norm, slug)
+			if err != nil {
+				return err
+			}
+			if err := addOwnerMember(txApp, company.Id, actor.ActorID); err != nil {
+				return err
+			}
+			chart := USChart()
+			if norm.StartMode == StartModeImport {
+				chart = USCoreChart()
+			}
+			accountIDs, err := seedChart(txApp, company.Id, chart)
+			if err != nil {
+				return err
+			}
+			if err := seedPaymentTerms(txApp, company.Id); err != nil {
+				return err
+			}
+			if err := seedPaymentMethods(txApp, company.Id); err != nil {
+				return err
+			}
+			if err := seedTax(txApp, company.Id, accountIDs["2200"]); err != nil {
+				return err
+			}
+			created = CreatedCompany{
+				CompanyView: companyView(company),
+				Next:        createdDestination(norm, company.GetString("slug")),
+			}
+			return nil
+		})
+		if err == nil {
+			return created, nil
+		}
+		if !isUniqueConstraint(err) || attempt == 2 {
+			return CreatedCompany{}, err
+		}
+	}
+	return CreatedCompany{}, errors.New("couldn't allocate a unique company slug")
+}
+
+func normalizeCreate(input CreateInput) (normalizedCreate, *ValidationError) {
+	validation := &ValidationError{}
+	out := normalizedCreate{}
+
+	name := strings.TrimSpace(input.Name)
+	switch {
+	case name == "":
+		validation.add("name", "The name field is required.")
+	case utf8.RuneCountInString(name) > 255:
+		validation.add("name", "The name field must not be greater than 255 characters.")
+	case IsReservedCompanyName(name):
+		validation.add("name", "This company name is reserved and cannot be used.")
+	case Slugify(name) == "":
+		validation.add("name", "The company name must contain at least one letter or number.")
+	}
+	out.Name = name
+
+	if country := strings.ToUpper(strings.TrimSpace(input.Country)); country != "" && country != CountryUS {
+		validation.add("country", "Only United States companies are supported.")
+	}
+
+	region, ok := NormalizeRegion(input.Region)
+	if !ok {
+		validation.add("region", "Select a valid US state.")
+	}
+	out.Region = region
+
+	currency := strings.ToUpper(strings.TrimSpace(input.CurrencyCode))
+	if currency == "" {
+		currency = DefaultCurrency
+	} else if !ledger.IsSelectableCurrency(currency) {
+		validation.add("currency_code", "Select a supported two-decimal home currency.")
+	}
+	out.CurrencyCode = currency
+
+	out.FiscalMonth = 1
+	if input.FiscalYearStartMonth != nil {
+		out.FiscalMonth = *input.FiscalYearStartMonth
+	}
+	if out.FiscalMonth < 1 || out.FiscalMonth > 12 {
+		validation.add("fiscal_year_start_month", "The fiscal year start month must be between 1 and 12.")
+	}
+
+	out.Timezone = strings.TrimSpace(input.Timezone)
+	if out.Timezone == "" {
+		out.Timezone = DefaultTimezone(region)
+	} else if _, err := time.LoadLocation(out.Timezone); err != nil {
+		validation.add("timezone", "Select a valid timezone.")
+	}
+
+	out.Basis = strings.ToLower(strings.TrimSpace(input.AccountingBasis))
+	if out.Basis == "" {
+		out.Basis = BasisAccrual
+	} else if out.Basis != BasisAccrual && out.Basis != BasisCash {
+		validation.add("accounting_basis", "Select accrual or cash basis.")
+	}
+
+	out.StartMode = strings.ToLower(strings.TrimSpace(input.StartMode))
+	if out.StartMode == "" {
+		out.StartMode = StartModeFresh
+	} else if out.StartMode != StartModeFresh && out.StartMode != StartModeImport {
+		validation.add("start_mode", "Select start fresh or import from QuickBooks.")
+	}
+
+	if out.StartMode == StartModeImport {
+		out.ImportMode = strings.ToLower(strings.TrimSpace(input.ImportMode))
+		if out.ImportMode == "" {
+			out.ImportMode = ImportModeOpeningBalance
+		}
+		if out.ImportMode != ImportModeOpeningBalance && out.ImportMode != ImportModeFullHistory {
+			validation.add("import_mode", "Select opening balances or full transaction history.")
+		}
+	}
+
+	out.StartDate = strings.TrimSpace(input.StartDate)
+	if out.StartDate != "" {
+		if _, err := ledger.ParseDateOnly(out.StartDate); err != nil {
+			validation.add("start_date", "Enter a valid start date.")
+		}
+	} else if out.StartMode == StartModeFresh {
+		location, err := time.LoadLocation(out.Timezone)
+		if err != nil {
+			location = time.UTC
+		}
+		out.StartDate = time.Now().In(location).Format(time.DateOnly)
+	}
+
+	if len(validation.Fields) > 0 {
+		return normalizedCreate{}, validation
+	}
+	return out, nil
+}
+
+func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Record, error) {
+	collection, err := txApp.FindCollectionByNameOrId(auth.CollectionCompanies)
+	if err != nil {
+		return nil, fmt.Errorf("load companies collection: %w", err)
+	}
+	settings := map[string]any{
+		"accounting_basis": norm.Basis,
+		"onboarding": map[string]any{
+			"enabled":   true,
+			"completed": []any{},
+			"dismissed": false,
+		},
+		"setup": map[string]any{
+			"start_mode":  norm.StartMode,
+			"start_date":  norm.StartDate,
+			"charges_tax": true,
+		},
+	}
+	if norm.StartMode == StartModeImport {
+		settings["setup"].(map[string]any)["import_mode"] = norm.ImportMode
+	}
+	record := core.NewRecord(collection)
+	record.Set("name", norm.Name)
+	record.Set("slug", slug)
+	record.Set("active", true)
+	record.Set("address_country", CountryUS)
+	record.Set("address_region", norm.Region)
+	record.Set("currency_code", norm.CurrencyCode)
+	record.Set("fiscal_year_start_month", norm.FiscalMonth)
+	record.Set("timezone", norm.Timezone)
+	record.Set("setup_completed_at", time.Now().UTC())
+	record.Set("settings", settings)
+	if err := txApp.Save(record); err != nil {
+		return nil, fmt.Errorf("save company: %w", err)
+	}
+	return record, nil
+}
+
+func addOwnerMember(txApp core.App, companyID, userID string) error {
+	collection, err := txApp.FindCollectionByNameOrId(CollectionCompanyMembers)
+	if err != nil {
+		return fmt.Errorf("load company members collection: %w", err)
+	}
+	record := core.NewRecord(collection)
+	record.Set("company", companyID)
+	record.Set("user", userID)
+	record.Set("role", string(auth.RoleOwner))
+	record.Set("active", true)
+	if err := txApp.Save(record); err != nil {
+		return fmt.Errorf("save owner membership: %w", err)
+	}
+	return nil
+}
+
+func seedChart(txApp core.App, companyID string, rows []AccountSeed) (map[string]string, error) {
+	collection, err := txApp.FindCollectionByNameOrId(ledger.CollectionAccounts)
+	if err != nil {
+		return nil, fmt.Errorf("load accounts collection: %w", err)
+	}
+	ids := make(map[string]string, len(rows))
+	for _, row := range rows {
+		publicID, err := ledger.NextSequence(txApp, ledger.SequenceScopePublicAccounts)
+		if err != nil {
+			return nil, err
+		}
+		record := core.NewRecord(collection)
+		record.Set("public_id", publicID)
+		record.Set("company", companyID)
+		record.Set("code", row.Code)
+		record.Set("name", row.Name)
+		record.Set("type", row.Type())
+		record.Set("subtype", row.Subtype)
+		record.Set("normal_balance", row.NormalBalance())
+		record.Set("is_system", row.IsSystem)
+		record.Set("is_active", true)
+		if row.Description != "" {
+			record.Set("description", row.Description)
+		}
+		if err := txApp.Save(record); err != nil {
+			return nil, fmt.Errorf("seed account %s: %w", row.Code, err)
+		}
+		ids[row.Code] = record.Id
+	}
+	for _, row := range rows {
+		if row.ParentCode == "" {
+			continue
+		}
+		parentID, ok := ids[row.ParentCode]
+		if !ok || parentID == ids[row.Code] {
+			continue
+		}
+		record, err := txApp.FindRecordById(ledger.CollectionAccounts, ids[row.Code])
+		if err != nil {
+			return nil, err
+		}
+		record.Set("parent", parentID)
+		if err := txApp.Save(record); err != nil {
+			return nil, fmt.Errorf("attach account %s parent: %w", row.Code, err)
+		}
+	}
+	return ids, nil
+}
+
+func seedPaymentTerms(txApp core.App, companyID string) error {
+	collection, err := txApp.FindCollectionByNameOrId(access.CollectionPaymentTerms)
+	if err != nil {
+		return fmt.Errorf("load payment terms collection: %w", err)
+	}
+	for _, seed := range PaymentTermSeeds() {
+		publicID, err := ledger.NextSequence(txApp, "payment_terms.public_id")
+		if err != nil {
+			return err
+		}
+		record := core.NewRecord(collection)
+		record.Set("public_id", publicID)
+		record.Set("company", companyID)
+		record.Set("name", seed.Name)
+		record.Set("days", seed.Days)
+		record.Set("is_active", true)
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("seed payment term %q: %w", seed.Name, err)
+		}
+	}
+	return nil
+}
+
+func seedPaymentMethods(txApp core.App, companyID string) error {
+	collection, err := txApp.FindCollectionByNameOrId(access.CollectionPaymentMethods)
+	if err != nil {
+		return fmt.Errorf("load payment methods collection: %w", err)
+	}
+	for _, seed := range PaymentMethodSeeds() {
+		publicID, err := ledger.NextSequence(txApp, "payment_methods.public_id")
+		if err != nil {
+			return err
+		}
+		record := core.NewRecord(collection)
+		record.Set("public_id", publicID)
+		record.Set("company", companyID)
+		record.Set("name", seed.Name)
+		record.Set("is_cheque", seed.IsCheque)
+		record.Set("is_card", seed.IsCard)
+		record.Set("is_active", true)
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("seed payment method %q: %w", seed.Name, err)
+		}
+	}
+	return nil
+}
+
+func seedTax(txApp core.App, companyID, taxPayableAccountID string) error {
+	if taxPayableAccountID == "" {
+		return nil
+	}
+	agencyCollection, err := txApp.FindCollectionByNameOrId(access.CollectionTaxAgencies)
+	if err != nil {
+		return fmt.Errorf("load tax agencies collection: %w", err)
+	}
+	codeCollection, err := txApp.FindCollectionByNameOrId(access.CollectionTaxCodes)
+	if err != nil {
+		return fmt.Errorf("load tax codes collection: %w", err)
+	}
+	var defaultAgencyID string
+	for _, seed := range TaxAgencySeeds() {
+		publicID, err := ledger.NextSequence(txApp, "tax_agencies.public_id")
+		if err != nil {
+			return err
+		}
+		record := core.NewRecord(agencyCollection)
+		record.Set("public_id", publicID)
+		record.Set("company", companyID)
+		record.Set("name", seed.Name)
+		record.Set("liability_account", taxPayableAccountID)
+		record.Set("is_active", true)
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("seed tax agency %q: %w", seed.Name, err)
+		}
+		if defaultAgencyID == "" {
+			defaultAgencyID = record.Id
+		}
+	}
+	for _, seed := range TaxCodeSeeds() {
+		publicID, err := ledger.NextSequence(txApp, "tax_codes.public_id")
+		if err != nil {
+			return err
+		}
+		record := core.NewRecord(codeCollection)
+		record.Set("public_id", publicID)
+		record.Set("company", companyID)
+		record.Set("tax_agency", defaultAgencyID)
+		record.Set("code", seed.Code)
+		record.Set("name", seed.Name)
+		record.Set("rate", taxRatePercent(seed.RateBasisPoints))
+		record.Set("is_recoverable", seed.IsRecoverable)
+		record.Set("applies_to", "both")
+		record.Set("is_active", true)
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("seed tax code %q: %w", seed.Code, err)
+		}
+	}
+	return nil
+}
+
+// taxRatePercent renders basis points at the PocketBase percentage scale:
+// 1300 bp -> "13", 997.5 bp -> "9.975", 0 -> "0".
+func taxRatePercent(basisPoints int64) string {
+	whole := basisPoints / 100
+	fraction := basisPoints % 100
+	if fraction == 0 {
+		return strconv.FormatInt(whole, 10)
+	}
+	text := fmt.Sprintf("%d.%02d", whole, fraction)
+	return strings.TrimRight(text, "0")
+}
+
+func createdDestination(norm normalizedCreate, slug string) string {
+	if norm.StartMode == StartModeImport {
+		return "/" + slug + "/import-from-quickbooks?mode=" + norm.ImportMode
+	}
+	return "/" + slug + "/dashboard"
+}
+
+func companyView(record *core.Record) CompanyView {
+	if record == nil {
+		return CompanyView{Capabilities: map[string]bool{}}
+	}
+	settings := companySettings(record)
+	basis, _ := settings["accounting_basis"].(string)
+	if basis == "" {
+		basis = BasisAccrual
+	}
+	country := strings.ToUpper(strings.TrimSpace(record.GetString("address_country")))
+	if country == "" {
+		country = CountryUS
+	}
+	setupCompleted := ""
+	if value := record.GetDateTime("setup_completed_at"); !value.IsZero() {
+		setupCompleted = value.Time().UTC().Format(time.RFC3339)
+	}
+	return CompanyView{
+		ID:                   record.Id,
+		Name:                 record.GetString("name"),
+		Slug:                 record.GetString("slug"),
+		Country:              country,
+		Region:               strings.ToUpper(strings.TrimSpace(record.GetString("address_region"))),
+		CurrencyCode:         strings.ToUpper(strings.TrimSpace(record.GetString("currency_code"))),
+		FiscalYearStartMonth: record.GetInt("fiscal_year_start_month"),
+		Timezone:             record.GetString("timezone"),
+		AccountingBasis:      basis,
+		SetupCompletedAt:     setupCompleted,
+		Updated:              record.GetString("updated"),
+		Capabilities:         Capabilities(record),
+	}
+}
+
+func companySettings(record *core.Record) map[string]any {
+	settings := map[string]any{}
+	if record == nil || record.Collection() == nil || record.Collection().Fields.GetByName("settings") == nil {
+		return settings
+	}
+	if err := record.UnmarshalJSONField("settings", &settings); err != nil {
+		return map[string]any{}
+	}
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	return settings
+}
+
+// GetSettings returns the owner-visible company settings snapshot.
+func (s *Service) GetSettings(ctx context.Context, actor *access.Principal, slug string) (Settings, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return Settings{}, access.ErrInvalidActor
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return Settings{}, err
+		}
+	}
+	var settings Settings
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		if err != nil {
+			return err
+		}
+		settings = companySettingsView(tenant.Company)
+		return nil
+	})
+	return settings, err
+}
+
+// UpdateSettings saves the owner-visible company settings. The lease hook, when
+// present, is checked before the write and finished after it in the same
+// transaction.
+func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, slug string, input UpdateInput, lease LeaseHook) (Settings, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return Settings{}, access.ErrInvalidActor
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return Settings{}, err
+		}
+	}
+	var settings Settings
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		if err != nil {
+			return err
+		}
+		company := tenant.Company
+		var finish func(core.App) error
+		if lease != nil {
+			finish, err = lease(txApp, tenant, company)
+			if err != nil {
+				return err
+			}
+		}
+		updated, err := applyCompanySettings(txApp, company, input)
+		if err != nil {
+			return err
+		}
+		if err := txApp.Save(updated); err != nil {
+			return fmt.Errorf("save company settings: %w", err)
+		}
+		if finish != nil {
+			if err := finish(txApp); err != nil {
+				return err
+			}
+		}
+		settings = companySettingsView(updated)
+		return nil
+	})
+	return settings, err
+}
+
+func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInput) (*core.Record, error) {
+	validation := &ValidationError{}
+	expected := strings.TrimSpace(input.ExpectedUpdated)
+	if expected == "" {
+		validation.add("expected_updated", "The expected updated field is required.")
+	} else if expected != company.GetString("updated") {
+		return nil, ErrCompanyChanged
+	}
+
+	region := strings.ToUpper(strings.TrimSpace(company.GetString("address_region")))
+	if input.Region != nil {
+		normalized, ok := NormalizeRegion(*input.Region)
+		if !ok {
+			validation.add("region", "Select a valid US state.")
+		}
+		region = normalized
+	}
+
+	currency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
+	if input.CurrencyCode != nil {
+		currency = strings.ToUpper(strings.TrimSpace(*input.CurrencyCode))
+		if !ledger.IsSelectableCurrency(currency) {
+			validation.add("currency_code", "Select a supported two-decimal home currency.")
+		}
+	}
+
+	fiscalMonth := company.GetInt("fiscal_year_start_month")
+	if input.FiscalYearStartMonth != nil {
+		fiscalMonth = *input.FiscalYearStartMonth
+	}
+	if fiscalMonth < 1 || fiscalMonth > 12 {
+		validation.add("fiscal_year_start_month", "The fiscal year start month must be between 1 and 12.")
+	}
+
+	timezone := strings.TrimSpace(company.GetString("timezone"))
+	if input.Timezone != nil {
+		timezone = strings.TrimSpace(*input.Timezone)
+		if _, err := time.LoadLocation(timezone); err != nil {
+			validation.add("timezone", "Select a valid timezone.")
+		}
+	}
+
+	settings := companySettings(company)
+	basis, _ := settings["accounting_basis"].(string)
+	if basis == "" {
+		basis = BasisAccrual
+	}
+	if input.AccountingBasis != nil {
+		basis = strings.ToLower(strings.TrimSpace(*input.AccountingBasis))
+		if basis != BasisAccrual && basis != BasisCash {
+			validation.add("accounting_basis", "Select accrual or cash basis.")
+		}
+	}
+
+	lockDate := strings.TrimSpace(company.GetString("lock_date"))
+	if input.LockDate != nil {
+		lockDate = strings.TrimSpace(*input.LockDate)
+		if lockDate != "" {
+			if _, err := ledger.ParseDateOnly(lockDate); err != nil {
+				validation.add("lock_date", "Enter a valid lock date.")
+			}
+		}
+	}
+	warnDate := strings.TrimSpace(company.GetString("warn_date"))
+	if input.WarnDate != nil {
+		warnDate = strings.TrimSpace(*input.WarnDate)
+		if warnDate != "" {
+			if _, err := ledger.ParseDateOnly(warnDate); err != nil {
+				validation.add("warn_date", "Enter a valid warning date.")
+			}
+		}
+	}
+	if lockDate != "" && warnDate != "" && warnDate < lockDate {
+		validation.add("warn_date", "The warning date must be on or after the lock date.")
+	}
+
+	name := strings.TrimSpace(company.GetString("name"))
+	nameChanged := false
+	if input.Name != nil {
+		name = strings.TrimSpace(*input.Name)
+		switch {
+		case name == "":
+			validation.add("name", "The name field is required.")
+		case utf8.RuneCountInString(name) > 255:
+			validation.add("name", "The name field must not be greater than 255 characters.")
+		case IsReservedCompanyName(name):
+			validation.add("name", "This company name is reserved and cannot be used.")
+		case Slugify(name) == "":
+			validation.add("name", "The company name must contain at least one letter or number.")
+		}
+		nameChanged = name != strings.TrimSpace(company.GetString("name"))
+	}
+
+	if len(validation.Fields) > 0 {
+		return nil, validation
+	}
+
+	if nameChanged {
+		slug, err := UniqueSlug(txApp, name, company.Id)
+		if err != nil {
+			return nil, err
+		}
+		company.Set("name", name)
+		company.Set("slug", slug)
+	}
+	company.Set("address_region", region)
+	company.Set("currency_code", currency)
+	company.Set("fiscal_year_start_month", fiscalMonth)
+	company.Set("timezone", timezone)
+	company.Set("lock_date", lockDate)
+	company.Set("warn_date", warnDate)
+	settings["accounting_basis"] = basis
+	company.Set("settings", settings)
+	return company, nil
+}
+
+func companySettingsView(company *core.Record) Settings {
+	view := companyView(company)
+	return Settings{
+		CompanyView: view,
+		LockDate:    strings.TrimSpace(company.GetString("lock_date")),
+		WarnDate:    strings.TrimSpace(company.GetString("warn_date")),
+	}
+}
+
+func isUniqueConstraint(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "unique constraint") ||
+		strings.Contains(text, "unique constraint failed") ||
+		strings.Contains(text, "duplicate")
+}

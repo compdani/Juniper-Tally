@@ -189,7 +189,17 @@ func accountAmounts(ctx context.Context, app core.App, tenant *access.Authorized
 	return accounts, result, nil
 }
 
+const nonprofitNetIncomeLabel = "Excess (deficiency) of revenue over expenses"
+
 func IncomeStatement(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	return incomeStatement(ctx, app, tenant, p, false)
+}
+
+func StatementOfOperations(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	return incomeStatement(ctx, app, tenant, p, true)
+}
+
+func incomeStatement(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters, operations bool) ([]Table, error) {
 	accounts, current, err := accountAmounts(ctx, app, tenant, p)
 	if err != nil {
 		return nil, err
@@ -252,6 +262,17 @@ func IncomeStatement(ctx context.Context, app core.App, tenant *access.Authorize
 	} {
 		if err := appendMetric(&summary, metric.key, metric.current, metric.prior, p.Prior != nil); err != nil {
 			return nil, err
+		}
+	}
+	if isNonprofit(tenant.Company) {
+		summary.Columns[0].Key = "label"
+		labels := []string{"Total Income", "Total Cost of Goods Sold", "Total Expenses", "Gross surplus", nonprofitNetIncomeLabel}
+		if operations {
+			tables[0].Label = "Revenue"
+			labels[0], labels[3] = "Total Revenue", "Gross Profit"
+		}
+		for i, row := range summary.Rows {
+			row.Values["label"] = labels[i]
 		}
 	}
 	for i := range tables {

@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createStaffReportApi, type ReportCategory, type StaffReport, type StaffReportApi } from '@/reports/staff'
+import { routes } from '@/router/routes'
+import ReportCatalogView from './ReportCatalogView.vue'
+import ReportViewer from './ReportViewer.vue'
+
+const categories: ReportCategory[] = [{
+  label: 'Company & Financial',
+  reports: [
+    { key: 'reports.trial-balance', label: 'Trial Balance', description: 'Review account balances.', path: '/reports/trial-balance', companyScoped: true, available: true },
+    { key: 'reports.open-purchase-orders', label: 'Open Purchase Orders', description: '', path: '/reports/open-purchase-orders', companyScoped: true, available: false },
+  ],
+}]
+
+const result: StaffReport = {
+  key: 'reports.trial-balance',
+  parameters: { as_of: '2025-03-31', page: 1, per_page: 1 },
+  currency: 'USD',
+  tables: [{
+    key: 'trial_balance',
+    columns: [{ key: 'name', label: 'Account', type: 'text' }, { key: 'debit_cents', label: 'Debit', type: 'cents' }],
+    rows: [{
+      values: { name: 'Checking', debit_cents: 12345 },
+      drills: {
+        name: { path: '/api/lineledger/companies/acme/reports/general-ledger', query: { account: ['9'], end: ['2025-03-31'] } },
+        debit_cents: { path: '/api/lineledger/companies/other/reports/general-ledger' },
+      },
+    }],
+    totals: { debit_cents: 12345, count: 2 },
+  }],
+}
+
+function fakeApi(): StaffReportApi {
+  return {
+    catalog: vi.fn().mockResolvedValue({ categories }),
+    definition: vi.fn().mockResolvedValue({ label: 'Trial Balance', parameters: ['as_of', 'per', 'page'], printable: true }),
+    run: vi.fn().mockResolvedValue(result),
+    export: vi.fn().mockResolvedValue({ blob: new Blob(['csv']), name: 'trial-balance.csv' }),
+    print: vi.fn(),
+  }
+}
+
+async function routeTo(path: string) {
+  const router = createRouter({ history: createMemoryHistory(), routes })
+  await router.push(path)
+  return router
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('staff reports', () => {
+  it('renders the live catalog, filters it, and only links available reports', async () => {
+    const router = await routeTo('/acme/reports')
+    const api = fakeApi()
+    const wrapper = mount(ReportCatalogView, { props: { api }, global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } } })
+    await flushPromises()
+    expect(api.catalog).toHaveBeenCalledWith('acme', expect.any(AbortSignal))
+    expect(wrapper.get('a').attributes('href')).toBe('/acme/reports/trial-balance')
+    expect(wrapper.text()).toContain('Open Purchase Orders')
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    await wrapper.get('input[type="search"]').setValue('purchase')
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Trial Balance')
+    wrapper.unmount()
+  })
+
+  it('runs URL filters, renders exact cents and tenant drill-through, and exports the active query', async () => {
+    const router = await routeTo('/acme/reports/trial-balance?as_of=2025-03-31')
+    const api = fakeApi()
+    const wrapper = mount(ReportViewer, {
+      props: { api, report: 'trial-balance' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    expect(api.run).toHaveBeenCalledWith('acme', 'reports.trial-balance', { as_of: '2025-03-31' }, expect.any(AbortSignal))
+    expect(wrapper.get('table').text()).toContain('123.45')
+    expect(wrapper.get('tbody a').attributes('href')).toBe('/acme/reports/general-ledger?account=9&end=2025-03-31')
+    expect(wrapper.findAll('tbody a')).toHaveLength(1)
+    expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/acme/reports/print/reports.trial-balance?as_of=2025-03-31')).toBe(true)
+
+    await wrapper.get('input[name="as_of"]').setValue('2025-02-28')
+    await wrapper.get('input[name="per"]').setValue('20')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.run).toHaveBeenLastCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, expect.any(AbortSignal))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await wrapper.findAll('button').find((button) => button.text() === 'Export CSV')!.trigger('click')
+    await flushPromises()
+    expect(api.export).toHaveBeenCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, 'csv', expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+
+  it('recognizes Laravel report detail, register, and print paths', async () => {
+    const router = await routeTo('/acme/reports')
+    for (const [path, name] of [
+      ['/acme/reports/sales-by-rep/23', 'report-sales-rep-detail'],
+      ['/acme/reports/contact-statement/9', 'report-contact-statement'],
+      ['/acme/inventory/items/9/stock-history', 'report-stock-history'],
+      ['/acme/payroll/reports/register', 'report-payroll-register'],
+      ['/acme/reports/print/reports.income-statement', 'report-print'],
+      ['/acme/reports/1099-summary', 'report-viewer'],
+    ]) {
+      expect(router.resolve(path).name).toBe(name)
+    }
+  })
+
+  it('requests authenticated export and inline PDF files with the active filters', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      new Response('document', { headers: { 'Content-Disposition': 'inline; filename=report.pdf' } }),
+    )
+    const api = createStaffReportApi(fetch, () => 'token')
+    const file = await api.print('acme', 'reports.income-statement', { start: '2025-01-01' })
+    expect(file.name).toBe('report.pdf')
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/lineledger/companies/acme/reports/print/reports.income-statement?start=2025-01-01')
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer token')
+    await api.export('acme', 'reports.trial-balance', { type: 'cumulative' }, 'xlsx')
+    expect(fetch.mock.calls[1]?.[0]).toBe('/api/lineledger/companies/acme/reports/view/reports.trial-balance/export/xlsx?type=cumulative')
+  })
+})

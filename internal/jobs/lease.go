@@ -207,13 +207,31 @@ func (l *Lease) renew(duration time.Duration) error {
 
 // BeginDelivery durably reserves a single non-idempotent provider attempt.
 func (l *Lease) BeginDelivery() error {
-	return l.withRecord(func(tx core.App, rec *core.Record, _ time.Time) error {
+	return l.BeginDeliveryIf(nil)
+}
+
+// BeginDeliveryIf rechecks a business precondition in the transaction that
+// reserves the provider attempt. A declined guard may persist its reason.
+func (l *Lease) BeginDeliveryIf(guard func(core.App) (bool, error)) error {
+	allowed := true
+	err := l.withRecord(func(tx core.App, rec *core.Record, _ time.Time) error {
 		if rec.GetBool("delivery_started") || rec.GetString("delivery_receipt") != "" {
 			return ErrAmbiguous
+		}
+		if guard != nil {
+			var err error
+			allowed, err = guard(tx)
+			if err != nil || !allowed {
+				return err
+			}
 		}
 		rec.Set("delivery_started", true)
 		return tx.Save(rec)
 	})
+	if err == nil && !allowed {
+		return ErrCancelled
+	}
+	return err
 }
 
 // RecordDelivery stores a safe provider receipt before acknowledging the work.
@@ -238,6 +256,8 @@ func (l *Lease) finish(workErr error) error {
 		case rec.GetBool("delivery_started") || errors.Is(workErr, ErrAmbiguous):
 			state, runState, reason = "failed", "ambiguous", "delivery outcome unknown"
 		case workErr == nil:
+		case l.queue == Outbox && errors.Is(workErr, ErrCancelled):
+			state, reason = "cancelled", "delivery cancelled before sending"
 		case rec.GetInt("attempts") >= rec.GetInt("max_attempts") || errors.Is(workErr, ErrPermanent):
 			state, runState, reason = "failed", "failed", "work failed"
 		default:

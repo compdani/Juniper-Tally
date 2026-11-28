@@ -15,6 +15,7 @@ async function mountHome() {
     routes: [
       { path: '/', name: 'home', component: HomeRedirectView },
       { path: '/companies', name: 'companies', component: { template: '<div />' } },
+      { path: '/welcome', name: 'welcome', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
       { path: '/login', name: 'staff-login', component: { template: '<div />' } },
     ],
@@ -39,6 +40,20 @@ describe('HomeRedirectView', () => {
 
     const router = await mountHome()
     expect(router.currentRoute.value.fullPath).toBe('/acme/dashboard')
+  })
+
+  it('sends a member with no company to company creation like Laravel', async () => {
+    rememberMe({
+      id: 'u1',
+      email: 'a@example.test',
+      name: 'A',
+      locale: 'en',
+      audience: 'staff',
+      companies: [],
+    })
+
+    const router = await mountHome()
+    expect(router.currentRoute.value.fullPath).toBe('/welcome')
   })
 
   it('sends a multi-company member to the company picker', async () => {

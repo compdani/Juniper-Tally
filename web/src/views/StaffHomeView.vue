@@ -26,6 +26,7 @@ const invoicesPath = computed(() => companyPath('sales/invoices'))
 const creditMemosPath = computed(() => companyPath('sales/credit-memos'))
 const billsPath = computed(() => companyPath('purchases/bills'))
 const expensesPath = computed(() => companyPath('expenses'))
+const reportsPath = computed(() => companyPath('reports'))
 const agingPath = computed(() => companyPath('reports/aging'))
 const statementsPath = computed(() => companyPath('reports/financial-statements'))
 const trialBalancePath = computed(() => companyPath('reports/trial-balance'))
@@ -143,6 +144,13 @@ function roleLabel(role: string): string {
       >
         <span class="font-medium text-primary underline-offset-2 hover:underline">{{ t('expensesLink') }}</span>
         <span class="mt-1 block text-sm text-muted-foreground">{{ t('expensesHomeNote') }}</span>
+      </RouterLink>
+      <RouterLink
+        :to="reportsPath"
+        class="block rounded-lg border border-border bg-card px-4 py-4 hover:bg-muted"
+      >
+        <span class="font-medium text-primary underline-offset-2 hover:underline">Reports</span>
+        <span class="mt-1 block text-sm text-muted-foreground">Browse financial, sales, purchase, and operational reports.</span>
       </RouterLink>
       <RouterLink
         :to="agingPath"

@@ -1,15 +1,20 @@
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +32,15 @@ func (s *Service) sendAlert(ctx context.Context, lease *jobs.Lease) error {
 }
 
 func (s *Service) sendMail(ctx context.Context, lease *jobs.Lease, alert Alert) error {
+	return s.deliverMail(ctx, lease, alert, []string{alert.Recipient}, "", nil, nil)
+}
+
+type mailAttachment struct {
+	name, mimeType string
+	data           []byte
+}
+
+func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, alert Alert, recipients []string, replyTo string, attachments []mailAttachment, authorize func(core.App) (bool, error)) error {
 	if alert.Subject == "" || strings.ContainsAny(alert.Subject, "\r\n") {
 		return jobs.ErrPermanent
 	}
@@ -38,13 +52,33 @@ func (s *Service) sendMail(ctx context.Context, lease *jobs.Lease, alert Alert) 
 	if err != nil {
 		return jobs.ErrPermanent
 	}
-	to, err := mail.ParseAddress(alert.Recipient)
-	if err != nil {
+	if len(recipients) == 0 {
 		return jobs.ErrPermanent
 	}
+	addresses, to := make([]string, 0, len(recipients)), make([]string, 0, len(recipients))
+	for _, recipient := range recipients {
+		address, err := mail.ParseAddress(recipient)
+		if err != nil {
+			return jobs.ErrPermanent
+		}
+		addresses, to = append(addresses, address.Address), append(to, address.String())
+	}
 	from.Name = settings.Meta.SenderName
-	message := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n",
-		from.String(), to.String(), mime.QEncoding.Encode("utf-8", alert.Subject), alert.Text)
+	var message bytes.Buffer
+	fmt.Fprintf(&message, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",
+		from.String(), strings.Join(to, ", "), mime.QEncoding.Encode("utf-8", alert.Subject))
+	if replyTo != "" {
+		address, err := mail.ParseAddress(replyTo)
+		if err != nil {
+			return jobs.ErrPermanent
+		}
+		fmt.Fprintf(&message, "Reply-To: %s\r\n", address.String())
+	}
+	if len(attachments) == 0 {
+		fmt.Fprintf(&message, "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", alert.Text)
+	} else if err := writeAttachments(&message, alert.Text, attachments); err != nil {
+		return err
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -56,8 +90,10 @@ func (s *Service) sendMail(ctx context.Context, lease *jobs.Lease, alert Alert) 
 	if err := client.Mail(from.Address); err != nil {
 		return err
 	}
-	if err := client.Rcpt(to.Address); err != nil {
-		return err
+	for _, recipient := range addresses {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
 	}
 	data, err := client.Data()
 	if err != nil {
@@ -65,16 +101,51 @@ func (s *Service) sendMail(ctx context.Context, lease *jobs.Lease, alert Alert) 
 	}
 	// Persist the attempt before writing the message. If acknowledgement
 	// is lost after DATA, the receiver may already have accepted it.
-	if err := lease.BeginDelivery(); err != nil {
+	if err := lease.BeginDeliveryIf(authorize); err != nil {
 		return err
 	}
-	if _, err := data.Write([]byte(message)); err != nil {
+	if _, err := data.Write(message.Bytes()); err != nil {
 		return err
 	}
 	if err := data.Close(); err != nil {
 		return err
 	}
 	return lease.RecordDelivery("smtp-accepted")
+}
+
+func writeAttachments(message *bytes.Buffer, text string, attachments []mailAttachment) error {
+	mixed := multipart.NewWriter(message)
+	fmt.Fprintf(message, "Content-Type: %s\r\n\r\n", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mixed.Boundary()}))
+	part, err := mixed.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return err
+	}
+	body := quotedprintable.NewWriter(part)
+	if _, err := body.Write([]byte(text)); err != nil {
+		return err
+	}
+	if err := body.Close(); err != nil {
+		return err
+	}
+	for _, attachment := range attachments {
+		part, err := mixed.CreatePart(textproto.MIMEHeader{
+			"Content-Type": {attachment.mimeType}, "Content-Transfer-Encoding": {"base64"},
+			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": attachment.name})},
+		})
+		if err != nil {
+			return err
+		}
+		// 57 bytes produce one 76-character base64 line.
+		for offset := 0; offset < len(attachment.data); offset += 57 {
+			chunk := attachment.data[offset:min(offset+57, len(attachment.data))]
+			if _, err := fmt.Fprint(part, base64.StdEncoding.EncodeToString(chunk), "\r\n"); err != nil {
+				return err
+			}
+		}
+	}
+	return mixed.Close()
 }
 
 func connectSMTP(ctx context.Context, cfg core.SMTPConfig) (*smtp.Client, func(), error) {

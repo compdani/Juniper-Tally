@@ -200,6 +200,31 @@ func (a *Access) AuthorizeSiteAdmin(app core.App, p *Principal) (*Principal, err
 	}, nil
 }
 
+// AuthorizeStaffOnboarding reloads the live staff user and checks maintenance
+// mode and current legal acceptance for an operation that does not yet have a
+// company, such as company creation and its setup options. Portal audiences and
+// PocketBase _superusers are always rejected. Company setup completion and
+// membership are deliberately not required.
+func (a *Access) AuthorizeStaffOnboarding(app core.App, p *Principal) (*Principal, error) {
+	if app == nil || !p.IsVerified() {
+		return nil, ErrInvalidActor
+	}
+	if p.Kind != ActorStaff {
+		return nil, ErrAudienceForbidden
+	}
+	liveStaff, err := a.reloadEligibleStaff(app, p.ActorID)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkMaintenance(app, liveStaff.SiteAdmin, false); err != nil {
+		return nil, err
+	}
+	if err := a.checkStaffLegal(app, liveStaff.ActorID, false); err != nil {
+		return nil, err
+	}
+	return liveStaff, nil
+}
+
 // AuthorizeCompanyBySlug authorizes p against the company identified by slug,
 // reloading all account, company, membership/portal-link, legal, setup,
 // maintenance, and section state live from app before any business lookup.

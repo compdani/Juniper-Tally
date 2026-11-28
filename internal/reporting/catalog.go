@@ -3,6 +3,7 @@ package reporting
 import (
 	_ "embed"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -30,6 +31,40 @@ type Definition struct {
 type Category struct {
 	Label   string       `json:"label"`
 	Reports []Definition `json:"reports"`
+}
+
+type ViewDefinition struct {
+	Label      string   `json:"label"`
+	Parameters []string `json:"parameters"`
+	Printable  bool     `json:"printable"`
+}
+
+func DescribeView(key string, company *core.Record) ViewDefinition {
+	label := Label(key)
+	switch key {
+	case "reports.transactions":
+		label = "Transactions"
+	case "reports.sales-by-rep-detail":
+		label = "Sales by Rep Detail"
+	case "reports.contact-statement":
+		label = "Contact Statement"
+	case "reports.inventory-movement":
+		label = "Inventory Stock History"
+	}
+	parameters := append([]string{}, reportParameters(key)...)
+	parameters = slices.DeleteFunc(parameters, func(name string) bool {
+		switch name {
+		case "class":
+			return !company.GetBool("features_classes")
+		case "location":
+			return !company.GetBool("features_locations")
+		case "fund":
+			return !tracksFunds(company)
+		default:
+			return false
+		}
+	})
+	return ViewDefinition{Label: label, Parameters: parameters, Printable: Printable(key)}
 }
 
 var catalog = loadCatalog()
@@ -80,7 +115,6 @@ func Catalog(app core.App, tenant *access.AuthorizedTenant, apiPrefix string, av
 
 func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bool {
 	company := tenant.Company
-	org := company.GetString("organization_type")
 	switch key {
 	case "reports.audit-log":
 		return tenant.Principal.Role == auth.RoleOwner
@@ -91,7 +125,7 @@ func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bo
 	case "reports.open-purchase-orders":
 		return company.GetBool("features_purchase_orders")
 	case "reports.statement-of-financial-position", "reports.statement-of-operations", "reports.statement-of-changes-in-net-assets":
-		return org == "non_profit" || org == "charity" || org == "club"
+		return isNonprofit(company)
 	case "reports.membership-roster", "reports.membership-revenue-by-level":
 		return company.GetBool("features_membership")
 	case "reports.donations-by-donor", "reports.grants-summary":
@@ -104,6 +138,15 @@ func visibleReport(tenant *access.AuthorizedTenant, key string, payroll bool) bo
 				company.GetBool("features_payroll") || !company.GetDateTime("payroll_admin_enabled_at").IsZero())
 		}
 		return true
+	}
+}
+
+func isNonprofit(company *core.Record) bool {
+	switch company.GetString("organization_type") {
+	case "non_profit", "charity", "club":
+		return true
+	default:
+		return false
 	}
 }
 

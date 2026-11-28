@@ -11,6 +11,8 @@ import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
 import ExpensesView from '@/views/ExpensesView.vue'
 import FixedAssetsView from '@/views/FixedAssetsView.vue'
 import CompanyPickerView from '@/views/CompanyPickerView.vue'
+import CompanySettingsView from '@/views/CompanySettingsView.vue'
+import CompanySetupView from '@/views/CompanySetupView.vue'
 import CurrencySettingsView from '@/views/CurrencySettingsView.vue'
 import SettingsListsView from '@/views/SettingsListsView.vue'
 import DocsView from '@/views/DocsView.vue'
@@ -39,7 +41,9 @@ import StaffHomeView from '@/views/StaffHomeView.vue'
 import StaffLoginView from '@/views/StaffLoginView.vue'
 import TaxReturnsView from '@/views/TaxReturnsView.vue'
 import TransfersView from '@/views/TransfersView.vue'
-import TrialBalanceView from '@/views/TrialBalanceView.vue'
+import ReportCatalogView from '@/views/ReportCatalogView.vue'
+import ReportViewer from '@/views/ReportViewer.vue'
+import ReportPrintView from '@/views/ReportPrintView.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -90,6 +94,31 @@ export const routes: RouteRecordRaw[] = [
     component: CompanyPickerView,
     meta: { audience: 'staff', title: 'companiesTitle' },
   },
+  {
+    // Laravel's first-company welcome wizard. EnsureUserHasCompany sends a
+    // staff user with no company here.
+    path: '/welcome',
+    name: 'welcome',
+    component: CompanySetupView,
+    meta: { audience: 'staff', title: 'companySetupTitle' },
+  },
+  {
+    // Laravel's companies.setup route (add a company while already a member).
+    path: '/companies/new',
+    name: 'companies-new',
+    component: CompanySetupView,
+    meta: { audience: 'staff', title: 'companySetupTitle' },
+  },
+  {
+    path: '/settings/companies/:company',
+    name: 'companies-edit-legacy',
+    redirect: (to) => ({
+      name: 'settings-company',
+      params: { company: to.params.company },
+      query: to.query,
+    }),
+    meta: { audience: 'staff', title: 'companySettingsTitle' },
+  },
   { path: '/settings', redirect: '/settings/profile' },
   {
     path: '/docs',
@@ -112,6 +141,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'staff-home',
     component: StaffHomeView,
     meta: { audience: 'staff', title: 'dashboard' },
+  },
+  {
+    path: '/:company/settings/company',
+    name: 'settings-company',
+    component: CompanySettingsView,
+    meta: { audience: 'staff', title: 'companySettingsTitle' },
   },
   {
     path: '/:company/settings/currencies',
@@ -139,6 +174,7 @@ export const routes: RouteRecordRaw[] = [
   ),
   {
     path: '/:company/contacts',
+    alias: '/:company/contacts/:contact?',
     name: 'contacts',
     component: ContactsView,
     meta: { audience: 'staff', title: 'contactsTitle' },
@@ -221,6 +257,7 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: '/:company/accounting/journal-entries',
+    alias: '/:company/accounting/journal-entries/:entry?',
     name: 'accounting-journals',
     component: JournalEntriesView,
     meta: { audience: 'staff', title: 'journalsTitle' },
@@ -415,6 +452,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'expensesTitle' },
   },
   {
+    path: '/:company/reports',
+    name: 'reports',
+    component: ReportCatalogView,
+    meta: { audience: 'staff', title: 'reportsTitle' },
+  },
+  {
     path: '/:company/reports/aging',
     name: 'reports-aging',
     component: AgingReportView,
@@ -429,8 +472,33 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/:company/reports/trial-balance',
     name: 'reports-trial-balance',
-    component: TrialBalanceView,
+    component: ReportViewer,
+    props: { report: 'trial-balance' },
     meta: { audience: 'staff', title: 'trialBalanceTitle' },
+  },
+  {
+    path: '/:company/reports/print/:reportKey',
+    name: 'report-print',
+    component: ReportPrintView,
+    meta: { audience: 'staff', title: 'reportsTitle' },
+  },
+  ...[
+    { path: '/:company/reports/sales-by-rep/:id', report: 'sales-by-rep-detail', name: 'report-sales-rep-detail' },
+    { path: '/:company/reports/contact-statement/:id', report: 'contact-statement', name: 'report-contact-statement' },
+    { path: '/:company/inventory/items/:id/stock-history', report: 'stock-history', name: 'report-stock-history' },
+    { path: '/:company/payroll/reports/register', report: 'payroll-register', name: 'report-payroll-register' },
+  ].map(({ path, report, name }): RouteRecordRaw => ({
+    path,
+    name,
+    component: ReportViewer,
+    props: { report },
+    meta: { audience: 'staff', title: 'reportsTitle' },
+  })),
+  {
+    path: '/:company/reports/:report',
+    name: 'report-viewer',
+    component: ReportViewer,
+    meta: { audience: 'staff', title: 'reportsTitle' },
   },
   {
     path: '/pay/:company/login',

@@ -45,10 +45,18 @@ const COMPANY_ROUTES = new Set([
   'expenses-create',
   'expenses-show',
   'expenses-edit',
+  'reports',
+  'report-viewer',
+  'report-print',
+  'report-sales-rep-detail',
+  'report-contact-statement',
+  'report-stock-history',
+  'report-payroll-register',
   'reports-aging',
   'reports-statements',
   'reports-trial-balance',
   'settings-currencies',
+  'settings-company',
 ])
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
@@ -69,6 +77,16 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
       }
       if (me.outstandingLegal?.length) {
         return { name: 'legal-accept', query: { from: to.fullPath } }
+      }
+      if (to.name === 'welcome') {
+        // Laravel redirects /welcome to the picker once the user belongs to a
+        // company.
+        return me.companies.length > 0 ? { name: 'companies' } : true
+      }
+      if (me.companies.length === 0) {
+        // EnsureUserHasCompany: a staff user with no company lands on company
+        // creation. The welcome and legal pages stay reachable.
+        return { name: 'welcome' }
       }
       if (typeof to.name === 'string' && COMPANY_ROUTES.has(to.name)) {
         const slug = typeof to.params.company === 'string' ? to.params.company : ''

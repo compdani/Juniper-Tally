@@ -67,6 +67,11 @@ export function staffDestination(me: Me): string {
       return path
     }
   }
+  if (me.companies.length === 0) {
+    // Laravel's EnsureUserHasCompany middleware sends a user with no company to
+    // the welcome setup page, not to an empty picker.
+    return '/welcome'
+  }
   return '/companies'
 }
 

@@ -224,6 +224,26 @@
                 }
             }
         },
+        "audit_log": {
+            "accounting": [
+                {
+                    "date": "2026-03-05",
+                    "event": "contact.updated",
+                    "payload": {
+                        "change": "Oracle audit entry"
+                    },
+                    "sequence": 2
+                }
+            ],
+            "chain_ok": true,
+            "security": [
+                {
+                    "date": "2026-03-05",
+                    "event": "login_failed",
+                    "ip": "192.0.2.5"
+                }
+            ]
+        },
         "budgets": {
             "lines": {
                 "4000": {
@@ -1704,6 +1724,80 @@
                 "excess": 51500,
                 "opening": 10410500,
                 "other": 0
+            }
+        },
+        "nonprofit_statements": {
+            "labels": {
+                "equity": "Net Assets",
+                "net_income": "Excess (deficiency) of revenue over expenses",
+                "total_le": "Total Liabilities & Net Assets"
+            },
+            "operations": {
+                "cogs": [],
+                "expense": [
+                    {
+                        "code": "6000",
+                        "current": 61000,
+                        "name": "Advertising",
+                        "prior": 61000
+                    }
+                ],
+                "gross_profit": 112500,
+                "income": [
+                    {
+                        "code": "4000",
+                        "current": 112500,
+                        "name": "Sales",
+                        "prior": 112500
+                    }
+                ],
+                "net_income": 51500,
+                "prior_gross_profit": 112500,
+                "prior_net_income": 51500,
+                "prior_total_cogs": 0,
+                "prior_total_expense": 61000,
+                "prior_total_income": 112500,
+                "total_cogs": 0,
+                "total_expense": 61000,
+                "total_income": 112500
+            },
+            "position": {
+                "assets": [
+                    {
+                        "balance": 10215500,
+                        "code": "1000",
+                        "name": "Chequing"
+                    },
+                    {
+                        "balance": 327500,
+                        "code": "1100",
+                        "name": "Accounts Receivable"
+                    }
+                ],
+                "equity": [
+                    {
+                        "balance": 10000000,
+                        "code": "3100",
+                        "name": "Owner Contributions"
+                    },
+                    {
+                        "balance": 308000,
+                        "code": "3900",
+                        "name": "Retained Earnings"
+                    }
+                ],
+                "liabilities": [
+                    {
+                        "balance": 81000,
+                        "code": "2000",
+                        "name": "Accounts Payable"
+                    }
+                ],
+                "net_income_ytd": 154000,
+                "total_assets": 10543000,
+                "total_equity": 10308000,
+                "total_le": 10543000,
+                "total_liabilities": 81000
             }
         },
         "open_documents": {

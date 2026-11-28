@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -614,12 +615,25 @@ func TestStaffFinancialReportsMatchLaravel(t *testing.T) {
 			assertReportOracle(t, key, want[key], result.Tables[0].Totals[key])
 		}
 		expectedPeriods := want["periods"].([]any)
+		if len(result.Tables[0].Rows) != len(expectedPeriods) {
+			t.Fatalf("got %d forecast periods, want %d", len(result.Tables[0].Rows), len(expectedPeriods))
+		}
+		expectedItems := make([]map[string]any, 0)
 		for i, row := range result.Tables[0].Rows {
 			period := expectedPeriods[i].(map[string]any)
+			for _, direction := range []string{"items_in", "items_out"} {
+				for _, entry := range period[direction].([]any) {
+					item := entry.(map[string]any)
+					item["period"], item["inflow"] = float64(i), direction == "items_in"
+					expectedItems = append(expectedItems, item)
+				}
+			}
 			delete(period, "items_in")
 			delete(period, "items_out")
 			assertReportOracle(t, "forecast period", period, row.Values)
 		}
+		assertReportOracle(t, "forecast items", expectedItems, reportRowValues(result.Tables[1].Rows))
+		assertReportOracle(t, "doubtful receivables", want["doubtful_receivables"], reportRowValues(result.Tables[2].Rows))
 		assertReportOracle(t, "cash position", want["cash_position"], result.Tables[3].Rows[0].Values)
 	})
 	t.Run("nonprofit_statements", func(t *testing.T) {
@@ -628,8 +642,77 @@ func TestStaffFinancialReportsMatchLaravel(t *testing.T) {
 		if err := env.app.Save(env.company); err != nil {
 			t.Fatal(err)
 		}
-		env.get(t, "/statement-of-operations?"+query.Encode(), http.StatusOK)
-		env.get(t, "/statement-of-financial-position?as_of="+period.End, http.StatusOK)
+		var nonprofit struct {
+			Operations map[string]any    `json:"operations"`
+			Position   map[string]any    `json:"position"`
+			Labels     map[string]string `json:"labels"`
+		}
+		if err := json.Unmarshal(evidence["nonprofit_statements"], &nonprofit); err != nil {
+			t.Fatal(err)
+		}
+		query.Del("basis")
+		var operations, position reporting.Result
+		if err := json.Unmarshal(env.get(t, "/statement-of-operations?"+query.Encode(), http.StatusOK), &operations); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(env.get(t, "/statement-of-financial-position?as_of="+period.End, http.StatusOK), &position); err != nil {
+			t.Fatal(err)
+		}
+		if operations.Tables[0].Label != "Revenue" {
+			t.Errorf("statement of operations reads %q, want Revenue", operations.Tables[0].Label)
+		}
+		actualOperations := map[string]any{}
+		labels := map[string]string{}
+		for _, table := range operations.Tables {
+			if table.Key == "summary" {
+				for _, row := range table.Rows {
+					metric := row.Values["metric"].(string)
+					actualOperations[metric], actualOperations["prior_"+metric] = row.Values["current"], row.Values["prior"]
+					if metric == "net_income" {
+						labels[metric] = row.Values["label"].(string)
+					}
+					if metric == "gross_profit" && row.Values["label"] != "Gross Profit" {
+						t.Errorf("statement of operations reads %q, want Gross Profit", row.Values["label"])
+					}
+				}
+				continue
+			}
+			rows := reportRowValues(table.Rows)
+			for _, row := range rows {
+				delete(row, "change")
+			}
+			actualOperations[table.Key] = rows
+		}
+		assertReportOracle(t, "statement of operations", nonprofit.Operations, actualOperations)
+		actualPosition := map[string]any{}
+		for _, table := range position.Tables {
+			if table.Key == "summary" {
+				for _, row := range table.Rows {
+					label := row.Values["metric"].(string)
+					switch label {
+					case nonprofit.Labels["net_income"]:
+						actualPosition["net_income_ytd"] = row.Values["value_cents"]
+					default:
+						labels["total_le"] = label
+						actualPosition["total_le"] = row.Values["value_cents"]
+					}
+				}
+				continue
+			}
+			if table.Key == "equity" {
+				labels["equity"] = table.Label
+			}
+			rows := reportRowValues(table.Rows)
+			for _, row := range rows {
+				row["balance"] = row["balance_cents"]
+				delete(row, "balance_cents")
+			}
+			slices.SortFunc(rows, func(a, b map[string]any) int { return strings.Compare(a["code"].(string), b["code"].(string)) })
+			actualPosition[table.Key] = rows
+			actualPosition["total_"+table.Key] = table.Totals["balance_cents"]
+		}
+		assertReportOracle(t, "nonprofit presentation", nonprofit.Labels, labels)
+		assertReportOracle(t, "statement of financial position", nonprofit.Position, actualPosition)
 		var result reporting.Result
 		if err := json.Unmarshal(env.get(t, "/statement-of-changes-in-net-assets?start="+period.Start+"&end="+period.End, http.StatusOK), &result); err != nil {
 			t.Fatal(err)

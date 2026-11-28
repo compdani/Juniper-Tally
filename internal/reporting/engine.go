@@ -151,29 +151,39 @@ func (engine *Engine) RunInTx(ctx context.Context, tx core.App, actor *access.Pr
 }
 
 func (engine *Engine) Prepare(tx core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time) (*access.AuthorizedTenant, Parameters, error) {
-	builder := engine.builders[key]
-	if builder == nil {
-		return nil, Parameters{}, fmt.Errorf("%w: unknown report", ledger.ErrInvalidCommand)
-	}
-	section := auth.SectionReports
-	if strings.HasPrefix(key, "payroll.reports.") {
-		section = auth.SectionPayroll
-	}
-	if key == "reports.inventory-movement" {
-		section = auth.SectionInventory
-	}
-	tenant, err := engine.policy.AuthorizeInTx(tx, actor, companyID, access.CompanyAuthOptions{
-		AllowedAudiences: []access.ActorKind{access.ActorStaff},
-		AllSections:      []auth.Section{section},
-	})
+	tenant, err := engine.Authorize(tx, actor, companyID, key)
 	if err != nil {
 		return nil, Parameters{}, err
 	}
-	if !visibleReport(tenant, key, true) {
-		return nil, Parameters{}, access.ErrSectionForbidden
-	}
 	params, err := ParseParameters(key, query, tenant.Company, now)
 	return tenant, params, err
+}
+
+func SectionFor(key string) auth.Section {
+	if strings.HasPrefix(key, "payroll.reports.") {
+		return auth.SectionPayroll
+	}
+	if key == "reports.inventory-movement" {
+		return auth.SectionInventory
+	}
+	return auth.SectionReports
+}
+
+func (engine *Engine) Authorize(tx core.App, actor *access.Principal, companyID, key string) (*access.AuthorizedTenant, error) {
+	if !engine.Available(key) {
+		return nil, fmt.Errorf("%w: unknown report", ledger.ErrInvalidCommand)
+	}
+	tenant, err := engine.policy.AuthorizeInTx(tx, actor, companyID, access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{SectionFor(key)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !visibleReport(tenant, key, true) {
+		return nil, access.ErrSectionForbidden
+	}
+	return tenant, nil
 }
 
 func ParseParameters(key string, query url.Values, company *core.Record, now time.Time) (Parameters, error) {

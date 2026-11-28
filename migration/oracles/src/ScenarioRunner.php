@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace LineLedger\MigrationOracle;
 
+use App\Actions\Companies\CreateCompany;
 use App\Enums\AccountType;
 use App\Enums\AccountSubtype;
+use App\Enums\AuditAction;
+use App\Enums\JurisdictionCapability;
 use App\Enums\Country;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
+use App\Enums\OrganizationType;
+use App\Enums\SecurityEvent;
 use App\Models\Account;
 use App\Models\Budget;
 use App\Models\BillPayment;
@@ -27,6 +32,10 @@ use App\Models\User;
 use App\Models\EmployeePayrollProfile;
 use App\Models\PayRun;
 use App\Models\PaymentMethod;
+use App\Models\PaymentTerm;
+use App\Models\SecurityLog;
+use App\Models\TaxCode;
+use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Migration\ContactLinkBackfiller;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\Importers\ChartOfAccountsImporter;
@@ -54,6 +63,7 @@ use App\Services\Reporting\ReportCalculator;
 use App\Services\Reporting\SalesPurchaseReportBuilder;
 use App\Services\Reporting\VendorActivityBuilder;
 use App\Support\Tax\Form1099Threshold;
+use App\Support\Reporting\StatementLabels;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +94,8 @@ final class ScenarioRunner
     private const STAFF_REPORTS = 'staff-reports';
 
     private const US_1099 = 'us-1099';
+
+    private const COMPANY_DEFAULTS_US = 'company-defaults-us';
 
     private const LARGE_IMPORT = 'quickbooks-large-import';
 
@@ -159,6 +171,10 @@ final class ScenarioRunner
             'description' => 'US 1099 threshold boundaries, disbursement sources, card exclusions and year-end date cutoffs.',
             'fixtures' => [],
         ],
+        self::COMPANY_DEFAULTS_US => [
+            'description' => 'The chart of accounts, payment terms, payment methods, sales-tax agency and codes, inventory defaults and in-scope jurisdiction capabilities seeded by CreateCompany for a US company.',
+            'fixtures' => [],
+        ],
         self::REPRESENTATIVE_LEDGER => [
             'description' => 'Representative three-year ledger built through the existing Save/Post pipeline and validated by the existing ProofValidator, with cash-basis and aging evidence.',
             'fixtures' => [],
@@ -206,6 +222,7 @@ final class ScenarioRunner
                 self::REPRESENTATIVE_LEDGER => self::representativeLedger(),
                 self::STAFF_REPORTS => self::staffReports(),
                 self::US_1099 => self::us1099(),
+                self::COMPANY_DEFAULTS_US => self::usCompanyDefaults(),
                 self::LARGE_IMPORT => self::largeQuickBooksImport(),
             };
         } finally {
@@ -704,6 +721,123 @@ final class ScenarioRunner
     /**
      * @return array<string, mixed>
      */
+    private static function usCompanyDefaults(): array
+    {
+        $user = User::factory()->create([
+            'name' => 'Oracle Runner',
+            'email' => 'oracle+company-defaults-us@lineledger.test',
+        ]);
+
+        Auth::login($user);
+
+        $company = app(CreateCompany::class)->handle(
+            user: $user,
+            name: 'Cedar Ridge Trading',
+            country: Country::UnitedStates,
+            regionCode: 'WA',
+        );
+
+        app()->instance('current_company', $company);
+
+        $accounts = Account::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->orderBy('code')
+            ->get()
+            ->map(fn (Account $account): array => [
+                'code' => $account->code,
+                'name' => $account->name,
+                'type' => $account->type->value,
+                'subtype' => $account->subtype->value,
+                'normal_balance' => $account->normal_balance->value,
+                'is_system' => (bool) $account->is_system,
+                'description' => $account->description,
+                'parent_code' => $account->parent?->code,
+            ])
+            ->all();
+
+        $terms = PaymentTerm::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->orderBy('days')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (PaymentTerm $term): array => [
+                'name' => $term->name,
+                'days' => (int) $term->days,
+                'is_active' => (bool) $term->is_active,
+            ])
+            ->all();
+
+        $methods = PaymentMethod::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (PaymentMethod $method): array => [
+                'name' => $method->name,
+                'is_cheque' => (bool) $method->is_cheque,
+                'is_card' => (bool) $method->is_card,
+                'is_active' => (bool) $method->is_active,
+            ])
+            ->all();
+
+        $agencies = TaxAgency::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (TaxAgency $agency): array => [
+                'name' => $agency->name,
+                'registration_number' => $agency->registration_number,
+                'payable_account_code' => $agency->payableAccount?->code,
+                'is_active' => (bool) $agency->is_active,
+            ])
+            ->all();
+
+        $codes = TaxCode::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (TaxCode $code): array => [
+                'code' => $code->code,
+                'name' => $code->name,
+                'rate_basis_points' => (int) $code->rate_basis_points,
+                'is_recoverable' => (bool) $code->is_recoverable,
+                'applies_to' => $code->applies_to?->value,
+                'agency' => $code->agency?->name,
+                'is_active' => (bool) $code->is_active,
+            ])
+            ->all();
+
+        return [
+            'company' => [
+                'name' => $company->name,
+                'slug' => $company->slug,
+                'address_country' => $company->address_country,
+                'address_region' => $company->address_region,
+                'currency_code' => $company->currency_code,
+                'fiscal_year_start_month' => (int) $company->fiscal_year_start_month,
+                'timezone' => $company->timezone,
+                'is_personal' => (bool) $company->is_personal,
+                'onboarding' => data_get($company->settings, 'onboarding'),
+            ],
+            'accounts' => $accounts,
+            'payment_terms' => $terms,
+            'payment_methods' => $methods,
+            'tax_agencies' => $agencies,
+            'tax_codes' => $codes,
+            'inventory_defaults' => [
+                'inventory_asset_account_code' => $company->default_inventory_asset_account_id
+                    ? Account::withoutGlobalScopes()->whereKey($company->default_inventory_asset_account_id)->value('code')
+                    : null,
+                'cogs_account_code' => $company->default_cogs_account_id
+                    ? Account::withoutGlobalScopes()->whereKey($company->default_cogs_account_id)->value('code')
+                    : null,
+            ],
+            'capabilities' => [
+                JurisdictionCapability::Form1099->value => $company->supports(JurisdictionCapability::Form1099),
+                JurisdictionCapability::Vendor1099Tracking->value => $company->supports(JurisdictionCapability::Vendor1099Tracking),
+            ],
+        ];
+    }
+
     private static function us1099(): array
     {
         $company = Company::factory()->forCountry(Country::UnitedStates)->create();
@@ -838,6 +972,7 @@ final class ScenarioRunner
         $incomeAccrual = $income->report();
         $income->reportBasis = 'cash';
         $incomeCash = $income->report();
+        $nonprofitStatements = self::nonprofitStatementEvidence($company, $start, $end);
         $profit = \Livewire\Livewire::new('pages::reports.profit-insights');
         $profit->company = $company;
         $profit->startDate = $start->toDateString();
@@ -929,11 +1064,86 @@ final class ScenarioRunner
             'payroll_register' => self::payrollReportEvidence($company),
             'sales_tax' => self::salesTaxEvidence($company, $start, $end),
             'lists' => $lists,
+            'nonprofit_statements' => $nonprofitStatements,
+            'audit_log' => self::auditReportEvidence(),
         ];
 
         // Laravel reports contain Collections and quantities typed as float
         // even when their wire representation is an integer.
         return json_decode(json_encode($reports, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private static function nonprofitStatementEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $company = clone $company;
+        $company->organization_type = OrganizationType::NonProfit;
+        $operations = \Livewire\Livewire::new('pages::reports.statement-of-operations');
+        $operations->company = $company;
+        $operations->startDate = $start->toDateString();
+        $operations->endDate = $end->toDateString();
+        $operations->comparisonBasis = 'prior_year';
+        $position = \Livewire\Livewire::new('pages::reports.statement-of-financial-position');
+        $position->company = $company;
+        $position->asOf = $end->toDateString();
+        $report = $position->report();
+        foreach (['assets', 'liabilities', 'equity'] as $bucket) {
+            $report[$bucket] = collect($report[$bucket])->flatMap(fn (array $group) => collect($group['blocks'])
+                ->flatMap(fn (array $block) => $block['rows']))->map(fn (array $row) => array_diff_key($row, [
+                    'id' => true, 'section_id' => true, 'prior' => true,
+                ]))->sortBy('code')->values()->all();
+        }
+        $labels = StatementLabels::for($company);
+
+        return [
+            'operations' => self::statementEvidence($operations->report()),
+            'position' => array_filter($report, fn (string $key) => ! str_starts_with($key, 'prior_'), ARRAY_FILTER_USE_KEY),
+            'labels' => ['equity' => $labels->equityHeading(), 'net_income' => $labels->netIncome(),
+                'total_le' => $labels->totalLiabilitiesAndEquity()],
+        ];
+    }
+
+    private static function auditReportEvidence(): array
+    {
+        $company = Company::factory()->forCountry(Country::UnitedStates)->create();
+        $previousCompany = app('current_company');
+        app()->instance('current_company', $company);
+        $contact = Contact::withoutEvents(fn () => Contact::create([
+            'company_id' => $company->id, 'display_name' => 'Oracle Audited Contact', 'is_customer' => true,
+        ]));
+        $previous = CarbonImmutable::getTestNow();
+        $firstSequence = null;
+        try {
+            foreach (['2026-03-04 20:00:00', '2026-03-05 20:00:00'] as $i => $date) {
+                CarbonImmutable::setTestNow(CarbonImmutable::parse($date, 'UTC'));
+                $entry = app(AccountingAuditRecorder::class)->record($company->id, AuditAction::ContactUpdated, $contact,
+                    ['change' => $i === 0 ? 'Other audit entry' : 'Oracle audit entry']);
+                $firstSequence ??= (int) $entry->sequence;
+                SecurityLog::create([
+                    'company_id' => $company->id, 'recorded_at' => $date, 'event' => SecurityEvent::LoginFailed,
+                    'ip_address' => $i === 0 ? '192.0.2.4' : '192.0.2.5',
+                ]);
+            }
+        } finally {
+            CarbonImmutable::setTestNow($previous);
+        }
+        $page = \Livewire\Livewire::new('pages::reports.audit-log');
+        $page->company = $company;
+        $page->startDate = $page->endDate = '2026-03-05';
+        $page->actionFilter = AuditAction::ContactUpdated->value;
+        $page->eventFilter = SecurityEvent::LoginFailed->value;
+        $page->search = 'Oracle';
+        $accounting = $page->accountingEntries()->getCollection()->map(fn ($row) => [
+            'date' => $row->recorded_at->toDateString(), 'sequence' => (int) $row->sequence - $firstSequence + 1,
+            'event' => $row->action->value, 'payload' => $row->payload,
+        ])->all();
+        $page->search = '192.0.2';
+        $security = $page->securityEntries()->getCollection()->map(fn ($row) => [
+            'date' => $row->recorded_at->toDateString(), 'event' => $row->event->value, 'ip' => $row->ip_address,
+        ])->all();
+        $page->verifyChain();
+        app()->instance('current_company', $previousCompany);
+
+        return ['accounting' => $accounting, 'security' => $security, 'chain_ok' => $page->verifyStatus === 'ok'];
     }
 
     private static function payrollReportEvidence(Company $company): array

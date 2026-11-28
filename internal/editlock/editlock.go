@@ -80,6 +80,9 @@ const (
 	// Invoice schedules need the customers section and bill schedules need
 	// vendors, so the lease narrows by the stored document_kind.
 	ResourceRecurringDocuments = "recurring_documents"
+	// ResourceCompanies is the company settings lease. The locked record is the
+	// company row itself, so its record id is also the tenant id.
+	ResourceCompanies = "companies"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -130,6 +133,7 @@ func SupportedResources() []string {
 		ResourceTransfers,
 		ResourceRecurringJournals,
 		ResourceRecurringDocuments,
+		ResourceCompanies,
 	}
 }
 
@@ -142,7 +146,7 @@ func Supports(resource string) bool {
 		ResourceExpenses, ResourceInvoices, ResourceCreditMemos,
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
-		ResourceRecurringJournals, ResourceRecurringDocuments:
+		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies:
 		return true
 	default:
 		return false
@@ -201,6 +205,8 @@ func Noun(resource string) string {
 		return "recurring journal schedule"
 	case ResourceRecurringDocuments:
 		return "recurring document schedule"
+	case ResourceCompanies:
+		return "company"
 	default:
 		return "record"
 	}
@@ -301,6 +307,8 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
 		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems:
 		return []auth.Section{auth.SectionLists}, true
+	case ResourceCompanies:
+		return []auth.Section{auth.SectionSettings}, true
 	case ResourceContacts:
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors, auth.SectionEmployees}, true
 	case ResourceDeposits, ResourceCheques:
@@ -570,6 +578,24 @@ func (m *Manager) requireRecord(app core.App, companyID, resource, recordID stri
 	}
 	if strings.TrimSpace(companyID) == "" || strings.TrimSpace(recordID) == "" {
 		return access.ErrCrossTenantRecord
+	}
+	if resource == ResourceCompanies {
+		// The company row is its own tenant. Only the tenant itself may be
+		// locked, and a soft-deleted company is not editable.
+		if recordID != companyID {
+			return access.ErrCrossTenantRecord
+		}
+		rec, err := app.FindRecordById(resource, recordID)
+		if err != nil {
+			if errors.Is(err, sqlErrNoRows) {
+				return access.ErrCrossTenantRecord
+			}
+			return err
+		}
+		if rec.GetString("deleted_at") != "" {
+			return access.ErrCrossTenantRecord
+		}
+		return nil
 	}
 	rec, err := app.FindRecordById(resource, recordID)
 	if err != nil {

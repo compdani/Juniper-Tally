@@ -28,10 +28,10 @@ describe('GET /api/lineledger/me', () => {
     expect(() => parseMe({ id: 'user-1' })).toThrow(MeContractError)
   })
 
-  it('sends a single company to its dashboard and several to the picker', () => {
+  it('sends a single company to its dashboard, several to the picker, and none to setup', () => {
     expect(staffDestination(me)).toBe('/companies')
     expect(staffDestination({ ...me, companies: [me.companies[0]!] })).toBe('/acme/dashboard')
-    expect(staffDestination({ ...me, companies: [] })).toBe('/companies')
+    expect(staffDestination({ ...me, companies: [] })).toBe('/welcome')
   })
 
   it('requires an explicit portal switch', () => {

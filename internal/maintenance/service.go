@@ -9,7 +9,9 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 const (
@@ -34,7 +36,9 @@ type Settings struct {
 
 type Service struct {
 	Settings
-	app core.App
+	app          core.App
+	reportAccess *access.Access
+	reportEngine *reporting.Engine
 }
 
 func New(app core.App, config Settings) *Service {
@@ -63,7 +67,8 @@ func New(app core.App, config Settings) *Service {
 	if config.SecurityAlertEmail == "" {
 		config.SecurityAlertEmail = config.FXAlertEmail
 	}
-	return &Service{app: app, Settings: config}
+	policy := access.New()
+	return &Service{app: app, Settings: config, reportAccess: policy, reportEngine: reporting.NewEngine(policy, reporting.StaffBuilders(policy))}
 }
 
 func (s *Service) Bind() error {
@@ -72,6 +77,7 @@ func (s *Service) Bind() error {
 			{Kind: RatesFetchKind, Hour: 6},
 			{Kind: RecurringKind, Hour: 2},
 			{Kind: ReminderKind, Hour: 7, Minute: 30},
+			reportEmailSchedule,
 			{Kind: DepreciationKind, Hour: 2, Minute: 30},
 			{Kind: TimeOffKind, Hour: 1},
 			{Kind: RatesHealthKind, Hour: 8, Minute: 30},
@@ -100,6 +106,9 @@ func (s *Service) Bind() error {
 		jobs.Handler{Queue: jobs.Outbox, Kind: OperatorMailKind, Run: s.sendAlert},
 		jobs.Handler{Queue: jobs.Outbox, Kind: ReminderEmailKind, Run: s.sendReminder},
 		jobs.Handler{Queue: jobs.Outbox, Kind: InvoiceEmailKind, Run: s.sendRecurringInvoice},
+		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
+		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
+		jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},
 	)
 }
 
