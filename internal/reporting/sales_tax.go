@@ -182,6 +182,8 @@ func taxDocumentLabel(app core.App, company string, line taxReportLine) string {
 	switch line.Source {
 	case "invoice":
 		table, field, prefix = "invoices", "invoice_no", "Invoice "
+	case "sales_receipt":
+		table, field, prefix = "sales_receipts", "sales_receipt_no", "Sales receipt "
 	case "credit_memo":
 		table, field, prefix = "credit_memos", "credit_memo_no", "Credit memo "
 	case "bill":

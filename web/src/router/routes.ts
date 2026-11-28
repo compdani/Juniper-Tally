@@ -16,6 +16,7 @@ import CompanySetupView from '@/views/CompanySetupView.vue'
 import CurrencySettingsView from '@/views/CurrencySettingsView.vue'
 import SettingsListsView from '@/views/SettingsListsView.vue'
 import DocsView from '@/views/DocsView.vue'
+import EstimatesView from '@/views/EstimatesView.vue'
 import ContactsView from '@/views/ContactsView.vue'
 import ConfirmEmailChangeView from '@/views/ConfirmEmailChangeView.vue'
 import ConfirmPasswordResetView from '@/views/ConfirmPasswordResetView.vue'
@@ -23,6 +24,7 @@ import ConfirmVerificationView from '@/views/ConfirmVerificationView.vue'
 import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
 import HomeRedirectView from '@/views/HomeRedirectView.vue'
 import InvoicesView from '@/views/InvoicesView.vue'
+import SalesReceiptsView from '@/views/SalesReceiptsView.vue'
 import InventoryView from '@/views/InventoryView.vue'
 import JournalEntriesView from '@/views/JournalEntriesView.vue'
 import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
@@ -31,6 +33,7 @@ import NotFoundView from '@/views/NotFoundView.vue'
 import PayrollEmployeesView from '@/views/PayrollEmployeesView.vue'
 import PayrollView from '@/views/PayrollView.vue'
 import PayRunsView from '@/views/PayRunsView.vue'
+import PurchaseOrdersView from '@/views/PurchaseOrdersView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
@@ -40,6 +43,7 @@ import SessionErrorView from '@/views/SessionErrorView.vue'
 import StaffHomeView from '@/views/StaffHomeView.vue'
 import StaffLoginView from '@/views/StaffLoginView.vue'
 import TaxReturnsView from '@/views/TaxReturnsView.vue'
+import VendorCreditsView from '@/views/VendorCreditsView.vue'
 import TransfersView from '@/views/TransfersView.vue'
 import ReportCatalogView from '@/views/ReportCatalogView.vue'
 import ReportViewer from '@/views/ReportViewer.vue'
@@ -395,16 +399,114 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'invoicesTitle' },
   },
   {
+    path: '/:company/sales-receipts',
+    name: 'sales-receipts',
+    component: SalesReceiptsView,
+    meta: { audience: 'staff', title: 'salesReceiptsTitle' },
+  },
+  {
+    path: '/:company/sales-receipts/create',
+    name: 'sales-receipts-create',
+    component: SalesReceiptsView,
+    meta: { audience: 'staff', title: 'salesReceiptsTitle' },
+  },
+  {
+    path: '/:company/sales-receipts/:id',
+    name: 'sales-receipts-show',
+    component: SalesReceiptsView,
+    meta: { audience: 'staff', title: 'salesReceiptsTitle' },
+  },
+  {
+    path: '/:company/sales-receipts/:id/edit',
+    name: 'sales-receipts-edit',
+    component: SalesReceiptsView,
+    meta: { audience: 'staff', title: 'salesReceiptsTitle' },
+  },
+  {
     path: '/:company/sales/credit-memos',
     name: 'sales-credit-memos',
     component: CreditMemosView,
     meta: { audience: 'staff', title: 'creditMemosTitle' },
   },
   {
+    // Laravel's estimates.* pages. The list, create, show, and edit URLs match
+    // routes/web.php, so no redirect is needed.
+    path: '/:company/estimates',
+    name: 'estimates',
+    component: EstimatesView,
+    meta: { audience: 'staff', title: 'estimatesTitle' },
+  },
+  {
+    path: '/:company/estimates/create',
+    name: 'estimates-create',
+    component: EstimatesView,
+    meta: { audience: 'staff', title: 'estimatesCreateTitle' },
+  },
+  {
+    path: '/:company/estimates/:id',
+    name: 'estimates-show',
+    component: EstimatesView,
+    meta: { audience: 'staff', title: 'estimatesShowTitle' },
+  },
+  {
+    path: '/:company/estimates/:id/edit',
+    name: 'estimates-edit',
+    component: EstimatesView,
+    meta: { audience: 'staff', title: 'estimatesEditTitle' },
+  },
+  {
     path: '/:company/purchases/bills',
     name: 'purchases-bills',
     component: BillsView,
     meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/purchase-orders',
+    name: 'purchase-orders',
+    component: PurchaseOrdersView,
+    meta: { audience: 'staff', title: 'purchaseOrdersTitle' },
+  },
+  {
+    path: '/:company/purchase-orders/create',
+    name: 'purchase-orders-create',
+    component: PurchaseOrdersView,
+    meta: { audience: 'staff', title: 'purchaseOrdersTitle' },
+  },
+  {
+    path: '/:company/purchase-orders/:id',
+    name: 'purchase-orders-show',
+    component: PurchaseOrdersView,
+    meta: { audience: 'staff', title: 'purchaseOrdersTitle' },
+  },
+  {
+    path: '/:company/purchase-orders/:id/edit',
+    name: 'purchase-orders-edit',
+    component: PurchaseOrdersView,
+    meta: { audience: 'staff', title: 'purchaseOrdersTitle' },
+  },
+  {
+    path: '/:company/vendor-credits',
+    name: 'vendor-credits',
+    component: VendorCreditsView,
+    meta: { audience: 'staff', title: 'vendorCreditsTitle' },
+  },
+  {
+    path: '/:company/vendor-credits/create',
+    name: 'vendor-credits-create',
+    component: VendorCreditsView,
+    meta: { audience: 'staff', title: 'vendorCreditsTitle' },
+  },
+  {
+    path: '/:company/vendor-credits/:id',
+    name: 'vendor-credits-show',
+    component: VendorCreditsView,
+    meta: { audience: 'staff', title: 'vendorCreditsTitle' },
+  },
+  {
+    path: '/:company/vendor-credits/:id/edit',
+    name: 'vendor-credits-edit',
+    component: VendorCreditsView,
+    meta: { audience: 'staff', title: 'vendorCreditsTitle' },
   },
   {
     // Laravel URL; keeps bookmarks working.

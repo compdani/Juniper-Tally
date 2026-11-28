@@ -55,19 +55,29 @@ const (
 	ResourceInvoices = "invoices"
 	// ResourceCreditMemos is the customer credit-memo lease. REST v1 update,
 	// post, and delete take it. Create does not.
-	ResourceCreditMemos = "credit_memos"
+	ResourceCreditMemos   = "credit_memos"
+	ResourceSalesReceipts = "sales_receipts"
 	// ResourceCustomerReceipts is the customer-receipt lease. REST v1 update,
 	// post, and delete take it. Create does not.
 	ResourceCustomerReceipts = "customer_receipts"
 	// ResourceSalesOrders is the sales-order lease. REST v1 update, fulfill,
 	// cancel, and delete take it. Create does not.
 	ResourceSalesOrders = "sales_orders"
+	// ResourceEstimates is the customer-estimate (quote) lease. Staff update,
+	// status changes, conversion, and delete take it. Create does not.
+	ResourceEstimates = "estimates"
 	// ResourceBills is the vendor-bill lease. REST v1 update, post, and delete
 	// take it. Create does not.
 	ResourceBills = "bills"
 	// ResourceBillPayments is the bill-payment lease. REST v1 update, post,
 	// and delete take it. Create does not.
 	ResourceBillPayments = "bill_payments"
+	// ResourcePurchaseOrders is the purchase-order lease. Staff save, receive,
+	// cancel, and delete take it. Create does not.
+	ResourcePurchaseOrders = "purchase_orders"
+	// ResourceVendorCredits is the vendor-credit lease. Staff save, post, void,
+	// and delete take it. Create does not.
+	ResourceVendorCredits = "vendor_credits"
 	// ResourceTransfers is the bank-transfer lease. REST v1 update, post, and
 	// delete take it. Create does not.
 	ResourceTransfers        = "transfers"
@@ -124,6 +134,7 @@ func SupportedResources() []string {
 		ResourceExpenses,
 		ResourceJournalTemplates,
 		ResourceTaxReturns,
+		ResourceSalesReceipts,
 		ResourceInvoices,
 		ResourceCreditMemos,
 		ResourceCustomerReceipts,
@@ -134,6 +145,9 @@ func SupportedResources() []string {
 		ResourceRecurringJournals,
 		ResourceRecurringDocuments,
 		ResourceCompanies,
+		ResourcePurchaseOrders,
+		ResourceVendorCredits,
+		ResourceEstimates,
 	}
 }
 
@@ -143,10 +157,11 @@ func Supports(resource string) bool {
 	case ResourceAccounts, ResourceJournalEntries, ResourceAssetCategories,
 		ResourcePaymentTerms, ResourcePaymentMethods, ResourceTaxAgencies, ResourceTaxCodes,
 		ResourceContacts, ResourceDeposits, ResourceCheques, ResourceItems, ResourceAssets,
-		ResourceExpenses, ResourceInvoices, ResourceCreditMemos,
+		ResourceExpenses, ResourceInvoices, ResourceCreditMemos, ResourceSalesReceipts,
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
-		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies:
+		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies,
+		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates:
 		return true
 	default:
 		return false
@@ -191,10 +206,18 @@ func Noun(resource string) string {
 		return "invoice"
 	case ResourceCreditMemos:
 		return "credit memo"
+	case ResourceSalesReceipts:
+		return "sales receipt"
 	case ResourceCustomerReceipts:
 		return "receipt"
 	case ResourceSalesOrders:
 		return "sales order"
+	case ResourceEstimates:
+		return "estimate"
+	case ResourcePurchaseOrders:
+		return "purchase order"
+	case ResourceVendorCredits:
+		return "vendor credit"
 	case ResourceBills:
 		return "bill"
 	case ResourceBillPayments:
@@ -248,6 +271,10 @@ func RequiredWriteScope(resource string) (string, bool) {
 		return "receipts:write", true
 	case ResourceSalesOrders:
 		return "sales-orders:write", true
+	case ResourcePurchaseOrders:
+		return "purchase-orders:write", true
+	case ResourceVendorCredits:
+		return "vendor-credits:write", true
 	case ResourceBills:
 		return "bills:write", true
 	case ResourceBillPayments:
@@ -291,7 +318,7 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionAccounting}, true
 	case ResourceExpenses:
 		return []auth.Section{auth.SectionVendors}, true
-	case ResourceInvoices, ResourceCreditMemos, ResourceCustomerReceipts, ResourceSalesOrders:
+	case ResourceInvoices, ResourceCreditMemos, ResourceCustomerReceipts, ResourceSalesOrders, ResourceSalesReceipts, ResourceEstimates:
 		return []auth.Section{auth.SectionCustomers}, true
 	case ResourceBills, ResourceBillPayments:
 		return []auth.Section{auth.SectionVendors}, true

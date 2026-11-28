@@ -440,7 +440,7 @@ func assertInventoryIntegrity(t *testing.T, env *accountEnv) {
 	}
 }
 
-func TestInventoryBundleComponentsBlockUnsupportedStockSales(t *testing.T) {
+func TestInventoryBundleComponentsPostAgainstStock(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
 	ctx := context.Background()
@@ -459,12 +459,26 @@ func TestInventoryBundleComponentsBlockUnsupportedStockSales(t *testing.T) {
 	}
 
 	contact := insertTaxContact(t, env, env.company, 9400001, "Bundle Buyer", true, false)
-	if _, err := svc.SaveInvoice(ctx, env.actor, env.company.Id, ledger.InvoiceInput{
+	// The bundle request extends the item issue asserted by Laravel's
+	// tests/Feature/Inventory/InvoicePostsCogsTest.php.
+	cogs := env.insertAccount(t, env.company, 9405000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", true)
+	env.insertAccount(t, env.company, 9401200, "1200", "Accounts Receivable", "asset", "accounts_receivable", "debit", true)
+	seedSaleStock(t, svc, env, stock.ID, publicID(t, cogs))
+	draft, err := svc.SaveInvoice(ctx, env.actor, env.company.Id, ledger.InvoiceInput{
 		ContactID: contact.GetInt64("public_id"), InvoiceDate: "2026-11-03",
-		Lines: []ledger.DocumentLineInput{{ItemID: bundle.ID, Quantity: "1", UnitPriceCents: 10000}},
-	}); !errors.Is(err, ledger.ErrInventoryTrackedSale) {
-		t.Fatalf("bundle with stocked component: %v", err)
+		Lines: []ledger.DocumentLineInput{{ItemID: bundle.ID, Quantity: "3", UnitPriceCents: 10000}},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	posted, err := svc.PostInvoice(ctx, env.actor, env.company.Id, draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := journalLines(t, env, journalByPublicID(t, env, posted.JournalEntryID).Id)
+	assertJournalLeg(t, lines, cogs.Id, 1250, 0)
+	assertJournalLeg(t, lines, asset.Id, 0, 1250)
+	assertSaleInventory(t, svc, env, "2.5", 750, "2026-11-03")
 	input.ID, input.ExpectedUpdated = bundle.ID, bundle.Updated
 	components[0].ItemID = bundle.ID
 	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, input); !errors.Is(err, ledger.ErrInvalidInventory) {

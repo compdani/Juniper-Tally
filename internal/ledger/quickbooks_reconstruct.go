@@ -30,6 +30,12 @@ const (
 	CollectionBillPaymentApplications = access.CollectionBillPaymentApplications
 	CollectionSalesOrders             = access.CollectionSalesOrders
 	CollectionSalesOrderLines         = access.CollectionSalesOrderLines
+	CollectionPurchaseOrders          = access.CollectionPurchaseOrders
+	CollectionPurchaseOrderLines      = access.CollectionPurchaseOrderLines
+	CollectionVendorCredits           = access.CollectionVendorCredits
+	CollectionVendorCreditLines       = access.CollectionVendorCreditLines
+	CollectionEstimates               = access.CollectionEstimates
+	CollectionEstimateLines           = access.CollectionEstimateLines
 	CollectionTransfers               = access.CollectionTransfers
 	CollectionDeposits                = access.CollectionDeposits
 	CollectionDepositLines            = access.CollectionDepositLines

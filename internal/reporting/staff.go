@@ -14,6 +14,7 @@ func StaffBuilders(policy *access.Access) map[string]Builder {
 		"reports.sales-by-rep-detail":                SalesRepDetail,
 		"reports.purchases-by-vendor":                PurchaseSummary("contact"),
 		"reports.purchases-by-item":                  PurchaseSummary("item"),
+		"reports.open-purchase-orders":               OpenPurchaseOrders,
 		"reports.income-statement":                   IncomeStatement,
 		"reports.statement-of-operations":            StatementOfOperations,
 		"reports.statement-of-changes-in-net-assets": NetAssetRollForward,

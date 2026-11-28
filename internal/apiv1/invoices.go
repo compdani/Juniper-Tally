@@ -658,7 +658,9 @@ func mapInvoiceError(err error) error {
 			text = "A voided invoice cannot be edited."
 		}
 		return &clientError{http.StatusConflict, text}
-	case errors.Is(err, ledger.ErrInventoryTrackedSale):
+	case errors.Is(err, ledger.ErrInsufficientStock):
+		return &clientError{http.StatusUnprocessableEntity, "Insufficient stock to complete this transaction."}
+	case errors.Is(err, ledger.ErrInvalidInventory), errors.Is(err, ledger.ErrInventoryConflict):
 		return &validationError{map[string][]string{
 			"lines": {ledgerDocumentMessage(err)},
 		}}

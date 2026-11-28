@@ -220,7 +220,7 @@ func TestInvoiceEditLockMigrationKeepsEarlierLeases(t *testing.T) {
 	}
 
 	prior := append([]string(nil), mustCollection(t, app, "edit_locks").Fields.GetByName("resource").(*core.SelectField).Values...)
-	priorTail := []string{editlock.ResourceExpenses, editlock.ResourceJournalTemplates, editlock.ResourceTaxReturns}
+	priorTail := []string{editlock.ResourceExpenses, editlock.ResourceJournalTemplates, editlock.ResourceTaxReturns, editlock.ResourceSalesReceipts}
 	if len(prior) < len(priorTail) || !equalStringList(prior[len(prior)-len(priorTail):], priorTail) {
 		t.Fatalf("select before invoice locks = %v, want ending %v", prior, priorTail)
 	}

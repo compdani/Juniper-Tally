@@ -26,6 +26,7 @@ import {
   type DepositSummary,
   type DepositWritePayload,
   type ReportsApi,
+  type UndepositedSalesReceipt,
 } from '@/reports/api'
 
 const props = defineProps<{
@@ -83,6 +84,13 @@ const depositDate = ref(todayDateString())
 const depositMemo = ref('')
 const depositLines = ref<LineDraft[]>([blankLine()])
 const depositFormError = ref('')
+const undepositedSales = ref<UndepositedSalesReceipt[]>([])
+const selectedSales = ref<number[]>([])
+const depositPickerError = ref('')
+const selectedReceiptRows = computed(() => undepositedSales.value.filter((row) => selectedSales.value.includes(row.id)))
+const manualDepositLines = computed(() => selectedReceiptRows.value.length > 0
+  ? depositLines.value.filter((line) => line.account_id || line.description.trim() || line.amount.trim())
+  : depositLines.value)
 const pendingDepositVoid = ref<DepositSummary | null>(null)
 
 const chequeFormOpen = ref(false)
@@ -135,6 +143,8 @@ function sourceDocumentPath(kind: string, id: number | undefined): string | null
       return `/${slug.value}/sales/invoices`
     case 'credit_memo':
       return `/${slug.value}/sales/credit-memos`
+    case 'sales_receipt':
+      return `/${slug.value}/sales-receipts/${id}`
     case 'transfer':
       return `/${slug.value}/transfers`
     case 'bill':
@@ -233,8 +243,8 @@ function lineTotal(line: LineDraft): number {
 }
 
 const depositTotal = computed(() => {
-  let total = 0
-  for (const line of depositLines.value) {
+  let total = selectedReceiptRows.value.reduce((sum, receipt) => sum + receipt.amount_cents, 0)
+  for (const line of manualDepositLines.value) {
     const cents = parseLineAmount(line, true)
     if (cents === null || cents === 0) {
       return null
@@ -288,7 +298,7 @@ async function loadInitial(): Promise<void> {
   }
 }
 
-function openDepositForm(): void {
+async function openDepositForm(): Promise<void> {
   pendingDepositVoid.value = null
   errorText.value = ''
   statusText.value = ''
@@ -299,6 +309,16 @@ function openDepositForm(): void {
   depositLines.value = [blankLine()]
   depositFormError.value = ''
   depositFormOpen.value = true
+  selectedSales.value = []
+  undepositedSales.value = []
+  depositPickerError.value = ''
+  const company = slug.value
+  try {
+    const picker = await api.listUndepositedSalesReceipts?.(company)
+    if (company === slug.value && depositFormOpen.value) undepositedSales.value = picker?.items ?? []
+  } catch (err) {
+    if (company === slug.value && depositFormOpen.value) depositPickerError.value = describe(err)
+  }
 }
 
 function closeDepositForm(): void {
@@ -327,8 +347,8 @@ function buildDepositPayload(): DepositWritePayload | null {
     depositFormError.value = t('bankingRequiredDate')
     return null
   }
-  const lines: DepositLineInput[] = []
-  for (const line of depositLines.value) {
+  const manualLines: DepositLineInput[] = []
+  for (const line of manualDepositLines.value) {
     if (!line.account_id) {
       depositFormError.value = t('bankingRequiredLines')
       return null
@@ -338,12 +358,13 @@ function buildDepositPayload(): DepositWritePayload | null {
       depositFormError.value = t('bankingInvalidAmount')
       return null
     }
-    lines.push({
+    manualLines.push({
       account_id: line.account_id,
       description: line.description.trim(),
       amount_cents: cents,
     })
   }
+  const lines = [...selectedReceiptRows.value.map((row) => ({ sales_receipt_id: row.id })), ...manualLines]
   const total = depositTotal.value
   if (!lines.length || total === null || total <= 0) {
     depositFormError.value = t('bankingDepositPositiveTotal')
@@ -755,6 +776,18 @@ onMounted(loadInitial)
               />
             </div>
           </div>
+
+          <Notice kind="error" :message="depositPickerError" class="mt-4" />
+          <fieldset v-if="undepositedSales.length" class="mt-4 rounded-md border border-border p-3 text-sm">
+            <legend class="px-1 font-medium">Undeposited sales receipts</legend>
+            <label v-for="row in undepositedSales" :key="row.id" class="flex items-center gap-3 py-1">
+              <input v-model="selectedSales" type="checkbox" :value="row.id">
+              <span>{{ row.sales_receipt_no }} · {{ row.receipt_date }} · {{ row.contact_name || 'Cash sale' }}
+                <span v-if="row.payment_method"> · {{ row.payment_method }}</span>
+              </span>
+              <span class="ml-auto tabular-nums">{{ formatCents(row.amount_cents) }}</span>
+            </label>
+          </fieldset>
 
           <h4 class="mt-5 text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
           <p class="mt-1 text-xs text-muted-foreground">{{ t('bankingDepositLineHint') }}</p>

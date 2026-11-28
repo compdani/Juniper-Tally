@@ -95,21 +95,3 @@ func replaceItemComponents(tx core.App, item *core.Record, inputs *[]ItemCompone
 	}
 	return nil
 }
-
-func validateSalesInventorySupport(tx core.App, item *core.Record) error {
-	if item.GetBool("track_inventory") {
-		return trackedSaleError(item.GetInt64("public_id"), item.GetString("name"))
-	}
-	if item.GetString("type") == "bundle" {
-		components, err := LoadItemComponents(tx, item.GetString("company"), item.Id)
-		if err != nil {
-			return err
-		}
-		for _, component := range components {
-			if component.TrackInventory && component.Quantity != "0" {
-				return trackedSaleError(component.ItemID, component.Name)
-			}
-		}
-	}
-	return nil
-}

@@ -391,11 +391,6 @@ function onItem(line: LineDraft): void {
     return
   }
   const next = applyCatalogItem(line, item, centsToDecimalString)
-  if (next.tracked) {
-    formError.value = t('salesTrackedItemRefused')
-    line.item_id = null
-    return
-  }
   formError.value = ''
   line.account_id = next.account_id
   line.description = next.description

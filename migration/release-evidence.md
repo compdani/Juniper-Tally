@@ -524,8 +524,8 @@ template editor and the remaining advisory editors stays open.
 REST v1 stock adjustments support drafts, posting, deletion and void with
 cost-layer restoration. Staff valuation and stock history use dated stock
 movements and expose a stock-to-ledger difference. Staff item CRUD stores
-ordered bundle components. Sales expansion and COGS posting for tracked
-items and bundle components remain open.
+ordered bundle components. Invoices and sales receipts consume tracked items
+and bundle components and post the corresponding inventory and COGS legs.
 [REST stock regression](../internal/apiv1/stock_adjustments_test.go) ·
 [Costing and valuation regressions](../internal/ledger/inventory_test.go)
 
@@ -637,7 +637,7 @@ created zero on the second backfill.
 
 The Go Report Center embeds Laravel's US report catalog, including payroll and cross-company navigation, and identifies the available staff APIs. The report engine resolves company-local fiscal dates, prior periods, and report filters in the same read transaction that rechecks staff access and computes the rows. The PocketBase schema lacks the Laravel inventory and payroll opt-in fields, so those catalog entries use the PocketBase module availability and live section grants. Class, location and fund filtering requires the corresponding feature flags and line relations.
 
-`TestCatalogMatchesLaravel` runs the PHP catalog exporter. `TestReportParameters` covers the fiscal presets, basis and dimensions. `TestStaffReportCatalogAccess` exercises live membership changes and the US and owner-only entries. The `staff-reports` Laravel oracle and the Go posting tests compare journal reports, sales and purchases, cash and accrual statements, open documents and aging, inventory, Payroll Register, and Sales Tax on the same synthetic records. The sales and purchase evidence covers invoices, credit memos, bills and the existing expense path. Sales receipts and vendor credits require PocketBase document storage.
+`TestCatalogMatchesLaravel` runs the PHP catalog exporter. `TestReportParameters` covers the fiscal presets, basis and dimensions. `TestStaffReportCatalogAccess` exercises live membership changes and the US and owner-only entries. The `staff-reports` Laravel oracle and the Go posting tests compare journal reports, sales and purchases, cash and accrual statements, open documents and aging, inventory, Payroll Register, and Sales Tax on the same synthetic records. The sales and purchase evidence covers invoices, credit memos, bills and the existing expense path. The sales receipt regression verifies pay-now sales in the customer and item reports.
 
 ### US staff reports and exports
 
@@ -675,8 +675,7 @@ same filters and access checks. The export tests cover full-result downloads,
 exact decimal text, workbook numeric cells and formula-like source text.
 
 The remaining catalog work includes open purchase orders, fundraising and
-membership reports, and the print route. Sales and purchase totals still need
-their sales receipt and vendor credit sources. Remaining evidence includes nonprofit statement
+membership reports, and the print route. Remaining evidence includes nonprofit statement
 presentation, forecast detail and Laravel audit-log comparisons. Management
 package PDF, memorized group ZIP, scheduled report email and full Vue report
 screens remain open.
@@ -685,11 +684,9 @@ screens remain open.
 ### Staff report completion pass
 
 - **Sales and purchases.** `TestStaffSalesAndPurchasesReportsMatchLaravel`
-  still matches posted invoices, credit memos, bills and expenses. The Go
-  journal recognizes sales receipt and vendor credit source labels, but
-  PocketBase has no corresponding document or line records. Customer receipts
-  apply payments to invoices and would double-count sales if used as sales
-  receipts. The affected reports retain this source data gap in the manifest.
+  still matches posted invoices, credit memos, bills and expenses.
+  `TestSalesReceiptUndepositedFundsAndReports` covers posted pay-now sales
+  in the customer summary, customer detail and item reports.
 - **Catalog and print.** Open purchase orders, donations by donor and fund,
   grants summary, membership roster and membership revenue by level are
   blocked on PocketBase source collections. The staff print endpoint returns
@@ -729,6 +726,42 @@ screens remain open.
 Verification passed for `go build ./...`, `go vet ./...`, `go test ./... -count=1`,
 `npm test`, `npm run typecheck`, `npm run build`, and both migration validators.
 `gofmt -l .` returned no files.
+
+**Tracked sales and returns.** Migration `1795700128` links each reversal to
+the exact movement it cancels. Draft invoices, credit memos, and fulfilled
+sales orders accept tracked items. Posting consumes FIFO layers in receipt
+order or uses weighted-average cost, including tracked bundle components.
+Shortages roll back posting and posted edits. Reposting restores prior layers
+before applying the new lines, and void dates the stock and journal reversals
+on the company’s current date. `TestInvoiceTrackedStockLifecycle`,
+`TestInvoiceV1TrackedStockDraftAndPost`, and
+`TestInventoryBundleComponentsPostAgainstStock` cover the posting and
+reversal cases using Laravel’s `InvoicePostsCogsTest.php`,
+`FifoCostingTest.php`, and `WeightedAverageCostingTest.php` as references.
+The requested credit memo returns use the item’s current cost or its last
+live issue cost if depleted. Laravel’s current credit memo poster has no
+stock-return implementation.
+
+**Pay-now sales receipts.** Migration `1795700129` adds locked receipt
+and line collections and the staff edit lease. The Vue list and form
+use the Laravel paths. Posting debits cash, credits income and tax, and
+records inventory and COGS when applicable. Posted edits reuse the journal,
+draft deletion sets `deleted_at`, and void uses the company’s current date.
+Sales reports include posted receipts by customer and item. A receipt posted
+to Undeposited Funds can be selected in the staff deposit form, and a voided
+deposit releases it for selection again. `TestSalesReceiptHTTPFormAndPosting`
+and `TestSalesReceiptUndepositedFundsAndReports` mirror Laravel’s
+`SalesReceiptFormTest.php`, `SalesReceiptPostingTest.php`,
+`SalesReceiptDepositTest.php`, and `SalesReceiptReportTest.php`.
+`TestSalesReceiptForeignRateAndRounding` checks the locked exchange rate and
+rounding adjustment. `SalesReceiptsView.test.ts` covers the staff form and lease.
+Print and PDF export remain planned. Receipt line class, location and fund
+dimensions and customer preferred payment method defaulting lack Go storage.
+
+Verification passed for the Go build, vet and full test suite, the Vue test
+suite (394 tests), typecheck and build, and both migration validators.
+`gofmt -l .` returned no files. The existing portal OTP proof returned 403
+on the first complete run and passed both its focused rerun and the full retry.
 
 ## Medium-tier review remediation
 
@@ -834,6 +867,10 @@ Migration `1795700300` adds locked `journal_entry_templates` and `journal_entry_
 
 The new read-only `internal/web/payroll_profiles.go` projects `GET /payroll/profiles` and `/payroll/profiles/{contact}` so the list and editor can load saved profiles without ever returning `sin_encrypted`; the write path stays in `internal/ledger`. Pay runs, employee payroll profiles, remittances and slips are not registered in `internal/editlock/editlock.go`, so those editors do not take `useServerEditLock` and rely on the server’s status and conflict checks. Not matched: the Go API has no pay-stub or payroll-cheque print/PDF route, no standalone printable PD7A, Revenu Québec or workers’ compensation statement, and no T4/RL-1 PDF or CSV export; the ROE PDF export is also absent. The pay-run list projection omits Laravel’s employee count, and there is no dry-run calculation endpoint, so Create calculates and stores a draft before the preview appears. Verification: `npm test` passed 64 files / 382 tests, `npm run typecheck` and `npm run build` passed, `go build ./...` and `go vet ./...` passed, `go test ./internal/web/... -count=1` passed (the payroll posting test now also reads the profile list and one profile and asserts neither response contains the SIN), and `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=3, implemented=142, in_progress=165, planned=365`.
 
+**Estimates.** Migration `1795700301` adds locked `estimates` and `estimate_lines` collections and appends `estimates` to the `edit_locks.resource` allowlist. `internal/ledger/estimates.go` saves a non-posting quote with an `EST-000001` number, customer PO, memo, customer message, optional expiry and terms, primary and secondary sales tax, and a percentage or fixed line discount. Line gross truncates toward zero and tax applies to the discounted subtotal through the existing sales-tax helpers; nothing touches the general ledger. Status follows `EstimateStatus`: pending, accepted, rejected, converted, with `expired` derived at read time for a pending quote past its expiry, and accept/reject are the same no-ops on ineligible rows as the Laravel show actions. A converted quote is locked from edit and delete and cannot convert again. Conversion calls `SaveInvoice` (draft, unposted) or `SaveSalesOrder` on a transaction-bound service, links `converted_invoice` or `converted_sales_order`, and marks the estimate converted; it is one-way. Staff routes live under `/api/lineledger/companies/{slug}/estimates` with list, show, create, edit, delete, and accept/reject/convert actions, all behind the customers section and the staff lease. The Vue screens sit at the Laravel paths `/:company/estimates`, `/create`, `/:id`, and `/:id/edit`, show the derived status, calculate discounted totals client-side, and offer accept, reject, convert to invoice, convert to sales order, edit and delete. `internal/ledger/estimates_test.go` mirrors `tests/Feature/Sales/EstimateTest.php`, `EstimateConversionTest.php`, and `ConvertEstimateToSalesOrderTest.php`; `internal/web/postingtest/estimates_test.go` covers the HTTP surface and `web/src/views/EstimatesView.test.ts` covers the screens. Not matched: estimate line class/location/fund dimensions have no collections, the estimate print/PDF row stays planned, invoice and sales-order line discounts/service dates have no fields in the shared save inputs so a discounted quote is refused at conversion instead of overstating the customer's document, the sales-order conversion does not carry `customer_po` because that column is absent, and a zero-quantity quote cannot convert because `SaveInvoice` refuses a non-positive total. Verification: `npm test` passed 70 files / 394 tests, `npm run typecheck` and `npm run build` passed, `go build ./...` and `go vet ./...` passed, and the estimate tests plus `./migrations/`, `./internal/editlock/`, `./internal/access/` passed. A full `go test ./...` run passed every package except `internal/auth`'s load-sensitive concurrent-challenge test, which passed when rerun alone; `python3 migration/check_parity_manifest.py` and `python3 migration/check_schema_map.py` passed.
+
+
+
 ## Medium-tier progress
 
 The production binary embeds the Vue build. An empty `--webDir` serves that copy; a directory still overrides it for local development, and a missing directory still serves APIs only. The image build copies the Vite `dist` over the placeholder before `go build` and no longer passes `--webDir`. `TestEmptyWebDirServesEmbeddedAssets` reads the embedded `index.html`.
@@ -917,3 +954,13 @@ The Laravel oracle scenario `company-defaults-us` creates `Cedar Ridge Trading` 
 Not matched: the condensed wizard does not port organization type, industry, feature toggles, chart selection, the tax-number field, backup restore or invitation acceptance. The 8-step Laravel layout is reduced to organization, start mode and review. Accounting basis is stored on the company but reports still choose accrual or cash per report; Laravel has no persisted company basis. Lock dates use the port's existing `lock_date` (block) plus `warn_date` (confirm) instead of Laravel's single `lock_mode` switch. The manual opening-balance workspace does not exist in the port, so a fresh company links to its dashboard only.
 
 **Company onboarding verification.** `go build ./...`, `go vet ./...`, `gofmt -l` on the touched Go files, and `go test ./... -count=1` passed. `npm test` passed 66 files / 381 tests, `npm run typecheck` passed, and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=11, implemented=167, in_progress=183, planned=275, retired=39; release_blockers=625; unique_keys=675; planned_tests=675; fixtures=18`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`). The Laravel golden was captured with `php migration/oracles/bin/run.php --driver=sqlite --scenario=company-defaults-us --write` on PHP 8.5.9; the runner wrote `migration/oracles/golden/company-defaults-us.json`.
+
+**Purchase orders, receipt conversion and vendor credits.** Migration `1795700209` creates the locked `purchase_orders`, `purchase_order_lines`, `vendor_credits` and `vendor_credit_lines` collections, adds `bills.purchase_order` and `bill_lines.purchase_order_line`, and appends `purchase_orders` and `vendor_credits` to the edit-lock allowlist. Purchase orders store the Laravel header (vendor, `PO-000001` number, date, expected date, terms, ship-to, memo and vendor message), item and primary/secondary tax lines, and cents truncated toward zero with `RoundTowardZero`. `SavePurchaseOrder` refuses to edit once any quantity is billed, and `effectiveStatus` derives open, partial, closed or the sticky cancelled from live linked bill lines. `FulfillPurchaseOrder` creates one draft `BILL-000001` for the requested quantities, writes `purchase_order` on the bill and `purchase_order_line` on each line, refuses over-billing, and copies terms, memo and item/tax references; draft deletion and voiding release the billed quantity because it is summed live. Nothing posts from a purchase order. Posting the draft bill calls the existing inventory service unchanged: tracked-item lines debit the item's inventory asset account, and `billStockReceiptsInTx` records an inbound layer at `(line subtotal + non-recoverable tax) / quantity` (converted at the bill's locked rate when foreign). Bill repost reverses and re-records those receipts, and void reverses them. Vendor credits save drafts (item, service date, tax codes, contact currency) and post `DR Accounts Payable / CR expense or inventory / CR agency tax payable`, flipping signed legs for negative lines, with a foreign rounding plug on the largest credit leg. A posted credit edits and reposts in place on the same journal; void writes a reversing journal dated on the company's current date. Draft deletes are `deleted_at` soft deletes. AP aging now reconciles each vendor to the posted AP control balance in `internal/ledger/aging.go`, so a posted credit lowers the aging total and a void restores it, matching Laravel's `OpenDocumentAgingBuilder`. `PurchaseSummary` nets posted vendor-credit line subtotals into purchases-by-vendor and purchases-by-item, and the Open Purchase Orders report reads the new `purchase_orders` source.
+
+Staff routes live under `/api/lineledger/companies/{slug}/purchase-orders` (list, show, create, update, receive, cancel, delete) and `/vendor-credits` (list, show, create, update, post/repost, void, delete), all behind the vendors section and the staff edit lease on updates and actions. The Vue screens are at the Laravel URLs `/:company/purchase-orders`, `/create`, `/:id`, `/:id/edit` and `/:company/vendor-credits`, `/create`, `/:id`, `/:id/edit`, with English copy in `web/src/i18n/en.ts`. The purchase-order screen lists status and totals, creates and edits headers and lines (items, accounts, quantities, prices, tax codes, terms), shows ordered/billed/backordered quantities, receives selected quantities into a draft bill, and offers cancel and draft delete. The vendor-credit screen lists credits, saves drafts, posts, reposts through edit, voids, and deletes drafts.
+
+Tests: `TestPurchaseOrderLifecyclePartialReceiptAndStatus` mirrors `tests/Feature/Purchasing/FulfillPurchaseOrderTest.php`; `TestPurchaseOrderReceivesStockWhenFulfillmentBillIsPosted` mirrors its tracked-item receipt case and `BillPoster` costing; `TestVendorCreditPostingApplicationAndVoidRestoration` and `TestVendorCreditNegativeLineAndRepost` mirror `tests/Feature/Accounting/VendorCreditPostingTest.php` and the application/void cases in `BillReconcilerTest.php`; `TestStaffPurchaseOrderReceiveConvertAndReport` and `TestStaffVendorCreditPostVoidAndAPAging` cover the staff HTTP surface, the open-purchase-order source query, purchase-report netting and AP aging; `TestStaffPurchaseOrderEditLeaseAndSoftDelete` covers the edit lease and draft tombstone. `web/src/documents/purchasingApi.test.ts` and `web/src/views/PurchasingViews.test.ts` cover the API paths and the list/form/receive/post screens.
+
+Not matched: there is no purchase-order or vendor-credit PDF print route (the manifest print/export rows stay planned), no explicit per-bill vendor-credit application or refund because Laravel has neither (its credit is GL-netted through `BillReconciler`, and the port has no `reconciled_cents` on bills), and no REST v1 resources because Laravel's `routes/api.php` exposes none. Purchase-order and vendor-credit lines do not carry class, location, fund or line-discount dimensions because those columns are absent from the shared document collections. The item picker stores the chosen item but does not prefill its purchase account, description or price because the reference-list projection only exposes SKU and name. Foreign vendor credits support a stored rate and home totals, but the Vue form has no currency override, matching the Laravel form's contact-currency rule.
+
+**Purchase-order and vendor-credit verification.** `go build ./...`, `go vet ./...`, and `gofmt -l` over the touched Go files passed. `go test ./... -count=1` passed, including `internal/ledger`, `internal/web/postingtest`, `internal/reporting`, `internal/apiv1`, `internal/access`, `internal/editlock` and `migrations`; the long-running ledger and posting suites were rerun after the concurrent sales-receipt and estimate work settled, and the one stale invoice-lock expectation from that run passed on rerun. In `web/`, `npm test` passed 70 files / 394 tests, `npm run typecheck` passed, and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=10, implemented=190, in_progress=177, planned=259, retired=39; release_blockers=625; unique_keys=675; planned_tests=675; fixtures=18`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`).

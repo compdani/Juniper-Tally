@@ -19,6 +19,8 @@ import (
 func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	base := APIPrefix + "/companies/{slug}"
 
+	registerSalesReceiptRoutes(r, base, policy, service)
+
 	// Invoices
 	r.GET(base+"/invoices", func(e *core.RequestEvent) error {
 		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionInvoices, "invoice_no,invoice_date,due_date,status,subtotal_cents,tax_cents,total_cents,amount_paid_cents,memo,updated")
@@ -397,7 +399,14 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 
 func documentAPIError(e *core.RequestEvent, err error) error {
 	switch {
-	case errors.Is(err, ledger.ErrInventoryTrackedSale):
+	case errors.Is(err, ledger.ErrInsufficientStock):
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "Insufficient stock to complete this transaction.",
+			"errors": map[string][]string{
+				"lines": {strings.TrimPrefix(err.Error(), ledger.ErrInsufficientStock.Error()+": ")},
+			},
+		})
+	case errors.Is(err, ledger.ErrInvalidInventory), errors.Is(err, ledger.ErrInventoryConflict):
 		text := err.Error()
 		if i := strings.LastIndex(text, ": "); i >= 0 {
 			text = strings.TrimSpace(text[i+2:])

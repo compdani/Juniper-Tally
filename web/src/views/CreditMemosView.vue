@@ -293,11 +293,6 @@ function onItem(line: LineDraft): void {
     item,
     centsToDecimalString,
   )
-  if (next.tracked) {
-    formError.value = t('salesTrackedItemRefused')
-    line.item_id = null
-    return
-  }
   formError.value = ''
   line.account_id = next.account_id
   line.description = next.description

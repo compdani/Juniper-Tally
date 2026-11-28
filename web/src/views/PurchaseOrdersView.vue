@@ -1,0 +1,868 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  accountingApi,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useRecordActionLease } from '@/editlock/useRecordActionLease'
+import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import {
+  documentsApi,
+  lineSubtotalCents,
+  type DocumentsApi,
+  type PurchaseOrderLineInput,
+  type PurchaseOrderResult,
+} from '@/documents/api'
+import { referenceListsApi, type ReferenceListKind, type ReferenceListsApi } from '@/reference/api'
+
+const props = defineProps<{
+  locks?: EditLocksApi
+  api?: DocumentsApi
+  contacts?: Pick<ContactsApi, 'listContacts'>
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  references?: Pick<ReferenceListsApi, 'get'>
+}>()
+
+const api = props.api ?? documentsApi
+const directory = props.contacts ?? contactsApi
+const ledger = props.accounts ?? accountingApi
+const references = props.references ?? referenceListsApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const mode = computed(() => {
+  switch (route.name) {
+    case 'purchase-orders-create':
+      return 'create'
+    case 'purchase-orders-edit':
+      return 'edit'
+    case 'purchase-orders-show':
+      return 'show'
+    default:
+      return 'list'
+  }
+})
+
+interface LineDraft {
+  key: number
+  account_id: number | null
+  item_id: number | null
+  description: string
+  quantity: string
+  unit_price: string
+  tax_code_id: number | null
+}
+
+interface NamedRow {
+  id: number
+  name: string
+  code?: string
+  rate?: string
+  is_active?: boolean
+}
+
+let nextLineKey = 0
+
+function blankLine(): LineDraft {
+  nextLineKey += 1
+  return {
+    key: nextLineKey,
+    account_id: null,
+    item_id: null,
+    description: '',
+    quantity: '1',
+    unit_price: '0.00',
+    tax_code_id: null,
+  }
+}
+
+const orders = ref<PurchaseOrderResult[]>([])
+const statusFilter = ref('')
+const vendors = ref<ContactRecord[]>([])
+const accounts = ref<AccountSummary[]>([])
+const taxCodes = ref<NamedRow[]>([])
+const items = ref<NamedRow[]>([])
+const terms = ref<NamedRow[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+const { withLease } = useRecordActionLease({
+  locks: props.locks,
+  onBlocked: (message) => {
+    errorText.value = message
+  },
+})
+
+const formVendor = ref<number | null>(null)
+const formNumber = ref('')
+const formDate = ref(todayDateString())
+const formExpected = ref('')
+const formTerms = ref<number | null>(null)
+const formMemo = ref('')
+const formVendorMessage = ref('')
+const formShipTo = ref('')
+const formLines = ref<LineDraft[]>([blankLine()])
+const formError = ref('')
+
+const current = ref<PurchaseOrderResult | null>(null)
+const receiving = ref(false)
+const receiveQty = ref<Record<number, string>>({})
+
+const selectableAccounts = computed(() =>
+  [...accounts.value]
+    .filter((account) => account.type === 'expense' || account.type === 'asset' || account.subtype === 'expense')
+    .sort(
+      (a, b) =>
+        a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+        a.name.localeCompare(b.name) ||
+        a.id - b.id,
+    ),
+)
+
+const contactName = computed(() => {
+  const names = new Map(vendors.value.map((vendor) => [vendor.id, vendor.display_name]))
+  return (id: number) => names.get(id) ?? `#${id}`
+})
+
+const formTotals = computed(() => {
+  let subtotal = 0
+  let tax = 0
+  for (const line of formLines.value) {
+    const unit = parseDecimalToCents(line.unit_price) ?? 0
+    const sub = lineSubtotalCents(unit, line.quantity) ?? 0
+    subtotal += sub
+    if (line.tax_code_id) {
+      const code = taxCodes.value.find((row) => row.id === line.tax_code_id)
+      const rate = Number(code?.rate ?? '0')
+      if (Number.isFinite(rate)) {
+        tax += Math.trunc((sub * rate) / 100)
+      }
+    }
+  }
+  return { subtotal, tax, total: subtotal + tax }
+})
+
+const statusLabel = computed(() => {
+  const status = current.value?.status ?? ''
+  if (status === 'open') return t('purchaseOrdersStatusOpen')
+  if (status === 'partial') return t('purchaseOrdersStatusPartial')
+  if (status === 'closed') return t('purchaseOrdersStatusClosed')
+  if (status === 'cancelled') return t('purchaseOrdersStatusCancelled')
+  return status
+})
+
+async function loadReference<T>(kind: ReferenceListKind, target: { value: NamedRow[] }): Promise<void> {
+  try {
+    const response = await references.get<T>(slug.value, kind)
+    target.value = (response.items as unknown as NamedRow[]).filter(
+      (row) => row.is_active !== false,
+    )
+  } catch {
+    target.value = []
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [orderList, vendorList, accountList] = await Promise.all([
+      api.listPurchaseOrders(slug.value),
+      directory.listContacts(slug.value, { role: 'vendor' }),
+      ledger.listAllAccounts(slug.value),
+    ])
+    orders.value = orderList.items
+    vendors.value = vendorList.items
+    accounts.value = accountList
+    await Promise.all([
+      loadReference<NamedRow>('tax-codes', taxCodes),
+      loadReference<NamedRow>('items', items),
+      loadReference<NamedRow>('payment-terms', terms),
+    ])
+    if (mode.value === 'show' || mode.value === 'edit') {
+      const id = Number(route.params.id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        current.value = await api.getPurchaseOrder(slug.value, id)
+        if (mode.value === 'edit') {
+          fillForm(current.value)
+        }
+      }
+    }
+  } catch (error) {
+    loadError.value = error instanceof Error ? error.message : t('purchaseOrdersLoadFailed')
+  } finally {
+    loading.value = false
+  }
+}
+
+function fillForm(order: PurchaseOrderResult): void {
+  formVendor.value = order.contact_id
+  formNumber.value = order.po_no
+  formDate.value = order.po_date
+  formExpected.value = order.expected_date ?? ''
+  formTerms.value = order.terms_id ?? null
+  formMemo.value = order.memo
+  formVendorMessage.value = order.vendor_message
+  formShipTo.value = order.ship_to
+  formLines.value = order.lines.map((line) => {
+    nextLineKey += 1
+    return {
+      key: nextLineKey,
+      account_id: line.account_id,
+      item_id: line.item_id ?? null,
+      description: line.description,
+      quantity: line.quantity,
+      unit_price: (line.unit_price_cents / 100).toFixed(2),
+      tax_code_id: line.tax_code_id ?? null,
+    }
+  })
+  if (formLines.value.length === 0) {
+    formLines.value = [blankLine()]
+  }
+}
+
+function addLine(): void {
+  formLines.value.push(blankLine())
+}
+
+function removeLine(index: number): void {
+  if (formLines.value.length <= 1) {
+    return
+  }
+  formLines.value.splice(index, 1)
+}
+
+function linePayload(): PurchaseOrderLineInput[] | null {
+  const lines: PurchaseOrderLineInput[] = []
+  for (const line of formLines.value) {
+    if (!line.account_id) {
+      formError.value = t('purchaseOrdersLineAccountRequired')
+      return null
+    }
+    const unit = parseDecimalToCents(line.unit_price)
+    if (unit === null) {
+      formError.value = t('purchaseOrdersUnitPriceInvalid')
+      return null
+    }
+    lines.push({
+      account_id: line.account_id,
+      description: line.description,
+      quantity: line.quantity.trim(),
+      unit_price_cents: unit,
+      ...(line.item_id ? { item_id: line.item_id } : {}),
+      ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
+    })
+  }
+  return lines
+}
+
+async function save(): Promise<void> {
+  busy.value = true
+  formError.value = ''
+  try {
+    if (!formVendor.value) {
+      formError.value = t('purchaseOrdersVendorRequired')
+      return
+    }
+    const lines = linePayload()
+    if (!lines) {
+      return
+    }
+    const payload = {
+      contact_id: formVendor.value,
+      po_no: formNumber.value.trim() || undefined,
+      po_date: formDate.value,
+      expected_date: formExpected.value || undefined,
+      terms_id: formTerms.value ?? undefined,
+      memo: formMemo.value,
+      vendor_message: formVendorMessage.value,
+      ship_to: formShipTo.value,
+      lines,
+    }
+    const saved =
+      mode.value === 'edit' && current.value
+        ? await api.updatePurchaseOrder(slug.value, current.value.id, payload)
+        : await api.createPurchaseOrder(slug.value, payload)
+    await router.push({
+      name: 'purchase-orders-show',
+      params: { company: slug.value, id: String(saved.id) },
+    })
+  } catch (error) {
+    formError.value = error instanceof Error ? error.message : t('purchaseOrdersSaveFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+function startReceive(): void {
+  receiveQty.value = {}
+  if (current.value) {
+    for (const line of current.value.lines) {
+      const back = Number(line.qty_backordered)
+      if (back > 0) {
+        receiveQty.value[line.id] = String(back)
+      }
+    }
+  }
+  receiving.value = true
+}
+
+async function receive(): Promise<void> {
+  if (!current.value) {
+    return
+  }
+  busy.value = true
+  errorText.value = ''
+  try {
+    const lines = Object.entries(receiveQty.value)
+      .map(([id, quantity]) => ({ line_id: Number(id), quantity: quantity.trim() }))
+      .filter((line) => Number.isFinite(line.line_id) && Number(line.quantity) > 0)
+    if (lines.length === 0) {
+      errorText.value = t('purchaseOrdersReceiveSelectLine')
+      return
+    }
+    await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
+      const bill = await api.receivePurchaseOrder(slug.value, current.value!.id, lines)
+      statusText.value = t('purchaseOrdersReceived', { no: bill.bill_no })
+      await router.push({ name: 'purchases-bills', params: { company: slug.value } })
+    })
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersReceiveFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function cancelOrder(): Promise<void> {
+  if (!current.value) {
+    return
+  }
+  busy.value = true
+  errorText.value = ''
+  try {
+    await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
+      current.value = await api.runPurchaseOrderAction(slug.value, current.value!.id, 'cancel')
+      statusText.value = t('purchaseOrdersCancelled')
+    })
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersCancelFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function deleteOrder(): Promise<void> {
+  if (!current.value || !window.confirm(t('purchaseOrdersConfirmDelete'))) {
+    return
+  }
+  busy.value = true
+  try {
+    await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
+      await api.deletePurchaseOrder(slug.value, current.value!.id)
+      await router.push({ name: 'purchase-orders', params: { company: slug.value } })
+    })
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersDeleteFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function filterOrders(status: string): Promise<void> {
+  statusFilter.value = status
+  busy.value = true
+  errorText.value = ''
+  try {
+    const response = await api.listPurchaseOrders(slug.value, status || undefined)
+    orders.value = response.items
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersLoadFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+function openCreate(): void {
+  void router.push({ name: 'purchase-orders-create', params: { company: slug.value } })
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.name === 'purchase-orders-create') {
+      formVendor.value = null
+      formNumber.value = ''
+      formDate.value = todayDateString()
+      formExpected.value = ''
+      formTerms.value = null
+      formMemo.value = ''
+      formVendorMessage.value = ''
+      formShipTo.value = ''
+      formLines.value = [blankLine()]
+      current.value = null
+    }
+    if (route.name === 'purchase-orders-edit' || route.name === 'purchase-orders-show') {
+      current.value = null
+    }
+    void load()
+  },
+)
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('purchaseOrdersTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('purchaseOrdersIntro') }}</p>
+      </div>
+      <button
+        v-if="mode === 'list'"
+        type="button"
+        data-testid="new-purchase-order"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        @click="openCreate"
+      >
+        {{ t('purchaseOrdersNew') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <form
+      v-if="mode === 'create' || mode === 'edit'"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="purchase-order-form"
+      @submit.prevent="save"
+    >
+      <h2 class="text-lg font-semibold">{{ t('purchaseOrdersFormHeading') }}</h2>
+      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="po-vendor">{{ t('purchaseOrdersVendor') }}</label>
+          <select
+            id="po-vendor"
+            v-model.number="formVendor"
+            data-testid="purchase-order-vendor"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('purchaseOrdersVendorPlaceholder') }}</option>
+            <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
+              {{ vendor.display_name }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="po-number">{{ t('purchaseOrdersNumber') }}</label>
+          <input
+            id="po-number"
+            v-model="formNumber"
+            data-testid="purchase-order-number"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+            :placeholder="t('purchaseOrdersNumberHint')"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="po-date">{{ t('purchaseOrdersDate') }}</label>
+          <input
+            id="po-date"
+            v-model="formDate"
+            data-testid="purchase-order-date"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="po-expected">{{ t('purchaseOrdersExpected') }}</label>
+          <input
+            id="po-expected"
+            v-model="formExpected"
+            data-testid="purchase-order-expected"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="po-terms">{{ t('purchaseOrdersTerms') }}</label>
+          <select
+            id="po-terms"
+            v-model.number="formTerms"
+            data-testid="purchase-order-terms"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('purchaseOrdersTermsNone') }}</option>
+            <option v-for="term in terms" :key="term.id" :value="term.id">{{ term.name }}</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="po-ship-to">{{ t('purchaseOrdersShipTo') }}</label>
+          <input
+            id="po-ship-to"
+            v-model="formShipTo"
+            data-testid="purchase-order-ship-to"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="po-memo">{{ t('purchaseOrdersMemo') }}</label>
+          <input
+            id="po-memo"
+            v-model="formMemo"
+            data-testid="purchase-order-memo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="po-vendor-message">{{ t('purchaseOrdersVendorMessage') }}</label>
+          <input
+            id="po-vendor-message"
+            v-model="formVendorMessage"
+            data-testid="purchase-order-vendor-message"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <h3 class="mt-5 text-sm font-semibold">{{ t('documentLinesHeading') }}</h3>
+      <div class="mt-2 space-y-2">
+        <div
+          v-for="(line, index) in formLines"
+          :key="line.key"
+          class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_5rem_7rem_8rem_auto]"
+          data-testid="purchase-order-line"
+        >
+          <select
+            v-model.number="line.account_id"
+            data-testid="purchase-order-line-account"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('documentLineAccount')"
+          >
+            <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
+            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+              {{ account.code }} · {{ account.name }}
+            </option>
+          </select>
+          <select
+            v-model.number="line.item_id"
+            data-testid="purchase-order-line-item"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('purchaseOrdersItem')"
+          >
+            <option :value="null">{{ t('purchaseOrdersItemPlaceholder') }}</option>
+            <option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
+          <input
+            v-model="line.description"
+            data-testid="purchase-order-line-description"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            type="text"
+            :aria-label="t('documentLineDescription')"
+            :placeholder="t('documentLineDescription')"
+          />
+          <input
+            v-model="line.quantity"
+            data-testid="purchase-order-line-quantity"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('documentLineQuantity')"
+          />
+          <input
+            v-model="line.unit_price"
+            data-testid="purchase-order-line-unit-price"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('documentLineUnitPrice')"
+          />
+          <select
+            v-model.number="line.tax_code_id"
+            data-testid="purchase-order-line-tax"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('documentLineTax')"
+          >
+            <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
+            <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
+          </select>
+          <button
+            type="button"
+            data-testid="remove-purchase-order-line"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+            :disabled="formLines.length <= 1"
+            @click="removeLine(index)"
+          >
+            {{ t('documentRemoveLine') }}
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-testid="add-purchase-order-line"
+        class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+        @click="addLine"
+      >
+        {{ t('documentAddLine') }}
+      </button>
+
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm">
+        <span>
+          {{ t('documentSubtotal') }}:
+          <span class="font-mono tabular-nums" data-testid="purchase-order-subtotal">{{ formatCents(formTotals.subtotal) }}</span>
+        </span>
+        <span>
+          {{ t('documentTax') }}:
+          <span class="font-mono tabular-nums" data-testid="purchase-order-tax">{{ formatCents(formTotals.tax) }}</span>
+        </span>
+        <span>
+          {{ t('documentTotal') }}:
+          <span class="font-mono tabular-nums font-semibold" data-testid="purchase-order-total">{{ formatCents(formTotals.total) }}</span>
+        </span>
+      </div>
+
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          data-testid="save-purchase-order"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+        >
+          {{ t('purchaseOrdersSave') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="router.push({ name: 'purchase-orders', params: { company: slug } })"
+        >
+          {{ t('purchaseOrdersCancel') }}
+        </button>
+      </div>
+    </form>
+
+    <div v-if="mode === 'show' && current" class="mt-6 space-y-4" data-testid="purchase-order-detail">
+      <div class="rounded-lg border border-border bg-card p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-semibold">{{ current.po_no }} · {{ contactName(current.contact_id) }}</h2>
+            <p class="mt-1 text-sm text-muted-foreground">
+              {{ current.po_date }}
+              <span v-if="current.expected_date"> · {{ t('purchaseOrdersExpected') }} {{ current.expected_date }}</span>
+            </p>
+            <p class="mt-2 text-sm font-medium" data-testid="purchase-order-status">{{ statusLabel }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-if="current.status === 'open' || current.status === 'partial'"
+              type="button"
+              data-testid="receive-purchase-order"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+              @click="startReceive"
+            >
+              {{ t('purchaseOrdersCreateBill') }}
+            </button>
+            <button
+              v-if="current.status === 'open'"
+              type="button"
+              data-testid="edit-purchase-order"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="router.push({ name: 'purchase-orders-edit', params: { company: slug, id: String(current.id) } })"
+            >
+              {{ t('purchaseOrdersEdit') }}
+            </button>
+            <button
+              v-if="current.status === 'open' || current.status === 'partial'"
+              type="button"
+              data-testid="cancel-purchase-order"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              :disabled="busy"
+              @click="cancelOrder"
+            >
+              {{ t('purchaseOrdersCancelOrder') }}
+            </button>
+            <button
+              v-if="current.status === 'open'"
+              type="button"
+              data-testid="delete-purchase-order"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive"
+              :disabled="busy"
+              @click="deleteOrder"
+            >
+              {{ t('purchaseOrdersDelete') }}
+            </button>
+          </div>
+        </div>
+        <p v-if="current.memo" class="mt-3 text-sm">{{ current.memo }}</p>
+        <p v-if="current.ship_to" class="mt-1 text-sm text-muted-foreground">{{ t('purchaseOrdersShipTo') }}: {{ current.ship_to }}</p>
+      </div>
+
+      <div v-if="receiving" class="rounded-lg border border-border bg-card p-5" data-testid="purchase-order-receiving">
+        <h3 class="text-sm font-semibold">{{ t('purchaseOrdersReceiveHeading') }}</h3>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('purchaseOrdersReceiveIntro') }}</p>
+        <div class="mt-3 space-y-2">
+          <div
+            v-for="line in current.lines"
+            :key="line.id"
+            class="grid items-center gap-2 sm:grid-cols-[2fr_repeat(3,1fr)_8rem]"
+          >
+            <span class="text-sm">{{ line.description }}</span>
+            <span class="text-right font-mono text-sm">{{ line.quantity }}</span>
+            <span class="text-right font-mono text-sm">{{ line.qty_billed }}</span>
+            <span class="text-right font-mono text-sm">{{ line.qty_backordered }}</span>
+            <input
+              v-if="Number(line.qty_backordered) > 0"
+              v-model="receiveQty[line.id]"
+              data-testid="receive-quantity"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+              type="text"
+              inputmode="decimal"
+            />
+            <span v-else class="text-right text-sm text-muted-foreground">{{ t('purchaseOrdersReceivedFully') }}</span>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="confirm-receive"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+            @click="receive"
+          >
+            {{ t('purchaseOrdersReceiveCreate') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            @click="receiving = false"
+          >
+            {{ t('purchaseOrdersCancel') }}
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-4 py-2 text-left">{{ t('documentLineDescription') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('purchaseOrdersQuantity') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('purchaseOrdersBilled') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('purchaseOrdersBackordered') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('documentLineUnitPrice') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('documentSubtotal') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('documentTax') }}</th>
+              <th class="px-4 py-2 text-right">{{ t('documentTotal') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="line in current.lines" :key="line.id" data-testid="purchase-order-detail-line">
+              <td class="px-4 py-2">{{ line.description }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ line.quantity }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ line.qty_billed }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ line.qty_backordered }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.line_subtotal_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.line_total_cents) }}</td>
+            </tr>
+          </tbody>
+          <tfoot class="border-t border-border bg-muted">
+            <tr>
+              <td colspan="5" class="px-4 py-2 text-right font-medium">{{ t('documentTotal') }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(current.subtotal_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono">{{ formatCents(current.tax_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono font-semibold" data-testid="purchase-order-detail-total">{{ formatCents(current.total_cents) }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div v-if="mode === 'list'" class="mt-4 flex flex-wrap gap-2" data-testid="purchase-order-status-tabs">
+      <button
+        v-for="tab in [
+          { value: '', label: t('purchaseOrdersAll') },
+          { value: 'open', label: t('purchaseOrdersStatusOpen') },
+          { value: 'partial', label: t('purchaseOrdersStatusPartial') },
+          { value: 'closed', label: t('purchaseOrdersStatusClosed') },
+          { value: 'cancelled', label: t('purchaseOrdersStatusCancelled') },
+        ]"
+        :key="tab.value"
+        type="button"
+        class="inline-flex h-9 items-center justify-center rounded-md border px-3 text-sm font-medium"
+        :class="statusFilter === tab.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'"
+        @click="filterOrders(tab.value)"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <div v-if="mode === 'list'" class="mt-4 overflow-x-auto rounded-lg border border-border">
+      <table class="w-full text-sm">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-4 py-2 text-left">{{ t('purchaseOrdersNumber') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('purchaseOrdersVendor') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('purchaseOrdersDate') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('purchaseOrdersExpected') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('purchaseOrdersStatus') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('documentTotal') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          <tr v-for="order in orders" :key="order.id" data-testid="purchase-order-row">
+            <td class="px-4 py-2 font-mono">
+              <RouterLink
+                :to="{ name: 'purchase-orders-show', params: { company: slug, id: String(order.id) } }"
+                class="underline"
+              >{{ order.po_no }}</RouterLink>
+            </td>
+            <td class="px-4 py-2">{{ contactName(order.contact_id) }}</td>
+            <td class="px-4 py-2">{{ order.po_date }}</td>
+            <td class="px-4 py-2">{{ order.expected_date ?? '' }}</td>
+            <td class="px-4 py-2">{{ order.status }}</td>
+            <td class="px-4 py-2 text-right font-mono">{{ formatCents(order.total_cents) }}</td>
+          </tr>
+          <tr v-if="!loading && orders.length === 0">
+            <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('purchaseOrdersEmpty') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</div>
+  </AppShell>
+</template>

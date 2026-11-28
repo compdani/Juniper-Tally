@@ -1,12 +1,14 @@
 package ledger
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1059,6 +1061,10 @@ func (s *Service) inventoryValuationInTx(txApp core.App, actor *access.Principal
 }
 
 func applyInboundStock(txApp core.App, companyID string, item *core.Record, method, layerDate, sourceID string, qtyMicros, unitCost int64) (int64, error) {
+	return applyInboundStockForSource(txApp, companyID, item, method, layerDate, inventorySourceAdjustment, sourceID, qtyMicros, unitCost)
+}
+
+func applyInboundStockForSource(txApp core.App, companyID string, item *core.Record, method, layerDate, sourceKind, sourceID string, qtyMicros, unitCost int64) (int64, error) {
 	if qtyMicros <= 0 {
 		return 0, fmt.Errorf("%w: inbound quantity must be positive", ErrInvalidInventory)
 	}
@@ -1087,7 +1093,7 @@ func applyInboundStock(txApp core.App, companyID string, item *core.Record, meth
 	layer.Set("company", companyID)
 	layer.Set("item", item.Id)
 	layer.Set("layer_date", layerDate)
-	layer.Set("source_kind", inventorySourceAdjustment)
+	layer.Set("source_kind", sourceKind)
 	layer.Set("source_id", sourceID)
 	layer.Set("qty_initial", qtyText)
 	layer.Set("qty_remaining", qtyText)
@@ -1096,7 +1102,7 @@ func applyInboundStock(txApp core.App, companyID string, item *core.Record, meth
 	if err := txApp.Save(layer); err != nil {
 		return 0, fmt.Errorf("create stock layer: %w", err)
 	}
-	if err := insertStockMovement(txApp, companyID, item.Id, layer.Id, layerDate, movementIn, inventorySourceAdjustment, sourceID, qtyText, unitCost, value); err != nil {
+	if err := insertStockMovement(txApp, companyID, item.Id, layer.Id, layerDate, movementIn, sourceKind, sourceID, qtyText, unitCost, value); err != nil {
 		return 0, err
 	}
 	if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
@@ -1106,12 +1112,22 @@ func applyInboundStock(txApp core.App, companyID string, item *core.Record, meth
 }
 
 func applyOutboundStock(txApp core.App, companyID string, item *core.Record, method, moveDate, sourceID string, qtyMicros int64) (int64, error) {
+	return applyOutboundStockForSource(txApp, companyID, item, method, moveDate, inventorySourceAdjustment, sourceID, qtyMicros)
+}
+
+func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Record, method, moveDate, sourceKind, sourceID string, qtyMicros int64) (int64, error) {
 	if qtyMicros <= 0 {
 		return 0, fmt.Errorf("%w: outbound quantity must be positive", ErrInvalidInventory)
 	}
 	layers, err := loadItemLayers(txApp, companyID, item.Id)
 	if err != nil {
 		return 0, err
+	}
+	// Laravel FIFO uses receipt insertion order, even for backdated receipts.
+	if sourceKind == "invoice" || sourceKind == "sales_receipt" {
+		slices.SortFunc(layers, func(a, b *core.Record) int {
+			return cmp.Compare(a.GetInt64("sequence_order"), b.GetInt64("sequence_order"))
+		})
 	}
 	type slice struct {
 		layer *core.Record
@@ -1215,7 +1231,7 @@ func applyOutboundStock(txApp core.App, companyID string, item *core.Record, met
 		if err != nil {
 			return 0, err
 		}
-		if err := insertStockMovement(txApp, companyID, item.Id, sl.layer.Id, moveDate, movementOut, inventorySourceAdjustment, sourceID, qtyText, sl.unit, -costs[i]); err != nil {
+		if err := insertStockMovement(txApp, companyID, item.Id, sl.layer.Id, moveDate, movementOut, sourceKind, sourceID, qtyText, sl.unit, -costs[i]); err != nil {
 			return 0, err
 		}
 	}
@@ -1226,19 +1242,20 @@ func applyOutboundStock(txApp core.App, companyID string, item *core.Record, met
 }
 
 func reverseAdjustmentStock(txApp core.App, companyID string, adj *core.Record, method string, nowUTC time.Time) error {
-	movements, err := txApp.FindRecordsByFilter(
-		CollectionStockMovements,
-		"company = {:company} && source_kind = {:kind} && source_id = {:source} && movement_type != {:void}",
-		"-sequence_order,-public_id",
-		5000,
-		0,
-		dbx.Params{
-			"company": companyID,
-			"kind":    inventorySourceAdjustment,
-			"source":  adj.Id,
-			"void":    movementVoidReversal,
-		},
-	)
+	return reverseStockForSource(txApp, companyID, method, inventorySourceAdjustment, adj.Id, "")
+}
+
+func reverseStockForSource(txApp core.App, companyID, method, sourceKind, sourceID, reversalDate string) error {
+	var movements []*core.Record
+	err := txApp.RecordQuery(CollectionStockMovements).Where(dbx.NewExp(`
+		company = {:company} AND source_kind = {:kind}
+		AND source_id = {:source} AND movement_type != 'void_reversal'
+		AND NOT EXISTS (
+			SELECT 1 FROM stock_movements reversal
+			WHERE reversal.reversal_of_movement = stock_movements.id
+		)
+	`, dbx.Params{"company": companyID, "kind": sourceKind, "source": sourceID})).
+		OrderBy("public_id DESC").All(&movements)
 	if err != nil {
 		return fmt.Errorf("load stock movements to void: %w", err)
 	}
@@ -1299,7 +1316,11 @@ func reverseAdjustmentStock(txApp core.App, companyID string, adj *core.Record, 
 		if err != nil {
 			return err
 		}
-		if err := insertStockMovement(txApp, companyID, movement.GetString("item"), layer.Id, movement.GetString("movement_date"), movementVoidReversal, inventorySourceAdjustment, adj.Id, negQty, unit, negValue); err != nil {
+		date := reversalDate
+		if date == "" {
+			date = movement.GetString("movement_date")
+		}
+		if err := saveStockMovement(txApp, companyID, movement.GetString("item"), layer.Id, date, movementVoidReversal, sourceKind, sourceID, negQty, unit, negValue, movement.Id); err != nil {
 			return err
 		}
 		if _, ok := touched[movement.GetString("item")]; !ok {
@@ -1315,7 +1336,6 @@ func reverseAdjustmentStock(txApp core.App, companyID string, adj *core.Record, 
 			return err
 		}
 	}
-	_ = nowUTC
 	return nil
 }
 
@@ -1390,8 +1410,11 @@ func replayWeightedAverage(txApp core.App, companyID, itemID string) (int64, int
 
 func weightedAverageFromMovements(movements []*core.Record) (int64, int64, error) {
 	voided := map[string]bool{}
+	reversed := map[string]bool{}
 	for _, movement := range movements {
-		if movement.GetString("movement_type") == movementVoidReversal {
+		if original := movement.GetString("reversal_of_movement"); original != "" {
+			reversed[original] = true
+		} else if movement.GetString("movement_type") == movementVoidReversal {
 			voided[movement.GetString("source_kind")+":"+movement.GetString("source_id")] = true
 		}
 	}
@@ -1399,7 +1422,7 @@ func weightedAverageFromMovements(movements []*core.Record) (int64, int64, error
 	var avg int64
 	for _, movement := range movements {
 		key := movement.GetString("source_kind") + ":" + movement.GetString("source_id")
-		if voided[key] || movement.GetString("movement_type") == movementVoidReversal {
+		if reversed[movement.Id] || voided[key] || movement.GetString("movement_type") == movementVoidReversal {
 			continue
 		}
 		delta, err := parseQtyMicros(movement.GetString("qty_change"))
@@ -1438,6 +1461,10 @@ func weightedAverageFromMovements(movements []*core.Record) (int64, int64, error
 }
 
 func insertStockMovement(txApp core.App, companyID, itemID, layerID, moveDate, movementType, sourceKind, sourceID, qtyText string, unitCost, value int64) error {
+	return saveStockMovement(txApp, companyID, itemID, layerID, moveDate, movementType, sourceKind, sourceID, qtyText, unitCost, value, "")
+}
+
+func saveStockMovement(txApp core.App, companyID, itemID, layerID, moveDate, movementType, sourceKind, sourceID, qtyText string, unitCost, value int64, reversalOf string) error {
 	seq, err := nextStockSequence(txApp, CollectionStockMovements, companyID, itemID)
 	if err != nil {
 		return err
@@ -1459,6 +1486,7 @@ func insertStockMovement(txApp core.App, companyID, itemID, layerID, moveDate, m
 	}
 	rec.Set("movement_date", moveDate)
 	rec.Set("movement_type", movementType)
+	rec.Set("reversal_of_movement", reversalOf)
 	rec.Set("source_kind", sourceKind)
 	rec.Set("source_id", sourceID)
 	rec.Set("qty_change", qtyText)

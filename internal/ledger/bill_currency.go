@@ -721,6 +721,20 @@ func buildBillPostingPlanInTx(
 		if acc == nil || accountDeleted(acc) || !acc.GetBool("is_active") {
 			return billPostingPlan{}, fmt.Errorf("%w: bill line account is unavailable", ErrInvalidDocument)
 		}
+		// Laravel BillPoster::effectiveDebitAccountId: a tracked item debits
+		// the inventory asset account instead of the chosen expense account.
+		if itemID := lr.GetString("item"); itemID != "" {
+			item, err := txApp.FindRecordById(CollectionItems, itemID)
+			if err != nil || item.GetString("company") != company.Id {
+				return billPostingPlan{}, fmt.Errorf("%w: bill item is unavailable", ErrInvalidDocument)
+			}
+			if item.GetBool("track_inventory") {
+				acc, err = resolveInventoryAssetAccount(txApp, company.Id, item)
+				if err != nil {
+					return billPostingPlan{}, err
+				}
+			}
+		}
 		if err := validateBillLineAccountCurrency(homeCurrency, effectiveCurrency, acc); err != nil {
 			return billPostingPlan{}, err
 		}

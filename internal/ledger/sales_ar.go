@@ -231,6 +231,7 @@ type CustomerReceiptResult struct {
 }
 
 type validatedDocLine struct {
+	salesReceiptLine   SalesReceiptLineDetails
 	account            *core.Record
 	accountPubID       int64
 	description        string
@@ -475,6 +476,11 @@ func (s *Service) PostInvoice(ctx context.Context, actor *access.Principal, comp
 		if err != nil {
 			return err
 		}
+		stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
+		if err != nil {
+			return err
+		}
+		jLines = append(jLines, stockLines...)
 		totalCents := inv.GetInt64("total_cents")
 
 		nowUTC := time.Now().UTC()
@@ -534,6 +540,9 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 		}
 
 		nowUTC := time.Now().UTC()
+		if err := reverseSaleStock(txApp, tenant.Company, "invoice", inv.Id, string(companyToday(tenant.Company, nowUTC))); err != nil {
+			return err
+		}
 		if jeID := inv.GetString("journal_entry"); jeID != "" {
 			if _, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void invoice "+inv.GetString("invoice_no"), nowUTC); err != nil {
 				return err
@@ -768,6 +777,11 @@ func (s *Service) PostCreditMemo(ctx context.Context, actor *access.Principal, c
 		if err != nil {
 			return err
 		}
+		stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
+		if err != nil {
+			return err
+		}
+		jLines = append(jLines, stockLines...)
 		totalCents := cm.GetInt64("total_cents")
 
 		nowUTC := time.Now().UTC()
@@ -826,6 +840,9 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 			return fmt.Errorf("%w: This credit memo has been refunded. Remove its refunds first, then void the credit memo.", ErrInvalidDocument)
 		}
 		nowUTC := time.Now().UTC()
+		if err := reverseSaleStock(txApp, tenant.Company, "credit_memo", cm.Id, string(companyToday(tenant.Company, nowUTC))); err != nil {
+			return err
+		}
 		if jeID := cm.GetString("journal_entry"); jeID != "" {
 			if _, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void credit memo "+cm.GetString("credit_memo_no"), nowUTC); err != nil {
 				return err
@@ -1761,6 +1778,10 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 }
 
 func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLineInput, invoice bool) ([]validatedDocLine, Cents, Cents, Cents, error) {
+	return validateDocLineTotals(txApp, companyID, inputs, invoice, false)
+}
+
+func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLineInput, invoice, allowZero bool) ([]validatedDocLine, Cents, Cents, Cents, error) {
 	out := make([]validatedDocLine, 0, len(inputs))
 	var subtotal, taxTotal Cents
 	for i, ln := range inputs {
@@ -1825,7 +1846,7 @@ func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLin
 	if invoice && subtotal <= 0 {
 		return nil, 0, 0, 0, ErrInvoiceTotal
 	}
-	if grand <= 0 {
+	if grand < 0 || (grand == 0 && !allowZero) {
 		return nil, 0, 0, 0, fmt.Errorf("%w: document total must be positive", ErrInvalidDocument)
 	}
 	return out, subtotal, taxTotal, grand, nil
@@ -1854,6 +1875,11 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		rec.Set("line_tax_cents", int64(ln.lineTax))
 		rec.Set("line_total_cents", int64(ln.lineTotal))
 		rec.Set("line_order", ln.lineOrder)
+		if collection == CollectionSalesReceiptLines {
+			rec.Set("service_date", ln.salesReceiptLine.ServiceDate)
+			rec.Set("line_discount_pct", ln.salesReceiptLine.DiscountPct)
+			rec.Set("line_discount_cents", ln.salesReceiptLine.DiscountCents)
+		}
 		if col.Fields.GetByName("item") != nil && ln.itemRecordID != "" {
 			rec.Set("item", ln.itemRecordID)
 		}
@@ -2142,23 +2168,27 @@ func loadDocLinesInTx(txApp core.App, companyID, collection, parentField, parent
 	}
 	out := make([]DocumentLineResult, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, DocumentLineResult{
-			ID:                 int64(r.GetFloat("public_id")),
-			AccountID:          lookupRecordPublicID(txApp, CollectionAccounts, r.GetString("account")),
-			ItemID:             lookupRecordPublicID(txApp, CollectionItems, r.GetString("item")),
-			TaxCodeID:          lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("tax_code")),
-			SecondaryTaxCodeID: lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("secondary_tax_code")),
-			Description:        r.GetString("description"),
-			Quantity:           r.GetString("quantity"),
-			UnitPriceCents:     Cents(int64(r.GetFloat("unit_price_cents"))),
-			LineSubtotalCents:  Cents(int64(r.GetFloat("line_subtotal_cents"))),
-			LineTaxCents:       Cents(int64(r.GetFloat("line_tax_cents"))),
-			SecondaryTaxCents:  Cents(int64(r.GetFloat("secondary_tax_cents"))),
-			LineTotalCents:     Cents(int64(r.GetFloat("line_total_cents"))),
-			LineOrder:          r.GetInt("line_order"),
-		})
+		out = append(out, projectDocumentLine(txApp, r))
 	}
 	return out, nil
+}
+
+func projectDocumentLine(txApp core.App, r *core.Record) DocumentLineResult {
+	return DocumentLineResult{
+		ID:                 int64(r.GetFloat("public_id")),
+		AccountID:          lookupRecordPublicID(txApp, CollectionAccounts, r.GetString("account")),
+		ItemID:             lookupRecordPublicID(txApp, CollectionItems, r.GetString("item")),
+		TaxCodeID:          lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("tax_code")),
+		SecondaryTaxCodeID: lookupRecordPublicID(txApp, CollectionTaxCodes, r.GetString("secondary_tax_code")),
+		Description:        r.GetString("description"),
+		Quantity:           r.GetString("quantity"),
+		UnitPriceCents:     Cents(int64(r.GetFloat("unit_price_cents"))),
+		LineSubtotalCents:  Cents(int64(r.GetFloat("line_subtotal_cents"))),
+		LineTaxCents:       Cents(int64(r.GetFloat("line_tax_cents"))),
+		SecondaryTaxCents:  Cents(int64(r.GetFloat("secondary_tax_cents"))),
+		LineTotalCents:     Cents(int64(r.GetFloat("line_total_cents"))),
+		LineOrder:          r.GetInt("line_order"),
+	}
 }
 
 func lookupRecordPublicID(txApp core.App, collection, recordID string) int64 {

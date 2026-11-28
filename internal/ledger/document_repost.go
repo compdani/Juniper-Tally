@@ -239,9 +239,6 @@ func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, li
 	if len(lineRecs) == 0 {
 		return nil, fmt.Errorf("%w: invoice has no lines", ErrInvalidDocument)
 	}
-	if err := refuseTrackedSaleLines(txApp, inv.GetString("company"), lineRecs); err != nil {
-		return nil, err
-	}
 	contactID := inv.GetString("contact")
 	number := inv.GetString("invoice_no")
 	jLines := make([]subledgerJournalLine, 0, len(lineRecs)+2)
@@ -282,9 +279,6 @@ func creditMemoJournalLines(txApp core.App, book *accountBook, cm *core.Record, 
 	totalCents := int64(cm.GetFloat("total_cents"))
 	if totalCents <= 0 {
 		return nil, ErrCreditMemoTotal
-	}
-	if err := refuseTrackedSaleLines(txApp, cm.GetString("company"), lineRecs); err != nil {
-		return nil, err
 	}
 	jLines := make([]subledgerJournalLine, 0, len(lineRecs)+2)
 	for _, lr := range lineRecs {
@@ -396,6 +390,14 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err != nil {
 		return err
 	}
+	if err := reverseSaleStock(txApp, tenant.Company, "invoice", inv.Id, ""); err != nil {
+		return err
+	}
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines = append(jLines, stockLines...)
 	if err := repostSubledgerJournal(txApp, tenant, journalID, invDate, "Invoice "+inv.GetString("invoice_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
@@ -459,6 +461,14 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err != nil {
 		return err
 	}
+	if err := reverseSaleStock(txApp, tenant.Company, "credit_memo", cm.Id, ""); err != nil {
+		return err
+	}
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines = append(jLines, stockLines...)
 	if err := repostSubledgerJournal(txApp, tenant, journalID, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}

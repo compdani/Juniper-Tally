@@ -2,7 +2,6 @@ package ledger_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/compdani/lineledger/internal/ledger"
@@ -208,7 +207,7 @@ func TestInvoiceAndCreditMemoLineTaxAndItems(t *testing.T) {
 		Lines: []ledger.DocumentLineInput{{
 			ItemID: tracked.ID, AccountID: accountPublicID(income), Description: "Widget", Quantity: "1", UnitPriceCents: 2500,
 		}},
-	}); !errors.Is(err, ledger.ErrInventoryTrackedSale) {
+	}); err != nil {
 		t.Fatalf("tracked item err = %v", err)
 	}
 

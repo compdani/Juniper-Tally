@@ -566,13 +566,6 @@ func (s *Service) FulfillSalesOrder(ctx context.Context, actor *access.Principal
 }
 
 func createDraftInvoiceInTx(txApp core.App, tenant *access.AuthorizedTenant, contact, order *core.Record, invoiceDate string, vlines []validatedDocLine, lineLinks []string) (InvoiceResult, error) {
-	itemIDs := make([]string, 0, len(vlines))
-	for _, ln := range vlines {
-		itemIDs = append(itemIDs, ln.itemRecordID)
-	}
-	if err := refuseTrackedSaleRecords(txApp, tenant.Company.Id, itemIDs); err != nil {
-		return InvoiceResult{}, err
-	}
 	col, err := txApp.FindCollectionByNameOrId(CollectionInvoices)
 	if err != nil {
 		return InvoiceResult{}, err

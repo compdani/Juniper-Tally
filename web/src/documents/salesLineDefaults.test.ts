@@ -33,7 +33,6 @@ describe('applyCatalogItem', () => {
       unit_price: '993.00',
       tax_code_id: 7,
       secondary_tax_code_id: 8,
-      tracked: false,
     })
 
     const priced = applyCatalogItem(
@@ -56,7 +55,7 @@ describe('applyCatalogItem', () => {
     })
   })
 
-  it('does not rewrite a tracked item line', () => {
+  it('applies catalog defaults to a tracked item', () => {
     const next = applyCatalogItem(
       {
         account_id: null,
@@ -68,7 +67,7 @@ describe('applyCatalogItem', () => {
       { ...item, track_inventory: true },
       centsToDecimalString,
     )
-    expect(next.tracked).toBe(true)
-    expect(next.description).toBe('')
+    expect(next.account_id).toBe(item.income_account_id)
+    expect(next.description).toBe(item.description)
   })
 })

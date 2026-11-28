@@ -958,6 +958,9 @@ func postDraftDepositInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return 0, err
 	}
+	if err := validateSalesReceiptDepositLines(txApp, tenant.Company.Id, rec.Id, lineRecs); err != nil {
+		return 0, err
+	}
 	total := int64(rec.GetFloat("amount_cents"))
 	if total == 0 {
 		return 0, &V1BankingFailure{Message: "A deposit needs at least one line and a total other than zero."}

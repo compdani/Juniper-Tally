@@ -1,19 +1,11 @@
 package ledger
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
-
-// ErrInventoryTrackedSale is returned when an invoice or credit memo line
-// names an item that tracks inventory. Laravel posts cost of goods sold from
-// the item's cost layers at the same time as the sale. The inventory service
-// can move stock for adjustments, but it does not return a sale-issue cost,
-// so the line is refused instead of posting a zero cost.
-var ErrInventoryTrackedSale = errors.New("inventory-tracked items cannot be sold until cost layers supply a cost of goods sold")
 
 type salesLineExtra struct {
 	itemRecordID    string
@@ -23,14 +15,6 @@ type salesLineExtra struct {
 	secondary       Cents
 }
 
-func trackedSaleError(publicID int64, name string) error {
-	label := strings.TrimSpace(name)
-	if label == "" {
-		label = "item"
-	}
-	return fmt.Errorf("%w: %w: item %d (%s) is inventory-tracked and cannot be sold until cost layers supply a cost of goods sold", ErrInvalidDocument, ErrInventoryTrackedSale, publicID, label)
-}
-
 // prepareSalesDocumentLines applies catalog defaults and calculates primary
 // and secondary tax on the same pre-tax subtotal. Secondary tax is not
 // compounded onto the primary tax. A priced line keeps its price and its tax
@@ -38,6 +22,10 @@ func trackedSaleError(publicID int64, name string) error {
 // The returned inputs carry the combined tax in LineTaxCents so the existing
 // validators see the total the poster will store.
 func prepareSalesDocumentLines(txApp core.App, companyID string, inputs []DocumentLineInput, creditMemo bool) ([]DocumentLineInput, []salesLineExtra, error) {
+	return prepareSalesLines(txApp, companyID, inputs, creditMemo, false)
+}
+
+func prepareSalesLines(txApp core.App, companyID string, inputs []DocumentLineInput, creditMemo, receipt bool) ([]DocumentLineInput, []salesLineExtra, error) {
 	prepared := make([]DocumentLineInput, len(inputs))
 	copy(prepared, inputs)
 	extras := make([]salesLineExtra, len(inputs))
@@ -54,9 +42,6 @@ func prepareSalesDocumentLines(txApp core.App, companyID string, inputs []Docume
 			if item == nil {
 				return nil, nil, fmt.Errorf("%w: item_id %d was not found", ErrInvalidDocument, ln.ItemID)
 			}
-			if err := validateSalesInventorySupport(txApp, item); err != nil {
-				return nil, nil, err
-			}
 			extra.itemRecordID = item.Id
 			if ln.AccountID == 0 {
 				accountID := lookupRecordPublicID(txApp, CollectionAccounts, item.GetString("income_account"))
@@ -72,7 +57,7 @@ func prepareSalesDocumentLines(txApp core.App, companyID string, inputs []Docume
 				}
 				ln.Description = desc
 			}
-			if !hadPrice && !hadTax {
+			if !receipt && !hadPrice && !hadTax {
 				price := int64(item.GetFloat("default_price_cents"))
 				if price != 0 {
 					ln.UnitPriceCents = Cents(price)
@@ -102,7 +87,7 @@ func prepareSalesDocumentLines(txApp core.App, companyID string, inputs []Docume
 			secondaryCode = code
 			extra.secondaryRecord = code.Id
 		}
-		if primaryCode == nil && secondaryCode == nil {
+		if receipt || (primaryCode == nil && secondaryCode == nil) {
 			extra.primary = ln.LineTaxCents
 			continue
 		}
@@ -214,40 +199,6 @@ func usableSalesDefaultIDs(txApp core.App, companyID, primaryRecordID, secondary
 		secondary = kept[1]
 	}
 	return primary, secondary
-}
-
-func refuseTrackedSaleLines(txApp core.App, companyID string, lines []*core.Record) error {
-	for _, line := range lines {
-		itemID := strings.TrimSpace(line.GetString("item"))
-		if itemID == "" {
-			continue
-		}
-		item, err := txApp.FindRecordById(CollectionItems, itemID)
-		if err != nil || item == nil || item.GetString("company") != companyID {
-			continue
-		}
-		if err := validateSalesInventorySupport(txApp, item); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func refuseTrackedSaleRecords(txApp core.App, companyID string, itemRecordIDs []string) error {
-	for _, itemID := range itemRecordIDs {
-		itemID = strings.TrimSpace(itemID)
-		if itemID == "" {
-			continue
-		}
-		item, err := txApp.FindRecordById(CollectionItems, itemID)
-		if err != nil || item == nil || item.GetString("company") != companyID {
-			continue
-		}
-		if err := validateSalesInventorySupport(txApp, item); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // salesTaxLegs posts each line's primary and secondary tax to that code's

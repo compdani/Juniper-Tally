@@ -1,4 +1,5 @@
 import { clientFor } from '@/auth/clients'
+import type { CatalogSalesItem } from '@/documents/salesLineDefaults'
 
 /**
  * Sales & AR (invoices, customer receipts) and Purchasing & AP (bills, bill
@@ -115,6 +116,76 @@ export interface CreditMemoResult extends CreditMemoSummary {
 
 export interface CreditMemoListResponse {
   items: CreditMemoSummary[]
+}
+
+export interface SalesReceiptLineInput extends DocumentLineInput {
+  service_date?: string
+  line_discount_pct?: string
+  line_discount_cents?: number
+}
+
+export interface SalesReceiptLine extends SalesReceiptLineInput, DocumentLineResult {
+  secondary_tax_cents?: number
+}
+
+export interface SalesReceiptWritePayload {
+  contact_id?: number
+  sales_receipt_no: string
+  receipt_date: string
+  deposit_to_account_id: number
+  payment_method_id?: number
+  reference: string
+  memo: string
+  post?: boolean
+  expected_updated?: string
+  lines: SalesReceiptLineInput[]
+}
+
+export interface SalesReceipt {
+  id: number
+  record_id: string
+  contact_id?: number
+  contact_name?: string
+  sales_receipt_no: string
+  receipt_date: string
+  deposit_to_account_id: number
+  payment_method_id?: number
+  reference: string
+  memo: string
+  status: DocumentStatus
+  currency_code?: string
+  subtotal_cents: number
+  tax_cents: number
+  total_cents: number
+  journal_entry_id?: number
+  updated: string
+  lines?: SalesReceiptLine[]
+}
+
+interface SalesReceiptLease {
+  token: string
+  version: string
+}
+
+export interface SalesReceiptOptions {
+  today: string
+  next_number: string
+  accounts: { id: number; code: string; name: string; type: string; subtype: string; active: boolean }[]
+  customers: { id: number; display_name: string; active: boolean; default_tax_code_id?: number }[]
+  payment_methods: { id: number; name: string; is_active: boolean }[]
+  tax_codes: { id: number; code: string; rate: string; is_active: boolean }[]
+  items: (CatalogSalesItem & { active: boolean })[]
+  bundle_components: { bundle_id: number; item_id: number; quantity: string }[]
+}
+
+export interface SalesReceiptsApi {
+  getSalesReceiptOptions(slug: string): Promise<SalesReceiptOptions>
+  listSalesReceipts(slug: string, filters?: { q?: string; status?: string }): Promise<{ items: SalesReceipt[] }>
+  getSalesReceipt(slug: string, id: number): Promise<SalesReceipt>
+  createSalesReceipt(slug: string, payload: SalesReceiptWritePayload): Promise<SalesReceipt>
+  updateSalesReceipt(slug: string, id: number, payload: SalesReceiptWritePayload, lease?: SalesReceiptLease): Promise<SalesReceipt>
+  runSalesReceiptAction(slug: string, id: number, action: DocumentAction, lease?: SalesReceiptLease): Promise<SalesReceipt>
+  deleteSalesReceipt(slug: string, id: number, lease?: SalesReceiptLease): Promise<void>
 }
 
 export interface ReceiptApplicationInput {
@@ -249,6 +320,143 @@ export interface AgingReport {
   totals: AgingTotals
 }
 
+export type PurchaseOrderStatus = 'open' | 'partial' | 'closed' | 'cancelled' | (string & {})
+
+export interface PurchaseOrderLineInput {
+  account_id: number
+  description: string
+  quantity: string
+  unit_price_cents: number
+  item_id?: number
+  tax_code_id?: number
+  secondary_tax_code_id?: number
+}
+
+export interface PurchaseOrderWritePayload {
+  contact_id: number
+  po_no?: string
+  po_date: string
+  expected_date?: string
+  terms_id?: number
+  memo?: string
+  vendor_message?: string
+  ship_to?: string
+  lines: PurchaseOrderLineInput[]
+}
+
+export interface PurchaseOrderLineResult {
+  id: number
+  account_id: number
+  item_id?: number
+  tax_code_id?: number
+  secondary_tax_code_id?: number
+  description: string
+  quantity: string
+  unit_price_cents: number
+  line_subtotal_cents: number
+  line_tax_cents: number
+  secondary_tax_cents: number
+  line_total_cents: number
+  line_order: number
+  qty_billed: string
+  qty_backordered: string
+}
+
+export interface PurchaseOrderResult {
+  id: number
+  record_id?: string
+  contact_id: number
+  po_no: string
+  po_date: string
+  expected_date?: string
+  terms_id?: number
+  status: PurchaseOrderStatus
+  subtotal_cents: number
+  tax_cents: number
+  total_cents: number
+  memo: string
+  vendor_message: string
+  ship_to: string
+  lines: PurchaseOrderLineResult[]
+  updated: string
+}
+
+export interface PurchaseOrderListResponse {
+  items: PurchaseOrderResult[]
+}
+
+export interface PurchaseOrderReceiveLine {
+  line_id: number
+  quantity: string
+}
+
+export type VendorCreditStatus = 'draft' | 'posted' | 'void' | (string & {})
+
+export interface VendorCreditLineInput {
+  account_id: number
+  description: string
+  quantity: string
+  unit_price_cents: number
+  service_date?: string
+  item_id?: number
+  tax_code_id?: number
+  secondary_tax_code_id?: number
+}
+
+export interface VendorCreditWritePayload {
+  contact_id: number
+  vendor_credit_no?: string
+  vendor_credit_date: string
+  currency_code?: string
+  fx_rate?: string
+  memo?: string
+  vendor_message?: string
+  lines: VendorCreditLineInput[]
+}
+
+export interface VendorCreditLineResult {
+  id: number
+  account_id: number
+  item_id?: number
+  tax_code_id?: number
+  secondary_tax_code_id?: number
+  description: string
+  service_date?: string
+  quantity: string
+  unit_price_cents: number
+  line_subtotal_cents: number
+  line_tax_cents: number
+  secondary_tax_cents: number
+  line_total_cents: number
+  line_order: number
+}
+
+export interface VendorCreditResult {
+  id: number
+  record_id?: string
+  contact_id: number
+  vendor_credit_no: string
+  vendor_credit_date: string
+  status: VendorCreditStatus
+  subtotal_cents: number
+  tax_cents: number
+  total_cents: number
+  currency_code?: string
+  fx_rate?: string
+  home_total_cents?: number
+  memo: string
+  vendor_message: string
+  journal_entry_id?: number
+  posted_at?: string
+  voided_at?: string
+  lines: VendorCreditLineResult[]
+  updated: string
+}
+
+export interface VendorCreditListResponse {
+  items: VendorCreditResult[]
+}
+
 export interface DocumentsApi {
   listInvoices(slug: string): Promise<InvoiceListResponse>
   createInvoice(slug: string, payload: InvoiceWritePayload): Promise<InvoiceResult>
@@ -275,6 +483,39 @@ export interface DocumentsApi {
     action: DocumentAction,
   ): Promise<BillPaymentResult>
   getAgingReport(slug: string, asOf: string, kind: AgingKind): Promise<AgingReport>
+  listPurchaseOrders(slug: string, status?: string): Promise<PurchaseOrderListResponse>
+  getPurchaseOrder(slug: string, id: number): Promise<PurchaseOrderResult>
+  createPurchaseOrder(slug: string, payload: PurchaseOrderWritePayload): Promise<PurchaseOrderResult>
+  updatePurchaseOrder(
+    slug: string,
+    id: number,
+    payload: PurchaseOrderWritePayload,
+  ): Promise<PurchaseOrderResult>
+  receivePurchaseOrder(
+    slug: string,
+    id: number,
+    lines: PurchaseOrderReceiveLine[],
+  ): Promise<BillResult>
+  runPurchaseOrderAction(
+    slug: string,
+    id: number,
+    action: 'cancel',
+  ): Promise<PurchaseOrderResult>
+  deletePurchaseOrder(slug: string, id: number): Promise<void>
+  listVendorCredits(slug: string): Promise<VendorCreditListResponse>
+  getVendorCredit(slug: string, id: number): Promise<VendorCreditResult>
+  createVendorCredit(slug: string, payload: VendorCreditWritePayload): Promise<VendorCreditResult>
+  updateVendorCredit(
+    slug: string,
+    id: number,
+    payload: VendorCreditWritePayload,
+  ): Promise<VendorCreditResult>
+  runVendorCreditAction(
+    slug: string,
+    id: number,
+    action: DocumentAction,
+  ): Promise<VendorCreditResult>
+  deleteVendorCredit(slug: string, id: number): Promise<void>
 }
 
 export interface DocumentsApiOptions {
@@ -352,7 +593,7 @@ export function lineSubtotalCents(unitPriceCents: number, quantity: string): num
   return Number(result)
 }
 
-export function createDocumentsApi(options: DocumentsApiOptions = {}): DocumentsApi {
+export function createDocumentsApi(options: DocumentsApiOptions = {}): DocumentsApi & SalesReceiptsApi {
   const baseURL = options.baseUrl ?? ''
 
   function staffToken(): string | null {
@@ -391,9 +632,10 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
     return payload as T
   }
 
-  function json<T>(path: string, method: string, body?: unknown): Promise<T> {
+  function json<T>(path: string, method: string, body?: unknown, lease?: SalesReceiptLease): Promise<T> {
     return request<T>(path, {
       method,
+      ...(lease ? { headers: { 'X-Edit-Lock-Token': lease.token, 'X-Edit-Lock-Version': lease.version } } : {}),
       ...(body === undefined ? {} : { body: body as BodyInit }),
     })
   }
@@ -430,6 +672,38 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
 
     runCreditMemoAction(slug, id, action) {
       return json<CreditMemoResult>(actionPath(slug, 'credit-memos', id, action), 'POST')
+    },
+
+    getSalesReceiptOptions(slug) {
+      return request(documentPath(slug, 'sales-receipts/options'))
+    },
+
+    listSalesReceipts(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      const path = documentPath(slug, 'sales-receipts')
+      return request(query.size ? `${path}?${query}` : path)
+    },
+
+    getSalesReceipt(slug, id) {
+      return request(documentPath(slug, 'sales-receipts', id))
+    },
+
+    createSalesReceipt(slug, payload) {
+      return json(documentPath(slug, 'sales-receipts'), 'POST', payload)
+    },
+
+    updateSalesReceipt(slug, id, payload, lease) {
+      return json(documentPath(slug, 'sales-receipts', id), 'PUT', payload, lease)
+    },
+
+    runSalesReceiptAction(slug, id, action, lease) {
+      return json(actionPath(slug, 'sales-receipts', id, action), 'POST', undefined, lease)
+    },
+
+    deleteSalesReceipt(slug, id, lease) {
+      return json(documentPath(slug, 'sales-receipts', id), 'DELETE', undefined, lease)
     },
 
     createCustomerReceipt(slug, payload) {
@@ -471,6 +745,76 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       const query = new URLSearchParams({ kind, as_of: asOf })
       return request<AgingReport>(`${companyBase(slug)}/reports/aging?${query.toString()}`)
     },
+
+    listPurchaseOrders(slug, status) {
+      const base = documentPath(slug, 'purchase-orders')
+      const path = status ? `${base}?${new URLSearchParams({ status }).toString()}` : base
+      return request<PurchaseOrderListResponse>(path)
+    },
+
+    getPurchaseOrder(slug, id) {
+      return request<PurchaseOrderResult>(documentPath(slug, 'purchase-orders', id))
+    },
+
+    createPurchaseOrder(slug, payload) {
+      return json<PurchaseOrderResult>(documentPath(slug, 'purchase-orders'), 'POST', payload)
+    },
+
+    updatePurchaseOrder(slug, id, payload) {
+      return json<PurchaseOrderResult>(
+        documentPath(slug, 'purchase-orders', id),
+        'PUT',
+        payload,
+      )
+    },
+
+    receivePurchaseOrder(slug, id, lines) {
+      return json<BillResult>(`${documentPath(slug, 'purchase-orders', id)}/actions/receive`, 'POST', {
+        lines,
+      })
+    },
+
+    runPurchaseOrderAction(slug, id, action) {
+      return json<PurchaseOrderResult>(
+        `${documentPath(slug, 'purchase-orders', id)}/actions/${action}`,
+        'POST',
+      )
+    },
+
+    async deletePurchaseOrder(slug, id) {
+      await request<null>(documentPath(slug, 'purchase-orders', id), { method: 'DELETE' })
+    },
+
+    listVendorCredits(slug) {
+      return request<VendorCreditListResponse>(documentPath(slug, 'vendor-credits'))
+    },
+
+    getVendorCredit(slug, id) {
+      return request<VendorCreditResult>(documentPath(slug, 'vendor-credits', id))
+    },
+
+    createVendorCredit(slug, payload) {
+      return json<VendorCreditResult>(documentPath(slug, 'vendor-credits'), 'POST', payload)
+    },
+
+    updateVendorCredit(slug, id, payload) {
+      return json<VendorCreditResult>(
+        documentPath(slug, 'vendor-credits', id),
+        'PUT',
+        payload,
+      )
+    },
+
+    runVendorCreditAction(slug, id, action) {
+      return json<VendorCreditResult>(
+        `${documentPath(slug, 'vendor-credits', id)}/actions/${action}`,
+        'POST',
+      )
+    },
+
+    async deleteVendorCredit(slug, id) {
+      await request<null>(documentPath(slug, 'vendor-credits', id), { method: 'DELETE' })
+    },
   }
 }
 
@@ -500,4 +844,4 @@ function errorMessage(payload: unknown, status: number): string {
 }
 
 /** Default client bound to the same-origin staff session. */
-export const documentsApi: DocumentsApi = createDocumentsApi()
+export const documentsApi = createDocumentsApi()

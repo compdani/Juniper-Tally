@@ -26,11 +26,12 @@ var bankingAuthOptions = access.CompanyAuthOptions{
 // BankingLineInput is one deposit or cheque line (signed AmountCents allowed on
 // deposits for bank fees/adjustments; positive on cheques).
 type BankingLineInput struct {
-	AccountID   int64  `json:"account_id"`
-	ContactID   int64  `json:"contact_id,omitempty"`
-	Description string `json:"description"`
-	AmountCents Cents  `json:"amount_cents"`
-	TaxCents    Cents  `json:"tax_cents,omitempty"`
+	AccountID      int64  `json:"account_id"`
+	ContactID      int64  `json:"contact_id,omitempty"`
+	Description    string `json:"description"`
+	AmountCents    Cents  `json:"amount_cents"`
+	TaxCents       Cents  `json:"tax_cents,omitempty"`
+	SalesReceiptID int64  `json:"sales_receipt_id,omitempty"`
 }
 
 // DepositInput creates a draft bank deposit.
@@ -134,10 +135,42 @@ func (s *Service) SaveDeposit(ctx context.Context, actor *access.Principal, comp
 		type resolvedLine struct {
 			acc     *core.Record
 			contact string
+			receipt string
 			input   BankingLineInput
 		}
 		resolved := make([]resolvedLine, 0, len(input.Lines))
+		resultLines := make([]BankingLineInput, 0, len(input.Lines))
+		seen := make(map[string]bool)
 		for i, ln := range input.Lines {
+			var receiptID string
+			if ln.SalesReceiptID != 0 {
+				receipt, err := findCompanyRecordByPublicID(txApp, CollectionSalesReceipts, tenant.Company.Id, ln.SalesReceiptID)
+				if err != nil {
+					return fmt.Errorf("%w: sales receipt %d cannot be found", ErrInvalidDocument, ln.SalesReceiptID)
+				}
+				if seen[receipt.Id] {
+					return fmt.Errorf("%w: sales receipt %s appears twice on this deposit", ErrInvalidDocument, receipt.GetString("sales_receipt_no"))
+				}
+				seen[receipt.Id] = true
+				if err := ensureSalesReceiptUndeposited(txApp, tenant.Company.Id, receipt); err != nil {
+					return err
+				}
+				account, amount, err := salesReceiptDepositValue(txApp, tenant.Company.Id, receipt)
+				if err != nil {
+					return err
+				}
+				if (ln.AmountCents != 0 && ln.AmountCents != amount) || (ln.AccountID != 0 && ln.AccountID != account.GetInt64("public_id")) {
+					return fmt.Errorf("%w: use the sales receipt's amount and Undeposited Funds account", ErrInvalidDocument)
+				}
+				if effectiveAccountCurrency(tenant.Company, bankAcc) != normalizedCompanyHomeCurrency(tenant.Company) {
+					return fmt.Errorf("%w: select a home-currency bank account for Undeposited Funds", ErrInvalidDocument)
+				}
+				ln.AccountID, ln.AmountCents = account.GetInt64("public_id"), amount
+				if ln.Description == "" {
+					ln.Description = "Sales receipt " + receipt.GetString("sales_receipt_no")
+				}
+				receiptID = receipt.Id
+			}
 			if ln.AmountCents == 0 {
 				return fmt.Errorf("%w: deposit line %d amount cannot be zero", ErrInvalidDocument, i+1)
 			}
@@ -157,7 +190,8 @@ func (s *Service) SaveDeposit(ctx context.Context, actor *access.Principal, comp
 			if err != nil {
 				return fmt.Errorf("%w: deposit total overflow", ErrInvalidDocument)
 			}
-			resolved = append(resolved, resolvedLine{acc: acc, contact: contactID, input: ln})
+			resolved = append(resolved, resolvedLine{acc: acc, contact: contactID, receipt: receiptID, input: ln})
+			resultLines = append(resultLines, ln)
 		}
 		// A negative net is money out (refunds larger than the receipts). Only a
 		// zero total is refused, matching DepositPoster.
@@ -210,6 +244,7 @@ func (s *Service) SaveDeposit(ctx context.Context, actor *access.Principal, comp
 			lr.Set("public_id", lPub)
 			lr.Set("company", tenant.Company.Id)
 			lr.Set("deposit", rec.Id)
+			lr.Set("sales_receipt", rl.receipt)
 			lr.Set("account", rl.acc.Id)
 			if rl.contact != "" {
 				lr.Set("contact", rl.contact)
@@ -230,7 +265,7 @@ func (s *Service) SaveDeposit(ctx context.Context, actor *access.Principal, comp
 			AmountCents:   total,
 			Memo:          strings.TrimSpace(input.Memo),
 			Status:        "draft",
-			Lines:         input.Lines,
+			Lines:         resultLines,
 			Updated:       rec.GetString("updated"),
 		}
 		return nil
@@ -752,6 +787,8 @@ func sourceDocumentCollection(kind string) string {
 		return CollectionCreditMemos
 	case "customer_receipt":
 		return CollectionCustomerReceipts
+	case salesReceiptSource:
+		return CollectionSalesReceipts
 	case "bill":
 		return CollectionBills
 	case "bill_payment":

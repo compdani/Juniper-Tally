@@ -50,6 +50,7 @@ type BillInput struct {
 	Memo            string              `json:"memo"`
 	CurrencyCode    string              `json:"currency_code,omitempty"`
 	FXRate          string              `json:"fx_rate,omitempty"`
+	PurchaseOrderID int64               `json:"purchase_order_id,omitempty"`
 	IdempotencyKey  string              `json:"idempotency_key,omitempty"`
 	Lines           []DocumentLineInput `json:"lines"`
 }
@@ -71,6 +72,7 @@ type BillResult struct {
 	CurrencyCode    string               `json:"currency_code,omitempty"`
 	FXRate          string               `json:"fx_rate,omitempty"`
 	HomeTotalCents  *Cents               `json:"home_total_cents,omitempty"`
+	PurchaseOrderID int64                `json:"purchase_order_id,omitempty"`
 	Memo            string               `json:"memo"`
 	JournalEntryID  int64                `json:"journal_entry_id,omitempty"`
 	Lines           []DocumentLineResult `json:"lines"`
@@ -274,6 +276,13 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 			rec.Set("status", "draft")
 			rec.Set("amount_paid_cents", 0)
 			rec.Set("is_opening_balance", false)
+			if input.PurchaseOrderID != 0 {
+				order, err := findCompanyRecordByPublicID(txApp, CollectionPurchaseOrders, tenant.Company.Id, input.PurchaseOrderID)
+				if err != nil || isRecordSoftDeleted(order) {
+					return fmt.Errorf("%w: purchase_order_id %d was not found", ErrInvalidDocument, input.PurchaseOrderID)
+				}
+				rec.Set("purchase_order", order.Id)
+			}
 		}
 
 		if rec.GetString("journal_entry") != "" {
@@ -425,6 +434,9 @@ func (s *Service) PostBill(ctx context.Context, actor *access.Principal, company
 		if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, jeRec.Id, plan); err != nil {
 			return err
 		}
+		if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
+			return err
+		}
 
 		bill.Set("subtotal_cents", int64(plan.subtotalForeign))
 		bill.Set("tax_cents", int64(plan.taxForeign))
@@ -511,6 +523,10 @@ func (s *Service) VoidBill(ctx context.Context, actor *access.Principal, company
 		}
 		if livePaid != 0 {
 			return fmt.Errorf("%w: void applied bill payments before voiding bill %d", ErrDocumentConflict, billPublicID)
+		}
+
+		if err := reverseBillStockInTx(txApp, tenant.Company, bill); err != nil {
+			return err
 		}
 
 		nowUTC := time.Now().UTC()
@@ -1602,6 +1618,7 @@ func recomputeBillPaymentStateInTx(txApp core.App, companyID, billRecID string) 
 
 func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (BillResult, error) {
 	contactPubID := lookupRecordPublicID(txApp, CollectionContacts, bill.GetString("contact"))
+	purchaseOrderID := lookupRecordPublicID(txApp, CollectionPurchaseOrders, bill.GetString("purchase_order"))
 	jePubID := lookupRecordPublicID(txApp, CollectionJournalEntries, bill.GetString("journal_entry"))
 	lines, err := loadDocLinesInTx(txApp, companyID, CollectionBillLines, "bill", bill.Id)
 	if err != nil {
@@ -1628,6 +1645,7 @@ func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (Bi
 		CurrencyCode:    strings.ToUpper(strings.TrimSpace(bill.GetString("currency_code"))),
 		FXRate:          strings.TrimSpace(bill.GetString("fx_rate")),
 		HomeTotalCents:  homeTotal,
+		PurchaseOrderID: purchaseOrderID,
 		Memo:            bill.GetString("memo"),
 		JournalEntryID:  jePubID,
 		Lines:           lines,

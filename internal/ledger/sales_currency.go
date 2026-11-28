@@ -102,6 +102,11 @@ func convertSalesPosting(tx core.App, company *core.Record, book *accountBook, d
 		return nil, err
 	}
 	lines[controlIndex].account = control
+	return convertSaleJournalCurrency(tx, company, document, date, lines, controlIndex)
+}
+
+func convertSaleJournalCurrency(tx core.App, company, document *core.Record, date DateOnly, lines []subledgerJournalLine, controlIndex int) ([]subledgerJournalLine, error) {
+	currency := document.GetString("currency_code")
 	if isCompanyHomeCurrency(company, currency) {
 		return lines, nil
 	}

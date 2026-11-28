@@ -24,6 +24,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 
 ## 0. Bookkeeping (do first and keep current)
 
+- [ ] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
 - [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.
 - [x] Refresh the "Implementation status" table in the migration plan. Rows 30–39 and 50–56 don't reflect Phase 3–4 progress.
 - [x] Add a CI job that reports the manifest status counts per run, so progress is visible.
@@ -82,14 +83,17 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Item types, packages/components, product account defaults and the staff tax-default editor.
 - [ ] Decide whether to keep Laravel's duplicate-SKU behavior.
 - [x] FIFO and weighted-average stock layers, stock adjustments with void, valuation/history queries and stock-to-ledger comparison.
-- [ ] Post tracked item and bundle sales against component stock and cost layers.
+- [x] Post tracked item and bundle sales against component stock and cost layers.
 - [x] REST v1 `stock-adjustments` (6 operations).
 
 ## 5. Sales and AR (item 33)
 
 Staff APIs exist for invoices, credit memos and customer receipts, with Vue invoices and credit-memo screens. Credit-memo lines accept a quantity from -1,000,000 to 1,000,000 (the staff form allows 0; the API refuses 0). A memo whose pre-tax subtotal, or tax-inclusive total, is zero or less is refused before it is saved. A negative-quantity line posts as a credit to its account.
 
-- [ ] Estimates and conversion, sales orders with fulfil/cancel, and sales receipts (`web.estimates.*`, `web.sales-orders.*`, `web.sales-receipts.*`).
+- [x] Estimates and conversion (`web.estimates.*`): list/create/edit/show screens at the Laravel paths, discounted lines with primary and secondary sales tax, accept/reject/expiry, soft delete, a staff edit lease, and conversion into a draft invoice or open sales order through the existing document services.
+- [ ] Sales order screens with fulfilment and cancellation (`web.sales-orders.*`).
+- [x] Sales receipt list, create, show, and edit screens, staff posting and void, and draft soft deletion.
+- [ ] Sales receipt print and PDF (`web.sales-receipts.print`, `export.document-sales-receipt-pdf`).
 - [ ] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
 - [x] Scheduled reminder tier selection, consent recheck, and durable SMTP dispatch.
 - [ ] Invoice templates and layout, share/print/email, statements and the reminder worklist (`web.invoice-templates.*`, `web.reminders.*`).
@@ -99,7 +103,7 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [x] Manual recurring generation ("Generate now") for journal, invoice and bill schedules with the scheduled job's occurrence uniqueness and posting modes, plus generated-entry/document lists and status-only pause/resume.
 - [ ] Invoice PDF and portal payment links in automated email.
 - [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
-- [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Inventory-tracked items are refused until cost layers can supply a cost of goods sold.
+- [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Tracked items and bundle components post inventory and cost of goods sold. Credit memos return tracked items.
 - [x] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the same signed Go line validator: a negative line stores a negative subtotal and tax, and invoice/bill posting flips the income or expense leg and both tax legs. REST v1 invoices accept the negative bound and refuse a net credit with `422` on `lines`; REST v1 bills and sales orders keep Laravel's `min:0` request rule while their save actions accept dated discounts from the staff screen.
 - [x] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections. Invoice, credit-memo, receipt, bill, bill-payment, sales-order and transfer drafts keep their numbers; staff lists, REST v1, aging, applications, fulfillment, leases, integrity and QuickBooks reconstruction ignore them.
 
@@ -107,7 +111,8 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 
 Bills, foreign bills, bill payments with realized FX, and expenses are done.
 
-- [ ] Purchase orders and receipt-to-bill conversion, and vendor credits (`web.purchase-orders.*`, `web.vendor-credits.*`).
+- [ ] Port InvoiceReconciler and BillReconciler: `reconciled_cents` on invoices and bills, closing document balances the ledger already settled outside payments (write-off journals, vendor credits and credit memos netted in the GL) without posting, never below the contact's GL balance, and `releaseExcessReconciliation` when a credit memo, vendor credit or cheque is voided.
+- [x] Purchase orders and receipt-to-bill conversion, and vendor credits (`web.purchase-orders.*`, `web.vendor-credits.*`).
 - [ ] Employee reimbursements, including foreign ones (`web.reimbursements.*`).
 - [x] Per-line bill tax codes and agency attribution, including recoverable foreign input tax. Uncoded foreign bill tax stays outside returns.
 - [x] Foreign unapplied amounts and third-currency funding in AR and AP posting services and REST v1.
@@ -147,6 +152,7 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 - [x] Payroll posting account backfill.
 - [x] Keep employee tax IDs encrypted at rest and out of logs.
 - [ ] US payroll (federal/state withholding, FICA, W-2) — after parity.
+- [ ] After parity: make the company accounting basis (`settings.accounting_basis`, set in company setup and settings; Laravel has no such setting) the default cash/accrual basis for reports, still overridable per report.
 
 ## 10. Tax and statutory (item 38)
 
@@ -166,7 +172,9 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Staff contact statements, Vendor Activity, Unattributed AR, directory lists and Profit Insights with Laravel golden comparisons.
 - [x] Staff saved reports, favourites, management package execution and combined statements with live access checks.
 - [x] CSV and XLSX downloads for staff reports available through the report engine, including saved and combined reports.
-- [ ] Complete the catalog with open purchase orders, membership and fundraising reports, and sales receipt and vendor credit activity in the sales and purchase reports.
+- [ ] Complete the report catalog with membership and fundraising reports.
+- [x] Open purchase orders report and vendor credit activity in purchase reports.
+- [x] Include pay-now sales in Sales by Customer, Sales by Customer (Detail), and Sales by Item.
 - [x] Generic Vue report catalog and viewer at the Laravel report paths, with URL filters, drill-through and CSV/XLSX exports.
 - [x] Laravel golden comparisons for nonprofit statement presentation, forecast detail and the audit log.
 - [x] Inline PDF printing for available reports in the Laravel print registry (`web.reports.print`).

@@ -399,10 +399,16 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
+	if err := reverseBillStockInTx(txApp, tenant.Company, bill); err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, billDate, "Bill "+bill.GetString("bill_no"), plan.jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
 	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, journalID, plan); err != nil {
+		return err
+	}
+	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
 		return err
 	}
 	if plan.isForeign {

@@ -24,6 +24,7 @@ const transfersPath = computed(() => companyPath('transfers'))
 const inventoryPath = computed(() => companyPath('inventory'))
 const invoicesPath = computed(() => companyPath('sales/invoices'))
 const creditMemosPath = computed(() => companyPath('sales/credit-memos'))
+const estimatesPath = computed(() => companyPath('estimates'))
 const billsPath = computed(() => companyPath('purchases/bills'))
 const expensesPath = computed(() => companyPath('expenses'))
 const reportsPath = computed(() => companyPath('reports'))
@@ -122,12 +123,27 @@ function roleLabel(role: string): string {
         <span class="mt-1 block text-sm text-muted-foreground">{{ t('invoicesHomeNote') }}</span>
       </RouterLink>
       <RouterLink
+        :to="companyPath('sales-receipts')"
+        class="block rounded-lg border border-border bg-card px-4 py-4 hover:bg-muted"
+      >
+        <span class="font-medium text-primary underline-offset-2 hover:underline">{{ t('salesReceiptsTitle') }}</span>
+        <span class="mt-1 block text-sm text-muted-foreground">{{ t('salesReceiptsHomeNote') }}</span>
+      </RouterLink>
+      <RouterLink
         :to="creditMemosPath"
         class="block rounded-lg border border-border bg-card px-4 py-4 hover:bg-muted"
         data-testid="credit-memos-link"
       >
         <span class="font-medium text-primary underline-offset-2 hover:underline">{{ t('creditMemosLink') }}</span>
         <span class="mt-1 block text-sm text-muted-foreground">{{ t('creditMemosHomeNote') }}</span>
+      </RouterLink>
+      <RouterLink
+        :to="estimatesPath"
+        class="block rounded-lg border border-border bg-card px-4 py-4 hover:bg-muted"
+        data-testid="estimates-link"
+      >
+        <span class="font-medium text-primary underline-offset-2 hover:underline">{{ t('estimatesLink') }}</span>
+        <span class="mt-1 block text-sm text-muted-foreground">{{ t('estimatesHomeNote') }}</span>
       </RouterLink>
       <RouterLink
         :to="billsPath"

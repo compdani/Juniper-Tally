@@ -112,6 +112,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700125_vendor_1099_tracking.go",
 		"1795700126_saved_reports.go",
 		"1795700127_report_email_schedules.go",
+		"1795700128_stock_movement_reversal_links.go",
+		"1795700129_sales_receipts.go",
 		"1795700200_phase4_invoice_customer_po.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700202_phase4_credit_memo_edit_locks.go",
@@ -121,7 +123,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700206_phase4_recurring_edit_locks.go",
 		"1795700207_phase4_draft_soft_deletes.go",
 		"1795700208_company_settings.go",
+		"1795700209_purchase_orders_vendor_credits.go",
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700301_phase4_estimates.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -362,7 +366,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700301_phase4_estimates.go",
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700209_purchase_orders_vendor_credits.go",
 		"1795700208_company_settings.go",
 		"1795700207_phase4_draft_soft_deletes.go",
 		"1795700206_phase4_recurring_edit_locks.go",
@@ -372,6 +378,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700202_phase4_credit_memo_edit_locks.go",
 		"1795700201_phase4_invoice_edit_locks.go",
 		"1795700200_phase4_invoice_customer_po.go",
+		"1795700129_sales_receipts.go",
+		"1795700128_stock_movement_reversal_links.go",
 		"1795700127_report_email_schedules.go",
 		"1795700126_saved_reports.go",
 		"1795700125_vendor_1099_tracking.go",

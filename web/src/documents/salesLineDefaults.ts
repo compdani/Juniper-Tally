@@ -13,7 +13,7 @@ export interface CatalogSalesItem {
   default_price_cents: number
   default_tax_code_id?: number
   default_secondary_tax_code_id?: number
-  track_inventory: boolean
+  track_inventory?: boolean
 }
 
 export interface SalesLineDefaults {
@@ -37,11 +37,8 @@ export function applyCatalogItem<T extends SalesLineDefaults>(
   line: T,
   item: CatalogSalesItem,
   priceText: (cents: number) => string,
-): T & { tracked: boolean } {
-  if (item.track_inventory) {
-    return { ...line, tracked: true }
-  }
-  const next: T & { tracked: boolean } = { ...line, tracked: false }
+): T {
+  const next = { ...line }
   if (item.income_account_id) {
     next.account_id = item.income_account_id
   }

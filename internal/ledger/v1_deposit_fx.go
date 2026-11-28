@@ -18,8 +18,6 @@ import (
 //     the rate is not locked on the document. Post and repost each resolve the
 //     PocketBase rate for the deposit date (tenant override, then shared).
 //   - the v1 payload has no per-deposit rate override.
-//   - sales-receipt source lines are not on v1 deposit lines; the undeposited
-//     funds guard covers customer receipts.
 //   - a leg whose home cents round to zero cannot be posted. The shared
 //     sub-ledger poster rejects a zero-amount line, and dropping the leg would
 //     leave the foreign memo short of the bank line.
@@ -79,7 +77,7 @@ func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book 
 		return nil, depositFXStamp{}, err
 	}
 	for _, lr := range lineRecs {
-		if strings.TrimSpace(lr.GetString("customer_receipt")) != "" {
+		if strings.TrimSpace(lr.GetString("customer_receipt")) != "" || lr.GetString("sales_receipt") != "" {
 			return nil, depositFXStamp{}, &V1BankingFailure{Message: "A foreign-currency deposit cannot batch Undeposited Funds receipts; deposit foreign receipts directly to the bank."}
 		}
 	}

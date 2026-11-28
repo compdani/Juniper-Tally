@@ -20,6 +20,17 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 	base := APIPrefix + "/companies/{slug}"
 
 	// Deposits
+	r.GET(base+"/deposits/undeposited-sales-receipts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		items, err := ledger.UndepositedSalesReceipts(e.App, tenant.Company.Id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
 	r.GET(base+"/deposits", func(e *core.RequestEvent) error {
 		return listSubledgerDocs(e, policy, auth.SectionBanking, ledger.CollectionDeposits, "deposit_no,deposit_date,amount_cents,status,memo,updated")
 	})

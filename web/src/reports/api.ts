@@ -31,6 +31,15 @@ export interface DepositLineInput {
   tax_cents?: number
 }
 
+export interface UndepositedSalesReceipt {
+  id: number
+  sales_receipt_no: string
+  receipt_date: string
+  contact_name: string
+  payment_method: string
+  amount_cents: number
+}
+
 export interface DepositSummary {
   id: number
   /** Native PocketBase id used by the staff edit lease. */
@@ -54,7 +63,7 @@ export interface DepositWritePayload {
   deposit_no?: string
   deposit_date: string
   memo?: string
-  lines: DepositLineInput[]
+  lines: (DepositLineInput | { sales_receipt_id: number })[]
 }
 
 export interface DepositListResponse {
@@ -260,6 +269,7 @@ type ActionLease = { token: string; version: string }
 
 export interface ReportsApi {
   listDeposits(slug: string): Promise<DepositListResponse>
+  listUndepositedSalesReceipts?(slug: string): Promise<{ items: UndepositedSalesReceipt[] }>
   createDeposit(slug: string, payload: DepositWritePayload): Promise<DepositResult>
   runDepositAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<DepositResult>
   listCheques(slug: string): Promise<ChequeListResponse>
@@ -368,6 +378,10 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
   }
 
   return {
+    listUndepositedSalesReceipts(slug) {
+      return request(`${companyBase(slug)}/deposits/undeposited-sales-receipts`)
+    },
+
     listDeposits(slug) {
       return request<DepositListResponse>(documentPath(slug, 'deposits'))
     },

@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -41,7 +42,9 @@ func mapLedgerDocumentError(err error) error {
 		}}
 	case errors.Is(err, ledger.ErrDocumentConflict):
 		return &clientError{409, ledgerDocumentMessage(err)}
-	case errors.Is(err, ledger.ErrInventoryTrackedSale):
+	case errors.Is(err, ledger.ErrInsufficientStock):
+		return &clientError{http.StatusUnprocessableEntity, "Insufficient stock to complete this transaction."}
+	case errors.Is(err, ledger.ErrInvalidInventory), errors.Is(err, ledger.ErrInventoryConflict):
 		return &validationError{map[string][]string{
 			"lines": {ledgerDocumentMessage(err)},
 		}}

@@ -32,6 +32,11 @@ var creditMemos = documentSource{
 	"'posted'", "line_subtotal_cents", "l.quantity", -1,
 }
 
+var payNowSales = documentSource{
+	"sales_receipts", "sales_receipt_lines", "sales_receipt", "receipt_date", "sales_receipt_no", "Sales receipt", "contact",
+	"'posted'", "line_subtotal_cents", "l.quantity", 1,
+}
+
 var bills = documentSource{
 	"bills", "bill_lines", "bill", "bill_date", "bill_no", "Bill", "contact",
 	"'posted', 'partial', 'paid'", "line_subtotal_cents", "l.quantity", 1,
@@ -40,6 +45,11 @@ var bills = documentSource{
 var expenses = documentSource{
 	"expenses", "expense_lines", "expense", "expense_date", "expense_no", "Expense", "payee_contact",
 	"'posted'", "amount_cents", "0", 1,
+}
+
+var vendorCredits = documentSource{
+	"vendor_credits", "vendor_credit_lines", "vendor_credit", "vendor_credit_date", "vendor_credit_no", "Vendor credit", "contact",
+	"'posted'", "line_subtotal_cents", "l.quantity", -1,
 }
 
 func postedDocumentPredicate(app core.App, source documentSource, alias string) (string, error) {
@@ -62,7 +72,11 @@ type dimensionRow struct {
 }
 
 func SalesSummary(group string) Builder {
-	return dimensionSummary([]documentSource{invoices, creditMemos}, group)
+	sources := []documentSource{invoices, creditMemos}
+	if group != "sales_rep" {
+		sources = append(sources, payNowSales)
+	}
+	return dimensionSummary(sources, group)
 }
 
 func PurchaseSummary(group string) Builder {
@@ -70,6 +84,9 @@ func PurchaseSummary(group string) Builder {
 	if group == "contact" {
 		sources = append(sources, expenses)
 	}
+	// Vendor credits net against purchases, mirroring
+	// SalesPurchaseReportBuilder::purchasesByDimension.
+	sources = append(sources, vendorCredits)
 	return dimensionSummary(sources, group)
 }
 
@@ -95,6 +112,9 @@ func dimensionSummary(sources []documentSource, group string) Builder {
 func groupDocumentLines(ctx context.Context, app core.App, company string, sources []documentSource, group string, p Parameters) (map[int64]dimensionRow, error) {
 	result := make(map[int64]dimensionRow)
 	for _, source := range sources {
+		if source == payNowSales && (p.Class != 0 || p.Location != 0 || p.Fund != 0) {
+			continue
+		}
 		groupRelation, table, label, fallback := "d."+source.contact, "contacts", "display_name", "No contact"
 		switch group {
 		case "item":
@@ -286,7 +306,7 @@ type salesDocumentRow struct {
 
 func SalesCustomerDetail(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 	var documents []salesDocumentRow
-	for _, source := range []documentSource{invoices, creditMemos} {
+	for _, source := range []documentSource{invoices, creditMemos, payNowSales} {
 		filter, err := postedDocumentPredicate(app, source, "d")
 		if err != nil {
 			return nil, err
@@ -328,7 +348,12 @@ func SalesCustomerDetail(ctx context.Context, app core.App, tenant *access.Autho
 		}
 		values := map[string]any{"contact_id": row.ContactID, "contact": row.ContactName, "date": row.Date,
 			"type": row.Source.label, "no": row.Number, "amount_cents": amount}
-		table.Rows = append(table.Rows, Row{Values: values, Drills: documentDrill(tenant.Company.GetString("slug"), row.JournalID)})
+		slug := tenant.Company.GetString("slug")
+		drills := documentDrill(slug, row.JournalID)
+		if row.Source == payNowSales {
+			drills = map[string]Drill{"no": companyDrill(slug, "/sales-receipts/"+strconv.FormatInt(row.ID, 10), nil)}
+		}
+		table.Rows = append(table.Rows, Row{Values: values, Drills: drills})
 	}
 	table.Totals = map[string]any{"amount_cents": total}
 	return []Table{table}, nil
@@ -484,4 +509,57 @@ func documentDrill(slug string, journalID int64) map[string]Drill {
 		return nil
 	}
 	return map[string]Drill{"no": companyDrill(slug, "/journal-entries/"+strconv.FormatInt(journalID, 10), nil)}
+}
+
+// OpenPurchaseOrders lists purchase orders that are still open or partially
+// received, newest first. It mirrors Laravel's openPurchaseOrders source query:
+// stored status open/partial, live (not soft-deleted) orders, with the vendor
+// name and totals.
+func OpenPurchaseOrders(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	type row struct {
+		ID           int64        `db:"doc_id"`
+		PONo         string       `db:"po_no"`
+		Vendor       string       `db:"vendor"`
+		PODate       string       `db:"po_date"`
+		ExpectedDate string       `db:"expected_date"`
+		Status       string       `db:"status"`
+		Subtotal     ledger.Cents `db:"subtotal"`
+		Tax          ledger.Cents `db:"tax"`
+		Total        ledger.Cents `db:"total"`
+	}
+	var rows []row
+	err := app.DB().NewQuery(`
+		SELECT po.public_id AS doc_id, po.po_no, COALESCE(c.display_name, '') AS vendor,
+			po.po_date, po.expected_date, po.status,
+			CAST(po.subtotal_cents AS INTEGER) AS subtotal,
+			CAST(po.tax_cents AS INTEGER) AS tax,
+			CAST(po.total_cents AS INTEGER) AS total
+		FROM purchase_orders po
+		LEFT JOIN contacts c ON c.id = po.contact AND c.company = po.company
+		WHERE po.company = {:company}
+		  AND po.status IN ('open', 'partial')
+		  AND (po.deleted_at = '' OR po.deleted_at IS NULL)
+		ORDER BY po.po_date DESC, po.public_id DESC`).
+		Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(ctx).All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	table := newTable("purchase_orders",
+		Column{"po_no", "PO #", Text}, Column{"vendor", "Vendor", Text},
+		Column{"po_date", "Date", Date}, Column{"expected_date", "Expected", Date},
+		Column{"status", "Status", Text}, Column{"total", "Total", Cents})
+	var total ledger.Cents
+	for _, r := range rows {
+		table.Rows = append(table.Rows, Row{Values: map[string]any{
+			"id": r.ID, "po_no": r.PONo, "vendor": r.Vendor, "po_date": r.PODate,
+			"expected_date": r.ExpectedDate, "status": r.Status,
+			"subtotal": r.Subtotal, "tax": r.Tax, "total": r.Total,
+		}})
+		total, err = total.Add(r.Total)
+		if err != nil {
+			return nil, err
+		}
+	}
+	table.Totals = map[string]any{"total": total, "count": len(rows)}
+	return []Table{table}, nil
 }

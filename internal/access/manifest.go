@@ -32,6 +32,8 @@ const (
 	CollectionInvoiceLines            = "invoice_lines"
 	CollectionCreditMemos             = "credit_memos"
 	CollectionCreditMemoLines         = "credit_memo_lines"
+	CollectionSalesReceipts           = "sales_receipts"
+	CollectionSalesReceiptLines       = "sales_receipt_lines"
 	CollectionCustomerReceipts        = "customer_receipts"
 	CollectionReceiptApplications     = "receipt_applications"
 	CollectionBills                   = "bills"
@@ -40,6 +42,12 @@ const (
 	CollectionBillPaymentApplications = "bill_payment_applications"
 	CollectionSalesOrders             = "sales_orders"
 	CollectionSalesOrderLines         = "sales_order_lines"
+	CollectionEstimates               = "estimates"
+	CollectionEstimateLines           = "estimate_lines"
+	CollectionPurchaseOrders          = "purchase_orders"
+	CollectionPurchaseOrderLines      = "purchase_order_lines"
+	CollectionVendorCredits           = "vendor_credits"
+	CollectionVendorCreditLines       = "vendor_credit_lines"
 	CollectionTransfers               = "transfers"
 	CollectionDeposits                = "deposits"
 	CollectionDepositLines            = "deposit_lines"
@@ -440,6 +448,8 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("currency_revaluations", "Period-end currency revaluation records stay server-controlled."),
 		lockedBasePolicy(CollectionInvoiceLines, "Invoice lines stay server-controlled."),
 		lockedBasePolicy(CollectionCreditMemos, "Credit memos stay server-controlled."),
+		lockedBasePolicy(CollectionSalesReceipts, "Sales receipts use staff document actions."),
+		lockedBasePolicy(CollectionSalesReceiptLines, "Sales receipt lines are written through the receipt service."),
 		lockedBasePolicy(CollectionCreditMemoLines, "Credit memo lines stay server-controlled."),
 		lockedBasePolicy(CollectionCustomerReceipts, "Customer receipts stay server-controlled."),
 		lockedBasePolicy(CollectionReceiptApplications, "Receipt applications stay server-controlled."),
@@ -449,6 +459,12 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy(CollectionBillPaymentApplications, "Bill payment applications stay server-controlled."),
 		lockedBasePolicy(CollectionSalesOrders, "Sales orders stay server-controlled."),
 		lockedBasePolicy(CollectionSalesOrderLines, "Sales order lines stay server-controlled."),
+		lockedBasePolicy(CollectionEstimates, "Customer estimates stay server-controlled."),
+		lockedBasePolicy(CollectionEstimateLines, "Estimate lines stay server-controlled."),
+		lockedBasePolicy(CollectionPurchaseOrders, "Purchase orders stay server-controlled."),
+		lockedBasePolicy(CollectionPurchaseOrderLines, "Purchase order lines stay server-controlled."),
+		lockedBasePolicy(CollectionVendorCredits, "Vendor credits stay server-controlled."),
+		lockedBasePolicy(CollectionVendorCreditLines, "Vendor credit lines stay server-controlled."),
 		lockedBasePolicy(CollectionTransfers, "Account transfers stay server-controlled."),
 		lockedBasePolicy(CollectionDeposits, "Bank deposits stay server-controlled."),
 		lockedBasePolicy(CollectionDepositLines, "Deposit lines stay server-controlled."),
