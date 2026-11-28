@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/maintenance"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -464,6 +465,36 @@ func TestReminderWorklistSendSnoozeAndOptOut(t *testing.T) {
 	// Snooze mutes the invoice; the opted-out customer can still be chased.
 	env.do(t, http.MethodPost, base+"/52/send", env.ownerTK, http.StatusOK)
 	env.do(t, http.MethodPost, base+"/51/snooze", env.ownerTK, http.StatusOK)
+	// guardWrite: while a colleague has the customer open, the opt-out is
+	// refused and the flag stays as it was.
+	customer, err := env.app.FindFirstRecordByFilter("contacts", "company = {:company} && public_id = 42", dbx.Params{"company": env.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := customer.GetBool("reminder_emails_enabled")
+	colleague := saveJournalRouteRecord(t, env.app, "users", map[string]any{
+		"name": "Reminder Colleague", "email": "reminder-colleague@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, env.app, "company_members", map[string]any{
+		"company": env.company.Id, "user": colleague.Id, "role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range access.New().Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, env.app, "legal_acceptances", map[string]any{
+			"user": colleague.Id, "document_key": doc.Key, "version": doc.Version, "accepted_at": time.Now().UTC(),
+		})
+	}
+	held, err := editlock.New(nil, nil).Acquire(env.app, colleague.Id, env.company.Id, editlock.ResourceContacts, customer.Id, false)
+	if err != nil || !held.Acquired {
+		t.Fatalf("colleague contact lease = %+v, err=%v", held, err)
+	}
+	env.do(t, http.MethodPost, base+"/contacts/42/disable", env.ownerTK, http.StatusLocked)
+	if customer, err = env.app.FindRecordById("contacts", customer.Id); err != nil || customer.GetBool("reminder_emails_enabled") != before {
+		t.Fatalf("locked opt-out changed the flag: %v err=%v", customer, err)
+	}
+	if err := editlock.New(nil, nil).Release(env.app, colleague.Id, held.Token); err != nil {
+		t.Fatal(err)
+	}
 	env.do(t, http.MethodPost, base+"/contacts/42/disable", env.ownerTK, http.StatusOK)
 	res = env.do(t, http.MethodGet, base+"?show_opted_out=true", env.ownerTK, http.StatusOK)
 	list.Items = nil

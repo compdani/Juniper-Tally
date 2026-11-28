@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/maintenance"
 )
@@ -258,15 +259,30 @@ func disableContactReminders(e *core.RequestEvent, policy *access.Access) error 
 	if err != nil {
 		return e.NotFoundError("The requested contact wasn't found.", nil)
 	}
-	contact, err := e.App.FindFirstRecordByFilter("contacts",
-		"company = {:company} && public_id = {:id} && deleted_at = ''",
-		dbx.Params{"company": tenant.Company.Id, "id": publicID})
+	// The contact form writes the same flag, so refuse while someone else has it
+	// open (EditLockManager::guardWrite in the Laravel worklist).
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		contact, err := tx.FindFirstRecordByFilter("contacts",
+			"company = {:company} && public_id = {:id} && deleted_at = ''",
+			dbx.Params{"company": tenant.Company.Id, "id": publicID})
+		if err != nil {
+			return err
+		}
+		finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceContacts, contact.Id)
+		if err != nil {
+			return err
+		}
+		contact.Set("reminder_emails_enabled", false)
+		if err := tx.Save(contact); err != nil {
+			return err
+		}
+		if finish != nil {
+			return finish(tx)
+		}
+		return nil
+	})
 	if err != nil {
-		return e.NotFoundError("The requested contact wasn't found.", nil)
-	}
-	contact.Set("reminder_emails_enabled", false)
-	if err := e.App.Save(contact); err != nil {
-		return e.InternalServerError("Couldn't turn reminders off for this customer.", err)
+		return staffActionLeaseError(e, err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"contact_id": publicID, "reminder_emails_enabled": false})
 }
