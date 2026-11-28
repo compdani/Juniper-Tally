@@ -1,0 +1,1571 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  accountingApi,
+  centsToDecimalString,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import {
+  InventoryApiError,
+  inventoryApi,
+  isPositiveQtyChange,
+  isValidQtyChange,
+  type InventoryApi,
+  type InventoryLayerView,
+  type InventoryValuationReport,
+  type ItemCategoryResult,
+  type ItemResult,
+  type ItemSavePayload,
+  type ItemType,
+  type StockAdjustmentLineInput,
+  type StockAdjustmentReason,
+  type StockAdjustmentResult,
+  type StockAdjustmentStatus,
+} from '@/inventory/api'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import { payrollApi, type PayrollApi, type TaxCodeResult } from '@/payroll/api'
+
+const props = defineProps<{
+  api?: InventoryApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  taxApi?: Pick<PayrollApi, 'listTaxCodes'>
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? inventoryApi
+const ledger = props.accounts ?? accountingApi
+const taxApi = props.taxApi ?? payrollApi
+
+const { t } = useI18n()
+const route = useRoute()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+type Tab = 'items' | 'adjustments' | 'valuation'
+
+const tab = ref<Tab>('items')
+
+const items = ref<ItemResult[]>([])
+const categories = ref<ItemCategoryResult[]>([])
+const adjustments = ref<StockAdjustmentResult[]>([])
+const accounts = ref<AccountSummary[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+const valuationDate = ref(todayDateString())
+const valuation = ref<InventoryValuationReport | null>(null)
+const valuationLoading = ref(false)
+const valuationError = ref('')
+
+const itemTypes: ItemType[] = ['inventory', 'non_inventory', 'service', 'bundle']
+const reasons: StockAdjustmentReason[] = [
+  'opening_balance',
+  'count_correction',
+  'damage',
+  'shrinkage',
+  'other',
+]
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort(
+    (a, b) =>
+      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+      a.name.localeCompare(b.name) ||
+      a.id - b.id,
+  ),
+)
+const activeAccounts = computed(() => selectableAccounts.value.filter((account) => account.active))
+const incomeAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'income'),
+)
+const expenseAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'expense'),
+)
+const assetAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'asset'),
+)
+const adjustmentItems = computed(() =>
+  [...items.value]
+    .filter((item) => item.track_inventory)
+    .sort((a, b) => a.sku.localeCompare(b.sku) || a.name.localeCompare(b.name) || a.id - b.id),
+)
+
+function accountLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+function describe(err: unknown): string {
+  if (err instanceof InventoryApiError) {
+    if (err.status === 0) {
+      return t('inventoryNetworkError')
+    }
+    return err.message || t('inventoryUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('inventoryUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function typeLabel(type: string): string {
+  switch (type) {
+    case 'inventory':
+      return t('inventoryTypeInventory')
+    case 'non_inventory':
+      return t('inventoryTypeNonInventory')
+    case 'service':
+      return t('inventoryTypeService')
+    case 'bundle':
+      return t('inventoryTypeBundle')
+    default:
+      return type
+  }
+}
+
+function reasonLabel(reason: string): string {
+  switch (reason) {
+    case 'opening_balance':
+      return t('inventoryReasonOpeningBalance')
+    case 'count_correction':
+      return t('inventoryReasonCountCorrection')
+    case 'damage':
+      return t('inventoryReasonDamage')
+    case 'shrinkage':
+      return t('inventoryReasonShrinkage')
+    case 'other':
+      return t('inventoryReasonOther')
+    default:
+      return reason
+  }
+}
+
+function statusLabel(status: StockAdjustmentStatus): string {
+  switch (status) {
+    case 'draft':
+      return t('inventoryStatusDraft')
+    case 'posted':
+      return t('inventoryStatusPosted')
+    case 'voided':
+      return t('inventoryStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: StockAdjustmentStatus): string {
+  switch (status) {
+    case 'posted':
+      return 'bg-positive-bg text-positive'
+    case 'voided':
+      return 'bg-muted text-muted-foreground'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+const costingLabel = computed(() => {
+  const method = valuation.value?.costing_method ?? ''
+  switch (method) {
+    case 'fifo':
+      return t('inventoryCostingFIFO')
+    case 'weighted_average':
+      return t('inventoryCostingWeightedAverage')
+    default:
+      return method
+  }
+})
+
+const reconciled = computed(() => valuation.value?.difference_cents === 0)
+
+async function refreshItems(): Promise<void> {
+  items.value = await api.listAllItems(slug.value)
+}
+
+async function refreshCategories(): Promise<void> {
+  categories.value = await api.listAllItemCategories(slug.value)
+}
+
+async function refreshAdjustments(): Promise<void> {
+  adjustments.value = await api.listAllStockAdjustments(slug.value)
+}
+
+async function loadValuation(): Promise<void> {
+  valuationError.value = ''
+  const asOf = valuationDate.value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    valuationError.value = t('inventoryValuationRequiredDate')
+    valuation.value = null
+    return
+  }
+  valuationLoading.value = true
+  try {
+    valuation.value = await api.getInventoryValuation(slug.value, asOf)
+  } catch (err) {
+    valuationError.value = describe(err)
+    valuation.value = null
+  } finally {
+    valuationLoading.value = false
+  }
+}
+
+async function loadInitial(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [itemList, categoryList, adjustmentList, accountList] = await Promise.all([
+      api.listAllItems(slug.value),
+      api.listAllItemCategories(slug.value),
+      api.listAllStockAdjustments(slug.value),
+      ledger.listAllAccounts(slug.value),
+    ])
+    items.value = itemList
+    categories.value = categoryList
+    adjustments.value = adjustmentList
+    accounts.value = accountList
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+  await loadValuation()
+}
+
+function selectTab(next: Tab): void {
+  if (tab.value === next) {
+    return
+  }
+  tab.value = next
+  if (next === 'valuation' && !valuation.value && !valuationLoading.value) {
+    void loadValuation()
+  }
+}
+
+// --- Items & categories -------------------------------------------------
+
+const itemFormOpen = ref(false)
+const editingItem = ref<ItemResult | null>(null)
+const formSku = ref('')
+const formName = ref('')
+const formDescription = ref('')
+const formType = ref<ItemType>('inventory')
+const formTrackInventory = ref(true)
+const formCategory = ref<number | null>(null)
+const formIncomeAccount = ref<number | null>(null)
+const formExpenseAccount = ref<number | null>(null)
+const formAssetAccount = ref<number | null>(null)
+const formCogsAccount = ref<number | null>(null)
+const formPrice = ref('')
+const formReorder = ref('')
+const formActive = ref(true)
+const formTaxCode = ref(0)
+const formSecondaryTaxCode = ref(0)
+const taxCodes = ref<TaxCodeResult[]>([])
+const itemFormError = ref('')
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('inventoryUnexpectedError')
+  },
+})
+const pendingItem = ref<ItemResult | null>(null)
+
+const categoryName = ref('')
+const categoryError = ref('')
+
+function resetItemForm(): void {
+  formSku.value = ''
+  formName.value = ''
+  formDescription.value = ''
+  formType.value = 'inventory'
+  formTrackInventory.value = true
+  formCategory.value = null
+  formIncomeAccount.value = null
+  formExpenseAccount.value = null
+  formAssetAccount.value = null
+  formCogsAccount.value = null
+  formPrice.value = ''
+  formReorder.value = ''
+  formActive.value = true
+  formTaxCode.value = 0
+  formSecondaryTaxCode.value = 0
+  itemFormError.value = ''
+}
+
+async function openCreateItem(): Promise<void> {
+  await lock.release()
+  errorText.value = ''
+  statusText.value = ''
+  editingItem.value = null
+  pendingItem.value = null
+  resetItemForm()
+  itemFormOpen.value = true
+}
+
+async function openEditItem(item: ItemResult, leaseHeld = false): Promise<void> {
+  errorText.value = ''
+  statusText.value = ''
+  if (!leaseHeld) {
+    pendingItem.value = item
+    const claimed = await lock.begin(slug.value, 'items', item.record_id ?? '')
+    if (!claimed) {
+      return
+    }
+  }
+  pendingItem.value = null
+  editingItem.value = item
+  resetItemForm()
+  formSku.value = item.sku
+  formName.value = item.name
+  formDescription.value = item.description
+  formType.value = item.type
+  formTrackInventory.value = item.track_inventory
+  formCategory.value = item.item_category_id || null
+  formIncomeAccount.value = item.income_account_id || null
+  formExpenseAccount.value = item.expense_account_id || null
+  formAssetAccount.value = item.inventory_asset_account_id || null
+  formCogsAccount.value = item.cogs_account_id || null
+  formPrice.value = centsToDecimalString(item.default_price_cents)
+  formReorder.value = item.reorder_point
+  formActive.value = item.active
+  formTaxCode.value = item.default_tax_code_id ?? 0
+  formSecondaryTaxCode.value = item.default_secondary_tax_code_id ?? 0
+  itemFormOpen.value = true
+}
+
+function closeItemForm(): void {
+  itemFormOpen.value = false
+  editingItem.value = null
+  itemFormError.value = ''
+  void lock.release()
+}
+
+async function takeOverItemLock(): Promise<void> {
+  const item = pendingItem.value
+  if (!item) {
+    return
+  }
+  const claimed = await lock.takeOver(slug.value, 'items', item.record_id ?? '')
+  if (!claimed) {
+    return
+  }
+  await openEditItem(item, true)
+}
+
+function buildItemPayload(): ItemSavePayload | null {
+  itemFormError.value = ''
+  const name = formName.value.trim()
+  if (!name) {
+    itemFormError.value = t('inventoryItemRequiredName')
+    return null
+  }
+  const priceRaw = formPrice.value.trim()
+  const price = priceRaw === '' ? 0 : parseDecimalToCents(priceRaw)
+  if (price === null || price < 0) {
+    itemFormError.value = t('inventoryInvalidAmount')
+    return null
+  }
+  const reorder = formReorder.value.trim()
+  if (reorder !== '' && !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$/.test(reorder)) {
+    itemFormError.value = t('inventoryInvalidReorder')
+    return null
+  }
+  const payload: ItemSavePayload = {
+    sku: formSku.value.trim(),
+    name,
+    description: formDescription.value.trim(),
+    type: formType.value,
+    track_inventory: formTrackInventory.value,
+    default_price_cents: price,
+    reorder_point: reorder,
+    active: formActive.value,
+    default_tax_code_id: formTaxCode.value || 0,
+    default_secondary_tax_code_id: formSecondaryTaxCode.value || 0,
+  }
+  if (formCategory.value) {
+    payload.item_category_id = formCategory.value
+  }
+  if (formIncomeAccount.value) {
+    payload.income_account_id = formIncomeAccount.value
+  }
+  if (formExpenseAccount.value) {
+    payload.expense_account_id = formExpenseAccount.value
+  }
+  if (formAssetAccount.value) {
+    payload.inventory_asset_account_id = formAssetAccount.value
+  }
+  if (formCogsAccount.value) {
+    payload.cogs_account_id = formCogsAccount.value
+  }
+  return payload
+}
+
+async function handleItemConflict(id: number): Promise<void> {
+  itemFormError.value = t('inventoryItemConflict')
+  try {
+    await refreshItems()
+    const fresh = items.value.find((row) => row.id === id)
+    if (fresh && editingItem.value && editingItem.value.id === id) {
+      editingItem.value = fresh
+    }
+  } catch {
+    // Keep the conflict message even when the refresh fails.
+  }
+}
+
+async function saveItem(): Promise<void> {
+  const payload = buildItemPayload()
+  if (!payload) {
+    return
+  }
+  const editing = editingItem.value
+  await perform(async () => {
+    try {
+      if (editing) {
+        const saved = await api.updateItem(slug.value, editing.id, {
+          ...payload,
+          expected_updated: editing.updated,
+        })
+        statusText.value = t('inventoryItemUpdated', { name: saved.name })
+      } else {
+        const saved = await api.createItem(slug.value, payload)
+        statusText.value = t('inventoryItemCreated', { name: saved.name })
+      }
+    } catch (err) {
+      if (err instanceof InventoryApiError && err.status === 409 && editing) {
+        await handleItemConflict(editing.id)
+        return
+      }
+      throw err
+    }
+    closeItemForm()
+    await refreshItems()
+    if (valuation.value) {
+      await loadValuation()
+    }
+  })
+}
+
+async function addCategory(): Promise<void> {
+  categoryError.value = ''
+  const name = categoryName.value.trim()
+  if (!name) {
+    categoryError.value = t('inventoryCategoryRequired')
+    return
+  }
+  await perform(async () => {
+    const created = await api.createItemCategory(slug.value, { name })
+    categoryName.value = ''
+    statusText.value = t('inventoryCategoryCreated', { name: created.name })
+    await refreshCategories()
+  })
+}
+
+// --- Stock adjustments --------------------------------------------------
+
+interface AdjustmentLineDraft {
+  key: number
+  item_id: number | null
+  qty_change: string
+  unit_cost: string
+}
+
+let nextLineKey = 0
+
+function newAdjustmentLine(): AdjustmentLineDraft {
+  nextLineKey += 1
+  return { key: nextLineKey, item_id: null, qty_change: '', unit_cost: '' }
+}
+
+const adjustmentFormOpen = ref(false)
+const adjustmentDate = ref(todayDateString())
+const adjustmentReason = ref<StockAdjustmentReason>('opening_balance')
+const adjustmentNotes = ref('')
+const adjustmentLines = ref<AdjustmentLineDraft[]>([newAdjustmentLine()])
+const adjustmentError = ref('')
+
+const postTarget = ref<StockAdjustmentResult | null>(null)
+const postOffsetAccount = ref<number | null>(null)
+const postError = ref('')
+
+function openAdjustmentForm(): void {
+  errorText.value = ''
+  statusText.value = ''
+  adjustmentDate.value = todayDateString()
+  adjustmentReason.value = 'opening_balance'
+  adjustmentNotes.value = ''
+  adjustmentLines.value = [newAdjustmentLine()]
+  adjustmentError.value = ''
+  postTarget.value = null
+  adjustmentFormOpen.value = true
+}
+
+function closeAdjustmentForm(): void {
+  adjustmentFormOpen.value = false
+  adjustmentError.value = ''
+}
+
+function addAdjustmentLine(): void {
+  adjustmentLines.value.push(newAdjustmentLine())
+}
+
+function removeAdjustmentLine(key: number): void {
+  if (adjustmentLines.value.length <= 1) {
+    return
+  }
+  adjustmentLines.value = adjustmentLines.value.filter((line) => line.key !== key)
+}
+
+function lineNeedsCost(line: AdjustmentLineDraft): boolean {
+  return isPositiveQtyChange(line.qty_change)
+}
+
+async function saveAdjustment(): Promise<void> {
+  adjustmentError.value = ''
+  const date = adjustmentDate.value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    adjustmentError.value = t('inventoryAdjustmentRequiredDate')
+    return
+  }
+  if (adjustmentLines.value.length === 0) {
+    adjustmentError.value = t('inventoryAdjustmentRequiredLines')
+    return
+  }
+  const lines: StockAdjustmentLineInput[] = []
+  for (const [index, line] of adjustmentLines.value.entries()) {
+    const position = { line: index + 1 }
+    if (!line.item_id) {
+      adjustmentError.value = t('inventoryAdjustmentRequiredItem', position)
+      return
+    }
+    const qty = line.qty_change.trim()
+    if (!isValidQtyChange(qty)) {
+      adjustmentError.value = t('inventoryAdjustmentRequiredQty', position)
+      return
+    }
+    if (isPositiveQtyChange(qty)) {
+      const cost = parseDecimalToCents(line.unit_cost)
+      if (cost === null || cost < 0) {
+        adjustmentError.value = t('inventoryAdjustmentRequiredCost', position)
+        return
+      }
+      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: cost })
+    } else {
+      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: null })
+    }
+  }
+  await perform(async () => {
+    const created = await api.createStockAdjustment(slug.value, {
+      adjustment_date: date,
+      reason: adjustmentReason.value,
+      notes: adjustmentNotes.value.trim(),
+      lines,
+    })
+    statusText.value = t('inventoryAdjustmentCreated', { no: created.adjustment_no })
+    closeAdjustmentForm()
+    await refreshAdjustments()
+  })
+}
+
+function defaultOffsetAccount(): number | null {
+  const preferred =
+    activeAccounts.value.find((account) => account.type === 'expense') ?? activeAccounts.value[0]
+  return preferred?.id ?? null
+}
+
+function openPost(adjustment: StockAdjustmentResult): void {
+  errorText.value = ''
+  statusText.value = ''
+  postError.value = ''
+  postTarget.value = adjustment
+  postOffsetAccount.value = defaultOffsetAccount()
+}
+
+function closePost(): void {
+  postTarget.value = null
+  postError.value = ''
+}
+
+async function confirmPost(): Promise<void> {
+  const target = postTarget.value
+  if (!target) {
+    return
+  }
+  postError.value = ''
+  if (!postOffsetAccount.value) {
+    postError.value = t('inventoryRequiredOffsetAccount')
+    return
+  }
+  const offset = postOffsetAccount.value
+  await perform(async () => {
+    const result = await api.postStockAdjustment(slug.value, target.id, {
+      offset_account_id: offset,
+    })
+    statusText.value = t('inventoryAdjustmentPosted', { no: result.adjustment_no })
+    closePost()
+    await refreshAdjustments()
+    await refreshItems()
+    if (valuation.value) {
+      await loadValuation()
+    }
+  })
+}
+
+async function voidAdjustment(adjustment: StockAdjustmentResult): Promise<void> {
+  await perform(async () => {
+    const result = await api.voidStockAdjustment(slug.value, adjustment.id)
+    statusText.value = t('inventoryAdjustmentVoided', { no: result.adjustment_no })
+    await refreshAdjustments()
+    await refreshItems()
+    if (valuation.value) {
+      await loadValuation()
+    }
+  })
+}
+
+function layerSummary(layer: InventoryLayerView): string {
+  return `${layer.layer_date} · ${layer.qty_remaining}/${layer.qty_initial} · ${formatCents(
+    layer.unit_cost_cents,
+  )}`
+}
+
+watch(
+  () => route.params.company,
+  () => {
+    tab.value = 'items'
+    closeItemForm()
+    closeAdjustmentForm()
+    closePost()
+    void loadInitial()
+  },
+)
+
+onMounted(() => {
+  void loadInitial()
+  void loadTaxCodes()
+})
+
+async function loadTaxCodes(): Promise<void> {
+  try {
+    const response = await taxApi.listTaxCodes(slug.value)
+    taxCodes.value = response.items
+  } catch {
+    // Tax defaults stay optional when the code list cannot be loaded.
+  }
+}
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('inventoryTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('inventoryIntro') }}</p>
+      </div>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+      <div
+        v-if="lock.blocked.value || lock.state.value === 'lost'"
+        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        data-testid="item-lock-banner"
+      >
+        <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
+        <p class="mt-1">{{ lock.message.value || t('editLockExpired') }}</p>
+        <button
+          v-if="lock.blocked.value"
+          type="button"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          data-testid="item-take-over"
+          @click="takeOverItemLock"
+        >
+          {{ t('editLockTakeOver') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="inventory-tabs">
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-items"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="tab === 'items' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        :aria-selected="tab === 'items'"
+        @click="selectTab('items')"
+      >
+        {{ t('inventoryTabItems') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-adjustments"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="
+          tab === 'adjustments' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'
+        "
+        :aria-selected="tab === 'adjustments'"
+        @click="selectTab('adjustments')"
+      >
+        {{ t('inventoryTabAdjustments') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-valuation"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="
+          tab === 'valuation' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'
+        "
+        :aria-selected="tab === 'valuation'"
+        @click="selectTab('valuation')"
+      >
+        {{ t('inventoryTabValuation') }}
+      </button>
+    </div>
+
+    <section v-if="tab === 'items'" class="mt-6" data-testid="items-panel">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold">{{ t('inventoryItemsHeading') }}</h2>
+        <button
+          type="button"
+          data-testid="new-item"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+          @click="openCreateItem"
+        >
+          {{ t('inventoryNewItem') }}
+        </button>
+      </div>
+
+      <form
+        v-if="itemFormOpen"
+        class="mt-4 rounded-lg border border-border bg-card p-5"
+        data-testid="item-form"
+        @submit.prevent="saveItem"
+      >
+        <h3 class="text-lg font-semibold">
+          {{ editingItem ? t('inventoryItemFormEdit') : t('inventoryItemFormCreate') }}
+        </h3>
+        <Notice v-if="itemFormError" kind="error" :message="itemFormError" class="mt-3" />
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label class="text-sm font-medium" for="item-sku">{{ t('inventorySku') }}</label>
+            <input
+              id="item-sku"
+              v-model="formSku"
+              data-testid="item-sku"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-name">{{ t('inventoryName') }}</label>
+            <input
+              id="item-name"
+              v-model="formName"
+              data-testid="item-name"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-category">{{ t('inventoryCategory') }}</label>
+            <select
+              id="item-category"
+              v-model.number="formCategory"
+              data-testid="item-category"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryCategoryNone') }}</option>
+              <option v-for="category in categories" :key="category.id" :value="category.id">
+                {{ category.name }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-type">{{ t('inventoryType') }}</label>
+            <select
+              id="item-type"
+              v-model="formType"
+              data-testid="item-type"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="type in itemTypes" :key="type" :value="type">
+                {{ typeLabel(type) }}
+              </option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="text-sm font-medium" for="item-description">
+              {{ t('inventoryDescription') }}
+            </label>
+            <input
+              id="item-description"
+              v-model="formDescription"
+              data-testid="item-description"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-price">{{ t('inventoryDefaultPrice') }}</label>
+            <input
+              id="item-price"
+              v-model="formPrice"
+              data-testid="item-price"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-reorder">
+              {{ t('inventoryReorderPoint') }}
+            </label>
+            <input
+              id="item-reorder"
+              v-model="formReorder"
+              data-testid="item-reorder"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-tax-code">
+              {{ t('inventoryDefaultTaxCode') }}
+            </label>
+            <select
+              id="item-tax-code"
+              v-model.number="formTaxCode"
+              data-testid="item-tax-code"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('inventoryTaxCodeNone') }}</option>
+              <option v-for="code in taxCodes.filter((row) => row.is_active)" :key="code.id" :value="code.id">
+                {{ code.code }} — {{ code.name }} ({{ code.rate }}%)
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-secondary-tax-code">
+              {{ t('inventoryDefaultSecondaryTaxCode') }}
+            </label>
+            <select
+              id="item-secondary-tax-code"
+              v-model.number="formSecondaryTaxCode"
+              data-testid="item-secondary-tax-code"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('inventoryTaxCodeNone') }}</option>
+              <option v-for="code in taxCodes.filter((row) => row.is_active)" :key="code.id" :value="code.id">
+                {{ code.code }} — {{ code.name }} ({{ code.rate }}%)
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-income-account">
+              {{ t('inventoryIncomeAccount') }}
+            </label>
+            <select
+              id="item-income-account"
+              v-model.number="formIncomeAccount"
+              data-testid="item-income-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryAccountNone') }}</option>
+              <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-expense-account">
+              {{ t('inventoryExpenseAccount') }}
+            </label>
+            <select
+              id="item-expense-account"
+              v-model.number="formExpenseAccount"
+              data-testid="item-expense-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryAccountNone') }}</option>
+              <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-asset-account">
+              {{ t('inventoryInventoryAssetAccount') }}
+            </label>
+            <select
+              id="item-asset-account"
+              v-model.number="formAssetAccount"
+              data-testid="item-asset-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryAccountNone') }}</option>
+              <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="item-cogs-account">
+              {{ t('inventoryCogsAccount') }}
+            </label>
+            <select
+              id="item-cogs-account"
+              v-model.number="formCogsAccount"
+              data-testid="item-cogs-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryAccountNone') }}</option>
+              <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div class="flex items-end gap-4 sm:col-span-2">
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input v-model="formTrackInventory" data-testid="item-track" type="checkbox" />
+              {{ t('inventoryTrackInventory') }}
+            </label>
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input v-model="formActive" data-testid="item-active" type="checkbox" />
+              {{ t('inventoryActive') }}
+            </label>
+          </div>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            data-testid="save-item"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+          >
+            {{ t('inventorySaveItem') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-item"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            @click="closeItemForm"
+          >
+            {{ t('inventoryCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <form
+        class="mt-6 rounded-lg border border-border bg-card p-5"
+        data-testid="category-form"
+        @submit.prevent="addCategory"
+      >
+        <h3 class="text-lg font-semibold">{{ t('inventoryCategoriesHeading') }}</h3>
+        <Notice v-if="categoryError" kind="error" :message="categoryError" class="mt-3" />
+        <div class="mt-3 flex flex-wrap items-end gap-3">
+          <div class="min-w-56 flex-1">
+            <label class="text-sm font-medium" for="category-name">
+              {{ t('inventoryCategoryName') }}
+            </label>
+            <input
+              id="category-name"
+              v-model="categoryName"
+              data-testid="category-name"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <button
+            type="submit"
+            data-testid="add-category"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+          >
+            {{ t('inventoryAddCategory') }}
+          </button>
+        </div>
+        <p
+          v-if="!categories.length"
+          class="mt-3 text-sm text-muted-foreground"
+          data-testid="categories-empty"
+        >
+          {{ t('inventoryCategoriesEmpty') }}
+        </p>
+        <ul v-else class="mt-3 flex flex-wrap gap-2" data-testid="category-list">
+          <li
+            v-for="category in categories"
+            :key="category.id"
+            class="rounded-full border border-border bg-muted px-3 py-1 text-sm"
+          >
+            {{ category.name }}
+          </li>
+        </ul>
+      </form>
+
+      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
+
+      <template v-else>
+        <p
+          v-if="!items.length"
+          class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          data-testid="items-empty"
+        >
+          {{ t('inventoryItemsEmpty') }}
+        </p>
+
+        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="item-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColSku') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColName') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColType') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColTracked') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColQty') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColAvgCost') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColPrice') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColActive') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in items"
+                :key="item.id"
+                class="border-t border-border align-top"
+                :data-testid="`item-row-${item.id}`"
+              >
+                <td class="px-3 py-2 font-mono">{{ item.sku || '—' }}</td>
+                <td class="px-3 py-2 font-medium">{{ item.name }}</td>
+                <td class="px-3 py-2">{{ typeLabel(item.type) }}</td>
+                <td class="px-3 py-2">
+                  {{ item.track_inventory ? t('inventoryTrackedYes') : t('inventoryTrackedNo') }}
+                </td>
+                <td
+                  class="px-3 py-2 text-right font-mono tabular-nums"
+                  :data-testid="`item-qty-${item.id}`"
+                >
+                  {{ item.qty_on_hand }}
+                </td>
+                <td
+                  class="px-3 py-2 text-right font-mono tabular-nums"
+                  :data-testid="`item-avg-cost-${item.id}`"
+                >
+                  {{ formatCents(item.avg_cost_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.default_price_cents) }}
+                </td>
+                <td class="px-3 py-2">
+                  <span
+                    :data-testid="`item-status-${item.id}`"
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="
+                      item.active ? 'bg-positive-bg text-positive' : 'bg-muted text-muted-foreground'
+                    "
+                  >
+                    {{ item.active ? t('inventoryActive') : t('inventoryInactive') }}
+                  </span>
+                </td>
+                <td class="px-3 py-2">
+                  <button
+                    type="button"
+                    :data-testid="`edit-item-${item.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium disabled:opacity-60"
+                    :disabled="busy"
+                    @click="openEditItem(item)"
+                  >
+                    {{ t('inventoryEdit') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+
+    <section v-else-if="tab === 'adjustments'" class="mt-6" data-testid="adjustments-panel">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold">{{ t('inventoryAdjustmentsHeading') }}</h2>
+        <button
+          type="button"
+          data-testid="new-adjustment"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy || !adjustmentItems.length"
+          @click="openAdjustmentForm"
+        >
+          {{ t('inventoryNewAdjustment') }}
+        </button>
+      </div>
+
+      <p v-if="!adjustmentItems.length" class="mt-3 text-sm text-muted-foreground">
+        {{ t('inventoryNoTrackedItems') }}
+      </p>
+
+      <form
+        v-if="adjustmentFormOpen"
+        class="mt-4 rounded-lg border border-border bg-card p-5"
+        data-testid="adjustment-form"
+        @submit.prevent="saveAdjustment"
+      >
+        <h3 class="text-lg font-semibold">{{ t('inventoryAdjustmentFormHeading') }}</h3>
+        <Notice v-if="adjustmentError" kind="error" :message="adjustmentError" class="mt-3" />
+        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+          <div>
+            <label class="text-sm font-medium" for="adjustment-date">
+              {{ t('inventoryAdjustmentDate') }}
+            </label>
+            <input
+              id="adjustment-date"
+              v-model="adjustmentDate"
+              data-testid="adjustment-date"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="adjustment-reason">
+              {{ t('inventoryAdjustmentReason') }}
+            </label>
+            <select
+              id="adjustment-reason"
+              v-model="adjustmentReason"
+              data-testid="adjustment-reason"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="reason in reasons" :key="reason" :value="reason">
+                {{ reasonLabel(reason) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="adjustment-notes">
+              {{ t('inventoryAdjustmentNotes') }}
+            </label>
+            <input
+              id="adjustment-notes"
+              v-model="adjustmentNotes"
+              data-testid="adjustment-notes"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+
+        <h4 class="mt-5 text-sm font-semibold">{{ t('inventoryAdjustmentLines') }}</h4>
+        <div class="mt-2 space-y-3">
+          <div
+            v-for="(line, index) in adjustmentLines"
+            :key="line.key"
+            class="grid items-end gap-3 rounded-md border border-border p-3 sm:grid-cols-4"
+            :data-testid="`adjustment-line-${index}`"
+          >
+            <div>
+              <label class="text-xs font-medium" :for="`line-item-${index}`">
+                {{ t('inventoryLineItem') }}
+              </label>
+              <select
+                :id="`line-item-${index}`"
+                v-model.number="line.item_id"
+                :data-testid="`line-item-${index}`"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('inventoryLineItemPlaceholder') }}</option>
+                <option v-for="item in adjustmentItems" :key="item.id" :value="item.id">
+                  {{ item.sku ? `${item.sku} — ${item.name}` : item.name }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs font-medium" :for="`line-qty-${index}`">
+                {{ t('inventoryLineQty') }}
+              </label>
+              <input
+                :id="`line-qty-${index}`"
+                v-model="line.qty_change"
+                :data-testid="`line-qty-${index}`"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                type="text"
+                inputmode="decimal"
+              />
+            </div>
+            <div v-if="lineNeedsCost(line)">
+              <label class="text-xs font-medium" :for="`line-cost-${index}`">
+                {{ t('inventoryLineUnitCost') }}
+              </label>
+              <input
+                :id="`line-cost-${index}`"
+                v-model="line.unit_cost"
+                :data-testid="`line-cost-${index}`"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                type="text"
+                inputmode="decimal"
+              />
+            </div>
+            <div v-else class="text-xs text-muted-foreground">
+              {{ t('inventoryLineCostHint') }}
+            </div>
+            <div>
+              <button
+                type="button"
+                :data-testid="`remove-line-${index}`"
+                class="inline-flex h-9 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-40"
+                :disabled="adjustmentLines.length === 1"
+                @click="removeAdjustmentLine(line.key)"
+              >
+                {{ t('inventoryRemoveLine') }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="add-line"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+            @click="addAdjustmentLine"
+          >
+            {{ t('inventoryAddLine') }}
+          </button>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            data-testid="save-adjustment"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+          >
+            {{ t('inventoryAdjustmentSave') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-adjustment"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            @click="closeAdjustmentForm"
+          >
+            {{ t('inventoryCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <form
+        v-if="postTarget"
+        class="mt-4 rounded-lg border border-border bg-card p-5"
+        data-testid="post-form"
+        @submit.prevent="confirmPost"
+      >
+        <h3 class="text-lg font-semibold">
+          {{ t('inventoryPostHeading', { no: postTarget.adjustment_no }) }}
+        </h3>
+        <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
+        <div class="mt-4 max-w-md">
+          <label class="text-sm font-medium" for="post-offset-account">
+            {{ t('inventoryOffsetAccount') }}
+          </label>
+          <select
+            id="post-offset-account"
+            v-model.number="postOffsetAccount"
+            data-testid="post-offset-account"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('inventoryAccountNone') }}</option>
+            <option v-for="account in activeAccounts" :key="account.id" :value="account.id">
+              {{ accountLabel(account) }}
+            </option>
+          </select>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            data-testid="confirm-post"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+          >
+            {{ t('inventoryConfirmPost') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-post"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            @click="closePost"
+          >
+            {{ t('inventoryCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
+
+      <template v-else>
+        <p
+          v-if="!adjustments.length"
+          class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          data-testid="adjustments-empty"
+        >
+          {{ t('inventoryAdjustmentsEmpty') }}
+        </p>
+
+        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="adjustment-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColAdjustmentNo') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColDate') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColReason') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColStatus') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColNotes') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="adjustment in adjustments"
+                :key="adjustment.id"
+                class="border-t border-border align-top"
+                :data-testid="`adjustment-row-${adjustment.id}`"
+              >
+                <td class="px-3 py-2 font-medium">{{ adjustment.adjustment_no }}</td>
+                <td class="px-3 py-2">{{ adjustment.adjustment_date }}</td>
+                <td class="px-3 py-2">{{ reasonLabel(adjustment.reason) }}</td>
+                <td class="px-3 py-2">
+                  <span
+                    :data-testid="`adjustment-status-${adjustment.id}`"
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="statusClass(adjustment.status)"
+                  >
+                    {{ statusLabel(adjustment.status) }}
+                  </span>
+                </td>
+                <td class="px-3 py-2 text-muted-foreground">{{ adjustment.notes || '—' }}</td>
+                <td class="px-3 py-2">
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-if="adjustment.status === 'draft'"
+                      type="button"
+                      :data-testid="`post-adjustment-${adjustment.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      :disabled="busy"
+                      @click="openPost(adjustment)"
+                    >
+                      {{ t('inventoryPost') }}
+                    </button>
+                    <button
+                      v-if="adjustment.status === 'posted'"
+                      type="button"
+                      :data-testid="`void-adjustment-${adjustment.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                      :disabled="busy"
+                      @click="voidAdjustment(adjustment)"
+                    >
+                      {{ t('inventoryVoid') }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+
+    <section v-else class="mt-6" data-testid="valuation-panel">
+      <form class="flex flex-wrap items-end gap-3" @submit.prevent="loadValuation">
+        <div>
+          <label class="text-sm font-medium" for="valuation-date">
+            {{ t('inventoryValuationAsOf') }}
+          </label>
+          <input
+            id="valuation-date"
+            v-model="valuationDate"
+            data-testid="valuation-date"
+            class="mt-1 rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+            required
+          />
+        </div>
+        <button
+          type="submit"
+          data-testid="valuation-refresh"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="valuationLoading"
+        >
+          {{ t('inventoryValuationShow') }}
+        </button>
+        <span
+          v-if="valuation"
+          data-testid="costing-method"
+          class="rounded-full border border-border bg-muted px-3 py-1 text-sm font-medium"
+        >
+          {{ costingLabel }}
+        </span>
+      </form>
+
+      <Notice v-if="valuationError" kind="error" :message="valuationError" class="mt-4" />
+
+      <p v-if="valuationLoading" class="mt-6 text-sm text-muted-foreground">
+        {{ t('inventoryValuationLoading') }}
+      </p>
+
+      <template v-else-if="valuation">
+        <div class="mt-6 grid gap-3 sm:grid-cols-3">
+          <div class="rounded-lg border border-border bg-card px-4 py-4">
+            <p class="text-sm text-muted-foreground">{{ t('inventoryValuationTotal') }}</p>
+            <p
+              class="mt-1 font-mono text-xl font-semibold tabular-nums"
+              data-testid="valuation-total"
+            >
+              {{ formatCents(valuation.total_valuation_cents) }}
+            </p>
+          </div>
+          <div class="rounded-lg border border-border bg-card px-4 py-4">
+            <p class="text-sm text-muted-foreground">{{ t('inventoryValuationLedger') }}</p>
+            <p
+              class="mt-1 font-mono text-xl font-semibold tabular-nums"
+              data-testid="valuation-ledger"
+            >
+              {{ formatCents(valuation.ledger_inventory_balance_cents) }}
+            </p>
+          </div>
+          <div class="rounded-lg border border-border bg-card px-4 py-4">
+            <p class="text-sm text-muted-foreground">{{ t('inventoryValuationDifference') }}</p>
+            <p
+              class="mt-1 font-mono text-xl font-semibold tabular-nums"
+              data-testid="valuation-difference"
+            >
+              {{ formatCents(valuation.difference_cents) }}
+            </p>
+            <span
+              data-testid="valuation-status"
+              class="mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+              :class="
+                reconciled ? 'bg-positive-bg text-positive' : 'bg-danger-bg text-destructive'
+              "
+            >
+              {{
+                reconciled
+                  ? t('inventoryValuationReconciled')
+                  : t('inventoryValuationVariance')
+              }}
+            </span>
+          </div>
+        </div>
+
+        <p
+          v-if="!valuation.items.length"
+          class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          data-testid="valuation-empty"
+        >
+          {{ t('inventoryValuationEmpty') }}
+        </p>
+
+        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="valuation-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColSku') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryColName') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryValuationColQty') }}</th>
+                <th class="px-3 py-2 text-right font-medium">
+                  {{ t('inventoryValuationColAvgCost') }}
+                </th>
+                <th class="px-3 py-2 text-right font-medium">
+                  {{ t('inventoryValuationColValue') }}
+                </th>
+                <th class="px-3 py-2 font-medium">{{ t('inventoryValuationColLayers') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in valuation.items"
+                :key="item.id"
+                class="border-t border-border align-top"
+                :data-testid="`valuation-row-${item.id}`"
+              >
+                <td class="px-3 py-2 font-mono">{{ item.sku || '—' }}</td>
+                <td class="px-3 py-2 font-medium">{{ item.name }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ item.qty_on_hand }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.avg_cost_cents) }}
+                </td>
+                <td
+                  class="px-3 py-2 text-right font-mono tabular-nums"
+                  :data-testid="`valuation-value-${item.id}`"
+                >
+                  {{ formatCents(item.total_value_cents) }}
+                </td>
+                <td class="px-3 py-2">
+                  <ul
+                    v-if="item.layers.length"
+                    class="space-y-1 text-xs"
+                    :data-testid="`valuation-layers-${item.id}`"
+                  >
+                    <li
+                      v-for="layer in item.layers"
+                      :key="layer.id"
+                      class="font-mono tabular-nums"
+                      :data-testid="`valuation-layer-${layer.id}`"
+                    >
+                      {{ layerSummary(layer) }}
+                    </li>
+                  </ul>
+                  <span v-else class="text-xs text-muted-foreground">
+                    {{ t('inventoryValuationNoLayers') }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+  </AppShell>
+</template>

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { passwordMeetsPolicy } from './constants'
+import { MeContractError, parseMe, portalDecision, staffDestination } from './me'
+import type { Me } from './types'
+
+const me: Me = {
+  id: 'user-1',
+  email: 'ada@example.test',
+  name: 'Ada',
+  locale: 'fr',
+  audience: 'staff',
+  companies: [
+    { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },
+    { id: 'c2', slug: 'beta-co', name: 'Beta', role: 'accountant' },
+  ],
+}
+
+describe('GET /api/lineledger/me', () => {
+  it('accepts the staff, customer, and employee contract', () => {
+    expect(parseMe(me)).toEqual(me)
+    expect(parseMe({ ...me, audience: 'customer', companies: [me.companies[0]] }).audience).toBe('customer')
+    expect(parseMe({ ...me, audience: 'employee', companies: [] }).companies).toEqual([])
+  })
+
+  it('rejects a drifted payload', () => {
+    expect(() => parseMe({ ...me, audience: 'superuser' })).toThrow(MeContractError)
+    expect(() => parseMe({ ...me, companies: [{ id: 'c1', slug: 'Bad Slug', name: 'Acme', role: 'owner' }] })).toThrow(MeContractError)
+    expect(() => parseMe({ id: 'user-1' })).toThrow(MeContractError)
+  })
+
+  it('sends a single company to its dashboard and several to the picker', () => {
+    expect(staffDestination(me)).toBe('/companies')
+    expect(staffDestination({ ...me, companies: [me.companies[0]!] })).toBe('/acme/dashboard')
+    expect(staffDestination({ ...me, companies: [] })).toBe('/companies')
+  })
+
+  it('requires an explicit portal switch', () => {
+    const customer = { ...me, audience: 'customer' as const }
+    expect(portalDecision(customer, 'acme', null)).toBe('enter')
+    expect(portalDecision(customer, 'acme', 'acme')).toBe('enter')
+    expect(portalDecision(customer, 'beta-co', 'acme')).toBe('switch')
+    expect(portalDecision(customer, 'missing', 'acme')).toBe('denied')
+  })
+})
+
+describe('password policy', () => {
+  it('matches the staff complexity rule', () => {
+    expect(passwordMeetsPolicy('lowercasepassword')).toBe(false)
+    expect(passwordMeetsPolicy('CorrectHorse1!')).toBe(true)
+  })
+})

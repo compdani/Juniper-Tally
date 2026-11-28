@@ -1,0 +1,932 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  accountingApi,
+  centsToDecimalString,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import {
+  DocumentsApiError,
+  documentsApi,
+  lineSubtotalCents,
+  parseQuantityToScaledUnits,
+  type BillSummary,
+  type BillWritePayload,
+  type DocumentLineInput,
+  type DocumentsApi,
+} from '@/documents/api'
+
+const props = defineProps<{
+  api?: DocumentsApi
+  contacts?: Pick<ContactsApi, 'listContacts'>
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+}>()
+
+const api = props.api ?? documentsApi
+const directory = props.contacts ?? contactsApi
+const ledger = props.accounts ?? accountingApi
+const { t } = useI18n()
+const route = useRoute()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+interface LineDraft {
+  key: number
+  account_id: number | null
+  description: string
+  quantity: string
+  unit_price: string
+  tax: string
+}
+
+let nextLineKey = 0
+
+function blankLine(): LineDraft {
+  nextLineKey += 1
+  return {
+    key: nextLineKey,
+    account_id: null,
+    description: '',
+    quantity: '1',
+    unit_price: '',
+    tax: '',
+  }
+}
+
+const bills = ref<BillSummary[]>([])
+const vendors = ref<ContactRecord[]>([])
+const accounts = ref<AccountSummary[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+const formOpen = ref(false)
+const formVendor = ref<number | null>(null)
+const formNumber = ref('')
+const formReference = ref('')
+const formDate = ref(todayDateString())
+const formDueDate = ref(todayDateString())
+const formMemo = ref('')
+const formLines = ref<LineDraft[]>([blankLine()])
+const formError = ref('')
+
+const pendingVoid = ref<BillSummary | null>(null)
+
+const paymentFor = ref<BillSummary | null>(null)
+const paymentVendor = ref<number | null>(null)
+const homeCurrency = ref('')
+const paymentDate = ref(todayDateString())
+const paymentAmount = ref('')
+const paymentAccount = ref<number | null>(null)
+const paymentReference = ref('')
+const paymentMemo = ref('')
+const paymentError = ref('')
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort(
+    (a, b) =>
+      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+      a.name.localeCompare(b.name) ||
+      a.id - b.id,
+  ),
+)
+
+const paymentAccounts = computed(() => {
+  const currency = paymentFor.value?.currency_code || homeCurrency.value
+  const eligible = selectableAccounts.value.filter((account) =>
+    account.active && account.subtype !== 'accounts_receivable' && account.subtype !== 'accounts_payable' &&
+    (!account.currency_code || account.currency_code === homeCurrency.value || account.currency_code === currency),
+  )
+  const preferred = eligible.filter((account) => account.type === 'asset' || account.subtype === 'credit_card')
+  return preferred.length ? preferred : eligible
+})
+
+function accountOptionLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+function preferredAccountId(): number | null {
+  const bank = paymentAccounts.value.find((account) => account.subtype === 'bank')
+  return (bank ?? paymentAccounts.value[0])?.id ?? null
+}
+
+function describe(err: unknown): string {
+  if (err instanceof DocumentsApiError) {
+    if (err.status === 0) {
+      return t('documentNetworkError')
+    }
+    return err.message || t('documentUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('documentUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('documentStatusDraft')
+    case 'posted':
+      return t('documentStatusPosted')
+    case 'partial':
+      return t('documentStatusPartial')
+    case 'paid':
+      return t('documentStatusPaid')
+    case 'voided':
+      return t('documentStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case 'posted':
+    case 'paid':
+      return 'bg-positive-bg text-positive'
+    case 'partial':
+      return 'bg-muted text-muted-foreground'
+    case 'voided':
+      return 'bg-danger-bg text-destructive'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+function balanceOf(bill: BillSummary): number {
+  return bill.total_cents - bill.amount_paid_cents
+}
+
+function billTitle(bill: BillSummary): string {
+  return bill.bill_no || bill.vendor_reference || `#${bill.id}`
+}
+
+async function loadVendors(): Promise<ContactRecord[]> {
+  const items: ContactRecord[] = []
+  const seen = new Set<number>()
+  let after: number | undefined
+  for (let page = 0; page < 100; page += 1) {
+    const result = await directory.listContacts(slug.value, {
+      role: 'vendor',
+      active: true,
+      limit: 100,
+      ...(after === undefined ? {} : { after }),
+    })
+    for (const contact of result.items) {
+      if (!seen.has(contact.id)) {
+        seen.add(contact.id)
+        items.push(contact)
+      }
+    }
+    if (result.next_after === null || result.next_after === undefined) {
+      break
+    }
+    after = result.next_after
+  }
+  return items
+}
+
+async function refreshList(): Promise<void> {
+  const page = await api.listBills(slug.value)
+  bills.value = page.items
+  homeCurrency.value = page.home_currency_code ?? ''
+}
+
+async function loadInitial(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [page, contactList, accountList] = await Promise.all([
+      api.listBills(slug.value),
+      loadVendors(),
+      ledger.listAllAccounts(slug.value),
+    ])
+    bills.value = page.items
+    homeCurrency.value = page.home_currency_code ?? ''
+    vendors.value = contactList
+    accounts.value = accountList
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+interface LineAmounts {
+  subtotal: number
+  tax: number
+  total: number
+  valid: boolean
+}
+
+function lineAmounts(line: LineDraft): LineAmounts {
+  const unit = line.unit_price.trim() === '' ? null : parseDecimalToCents(line.unit_price)
+  const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
+  const quantity = parseQuantityToScaledUnits(line.quantity)
+  const subtotal =
+    unit !== null && quantity !== null ? lineSubtotalCents(unit, line.quantity) : null
+  const valid =
+    subtotal !== null &&
+    tax !== null &&
+    unit !== null &&
+    unit >= 0 &&
+    tax >= 0 &&
+    quantity !== null &&
+    quantity > 0
+  return {
+    subtotal: subtotal ?? 0,
+    tax: tax ?? 0,
+    total: (subtotal ?? 0) + (tax ?? 0),
+    valid,
+  }
+}
+
+const formTotals = computed(() => {
+  let subtotal = 0
+  let tax = 0
+  let valid = true
+  for (const line of formLines.value) {
+    const amount = lineAmounts(line)
+    if (!amount.valid) {
+      valid = false
+      continue
+    }
+    subtotal += amount.subtotal
+    tax += amount.tax
+  }
+  return { subtotal, tax, total: subtotal + tax, valid }
+})
+
+function openCreate(): void {
+  formVendor.value = null
+  formNumber.value = ''
+  formReference.value = ''
+  formDate.value = todayDateString()
+  formDueDate.value = todayDateString()
+  formMemo.value = ''
+  formLines.value = [blankLine()]
+  formError.value = ''
+  errorText.value = ''
+  statusText.value = ''
+  formOpen.value = true
+}
+
+function closeForm(): void {
+  formOpen.value = false
+  formError.value = ''
+}
+
+function addLine(): void {
+  formLines.value = [...formLines.value, blankLine()]
+}
+
+function removeLine(index: number): void {
+  if (formLines.value.length <= 1) {
+    return
+  }
+  formLines.value = formLines.value.filter((_, position) => position !== index)
+}
+
+function buildPayload(): BillWritePayload | null {
+  formError.value = ''
+  if (!formVendor.value) {
+    formError.value = t('billsRequiredVendor')
+    return null
+  }
+  const date = formDate.value.trim()
+  const due = formDueDate.value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}-\d{2}$/.test(due) || due < date) {
+    formError.value = t('billsRequiredDate')
+    return null
+  }
+  const lines: DocumentLineInput[] = []
+  for (const line of formLines.value) {
+    if (!line.account_id || !line.description.trim()) {
+      formError.value = t('billsRequiredLines')
+      return null
+    }
+    const amount = lineAmounts(line)
+    if (parseDecimalToCents(line.unit_price) === null) {
+      formError.value = t('billsInvalidAmount')
+      return null
+    }
+    if (!amount.valid) {
+      formError.value = t('billsInvalidQuantity')
+      return null
+    }
+    lines.push({
+      account_id: line.account_id,
+      description: line.description.trim(),
+      quantity: line.quantity.trim(),
+      unit_price_cents: parseDecimalToCents(line.unit_price) as number,
+      line_tax_cents: amount.tax,
+    })
+  }
+  if (!lines.length) {
+    formError.value = t('billsRequiredLines')
+    return null
+  }
+  const payload: BillWritePayload = {
+    contact_id: formVendor.value,
+    bill_type: 'vendor',
+    bill_date: date,
+    due_date: due,
+    memo: formMemo.value.trim(),
+    lines,
+  }
+  if (formNumber.value.trim()) {
+    payload.bill_no = formNumber.value.trim()
+  }
+  if (formReference.value.trim()) {
+    payload.vendor_reference = formReference.value.trim()
+  }
+  return payload
+}
+
+async function saveDraft(): Promise<void> {
+  const payload = buildPayload()
+  if (!payload) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.createBill(slug.value, payload)
+    statusText.value = t('billsCreated', { no: billTitle(result) })
+    closeForm()
+    await refreshList()
+  })
+}
+
+async function postBill(bill: BillSummary): Promise<void> {
+  await perform(async () => {
+    const result = await api.runBillAction(slug.value, bill.id, 'post')
+    statusText.value = t('billsPosted', { no: billTitle(result) })
+    pendingVoid.value = null
+    await refreshList()
+  })
+}
+
+function requestVoid(bill: BillSummary): void {
+  errorText.value = ''
+  pendingVoid.value = bill
+}
+
+async function confirmVoid(): Promise<void> {
+  const bill = pendingVoid.value
+  if (!bill) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.runBillAction(slug.value, bill.id, 'void')
+    statusText.value = t('billsVoided', { no: billTitle(result) })
+    pendingVoid.value = null
+    await refreshList()
+  })
+}
+
+function openPayment(bill: BillSummary): void {
+  pendingVoid.value = null
+  errorText.value = ''
+  statusText.value = ''
+  paymentError.value = ''
+  paymentFor.value = bill
+  paymentVendor.value = bill.contact_id ?? null
+  paymentDate.value = todayDateString()
+  paymentAmount.value = centsToDecimalString(balanceOf(bill))
+  paymentAccount.value = preferredAccountId()
+  paymentReference.value = ''
+  paymentMemo.value = ''
+}
+
+function closePayment(): void {
+  paymentFor.value = null
+  paymentError.value = ''
+}
+
+async function submitPayment(): Promise<void> {
+  const bill = paymentFor.value
+  if (!bill) {
+    return
+  }
+  paymentError.value = ''
+  if (!paymentVendor.value) {
+    paymentError.value = t('paymentRequiredVendor')
+    return
+  }
+  if (!paymentAccount.value) {
+    paymentError.value = t('paymentRequiredAccount')
+    return
+  }
+  const amount = parseDecimalToCents(paymentAmount.value)
+  const balance = balanceOf(bill)
+  if (amount === null || amount <= 0 || amount > balance) {
+    paymentError.value = t('paymentInvalidAmount')
+    return
+  }
+  await perform(async () => {
+    const currency = bill.currency_code || homeCurrency.value
+    const created = await api.createBillPayment(slug.value, {
+      contact_id: paymentVendor.value as number,
+      payment_date: paymentDate.value.trim(),
+      paid_from_account_id: paymentAccount.value as number,
+      ...(paymentReference.value.trim() ? { reference: paymentReference.value.trim() } : {}),
+      amount_cents: amount,
+      ...(currency ? { currency_code: currency } : {}),
+      ...(paymentMemo.value.trim() ? { memo: paymentMemo.value.trim() } : {}),
+      applications: [{ bill_id: bill.id, amount_cents: amount }],
+    })
+    await api.runBillPaymentAction(slug.value, created.id, 'post')
+    statusText.value = t('paymentRecorded', { no: billTitle(bill) })
+    closePayment()
+    await refreshList()
+  })
+}
+
+watch(
+  () => route.params.company,
+  () => {
+    void loadInitial()
+  },
+)
+
+onMounted(loadInitial)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('billsTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
+      </div>
+      <button
+        type="button"
+        data-testid="new-bill"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        :disabled="busy"
+        @click="openCreate"
+      >
+        {{ t('billsNew') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <form
+      v-if="formOpen"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="bill-form"
+      @submit.prevent="saveDraft"
+    >
+      <h2 class="text-lg font-semibold">{{ t('billsFormHeading') }}</h2>
+      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="bill-vendor">{{ t('billsVendor') }}</label>
+          <select
+            id="bill-vendor"
+            v-model.number="formVendor"
+            data-testid="bill-vendor"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('billsVendorPlaceholder') }}</option>
+            <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
+              {{ vendor.display_name }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-number">{{ t('billsNumber') }}</label>
+          <input
+            id="bill-number"
+            v-model="formNumber"
+            data-testid="bill-number"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+            :placeholder="t('billsNumberHint')"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-reference">{{ t('billsVendorReference') }}</label>
+          <input
+            id="bill-reference"
+            v-model="formReference"
+            data-testid="bill-reference"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-date">{{ t('billsDate') }}</label>
+          <input
+            id="bill-date"
+            v-model="formDate"
+            data-testid="bill-date"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-due">{{ t('billsDueDate') }}</label>
+          <input
+            id="bill-due"
+            v-model="formDueDate"
+            data-testid="bill-due"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="bill-memo">{{ t('billsMemo') }}</label>
+          <input
+            id="bill-memo"
+            v-model="formMemo"
+            data-testid="bill-memo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <h3 class="mt-5 text-sm font-semibold">{{ t('documentLinesHeading') }}</h3>
+      <div class="mt-2 space-y-2">
+        <div
+          v-for="(line, index) in formLines"
+          :key="line.key"
+          class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_5rem_7rem_6rem_auto]"
+          data-testid="bill-line"
+        >
+          <select
+            v-model.number="line.account_id"
+            data-testid="bill-line-account"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('documentLineAccount')"
+          >
+            <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
+            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+              {{ accountOptionLabel(account) }}
+            </option>
+          </select>
+          <input
+            v-model="line.description"
+            data-testid="bill-line-description"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            type="text"
+            :aria-label="t('documentLineDescription')"
+            :placeholder="t('documentLineDescription')"
+          />
+          <input
+            v-model="line.quantity"
+            data-testid="bill-line-quantity"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('documentLineQuantity')"
+            :placeholder="t('documentLineQuantity')"
+          />
+          <input
+            v-model="line.unit_price"
+            data-testid="bill-line-unit-price"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('documentLineUnitPrice')"
+            :placeholder="t('documentLineUnitPrice')"
+          />
+          <input
+            v-model="line.tax"
+            data-testid="bill-line-tax"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('documentLineTax')"
+            :placeholder="t('documentLineTax')"
+          />
+          <button
+            type="button"
+            data-testid="remove-bill-line"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+            :disabled="formLines.length <= 1"
+            @click="removeLine(index)"
+          >
+            {{ t('documentRemoveLine') }}
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-testid="add-bill-line"
+        class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+        @click="addLine"
+      >
+        {{ t('documentAddLine') }}
+      </button>
+
+      <div
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+        data-testid="bill-totals"
+      >
+        <span>
+          {{ t('documentSubtotal') }}:
+          <span class="font-mono tabular-nums" data-testid="bill-subtotal">{{ formatCents(formTotals.subtotal) }}</span>
+        </span>
+        <span>
+          {{ t('documentTax') }}:
+          <span class="font-mono tabular-nums" data-testid="bill-tax">{{ formatCents(formTotals.tax) }}</span>
+        </span>
+        <span>
+          {{ t('documentTotal') }}:
+          <span class="font-mono tabular-nums font-semibold" data-testid="bill-total">{{ formatCents(formTotals.total) }}</span>
+        </span>
+      </div>
+
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          data-testid="save-bill"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+        >
+          {{ t('billsSaveDraft') }}
+        </button>
+        <button
+          type="button"
+          data-testid="cancel-bill"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="closeForm"
+        >
+          {{ t('billsCancel') }}
+        </button>
+      </div>
+    </form>
+
+    <div v-if="pendingVoid" class="mt-6 rounded-md border border-destructive bg-danger-bg p-4" data-testid="bill-void-confirm">
+      <p class="text-sm font-medium">
+        {{ t('billsConfirmVoid', { no: billTitle(pendingVoid) }) }}
+      </p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="bill-void-yes"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+          @click="confirmVoid"
+        >
+          {{ t('billsVoid') }}
+        </button>
+        <button
+          type="button"
+          data-testid="bill-void-no"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="pendingVoid = null"
+        >
+          {{ t('billsCancel') }}
+        </button>
+      </div>
+    </div>
+
+    <form
+      v-if="paymentFor"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="payment-form"
+      @submit.prevent="submitPayment"
+    >
+      <h2 class="text-lg font-semibold">
+        {{ t('paymentHeading', { no: billTitle(paymentFor) }) }}
+      </h2>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {{ t('documentTotal') }}: <span class="font-mono tabular-nums">{{ formatCents(paymentFor.total_cents) }}</span>
+        · {{ t('billsColBalance') }}:
+        <span class="font-mono tabular-nums">{{ formatCents(balanceOf(paymentFor)) }} {{ paymentFor.currency_code || homeCurrency }}</span>
+      </p>
+      <Notice v-if="paymentError" kind="error" :message="paymentError" class="mt-3" />
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div>
+          <label class="text-sm font-medium" for="payment-vendor">{{ t('paymentVendor') }}</label>
+          <select
+            id="payment-vendor"
+            v-model.number="paymentVendor"
+            data-testid="payment-vendor"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('billsVendorPlaceholder') }}</option>
+            <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
+              {{ vendor.display_name }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="payment-date">{{ t('paymentDate') }}</label>
+          <input
+            id="payment-date"
+            v-model="paymentDate"
+            data-testid="payment-date"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="payment-amount">{{ t('paymentAmount') }}</label>
+          <input
+            id="payment-amount"
+            v-model="paymentAmount"
+            data-testid="payment-amount"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            type="text"
+            inputmode="decimal"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="payment-account">{{ t('paymentAccount') }}</label>
+          <select
+            id="payment-account"
+            v-model.number="paymentAccount"
+            data-testid="payment-account"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('paymentAccountPlaceholder') }}</option>
+            <option v-for="account in paymentAccounts" :key="account.id" :value="account.id">
+              {{ accountOptionLabel(account) }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="payment-reference">{{ t('paymentReference') }}</label>
+          <input
+            id="payment-reference"
+            v-model="paymentReference"
+            data-testid="payment-reference"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="payment-memo">{{ t('paymentMemo') }}</label>
+          <input
+            id="payment-memo"
+            v-model="paymentMemo"
+            data-testid="payment-memo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          data-testid="save-payment"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+        >
+          {{ t('paymentSave') }}
+        </button>
+        <button
+          type="button"
+          data-testid="cancel-payment"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="closePayment"
+        >
+          {{ t('paymentCancel') }}
+        </button>
+      </div>
+    </form>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
+
+    <template v-else>
+      <p
+        v-if="!bills.length"
+        class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+      >
+        {{ t('billsEmpty') }}
+      </p>
+
+      <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="w-full text-left text-sm" data-testid="bill-table">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-3 py-2 font-medium">{{ t('billsColNumber') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColVendorRef') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColDate') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColDueDate') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColStatus') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('billsColTotal') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('billsColPaid') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('billsColBalance') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColActions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="bill in bills"
+              :key="bill.id"
+              class="border-t border-border align-top"
+              :data-testid="`bill-row-${bill.id}`"
+            >
+              <td class="px-3 py-2 font-medium">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2">{{ bill.vendor_reference }}</td>
+              <td class="px-3 py-2">{{ bill.bill_date }}</td>
+              <td class="px-3 py-2">{{ bill.due_date }}</td>
+              <td class="px-3 py-2">
+                <span
+                  :data-testid="`bill-status-${bill.id}`"
+                  class="rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="statusClass(bill.status)"
+                >
+                  {{ statusLabel(bill.status) }}
+                </span>
+              </td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums">
+                {{ formatCents(bill.total_cents) }} {{ bill.currency_code }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums">
+                {{ formatCents(bill.amount_paid_cents) }} {{ bill.currency_code }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums">
+                {{ formatCents(balanceOf(bill)) }} {{ bill.currency_code }}
+              </td>
+              <td class="px-3 py-2">
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-if="bill.status === 'draft'"
+                    type="button"
+                    :data-testid="`post-bill-${bill.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                    :disabled="busy"
+                    @click="postBill(bill)"
+                  >
+                    {{ t('billsPost') }}
+                  </button>
+                  <button
+                    v-if="bill.status === 'posted' || bill.status === 'partial'"
+                    type="button"
+                    :data-testid="`pay-bill-${bill.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium disabled:opacity-60"
+                    :disabled="busy"
+                    @click="openPayment(bill)"
+                  >
+                    {{ t('billsPay') }}
+                  </button>
+                  <button
+                    v-if="bill.status === 'posted' || bill.status === 'partial'"
+                    type="button"
+                    :data-testid="`void-bill-${bill.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                    :disabled="busy"
+                    @click="requestVoid(bill)"
+                  >
+                    {{ t('billsVoid') }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+  </AppShell>
+</template>

@@ -1,0 +1,249 @@
+# PocketBase migration: remaining work to parity
+
+**As of 2026-11-27**. This is the to-do list for finishing the Laravel → PocketBase migration and reaching release parity. It is derived from the [migration plan](pocketbase-migration-plan.md), the [release evidence](../migration/release-evidence.md), the [parity manifest](../migration/parity-manifest.yaml), the [QuickBooks parity manifest](../migration/quickbooks-parity.yaml) and the [review](../migration/review-to-date.md). When an item closes, record proof in the release evidence and flip the matching manifest rows. Then tick the item here.
+
+Parity is reached when `python3 migration/check_parity_manifest.py --release` passes. Every release-blocking row must be `verified`, with a passing test link and an available fixture, and every approval in [Release gates](#18-release-gates-and-sign-offs) must be recorded.
+
+## Where things stand
+
+| Area | State |
+|---|---|
+| Parity manifest | Staff screens, services, jobs and APIs have test links. Release fixtures and sign-offs remain open. |
+| Reference fixtures | 2 of 18 fixture families available (QuickBooks opening balance and full history). |
+| QuickBooks importer | 64 of 65 parity cases verified. The real first-company rehearsal is still open. |
+| REST v1 | Invoices, credit memos, receipts, sales orders, bills, bill payments, transfers, stock adjustments, tax returns and tax return payments are mounted. |
+| MCP | 0 of 42 rows started. |
+| Scheduled jobs and commands | 3 of 51 started (edit-lock pruning, integrity schedule). |
+| Exports (PDF/XLSX/CSV/XML/ZIP) | 0 of 39 started. |
+| Vue staff screens | 50 route records exist, against roughly 360 Laravel web routes. |
+| Sign-offs | Product, security, first-company reconciliation and restore rehearsal are all pending. |
+
+---
+
+## 0. Bookkeeping (do first and keep current)
+
+- [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.
+- [x] Refresh the "Implementation status" table in the migration plan. Rows 30–39 and 50–56 don't reflect Phase 3–4 progress.
+- [x] Add a CI job that reports the manifest status counts per run, so progress is visible.
+
+## 1. Platform and identity (Phase 1 gate, items 10–16)
+
+- [x] Embed the Vue build in the production binary instead of serving it with `--webDir` (item 10).
+- [ ] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
+- [x] Add a logout-all endpoint and require recent auth for privileged commands (item 12).
+- [ ] Configure production compromised-password screening and optional Turnstile (item 12).
+- [ ] Send real email through SMTP and run full browser journeys for sign-in, recovery, OTP, invitations and both portals (items 12, 15).
+- [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
+- [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
+- [ ] Build the remaining Vue shell: company creation and setup, public registration, invitation acceptance, full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`).
+- [ ] Approve the legal document links and versions (item 14).
+- [ ] Verify the operator proxy and network allowlist, managed encryption keys and protected attachment delivery (item 15).
+- [x] Mitigate the PocketBase v0.42.3 `tools/cron` shutdown race in the Go executable (review F-09).
+- [ ] **Platform gate:** obtain an upstream fix for F-09, upgrade, and verify (items 02, 16).
+- [ ] Run the clean-VM install as the Phase 1 readiness gate (item 16).
+
+## 2. Ledger kernel and cross-cutting rules (items 20–26)
+
+- [ ] Finish the remaining domain fields and relations in the schema map, and use the shared sequence allocator for all document numbers (items 20–21).
+- [x] Keep generated `REV-` numbers within the 40-character entry-number limit, including a timestamp and collision suffix.
+- [ ] Port the advisory fiscal-period warnings and the period-override flow (item 23).
+- [x] Add staff draft deletion with revision checks and require a same-company customer or vendor on manual control-account lines.
+- [ ] Finish source-linked edit parity.
+- [x] Add operator export and verification of off-database audit-chain checkpoints and checks for reversal links and residual foreign units.
+- [x] Detect cross-contact or cross-company payment applications and inconsistent durable work leases.
+- [ ] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
+- [ ] Reference data: add regional chart seeding (CA/US/UK), account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
+- [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
+- [ ] Add Vue leases to remaining editors, including journal templates, and enforce the rest of the staff write routes (`feature.edit-locks`).
+- [ ] Reporting dimensions (classes, locations, funds) on all documents and journal lines.
+- [ ] Attachments on every document type (`web.attachments.*`, `export.attachment-download`).
+
+## 3. Master data and workspace (items 30–31)
+
+- [ ] Build the company settings UI: users, invitations, sections and roles, regional settings, and the 14 reference lists (`web.settings.*`, `web.lists.*`; `feature.roles-sections`, `feature.companies-onboarding`).
+- [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Known gaps keep asset categories (no CCA class), payment methods (card flag is not jurisdiction-gated) and tax codes (agency auto-created payable account and catalog prefill) at `in_progress`. Item categories stay create-only until the inventory schema gains parent and active fields.
+- [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
+- [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
+- [ ] Dashboard, section-aware global search, navigation and insights (`web.dashboard.*`, `web.insights.*`, `web.navigation.*`).
+- [x] Recurring journal staff CRUD, journal-template snapshots, and scheduled draft generation.
+- [ ] Account history/register and recurring journal screens (`web.recurring-journal.*`).
+- [ ] Manual opening-balance workspace for fresh companies (`web.opening-balances.*`, 7 routes).
+- [ ] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
+- [ ] Budgets (`web.budgets.*`).
+
+## 4. Inventory (item 32)
+
+- [ ] Item types, packages/components, product account defaults and the staff tax-default editor.
+- [ ] Decide whether to keep Laravel's duplicate-SKU behavior.
+- [x] FIFO and weighted-average stock layers, stock adjustments with void, valuation/history queries and stock-to-ledger comparison.
+- [ ] Post tracked item and bundle sales against component stock and cost layers.
+- [x] REST v1 `stock-adjustments` (6 operations).
+
+## 5. Sales and AR (item 33)
+
+Staff APIs exist for invoices, credit memos and customer receipts, with Vue invoices and credit-memo screens. Credit-memo lines accept a quantity from -1,000,000 to 1,000,000 (the staff form allows 0; the API refuses 0). A memo whose pre-tax subtotal, or tax-inclusive total, is zero or less is refused before it is saved. A negative-quantity line posts as a credit to its account.
+
+- [ ] Estimates and conversion, sales orders with fulfil/cancel, and sales receipts (`web.estimates.*`, `web.sales-orders.*`, `web.sales-receipts.*`).
+- [ ] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
+- [x] Scheduled reminder tier selection, consent recheck, and durable SMTP dispatch.
+- [ ] Invoice templates and layout, share/print/email, statements and the reminder worklist (`web.invoice-templates.*`, `web.reminders.*`).
+- [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
+- [x] Staff CRUD for recurring invoice and bill schedules, with tenant validation and draft-only bills.
+- [ ] Recurring invoice and bill staff screens (`web.recurring.*`), manual generation, and invoice PDF/portal payment links in automated email.
+- [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
+- [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Inventory-tracked items are refused until cost layers can supply a cost of goods sold.
+
+## 6. Purchasing and AP (item 34)
+
+Bills, foreign bills, bill payments with realized FX, and expenses are done.
+
+- [ ] Purchase orders and receipt-to-bill conversion, and vendor credits (`web.purchase-orders.*`, `web.vendor-credits.*`).
+- [ ] Employee reimbursements, including foreign ones (`web.reimbursements.*`).
+- [x] Per-line bill tax codes and agency attribution, including recoverable foreign input tax. Uncoded foreign bill tax stays outside returns.
+- [x] Foreign unapplied amounts and third-currency funding in AR and AP posting services and REST v1.
+- [ ] Third-currency funding inputs in staff forms.
+- [ ] Payment-method links on bill payments and receipts in the write forms.
+- [ ] Recurring bills, vendor activity, and payment/cheque output (`export.document-bill-payment-cheque-pdf`).
+- [x] REST v1 `bills` and `bill-payments` (12 operations). List, show, create, update, post, and delete are mounted, including foreign-currency bills, posted repost, item lines, and `terms_id`. Coded bill lines carry recoverable amounts to the filing agency.
+
+## 7. Banking and currency (item 35)
+
+Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, record-as-journal, bill payment from a statement line, and pay-now expenses are done.
+
+- [x] Account register and transfers (`web.transfers.*`; REST v1 `transfers`). REST v1 list/show/create/draft update/post/delete are mounted for home-currency and foreign bank transfers. The staff screen lists, creates, edits, posts, and voids them, and the account register shows a running balance, date and source filters, and a link to the source document. Cross-currency posting locks both rates and recognizes the home-currency difference. There is no separate transfer show page.
+- [ ] Remaining statement formats: legacy XLS, password-protected workbooks, and PDF via poppler.
+- [ ] Raw statement file storage, payable and transfer suggestions, split, undo, and staged posting.
+- [ ] Reconciliation attachments, exports and saved account preferences.
+- [ ] Cheque gaps: void reversals should use the void date, plus source-linked cheques, sales-receipt links and manual tax overrides. Add cheque printing and stock calibration (`web.cheques.*`, `export.document-cheque-pdf`).
+- [ ] Rate provider sync and rate health (`job.*.rates.fetch`, `job.*.rates.health`) and the staff rate-management UI.
+- [x] Period-end unrealized FX revaluation and next-day reversal through the staff command.
+- [ ] Revaluation history and workflow UI.
+- [ ] FX support in the remaining document posters.
+
+## 8. Assets, budgets and nonprofit (item 36)
+
+- [ ] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
+- [ ] CCA pools and export.
+- [ ] Budget vs. actuals.
+- [ ] Funds and restricted accounting, grants and recognition, donations, official donation receipts, member dues and membership reports (`web.donations.*`, `web.donation-receipts.*`, `web.grants.*`, `web.members.*`; `feature.nonprofit-membership-fundraising`).
+
+## 9. Payroll and employee portal (item 37)
+
+- [ ] Payroll schedules, profiles and recurring items, time entries, time-off policies and requests (`web.payroll.*` 15, `web.pay-runs.*`, `web.payroll-schedules.*`, `web.time-*`).
+- [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
+- [ ] Provincial and Québec calculation engine with exact cent-by-cent parity, plus remittances, workers' compensation and year-end slips (T4, RL-1, ROE).
+- [ ] Payroll cheques and pay stubs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`, `export.rl1-xml`, `export.roe-xml`).
+- [ ] Employee portal: record permission matrix and self-service (`web.employee-portal.*` 10, `export.employee-portal-*`).
+- [x] Payroll verification commands for loaded calculation references and contribution constants.
+- [ ] Payroll slip template verification and payroll account backfill.
+- [ ] Keep SIN encrypted at rest and out of logs.
+
+## 10. Tax and statutory (item 38)
+
+- [x] REST v1 `tax-returns` and `tax-return-payments` lifecycle, including prepared and filed snapshots, adjustments, exclusions, overlap checks, locks, remittance and refund accounting, and reversal.
+- [ ] Align the staff tax return workflow and UK nine-box filing snapshot, and verify the REST lifecycle against the Laravel oracle.
+- [x] Allow the staff tax-code editor five decimal places to match storage.
+- [x] Staff GIFI01 download from stored chart mappings and verified exact-cent balances.
+- [ ] GIFI chart mapping and company header settings, report UI, and tax-software rehearsal.
+- [ ] Canada: CRA XML (`export.cra-xml`). US: 1099. UK: VAT nine-box and FRS 102/105 statutory PDF/DOCX (`export.uk-statutory-*`).
+
+## 11. Reports, documents and inbox (item 39)
+
+Trial balance, aging and accrual financial statements are available. Staff Profit and Loss and Balance Sheet APIs support prior-period and prior-year comparisons.
+
+- [ ] Port the rest of the report catalog: 57 report routes covering sales, purchases, GL, cash flow, budget, inventory, payroll and statutory. Include comparisons, filters, cash/accrual modes and drill-through (`web.reports.*`; `fixtures.reports-golden`).
+- [ ] Memorized reports, favourites, report groups, management packages and consolidated multi-company groups (`web.report-groups.*`, `export.management-package-pdf`, `export.memorized-group-zip`).
+- [ ] Scheduled report email (`job.*.reports.send-scheduled`).
+- [ ] Report export to PDF, XLSX and CSV (`export.report-*`), and all 16 document PDFs (`export.document-*`).
+- [ ] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
+- [ ] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
+
+## 12. Portals, public pages and completion (item 40)
+
+- [ ] Customer portal: invoices, statements and payments (`web.portal.*` 9, `export.statement-portal-pdf`, `export.document-portal-invoice-pdf`).
+- [ ] 36 public docs and manual pages, the welcome and home pages, and the CSP report endpoint (`web.docs.*`, `web.welcome`, `web.csp-report`).
+- [x] Public docs render tables, figures and callouts from the Blade source. An authenticated `/` sends a single-company member to that dashboard and a multi-company member to the picker; Laravel's session current-company choice is not in `/me` yet, so the home row stays `in_progress`. `/welcome` still waits on company setup.
+- [ ] Bilingual notification copy and support tickets.
+- [ ] Three legacy redirects (`redirects.*`).
+- [ ] Every first-party route has a replacement, a redirect or an approved retirement.
+
+## 13. API, MCP, jobs and integrations (Phase 4, items 50–56)
+
+- [ ] **REST v1:** finish the remaining 33 operations listed in sections 4–10. Then run the black-box response comparison against Laravel and replace the shared section gate with a gate per API-key ability (`fixtures.api-v1`).
+- [ ] **MCP:** both servers on API-key and OAuth transports (Fosite with PKCE), 20 read tools, 5 propose/confirm write tools, 7 resources and 4 prompts. Writes need both operator and company opt-in (`mcp.*`; `fixtures.mcp`; `package.passport-oauth`, `package.passport-device`, `package.mcp-transport-paths`).
+- [x] **Durable jobs and outbox framework:** lock `ll_jobs`, `ll_job_runs`, `ll_outbox` and `ll_ingress_events` and add dedupe, fenced leases, attempts, delivery receipts and missed-window catch-up.
+- [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
+- [ ] Operator email alerts for failed jobs and the security monitor.
+- [ ] **Stripe Connect:** onboarding, webhooks with durable receipts, and payment application (`web.stripe.*`; `fixtures.portal-customer`).
+- [ ] **Mail:** PocketBase MailClient for all product email, with original subjects, locales and links. Inbound email webhook.
+- [ ] **Operator CLI:** tenant backup export/import/restore, audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
+- [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
+
+## 14. QuickBooks onboarding (Phase 5, items 60–67)
+
+- [ ] Wire company creation into the wizard ("Start fresh" or "Import from QuickBooks").
+- [ ] Finish the remaining comparison cases and the production-scale and interrupted-retry fixture (`fixtures.large-qb-import`).
+- [ ] Browser-test both wizard modes: templates, resume, partial success and full history.
+- [ ] Rehearse once end to end on the real exports with the exact release image (`reconciliation.first_company_rehearsal`). Record elapsed time, peak disk and reconciliation.
+
+## 15. Reference fixtures still to build (item 01)
+
+Each family must be marked `available` before the release check passes:
+
+- [ ] `public-smoke`, `identity`, `role-matrix`
+- [ ] `mixed-currency-ca`, `quebec-payroll`, `us-1099`, `uk-vat-statutory`
+- [ ] `restricted-funds-cross-company`, `portal-customer`
+- [ ] `large-qb-import`, `tenant-bundle`, `reports-golden`
+- [ ] `api-v1`, `mcp`, `jobs`, `files-inbox`
+
+## 16. Package and framework retirements
+
+Each needs a native replacement test or an approved retirement:
+
+- [ ] `package.fortify-auth`: native PocketBase auth (mostly done; record the proof).
+- [ ] `package.passkeys`: replace or retire with an approved decision.
+- [ ] `package.livewire-flux`: retired once every screen is in Vue.
+- [ ] `package.passport-oauth` and `package.passport-device`: MCP OAuth.
+- [ ] `package.mcp-transport-paths` and `package.redirects-health`.
+
+## 17. Deployment and operations (Phase 6, items 70–73)
+
+- [ ] Squash the PocketBase migrations once PHP parity is reached: either one baseline migration or one per topic (identity, ledger, sales, purchasing, banking, payroll, and so on). Do it before the first production install. Production starts from an empty volume, so nothing deployed depends on the intermediate steps; after launch, squashing would break existing installs. Fold the ordered lists in `migrations/migrations_test.go` into the new baseline, and re-run the fresh-install, round-trip and schema-map checks.
+- [ ] Reproducible multi-arch (amd64 and arm64) images with pinned print, parse and font tools, plus a `next` channel.
+- [ ] Run the Docker Engine Compose runtime on a VM with resource limits, disk monitoring and graceful worker drain.
+- [ ] Hourly backups to a separate bucket: keep 48 hourly and 30 daily. Run a timed restore on a new VM (recovery point ≤ 1 h, recovery time ≤ 4 h).
+- [ ] 30-minute load test at twice the expected peak, including an import, a scheduler tick and a backup. Require zero lost or duplicate writes, p95 ≤ 2 s for commands and ≤ 10 s for reports.
+- [ ] Independent acceptance from accounting, security (tenant matrix), integrations, support and operations.
+- [x] Runbooks: onboarding, credential recovery, rate and mail health, backup and restore, cheque printing, tenant export, provider reconnection and PocketBase upgrades. See [operator-runbooks.md](operator-runbooks.md); unfinished items are marked TODO.
+
+## 18. Release gates and sign-offs
+
+| Gate | Threshold | Owner |
+|---|---|---|
+| QuickBooks compatibility | Both modes and every parity row pass against the Laravel reference | Engineering |
+| Accounting reconciliation | Zero unexplained cent, quantity or aging differences for the first company | Owner and accounting |
+| Tenant isolation | Zero cross-tenant reads or writes across collections, queries, files and commands | Security |
+| Recovery point and time | ≤ 1 h data loss, ≤ 4 h to restore | Operations |
+| First-company posting pause | ≤ 2 h from final QuickBooks export to open for posting | Operations and owner |
+| Product approval of staff, portal and recovery flows | Recorded | Product |
+| Security approval of email MFA, recovery and operator controls | Recorded | Security |
+| `check_parity_manifest.py --release` | Passes | Engineering |
+
+## 19. Launch and legacy retirement (Phases 7–8)
+
+- [ ] Launch the first company (items 80–85): fresh instance, final QuickBooks export at the posting boundary, import and sign-off, activation, then post-activation checks.
+- [ ] Close stabilization after the first month-end close and first bank reconciliation (item 90).
+- [ ] Remove PHP images, Laravel queue and schedule roles, the Livewire build, Fortify/Passport and the MySQL config. Keep selected oracles as fixtures (item 91).
+- [ ] Close the scope register. Run a final fresh install and an upgrade from a restored first-release snapshot (item 92).
+
+---
+
+## Suggested order
+
+1. **Bookkeeping (section 0).** It makes the true gap measurable.
+2. **Platform blockers.** Fix the cron race, embed assets, and run the SMTP and browser journeys. These gate everything else and don't depend on domain work.
+3. **Close out what's partial**, in this order: AR to parity with AP (including FX), edit leases in Vue, attachments and dimensions, then transfers. Finishing these turns many `in_progress` rows into `verified`.
+4. **Large untouched domains.** Reports and exports come first, because nearly every other domain and the reconciliation sign-off depend on them. Then payroll, tax and statutory, nonprofit, and the portals.
+5. **Phase 4 surfaces.** Finish REST v1 alongside each domain, then build the jobs and outbox, followed by MCP and Stripe.
+6. **Fixtures alongside each domain**, not at the end. The release check needs all 16 remaining families.
+7. **Rehearsal, operations hardening and sign-offs**, then launch and retirement.

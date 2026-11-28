@@ -1,0 +1,229 @@
+# Juniper Tally on PocketBase
+
+Juniper Tally is a personal, independently maintained fork of LineLedger. See
+the [project notice](../../NOTICE.md) for attribution and licensing.
+The container is a migration candidate. Use a fresh PocketBase volume and
+keep it on loopback for the initial operator setup.
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `Dockerfile` | Builds the PocketBase binary and Vue assets into a non-root runtime. |
+| `compose.yaml` | Runs one instance with a named data volume and loopback publication. |
+| `container-smoke.sh` | Verifies first boot, readiness, SPA deep links, staff API authentication, the embedded OpenAPI endpoint, fork branding and notices, and persistence on a disposable volume. |
+| `Caddyfile` | Canonical HTTPS origin, strict SNI/host handling, operator-only paths, security headers, trusted client-IP forwarding, and credential-redacted access logs. |
+| [Operator bootstrap](../../internal/ops/README.md) | API, CLI, environment variables, and tests. |
+
+## 1. Build and local no-mail bootstrap
+
+From the repository root:
+
+```sh
+docker compose -f deploy/pocketbase/compose.yaml up -d --build
+./deploy/pocketbase/container-smoke.sh
+```
+
+The image and frontend source link use `JUNIPER_TALLY_SOURCE_URL` at build time.
+For a release, set it to the corresponding source of the exact version being
+distributed, including local changes. The default points to the development
+repository. The [original source](https://github.com/lineledger/lineledger) is
+listed separately for attribution.
+
+Use a fresh data directory. Local defaults are deliberately no-mail:
+
+- SMTP stays disabled;
+- the superuser Dashboard is restricted to `127.0.0.1/32` and `::1/128`;
+- superuser MFA stays off so password-only local Dashboard sign-in works;
+- rate limits are enabled;
+- request logs are retained for five days.
+
+```sh
+go build -o /tmp/lineledger ./cmd/lineledger
+/tmp/lineledger migrate up --dir=/tmp/lineledger-pb-data
+/tmp/lineledger ops bootstrap --dir=/tmp/lineledger-pb-data
+/tmp/lineledger serve --http=127.0.0.1:8090 --dir=/tmp/lineledger-pb-data
+```
+
+The production binary embeds the Vue build, so `serve` does not need `--webDir`.
+Pass `--webDir=web/dist` after `npm run build` in `web/` when a local checkout
+should serve a freshly built SPA instead of the copy compiled into the binary.
+
+The `ops` command is a local CLI command. It is not an HTTP route and is never
+exposed through Caddy.
+
+The public `/api/v1/openapi.json` endpoint serves the contract embedded at
+build time and documents the v1 operations mounted in the current release.
+
+The service prunes expired edit-lease rows on startup and daily at midnight
+UTC. `EDIT_LOCKS_PRUNE_AFTER_DAYS` defaults to seven. To run the same sweep
+manually, use `ops edit-locks-prune` with the installation's `--dir` and
+`--encryptionEnv` arguments. The command prints the count removed.
+
+## 2. Provision production secrets
+
+The production bootstrap requires:
+
+1. A canonical HTTPS origin.
+2. An explicit sender address and SMTP relay.
+3. An explicit operator VPN egress allowlist.
+4. Native superuser MFA, which needs SMTP for the OTP factor.
+5. PocketBase settings encryption via `--encryptionEnv`.
+
+Create the SMTP credential as a protected file. Do not put it in a command
+argument, unit file, or shell history:
+
+```sh
+sudo install -d -m 0700 /run/secrets
+sudo install -m 0400 /dev/stdin /run/secrets/lineledger-smtp-password <<'SMTP_SECRET'
+replace-with-the-smtp-password
+SMTP_SECRET
+```
+
+Create the 32-character PocketBase settings key with your secret manager. The
+bootstrap rejects a missing key in production:
+
+```sh
+# Example only: generate once and store the result in the deployment secret
+# manager. Never commit or log the value.
+export LINELEDGER_PB_SETTINGS_KEY="$(openssl rand -base64 32 | cut -c1-32)"
+```
+
+`--encryptionEnv` names the variable; PocketBase reads the value itself. If the
+key is lost, PocketBase cannot decrypt the stored settings. Use the same
+`--encryptionEnv` and `--dir` values for the bootstrap command and the
+subsequent `serve` process.
+
+## 3. Production bootstrap
+
+```sh
+export LINELEDGER_ENV=production
+export LINELEDGER_PUBLIC_URL=https://ledger.example.com
+export LINELEDGER_MAIL_FROM_ADDRESS=no-reply@example.com
+export LINELEDGER_SMTP_HOST=smtp.example.com
+export LINELEDGER_SMTP_PORT=587
+export LINELEDGER_SMTP_USERNAME=mailer
+export LINELEDGER_SMTP_PASSWORD_FILE=/run/secrets/lineledger-smtp-password
+export LINELEDGER_SUPERUSER_IPS=203.0.113.0/24,2001:db8:ffff::/48
+
+/tmp/lineledger migrate up \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+  --dir=/var/lib/lineledger/pb_data
+
+/tmp/lineledger ops bootstrap --dev=false \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+  --dir=/var/lib/lineledger/pb_data
+```
+
+Add non-secret overrides as flags when preferred. The command prints a
+credential-free summary. Run the bootstrap while the PocketBase service is
+stopped (one writable instance per installation), then start `serve` with the
+same `--dir` and `--encryptionEnv`. `--dry-run` validates the real native
+settings and `_superusers` models without writing:
+
+```sh
+/tmp/lineledger ops bootstrap --dev=false --dry-run \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+  --dir=/var/lib/lineledger/pb_data
+```
+
+### Production guard rails
+
+The bootstrap refuses to run in production when:
+
+- the public URL is not HTTPS, has a path/query/credential, or is loopback;
+- the sender address is missing, contains a display name, or has control
+  characters;
+- SMTP is not enabled or the relay host/port is invalid;
+- an SMTP username has no credential, or a credential has no username;
+- the superuser allowlist is missing, malformed, or includes `0.0.0.0/0` or
+  `::/0`;
+- superuser MFA is disabled;
+- request log retention is below one day;
+- `--encryptionEnv` is unset, the named variable is missing, or the key is not
+  exactly 32 characters.
+
+Supplying both `LINELEDGER_SMTP_PASSWORD_FILE` and
+`LINELEDGER_SMTP_PASSWORD` is rejected. A secret file must be regular and must
+not be group- or world-writable (Docker/Kubernetes `0444` mounts are accepted).
+
+## 4. Caddy canonical origin and operator boundary
+
+Copy `Caddyfile`, then replace:
+
+- `{$LINELEDGER_PUBLIC_HOST:ledger.example.com}` with the production host;
+- `203.0.113.0/24` and `2001:db8:ffff::/48` with the operator VPN egress ranges;
+- `{$LINELEDGER_UPSTREAM:127.0.0.1:8090}` if PocketBase is not on loopback.
+
+Set `LINELEDGER_CADDY_LOG` to the approved log path. Keep the PocketBase serve
+address on loopback (for example `--http=127.0.0.1:8090`) so the Caddy boundary
+cannot be bypassed. The example:
+
+- serves exactly one public host and enables strict SNI/host checking;
+- returns `404` for `/_/*` and the named PocketBase superuser-only API surfaces
+  from outside the operator network;
+- overwrites `X-Forwarded-For` with the direct remote address so a client
+  cannot spoof its operator position; PocketBase trusts only that header;
+- sends HSTS and other security headers, removes PocketBase's wildcard CORS
+  grants so the browser-facing API stays same-origin, and applies CSP to the
+  SPA path only;
+- deletes `Authorization`, `Proxy-Authorization`, `Cookie`, `Referer`, and
+  API-key headers, and redacts query credentials/tokens from access logs;
+- caps request bodies at 25 MB.
+
+The native PocketBase `SuperuserIPs` allowlist set by `ops bootstrap` is the
+authoritative control for every superuser-only API route, including collection
+management routes that share the `/api/collections` prefix with staff/portal
+auth. Caddy's path rule is defense in depth for the obvious operator surfaces.
+
+If Caddy itself is behind another trusted load balancer, configure Caddy's
+`trusted_proxies` for that balancer and make the balancer overwrite the client
+address. Do not make PocketBase trust a header that an untrusted client can set.
+
+Validate the example:
+
+```sh
+caddy adapt --config deploy/pocketbase/Caddyfile \
+  --adapter caddyfile --validate
+```
+
+The repository test runs the same command when Caddy is installed and always
+checks the required operator-boundary directives.
+
+## 5. Verify before launch
+
+```sh
+go test ./internal/ops -count=1
+go vet ./internal/ops
+```
+
+On the deployment host, also verify manually:
+
+- `ops bootstrap --dry-run` succeeds with the production environment;
+- `/api/health` and `/api/lineledger/health/ready` return success;
+- `/_/` is reachable only from the operator network;
+- a superuser sign-in returns an MFA challenge and requires the OTP;
+- an authenticated superuser request from outside the allowlist returns `403`;
+- the SMTP vendor's sandbox/test endpoint receives a message before using real
+  recipients;
+- access logs contain no `Authorization`, cookie, SMTP credential, OTP ID, MFA
+  ID, or file token.
+
+Do not enable the first production company until work item 16's fresh-VM
+install, restore, identity, and mail-recovery rehearsal passes.
+
+## Remaining work-item 15 scope
+
+This slice implements and tests the native settings bootstrap and the example
+operator boundary. It does not:
+
+- deploy Caddy, configure the operator VPN, or change DNS/TLS/firewall rules;
+- run a real SMTP delivery or failure drill;
+- provision volumes, backups to S3, or the separate field-level application
+  encryption key;
+- implement protected-file policy or reauthorized streaming for sensitive
+  attachments, payroll, and backups;
+- complete the full platform readiness gate (work item 16) or the cron
+  production release gate.
+
+Those remain with the deployment, access, web, and release owners.

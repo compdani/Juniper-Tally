@@ -1,0 +1,544 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { todayDateString, type AccountSummary } from '@/accounting/api'
+import { en } from '@/i18n/en'
+import {
+  InventoryApiError,
+  type InventoryApi,
+  type InventoryValuationReport,
+  type ItemResult,
+  type StockAdjustmentResult,
+} from '@/inventory/api'
+import InventoryView from './InventoryView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function account(
+  id: number,
+  code: string,
+  name: string,
+  type: string,
+  subtype: string,
+): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type,
+    subtype,
+    normal_balance: type === 'income' || type === 'liability' ? 'credit' : 'debit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    default_tax_code_id: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+const ACCOUNTS = [
+  account(10, '1000', 'Cash', 'asset', 'bank'),
+  account(12, '1200', 'Inventory', 'asset', 'inventory'),
+  account(40, '4000', 'Sales', 'income', 'income'),
+  account(50, '5000', 'Cost of goods sold', 'expense', 'expense'),
+  account(60, '6100', 'Inventory adjustments', 'expense', 'expense'),
+]
+
+function item(overrides: Partial<ItemResult> = {}): ItemResult {
+  return {
+    id: 2,
+    item_category_id: 1,
+    sku: 'SKU-2',
+    name: 'Widget',
+    description: '',
+    type: 'inventory',
+    track_inventory: true,
+    income_account_id: 0,
+    expense_account_id: 0,
+    inventory_asset_account_id: 0,
+    cogs_account_id: 0,
+    default_price_cents: 1000,
+    reorder_point: '0',
+    qty_on_hand: '10',
+    avg_cost_cents: 500,
+    active: true,
+    default_tax_code_id: 0,
+    default_secondary_tax_code_id: 0,
+    created: '2026-01-01 00:00:00.000Z',
+    updated: '2026-01-02 03:04:05.000Z',
+    ...overrides,
+  }
+}
+
+function adjustment(
+  id: number,
+  overrides: Partial<StockAdjustmentResult> = {},
+): StockAdjustmentResult {
+  return {
+    id,
+    adjustment_no: `ADJ-${String(id).padStart(6, '0')}`,
+    adjustment_date: '2026-03-01',
+    reason: 'opening_balance',
+    notes: '',
+    status: 'draft',
+    journal_entry_id: 0,
+    posted_at: '',
+    voided_at: '',
+    lines: [],
+    created: '2026-03-01 00:00:00.000Z',
+    updated: '2026-03-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function valuation(overrides: Partial<InventoryValuationReport> = {}): InventoryValuationReport {
+  return {
+    as_of: todayDateString(),
+    costing_method: 'fifo',
+    items: [
+      {
+        id: 2,
+        sku: 'SKU-2',
+        name: 'Widget',
+        qty_on_hand: '4',
+        avg_cost_cents: 500,
+        total_value_cents: 2000,
+        layers: [
+          {
+            id: 11,
+            layer_date: '2026-03-01',
+            qty_initial: '10',
+            qty_remaining: '4',
+            unit_cost_cents: 500,
+            sequence_order: 1,
+          },
+        ],
+      },
+    ],
+    total_valuation_cents: 2000,
+    ledger_inventory_balance_cents: 2000,
+    difference_cents: 0,
+    ...overrides,
+  }
+}
+
+function makeFake() {
+  let itemLoads = 0
+  let itemList: ItemResult[] = [item()]
+
+  const listAllItems = vi.fn(async () => {
+    itemLoads += 1
+    return itemList
+  })
+  const listAllItemCategories = vi.fn(async () => [{ id: 1, name: 'Parts', created: '', updated: '' }])
+  const listAllStockAdjustments = vi.fn(async () => [
+    adjustment(5),
+    adjustment(6, { status: 'posted', posted_at: '2026-03-02 00:00:00.000Z' }),
+    adjustment(7, { status: 'voided', voided_at: '2026-03-03 00:00:00.000Z' }),
+  ])
+  const createItem = vi.fn(async (_slug: string, payload: Record<string, unknown>) =>
+    item({ id: 99, ...(payload as Partial<ItemResult>), qty_on_hand: '0', avg_cost_cents: 0 }),
+  )
+  const updateItem = vi.fn(async (_slug: string, id: number, payload: Record<string, unknown>) =>
+    item({ id, ...(payload as Partial<ItemResult>) }),
+  )
+  const createItemCategory = vi.fn(async (_slug: string, payload: { name: string }) => ({
+    id: 2,
+    name: payload.name,
+    created: '',
+    updated: '',
+  }))
+  const createStockAdjustment = vi.fn(async () => adjustment(123))
+  const postStockAdjustment = vi.fn(async (_slug: string, id: number) =>
+    adjustment(id, { status: 'posted', posted_at: '2026-03-04 00:00:00.000Z' }),
+  )
+  const voidStockAdjustment = vi.fn(async (_slug: string, id: number) =>
+    adjustment(id, { status: 'voided', voided_at: '2026-03-05 00:00:00.000Z' }),
+  )
+  const getInventoryValuation = vi.fn(async () => valuation())
+
+  const api = {
+    listItemCategories: vi.fn(),
+    listAllItemCategories,
+    createItemCategory,
+    listItems: vi.fn(),
+    listAllItems,
+    createItem,
+    updateItem,
+    listStockAdjustments: vi.fn(),
+    listAllStockAdjustments,
+    getStockAdjustment: vi.fn(),
+    createStockAdjustment,
+    postStockAdjustment,
+    voidStockAdjustment,
+    getInventoryValuation,
+  } as unknown as InventoryApi
+
+  const accounts = {
+    listAllAccounts: vi.fn(async () => ACCOUNTS),
+  }
+
+  return {
+    api,
+    accounts,
+    listAllItems,
+    listAllItemCategories,
+    listAllStockAdjustments,
+    createItem,
+    updateItem,
+    createItemCategory,
+    createStockAdjustment,
+    postStockAdjustment,
+    voidStockAdjustment,
+    getInventoryValuation,
+    setItemList(next: ItemResult[]) {
+      itemList = next
+    },
+    get itemLoads() {
+      return itemLoads
+    },
+  }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/inventory', name: 'inventory', component: InventoryView },
+      { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/acme/inventory')
+  await router.isReady()
+
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(InventoryView, {
+    props: {
+      api: fake.api,
+      accounts: fake.accounts,
+      taxApi: {
+        listTaxCodes: async () => ({
+          items: [
+            {
+              id: 7,
+              tax_agency_id: 1,
+              code: 'GST',
+              name: 'Goods and services tax',
+              rate: '5.00000',
+              is_recoverable: true,
+              is_active: true,
+            },
+            {
+              id: 8,
+              tax_agency_id: 1,
+              code: 'PST',
+              name: 'Provincial sales tax',
+              rate: '7.00000',
+              is_recoverable: true,
+              is_active: true,
+            },
+          ],
+        }),
+      },
+    },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('InventoryView', () => {
+  it('lists items with SKU, type, tracked flag, quantity, average cost, price, and active state', async () => {
+    const fake = makeFake()
+    fake.setItemList([
+      item(),
+      item({
+        id: 3,
+        sku: 'SKU-3',
+        name: 'Repair service',
+        type: 'service',
+        track_inventory: false,
+        qty_on_hand: '0',
+        avg_cost_cents: 0,
+        default_price_cents: 7500,
+        active: false,
+      }),
+    ])
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.listAllItems).toHaveBeenCalledWith('acme')
+    const table = wrapper.get('[data-testid="item-table"]').text()
+    expect(table).toContain('SKU-2')
+    expect(table).toContain('Widget')
+    expect(table).toContain('Inventory')
+    expect(table).toContain('Service')
+    expect(table).toContain('No')
+    expect(wrapper.get('[data-testid="item-qty-2"]').text()).toBe('10')
+    expect(wrapper.get('[data-testid="item-avg-cost-2"]').text()).toBe('5.00')
+    expect(wrapper.get('[data-testid="item-status-2"]').text()).toBe('Active')
+    expect(wrapper.get('[data-testid="item-status-3"]').text()).toBe('Inactive')
+    expect(wrapper.get('[data-testid="category-list"]').text()).toContain('Parts')
+    expect(wrapper.find('[data-testid="edit-item-2"]').exists()).toBe(true)
+  })
+
+  it('creates an item with exact cent price, a reorder point, and a category', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await wrapper.get('[data-testid="item-sku"]').setValue('SKU-99')
+    await wrapper.get('[data-testid="item-name"]').setValue('Widget')
+    await wrapper.get('[data-testid="item-description"]').setValue('A widget')
+    await wrapper.get('[data-testid="item-price"]').setValue('12.50')
+    await wrapper.get('[data-testid="item-reorder"]').setValue('4')
+    await wrapper.get('[data-testid="item-category"]').setValue('1')
+    await wrapper.get('[data-testid="item-tax-code"]').setValue('7')
+    await wrapper.get('[data-testid="item-secondary-tax-code"]').setValue('8')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createItem).toHaveBeenCalledWith('acme', {
+      sku: 'SKU-99',
+      name: 'Widget',
+      description: 'A widget',
+      type: 'inventory',
+      track_inventory: true,
+      default_price_cents: 1250,
+      reorder_point: '4',
+      active: true,
+      default_tax_code_id: 7,
+      default_secondary_tax_code_id: 8,
+      item_category_id: 1,
+    })
+    expect(fake.listAllItems).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toContain('Widget')
+  })
+
+  it('edits an item with its expected_updated timestamp and reloads the catalog', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
+    expect((wrapper.get('[data-testid="item-name"]').element as HTMLInputElement).value).toBe('Widget')
+    expect((wrapper.get('[data-testid="item-price"]').element as HTMLInputElement).value).toBe('10.00')
+    await wrapper.get('[data-testid="item-name"]').setValue('Widget Pro')
+    await wrapper.get('[data-testid="item-price"]').setValue('11.25')
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.updateItem).toHaveBeenCalledWith('acme', 2, {
+      sku: 'SKU-2',
+      name: 'Widget Pro',
+      description: '',
+      type: 'inventory',
+      track_inventory: true,
+      default_price_cents: 1125,
+      reorder_point: '0',
+      active: true,
+      default_tax_code_id: 0,
+      default_secondary_tax_code_id: 0,
+      item_category_id: 1,
+      expected_updated: '2026-01-02 03:04:05.000Z',
+    })
+    expect(wrapper.get('[role="status"]').text()).toContain('Widget Pro')
+  })
+
+  it('handles a 409 by loading the latest item and letting the user save again', async () => {
+    const fake = makeFake()
+    const fresh = item({ name: 'Widget (server)', updated: '2026-07-01 00:00:00.000Z' })
+    fake.updateItem
+      .mockRejectedValueOnce(new InventoryApiError(409, 'The inventory record changed.'))
+      .mockResolvedValueOnce(fresh)
+
+    const { wrapper } = await mountView(fake)
+    fake.listAllItems.mockImplementationOnce(async () => [fresh])
+
+    await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
+    await wrapper.get('[data-testid="item-name"]').setValue('Widget Pro')
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('changed since you opened it')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.updateItem).toHaveBeenCalledTimes(2)
+    expect(fake.updateItem.mock.calls[1][2]).toMatchObject({
+      name: 'Widget Pro',
+      expected_updated: '2026-07-01 00:00:00.000Z',
+    })
+    expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(false)
+  })
+
+  it('adds an item category from the quick form', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="category-name"]').setValue('Tools')
+    await wrapper.get('[data-testid="category-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createItemCategory).toHaveBeenCalledWith('acme', { name: 'Tools' })
+    expect(fake.listAllItemCategories).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('Tools')
+  })
+
+  it('creates a draft adjustment with dynamic lines and only asks for cost on increases', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+    await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+
+    expect(wrapper.find('[data-testid="line-cost-0"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="line-item-0"]').setValue('2')
+    await wrapper.get('[data-testid="line-qty-0"]').setValue('5')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="line-cost-0"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="line-cost-0"]').setValue('2.50')
+
+    await wrapper.get('[data-testid="add-line"]').trigger('click')
+    await wrapper.get('[data-testid="line-item-1"]').setValue('2')
+    await wrapper.get('[data-testid="line-qty-1"]').setValue('-2')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="line-cost-1"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="adjustment-reason"]').setValue('count_correction')
+    await wrapper.get('[data-testid="adjustment-notes"]').setValue('Cycle count')
+    await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createStockAdjustment).toHaveBeenCalledWith('acme', {
+      adjustment_date: todayDateString(),
+      reason: 'count_correction',
+      notes: 'Cycle count',
+      lines: [
+        { item_id: 2, qty_change: '5', unit_cost_cents: 250 },
+        { item_id: 2, qty_change: '-2', unit_cost_cents: null },
+      ],
+    })
+    expect(fake.listAllStockAdjustments).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('ADJ-000123')
+    expect(wrapper.find('[data-testid="adjustment-form"]').exists()).toBe(false)
+  })
+
+  it('requires a unit cost for a positive adjustment line', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+    await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+    await wrapper.get('[data-testid="line-item-0"]').setValue('2')
+    await wrapper.get('[data-testid="line-qty-0"]').setValue('5')
+    await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createStockAdjustment).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Line 1')
+    expect(wrapper.get('[role="alert"]').text()).toContain('unit cost')
+  })
+
+  it('posts a draft with an offset account and voids a posted adjustment', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+    expect(wrapper.get('[data-testid="adjustment-status-5"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="adjustment-status-6"]').text()).toBe('Posted')
+    expect(wrapper.get('[data-testid="adjustment-status-7"]').text()).toBe('Voided')
+    expect(wrapper.find('[data-testid="post-adjustment-6"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="void-adjustment-5"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="post-adjustment-5"]').trigger('click')
+    await wrapper.get('[data-testid="post-offset-account"]').setValue('60')
+    await wrapper.get('[data-testid="post-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.postStockAdjustment).toHaveBeenCalledWith('acme', 5, { offset_account_id: 60 })
+    expect(wrapper.get('[role="status"]').text()).toContain('ADJ-000005')
+    expect(fake.listAllItems).toHaveBeenCalledTimes(2)
+
+    await wrapper.get('[data-testid="void-adjustment-6"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.voidStockAdjustment).toHaveBeenCalledWith('acme', 6)
+    expect(wrapper.get('[role="status"]').text()).toContain('ADJ-000006')
+  })
+
+  it('shows valuation totals, reconciliation, costing method, and open FIFO layers', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-valuation"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.getInventoryValuation).toHaveBeenCalledWith('acme', todayDateString())
+    expect(wrapper.get('[data-testid="costing-method"]').text()).toBe('FIFO')
+    expect(wrapper.get('[data-testid="valuation-total"]').text()).toBe('20.00')
+    expect(wrapper.get('[data-testid="valuation-ledger"]').text()).toBe('20.00')
+    expect(wrapper.get('[data-testid="valuation-difference"]').text()).toBe('0.00')
+    expect(wrapper.get('[data-testid="valuation-status"]').text()).toBe('Reconciled')
+    expect(wrapper.get('[data-testid="valuation-row-2"]').text()).toContain('Widget')
+    expect(wrapper.get('[data-testid="valuation-row-2"]').text()).toContain('4')
+    expect(wrapper.get('[data-testid="valuation-value-2"]').text()).toBe('20.00')
+    expect(wrapper.get('[data-testid="valuation-layer-11"]').text()).toBe(
+      '2026-03-01 · 4/10 · 5.00',
+    )
+  })
+
+  it('reloads valuation for a new as_of date and flags a variance', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    fake.getInventoryValuation.mockResolvedValueOnce(
+      valuation({
+        as_of: '2026-02-28',
+        ledger_inventory_balance_cents: 1900,
+        difference_cents: 100,
+      }),
+    )
+
+    await wrapper.get('[data-testid="tab-valuation"]').trigger('click')
+    await wrapper.get('[data-testid="valuation-date"]').setValue('2026-02-28')
+    await wrapper.get('[data-testid="valuation-refresh"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.getInventoryValuation).toHaveBeenLastCalledWith('acme', '2026-02-28')
+    expect(wrapper.get('[data-testid="valuation-ledger"]').text()).toBe('19.00')
+    expect(wrapper.get('[data-testid="valuation-difference"]').text()).toBe('1.00')
+    expect(wrapper.get('[data-testid="valuation-status"]').text()).toBe('Variance')
+  })
+
+  it('labels the weighted-average costing method', async () => {
+    const fake = makeFake()
+    fake.getInventoryValuation.mockResolvedValueOnce(
+      valuation({ costing_method: 'weighted_average' }),
+    )
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-valuation"]').trigger('click')
+    expect(wrapper.get('[data-testid="costing-method"]').text()).toBe('Weighted Average')
+  })
+})

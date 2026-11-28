@@ -1,0 +1,957 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import {
+  QuickBooksApiError,
+  quickBooksApi,
+  type AccountSummary,
+  type QuickBooksApi,
+  type QuickBooksChartResult,
+  type QuickBooksMode,
+  type QuickBooksReplayResult,
+  type QuickBooksRun,
+  type QuickBooksSetupPayload,
+  type QuickBooksSourceFormat,
+  type QuickBooksSubledgerResult,
+  type QuickBooksTrialBalanceResult,
+  type ControlAccountsState,
+} from '@/quickbooks/api'
+import {
+  PREVIEW_ROW_LIMIT,
+  currentStepKey,
+  defaultHistoryStartDate,
+  displayCell,
+  hasTemplate,
+  humanizeKey,
+  isOptionalStep,
+  nextStepNumber,
+  normalizePreview,
+  previewColumns,
+  stepNumber,
+  stepState,
+  summaryEntries,
+  type NormalizedPreview,
+} from '@/quickbooks/wizard'
+
+const props = defineProps<{ api?: QuickBooksApi }>()
+
+const api = props.api ?? quickBooksApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const requestedMode = computed<QuickBooksMode>(() =>
+  route.query.mode === 'full_history' ? 'full_history' : 'opening_balance',
+)
+
+const STEP_LABEL_KEYS: Record<string, string> = {
+  setup: 'quickbooksStepSetup',
+  chart_of_accounts: 'quickbooksStepChart',
+  confirm_control_accounts: 'quickbooksStepControlAccounts',
+  customers: 'quickbooksStepCustomers',
+  vendors: 'quickbooksStepVendors',
+  items: 'quickbooksStepItems',
+  open_invoices: 'quickbooksStepOpenInvoices',
+  open_bills: 'quickbooksStepOpenBills',
+  inventory_opening_balance: 'quickbooksStepInventory',
+  fixed_assets: 'quickbooksStepFixedAssets',
+  trial_balance: 'quickbooksStepTrialBalance',
+  general_ledger: 'quickbooksStepGeneralLedger',
+  review: 'quickbooksStepReview',
+}
+
+const run = ref<QuickBooksRun | null>(null)
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+const abandonConfirm = ref(false)
+const rollbackConfirm = ref(false)
+const lockAtHistoryStart = ref(false)
+
+const setup = reactive({
+  mode: 'opening_balance' as QuickBooksMode,
+  conversionDate: '',
+  historyStartDate: '',
+  openInvoicesOriginalDate: true,
+  openBillsOriginalDate: true,
+  sourceFormat: 'csv' as QuickBooksSourceFormat,
+  autoCreateAccounts: false,
+  linkContactNames: true,
+  reconstructDocuments: false,
+})
+
+const controlState = ref<ControlAccountsState | null>(null)
+const controlLoading = ref(false)
+const mapping = reactive<Record<string, number | null>>({})
+
+interface StepUiState {
+  files: File[]
+  accountTypesFile: File | null
+  preview: NormalizedPreview | null
+  committed: NormalizedPreview | null
+}
+
+const stepUi = reactive<Record<string, StepUiState>>({})
+
+function uiFor(step: string): StepUiState {
+  let state = stepUi[step]
+  if (!state) {
+    state = { files: [], accountTypesFile: null, preview: null, committed: null }
+    stepUi[step] = state
+  }
+  return state
+}
+
+const steps = computed<readonly string[]>(() => run.value?.steps ?? [])
+const active = computed(() => (run.value ? currentStepKey(run.value) : 'setup'))
+const currentUi = computed(() => uiFor(active.value))
+const previewResult = computed(() => currentUi.value.committed ?? currentUi.value.preview)
+const previewRows = computed(() => previewResult.value?.rows.slice(0, PREVIEW_ROW_LIMIT) ?? [])
+const previewRowTotal = computed(() => previewResult.value?.rows.length ?? 0)
+const columns = computed(() => previewColumns(previewRows.value))
+const templateHref = computed(() => api.templateUrl(slug.value, active.value))
+const canUpload = computed(() => currentUi.value.files.length > 0)
+
+const candidates = computed(() =>
+  (controlState.value?.candidates ?? [])
+    .filter((account) => account.active)
+    .slice()
+    .sort((a, b) => a.code.localeCompare(b.code) || a.name.localeCompare(b.name)),
+)
+
+const reviewRows = computed(() =>
+  steps.value.map((step) => ({ step, state: stepState(run.value, step) })),
+)
+
+const historyLockDate = computed(
+  () => run.value?.history_start_date || setup.historyStartDate || '',
+)
+
+function stepLabel(step: string): string {
+  const key = STEP_LABEL_KEYS[step]
+  return key ? t(key) : humanizeKey(step)
+}
+
+function statusLabel(state: 'committed' | 'skipped' | 'pending'): string {
+  switch (state) {
+    case 'committed':
+      return t('quickbooksStepStatusCommitted')
+    case 'skipped':
+      return t('quickbooksStepStatusSkipped')
+    default:
+      return t('quickbooksStepStatusPending')
+  }
+}
+
+function describe(err: unknown): string {
+  if (err instanceof QuickBooksApiError) {
+    if (err.status === 0) {
+      return t('quickbooksNetworkError')
+    }
+    return err.message || t('quickbooksUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('quickbooksUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function seedSetup(next: QuickBooksRun): void {
+  setup.mode = next.mode
+  setup.conversionDate = next.conversion_date
+  setup.historyStartDate = defaultHistoryStartDate(next)
+  setup.openInvoicesOriginalDate = next.open_invoices_use_original_date
+  setup.openBillsOriginalDate = next.open_bills_use_original_date
+  setup.sourceFormat = next.source_format === 'iif' ? 'iif' : 'csv'
+  setup.autoCreateAccounts = next.auto_create_accounts
+  setup.linkContactNames = next.link_contact_names
+  setup.reconstructDocuments = next.reconstruct_documents
+}
+
+async function loadControlAccounts(force = false): Promise<void> {
+  if (controlState.value && !force) {
+    return
+  }
+  controlLoading.value = true
+  try {
+    const state = await api.getControlAccounts(slug.value)
+    controlState.value = state
+    for (const role of state.roles) {
+      mapping[role.key] = state.mapping[role.key]?.id ?? null
+    }
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    controlLoading.value = false
+  }
+}
+
+async function ensureStepData(step: string): Promise<void> {
+  if (step === 'confirm_control_accounts') {
+    await loadControlAccounts()
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const loaded = await api.startOrResumeRun(slug.value, { mode: requestedMode.value })
+    run.value = loaded
+    seedSetup(loaded)
+    await ensureStepData(currentStepKey(loaded))
+    if (loaded.current_step > 1) {
+      statusText.value = t('quickbooksResumed', {
+        step: stepLabel(currentStepKey(loaded)),
+      })
+    }
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function selectStep(step: string): Promise<void> {
+  const current = run.value
+  if (!current || busy.value || step === active.value) {
+    return
+  }
+  const target = stepNumber(current, step, current.mode)
+  await perform(async () => {
+    run.value = await api.jumpToStep(slug.value, target)
+    await ensureStepData(step)
+  })
+}
+
+async function onModeChange(event: Event): Promise<void> {
+  const next = (event.target as HTMLInputElement).value as QuickBooksMode
+  const current = run.value
+  if (!current || next === current.mode) {
+    return
+  }
+  if (!current.is_fresh) {
+    seedSetup(current)
+    return
+  }
+  const ok = await perform(async () => {
+    const updated = await api.updateSetup(slug.value, { mode: next })
+    run.value = updated
+    seedSetup(updated)
+  })
+  if (!ok && run.value) {
+    seedSetup(run.value)
+  }
+}
+
+async function saveSetup(): Promise<void> {
+  const current = run.value
+  if (!current) {
+    return
+  }
+  const payload: QuickBooksSetupPayload =
+    setup.mode === 'full_history'
+      ? {
+          mode: 'full_history',
+          history_start_date: setup.historyStartDate,
+          source_format: setup.sourceFormat,
+          auto_create_accounts: setup.autoCreateAccounts,
+          link_contact_names: setup.linkContactNames,
+          reconstruct_documents: setup.reconstructDocuments,
+        }
+      : {
+          mode: 'opening_balance',
+          conversion_date: setup.conversionDate,
+          open_invoices_use_original_date: setup.openInvoicesOriginalDate,
+          open_bills_use_original_date: setup.openBillsOriginalDate,
+        }
+
+  await perform(async () => {
+    await api.updateSetup(slug.value, payload)
+    const next = await api.jumpToStep(slug.value, 2)
+    run.value = next
+    seedSetup(next)
+    await ensureStepData(currentStepKey(next))
+  })
+}
+
+async function saveControlAccounts(): Promise<void> {
+  const current = run.value
+  if (!current || !controlState.value) {
+    return
+  }
+  await perform(async () => {
+    const chosen: Record<string, number> = {}
+    for (const role of controlState.value?.roles ?? []) {
+      const id = mapping[role.key]
+      if (typeof id === 'number') {
+        chosen[role.key] = id
+      }
+    }
+    controlState.value = await api.saveControlAccounts(slug.value, chosen)
+    run.value = await api.jumpToStep(
+      slug.value,
+      nextStepNumber(current, 'confirm_control_accounts'),
+    )
+    statusText.value = t('quickbooksControlSaved')
+  })
+}
+
+function onFilesChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const state = uiFor(active.value)
+  state.files = input.files ? Array.from(input.files) : []
+  state.preview = null
+  state.committed = null
+  errorText.value = ''
+}
+
+function onAccountTypesChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const state = uiFor(active.value)
+  state.accountTypesFile = input.files?.[0] ?? null
+}
+
+function acceptFor(step: string): string {
+  if (step === 'general_ledger' && setup.sourceFormat === 'iif') {
+    return '.iif,.csv,text/plain,text/csv'
+  }
+  return '.csv,text/csv'
+}
+
+function uploadResult(
+  step: string,
+  mode: 'preview' | 'commit',
+): Promise<
+  | QuickBooksChartResult
+  | QuickBooksTrialBalanceResult
+  | QuickBooksReplayResult
+  | QuickBooksSubledgerResult
+> {
+  const state = uiFor(step)
+  const first = state.files[0]
+  if (!first) {
+    throw new QuickBooksApiError(0, t('quickbooksFileRequired'))
+  }
+  if (step === 'chart_of_accounts') {
+    return api.uploadChart(slug.value, mode, first)
+  }
+  if (step === 'trial_balance') {
+    return api.uploadTrialBalance(slug.value, mode, setup.conversionDate, first)
+  }
+  if (step === 'general_ledger') {
+    return api.uploadGeneralLedger(slug.value, mode, {
+      files: state.files,
+      accountTypesFile: state.accountTypesFile,
+      sourceFormat: setup.sourceFormat,
+      autoCreateAccounts: setup.autoCreateAccounts,
+      linkContactNames: setup.linkContactNames,
+      reconstructDocuments: setup.reconstructDocuments,
+    })
+  }
+  const form = new FormData()
+  form.append('file', first)
+  if (
+    step === 'open_invoices' ||
+    step === 'open_bills' ||
+    step === 'inventory_opening_balance' ||
+    step === 'fixed_assets'
+  ) {
+    const convDate = setup.conversionDate || setup.historyStartDate
+    if (convDate) {
+      form.append('conversion_date', convDate)
+    }
+    if (step === 'open_invoices') {
+      form.append('use_original_date', setup.openInvoicesOriginalDate ? '1' : '0')
+    } else if (step === 'open_bills') {
+      form.append('use_original_date', setup.openBillsOriginalDate ? '1' : '0')
+    }
+  }
+  return api.uploadSubledgerStep(slug.value, step, mode, form)
+}
+
+async function upload(mode: 'preview' | 'commit'): Promise<void> {
+  const step = active.value
+  const state = uiFor(step)
+  if (state.files.length === 0) {
+    errorText.value = t('quickbooksFileRequired')
+    return
+  }
+  await perform(async () => {
+    const result = normalizePreview(await uploadResult(step, mode))
+    state.preview = result
+    if (mode === 'commit') {
+      state.committed = result
+      statusText.value = t('quickbooksCommitted', { step: stepLabel(step) })
+      const refreshed = await api.startOrResumeRun(slug.value)
+      run.value = refreshed
+      seedSetup(refreshed)
+    }
+  })
+}
+
+async function previewUpload(): Promise<void> {
+  await upload('preview')
+}
+
+async function commitUpload(): Promise<void> {
+  await upload('commit')
+}
+
+async function skipCurrentStep(): Promise<void> {
+  const current = run.value
+  if (!current) {
+    return
+  }
+  const step = active.value
+  await perform(async () => {
+    const next = await api.skipStep(slug.value, step)
+    run.value = next
+    statusText.value = t('quickbooksSkipped', { step: stepLabel(step) })
+    await ensureStepData(currentStepKey(next))
+  })
+}
+
+async function finalizeRun(): Promise<void> {
+  const current = run.value
+  if (!current) {
+    return
+  }
+  await perform(async () => {
+    const lock = current.mode === 'opening_balance' ? true : lockAtHistoryStart.value
+    const updated = await api.finalizeRun(slug.value, lock)
+    run.value = updated
+    statusText.value =
+      updated.status === 'completed' ? t('quickbooksRunCompleted') : t('quickbooksFinalized')
+  })
+}
+
+async function rollback(): Promise<void> {
+  await perform(async () => {
+    const result = await api.rollbackFullHistory(slug.value)
+    rollbackConfirm.value = false
+    statusText.value = t('quickbooksRolledBack', { count: result.removed_journal_entries })
+    const next = await api.startOrResumeRun(slug.value)
+    run.value = next
+    seedSetup(next)
+  })
+}
+
+async function abandon(): Promise<void> {
+  await perform(async () => {
+    await api.abandonRun(slug.value)
+    abandonConfirm.value = false
+    await router.push({ name: 'staff-home', params: { company: slug.value } })
+  })
+}
+
+function finishLater(): void {
+  void router.push({ name: 'staff-home', params: { company: slug.value } })
+}
+
+function candidateLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('quickbooksImportTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('quickbooksImportIntro') }}</p>
+      </div>
+      <div v-if="run" class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="finish-later"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium hover:bg-muted"
+          @click="finishLater"
+        >
+          {{ t('quickbooksFinishLater') }}
+        </button>
+        <button
+          type="button"
+          data-testid="abandon"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive hover:bg-danger-bg"
+          @click="abandonConfirm = true"
+        >
+          {{ t('quickbooksAbandon') }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="abandonConfirm" class="mt-4 rounded-md border border-destructive bg-danger-bg p-4">
+      <p class="text-sm font-medium">{{ t('quickbooksAbandonConfirm') }}</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="abandon-confirm"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+          @click="abandon"
+        >
+          {{ t('quickbooksAbandonYes') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="abandonConfirm = false"
+        >
+          {{ t('quickbooksAbandonNo') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('quickbooksLoading') }}</p>
+
+    <div v-else-if="run" class="mt-6 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+      <nav :aria-label="t('quickbooksStepsNav')">
+        <ol class="space-y-1" data-testid="step-nav">
+          <li v-for="(step, index) in steps" :key="step">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
+              :class="active === step ? 'bg-muted font-semibold' : ''"
+              :aria-current="active === step ? 'step' : undefined"
+              :disabled="busy"
+              @click="selectStep(step)"
+            >
+              <span>{{ index + 1 }}. {{ stepLabel(step) }}</span>
+              <span
+                v-if="stepState(run, step) === 'committed'"
+                class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
+              >
+                {{ t('quickbooksStepStatusCommitted') }}
+              </span>
+              <span
+                v-else-if="stepState(run, step) === 'skipped'"
+                class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                {{ t('quickbooksStepStatusSkipped') }}
+              </span>
+            </button>
+          </li>
+        </ol>
+      </nav>
+
+      <section class="rounded-lg border border-border bg-card p-5" :aria-labelledby="'wizard-step-heading'">
+        <h2 id="wizard-step-heading" class="text-lg font-semibold">{{ stepLabel(active) }}</h2>
+
+        <!-- Setup -->
+        <div v-if="active === 'setup'">
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksSetupIntro') }}</p>
+          <form class="mt-4 space-y-5" @submit.prevent="saveSetup">
+            <fieldset>
+              <legend class="text-sm font-medium">{{ t('quickbooksMode') }}</legend>
+              <div class="mt-2 space-y-2">
+                <label class="flex items-center gap-2 text-sm">
+                  <input
+                    v-model="setup.mode"
+                    type="radio"
+                    value="opening_balance"
+                    :disabled="!run.is_fresh || busy"
+                    @change="onModeChange"
+                  />
+                  {{ t('quickbooksModeOpening') }}
+                </label>
+                <label class="flex items-center gap-2 text-sm">
+                  <input
+                    v-model="setup.mode"
+                    type="radio"
+                    value="full_history"
+                    :disabled="!run.is_fresh || busy"
+                    @change="onModeChange"
+                  />
+                  {{ t('quickbooksModeFull') }}
+                </label>
+              </div>
+              <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">
+                {{ t('quickbooksModeLocked') }}
+              </p>
+            </fieldset>
+
+            <fieldset v-if="setup.mode === 'opening_balance'" class="space-y-3">
+              <legend class="text-sm font-medium">{{ t('quickbooksOpeningOptions') }}</legend>
+              <div>
+                <label class="text-sm font-medium" for="conversion-date">{{ t('quickbooksConversionDate') }}</label>
+                <input
+                  id="conversion-date"
+                  v-model="setup.conversionDate"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  type="date"
+                  required
+                />
+              </div>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="setup.openInvoicesOriginalDate" type="checkbox" />
+                {{ t('quickbooksOpenInvoicesOriginalDate') }}
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="setup.openBillsOriginalDate" type="checkbox" />
+                {{ t('quickbooksOpenBillsOriginalDate') }}
+              </label>
+            </fieldset>
+
+            <fieldset v-else class="space-y-3">
+              <legend class="text-sm font-medium">{{ t('quickbooksHistoryOptions') }}</legend>
+              <div>
+                <label class="text-sm font-medium" for="history-start-date">{{ t('quickbooksHistoryStartDate') }}</label>
+                <input
+                  id="history-start-date"
+                  v-model="setup.historyStartDate"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  type="date"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="source-format">{{ t('quickbooksSourceFormat') }}</label>
+                <select
+                  id="source-format"
+                  v-model="setup.sourceFormat"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                >
+                  <option value="csv">{{ t('quickbooksSourceCsv') }}</option>
+                  <option value="iif">{{ t('quickbooksSourceIif') }}</option>
+                </select>
+              </div>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="setup.autoCreateAccounts" type="checkbox" />
+                {{ t('quickbooksAutoCreateAccounts') }}
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="setup.linkContactNames" type="checkbox" />
+                {{ t('quickbooksLinkContactNames') }}
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="setup.reconstructDocuments" type="checkbox" />
+                {{ t('quickbooksReconstructDocuments') }}
+              </label>
+            </fieldset>
+
+            <button
+              type="submit"
+              data-testid="save-setup"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('quickbooksSaveContinue') }}
+            </button>
+          </form>
+        </div>
+
+        <!-- Control accounts -->
+        <div v-else-if="active === 'confirm_control_accounts'">
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksControlIntro') }}</p>
+          <p v-if="controlLoading" class="mt-4 text-sm text-muted-foreground">{{ t('loading') }}</p>
+          <form v-else-if="controlState" class="mt-4 space-y-4" @submit.prevent="saveControlAccounts">
+            <div
+              v-for="role in controlState.roles"
+              :key="role.key"
+              class="grid gap-1 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-center sm:gap-4"
+            >
+              <label class="text-sm font-medium" :for="`control-${role.key}`">
+                {{ role.label }}
+                <span class="block text-xs font-normal text-muted-foreground">{{ role.description }}</span>
+              </label>
+              <select
+                :id="`control-${role.key}`"
+                v-model="mapping[role.key]"
+                class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                :data-role="role.key"
+              >
+                <option :value="null">{{ t('quickbooksControlNone') }}</option>
+                <option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id">
+                  {{ candidateLabel(candidate) }}
+                </option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              data-testid="save-control-accounts"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('quickbooksControlSave') }}
+            </button>
+          </form>
+        </div>
+
+        <!-- Review -->
+        <div v-else-if="active === 'review'">
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksReviewIntro') }}</p>
+          <ul class="mt-4 divide-y divide-border rounded-md border border-border">
+            <li
+              v-for="item in reviewRows"
+              :key="item.step"
+              class="flex items-center justify-between gap-4 px-4 py-2 text-sm"
+            >
+              <span>{{ stepLabel(item.step) }}</span>
+              <span
+                class="text-xs"
+                :class="{
+                  'text-positive': item.state === 'committed',
+                  'text-muted-foreground': item.state !== 'committed',
+                }"
+              >
+                {{ statusLabel(item.state) }}
+              </span>
+            </li>
+          </ul>
+
+          <div v-if="run.mode === 'opening_balance'" class="mt-5 space-y-3">
+            <p class="text-sm">
+              {{ t('quickbooksOpeningFinalize', { date: run.conversion_date }) }}
+            </p>
+            <button
+              type="button"
+              data-testid="finalize"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy || run.status === 'completed'"
+              @click="finalizeRun"
+            >
+              {{ t('quickbooksFinalizeLock') }}
+            </button>
+          </div>
+
+          <div v-else class="mt-5 space-y-4">
+            <label class="flex items-start gap-2 text-sm">
+              <input
+                v-model="lockAtHistoryStart"
+                data-testid="lock-history"
+                type="checkbox"
+                class="mt-0.5"
+                :disabled="run.status === 'completed'"
+              />
+              <span>{{ t('quickbooksLockHistory', { date: historyLockDate }) }}</span>
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="finalize"
+                class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                :disabled="busy || run.status === 'completed'"
+                @click="finalizeRun"
+              >
+                {{ t('quickbooksFinalize') }}
+              </button>
+              <button
+                type="button"
+                data-testid="rollback"
+                class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive hover:bg-danger-bg"
+                :disabled="busy"
+                @click="rollbackConfirm = true"
+              >
+                {{ t('quickbooksRollback') }}
+              </button>
+            </div>
+            <div v-if="rollbackConfirm" class="rounded-md border border-destructive bg-danger-bg p-4">
+              <p class="text-sm font-medium">{{ t('quickbooksRollbackConfirm') }}</p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="rollback-confirm"
+                  class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                  :disabled="busy"
+                  @click="rollback"
+                >
+                  {{ t('quickbooksRollbackYes') }}
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+                  @click="rollbackConfirm = false"
+                >
+                  {{ t('quickbooksAbandonNo') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- File upload steps -->
+        <div v-else>
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksUploadIntro') }}</p>
+          <a
+            v-if="hasTemplate(active)"
+            :href="templateHref"
+            download
+            class="mt-3 inline-flex text-sm font-medium text-primary underline-offset-2 hover:underline"
+            data-testid="template-link"
+          >
+            {{ t('quickbooksTemplate') }}
+          </a>
+
+          <form class="mt-4 space-y-4" @submit.prevent="previewUpload">
+            <div>
+              <label class="text-sm font-medium" for="upload-file">
+                {{ active === 'general_ledger' ? t('quickbooksChooseFiles') : t('quickbooksChooseFile') }}
+              </label>
+              <input
+                id="upload-file"
+                type="file"
+                class="mt-1 block w-full text-sm"
+                :accept="acceptFor(active)"
+                :multiple="active === 'general_ledger'"
+                @change="onFilesChange"
+              />
+              <p v-if="currentUi.files.length" class="mt-1 text-xs text-muted-foreground">
+                {{ t('quickbooksSelectedFiles', { count: currentUi.files.length }) }}
+              </p>
+            </div>
+
+            <div v-if="active === 'general_ledger'">
+              <label class="text-sm font-medium" for="account-types-file">
+                {{ t('quickbooksAccountTypesFile') }}
+              </label>
+              <input
+                id="account-types-file"
+                type="file"
+                class="mt-1 block w-full text-sm"
+                accept=".csv,text/csv"
+                @change="onAccountTypesChange"
+              />
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('quickbooksAccountTypesHint') }}</p>
+            </div>
+
+            <p
+              v-if="active === 'general_ledger' && currentUi.files.length > 1"
+              class="rounded-md border border-border bg-muted px-3 py-2 text-sm"
+              data-testid="first-file-note"
+            >
+              {{ t('quickbooksFirstFileNote', { count: currentUi.files.length }) }}
+            </p>
+
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                data-testid="preview"
+                class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                :disabled="busy || !canUpload"
+              >
+                {{ t('quickbooksPreview') }}
+              </button>
+              <button
+                type="button"
+                data-testid="commit"
+                class="inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-medium text-primary disabled:opacity-60"
+                :disabled="busy || !canUpload"
+                @click="commitUpload"
+              >
+                {{ t('quickbooksCommit') }}
+              </button>
+              <button
+                v-if="isOptionalStep(active)"
+                type="button"
+                data-testid="skip-step"
+                class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+                :disabled="busy"
+                @click="skipCurrentStep"
+              >
+                {{ t('quickbooksSkipStep') }}
+              </button>
+            </div>
+          </form>
+
+          <div v-if="previewResult" class="mt-6 rounded-md border border-border" data-testid="preview-panel">
+            <div class="border-b border-border px-4 py-3">
+              <h3 class="text-sm font-semibold">
+                {{ previewResult.dryRun ? t('quickbooksPreviewTitle') : t('quickbooksCommittedTitle') }}
+              </h3>
+              <p v-if="previewResult.dryRun" class="mt-1 text-xs text-muted-foreground">
+                {{ t('quickbooksDryRun') }}
+              </p>
+              <p
+                v-if="active === 'general_ledger' && currentUi.files.length > 1"
+                class="mt-2 text-xs font-medium"
+                data-testid="preview-first-file-note"
+              >
+                {{ t('quickbooksPreviewFirstFileNote') }}
+              </p>
+            </div>
+
+            <dl v-if="summaryEntries(previewResult.summary).length" class="grid grid-cols-2 gap-3 px-4 py-3 sm:grid-cols-3">
+              <div v-for="[label, value] in summaryEntries(previewResult.summary)" :key="label">
+                <dt class="text-xs text-muted-foreground">{{ label }}</dt>
+                <dd class="text-sm font-medium">{{ value }}</dd>
+              </div>
+            </dl>
+
+            <div v-if="previewResult.errors.length" class="border-t border-border px-4 py-3">
+              <h4 class="text-sm font-semibold text-destructive">
+                {{ t('quickbooksErrorsTitle', { count: previewResult.errors.length }) }}
+              </h4>
+              <ol class="mt-2 space-y-1 text-sm">
+                <li v-for="(diagnostic, index) in previewResult.errors" :key="index">
+                  <span v-if="diagnostic.row > 0" class="font-medium">
+                    {{ t('quickbooksErrorRow', { row: diagnostic.row }) }}
+                  </span>
+                  {{ diagnostic.message }}
+                </li>
+              </ol>
+            </div>
+
+            <div v-if="previewRows.length" class="overflow-x-auto border-t border-border">
+              <table class="w-full text-left text-sm" data-testid="preview-table">
+                <thead class="bg-muted">
+                  <tr>
+                    <th v-for="column in columns" :key="column" class="px-3 py-2 font-medium">
+                      {{ humanizeKey(column) }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, index) in previewRows" :key="index" class="border-t border-border">
+                    <td v-for="column in columns" :key="column" class="px-3 py-2">
+                      {{ displayCell(row[column]) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="previewRowTotal > previewRows.length" class="px-4 py-2 text-xs text-muted-foreground">
+                {{ t('quickbooksPreviewTruncated', { count: PREVIEW_ROW_LIMIT }) }}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </AppShell>
+</template>

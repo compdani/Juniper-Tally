@@ -1,0 +1,340 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { todayDateString, type AccountSummary } from '@/accounting/api'
+import BillsView from '@/views/BillsView.vue'
+import type { ContactRecord } from '@/contacts/api'
+import type { BillSummary, DocumentsApi } from '@/documents/api'
+import { en } from '@/i18n/en'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function account(
+  id: number,
+  code: string,
+  name: string,
+  type = 'asset',
+  subtype = 'bank',
+): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type,
+    subtype,
+    normal_balance: 'debit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function contact(id: number, name: string): ContactRecord {
+  return {
+    id,
+    display_name: name,
+    company_name: '',
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    tax_number: '',
+    is_customer: false,
+    is_vendor: true,
+    is_employee: false,
+    billing_line1: '',
+    billing_line2: '',
+    billing_city: '',
+    billing_region: '',
+    billing_postal_code: '',
+    billing_country: '',
+    shipping_line1: '',
+    shipping_line2: '',
+    shipping_city: '',
+    shipping_region: '',
+    shipping_postal_code: '',
+    shipping_country: '',
+    notes: '',
+    active: true,
+    created: '2026-01-01 00:00:00.000Z',
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function bill(overrides: Partial<BillSummary> = {}): BillSummary {
+  return {
+    id: 1,
+    contact_id: 4,
+    bill_type: 'vendor',
+    bill_no: 'BILL-000001',
+    vendor_reference: 'V-100',
+    bill_date: '2026-02-01',
+    due_date: '2026-02-28',
+    status: 'draft',
+    subtotal_cents: 50000,
+    tax_cents: 6500,
+    total_cents: 56500,
+    amount_paid_cents: 0,
+    memo: '',
+    updated: '2026-02-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+const DRAFT = bill({ id: 1, bill_no: 'BILL-000001', status: 'draft' })
+const POSTED = bill({ id: 2, bill_no: 'BILL-000002', status: 'posted', amount_paid_cents: 0 })
+const VOIDED = bill({ id: 3, bill_no: 'BILL-000003', status: 'voided' })
+
+function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
+  const listBills = vi.fn(async (): Promise<{ items: BillSummary[]; home_currency_code?: string }> => ({ items: bills }))
+  const createBill = vi.fn(async (_slug: string, payload: { bill_no?: string }) => ({
+    ...bill({ id: 99, bill_no: payload.bill_no ?? 'BILL-000099' }),
+    contact_id: 4,
+    lines: [],
+  }))
+  const runBillAction = vi.fn(async (_slug: string, id: number, action: string) => ({
+    ...bill({ id, status: action === 'post' ? 'posted' : 'voided' }),
+    contact_id: 4,
+    lines: [],
+  }))
+  const createBillPayment = vi.fn(async () => ({
+    id: 21,
+    contact_id: 4,
+    payment_type: 'bill_payment',
+    payment_no: 'PAY-000021',
+    payment_date: todayDateString(),
+    paid_from_account_id: 1,
+    reference: '',
+    amount_cents: 56500,
+    memo: '',
+    status: 'draft',
+    applications: [{ bill_id: 2, amount_cents: 56500 }],
+    updated: '2026-02-01 00:00:00.000Z',
+  }))
+  const runBillPaymentAction = vi.fn(async () => ({
+    id: 21,
+    contact_id: 4,
+    payment_type: 'bill_payment',
+    payment_no: 'PAY-000021',
+    payment_date: todayDateString(),
+    paid_from_account_id: 1,
+    reference: '',
+    amount_cents: 56500,
+    memo: '',
+    status: 'posted',
+    applications: [{ bill_id: 2, amount_cents: 56500 }],
+    updated: '2026-02-01 00:00:00.000Z',
+  }))
+  const contacts = {
+    listContacts: vi.fn(async () => ({
+      items: [contact(4, 'Acme Supply'), contact(5, 'Beta Supply')],
+      next_after: null,
+    })),
+  }
+  const accounts = {
+    listAllAccounts: vi.fn(async (): Promise<AccountSummary[]> => [
+      account(1, '1000', 'Chequing'),
+      account(5, '5000', 'Supplies', 'expense', 'expense'),
+    ]),
+  }
+  const api = {
+    listInvoices: vi.fn(async () => ({ items: [] })),
+    createInvoice: vi.fn(),
+    runInvoiceAction: vi.fn(),
+    createCustomerReceipt: vi.fn(),
+    runCustomerReceiptAction: vi.fn(),
+    listBills,
+    createBill,
+    runBillAction,
+    createBillPayment,
+    runBillPaymentAction,
+    getAgingReport: vi.fn(),
+  } as unknown as DocumentsApi
+  return {
+    api,
+    contacts,
+    accounts,
+    listBills,
+    createBill,
+    runBillAction,
+    createBillPayment,
+    runBillPaymentAction,
+  }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/purchases/bills', name: 'purchases-bills', component: BillsView },
+      { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/acme/purchases/bills')
+  await router.isReady()
+
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(BillsView, {
+    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('BillsView', () => {
+  it('lists bills with statuses, exact totals, paid, and balance due', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.listBills).toHaveBeenCalledWith('acme')
+    const table = wrapper.get('[data-testid="bill-table"]').text()
+    expect(table).toContain('BILL-000001')
+    expect(table).toContain('V-100')
+    expect(table).toContain('565.00')
+    expect(wrapper.get('[data-testid="bill-status-1"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="bill-status-2"]').text()).toBe('Posted')
+    expect(wrapper.get('[data-testid="bill-status-3"]').text()).toBe('Voided')
+    expect(wrapper.find('[data-testid="post-bill-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pay-bill-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="void-bill-2"]').exists()).toBe(true)
+  })
+
+  it('pays a foreign bill in its currency and excludes third-currency accounts', async () => {
+    const fake = makeFake([bill({ id: 2, status: 'posted', currency_code: 'USD' })])
+    fake.accounts.listAllAccounts.mockResolvedValue([
+      { ...account(1, '1000', 'CAD Chequing'), currency_code: 'CAD' },
+      { ...account(7, '1001', 'USD Chequing'), currency_code: 'USD' },
+      { ...account(8, '1002', 'EUR Chequing'), currency_code: 'EUR' },
+    ])
+    fake.listBills.mockResolvedValue({
+      items: [bill({ id: 2, status: 'posted', currency_code: 'USD' })],
+      home_currency_code: 'CAD',
+    })
+    const { wrapper } = await mountView(fake)
+    expect(wrapper.get('[data-testid="bill-row-2"]').text()).toContain('565.00 USD')
+    await wrapper.get('[data-testid="pay-bill-2"]').trigger('click')
+    const choices = wrapper.get('[data-testid="payment-account"]').text()
+    expect(choices).toContain('CAD Chequing')
+    expect(choices).toContain('USD Chequing')
+    expect(choices).not.toContain('EUR Chequing')
+    await wrapper.get('[data-testid="payment-account"]').setValue('7')
+    await wrapper.get('[data-testid="payment-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createBillPayment).toHaveBeenCalledWith('acme', expect.objectContaining({
+      currency_code: 'USD', paid_from_account_id: 7, amount_cents: 56500,
+      applications: [{ bill_id: 2, amount_cents: 56500 }],
+    }))
+    expect(fake.runBillPaymentAction).toHaveBeenCalledWith('acme', 21, 'post')
+  })
+
+  it('posts a draft bill and reloads the list', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="post-bill-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 1, 'post')
+    expect(fake.listBills).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('BILL-000001')
+  })
+
+  it('records and posts a bill payment applied to the chosen bill', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="pay-bill-2"]').trigger('click')
+    await flushPromises()
+
+    const amount = wrapper.get('[data-testid="payment-amount"]').element as HTMLInputElement
+    expect(amount.value).toBe('565.00')
+    const vendor = wrapper.get('[data-testid="payment-vendor"]').element as HTMLSelectElement
+    expect(vendor.value).toBe('4')
+    const paidFrom = wrapper.get('[data-testid="payment-account"]').element as HTMLSelectElement
+    expect(paidFrom.value).toBe('1')
+
+    await wrapper.get('[data-testid="payment-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createBillPayment).toHaveBeenCalledWith('acme', {
+      contact_id: 4,
+      payment_date: todayDateString(),
+      paid_from_account_id: 1,
+      amount_cents: 56500,
+      applications: [{ bill_id: 2, amount_cents: 56500 }],
+    })
+    expect(fake.runBillPaymentAction).toHaveBeenCalledWith('acme', 21, 'post')
+    expect(fake.listBills).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="payment-form"]').exists()).toBe(false)
+  })
+
+  it('creates a draft bill with exact integer-cent line totals', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-bill"]').trigger('click')
+    await wrapper.get('[data-testid="bill-vendor"]').setValue('4')
+    await wrapper.get('[data-testid="bill-number"]').setValue('BILL-000099')
+    await wrapper.get('[data-testid="bill-reference"]').setValue('V-9')
+    await wrapper.get('[data-testid="bill-line-account"]').setValue('5')
+    await wrapper.get('[data-testid="bill-line-description"]').setValue('Paper')
+    await wrapper.get('[data-testid="bill-line-quantity"]').setValue('3')
+    await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('12.34')
+    await wrapper.get('[data-testid="bill-line-tax"]').setValue('1.61')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="bill-subtotal"]').text()).toBe('37.02')
+    expect(wrapper.get('[data-testid="bill-tax"]').text()).toBe('1.61')
+    expect(wrapper.get('[data-testid="bill-total"]').text()).toBe('38.63')
+
+    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createBill).toHaveBeenCalledWith('acme', {
+      contact_id: 4,
+      bill_type: 'vendor',
+      bill_no: 'BILL-000099',
+      vendor_reference: 'V-9',
+      bill_date: todayDateString(),
+      due_date: todayDateString(),
+      memo: '',
+      lines: [
+        {
+          account_id: 5,
+          description: 'Paper',
+          quantity: '3',
+          unit_price_cents: 1234,
+          line_tax_cents: 161,
+        },
+      ],
+    })
+    expect(fake.listBills).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="bill-form"]').exists()).toBe(false)
+  })
+
+  it('requires a server confirmation before voiding a bill', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="void-bill-2"]').trigger('click')
+    expect(wrapper.get('[data-testid="bill-void-confirm"]').text()).toContain('BILL-000002')
+    expect(fake.runBillAction).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="bill-void-yes"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void')
+    expect(fake.listBills).toHaveBeenCalledTimes(2)
+  })
+})

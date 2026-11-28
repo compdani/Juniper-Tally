@@ -1077,6 +1077,12 @@ components:
         deposit_to_account_id: { type: integer }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"] }
+        currency_code: { type: string, description: Three-letter currency of the document amount. }
+        fx_rate: { type: string, description: Home currency per unit of the document currency. }
+        funding_amount_cents: { type: integer, description: Actual bank amount in cents when the bank uses a third currency. }
+        funding_currency_code: { type: string }
+        funding_fx_rate: { type: string }
+        home_amount_cents: { type: integer }
         amount_cents: { type: integer, description: "Negative on a refund receipt created through /credit-memos/{creditMemo}/refund or /invoices/{invoice}/refund." }
         unapplied_cents: { type: integer, description: "The part of amount_cents neither applied to an invoice nor refunded (the customer's credit on this receipt). To apply it, update the receipt with its full header and the complete applications list; to pay it back, POST /invoices/{invoice}/refund. Always 0 on a refund receipt." }
         refunded_cents: { type: integer, description: "Paid back to the customer out of this receipt's unapplied credit, by card refund or refund cheque (drafts included). Always 0 on a refund receipt." }
@@ -1106,6 +1112,9 @@ components:
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
+        currency_code: { type: string, description: Three-letter currency of the document amount. }
+        fx_rate: { type: string, description: Home currency per unit of the document currency. }
+        funding_amount_cents: { type: integer, description: Actual bank amount in cents when the bank uses a third currency. }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
         memo: { type: [string, "null"] }
         applications:
@@ -1219,6 +1228,12 @@ components:
         paid_from_account_id: { type: integer }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"] }
+        currency_code: { type: string, description: Three-letter currency of the document amount. }
+        fx_rate: { type: string, description: Home currency per unit of the document currency. }
+        funding_amount_cents: { type: integer, description: Actual bank amount in cents when the bank uses a third currency. }
+        funding_currency_code: { type: string }
+        funding_fx_rate: { type: string }
+        home_amount_cents: { type: integer }
         amount_cents: { type: integer }
         memo: { type: [string, "null"] }
         status: { type: string, enum: [draft, posted, void] }
@@ -1244,6 +1259,9 @@ components:
         paid_from_account_id: { type: integer, description: "Bank or credit-card account the payment comes from. An update may also keep the account the payment is already saved on." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
+        currency_code: { type: string, description: Three-letter currency of the document amount. }
+        fx_rate: { type: string, description: Home currency per unit of the document currency. }
+        funding_amount_cents: { type: integer, description: Actual bank amount in cents when the bank uses a third currency. }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
         memo: { type: [string, "null"] }
         applications:

@@ -1,0 +1,221 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { en } from '@/i18n/en'
+import {
+  ReferenceListsApiError,
+  type ReferenceListKind,
+  type ReferenceListsApi,
+} from '@/reference/api'
+import SettingsListsView from './SettingsListsView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function makeFake() {
+  const get = vi.fn(async (_slug: string, kind: ReferenceListKind) => {
+    switch (kind) {
+      case 'payment-terms':
+        return {
+          kind,
+          items: [
+            { id: 1, record_id: 'pt-1', name: 'Net 30', days: 30, is_active: true },
+            { id: 2, record_id: 'pt-2', name: 'Due on receipt', days: 0, is_active: true },
+          ],
+        }
+      case 'tax-codes':
+        return {
+          kind,
+          items: [
+            {
+              id: 7,
+              record_id: 'tc-7',
+              code: 'GST',
+              name: 'Goods and services tax',
+              rate: '5.00000',
+              agency_id: 0,
+              applies_to: 'both',
+              is_recoverable: true,
+              is_active: true,
+            },
+          ],
+        }
+      case 'items':
+        return {
+          kind,
+          items: [{ id: 9, record_id: 'it-9', sku: 'SKU-9', name: 'Widget', is_active: false }],
+        }
+      case 'item-categories':
+        return {
+          kind,
+          items: [{ id: 5, record_id: 'ic-5', name: 'Parts' }],
+        }
+      default:
+        return { kind, items: [] }
+    }
+  })
+  const create = vi.fn(async () => ({ id: 10 }))
+  const update = vi.fn(async () => ({ id: 1 }))
+  return { get, create, update } as unknown as ReferenceListsApi & {
+    get: typeof get
+    create: typeof create
+    update: typeof update
+  }
+}
+
+async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/settings/lists') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:company/settings/lists', name: 'settings-lists', component: SettingsListsView }],
+  })
+  await router.push(path)
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(SettingsListsView, {
+    props: {
+      api,
+      locks: locks as never,
+      accountsApi: { listAllAccounts: vi.fn(async () => []) } as never,
+    },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('SettingsListsView', () => {
+  it('lists payment terms from the read-only staff endpoint', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.get).toHaveBeenCalledWith('acme', 'payment-terms')
+    const table = wrapper.get('[data-testid="list-table"]').text()
+    expect(table).toContain('Net 30')
+    expect(table).toContain('30')
+    expect(table).toContain('Due on receipt')
+  })
+
+  it('switches to tax codes and shows the exact stored rate', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="list-tab-tax-codes"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.get).toHaveBeenCalledWith('acme', 'tax-codes')
+    const table = wrapper.get('[data-testid="list-table"]').text()
+    expect(table).toContain('GST')
+    expect(table).toContain('5.00000%')
+    expect(table).toContain('Yes')
+  })
+
+  it('shows an empty state for a list without rows', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="list-tab-tax-agencies"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="list-empty"]').text()).toContain('This list is empty')
+  })
+
+  it('creates a payment term through the staff write endpoint', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="list-new"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="list-field-name"]').setValue('Net 15')
+    await wrapper.get('[data-testid="list-editor"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.create).toHaveBeenCalledWith('acme', 'payment-terms', {
+      name: 'Net 15',
+      days: 30,
+      is_active: true,
+    })
+  })
+
+  it('acquires a lease before editing and sends it with the save', async () => {
+    const fake = makeFake()
+    const acquire = vi.fn(async () => ({
+      acquired: true,
+      token: 't'.repeat(40),
+      version: 'v1',
+      noun: 'payment term',
+    }))
+    const locks = {
+      acquire,
+      heartbeat: vi.fn(async () => ({ status: 'held' })),
+      release: vi.fn(async () => undefined),
+    }
+    const { wrapper } = await mountView(fake, locks)
+
+    await wrapper.get('[data-testid="list-edit-1"]').trigger('click')
+    await flushPromises()
+    expect(acquire).toHaveBeenCalledWith('acme', 'payment_terms', 'pt-1', false)
+    expect(wrapper.get('[data-testid="list-editor"]').text()).toContain('Edit row')
+
+    await wrapper.get('[data-testid="list-field-name"]').setValue('Net 45')
+    await wrapper.get('[data-testid="list-editor"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.update).toHaveBeenCalledWith(
+      'acme',
+      'payment-terms',
+      1,
+      { name: 'Net 45', days: 30, is_active: true },
+      { token: 't'.repeat(40), version: 'v1' },
+    )
+  })
+
+  it('opens the tab named by the deep-link query', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=tax-codes')
+
+    expect(fake.get).toHaveBeenCalledWith('acme', 'tax-codes')
+    expect(wrapper.get('[data-testid="list-table"]').text()).toContain('GST')
+  })
+
+  it('creates a tax code with a five-decimal rate as exact basis points', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=tax-codes')
+
+    await wrapper.get('[data-testid="list-new"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#list-code').setValue('QST')
+    await wrapper.get('#list-code-name').setValue('Quebec sales tax')
+    await wrapper.get('#list-rate').setValue('9.97555')
+    await wrapper.get('[data-testid="list-editor"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.create).toHaveBeenCalledWith('acme', 'tax-codes', {
+      code: 'QST',
+      name: 'Quebec sales tax',
+      rate_basis_points: '997.555',
+      agency_id: null,
+      applies_to: 'both',
+      is_recoverable: true,
+      is_active: true,
+    })
+  })
+
+  it('does not offer an edit that would duplicate a create-only item category', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=item-categories')
+
+    expect(wrapper.get('[data-testid="list-table"]').text()).toContain('Parts')
+    expect(wrapper.find('[data-testid="list-edit-5"]').exists()).toBe(false)
+  })
+
+  it('surfaces the server error message', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.get).mockRejectedValueOnce(new ReferenceListsApiError(403, 'Not allowed.'))
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.text()).toContain('Not allowed.')
+  })
+})

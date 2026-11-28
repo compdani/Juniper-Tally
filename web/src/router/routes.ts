@@ -1,0 +1,360 @@
+import type { RouteLocation, RouteRecordRaw } from 'vue-router'
+import AgingReportView from '@/views/AgingReportView.vue'
+import BankReconciliationsView from '@/views/BankReconciliationsView.vue'
+import BankRulesView from '@/views/BankRulesView.vue'
+import BankStatementImportsView from '@/views/BankStatementImportsView.vue'
+import BankingView from '@/views/BankingView.vue'
+import BillsView from '@/views/BillsView.vue'
+import ChartOfAccountsView from '@/views/ChartOfAccountsView.vue'
+import CreditMemosView from '@/views/CreditMemosView.vue'
+import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
+import ExpensesView from '@/views/ExpensesView.vue'
+import FixedAssetsView from '@/views/FixedAssetsView.vue'
+import CompanyPickerView from '@/views/CompanyPickerView.vue'
+import CurrencySettingsView from '@/views/CurrencySettingsView.vue'
+import SettingsListsView from '@/views/SettingsListsView.vue'
+import DocsView from '@/views/DocsView.vue'
+import ContactsView from '@/views/ContactsView.vue'
+import ConfirmEmailChangeView from '@/views/ConfirmEmailChangeView.vue'
+import ConfirmPasswordResetView from '@/views/ConfirmPasswordResetView.vue'
+import ConfirmVerificationView from '@/views/ConfirmVerificationView.vue'
+import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
+import HomeRedirectView from '@/views/HomeRedirectView.vue'
+import InvoicesView from '@/views/InvoicesView.vue'
+import InventoryView from '@/views/InventoryView.vue'
+import JournalEntriesView from '@/views/JournalEntriesView.vue'
+import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
+import LegalAcceptanceView from '@/views/LegalAcceptanceView.vue'
+import NotFoundView from '@/views/NotFoundView.vue'
+import PayrollView from '@/views/PayrollView.vue'
+import PortalView from '@/views/PortalView.vue'
+import ProfileView from '@/views/ProfileView.vue'
+import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
+import SessionErrorView from '@/views/SessionErrorView.vue'
+import StaffHomeView from '@/views/StaffHomeView.vue'
+import StaffLoginView from '@/views/StaffLoginView.vue'
+import TaxReturnsView from '@/views/TaxReturnsView.vue'
+import TransfersView from '@/views/TransfersView.vue'
+import TrialBalanceView from '@/views/TrialBalanceView.vue'
+
+export const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    name: 'home',
+    component: HomeRedirectView,
+    meta: { audience: 'staff', title: 'staffTitle' },
+  },
+  {
+    path: '/login',
+    name: 'staff-login',
+    component: StaffLoginView,
+    meta: { title: 'staffTitle' },
+  },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: ForgotPasswordView,
+    meta: { title: 'resetTitle' },
+  },
+  {
+    path: '/auth/confirm-verification',
+    name: 'confirm-verification',
+    component: ConfirmVerificationView,
+    meta: { title: 'verifyTitle' },
+  },
+  {
+    path: '/auth/confirm-password-reset',
+    name: 'confirm-password-reset',
+    component: ConfirmPasswordResetView,
+    meta: { title: 'resetConfirmTitle' },
+  },
+  {
+    path: '/auth/confirm-email-change',
+    name: 'confirm-email-change',
+    component: ConfirmEmailChangeView,
+    meta: { title: 'emailChangeTitle' },
+  },
+  {
+    path: '/legal/accept',
+    name: 'legal-accept',
+    component: LegalAcceptanceView,
+    meta: { audience: 'staff', title: 'legalTitle' },
+  },
+  {
+    path: '/companies',
+    name: 'companies',
+    component: CompanyPickerView,
+    meta: { audience: 'staff', title: 'companiesTitle' },
+  },
+  { path: '/settings', redirect: '/settings/profile' },
+  {
+    path: '/docs',
+    redirect: '/docs/getting-started',
+  },
+  {
+    path: '/docs/:slug',
+    name: 'docs',
+    component: DocsView,
+    meta: { audience: 'staff', title: 'docsTitle' },
+  },
+  {
+    path: '/settings/profile',
+    name: 'profile',
+    component: ProfileView,
+    meta: { audience: 'staff', title: 'profileTitle' },
+  },
+  {
+    path: '/:company/dashboard',
+    name: 'staff-home',
+    component: StaffHomeView,
+    meta: { audience: 'staff', title: 'dashboard' },
+  },
+  {
+    path: '/:company/settings/currencies',
+    name: 'settings-currencies',
+    component: CurrencySettingsView,
+    meta: { audience: 'staff', title: 'currenciesTitle' },
+  },
+  {
+    path: '/:company/settings/lists',
+    name: 'settings-lists',
+    component: SettingsListsView,
+    meta: { audience: 'staff', title: 'listsTitle' },
+  },
+  // Laravel exposes one settings route per list; the ported screen combines
+  // them into tabs. Keep the old deep links working and select the tab.
+  ...(['payment-terms', 'payment-methods', 'tax-codes', 'item-categories', 'asset-categories', 'items'] as const).map(
+    (list) => ({
+      path: `/:company/settings/lists/${list}`,
+      redirect: (to: RouteLocation) => ({
+        name: 'settings-lists',
+        params: { company: to.params.company },
+        query: { tab: list },
+      }),
+    }),
+  ),
+  {
+    path: '/:company/contacts',
+    name: 'contacts',
+    component: ContactsView,
+    meta: { audience: 'staff', title: 'contactsTitle' },
+  },
+  {
+    path: '/:company/import-from-quickbooks',
+    name: 'quickbooks-import',
+    component: QuickBooksImportView,
+    meta: { audience: 'staff', title: 'quickbooksImportTitle' },
+  },
+  {
+    path: '/:company/banking',
+    name: 'banking',
+    component: BankingView,
+    meta: { audience: 'staff', title: 'bankingTitle' },
+  },
+  {
+    path: '/:company/banking/register',
+    name: 'banking-register',
+    component: BankingView,
+    meta: { audience: 'staff', title: 'bankingTabRegister' },
+  },
+  {
+    path: '/:company/transfers',
+    name: 'banking-transfers',
+    component: TransfersView,
+    meta: { audience: 'staff', title: 'transfersTitle' },
+  },
+  {
+    path: '/:company/banking/reconcile',
+    name: 'banking-reconcile',
+    component: BankReconciliationsView,
+    meta: { audience: 'staff', title: 'reconcileTitle' },
+  },
+  {
+    path: '/:company/banking/reconciliations/:id',
+    name: 'banking-reconciliation-show',
+    component: BankReconciliationsView,
+    meta: { audience: 'staff', title: 'reconcileTitle' },
+  },
+  {
+    path: '/:company/banking/rules',
+    name: 'banking-rules',
+    component: BankRulesView,
+    meta: { audience: 'staff', title: 'bankRulesTitle' },
+  },
+  {
+    path: '/:company/banking/imports',
+    name: 'banking-statement-imports',
+    component: BankStatementImportsView,
+    meta: { audience: 'staff', title: 'statementImportTitle' },
+  },
+  {
+    path: '/:company/banking/imports/:id',
+    name: 'banking-statement-import',
+    component: BankStatementImportsView,
+    meta: { audience: 'staff', title: 'statementImportTitle' },
+  },
+  {
+    path: '/:company/banking/import',
+    name: 'banking-import-legacy',
+    redirect: (to) => ({
+      name: 'banking-statement-imports',
+      params: { company: to.params.company },
+      query: to.query,
+    }),
+    meta: { audience: 'staff', title: 'statementImportTitle' },
+  },
+  {
+    path: '/:company/inventory',
+    name: 'inventory',
+    component: InventoryView,
+    meta: { audience: 'staff', title: 'inventoryTitle' },
+  },
+  {
+    path: '/:company/accounting/accounts',
+    name: 'accounting-accounts',
+    component: ChartOfAccountsView,
+    meta: { audience: 'staff', title: 'accountsTitle' },
+  },
+  {
+    path: '/:company/accounting/journal-entries',
+    name: 'accounting-journals',
+    component: JournalEntriesView,
+    meta: { audience: 'staff', title: 'journalsTitle' },
+  },
+  {
+    path: '/:company/journal-entry-templates',
+    name: 'journal-entry-templates',
+    component: JournalEntryTemplatesView,
+    meta: { audience: 'staff', title: 'journalTemplatesTitle' },
+  },
+  {
+    path: '/:company/journal-entry-templates/create',
+    name: 'journal-entry-templates-create',
+    component: JournalEntryTemplatesView,
+    meta: { audience: 'staff', title: 'journalTemplatesTitle' },
+  },
+  {
+    path: '/:company/journal-entry-templates/:id/edit',
+    name: 'journal-entry-templates-edit',
+    component: JournalEntryTemplatesView,
+    meta: { audience: 'staff', title: 'journalTemplatesTitle' },
+  },
+  {
+    path: '/:company/accounting/assets',
+    name: 'accounting-assets',
+    component: FixedAssetsView,
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/payroll',
+    name: 'payroll',
+    component: PayrollView,
+    meta: { audience: 'staff', title: 'payrollTitle' },
+  },
+  {
+    path: '/:company/tax',
+    name: 'tax-returns',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/sales/invoices',
+    name: 'sales-invoices',
+    component: InvoicesView,
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    path: '/:company/sales/credit-memos',
+    name: 'sales-credit-memos',
+    component: CreditMemosView,
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    path: '/:company/purchases/bills',
+    name: 'purchases-bills',
+    component: BillsView,
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/expenses/create',
+    name: 'expenses-create',
+    component: ExpensesView,
+    meta: { audience: 'staff', title: 'expensesNewTitle' },
+  },
+  {
+    path: '/:company/expenses/:id/edit',
+    name: 'expenses-edit',
+    component: ExpensesView,
+    meta: { audience: 'staff', title: 'expensesEditTitle' },
+  },
+  {
+    path: '/:company/expenses/:id',
+    name: 'expenses-show',
+    component: ExpensesView,
+    meta: { audience: 'staff', title: 'expensesShowTitle' },
+  },
+  {
+    path: '/:company/expenses',
+    name: 'expenses',
+    component: ExpensesView,
+    meta: { audience: 'staff', title: 'expensesTitle' },
+  },
+  {
+    path: '/:company/reports/aging',
+    name: 'reports-aging',
+    component: AgingReportView,
+    meta: { audience: 'staff', title: 'agingTitle' },
+  },
+  {
+    path: '/:company/reports/financial-statements',
+    name: 'reports-statements',
+    component: FinancialStatementsView,
+    meta: { audience: 'staff', title: 'statementsTitle' },
+  },
+  {
+    path: '/:company/reports/trial-balance',
+    name: 'reports-trial-balance',
+    component: TrialBalanceView,
+    meta: { audience: 'staff', title: 'trialBalanceTitle' },
+  },
+  {
+    path: '/pay/:company/login',
+    name: 'customer-login',
+    component: PortalView,
+    props: { audience: 'customer', login: true },
+    meta: { portal: 'customer', title: 'customerPortal' },
+  },
+  {
+    path: '/pay/:company',
+    name: 'customer-home',
+    component: PortalView,
+    props: { audience: 'customer', login: false },
+    meta: { portal: 'customer', title: 'customerPortal' },
+  },
+  {
+    path: '/my-pay/:company/login',
+    name: 'employee-login',
+    component: PortalView,
+    props: { audience: 'employee', login: true },
+    meta: { portal: 'employee', title: 'employeePortal' },
+  },
+  {
+    path: '/my-pay/:company',
+    name: 'employee-home',
+    component: PortalView,
+    props: { audience: 'employee', login: false },
+    meta: { portal: 'employee', title: 'employeePortal' },
+  },
+  {
+    path: '/session-error',
+    name: 'session-error',
+    component: SessionErrorView,
+    meta: { title: 'sessionErrorTitle' },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: NotFoundView,
+    meta: { title: 'notFoundTitle' },
+  },
+]

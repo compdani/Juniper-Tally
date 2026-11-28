@@ -30,3 +30,15 @@ CLAUDE.md
 # Passport OAuth signing keys — never commit; generate per-environment with `php artisan passport:keys`
 /storage/oauth-private.key
 /storage/oauth-public.key
+
+# PocketBase runtime data (SQLite, uploads, backups, logs)
+/pb_data/
+
+# Vue SPA (Vite). The Go binary serves web/dist via --webDir; do not commit the build.
+/web/node_modules/
+/web/public/docs/
+/web/dist/
+
+# Go build output and Python caches
+/lineledger
+__pycache__/

@@ -1,5 +1,11 @@
 # LineLedger
 
+**PocketBase fork in development.** The independently maintained **Juniper
+Tally** candidate is documented in [the PocketBase operator guide](deploy/pocketbase/README.md).
+See [NOTICE.md](NOTICE.md) for attribution, licensing, and the no-warranty notice.
+The rest of this README documents the original Laravel application retained
+as the migration reference.
+
 Free, open-source double-entry accounting — a web application
 built with [Laravel 13](https://laravel.com), [Livewire 4](https://livewire.laravel.com),
 and [Flux UI](https://fluxui.dev) (Free) on [Tailwind CSS v4](https://tailwindcss.com).

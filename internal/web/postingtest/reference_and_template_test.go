@@ -1,0 +1,444 @@
+package postingtest
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
+	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/web"
+	_ "github.com/compdani/lineledger/migrations"
+)
+
+type templateRouteFixture struct {
+	app          *core.BaseApp
+	mux          http.Handler
+	token        string
+	otherCompany *core.Record
+	clerkToken   string
+	customToken  string
+}
+
+func newTemplateRouteFixture(t *testing.T) *templateRouteFixture {
+	t.Helper()
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.ClearBootstrap() })
+	app.Settings().Logs.MaxDays = 0
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatal(err)
+	}
+
+	policy := access.New()
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := ledger.NewService(app, policy)
+	web.RegisterJournalRoutes(router, policy, service)
+	web.RegisterJournalEntryTemplateRoutes(router, policy, service)
+	web.RegisterRecurringJournalRoutes(router, policy)
+	web.RegisterRecurringDocumentRoutes(router, policy)
+	web.RegisterAccountRoutes(router, policy, service)
+	web.RegisterBankingAssetsReportsRoutes(router, policy, service)
+	web.RegisterReferenceListRoutes(router, policy)
+	editlock.Mount(router, editlock.New(policy, nil))
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	company := saveJournalRouteRecord(t, app, "companies", map[string]any{
+		"name": "Template fixture", "slug": "template-fixture", "active": true,
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Template Clerk", "email": "templates@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": staff.Id, "role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": staff.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	token, err := staff.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := saveJournalRouteRecord(t, app, "companies", map[string]any{
+		"name": "Other fixture", "slug": "other-fixture", "active": true,
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	// The same owner also belongs to the second company so record-level
+	// scoping, not membership, is what refuses a cross-company id.
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": other.Id, "user": staff.Id, "role": string(auth.RoleAccountant), "active": true,
+	})
+
+	clerk := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Second Accountant", "email": "second@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": clerk.Id, "role": string(auth.RoleAccountant), "active": true,
+	})
+	custom := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "No Lists Clerk", "email": "nolists@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": custom.Id, "role": string(auth.RoleCustom),
+		"active": true, "sections": []string{string(auth.SectionCustomers)},
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		for _, user := range []*core.Record{clerk, custom} {
+			saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+				"user": user.Id, "document_key": doc.Key, "version": doc.Version,
+				"accepted_at": time.Now().UTC(),
+			})
+		}
+	}
+	clerkToken, err := clerk.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	customToken, err := custom.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &templateRouteFixture{
+		app: app, mux: mux, token: token, otherCompany: other,
+		clerkToken: clerkToken, customToken: customToken,
+	}
+}
+
+func (f *templateRouteFixture) do(t *testing.T, method, path, body string, headers map[string]string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.doAs(t, f.token, method, path, body, headers, want)
+}
+
+func (f *templateRouteFixture) doAs(t *testing.T, token, method, path, body string, headers map[string]string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	res := httptest.NewRecorder()
+	f.mux.ServeHTTP(res, req)
+	if res.Code != want {
+		t.Fatalf("%s %s: status = %d, want %d; body=%s", method, path, res.Code, want, res.Body)
+	}
+	return res
+}
+
+func TestJournalEntryTemplateRoutesCreateDraftWithoutPosting(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	base := web.APIPrefix + "/companies/template-fixture"
+	accounts := base + "/accounts"
+	f.do(t, http.MethodPost, accounts, `{"code":"1000","name":"Cash","subtype":"bank","active":true}`, nil, http.StatusCreated)
+	f.do(t, http.MethodPost, accounts, `{"code":"4000","name":"Sales","subtype":"income","active":true}`, nil, http.StatusCreated)
+
+	templates := base + "/journal-entry-templates"
+	invalid := f.do(t, http.MethodPost, templates, `{"name":"","lines":[]}`, nil, http.StatusUnprocessableEntity)
+	if !strings.Contains(invalid.Body.String(), `"name"`) || !strings.Contains(invalid.Body.String(), `"lines"`) {
+		t.Fatalf("expected field errors, got %s", invalid.Body)
+	}
+
+	created := f.do(t, http.MethodPost, templates, `{
+		"name":"Monthly rent",
+		"is_active":true,
+		"lines":[
+			{"account_id":1,"debit":"1200.50","credit":"","memo":"Rent"},
+			{"account_id":2,"credit":"1200.50","debit":""}
+		]}`, nil, http.StatusCreated)
+	var template struct {
+		ID        int64  `json:"id"`
+		RecordID  string `json:"record_id"`
+		Name      string `json:"name"`
+		IsActive  bool   `json:"is_active"`
+		LineCount int    `json:"line_count"`
+		Lines     []struct {
+			AccountID   int64        `json:"account_id"`
+			DebitCents  ledger.Cents `json:"debit_cents"`
+			CreditCents ledger.Cents `json:"credit_cents"`
+			Memo        string       `json:"memo"`
+		} `json:"lines"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &template); err != nil {
+		t.Fatal(err)
+	}
+	if template.ID < 1 || template.Name != "Monthly rent" || !template.IsActive ||
+		template.LineCount != 2 || len(template.Lines) != 2 || template.Lines[0].DebitCents != 120050 ||
+		template.Lines[1].CreditCents != 120050 || template.Lines[0].Memo != "Rent" {
+		t.Fatalf("unexpected template: %+v", template)
+	}
+
+	list := f.do(t, http.MethodGet, templates, "", nil, http.StatusOK)
+	if !strings.Contains(list.Body.String(), `"line_count":2`) {
+		t.Fatalf("list missing line count: %s", list.Body)
+	}
+
+	updated := f.do(t, http.MethodPut, fmt.Sprintf("%s/%d", templates, template.ID),
+		`{"name":"Monthly rent revised","is_active":false,"lines":[{"account_id":1,"debit":"10.00"},{"account_id":2,"credit":"10.00"}]}`,
+		nil, http.StatusOK)
+	if !strings.Contains(updated.Body.String(), `"name":"Monthly rent revised"`) ||
+		!strings.Contains(updated.Body.String(), `"is_active":false`) {
+		t.Fatalf("unexpected update: %s", updated.Body)
+	}
+
+	// Applying a template follows the journal picker, which only offers active
+	// templates.
+	f.do(t, http.MethodPost, fmt.Sprintf("%s/%d/journal-drafts", templates, template.ID),
+		`{"date":"2026-04-15"}`, nil, http.StatusUnprocessableEntity)
+	f.do(t, http.MethodPut, fmt.Sprintf("%s/%d", templates, template.ID),
+		`{"name":"Monthly rent revised","is_active":true,"lines":[{"account_id":1,"debit":"10.00"},{"account_id":2,"credit":"10.00"}]}`,
+		nil, http.StatusOK)
+
+	draftResponse := f.do(t, http.MethodPost, fmt.Sprintf("%s/%d/journal-drafts", templates, template.ID),
+		`{"date":"2026-04-15","memo":"Rent from template"}`, nil, http.StatusCreated)
+	var draft ledger.Result
+	if err := json.Unmarshal(draftResponse.Body.Bytes(), &draft); err != nil {
+		t.Fatal(err)
+	}
+	if draft.EntryID < 1 || draft.Posted || draft.EntryNo == "" {
+		t.Fatalf("unexpected draft: %+v", draft)
+	}
+
+	detail := f.do(t, http.MethodGet, fmt.Sprintf("%s/%d", base+"/journal-entries", draft.EntryID), "", nil, http.StatusOK)
+	if !strings.Contains(detail.Body.String(), `"posted":false`) ||
+		!strings.Contains(detail.Body.String(), `"debit_cents":1000`) ||
+		!strings.Contains(detail.Body.String(), `Rent from template`) {
+		t.Fatalf("draft detail = %s", detail.Body)
+	}
+
+	f.do(t, http.MethodDelete, fmt.Sprintf("%s/%d", templates, template.ID), "", nil, http.StatusNoContent)
+	f.do(t, http.MethodGet, fmt.Sprintf("%s/%d", templates, template.ID), "", nil, http.StatusNotFound)
+}
+
+func TestReferenceListStaffWritesReuseV1ValidationAndLease(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	base := web.APIPrefix + "/companies/template-fixture/reference-lists"
+
+	terms := base + "/payment-terms"
+	invalid := f.do(t, http.MethodPost, terms, `{"name":"","days":400}`, nil, http.StatusUnprocessableEntity)
+	if !strings.Contains(invalid.Body.String(), `"days"`) || !strings.Contains(invalid.Body.String(), `"name"`) {
+		t.Fatalf("expected v1 validation errors, got %s", invalid.Body)
+	}
+
+	created := f.do(t, http.MethodPost, terms, `{"name":"Net 30","days":30,"is_active":true}`, nil, http.StatusCreated)
+	var term struct {
+		Data struct {
+			ID       int64  `json:"id"`
+			Name     string `json:"name"`
+			Days     int    `json:"days"`
+			IsActive bool   `json:"is_active"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &term); err != nil {
+		t.Fatal(err)
+	}
+	if term.Data.ID < 1 || term.Data.Name != "Net 30" || term.Data.Days != 30 || !term.Data.IsActive {
+		t.Fatalf("unexpected term: %+v", term)
+	}
+
+	read := f.do(t, http.MethodGet, base+"/payment-terms", "", nil, http.StatusOK)
+	if !strings.Contains(read.Body.String(), `"days":30`) {
+		t.Fatalf("read projection missing term: %s", read.Body)
+	}
+
+	lease := f.do(t, http.MethodPost, web.APIPrefix+"/companies/template-fixture/edit-locks",
+		fmt.Sprintf(`{"resource":"payment_terms","record_id":%q}`, termRecordID(t, f.app, term.Data.ID)), nil, http.StatusOK)
+	var leaseBody struct {
+		Acquired bool   `json:"acquired"`
+		Token    string `json:"token"`
+		Version  string `json:"version"`
+	}
+	if err := json.Unmarshal(lease.Body.Bytes(), &leaseBody); err != nil {
+		t.Fatal(err)
+	}
+	if !leaseBody.Acquired || leaseBody.Token == "" || leaseBody.Version == "" {
+		t.Fatalf("lease not acquired: %+v", leaseBody)
+	}
+
+	termPath := fmt.Sprintf("%s/%d", terms, term.Data.ID)
+	updated := f.do(t, http.MethodPut, termPath, `{"name":"Net 45","days":45,"is_active":false}`, map[string]string{
+		"X-Edit-Lock-Token": leaseBody.Token, "X-Edit-Lock-Version": leaseBody.Version,
+	}, http.StatusOK)
+	if !strings.Contains(updated.Body.String(), `"days":45`) || !strings.Contains(updated.Body.String(), `"is_active":false`) {
+		t.Fatalf("unexpected update: %s", updated.Body)
+	}
+
+	method := f.do(t, http.MethodPost, base+"/payment-methods", `{"name":"Cheque","is_cheque":true,"is_active":true}`, nil, http.StatusCreated)
+	if !strings.Contains(method.Body.String(), `"is_cheque":true`) {
+		t.Fatalf("unexpected method: %s", method.Body)
+	}
+
+	asset := f.do(t, http.MethodPost, base+"/asset-categories",
+		`{"name":"Vehicles","description":"Company cars","is_active":true}`, nil, http.StatusCreated)
+	if !strings.Contains(asset.Body.String(), `"name":"Vehicles"`) {
+		t.Fatalf("unexpected asset category: %s", asset.Body)
+	}
+}
+
+func TestReferenceListStaffWritesAreTenantScopedAndLeaseGuarded(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	baseA := web.APIPrefix + "/companies/template-fixture/reference-lists/payment-terms"
+	baseB := web.APIPrefix + "/companies/other-fixture/reference-lists/payment-terms"
+
+	createdA := f.do(t, http.MethodPost, baseA, `{"name":"Net 30","days":30,"is_active":true}`, nil, http.StatusCreated)
+	termA := referenceListPublicID(t, createdA)
+	createdB := f.do(t, http.MethodPost, baseB, `{"name":"Other tenant","days":10,"is_active":true}`, nil, http.StatusCreated)
+	termB := referenceListPublicID(t, createdB)
+
+	// A record id from another tenant must not resolve, even though the caller
+	// is a member of that company.
+	f.do(t, http.MethodPut, fmt.Sprintf("%s/%d", baseA, termB),
+		`{"name":"Hijacked","days":1,"is_active":true}`, nil, http.StatusNotFound)
+
+	f.doAs(t, f.customToken, http.MethodGet, baseA, "", nil, http.StatusForbidden)
+	f.doAs(t, f.customToken, http.MethodPost, baseA, `{"name":"Nope","days":1}`, nil, http.StatusForbidden)
+
+	lease := f.do(t, http.MethodPost, web.APIPrefix+"/companies/template-fixture/edit-locks",
+		fmt.Sprintf(`{"resource":"payment_terms","record_id":%q}`, termRecordID(t, f.app, termA)), nil, http.StatusOK)
+	var leaseBody struct {
+		Acquired bool   `json:"acquired"`
+		Token    string `json:"token"`
+		Version  string `json:"version"`
+	}
+	if err := json.Unmarshal(lease.Body.Bytes(), &leaseBody); err != nil {
+		t.Fatal(err)
+	}
+	if !leaseBody.Acquired {
+		t.Fatalf("lease not acquired: %s", lease.Body)
+	}
+
+	// Another staff member cannot write while the owner holds the lease.
+	locked := f.doAs(t, f.clerkToken, http.MethodPut, fmt.Sprintf("%s/%d", baseA, termA),
+		`{"name":"Blocked","days":1,"is_active":true}`, nil, http.StatusLocked)
+	if locked.Header().Get("Retry-After") == "" {
+		t.Fatal("423 response is missing Retry-After")
+	}
+	// A stale token/version is a reloadable conflict, not a 500.
+	f.doAs(t, f.clerkToken, http.MethodPut, fmt.Sprintf("%s/%d", baseA, termA),
+		`{"name":"Stale","days":1,"is_active":true}`,
+		map[string]string{"X-Edit-Lock-Token": strings.Repeat("z", 40), "X-Edit-Lock-Version": strings.Repeat("y", 20)},
+		http.StatusConflict)
+
+	// Deleting while holding the caller's own lease must work.
+	f.do(t, http.MethodDelete, fmt.Sprintf("%s/%d", baseA, termA), "", map[string]string{
+		"X-Edit-Lock-Token": leaseBody.Token, "X-Edit-Lock-Version": leaseBody.Version,
+	}, http.StatusNoContent)
+
+	list := f.do(t, http.MethodGet, baseA, "", nil, http.StatusOK)
+	if strings.Contains(list.Body.String(), "Net 30") {
+		t.Fatalf("deleted term still listed: %s", list.Body)
+	}
+}
+
+func TestJournalTemplateRoutesTenantAndSectionGuards(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	base := web.APIPrefix + "/companies/template-fixture"
+	f.do(t, http.MethodPost, base+"/accounts", `{"code":"1000","name":"Cash","subtype":"bank","active":true}`, nil, http.StatusCreated)
+	f.do(t, http.MethodPost, base+"/accounts", `{"code":"4000","name":"Sales","subtype":"income","active":true}`, nil, http.StatusCreated)
+
+	templates := base + "/journal-entry-templates"
+	created := f.do(t, http.MethodPost, templates, `{
+		"name":"Monthly rent",
+		"is_active":true,
+		"lines":[
+			{"account_id":1,"debit":"10.00"},
+			{"account_id":2,"credit":"10.00"}
+		]}`, nil, http.StatusCreated)
+	var template struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &template); err != nil {
+		t.Fatal(err)
+	}
+
+	otherBase := web.APIPrefix + "/companies/other-fixture/journal-entry-templates"
+	f.do(t, http.MethodGet, fmt.Sprintf("%s/%d", otherBase, template.ID), "", nil, http.StatusNotFound)
+	f.do(t, http.MethodDelete, fmt.Sprintf("%s/%d", otherBase, template.ID), "", nil, http.StatusNotFound)
+	f.doAs(t, f.customToken, http.MethodGet, templates, "", nil, http.StatusForbidden)
+
+	// A line account from another company is refused.
+	otherAccount := f.do(t, http.MethodPost, web.APIPrefix+"/companies/other-fixture/accounts",
+		`{"code":"1000","name":"Other Cash","subtype":"bank","active":true}`, nil, http.StatusCreated)
+	var other struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(otherAccount.Body.Bytes(), &other); err != nil {
+		t.Fatal(err)
+	}
+	f.do(t, http.MethodPost, templates, fmt.Sprintf(`{"name":"Cross","lines":[{"account_id":%d,"debit":"1.00"}]}`, other.ID),
+		nil, http.StatusUnprocessableEntity)
+
+	// A line with both sides set is refused rather than silently dropped.
+	dual := f.do(t, http.MethodPost, templates, `{
+		"name":"Dual sided",
+		"lines":[
+			{"account_id":1,"debit":"5.00","credit":"5.00"},
+			{"account_id":2,"credit":"5.00"}
+		]}`, nil, http.StatusCreated)
+	var dualTemplate struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(dual.Body.Bytes(), &dualTemplate); err != nil {
+		t.Fatal(err)
+	}
+	f.do(t, http.MethodPost, fmt.Sprintf("%s/%d/journal-drafts", templates, dualTemplate.ID),
+		`{"date":"2026-04-15"}`, nil, http.StatusUnprocessableEntity)
+
+	// An inactive template cannot be applied.
+	f.do(t, http.MethodPut, fmt.Sprintf("%s/%d", templates, template.ID),
+		`{"name":"Monthly rent","is_active":false,"lines":[{"account_id":1,"debit":"10.00"},{"account_id":2,"credit":"10.00"}]}`,
+		nil, http.StatusOK)
+	f.do(t, http.MethodPost, fmt.Sprintf("%s/%d/journal-drafts", templates, template.ID), `{"date":"2026-04-15"}`,
+		nil, http.StatusUnprocessableEntity)
+}
+
+func referenceListPublicID(t *testing.T, body *httptest.ResponseRecorder) int64 {
+	t.Helper()
+	var parsed struct {
+		Data struct {
+			ID int64 `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("decode reference row: %v; body=%s", err, body.Body)
+	}
+	if parsed.Data.ID < 1 {
+		t.Fatalf("missing reference row id: %s", body.Body)
+	}
+	return parsed.Data.ID
+}
+
+func termRecordID(t *testing.T, app core.App, publicID int64) string {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter("payment_terms", "public_id = {:id}", dbx.Params{"id": publicID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec.Id
+}

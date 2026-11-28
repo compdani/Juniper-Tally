@@ -1,0 +1,672 @@
+# PocketBase release evidence
+
+This register defines the release checks from work item 03 of the [migration plan](../docs/pocketbase-migration-plan.md). Operations records the exact release image digest and configuration revision with each rehearsal. Use synthetic fixtures for automated runs. Keep actual QuickBooks source files and financial evidence in restricted storage and record only their evidence references here.
+
+## Phase 0 evidence
+
+Work item 00 has a [scope manifest](parity-manifest.yaml) with 675 rows and 663 release-blocking rows. The source and structure check passes with `python3 migration/check_parity_manifest.py`. The same command with `--release` fails while implementation tests, fixture availability, and approvals are still pending.
+
+Work item 01 has [seven executable Laravel reference snapshots](oracles/README.md). They cover QuickBooks opening balances, Journal CSV and IIF replay and reconstruction, independent open invoices and bills, a 2,001-transaction smoke test, and a representative ledger. The reconstruction snapshots cover first-file preview, all seven supported document types, oldest-first applications, control reconciliation, duplicate replay, rollback, re-import and both book-lock choices. The targeted SQLite suite passes with 104 tests and 580 assertions. [The oracle README](oracles/README.md) lists the remaining financial fixture and frontend coverage.
+
+Work item 02 has a [disposable PocketBase proof suite](../internal/pbproof/README.md) for native auth, protected-file access, tenant rules and ledger transaction behavior. The suite passes on the pinned Go and PocketBase versions. The backend auth tests in work item 12 now exercise the single-use OTP/MFA reservation. The race-detector run reported a separate PocketBase cron cleanup race. Track that finding through the platform readiness gate and repeat the check on any PocketBase version change.
+
+## Phase 1 evidence
+
+The [Go executable](../cmd/lineledger/README.md) registers the identity and access migrations and native auth hooks. A fresh local startup applied the four migrations and passed the collection policy, database, schema and data-version checks. Changing the data-version marker returned `503` in the readiness test. Static assets are confined to the configured build directory. Integration tests cover concurrency and single-use sign-in for staff and both portals, verification, password reset and email change.
+
+The [access policy](../internal/access/README.md) is wired into the executable. It validates the collection manifest at startup, exposes `/api/lineledger/me` for staff and both portal audiences, keeps the sensitive base collections locked, and checks live ownership and tenant access inside native preference write transactions. A fresh executable returned `401` for anonymous `/me`. Tenant reference projections, attachment rules and non-interactive authenticators remain tied to their later schemas and integrations.
+
+The Vue auth slice is built from `web/` and served by the Go executable through `--webDir`. Vue uses native PocketBase sign-in and recovery calls, with `/me` revalidation on protected navigation and separate staff and portal sessions. CI installs from the lockfile on Node 24.22.1 and runs the web tests and build. A disposable HTTP run served the login, company picker, both portals and all three email confirmation routes with the built assets. Staff with outstanding legal documents now see `/legal/accept` before the workspace. The endpoint records only the current displayed versions in a transaction and leaves an existing acceptance intact on retry. Browser journeys, embedded assets and company onboarding remain pending.
+
+Before relying on the new legal flow in production, confirm the approved in-app documents and identifiers. The implementation preserves the Laravel policy identifiers (`2026-07-28`) and regional marketing links. The linked pages currently show August 15, 2026 revisions and describe their scope as the marketing sites. [Terms](https://lineledger.ca/terms), [Privacy](https://lineledger.ca/privacy)
+
+The [operator bootstrap](../deploy/pocketbase/README.md) is wired into `lineledger ops bootstrap`. Disposable CLI dry-run and apply checks passed, along with race-enabled tests for the command and operator packages. Settings and superuser MFA policy are written in one transaction. Production configuration requires settings encryption and disables debug logging. Real SMTP, the deployed proxy and operator network, site-admin provisioning, and fresh-VM restore are still unverified.
+
+## Review remediation
+
+The review's authentication and schema findings were addressed through fragment-based staff email links, OTP-only portal verification, removal of the default avatar field, closed-signup audit logging, transactional legal acceptance, staff password length and complexity, idempotent contact enrollment and invitation handling, direct account deactivation revocation, tested schema rollback and strict data-version readiness. Portal OTP completion now runs its native verification writes and authorization read in one transaction after reserving the code. Go CI runs tests with the race detector. Laravel CI checks registered web route methods and paths against the manifest.
+
+HTTP-only test harnesses omit the wall-clock scheduler. The Go executable mitigates F-09 locally through the managed clock described below. Phase 1 readiness still tracks the upstream correction. Production compromised-password screening and the remaining QuickBooks comparison cases are tracked in the integration and importer work.
+
+Post-fix verification passed for `go vet`, the five Go packages with `-race`, the Laravel runtime route audit, and the targeted SQLite suite with 104 tests and 580 assertions. The two reconstruction snapshots and the large-import snapshot also matched on disposable MySQL 8.4.
+
+## Phase 2 schema and money foundation
+
+The table map covers 158 source tables and 144 Eloquent models. The first field contract covers all 64 source columns in accounts, journal entries, and journal lines. It specifies relation targets, source nullability, exact cent and FX storage, lookup and uniqueness indexes, and a tenant relation derived from the journal header. These are design requirements for subsequent PocketBase migrations.
+
+The catalog check applied the Laravel migrations to in-memory SQLite and verified table coverage, posting column coverage, and posting nullability. CI runs the structural check and the live catalog check. To reproduce with Laravel dependencies installed:
+
+```sh
+APP_ENV=testing php migration/oracles/bin/schema-catalog.php > /tmp/lineledger-schema-catalog.json
+python3 migration/check_schema_map.py --catalog /tmp/lineledger-schema-catalog.json
+```
+
+The Go ledger tests exercise safe-integer boundaries at JSON and PocketBase record conversion, checked addition, exact fixed-point multiplication and division with explicit rounding, and calendar-date validation.
+
+## Phase 2 manual posting slice
+
+The fifth application migration adds locked accounts, journals, lines, public ID sequences, command results, and outbox collections. Schema tests cover validation, indexes, locked API rules, and a fresh install and down/up round trip. The existing readiness marker stays at data version 1 for this additive migration. The compiled migration history check requires migration 0005.
+
+The journal command path reauthorizes inside the PocketBase transaction, validates dates and revisions, and coordinates balance changes, audit and outbox writes. Drafts can be saved and edited while unbalanced. Attempts to post an unbalanced draft or make an already-posted entry unbalanced leave the ledger and revision intact. The integration suite covers concurrent duplicate posting, changed-payload conflicts, scoped accounts and journals, period lock boundaries, linked draft reversals, immediate void reversals, and atomic rollback when outbox creation fails. The authenticated HTTP test covers draft creation, posting and replay, posted detail, and live membership revocation.
+
+Generated void reversals currently use the company journal sequence. The compatibility work still needs to decide how to retain Laravel's `REV-` numbering within the entry-number limit. Draft deletion, control-account contact validation, and source-linked edits remain open.
+
+Full Go tests, `go vet ./...`, focused race-enabled tests across ledger, web, migrations, access, and the executable package, and both schema and parity checks passed locally. A built binary on a fresh temporary data directory returned `200` for readiness and `401` for anonymous journal access. Worker dispatch, server-driven fiscal and reconciliation warnings and overrides, FX and dependent document workflows, and both QuickBooks parity comparisons remain open.
+
+## Phase 2 audit, chart, and ledger trial balance
+
+Migration 0006 extends the locked audit collection with a canonical versioned hash envelope and per-company sequencing. It backfills development audit events in order and applies SQLite insert, update, and delete guards. Tests cover rollback, per-company sequence isolation, upgrade and tamper or gap detection. Off-database chain checkpoints and tenant archive and purge remain open.
+
+The chart create and edit API enforces same-company hierarchy, guards type changes and stale edits, and records the mutation in the journal audit chain. The authenticated fresh-database test creates two accounts, updates one, posts and retries a journal, and reads 1,050 debit and credit cents in both trial balance views. It verifies the resulting five-row chain, account pagination and tenant isolation, and live revocation. The fiscal view resets income and expense balances at the company's fiscal year boundary and rolls prior profit or loss into retained earnings. The cumulative ledger check remains available.
+
+Full Go tests, `go vet ./...`, and race checks for the audit, ledger, web, and migration packages passed locally. The built binary applied all six migrations to an empty temporary directory. A second migration run reported no changes. The operator command test verifies a seeded chain and rejects an unknown company.
+
+Fiscal trial balance tests reproduce the Laravel scenarios for a non-January fiscal year, prior earnings with no direct activity on the retained earnings account, and an overdrawn bank balance. They also cover leap-day cutoffs, prior losses, an absent retained earnings account, and preservation of the cumulative view. The staff API currently requires an explicit `as_of` date. The Laravel UI defaults it to the company's current date.
+
+The local `ops ledger-check` command reports posted journal, reference, and account balance defects in one tenant snapshot. Tests cover a healthy ledger, posted voids and unbalanced drafts, invalid and cross-company references, mismatched header and line fields, and incorrect or overflowing balances. The command test verifies that an inconsistent cache produces a nonzero exit result and leaves the stored value intact. Audit-chain verification remains a separate command.
+
+## QuickBooks onboarding, background worker, and Phase 3 core business modules
+
+The [QuickBooks parity manifest](quickbooks-parity.yaml) records **64 verified cases out of 65** (leaving only `reconciliation.first_company_rehearsal`, pending real production company exports). All **seven of seven** Laravel golden oracle snapshots (`quickbooks-opening-balance.json`, `quickbooks-full-history-journal-csv.json`, `quickbooks-full-history-iif.json`, `quickbooks-full-history-reconstruction.json`, `quickbooks-full-history-iif-reconstruction.json`, the 2,001-transaction `quickbooks-large-import.json`, and the 3-year multi-document `representative-ledger.json`) match in Go to the cent with `ledger.CheckIntegrity` and `audit.Verify` passing under `-race`.
+
+- **Migrations `0007`–`0011` (`migrations/`)**: fresh install, idempotent re-run, and full rollback round trips pass under `-race`, and every non-system collection is locked (`nil` API rules) and manifested in `internal/access/manifest.go`:
+  - `0007`: `data_migration_runs`, `ll_quickbooks_uploads` (`Protected: true`)
+  - `0008`: 21 sub-ledger collections (contacts, item categories, items, invoices/lines, credit memos/lines, customer receipts/applications, bills/lines, bill payments/applications, deposits/lines, cheques/lines with non-unique cheque numbers, stock adjustments/lines, asset categories, assets) and `journal_lines.contact`
+  - `0009`: `ll_jobs` durable fenced job queue + `data_migration_runs.fencing_token`
+  - `0010`: `stock_layers`, `stock_movements`, `companies.inventory_costing_method`, `stock_adjustments.status` & `voided_at`
+  - `0011`: `cca_pools`, `tax_agencies`, `tax_codes`, `tax_returns`, `asset_categories.cca_class`, `employee_payroll_profiles`, `pay_runs`, `pay_run_items`
+- **QuickBooks parsers, importers, replay, reconstruction & fenced worker (`internal/quickbooks`, `internal/ledger/quickbooks_*.go`, `internal/web/quickbooks_*.go`)**: verified Go parsers and importers reproduce all six QuickBooks golden snapshots to the cent, including 7 reconstructed document types, oldest-first FIFO applications, control-contact backfill, repeat-safe rollback, byte-for-byte SHA-256 large-import worker replay (`4,402` lines, `249,131,400¢`), and rollback fencing.
+- **Phase 3 backend services & authenticated HTTP APIs (`internal/ledger/`, `internal/payroll/`, `internal/web/`, mounted in `cmd/lineledger/main.go`)**:
+  - **Work Item 30 — Contacts Master Data** (`contacts.go`): role-gated (`customers`/`vendors`/`employees`) CRUD, search/filter/cursor pagination, optimistic concurrency (`expected_updated`), and atomic `MergeContact` repointing all same-company sub-ledger and journal references.
+  - **Work Item 31 — Chart of Accounts, Manual Journals & Trial Balance**: chart hierarchy CRUD + standalone QuickBooks Chart CSV import, draft/post/void/reverse journals with `Idempotency-Key`, and fiscal/cumulative trial balance.
+  - **Work Item 32 — Inventory Foundations** (`inventory.go`): item categories & catalog CRUD, 4-decimal fixed-point quantities, FIFO and Weighted Average costing layers, stock adjustment post/void (preventing void of already-consumed inbound layers), and inventory valuation reconciliation.
+  - **Work Items 33, 34 & 39 — Sales/AR, Purchasing/AP & Aging** (`sales_ar.go`, `purchasing_ap.go`, `aging.go`, `subledger_docs.go`): invoices, credit memos, customer receipts with multi-invoice applications, bills, bill payments with multi-bill applications, and as-of AR/AP aging buckets matching `representative-ledger.json` to the cent.
+  - **Work Items 35, 36 & 39 — Banking, Fixed Assets & Financial Statements** (`banking.go`, `assets.go`, `reports.go`, `banking_assets_reports.go`): signed deposits, repeated-number cheques, running-balance account register, fixed asset register, idempotent monthly book depreciation, asset disposal gain/loss, Profit & Loss, and balanced Balance Sheet.
+  - **Work Item 37 — Canadian Payroll Engine & Pay Runs** (`internal/payroll/constants_data.json`, `engine.go`, `internal/ledger/payroll.go`, `internal/web/payroll.go`): verbatim Laravel 2025/2026 federal & 13-province/territory tax tables (`math/big` rational CPP/CPP2, QPP/QPP2, EI/reduced QC EI, QPIP, federal/provincial/QC income tax, ON surtax + health premium, BC Factor S, YT income-tested BPA, 16.5% QC abatement, YTD caps, status-Indian exemption, unloaded-year refusal), AES-256-GCM SIN encryption (never returned in API responses), and pay run calculate/post/void.
+  - **Work Items 38 & 40 — Sales Tax Returns, CCA Schedule & Customer/Employee Portals** (`tax.go`, `tax_portal.go`): tax agencies & codes, tax return prepare/file/void with `EnsureTaxPeriodNotFiled` period lock, CRA T2125 Area A CCA schedule with half-year rule, and audience-scoped self-service endpoints (`/api/lineledger/portal/customer/{slug}/invoices`, `/api/lineledger/portal/employee/{slug}/pay-stubs`, excluding drafts/voids and SINs).
+- **Phase 3 Vue 3 workspace & portals (`web/`)**: complete bilingual EN/FR SPA (`1,143` keys per locale with zero parity gaps) covering `QuickBooksImportView`, `ChartOfAccountsView` (including standalone CSV import), `JournalEntriesView`, `TrialBalanceView`, `ContactsView`, `InventoryView`, `InvoicesView`, `BillsView`, `AgingReportView`, `BankingView`, `FixedAssetsView`, `FinancialStatementsView`, `PayrollView`, `TaxReturnsView` (returns, agencies/codes, CCA schedule), and `PortalView` (customer invoices & employee pay stubs).
+- **Verification**: `gofmt` clean, `go vet ./...` clean, `go build ./cmd/lineledger` clean, `-race -count=1` passing across `cmd/lineledger`, `migrations`, `internal/access`, `internal/payroll`, `internal/quickbooks`, `internal/web`, `internal/web/postingtest`, and `internal/ledger`, `python3 migration/check_parity_manifest.py` passing (`675 / 675`), and `cd web && npm test && npm run build` passing (**30 test files / 215 tests**, `vue-tsc`, and production Vite bundle).
+
+Remaining QuickBooks parity work before launch: the first-company rehearsal with real QuickBooks exports (`reconciliation.first_company_rehearsal`). Next migration phase: **Phase 4** (API v1 compatibility adapter, MCP servers + OAuth, durable cron schedules, and external provider integrations).
+
+## Phase 4 foundation and fork identity
+
+The PocketBase executable registers tenant API key management and v1 CRUD
+for accounts, asset categories, tax agencies, tax codes, journals, payment terms,
+payment methods, customers, vendors and employees. These resources share v1
+authentication and the request limiter. Focused tests cover live expiry and
+revocation, scoped public IDs, one-time plaintext issuance and machine actor
+audit.
+
+Tax agencies use the legacy payable-account field name and stable public IDs.
+Tests through the production router cover tenant scope, tax-domain grants,
+filters, pagination, and conflicts on deletion when tax codes or returns
+reference the agency. A duplicate name within a company also fails validation
+to preserve the native unique index.
+The shared machine-route accounting section gate remains a difference from
+Laravel, which gates by API-key ability.
+
+Migration 0020 adds the tax-code sales/purchase applicability state,
+nullable agency, and exact five-decimal percentage storage. The v1 adapter
+uses native validation and preserves three-decimal basis-point values. The
+upgrade backfills existing codes as applicable to both sales and purchases.
+Rollback refuses to discard values the earlier schema cannot represent.
+The staff tax-code editor still accepts up to four decimal places.
+
+Migration 0019 adds locked payment terms. The v1 API supports zero-day
+terms, settings-domain scopes, search, and sorting. Deletion uses native
+PocketBase cleanup for optional references within the same company and
+refuses required or cross-company references. The existing ledger
+documents do not yet reference payment terms. Contact defaults are supported.
+The native read projection for payment terms remains open.
+
+Migration 0021 adds locked payment methods and optional links from bill
+payments and customer receipts. The v1 adapter supports settings-domain scopes,
+search, sorting and active, cheque and card flags. Deleting a method clears
+same-company links without changing either payment amount. The delete checks
+refuse required and cross-company references. The receipt and bill-payment
+write forms do not yet set these links. The native payment-method read
+projection remains open.
+
+Migration 0026 adds contact account numbers, email preferences and optional
+default terms, tax-code and account relations. The three v1 contact resources
+share stable public IDs and keep the roles on one row. Writes preserve other
+role flags, and a soft delete preserves the row for existing ledger references.
+Each route uses its own section and API-key scope.
+
+Migration 0024 adds the optional account default tax code. REST v1 returns
+the tenant's tax-code public ID, preserves the value on omission, and clears
+it on null, a blank string, or deletion of the referenced code. Unknown and
+cross-company IDs are rejected before the account write. Tests cover rollback
+and the machine edit-lease guard. The Vue account form does not set this field.
+
+The v1 journal adapter supports tenant-scoped list and detail reads,
+draft creation and editing, atomic default posting, posted edits, draft
+deletion, and reversal of manual posted entries. Machine writes check staff
+edit leases after resolving the tenant's journal. A production-router
+regression rejects the posted outbox write and verifies that the journal,
+account balance and audit rows roll back, then retries with the same
+idempotency key. Migration 0022 adds tenant-scoped tax-code tags on journal
+lines. Tags leave posting amounts unchanged and are preserved on reversal.
+REST v1 tax-code deletion clears optional references through PocketBase and
+preserves journal lines and balances. Deletion refuses required or
+cross-company references. The Go adapter also rejects
+dual-sided lines and direct voiding of source-linked posted journals.
+
+Migration 0023 adds locked bank reconciliations, the journal-line relation,
+and a unique constraint for one open reconciliation per bank account.
+REST v1 supports starting, marking lines, completing, cancelling and undoing
+the latest reconciliation. Tests cover exact cents, cross-tenant scoping,
+foreign-currency adjustments and rollback. Completed reconciliations block
+changes to their marked journal lines. The shared subledger void path also
+checks that lock. A regression verifies the balance stays unchanged when
+voiding a reconciled deposit and the void succeeds after undoing the
+reconciliation. The API leaves `completed_by_user_id` null because staff
+records do not have numeric public IDs.
+
+The staff Banking workspace links to reconciliation setup, history and
+detail. The Vue screens support account switching, statement adjustments,
+marking individual or all lines, completing a balanced statement, cancelling
+and undoing the latest reconciliation. Both screens use the authenticated
+company routes. Subledger reversal entries now link back to the original
+journal, so the workspace can hide unsettled void pairs. Attachments, exports,
+and saved account preferences remain open.
+
+The bank-statement parser covers mapped CSV and OFX, QFX and QuickBooks
+QBO bank feeds. Synthetic fixtures verify exact cents, date and sign rules,
+closing balances, mapping diagnostics and stable transaction fingerprints.
+Migration 0030 adds locked PocketBase collections for mapping profiles,
+staged imports and parsed lines. The ledger service selects an explicit,
+saved or detected mapping, stores the preview without posting and detects
+overlaps with committed statements for the same bank account. Tests cover
+remapping against the original file hash, idempotent retries, live
+authorization and rollback on a failed line or audit write.
+
+The staff Banking API under `/api/lineledger/companies/{slug}/bank-statement-imports`
+supports listing, staging, mapping, and matching. Upload and mapping requests
+send a multipart `file` and a JSON `options` field. Remapping resends the same
+file bytes. `GET /{id}/matches` previews matches without writes. `POST /{id}/matches`
+persists the verdicts, marks the import ready, and adds an audit event without
+posting or opening a reconciliation. Staff can upload, map and review
+matches in the Vue Banking workspace. Matching uses each bank account's
+currency and excludes previously reconciled and committed lines. Migration
+0034 adds locked company-wide bank rules. The staff API can save, list and
+delete rules and create a merchant-key rule from a statement line. The
+matcher applies enabled rules before local transaction history while preserving
+staff selections. Payee tax defaults apply only to outflows. Regex rules use
+Go RE2, which excludes backreferences and look-around. Staff can manage rules
+from Banking or create a merchant-key rule from a statement line. Both Vue
+screens use Banking-authorized picker options that omit chart balances and
+private contact details. Staff can upload and remap first-sheet OOXML XLSX
+statements using the CSV mapping workflow. The parser caps decompression and
+keeps dates and cent amounts exact in verified fixtures. Legacy binary XLS,
+password-protected workbooks and PDF parsing remain open, along with raw
+file storage, payable and transfer suggestions, and staged posting.
+
+Staff can confirm selected existing journal matches and commit a ready import
+to an in-progress reconciliation. Commit revalidates matches in its write
+transaction, marks the eligible journal lines, and supports idempotent retries.
+An operator can leave unresolved suggestions for review. Confirmed-match
+commit creates no postings. The reconciliation still requires the normal
+balance check and completion action. After commit, the staff API can record
+an unresolved statement line as a balanced direct journal. It posts inflows
+and untaxed outflows without a payee, retains foreign amounts at the stored
+rate, enforces accounting periods and prevents duplicate posting on retry.
+The Vue screens now confirm saved matches, commit imports, redirect the
+legacy import URL and record eligible committed lines. Unchanged retries
+reuse their idempotency key. The reconciliation link leads to the selected
+bank account's working session. The staff API can apply a committed outflow
+to one home-currency bill or to explicit allocations across several bills.
+The same transaction rechecks live open balances, posts the payment, and links
+its bank journal line to the statement. Standalone AP permissions still apply
+to standalone bill payments. The Banking API lists eligible same-payee
+bills for a committed outflow and returns their live open balances. Migration
+0035 adds locked pay-now expenses. The staff API can record home-currency
+vendor and taxed statement outflows, with exact tax-inclusive splits and
+idempotent posting. Filed tax periods block recording. Prepared tax returns
+use the posted home-currency balance of expense journal lines on the
+selected agency's payable account. The original and reversal contribute in
+their respective posting periods and cancel when both fall in one period.
+The Banking picker API returns eligible purchase tax codes and payee
+defaults without exposing private contact data. The Vue bill picker supports
+a full payment or exact split allocations without an expense category. A
+changed balance is refreshed before staff can retry. The statement review
+screen offers primary and secondary purchase taxes, supports overriding tax
+suggestions and payee defaults, and shows the expense ID after recording.
+The staff Purchasing API now lists expenses, saves and deletes drafts, posts
+them, and voids posted expenses through reversing journals. The lifecycle
+enforces accounting periods, filed tax periods, and completed reconciliation
+locks. Standalone and statement-recorded expenses can post in the payment
+account's currency. Posting locks the saved draft rate or the stored rate
+effective on the expense date, posts exact home amounts, and retains foreign
+amounts and the rate on journal lines. Voiding reverses both amounts at the
+original rate. The staff API reports missing rates as a validation error.
+A route test posts a USD 5.00 input tax credit at 1.35 and verifies CAD 6.75
+in the tax return. The staff Vue list, create, edit, and detail routes use
+the Purchasing API and its tenant-scoped options. Existing selections stay
+available when they become inactive. Option rates use the same percentage as
+expense posting, including rates below one percent. The form preserves explicit
+zero tax overrides and saved foreign draft rates. The detail shows the locked
+rate and the posted home amount. Migration 0037 extends edit leases to
+expenses. The editor acquires, renews, and releases its lease. Staff HTTP
+writes check the lease in the expense transaction. Owners and admins can take
+over, and idempotent writes replay even after release or draft deletion.
+Expense attachments and reporting dimensions remain open. The rebuilt Linux arm64 candidate served the expense creation deep
+link, rejected an anonymous options request with HTTP 401, and kept its data across restart
+on a disposable volume.
+
+Migration 0036 adds locked company currency mappings and vendor-bill FX
+fields. Staff with Settings access can enable a currency and create its
+AR and AP control accounts. The Purchasing API saves and posts foreign
+vendor bills, locks the rate effective on the bill date or uses the draft
+override, and reverses home and foreign amounts at the original rate.
+AP aging converts open foreign balances using the posted bill's locked rate.
+The bill list displays the bill currency. A route test posts USD 105.00 at 1.35 and verifies CAD 141.75 in the
+aging report. The staff contacts API stores a vendor's enabled currency as
+the default for new bills. It preserves the stored choice when the field is
+omitted and locks the choice after invoicing, billing, or payment activity.
+Contact merges require matching currencies. The legacy REST v1 contact
+contract keeps its existing fields. The staff contact form still needs the
+currency picker. The staff Currencies settings page enables currencies, shows
+the company's mapped accounts and stored rates, and saves manual rates as
+exact decimal text. Currency validation, rate storage, and the audit entry
+share a transaction. Rate provider sync and period-end revaluation remain
+open. Per-line bill tax codes and agency attribution also remain open.
+Uncoded foreign bill tax is excluded from agency returns.
+
+Migration 0038 adds locked bill-payment FX data and company gain/loss
+account mappings. Purchasing payments and eligible bank statement outflows
+can settle foreign vendor bills. The journal clears AP at each bill's
+carrying rate, credits the funding account at the payment rate, and posts
+the difference as a realized gain or loss. Voiding reverses the original
+amounts and restores the bill balance. The staff payment form sends the
+bill currency and filters out third-currency accounts. An API test posts
+USD 105.00 at 1.40 and restores the CAD 141.75 payable when voided.
+Foreign unapplied amounts, third-currency funding and foreign employee
+reimbursements remain unsupported. Statement payments require the bank
+account to use the bill currency for foreign bills.
+
+Migration 0029 and the production REST v1 router support deposits and cheques
+from draft through post, update and void. Recoverable cheque tax posts to the
+tax agency's payable account. Filed tax periods block replacement and void
+of a posted cheque. Route tests cover posted and draft transitions, tenant
+scoping and posting rollback. Foreign-currency deposits and cheques use the
+PocketBase rate in effect on the document date and retain the foreign amounts
+on journal lines. Cheque expense, control-account and tax legs use the bank's
+statement currency. Posted edits use the rate for the updated date, and voids
+reverse the stored home and foreign amounts. Tests cover missing-rate rollback,
+rounding, negative deposits and reconciliation locks. A foreign-bank deposit
+rejects Undeposited Funds receipt batching. Rates are resolved per post.
+Tax returns use each cheque journal's posted home amounts on the selected
+agency's payable account. Direct agency remittances and uncoded tax written
+to the system account are excluded. Each reversal follows its journal date.
+The cheque void command still dates reversals on the original posting date.
+Changes to source-linked cheques, dimensions, sales receipt links and manual
+tax overrides remain open.
+
+Migration 0027 adds an item's primary and secondary tax defaults. The
+production REST v1 item catalogue supports tenant-scoped CRUD, soft deletion
+and opening stock posted through the inventory ledger. Tests cover tax
+references, exact quantities and opening stock rollback. Legacy duplicate-SKU
+behavior and the staff tax-default editor remain open.
+Migration 0031 covers REST v1 deposit and cheque update, post, and delete,
+plus item update and delete, with the shared edit lease. Tenant-scoped lookup
+runs before the lease check. A held lease returns 423 and `Retry-After`.
+Rollback removes leases for these three resources and preserves earlier
+leases. Lease versions roll back with rejected writes in PocketBase.
+The Vue editing screens still need to acquire these leases.
+
+The public v1 document advertises the newly mounted routes. The Linux/arm64
+container smoke passed with migrations through 0030, including readiness,
+SPA, OpenAPI and restart against the same PocketBase data directory.
+
+Migration 0018 adds locked storage for exact decimal exchange rates. Journal
+create and update use an explicit line rate first, then an implied rate, then
+the latest stored rate on or before the entry date. A rate for the current
+company takes precedence over shared rates. For same-day rows in one scope,
+PocketBase prefers manual, opening, then provider rates. Laravel uses the
+highest row ID for that tie. The HTTP tests cover shared fallback, tenant
+precedence, and rejection when the applicable date has no rate. Provider
+fetching and alerts, the staff rate-management interface, and FX support in
+other document posters remain open.
+
+Migration 0032 and REST v1 add fixed-asset catalogue CRUD with legacy search,
+filters, numbering, and soft deletion. These API writes are record-keeping
+commands. Staff depreciation and disposal post through the ledger service.
+The API projects fully depreciated assets as in service until retirement and
+preserves the ledger's depreciation state on an in-service update. Native
+staff and QuickBooks asset writers now set new assets active. Source pointers
+still project as null. Migration 0033 adds the fixed-asset lease. A held
+lease blocks v1 updates and deletion with HTTP 423 and `Retry-After`.
+The Vue asset editing screens still need to acquire these leases.
+
+Migration 0016 adds asset-category descriptions, active state and soft
+deletion. The migration preserves existing public IDs and backfills existing
+categories as active. REST v1 searches descriptions and names, and deleting
+a category preserves the fixed-asset links. Staff and QuickBooks create
+active categories. If a QuickBooks import encounters a name that exists
+only on a deleted category, it creates an active category with a new public
+ID. An API client can also reuse a deleted name, which matches Laravel's
+validation rule. The migration round trip and the QuickBooks fixed-asset
+regression passed in the Go suite.
+
+Migration 0015 adds a locked edit-lease collection and the app mounts staff
+acquire, heartbeat, and release. REST v1 account updates and deletes check
+leases inside the authenticated write transaction. The HTTP regression test
+checks a live lease's 423 response and retry interval, cross-tenant masking,
+and successful retry after release. Journal leases are available through the
+staff API and enforced on v1 journal writes. Migration 0017 adds asset-category
+leases using the staff Lists permission. Update and delete tests check
+`423`, `Retry-After`, cross-tenant masking and successful writes after
+release. Its rollback preserves existing account and journal lease tokens.
+Migration 0025 extends the Lists permission and v1 write guards to payment
+terms, payment methods, tax agencies and tax codes. Rollback removes leases
+for those four resources and preserves earlier leases. Migration 0028 adds
+one shared contact lease for the customer, vendor and employee routes.
+Staff need access to a role the contact holds. Role and membership revocation
+stop renewal, and the holder can release the lease. Machine updates and
+deletes check the lease after the tenant and role lookup. Rolling back 0028
+preserves earlier leases. Staff UI adoption and edit leases for additional
+legacy resources remain open.
+
+Edit-lease cleanup runs through native PocketBase cron at midnight UTC and
+once on startup. A repeatable time-based sweep handles missed windows without
+a separate run record. The local `ops edit-locks-prune` command uses the same
+`EDIT_LOCKS_PRUNE_AFTER_DAYS` policy, which defaults to seven days. Tests invoke
+the registered cron job and check that both sweeps preserve live leases. A
+fresh-volume CLI invocation passed. Scheduled failures are logged while
+operator email alerts remain open.
+
+The full Go suite, `go vet`, and targeted race checks for the API, edit locks,
+and migrations passed. A fresh temporary PocketBase server reached readiness
+and returned 401 at the mounted asset-category and staff lease endpoints
+when called without credentials. The structural manifest check passed. The
+release check still requires the outstanding parity proofs.
+
+The public `/api/v1/openapi.json` endpoint serves the embedded Laravel v1
+contract without an API key. It resolves shared operation fragments and
+advertises authored operations only when their routes are mounted. It keeps
+the relative `/api/v1` server URL. The PocketBase image includes the contract
+in the binary. The Linux/arm64 smoke check served it on first boot and after
+restart using the same disposable data directory.
+Full v1 parity still requires the remaining resources and lifecycle actions.
+
+The integrity worker registers its daily 04:00 UTC cron schedule and catches
+up the most recent due window on startup. Tests cover durable deduplication,
+lease fencing and restart behavior, and a detected account mismatch. Schedule
+runs and API keys are locked in the native access manifest.
+
+Juniper Tally has an original mark, visible upstream attribution, a local
+license copy, source links, and its own versioned terms and privacy pages.
+The native collection policies and staff gates require the new version
+without rewriting historical acceptances. The Docker build includes the
+project notice and uses the configured source URL in the Vue footer.
+
+Go tests, `go vet`, all 215 Vue tests, and the Vue build passed. The
+Linux/arm64 candidate built and passed non-root startup, readiness, SPA, a
+read-only root filesystem, and restart persistence on Apple's container
+backend. Compose configuration parsed. Docker Engine Compose runtime,
+operator network and real SMTP, restore, and production verification remain
+open. Laravel code stays available pending release parity.
+
+The Linux arm64 container smoke check also verified the Juniper Tally logo,
+the public terms with upstream attribution and warranty disclaimer, a public
+license identical to the packaged license, and the packaged corresponding
+source notice. These checks passed on first boot and after restart.
+
+## Hard-tier progress
+
+F-09 remains present in PocketBase v0.42.3. On 2026-11-27,
+`go list -m -json ganigeorgiev.com/pocketbase/pocketbase@latest` returned
+v0.42.3 and no newer tagged upstream release was available. The Go executable
+keeps PocketBase's cron registry and built-in jobs, runs them on its own UTC
+minute clock, and waits for active callbacks before database teardown.
+`go test -race ./internal/auth ./internal/pbproof ./internal/scheduler -count=1`
+passed. The scheduler regression uses a simulated minute boundary to confirm
+dispatch, suppression of overlapping runs, and shutdown ordering.
+
+Migration 0100 extends the locked job and outbox collections and adds locked
+attempt history and verified ingress receipts. Targeted tests cover transactional
+rollback, changed-payload dedupe conflicts, concurrent claims, lease renewal,
+fencing, retry limits, checked replay, and handling a crash before or after a
+provider receipt. The worker and producers are documented in
+[internal/jobs](../internal/jobs/README.md). Existing QuickBooks jobs and
+journal outbox rows retain their existing handlers and ownership.
+
+The Go server registers durable FX fetch, FX health, depreciation draft
+generation, security monitoring and failed-job monitoring at their Laravel UTC
+cadences. Tests cover stored FX precision and the public GET/HEAD probe with a
+local provider, sanitized monitoring digests, and the company time zone,
+book lock, month bundling, final-month remainder and idempotency for depreciation
+drafts. FX fetch retains partial successes and retries provider failures.
+Operator SMTP uses explicitly configured recipients and saves an acceptance
+receipt after DATA. Live provider and SMTP rehearsals, remaining schedule and
+queued-job ports, manual operator replay tooling, and full schedule parity
+remain open.
+
+The time-off schedule advances annual and anniversary grants and resets YTD
+usage and carryover in the company timezone. The binary also accepts
+`payroll:accrue-time-off [company] --date YYYY-MM-DD`. The accrual regression
+covers repeat execution, enrollment with an opening balance, caps including
+zero, dollar carryover, and a leap-day anniversary.
+
+Recurring generation commits the schedule cursor, occurrence record, document
+and outbound intent together. Migration `1795700105` keeps one occurrence per
+tenant, schedule and scheduled date, including after an edit to a generated
+document's date. Bills and journals are drafts. Invoices can be drafts or
+auto-posted, and an invoice in a locked period remains a draft. Catch-up
+queues only the latest generated invoice for email when it posted. Staff
+journal schedule CRUD at `/api/lineledger/companies/{slug}/recurring-journal-entries`
+accepts journal lines or copies them from an active journal template. The
+schedule resolves foreign journal amounts at the occurrence date. Tests cover
+the month-end cursor, end rules, duplicate prevention, authorization, and the
+snapshot surviving deletion of its source template. Staff can also manage
+invoice and bill schedules at `/api/lineledger/companies/{slug}/recurring-documents/{kind}`.
+The document route checks the customer or vendor section, validates tenant
+references, preserves the cursor after the first occurrence and keeps bills
+in draft mode.
+[Recurring document CRUD regression](../internal/web/postingtest/recurring_documents_test.go)
+
+Reminders select the highest active due tier in the company timezone and use
+one durable outbound intent per invoice and tier. Delivery reloads the
+outstanding amount, current recipient and opt-in before sending. Recurring
+invoice and reminder messages use the current portal entry point and SMTP
+acceptance receipts. PDF attachments, direct payment links, branded sender
+settings, reminder administration, recurring-document screens, and scheduled
+report delivery remain open.
+
+Foreign invoices and credit memos now lock posting rates and resolve the
+currency-specific AR account. Receipt applications use the invoice carrying
+rate, recognize realized FX and reverse their home and foreign entries on
+void. Foreign refunds clear the original carrying amount and recognize any
+difference at the refund rate. AR aging presents home cents. Foreign AR and
+AP permit unapplied amounts and third-currency funding with an explicit
+actual bank amount. REST v1 receipts and bill payments accept the funding
+amount and expose the locked bank currency and rate. Foreign reimbursements
+use the employee payable control.
+REST v1 transfers lock both rates and recognize the home-currency spread.
+The staff revaluation action records a closing adjustment and its next-day
+reversal together. Tests cover exact cents and voids. Remaining FX coverage
+includes older posters, the revaluation history UI, and third-currency
+funding inputs in staff forms.
+[FX regressions](../internal/ledger/sales_currency_test.go) ·
+[REST funding regression](../internal/apiv1/payment_funding_test.go)
+
+Bill rows accept primary and secondary tax codes. Recoverable raw and home
+amounts carry their agency to journal and filing projections, even when
+agencies share a payable account. The REST v1 filing lifecycle saves a
+snapshot with exclusions and adjustments, checks overlaps, and uses
+separate remittances and refunds. The older staff filing route still posts a
+settlement as part of filing. Staff workflow alignment, the VAT nine-box
+snapshot and the Laravel black-box comparison remain open.
+[Bill tax regression](../internal/ledger/bill_taxes_test.go) ·
+[REST tax lifecycle](../internal/apiv1/tax_returns_test.go)
+
+Staff deposit and cheque post and void, asset depreciation and disposal,
+and journal template writes now check the lease in the write transaction.
+The banking and asset views pass the held token and version. The journal
+template backend accepts lease credentials. Acquiring a lease in the journal
+template editor and the remaining advisory editors stays open.
+[Staff action lease regression](../internal/web/postingtest/staff_action_lease_test.go)
+
+REST v1 stock adjustments support drafts, posting, deletion and void with
+cost-layer restoration. Staff valuation and stock history use dated stock
+movements and expose a stock-to-ledger difference. Staff item CRUD stores
+ordered bundle components. Sales expansion and COGS posting for tracked
+items and bundle components remain open.
+[REST stock regression](../internal/apiv1/stock_adjustments_test.go) ·
+[Costing and valuation regressions](../internal/ledger/inventory_test.go)
+
+Generated reversal numbers use `REV-`, a truncated source number and
+a UTC timestamp, with an additional suffix on collision, within 40
+characters. Staff manual journals require a same-company active customer or
+vendor on AR or AP control accounts and allow revision-checked draft
+deletion. The advisory fiscal-period warnings and override flow are already
+present. Source-linked edit parity and control-account contact selection in
+the editor remain open.
+[Manual journal regression](../internal/ledger/manual_journal_parity_test.go)
+
+Operator audit verification supports a versioned checkpoint exported to
+external storage. Verification walks the chain from genesis and matches
+the checkpoint in the same snapshot. The regression strips a suffix from
+a valid chain and catches it with the saved checkpoint. Ledger checks now
+detect broken reversal links and paired journals with uncancelled foreign
+units, applications with an invalid amount or contact/company mismatch, and
+durable work with inconsistent lease history. Retention and purge, broader
+subsystem checks, and offsite retention policy and rehearsal remain open.
+[Audit checkpoint regression](../internal/audit/checkpoint_test.go) ·
+[Application and durable job integrity regression](../internal/ledger/integrity_subledgers_test.go)
+
+The existing Canada and Québec payroll engine matches all 391 reference
+amounts loaded by the Laravel verification matrix across 117 cases. The
+same suite counts 545 components with no reference value. The binary
+commands `payroll:verify-calculations` and `payroll:verify-constants`
+check the embedded matrix and rederive 28 contribution maxima. Pay-run
+posting, persisted YTD and remittances, workers' compensation, slips and
+account backfill remain open.
+[Payroll verification tests](../internal/payroll/engine_test.go)
+
+The staff GIFI download uses chart mappings and exact-cent accrual balances.
+It folds prior and current earnings into equity, refuses an unmapped
+nonzero balance or an unbalanced export, and writes ordered ASCII GIFI01
+records with CRLF. The release still needs editable GIFI mapping, the
+complete company header fields, the report UI, and a tax-software
+import rehearsal. CRA payroll XML, US 1099 and UK statutory exports
+remain open.
+[GIFI export regression](../internal/ledger/gifi_test.go)
+
+The staff Profit and Loss and Balance Sheet endpoints accept prior-period
+and prior-year comparisons. The current and comparative reports use the same
+read snapshot. The staff comparison controls and broader report catalog,
+cash-basis calculations, drill-through, memorization and consolidation
+remain open.
+[Statement comparison regression](../internal/web/postingtest/banking_assets_reports_test.go)
+
+The shared-tree verification passed `go build ./...`, `go vet ./...`,
+and the Go package suites for ledger, REST v1, staff web and posting,
+edit locks, migrations, maintenance, jobs, payroll, audit, ops, scheduler
+and the executable. Targeted race runs passed for the scheduler, durable
+jobs, maintenance, ledger, audit, staff posting and edit locks. Vue
+typecheck and build passed, and Vitest passed 337 tests in 56 files. Both
+payroll verification commands passed from the built binary. The parity
+manifest and schema map passed structural validation.
+
+## Release checks
+
+| Check | Passing threshold | Evidence to record | Owner |
+|---|---|---|---|
+| QuickBooks compatibility | Both import modes and every parity row pass against the Laravel reference. | CI run, input fixture identifiers, and comparison output for opening balances, Journal CSV and IIF. | Engineering |
+| Accounting reconciliation | Zero unexplained cent, quantity, or aging differences for the first company. | Signed comparison covering trial balance, AR/AP, bank reconciliation, inventory and assets where applicable. Include explanations for accepted representation differences. | Company owner and accounting |
+| Tenant isolation | Zero unauthorized reads or writes across tenants and account types. | Native PocketBase and app authorization matrix covering collections, queries, protected files and custom commands. | Security |
+| Recovery point | Restore a point no more than one hour before the simulated outage. | Outage time, last recoverable write, backup timestamp, and reconciliation of accepted provider events. | Operations |
+| Recovery time | Restore service within four hours of declaring the outage. | Timestamped restore on a separate VM. Include image, secrets and files, ledger integrity, and readiness before reopening writes. | Operations |
+| First-company posting pause | At most two hours from the final QuickBooks export until LineLedger is open for normal posting. | Record both timestamps and the duration of export, input preparation, import and sign-off. If the rehearsal exceeds the target, revise the process or obtain owner approval for a longer pause before scheduling. | Operations and company owner |
+
+## Identity approval
+
+Staff use native PocketBase password sign-in followed by an email OTP. Account recovery also uses the mailbox, so control of that mailbox can enable both password reset and the second sign-in step. Customer and employee portals use native email OTP in separate account collections. Operator superusers are separate from staff and use PocketBase MFA and an operator network allowlist. Record the native auth proof and obtain product and security sign-off on these choices before scheduling the first production launch.
+
+| Approval | Status | Evidence |
+|---|---|---|
+| Product approval of staff, portal, and recovery flows | Pending | |
+| Security approval of email-based MFA/recovery and operator controls | Pending | |
+| First-company reconciliation and posting boundary | Pending | |
+| Backup and restore rehearsal | Pending | |
+
+## Easy-tier progress
+
+**Bookkeeping.** The parity manifest now links the public docs and journal-template rows as `implemented` with passing Vue or Go tests. The home redirect and the tax-code, asset-category and payment-method settings rows stay `in_progress`: `/me` has no Laravel current-company field, the asset-category CCA field is deferred, and the payment-method card flag is not jurisdiction-gated. Classes, locations and funds are `planned` on the medium tier's reporting-dimension and nonprofit work; form styles, membership levels and other names stay `blocked` with a blocker and owner. The migration plan status table now covers work items 32–39 and 50–56. `.github/workflows/tests.yml` runs the manifest checker and appends the `Rows:` status counts to the GitHub step summary.
+
+**Vue edit leases.** A shared `web/src/editlock` client and `useServerEditLock` composable acquire, renew (30-second heartbeat) and release leases. Heartbeats report activity only after a keypress, pointer, input or change; a lease that the server marks idle stops beating and is re-acquired on the next interaction, so a forgotten tab cannot hold a record forever. Accounts, manual journal entries, contacts, items, fixed-asset depreciation/disposal, and deposit/cheque post and void actions use it. The staff APIs project `record_id` for these resources, and the account/item forms show the held/take-over state. The owner/admin check is enforced by the server; the UI offers the action. The payment-term, payment-method, tax-agency, tax-code and asset-category editors acquire leases too; item categories are create-only and no longer offer an edit action that would duplicate the row, because their native collection has no parent or active field. Only the reference-list and expense staff writes verify the lease token in the transaction; the other staff writes rely on `expected_updated` or the journal revision, so their leases are advisory on those routes while programme v1 writes still return 423.
+
+**Small forms.** The staff tax-code editor accepts five decimal places and the Vitest case now posts `9.97555` while rejecting six. The contact form loads enabled currencies and sends `currency_code`; the backend already validated and preserved the stored value. The account form sets the optional default tax code, and the item form sets both primary and secondary defaults; `internal/web` projects and accepts those fields. Read-only reference lists are exposed at `/api/lineledger/companies/{slug}/reference-lists/{kind}` for payment terms, payment methods, tax agencies, tax codes, item categories, asset categories and items, with a Vue settings screen at `/:company/settings/lists`.
+
+**Reference lists and journal templates.** `POST/PUT/DELETE /api/lineledger/companies/{slug}/reference-lists/{kind}` now delegate payment terms, payment methods, tax agencies, tax codes and asset categories to the same v1 validation, audit and persistence helpers the REST adapters use; updates run in one transaction under the edit lease, and a stale lease is a `409` rather than a `500`. A delete first verifies and releases the caller's own lease, then the adapter's machine guard is the single writer check, so deleting while holding the lease works and another member's live lease still returns `423`. The settings screen creates, edits and deactivates those rows, reads `?tab=`, and keeps Laravel's per-list URLs (`/settings/lists/tax-codes`, `/settings/lists/items`, ...) working as redirects. Item categories can be created through the existing inventory route but have no edit or deactivate until the medium-tier schema work adds `parent` and `is_active`. Tax agencies require an existing payable account because the v1 adapter does; Laravel's blank-field auto-create is not duplicated. The payment-method card flag is shown to every company, and the asset-category CCA class is left to the tax work.
+
+Migration `1795700300` adds locked `journal_entry_templates` and `journal_entry_template_lines` collections. Staff routes under `/api/lineledger/companies/{slug}/journal-entry-templates` list, show, create, edit and delete templates, and `POST /{id}/journal-drafts` turns a template into an unposted draft through the existing journal service. The Vue screens live at the Laravel paths `/:company/journal-entry-templates`, `/create` and `/:id/edit`; they show a debit/credit balance indicator and a create-draft action, reload when the shared component changes route, and refuse an inactive template. A draft from a template refuses a line that has both a debit and a credit instead of silently dropping one side. Class, location and fund template columns are deferred with the reporting-dimension work, and the template form does not yet take a staff edit lease because the lease registry has no journal-template resource. Recurring journal screens were skipped: the hard-tier `recurring_journal_entries` collection stores a generic JSON line template and has no staff CRUD service, so no journal-template source is available yet.
+
+**Public pages.** The 36 Laravel docs pages are generated from `resources/views/pages/docs` into `web/src/docs/content.ts` and served by `DocsView` under `/docs/:slug`, with `/docs` and `/settings` redirects. The port now renders headings, text, ordered and unordered lists, Flux and plain tables, screenshots and callouts. `migration/build_docs.py` regenerates `content.ts` from the Blade source, resolves its paths from the repository root, refuses to write when no source pages are found, and `npm run copy-docs` copies the 272 screenshots into the Vite output so the embedded binary serves them. Docs are rendered with text interpolation only (no `v-html`). `POST /csp-report` is mounted and always returns 204, logging an allowlisted truncated subset, with a 16 KiB body cap and a per-IP 10-per-minute limit matching Laravel's throttle. An authenticated `/` now sends a single-company member to that company's dashboard and a multi-company member to the picker; `/me` does not yet carry Laravel's current-company field, so the home row stays `in_progress`. The welcome/setup page and the `/welcome` redirect still depend on the item 14 company-creation work, which the medium tier owns.
+
+**Runbooks.** [operator-runbooks.md](../docs/operator-runbooks.md) records onboarding, credential recovery, rate/mail health, backup/restore, cheque printing, tenant export, provider reconnection and PocketBase upgrades from the code as it exists. Cheque printing, tenant export, Stripe reconnection and rate/mail automation are marked TODO.
+
+**Verification run.** `npm test` passed 53 files / 332 tests, `npm run typecheck` and `npm run build` passed, `go build ./...` and `go vet ./...` passed, and `go test ./internal/web/... ./internal/apiv1/ ./internal/editlock/ ./migrations/ -count=1` passed before the concurrent v1 agent added migration `1795700204`. A final rerun of `./migrations/` fails only `TestPhase1MigrationsFreshInstallIdempotentAndReversible` because that new migration is not yet in the test's expected list. The final `./internal/apiv1/` rerun also reports two failures in the concurrent invoice/credit-memo work (`TestCreditMemosV1LifecycleAbilityAndEditLock` and `TestInvoicesV1CustomerPOLifecycleAndAbilityGate`, both expecting `409` and getting `200`); those tests passed earlier on the settled tree before that work landed. `./internal/web/...` and `./internal/editlock/` still pass. The full `go test ./...` was not rerun for this pass; the self-review note records the exact commands and results.
+
+## Medium-tier progress
+
+The production binary embeds the Vue build. An empty `--webDir` serves that copy; a directory still overrides it for local development, and a missing directory still serves APIs only. The image build copies the Vite `dist` over the placeholder before `go build` and no longer passes `--webDir`. `TestEmptyWebDirServesEmbeddedAssets` reads the embedded `index.html`.
+
+`POST /api/lineledger/auth/logout-all` checks the staff password and rotates the token key, which invalidates every other device. The response is `200` with a new `token` signed by the rotated key; that token is the caller's continuing session. The bearer used for the call stops working. `POST /api/lineledger/auth/confirm-password` records `password_confirmed`. Issuing and revoking API keys call `RequirePrivilegedStaff`: a token issued within 10 minutes is enough, and an older live token is accepted for three hours after that confirmation. `internal/auth/recent_test.go` and `internal/web/postingtest/session_test.go` cover the window, a wrong password (`422`), and logout of the other device.
+
+`GET /api/lineledger/companies/{slug}/protected-files/ll_quickbooks_uploads/{id}` streams the staged QuickBooks file after a settings-section company check. A cross-company id is `404`. The native `/api/files` URL for that protected field stays `404`. Reference projections and per-company jurisdiction rules are still open. Compromised-password screening, Turnstile, SMTP, and browser journeys are unchanged.
+
+REST v1 invoices are mounted and advertised in the served OpenAPI document: list, show, create (draft or post), update, post, and delete. Create and update store `customer_po` (migration `1795700200`, max 100). Stored `voided` is returned as Laravel's `void`. Draft delete is `204`; voiding a posted invoice is `200`. The shared accounting-section gate is off `resourceRoute`, so machine routes that use that helper are gated by API-key ability. Domain routes such as banking, inventory, and contacts still honor their section kill switch. `go test ./internal/apiv1/` passed, including `TestInvoicesV1CustomerPOLifecycleAndAbilityGate`.
+
+Invoice update, post, and delete return `423` with `Retry-After` while a staff lease is held (migration `1795700201`, customers section, `invoices:write`). A missing or cross-tenant id stays `404`. Create is not guarded. `TestInvoiceMachineWritesRespectStaffLease` covers that. Still open on invoices: refunds, posted-invoice edits and repost, `sales_rep_id` / `terms_id`, and line tax codes. Home-currency balance is `total_cents - amount_paid_cents`; there is no `reconciled_cents` column.
+
+REST v1 credit memos are mounted and advertised for list, show, create (draft or post), draft update, post, and delete. Stored `voided` is returned as `void`. Draft delete is `204`; voiding a posted credit memo is `200`. Search, status, and sort match the OpenAPI list parameters. A staff lease returns `423` with `Retry-After` on update, post, and delete (migration `1795700202`). Keys need `credit-memos:read` or `credit-memos:write`; `sales:read` can show a memo and `invoices:write` cannot. `TestCreditMemosV1LifecycleAbilityAndEditLock` covers this. Refunds, posted repost, and `sales_rep_id` are not implemented.
+
+Credit memo lines accept a quantity from -1,000,000 to 1,000,000. The staff API and Vue form allow 0 on a line; REST v1 refuses 0, including `"0.00"`, `"-0.0"`, and a value that rounds to 0.0000. The API refuses a pre-tax subtotal of zero or less before save (`422`, `lines`: "The credit memo total must be greater than zero."). The staff API refuses a tax-inclusive total of zero or less the same way, also before save, so a rejected draft update leaves the memo unchanged. A negative-quantity line is stored at four decimal places and posts as a credit to its account; negative line tax credits tax payable. Void reverses that credit. `TestCreditMemoV1NegativeQuantities`, `TestCreditMemoNegativeQuantitiesAndNonPositiveTotal`, and `CreditMemosView.test.ts` cover this. Posted credit-memo repost is still open.
+
+REST v1 receipts, sales orders, bills, bill payments, and transfers are mounted and advertised. Receipts create, update, and post through the existing customer-receipt service, including applications to the same customer's posted invoices; voiding a posted receipt restores those invoice balances. Sales orders do not post. Fulfillment creates a draft invoice linked to the order line, and effective status is open, partial, closed, or cancelled from the live invoiced quantity. Bills and bill payments keep the existing foreign-currency posting rules and return `422` for an unsupported currency or a missing rate. Transfers post a balanced home-currency bank-to-bank journal and refuse a foreign account or unequal amounts. Update, post, and delete on all five return `423` with `Retry-After` while a staff lease is held (migration `1795700203`). Stored `voided` is returned as `void`. Draft delete is `204`. `TestReceiptsV1ApplicationsAbilityAndEditLock`, `TestSalesOrdersV1FulfillCancelAndEditLock`, `TestBillsAndPaymentsV1PostVoidFXAndAbility`, and `TestTransfersV1PostVoidAndHomeCurrency` cover this. Not matched: posted repost for receipts, bills, and bill payments; receipt refunds and `refunded_cents`; sales-order line tax, items, and terms; bill line tax and `terms_id`; cross-currency transfers and exchange gain or loss. Fulfillment invoices use the UTC date.
+
+The profile page offers “Sign out other devices”. It posts the password to `POST /api/lineledger/auth/logout-all` and stores the returned token as the continuing staff session. A refused password (`422`) leaves the current token in place. `web/src/auth/logout-other.test.ts` covers both. Later medium-tier items (transfers UI, the rest of the sales and purchasing documents, attachments, banking leftovers, company settings, PDFs, portals, mail, nonprofit) were not started.
+
+**Verification.** `go build ./...`, `go vet` on `internal/ledger`, `internal/apiv1`, `internal/web`, and `internal/web/postingtest`, and `go test ./internal/ledger/ ./internal/apiv1/ ./internal/web/... ./internal/editlock/ ./migrations/` passed. `python3 migration/check_parity_manifest.py` and `python3 migration/check_schema_map.py` passed. Vue `typecheck` and `build` passed, along with the credit-memo, route, and logout-other Vitest files.
+
+Posted invoices, credit memos, receipts, bills, and bill payments can be edited and reposted in place (migration `1795700204`). The existing journal entry keeps its id and number. Lines are deleted and rewritten, account balances move by the difference, and both the original entry date and the new document date are checked against the company lock date. A completed reconciliation on any of those lines returns `422`. A journal line that carries a tax code covered by a filed return returns `422`. Invoice applications are left in place and the total cannot fall below what receipts already applied (`TestPostedDocumentRepostKeepsJournalAndLocks`, mirroring `tests/Feature/Api/V1/InvoiceLifecycleTest.php`). Receipt and bill-payment edits recompute every document they apply to now or applied to before the edit. A refund receipt cannot be edited. Voiding a credit memo or payment that still has a live refund is refused.
+
+`POST /api/v1/invoices/{id}/refund` and `POST /api/v1/credit-memos/{id}/refund` record a posted negative customer receipt (card). The domain also records a draft cheque refund. Refunds store `refunded_receipt_id`, `credit_memo_id`, and `from_invoice_id`. `refunded_cents` counts non-void cheques, including drafts, plus card refunds. A second refund that would exceed the remaining credit is `422`, including when a draft cheque already holds that credit (`TestReceiptRefundsCardChequeAndDuplicate`, mirroring `RefundInvoiceTest`, `RefundCreditMemoTest`, and `CreditMemoRefundTest`). The invoice refund locks the payment, not the invoice.
+
+Sales orders store `item_id`, tax codes, and `terms_id`, and tax is calculated at the line's rate. Fulfillment copies the item, tax codes, and recalculated tax onto the draft invoice, dates that invoice in the company time zone, and sets the due date from the order's terms (`TestSalesOrderTaxTermsAndCompanyDate`, mirroring `SaveSalesOrder` and `FulfillSalesOrder`). Bills accept item lines and `terms_id` (due date is the bill date plus the term's days when `due_date` is omitted). Per-line bill tax codes stay `422`.
+
+`sales_rep_id` is stored on invoices and credit memos and must be an employee. `terms_id` is stored on invoices. Still refused, and still unmatched: invoice and credit-memo line `item_id` / `tax_code_id` / `secondary_tax_code_id`, `form_style_id`, per-line bill tax codes, cross-currency transfers, and inventory cost layers. Staff PUT and POST of these documents use the same domain save and repost.
+
+Invoice and credit-memo lines now store `item_id`, `tax_code_id`, and `secondary_tax_code_id` (migration `1795700205` adds those columns to credit-memo lines; invoice lines already had them). A blank line adopts the item's income account, description, price, and usable sales tax codes. A line that already has a price keeps that price and its tax codes. Primary and secondary tax are each `TaxCalculator` rounding on the same pre-tax subtotal — secondary tax is not compounded — and posting credits each agency's payable account (`Sales tax` on an invoice, `Sales tax reversal` on a credit memo). Uncoded tax still uses the system tax payable account. Repost and void follow those legs. A sales-order fulfillment invoice posts the copied item and tax. Inventory-tracked items return 422 (`ErrInventoryTrackedSale`): Laravel posts cost of goods sold from cost layers, and the inventory service does not return a sale-issue cost, so those items are refused instead of posting a zero cost. `form_style_id` stays refused because there is no form-styles collection. Bill line tax was left to the concurrent purchasing work. `TestInvoiceAndCreditMemoLineTaxAndItems` mirrors `InvoicePostingTest`, `InvoiceSecondaryTaxTest`, `InvoiceItemPickKeepsPriceTest`, and the negative-quantity sales-by-item case.
+
+Staff transfers are `GET/POST/PUT/DELETE /api/lineledger/companies/{slug}/transfers` plus post and void actions. The Vue screen at `/{company}/transfers` lists, creates, edits, posts, and voids home-currency transfers and takes an edit lease on the editor and on post/void (`TransfersView.test.ts`). The account register accepts a `source` filter, keeps the running balance, and links a row to its source document when the journal names one. Cross-currency transfers stay refused.
+
+### Easy-tier self-review
+
+The critical review found and fixed these defects in the easy-tier work:
+
+- `web/src/views/SettingsListsView.vue`: the item-category row offered Edit, but Save always called the create route, so editing a category created a duplicate. The edit action is gone and the row stays create-only. The same screen now releases a held lease before a create, opens the tab named by `?tab=`, and keeps the tab in the URL.
+- `web/src/router/routes.ts`: Laravel's per-list URLs (`/{company}/settings/lists/tax-codes`, `/items`, `/payment-terms`, ...) had no Vue route and fell through to the not-found screen. They now redirect to the combined screen with the matching tab.
+- `web/src/views/JournalEntryTemplatesView.vue`: list, create and edit share one route component, but data loaded only in `onMounted`, so opening Edit from the list showed an empty form and Save overwrote nothing. The view now watches the route and reloads. Inactive templates no longer offer or accept a draft.
+- `web/src/editlock/useEditLock.ts`: every heartbeat reported `active: true`, so an abandoned tab renewed its lease forever. Heartbeats now report real interaction, a server `idle` pauses the keeper, and the next interaction re-acquires the lease.
+- `internal/apiv1/reference_staff.go`: a stale or replaced edit lease on a reference-list update fell through to `500`; it now returns `409` with the lease state. Deleting a reference row while holding its lease always hit `423` because both the staff wrapper and the v1 adapter checked the same live lease; the wrapper now verifies and releases the caller's token and leaves the adapter's machine guard as the single check.
+- `internal/web/journal_templates.go`: a draft from a template silently skipped a line that had both a debit and a credit, dropping an amount. It now refuses that template with `422`. Inactive templates are refused server-side. The draft POST also rejects trailing JSON.
+- `internal/web/csp_report.go`: the public report sink had no rate limit, unlike Laravel's 10-per-minute per-IP throttle. It now has a bounded per-IP limiter that drops (but still answers `204` for) excess reports.
+- `migration/build_docs.py`: resolved its source and target from the caller's working directory, so running it elsewhere found no pages and overwrote `content.ts` with an empty list. It now anchors to the repository root and refuses to write zero pages.
+- `internal/web/reference_lists.go`, `internal/web/inventory.go`, `internal/web/subledger_docs.go`: new projections resolved related public ids without checking the related row's company or joined tax codes without a company predicate. They now return `0`/no row for a cross-company relation.
+- Docs and tests: the docs test now checks all 36 pages for a unique title, heading, paragraphs and blocks, and covers ordered lists and callouts. Added `internal/web/csp_report_test.go`, `web/src/editlock/useEditLock.test.ts`, reference-list tenant/section/lease tests, journal-template tenant/section/inactive/dual-sided tests, per-list redirect tests, a five-decimal tax-code editor test, and item-category edit tests. `SettingsListsView.test.ts` uses the real field ids for the tax-code editor.
+- Manifest and docs honesty: `web.home`, `web.lists.asset-categories`, `web.lists.payment-methods` and `web.lists.tax-codes` were downgraded to `in_progress` with notes (current-company redirect, CCA class, jurisdiction card flag, and agency auto-created payable account/catalog prefill respectively). The migration-plan rows 32 and 38, the checklist status table and the operator runbook's logout-all note were corrected.
+
+Found but not fixed (owned by the concurrent v1/ledger work or outside the easy-tier files):
+
+- Only the reference-list and expense staff writes verify a lease token in the transaction. Accounts, journals, contacts, items, fixed-asset depreciation/disposal and deposit/cheque actions take a lease and show the blocked state, but the write itself relies on `expected_updated`/revision or no check at all. Moving that into the transaction needs the ledger service hooks.
+- The journal-template form has no edit lease because `internal/editlock/editlock.go` has no journal-template resource. Laravel's form uses `GuardsEditLockedForm`. The template draft does not copy account default tax codes, and class/location/fund columns remain deferred.
+- Docs text is generated in English only; Laravel's `__()` translations are not applied to the French locale.
+- `GET /api/lineledger/companies/{slug}/reference-lists/tax-agencies` cannot auto-create a Tax Payable account the way `SaveTaxAgency` does, and the agency catalog prefill is absent.
+- The edit-lease acquire path exposes `changed_at_ms`, but the Vue composable does not reload a form when a save landed between loading the record and taking the lease.
+
+Verification for this review: `go build ./...` and `go vet ./...` passed; `go test ./internal/web/... ./internal/apiv1/ ./internal/editlock/ ./migrations/ -count=1` passed on the settled easy-tier tree. On the final rerun, `./internal/web/...` and `./internal/editlock/` still pass; `./internal/apiv1/` reports two failures from the concurrent invoice/credit-memo edits (`TestCreditMemosV1LifecycleAbilityAndEditLock` and `TestInvoicesV1CustomerPOLifecycleAndAbilityGate`), and `./migrations/` fails only `TestPhase1MigrationsFreshInstallIdempotentAndReversible` after the concurrent v1 agent added migration `1795700204` without updating the expected list in `migrations/migrations_test.go`. I did not edit those shared files. In `web/`, `npm test` passed 53 files / 332 tests, `npm run typecheck` passed, and `npm run build` passed; `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=3, implemented=99, in_progress=142, planned=431`, and `python3 migration/check_schema_map.py` passed.

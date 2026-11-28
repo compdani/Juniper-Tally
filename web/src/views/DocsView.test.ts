@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { docPages } from '@/docs/content'
+import { en } from '@/i18n/en'
+import DocsView from './DocsView.vue'
+
+async function mountAt(path: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/docs/:slug', name: 'docs', component: DocsView },
+      { path: '/companies', name: 'companies', component: { template: '<div />' } },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(DocsView, { global: { plugins: [router, i18n] } })
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('DocsView', () => {
+  it('renders a documentation page with its heading and paragraphs', async () => {
+    const { wrapper } = await mountAt('/docs/getting-started')
+
+    expect(docPages.length).toBe(36)
+    expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Getting started')
+    expect(wrapper.text()).toContain('bookkeeping workspace')
+  })
+
+  it('lists every documentation page in the navigation', async () => {
+    const { wrapper } = await mountAt('/docs/accounting')
+    const links = wrapper.findAll('[data-testid="docs-nav"] a')
+
+    expect(links.length).toBe(36)
+    expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Accounting')
+  })
+
+  it('has a titled, non-empty entry for every source page', () => {
+    const slugs = new Set<string>()
+    const titles = new Set<string>()
+    for (const page of docPages) {
+      expect(page.slug).not.toBe('')
+      expect(page.title.trim()).not.toBe('')
+      expect(page.heading.trim()).not.toBe('')
+      expect(page.blocks.length).toBeGreaterThan(0)
+      expect(page.paragraphs.length).toBeGreaterThan(0)
+      expect(slugs.has(page.slug)).toBe(false)
+      expect(titles.has(page.title)).toBe(false)
+      slugs.add(page.slug)
+      titles.add(page.title)
+    }
+    expect(slugs.size).toBe(36)
+  })
+
+  it('renders ordered lists and callouts from the generated blocks', async () => {
+    const { wrapper } = await mountAt('/docs/accounting')
+
+    expect(wrapper.find('ol li').exists()).toBe(true)
+    const callouts = wrapper.findAll('[data-testid^="docs-callout-"]')
+    expect(callouts.length).toBeGreaterThan(0)
+  })
+
+  it('renders a documentation table with its header and cells', async () => {
+    const { wrapper } = await mountAt('/docs/accounting')
+
+    const table = wrapper.get('[data-testid="docs-table"]')
+    expect(table.text()).toContain('Subtypes')
+    expect(table.text()).toContain('Undeposited Funds')
+  })
+
+  it('renders documentation figures with their caption and image source', async () => {
+    const { wrapper } = await mountAt('/docs/getting-started')
+
+    const figure = wrapper.get('[data-testid="docs-figure"]')
+    expect(figure.text()).toContain('organization switcher')
+    expect(figure.get('img').attributes('src')).toBe(
+      '/docs/screenshots/getting-started/company-switcher.png',
+    )
+  })
+
+  it('shows a friendly missing state for an unknown page', async () => {
+    const { wrapper } = await mountAt('/docs/not-a-page')
+
+    expect(wrapper.get('[data-testid="docs-missing"]').text()).toContain('Page not found')
+  })
+})

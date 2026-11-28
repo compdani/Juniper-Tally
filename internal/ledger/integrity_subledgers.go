@@ -1,0 +1,84 @@
+package ledger
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+)
+
+const (
+	IssueApplicationInvalid IssueCode = "payment_application_invalid"
+	IssueWorkLeaseInvalid   IssueCode = "durable_work_lease_invalid"
+)
+
+func subledgerIntegrityIssues(ctx context.Context, tx core.App, company string) ([]IntegrityIssue, error) {
+	var issues []IntegrityIssue
+	for _, domain := range []struct {
+		links, source, sourceField, target, targetField string
+	}{
+		{CollectionReceiptApplications, CollectionCustomerReceipts, "customer_receipt", CollectionInvoices, "invoice"},
+		{CollectionBillPaymentApplications, CollectionBillPayments, "bill_payment", CollectionBills, "bill"},
+	} {
+		query := fmt.Sprintf(`
+			SELECT a.id, a.public_id
+			FROM %[1]s a
+			LEFT JOIN %[2]s src ON src.id = a.%[3]s AND src.company = a.company
+			LEFT JOIN %[4]s dest ON dest.id = a.%[5]s AND dest.company = a.company
+			WHERE a.company = {:company}
+			  AND (src.id IS NULL OR dest.id IS NULL OR src.contact != dest.contact
+			       OR a.amount_cents IS NULL OR CAST(a.amount_cents AS INTEGER) != a.amount_cents
+			       OR a.amount_cents <= 0 OR a.amount_cents > {:max_safe})`,
+			domain.links, domain.source, domain.sourceField, domain.target, domain.targetField)
+		err := queryRows(ctx, tx, query, dbx.Params{"company": company, "max_safe": MaxSafeCents}, func(rows *sql.Rows) error {
+			record := RecordRef{Collection: domain.links}
+			if err := rows.Scan(&record.ID, &record.PublicID); err != nil {
+				return err
+			}
+			issues = append(issues, IntegrityIssue{
+				Code: IssueApplicationInvalid, Records: []RecordRef{record},
+				Message: fmt.Sprintf("application %d has an invalid amount or crosses a contact or company boundary", record.PublicID),
+			})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, queue := range []struct {
+		table, state, active string
+	}{{"ll_jobs", "status", "running"}, {"ll_outbox", "state", "leased"}} {
+		query := fmt.Sprintf(`
+			SELECT q.id
+			FROM %[1]s q
+			WHERE q.company = {:company} AND q.dedupe_hash != ''
+			  AND (
+			    (q.%[2]s = {:active} AND (q.lease_token = '' OR q.lease_deadline = '' OR NOT EXISTS (
+			      SELECT 1 FROM ll_job_runs run
+			      WHERE run.queue = {:queue} AND run.work_id = q.id AND run.lease_token = q.lease_token
+			        AND run.kind = q.kind AND run.state = 'running' AND run.attempt = q.attempts
+			    )))
+			    OR (q.%[2]s != {:active} AND (q.lease_token != '' OR q.lease_deadline != '' OR EXISTS (
+			      SELECT 1 FROM ll_job_runs run
+			      WHERE run.queue = {:queue} AND run.work_id = q.id AND run.state = 'running'
+			    )))
+			  )`, queue.table, queue.state)
+		err := queryRows(ctx, tx, query, dbx.Params{"company": company, "queue": queue.table, "active": queue.active}, func(rows *sql.Rows) error {
+			record := RecordRef{Collection: queue.table}
+			if err := rows.Scan(&record.ID); err != nil {
+				return err
+			}
+			issues = append(issues, IntegrityIssue{
+				Code: IssueWorkLeaseInvalid, Records: []RecordRef{record},
+				Message: "durable work and attempt history disagree on the active lease",
+			})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return issues, nil
+}

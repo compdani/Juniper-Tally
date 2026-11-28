@@ -1,0 +1,264 @@
+package web
+
+import (
+	"net/http"
+	"sort"
+	"strings"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/apiv1"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+const referenceListsPath = APIPrefix + "/companies/{slug}/reference-lists/{kind}"
+
+// RegisterReferenceListRoutes mounts the settings lists. Reads project the
+// company's rows; writes delegate to the REST v1 adapters so the staff editors
+// and machine clients share one set of validation and audit rules.
+func RegisterReferenceListRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+	r.GET(referenceListsPath, func(e *core.RequestEvent) error {
+		return listReferenceList(e, policy)
+	})
+	r.POST(referenceListsPath, func(e *core.RequestEvent) error {
+		return saveReferenceList(e, policy)
+	})
+	r.PUT(referenceListsPath+"/{id}", func(e *core.RequestEvent) error {
+		return saveReferenceList(e, policy)
+	})
+	r.DELETE(referenceListsPath+"/{id}", func(e *core.RequestEvent) error {
+		return deleteReferenceList(e, policy)
+	})
+}
+
+func saveReferenceList(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeReferenceListWrite(e, policy)
+	if err != nil {
+		return err
+	}
+	return apiv1.StaffSaveReferenceList(e, e.App, tenant, strings.TrimSpace(e.Request.PathValue("kind")))
+}
+
+func deleteReferenceList(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeReferenceListWrite(e, policy)
+	if err != nil {
+		return err
+	}
+	return apiv1.StaffDeleteReferenceList(e, e.App, tenant, strings.TrimSpace(e.Request.PathValue("kind")))
+}
+
+// authorizeReferenceListWrite uses the lists section, matching Laravel's
+// settings/lists route gate and the edit-lock resource requirements.
+func authorizeReferenceListWrite(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+	if policy == nil {
+		return nil, e.InternalServerError("Reference list routes are not configured.", nil)
+	}
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	tenant, err := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), auth.SectionLists)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	return tenant, nil
+}
+
+// referenceListSections are tried in order. Settings is the navigation entry,
+// while tax, inventory and accounting lists are also readable by the staff who
+// own those modules.
+var referenceListSections = []auth.Section{
+	auth.SectionLists,
+	auth.SectionSettings,
+	auth.SectionAccounting,
+	auth.SectionInventory,
+}
+
+func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeReferenceList(e, policy)
+	if err != nil {
+		return err
+	}
+	kind := strings.TrimSpace(e.Request.PathValue("kind"))
+	var rows []map[string]any
+	switch kind {
+	case "payment-terms":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "payment_terms", "", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":        int64(rec.GetFloat("public_id")),
+				"record_id": rec.Id,
+				"name":      rec.GetString("name"),
+				"days":      int64(rec.GetFloat("days")),
+				"is_active": rec.GetBool("is_active"),
+			}
+		})
+	case "payment-methods":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "payment_methods", "", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":        int64(rec.GetFloat("public_id")),
+				"record_id": rec.Id,
+				"name":      rec.GetString("name"),
+				"is_cheque": rec.GetBool("is_cheque"),
+				"is_card":   rec.GetBool("is_card"),
+				"is_active": rec.GetBool("is_active"),
+			}
+		})
+	case "item-categories":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "item_categories", "", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":        int64(rec.GetFloat("public_id")),
+				"record_id": rec.Id,
+				"name":      rec.GetString("name"),
+			}
+		})
+	case "asset-categories":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "asset_categories", "deleted_at = ''", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":                       int64(rec.GetFloat("public_id")),
+				"record_id":                rec.Id,
+				"name":                     rec.GetString("name"),
+				"description":              rec.GetString("description"),
+				"default_asset_account_id": relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("asset_account")),
+				"default_accumulated_depreciation_account_id": relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("accum_depreciation_account")),
+				"default_depreciation_expense_account_id":     relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("depreciation_expense_account")),
+				"default_useful_life_months":                  int64(rec.GetFloat("default_useful_life_months")),
+				"is_active":                                   rec.GetBool("is_active"),
+			}
+		})
+	case "tax-agencies":
+		rows, err = referenceRows(e.App, tenant.Company.Id, ledger.CollectionTaxAgencies, "", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":                  int64(rec.GetFloat("public_id")),
+				"record_id":           rec.Id,
+				"name":                rec.GetString("name"),
+				"registration_number": rec.GetString("registration_number"),
+				"payable_account_id":  relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("liability_account")),
+				"is_active":           rec.GetBool("is_active"),
+			}
+		})
+	case "tax-codes":
+		rows, err = referenceRows(e.App, tenant.Company.Id, ledger.CollectionTaxCodes, "", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":             int64(rec.GetFloat("public_id")),
+				"record_id":      rec.Id,
+				"code":           rec.GetString("code"),
+				"name":           rec.GetString("name"),
+				"rate":           rec.GetString("rate"),
+				"agency_id":      relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionTaxAgencies, rec.GetString("tax_agency")),
+				"applies_to":     rec.GetString("applies_to"),
+				"is_recoverable": rec.GetBool("is_recoverable"),
+				"is_active":      rec.GetBool("is_active"),
+			}
+		})
+	case "items":
+		rows, err = referenceRows(e.App, tenant.Company.Id, "items", "deleted_at = ''", func(rec *core.Record) map[string]any {
+			return map[string]any{
+				"id":        int64(rec.GetFloat("public_id")),
+				"record_id": rec.Id,
+				"sku":       rec.GetString("sku"),
+				"name":      rec.GetString("name"),
+				"is_active": rec.GetBool("is_active"),
+			}
+		})
+	default:
+		return e.NotFoundError("The requested reference list wasn't found.", nil)
+	}
+	if err != nil {
+		return e.InternalServerError("Couldn't load the reference list.", err)
+	}
+	return e.JSON(http.StatusOK, struct {
+		Kind  string           `json:"kind"`
+		Items []map[string]any `json:"items"`
+	}{kind, rows})
+}
+
+func referenceRows(
+	app core.App,
+	companyID, collection, extraFilter string,
+	project func(*core.Record) map[string]any,
+) ([]map[string]any, error) {
+	filter := "company = {:company}"
+	if extraFilter != "" {
+		filter += " && " + extraFilter
+	}
+	records, err := app.FindRecordsByFilter(
+		collection,
+		filter,
+		"public_id",
+		500,
+		0,
+		dbx.Params{"company": companyID},
+	)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]map[string]any, 0, len(records))
+	for _, rec := range records {
+		rows = append(rows, project(rec))
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		left := rowSortKey(rows[i])
+		right := rowSortKey(rows[j])
+		if left != right {
+			return left < right
+		}
+		return rowID(rows[i]) < rowID(rows[j])
+	})
+	return rows, nil
+}
+
+// relationPublicIDForCompany projects a relation's public id only when the
+// related row belongs to the same company. A corrupt or hand-edited relation
+// must not leak another tenant's numeric id through a read projection.
+func relationPublicIDForCompany(app core.App, companyID, collection, recordID string) int64 {
+	if app == nil || recordID == "" {
+		return 0
+	}
+	rec, err := app.FindRecordById(collection, recordID)
+	if err != nil || rec == nil || rec.GetString("company") != companyID {
+		return 0
+	}
+	return int64(rec.GetFloat("public_id"))
+}
+
+func rowSortKey(row map[string]any) string {
+	for _, key := range []string{"name", "code", "sku"} {
+		if value, ok := row[key].(string); ok {
+			return strings.ToLower(value)
+		}
+	}
+	return ""
+}
+
+func rowID(row map[string]any) int64 {
+	if value, ok := row["id"].(int64); ok {
+		return value
+	}
+	return 0
+}
+
+func authorizeReferenceList(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+	if policy == nil {
+		return nil, e.InternalServerError("Reference list routes are not configured.", nil)
+	}
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	var denied error
+	for _, section := range referenceListSections {
+		tenant, authErr := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), section)
+		if authErr == nil {
+			return tenant, nil
+		}
+		denied = authErr
+	}
+	if denied == nil {
+		denied = access.ErrSectionForbidden
+	}
+	return nil, access.ToAPIError(e, denied)
+}

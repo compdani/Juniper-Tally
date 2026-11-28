@@ -1,0 +1,945 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  AccountingApiError,
+  accountingApi,
+  centsToDecimalString,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountSummary,
+  type AccountingApi,
+  type JournalAction,
+  type JournalActionPayload,
+  type JournalCommandResult,
+  type JournalDetail,
+  type JournalLineInput,
+  type JournalSummary,
+  type JournalWritePayload,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+
+const props = defineProps<{ api?: AccountingApi; locks?: EditLocksApi }>()
+
+const api = props.api ?? accountingApi
+const { t } = useI18n()
+const route = useRoute()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+interface LineDraft {
+  key: number
+  account_id: number | null
+  debit: string
+  credit: string
+  memo: string
+}
+
+let nextLineKey = 0
+
+function blankLine(): LineDraft {
+  nextLineKey += 1
+  return { key: nextLineKey, account_id: null, debit: '', credit: '', memo: '' }
+}
+
+const accounts = ref<AccountSummary[]>([])
+const journals = ref<JournalSummary[]>([])
+const nextBefore = ref<number | null>(null)
+const loading = ref(true)
+const listLoading = ref(false)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+const detail = ref<JournalDetail | null>(null)
+const detailLoading = ref(false)
+const selectedId = ref<number | null>(null)
+
+const editorOpen = ref(false)
+const editingId = ref<number | null>(null)
+const editorRevision = ref(0)
+const editorDate = ref(todayDateString())
+const editorMemo = ref('')
+const editorEntryNo = ref('')
+const lines = ref<LineDraft[]>([blankLine(), blankLine()])
+const editorError = ref('')
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('journalUnexpectedError')
+  },
+})
+const pendingEntry = ref<JournalDetail | null>(null)
+
+const pendingAction = ref<{ action: JournalAction } | null>(null)
+const pendingWarning = ref<{ kind: 'save' } | { kind: 'action'; action: JournalAction } | null>(null)
+
+const accountById = computed(() => new Map(accounts.value.map((account) => [account.id, account])))
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort(
+    (a, b) =>
+      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+      a.name.localeCompare(b.name) ||
+      a.id - b.id,
+  ),
+)
+
+const editorHeading = computed(() =>
+  editingId.value
+    ? t('journalEditTitle', { no: detail.value?.entry_no ?? '' })
+    : t('journalNewTitle'),
+)
+
+function accountOptionLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+function accountLabel(id: number): string {
+  const account = accountById.value.get(id)
+  return account ? accountOptionLabel(account) : `#${id}`
+}
+
+function describe(err: unknown): string {
+  if (err instanceof AccountingApiError) {
+    if (err.status === 0) {
+      return t('journalNetworkError')
+    }
+    if (err.status === 409 && !warningRequired(err)) {
+      return t('journalConflict')
+    }
+    return err.message || t('journalUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('journalUnexpectedError')
+}
+
+function warningRequired(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('status' in err)) {
+    return false
+  }
+  if ((err as { status?: unknown }).status !== 409) {
+    return false
+  }
+  const message = err instanceof Error ? err.message : ''
+  return /warn|backdat/i.test(message)
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusOf(entry: JournalSummary): string {
+  if (entry.voided) {
+    return t('journalStatusVoided')
+  }
+  if (entry.posted) {
+    return t('journalStatusPosted')
+  }
+  return t('journalStatusDraft')
+}
+
+function statusClass(entry: JournalSummary): string {
+  if (entry.voided) {
+    return 'bg-muted text-muted-foreground'
+  }
+  if (entry.posted) {
+    return 'bg-positive-bg text-positive'
+  }
+  return 'border border-border bg-card'
+}
+
+function entryStatusClass(entry: JournalDetail): string {
+  return statusClass(entry)
+}
+
+async function refreshList(): Promise<void> {
+  const page = await api.listJournals(slug.value, { limit: 50 })
+  journals.value = page.items
+  nextBefore.value = page.next_before
+}
+
+async function loadInitial(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    accounts.value = await api.listAllAccounts(slug.value)
+    await refreshList()
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadMore(): Promise<void> {
+  const before = nextBefore.value
+  if (before === null || listLoading.value) {
+    return
+  }
+  listLoading.value = true
+  errorText.value = ''
+  try {
+    const page = await api.listJournals(slug.value, { limit: 50, before })
+    journals.value = [...journals.value, ...page.items]
+    nextBefore.value = page.next_before
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    listLoading.value = false
+  }
+}
+
+async function selectEntry(id: number): Promise<void> {
+  selectedId.value = id
+  detailLoading.value = true
+  errorText.value = ''
+  pendingAction.value = null
+  try {
+    detail.value = await api.getJournal(slug.value, id)
+  } catch (err) {
+    errorText.value = describe(err)
+    detail.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function openCreate(): Promise<void> {
+  await lock.release()
+  editingId.value = null
+  editorRevision.value = 0
+  editorDate.value = todayDateString()
+  editorMemo.value = ''
+  editorEntryNo.value = ''
+  lines.value = [blankLine(), blankLine()]
+  editorError.value = ''
+  errorText.value = ''
+  editorOpen.value = true
+}
+
+async function openEdit(): Promise<void> {
+  const entry = detail.value
+  if (!entry) {
+    return
+  }
+  pendingEntry.value = entry
+  const claimed = await lock.begin(slug.value, 'journal_entries', entry.record_id ?? '')
+  if (!claimed) {
+    return
+  }
+  pendingEntry.value = null
+  editingId.value = entry.id
+  editorRevision.value = entry.revision
+  editorDate.value = entry.date
+  editorMemo.value = entry.memo
+  editorEntryNo.value = entry.entry_no
+  lines.value = entry.lines.map((line) => {
+    nextLineKey += 1
+    return {
+      key: nextLineKey,
+      account_id: line.account_id,
+      debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
+      credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
+      memo: line.memo,
+    }
+  })
+  if (lines.value.length < 2) {
+    lines.value = [...lines.value, blankLine()]
+  }
+  editorError.value = ''
+  errorText.value = ''
+  editorOpen.value = true
+}
+
+function closeEditor(): void {
+  editorOpen.value = false
+  editingId.value = null
+  editorError.value = ''
+  void lock.release()
+}
+
+async function takeOverJournalLock(): Promise<void> {
+  const entry = pendingEntry.value
+  if (!entry) {
+    return
+  }
+  const claimed = await lock.takeOver(slug.value, 'journal_entries', entry.record_id ?? '')
+  if (!claimed) {
+    return
+  }
+  pendingEntry.value = null
+  detail.value = entry
+  editingId.value = entry.id
+  editorRevision.value = entry.revision
+  editorDate.value = entry.date
+  editorMemo.value = entry.memo
+  editorEntryNo.value = entry.entry_no
+  lines.value = entry.lines.map((line) => {
+    nextLineKey += 1
+    return {
+      key: nextLineKey,
+      account_id: line.account_id,
+      debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
+      credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
+      memo: line.memo,
+    }
+  })
+  editorOpen.value = true
+}
+
+function addLine(): void {
+  lines.value = [...lines.value, blankLine()]
+}
+
+function removeLine(index: number): void {
+  if (lines.value.length <= 1) {
+    return
+  }
+  lines.value = lines.value.filter((_, position) => position !== index)
+}
+
+interface LineAmounts {
+  debit: number
+  credit: number
+  valid: boolean
+}
+
+function lineAmounts(line: LineDraft): LineAmounts {
+  const debit = line.debit.trim() === '' ? 0 : parseDecimalToCents(line.debit)
+  const credit = line.credit.trim() === '' ? 0 : parseDecimalToCents(line.credit)
+  const valid =
+    debit !== null &&
+    credit !== null &&
+    debit >= 0 &&
+    credit >= 0 &&
+    !(debit > 0 && credit > 0)
+  return { debit: debit ?? 0, credit: credit ?? 0, valid }
+}
+
+const totals = computed(() => {
+  let debit = 0
+  let credit = 0
+  let valid = true
+  let filled = 0
+  for (const line of lines.value) {
+    const amount = lineAmounts(line)
+    if (!amount.valid) {
+      valid = false
+      continue
+    }
+    if (line.debit.trim() !== '' || line.credit.trim() !== '') {
+      filled += 1
+    }
+    debit += amount.debit
+    credit += amount.credit
+  }
+  return {
+    debit,
+    credit,
+    valid,
+    filled,
+    balanced: valid && filled > 0 && debit > 0 && debit === credit,
+  }
+})
+
+const detailTotals = computed(() => {
+  let debit = 0
+  let credit = 0
+  for (const line of detail.value?.lines ?? []) {
+    debit += line.debit_cents
+    credit += line.credit_cents
+  }
+  return { debit, credit, balanced: debit === credit }
+})
+
+function buildPayload(confirmWarnings: boolean): JournalWritePayload | null {
+  editorError.value = ''
+  const date = editorDate.value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    editorError.value = t('journalDateRequired')
+    return null
+  }
+  const inputs: JournalLineInput[] = []
+  for (const line of lines.value) {
+    const hasDebit = line.debit.trim() !== ''
+    const hasCredit = line.credit.trim() !== ''
+    const hasMemo = line.memo.trim() !== ''
+    if (!hasDebit && !hasCredit && !hasMemo) {
+      continue
+    }
+    if (!line.account_id) {
+      editorError.value = t('journalRequiredAccount')
+      return null
+    }
+    const amount = lineAmounts(line)
+    if (!amount.valid) {
+      editorError.value = t('journalInvalidAmount')
+      return null
+    }
+    if ((amount.debit > 0) === (amount.credit > 0)) {
+      editorError.value = t('journalSingleSide')
+      return null
+    }
+    inputs.push({
+      account_id: line.account_id,
+      debit_cents: amount.debit,
+      credit_cents: amount.credit,
+      memo: line.memo.trim(),
+    })
+  }
+  if (inputs.length < 2) {
+    editorError.value = t('journalMinimumLines')
+    return null
+  }
+  const debitTotal = inputs.reduce((sum, line) => sum + line.debit_cents, 0)
+  const creditTotal = inputs.reduce((sum, line) => sum + line.credit_cents, 0)
+  if (debitTotal === 0 || debitTotal !== creditTotal) {
+    editorError.value = t('journalUnbalanced')
+    return null
+  }
+  const payload: JournalWritePayload = {
+    date,
+    memo: editorMemo.value.trim(),
+    lines: inputs,
+  }
+  if (editorEntryNo.value.trim()) {
+    payload.entry_no = editorEntryNo.value.trim()
+  }
+  if (confirmWarnings) {
+    payload.confirm_warnings = true
+  }
+  return payload
+}
+
+async function saveEntry(confirmWarnings = false): Promise<void> {
+  const payload = buildPayload(confirmWarnings)
+  if (!payload) {
+    return
+  }
+  const updating = editingId.value !== null
+  await perform(async () => {
+    try {
+      const result = updating
+        ? await api.updateJournal(slug.value, editingId.value as number, {
+            ...payload,
+            revision: editorRevision.value,
+          })
+        : await api.createJournal(slug.value, payload)
+      statusText.value = updating
+        ? t('journalUpdated', { no: result.entry_no })
+        : t('journalCreated', { no: result.entry_no })
+      closeEditor()
+      await refreshList()
+      await selectEntry(result.entry_id)
+    } catch (err) {
+      if (warningRequired(err)) {
+        pendingWarning.value = { kind: 'save' }
+        return
+      }
+      throw err
+    }
+  })
+}
+
+function requestAction(action: JournalAction): void {
+  if (action === 'post') {
+    void runAction('post')
+    return
+  }
+  errorText.value = ''
+  pendingAction.value = { action }
+}
+
+function actionStatusText(action: JournalAction, result: JournalCommandResult): string {
+  switch (action) {
+    case 'post':
+      return t('journalPosted', { no: result.entry_no })
+    case 'void':
+      return t('journalVoidedDone', { no: result.entry_no })
+    case 'reverse':
+      return t('journalReversed', { no: result.entry_no })
+  }
+}
+
+async function runAction(action: JournalAction, confirmWarnings = false): Promise<void> {
+  const entry = detail.value
+  if (!entry) {
+    return
+  }
+  const payload: JournalActionPayload = { revision: entry.revision }
+  if (confirmWarnings) {
+    payload.confirm_warnings = true
+  }
+  if (action === 'reverse') {
+    payload.date = todayDateString()
+  }
+  await perform(async () => {
+    try {
+      const result = await api.runJournalAction(slug.value, entry.id, action, payload)
+      statusText.value = actionStatusText(action, result)
+      pendingAction.value = null
+      await refreshList()
+      const target = action === 'reverse' ? result.reversal_id : result.entry_id
+      if (target) {
+        await selectEntry(target)
+      } else {
+        detail.value = null
+        selectedId.value = null
+      }
+    } catch (err) {
+      if (warningRequired(err)) {
+        pendingAction.value = null
+        pendingWarning.value = { kind: 'action', action }
+        return
+      }
+      throw err
+    }
+  })
+}
+
+async function confirmWarning(): Promise<void> {
+  const pending = pendingWarning.value
+  pendingWarning.value = null
+  if (!pending) {
+    return
+  }
+  if (pending.kind === 'save') {
+    await saveEntry(true)
+    return
+  }
+  await runAction(pending.action, true)
+}
+
+watch(
+  () => route.params.company,
+  () => {
+    void loadInitial()
+  },
+)
+
+onMounted(loadInitial)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('journalsTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalsIntro') }}</p>
+      </div>
+      <button
+        type="button"
+        data-testid="new-journal"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        :disabled="busy"
+        @click="openCreate"
+      >
+        {{ t('journalsNew') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+      <div
+        v-if="lock.blocked.value || lock.state.value === 'lost'"
+        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        data-testid="journal-lock-banner"
+      >
+        <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
+        <p class="mt-1">{{ lock.message.value || t('editLockExpired') }}</p>
+        <button
+          v-if="lock.blocked.value"
+          type="button"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          data-testid="journal-take-over"
+          @click="takeOverJournalLock"
+        >
+          {{ t('editLockTakeOver') }}
+        </button>
+      </div>
+    </div>
+
+    <section
+      v-if="pendingWarning"
+      class="mt-4 rounded-md border border-destructive bg-danger-bg p-4"
+      data-testid="warning-confirm"
+    >
+      <h2 class="text-sm font-semibold">{{ t('journalWarningTitle') }}</h2>
+      <p class="mt-1 text-sm">{{ t('journalWarningBody') }}</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="warning-confirm-yes"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+          @click="confirmWarning"
+        >
+          {{ t('journalWarningConfirm') }}
+        </button>
+        <button
+          type="button"
+          data-testid="warning-confirm-no"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="pendingWarning = null"
+        >
+          {{ t('journalConfirmNo') }}
+        </button>
+      </div>
+    </section>
+
+    <form
+      v-if="editorOpen"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="journal-editor"
+      @submit.prevent="saveEntry(false)"
+    >
+      <h2 class="text-lg font-semibold">{{ editorHeading }}</h2>
+      <Notice v-if="editorError" kind="error" :message="editorError" class="mt-3" />
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <div>
+          <label class="text-sm font-medium" for="journal-date">{{ t('journalDate') }}</label>
+          <input
+            id="journal-date"
+            v-model="editorDate"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="journal-entry-no">{{ t('journalEntryNo') }}</label>
+          <input
+            id="journal-entry-no"
+            v-model="editorEntryNo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+            :placeholder="t('journalEntryNoHint')"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="journal-memo">{{ t('journalMemo') }}</label>
+          <input
+            id="journal-memo"
+            v-model="editorMemo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <h3 class="mt-5 text-sm font-semibold">{{ t('journalLinesHeading') }}</h3>
+      <div class="mt-2 space-y-2" data-testid="journal-line-list">
+        <div
+          v-for="(line, index) in lines"
+          :key="line.key"
+          class="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[minmax(0,1.6fr)_7rem_7rem_minmax(0,1fr)_auto]"
+          data-testid="journal-line"
+        >
+          <select
+            v-model.number="line.account_id"
+            data-testid="journal-line-account"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('journalLineAccount')"
+          >
+            <option :value="null">{{ t('journalLineAccountPlaceholder') }}</option>
+            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+              {{ accountOptionLabel(account) }}
+            </option>
+          </select>
+          <input
+            v-model="line.debit"
+            data-testid="journal-line-debit"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('journalLineDebit')"
+            :placeholder="t('journalLineDebit')"
+          />
+          <input
+            v-model="line.credit"
+            data-testid="journal-line-credit"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+            type="text"
+            inputmode="decimal"
+            :aria-label="t('journalLineCredit')"
+            :placeholder="t('journalLineCredit')"
+          />
+          <input
+            v-model="line.memo"
+            data-testid="journal-line-memo"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            type="text"
+            :aria-label="t('journalLineMemo')"
+            :placeholder="t('journalLineMemo')"
+          />
+          <button
+            type="button"
+            data-testid="remove-line"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+            :disabled="lines.length <= 1"
+            @click="removeLine(index)"
+          >
+            {{ t('journalRemoveLine') }}
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-testid="add-line"
+        class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+        @click="addLine"
+      >
+        {{ t('journalAddLine') }}
+      </button>
+
+      <div
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+        data-testid="journal-totals"
+      >
+        <span>
+          {{ t('journalDebitTotal') }}:
+          <span class="font-mono tabular-nums">{{ formatCents(totals.debit) }}</span>
+        </span>
+        <span>
+          {{ t('journalCreditTotal') }}:
+          <span class="font-mono tabular-nums">{{ formatCents(totals.credit) }}</span>
+        </span>
+        <span
+          data-testid="journal-balance-status"
+          class="rounded-full px-2 py-0.5 text-xs font-medium"
+          :class="totals.balanced ? 'bg-positive-bg text-positive' : 'bg-danger-bg text-destructive'"
+        >
+          {{ totals.balanced ? t('journalBalanced') : t('journalNotBalanced') }}
+        </span>
+      </div>
+
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          data-testid="save-journal"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy"
+        >
+          {{ t('journalSave') }}
+        </button>
+        <button
+          type="button"
+          data-testid="cancel-journal"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          @click="closeEditor"
+        >
+          {{ t('journalCancel') }}
+        </button>
+      </div>
+    </form>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('journalsLoading') }}</p>
+
+    <div v-else class="mt-6 grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <section class="rounded-lg border border-border bg-card" :aria-labelledby="'journal-list-heading'">
+        <h2 id="journal-list-heading" class="border-b border-border px-4 py-3 text-lg font-semibold">
+          {{ t('journalsListHeading') }}
+        </h2>
+        <p v-if="!journals.length" class="px-4 py-6 text-sm text-muted-foreground">
+          {{ t('journalsEmpty') }}
+        </p>
+        <ul v-else class="divide-y divide-border" data-testid="journal-list">
+          <li v-for="entry in journals" :key="entry.id">
+            <button
+              type="button"
+              data-testid="journal-row"
+              class="flex w-full flex-col gap-1 px-4 py-3 text-left text-sm hover:bg-muted"
+              :class="selectedId === entry.id ? 'bg-muted' : ''"
+              @click="selectEntry(entry.id)"
+            >
+              <span class="flex items-center justify-between gap-2">
+                <span class="font-medium">{{ entry.entry_no }}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs" :class="statusClass(entry)">
+                  {{ statusOf(entry) }}
+                </span>
+              </span>
+              <span class="text-xs text-muted-foreground">
+                {{ entry.date }}<template v-if="entry.memo"> · {{ entry.memo }}</template>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <div v-if="nextBefore !== null" class="border-t border-border px-4 py-3">
+          <button
+            type="button"
+            data-testid="load-more"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium disabled:opacity-60"
+            :disabled="listLoading"
+            @click="loadMore"
+          >
+            {{ t('journalsLoadMore') }}
+          </button>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-border bg-card p-5" :aria-labelledby="'journal-detail-heading'">
+        <h2 id="journal-detail-heading" class="text-lg font-semibold">{{ t('journalDetailHeading') }}</h2>
+        <p v-if="detailLoading" class="mt-3 text-sm text-muted-foreground">
+          {{ t('journalDetailLoading') }}
+        </p>
+        <div v-else-if="detail" class="mt-3" data-testid="journal-detail">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="text-base font-semibold">{{ detail.entry_no }}</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {{ detail.date }} · {{ t('journalDetailRevision', { revision: detail.revision }) }}
+              </p>
+            </div>
+            <span class="rounded-full px-2 py-0.5 text-xs" :class="entryStatusClass(detail)">
+              {{ statusOf(detail) }}
+            </span>
+          </div>
+          <p v-if="detail.memo" class="mt-3 text-sm">{{ detail.memo }}</p>
+
+          <div class="mt-4 overflow-x-auto rounded-md border border-border">
+            <table class="w-full text-left text-sm" data-testid="journal-lines">
+              <thead class="bg-muted">
+                <tr>
+                  <th class="px-3 py-2 font-medium">{{ t('journalLineAccount') }}</th>
+                  <th class="px-3 py-2 font-medium">{{ t('journalLineMemo') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('journalLineDebit') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('journalLineCredit') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="line in detail.lines" :key="line.id" class="border-t border-border">
+                  <td class="px-3 py-2">{{ accountLabel(line.account_id) }}</td>
+                  <td class="px-3 py-2">{{ line.memo }}</td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ line.debit_cents ? formatCents(line.debit_cents) : '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ line.credit_cents ? formatCents(line.credit_cents) : '—' }}
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot class="border-t border-border bg-muted">
+                <tr>
+                  <th class="px-3 py-2 text-left font-medium" colspan="2">
+                    {{ t('journalTotals') }}
+                  </th>
+                  <th class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ formatCents(detailTotals.debit) }}
+                  </th>
+                  <th class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ formatCents(detailTotals.credit) }}
+                  </th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button
+              v-if="!detail.posted && !detail.voided"
+              type="button"
+              data-testid="edit-journal"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="openEdit"
+            >
+              {{ t('journalEdit') }}
+            </button>
+            <button
+              v-if="!detail.posted && !detail.voided"
+              type="button"
+              data-testid="post-journal"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+              @click="requestAction('post')"
+            >
+              {{ t('journalPost') }}
+            </button>
+            <button
+              v-if="detail.posted && !detail.voided"
+              type="button"
+              data-testid="void-journal"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive disabled:opacity-60"
+              :disabled="busy"
+              @click="requestAction('void')"
+            >
+              {{ t('journalVoid') }}
+            </button>
+            <button
+              v-if="detail.posted && !detail.voided"
+              type="button"
+              data-testid="reverse-journal"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+              :disabled="busy"
+              @click="requestAction('reverse')"
+            >
+              {{ t('journalReverse') }}
+            </button>
+          </div>
+
+          <div
+            v-if="pendingAction"
+            class="mt-4 rounded-md border border-destructive bg-danger-bg p-4"
+            data-testid="action-confirm"
+          >
+            <p class="text-sm font-medium">
+              {{ pendingAction.action === 'void' ? t('journalConfirmVoid') : t('journalConfirmReverse') }}
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="action-confirm-yes"
+                class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                :disabled="busy"
+                @click="runAction(pendingAction.action)"
+              >
+                {{ t('journalConfirmYes') }}
+              </button>
+              <button
+                type="button"
+                data-testid="action-confirm-no"
+                class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+                @click="pendingAction = null"
+              >
+                {{ t('journalConfirmNo') }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <p v-else class="mt-3 text-sm text-muted-foreground">{{ t('journalsSelectHint') }}</p>
+      </section>
+    </div>
+  </AppShell>
+</template>

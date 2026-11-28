@@ -1,0 +1,239 @@
+package postingtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/web"
+	_ "github.com/compdani/lineledger/migrations"
+)
+
+func TestInventoryHTTPRoutes(t *testing.T) {
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.ClearBootstrap() })
+	app.Settings().Logs.MaxDays = 0
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatal(err)
+	}
+
+	policy := access.New()
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := ledger.NewService(app, policy)
+	web.RegisterInventoryRoutes(router, policy, service)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	company := saveJournalRouteRecord(t, app, "companies", map[string]any{
+		"name": "Inventory Co", "slug": "inventory-co", "active": true,
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	saveJournalRouteRecord(t, app, "companies", map[string]any{
+		"name": "Other Inventory", "slug": "other-inventory", "active": true,
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	saveJournalRouteRecord(t, app, "accounts", map[string]any{
+		"company": company.Id, "public_id": 1400, "code": "1400", "name": "Inventory Asset",
+		"type": "asset", "subtype": "inventory", "normal_balance": "debit",
+		"is_active": true, "is_system": true, "balance_cents": 0,
+	})
+	saveJournalRouteRecord(t, app, "accounts", map[string]any{
+		"company": company.Id, "public_id": 5000, "code": "5000", "name": "COGS",
+		"type": "expense", "subtype": "cost_of_goods_sold", "normal_balance": "debit",
+		"is_active": true, "is_system": false, "balance_cents": 0,
+	})
+	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Inventory Owner", "email": "inventory-owner@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	member := saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": staff.Id, "role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": staff.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	token, err := staff.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	do := func(method, path, body, authToken string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if authToken != "" {
+			req.Header.Set("Authorization", "Bearer "+authToken)
+		}
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: status = %d, want %d; body=%s", method, path, res.Code, want, res.Body)
+		}
+		if res.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s Cache-Control = %q", method, path, res.Header().Get("Cache-Control"))
+		}
+		return res
+	}
+
+	const base = web.APIPrefix + "/companies/inventory-co"
+	const other = web.APIPrefix + "/companies/other-inventory"
+
+	do(http.MethodGet, base+"/items", "", "", http.StatusUnauthorized)
+	do(http.MethodPost, base+"/item-categories", `{"name":"Anon"}`, "", http.StatusUnauthorized)
+	do(http.MethodGet, other+"/items", "", token, http.StatusNotFound)
+	do(http.MethodPost, other+"/items", `{"name":"Nope","type":"inventory","track_inventory":true,"active":true}`, token, http.StatusNotFound)
+	do(http.MethodPost, base+"/items", `{"id":4,"name":"Body","type":"service","active":true}`, token, http.StatusBadRequest)
+	do(http.MethodGet, base+"/reports/inventory-valuation", "", token, http.StatusBadRequest)
+
+	var category ledger.ItemCategoryResult
+	if err := json.Unmarshal(do(http.MethodPost, base+"/item-categories", `{"name":"Hardware"}`, token, http.StatusCreated).Body.Bytes(), &category); err != nil {
+		t.Fatal(err)
+	}
+	if category.ID != 1 || category.Name != "Hardware" {
+		t.Fatalf("category = %+v", category)
+	}
+	do(http.MethodPost, base+"/item-categories", `{"name":"hardware"}`, token, http.StatusConflict)
+
+	var item ledger.ItemResult
+	if err := json.Unmarshal(do(http.MethodPost, base+"/items", `{
+		"name":"Bolt","sku":"B-1","type":"inventory","track_inventory":true,"active":true,
+		"item_category_id":1,"inventory_asset_account_id":1400,"cogs_account_id":5000,
+		"default_price_cents":250
+	}`, token, http.StatusCreated).Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.ID != 1 || item.SKU != "B-1" || item.ItemCategoryID != 1 || item.InventoryAssetAccountID != 1400 || item.QtyOnHand != "0" {
+		t.Fatalf("item = %+v", item)
+	}
+	var page struct {
+		Items []ledger.ItemResult `json:"items"`
+		Next  *int64              `json:"next_after"`
+	}
+	if err := json.Unmarshal(do(http.MethodGet, base+"/items?limit=1", "", token, http.StatusOK).Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != item.ID || page.Next != nil {
+		t.Fatalf("item page = %+v", page)
+	}
+	updated := decodeItem(t, do(http.MethodPut, base+"/items/1", `{
+		"name":"Hex Bolt","sku":"B-1","type":"inventory","track_inventory":true,"active":true,
+		"item_category_id":1,"inventory_asset_account_id":1400,"cogs_account_id":5000,
+		"default_price_cents":250,"expected_updated":"`+item.Updated+`"
+	}`, token, http.StatusOK))
+	if updated.Name != "Hex Bolt" || updated.Updated == item.Updated {
+		t.Fatalf("updated item = %+v", updated)
+	}
+	do(http.MethodPut, base+"/items/1", `{
+		"name":"Stale","sku":"B-1","type":"inventory","track_inventory":true,"active":true,
+		"expected_updated":"`+item.Updated+`"
+	}`, token, http.StatusConflict)
+
+	var draft ledger.StockAdjustmentResult
+	if err := json.Unmarshal(do(http.MethodPost, base+"/stock-adjustments", `{
+		"adjustment_date":"2026-11-01","reason":"count_correction","notes":"count",
+		"lines":[{"item_id":1,"qty_change":"10","unit_cost_cents":250}]
+	}`, token, http.StatusCreated).Body.Bytes(), &draft); err != nil {
+		t.Fatal(err)
+	}
+	if draft.Status != "draft" || draft.AdjustmentNo == "" || len(draft.Lines) != 1 || draft.Lines[0].ValueCents != 2500 {
+		t.Fatalf("draft = %+v", draft)
+	}
+
+	company.Set("lock_date", "2026-11-01")
+	if err := app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	do(http.MethodPost, base+"/stock-adjustments/1/actions/post", `{"offset_account_id":5000}`, token, http.StatusLocked)
+	company.Set("lock_date", "")
+	if err := app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+
+	var posted ledger.StockAdjustmentResult
+	if err := json.Unmarshal(do(http.MethodPost, base+"/stock-adjustments/1/actions/post", `{"offset_account_id":5000}`, token, http.StatusOK).Body.Bytes(), &posted); err != nil {
+		t.Fatal(err)
+	}
+	if posted.Status != "posted" || posted.JournalEntryID == 0 || posted.Lines[0].ValueCents != 2500 {
+		t.Fatalf("posted = %+v", posted)
+	}
+	viewed := decodeAdjustment(t, do(http.MethodGet, base+"/stock-adjustments/1", "", token, http.StatusOK))
+	if viewed.Status != "posted" || viewed.Lines[0].QtyChange != "10" {
+		t.Fatalf("viewed = %+v", viewed)
+	}
+
+	var report ledger.InventoryValuationReport
+	if err := json.Unmarshal(do(http.MethodGet, base+"/reports/inventory-valuation?as_of=2026-11-26", "", token, http.StatusOK).Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.DifferenceCents != 0 || report.TotalValuationCents != 2500 || report.LedgerInventoryBalanceCents != 2500 ||
+		len(report.Items) != 1 || report.Items[0].QtyOnHand != "10" {
+		t.Fatalf("valuation = %+v", report)
+	}
+
+	short := decodeAdjustment(t, do(http.MethodPost, base+"/stock-adjustments", `{
+		"adjustment_date":"2026-11-02","reason":"shrinkage",
+		"lines":[{"item_id":1,"qty_change":"-11"}]
+	}`, token, http.StatusCreated))
+	do(http.MethodPost, base+"/stock-adjustments/"+jsonID(short.ID)+"/actions/post", `{"offset_account_id":5000}`, token, http.StatusUnprocessableEntity)
+
+	voided := decodeAdjustment(t, do(http.MethodPost, base+"/stock-adjustments/1/actions/void", ``, token, http.StatusOK))
+	if voided.Status != "voided" || voided.VoidedAt == "" {
+		t.Fatalf("voided = %+v", voided)
+	}
+	if err := json.Unmarshal(do(http.MethodGet, base+"/reports/inventory-valuation?as_of="+time.Now().AddDate(0, 0, 2).Format(time.DateOnly), "", token, http.StatusOK).Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.DifferenceCents != 0 || report.TotalValuationCents != 0 || report.LedgerInventoryBalanceCents != 0 {
+		t.Fatalf("voided valuation = %+v", report)
+	}
+
+	member.Set("active", false)
+	if err := app.Save(member); err != nil {
+		t.Fatal(err)
+	}
+	do(http.MethodGet, base+"/items", "", token, http.StatusNotFound)
+	do(http.MethodGet, base+"/items/1", "", token, http.StatusNotFound)
+	do(http.MethodPost, base+"/item-categories", `{"name":"After"}`, token, http.StatusNotFound)
+	do(http.MethodPost, base+"/stock-adjustments/1/actions/void", ``, token, http.StatusNotFound)
+	do(http.MethodGet, base+"/reports/inventory-valuation?as_of=2026-11-26", "", token, http.StatusNotFound)
+}
+
+func decodeItem(t *testing.T, res *httptest.ResponseRecorder) ledger.ItemResult {
+	t.Helper()
+	var result ledger.ItemResult
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func decodeAdjustment(t *testing.T, res *httptest.ResponseRecorder) ledger.StockAdjustmentResult {
+	t.Helper()
+	var result ledger.StockAdjustmentResult
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}

@@ -18,6 +18,10 @@
 # Built or installed inside the image
 node_modules
 vendor
+web/node_modules
+web/dist
+pb_data
+**/pb_data
 public/build
 public/storage
 public/hot
@@ -66,3 +70,4 @@ docker/*
 
 *.md
 !README.md
+!NOTICE.md

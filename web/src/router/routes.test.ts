@@ -1,0 +1,292 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createAudienceClients, resetClients, useClients } from '@/auth/clients'
+import { clearRememberedMe } from '@/auth/session'
+import { MemoryStorage } from '@/auth/session-store'
+import { createAppRouter } from '@/router'
+import { routes } from '@/router/routes'
+import { authRecord, installFetch, tokenWithExp } from '@/auth/testing'
+
+const paths = routes.map((route) => route.path)
+
+afterEach(() => {
+  resetClients()
+  clearRememberedMe()
+})
+
+describe('canonical routes', () => {
+  it('keeps staff continuation and portal entry paths on the history API', () => {
+    for (const path of [
+      '/login',
+      '/forgot-password',
+      '/auth/confirm-verification',
+      '/auth/confirm-password-reset',
+      '/auth/confirm-email-change',
+      '/companies',
+      '/:company/dashboard',
+      '/:company/settings/currencies',
+      '/:company/settings/lists',
+      '/:company/contacts',
+      '/:company/import-from-quickbooks',
+      '/:company/banking',
+      '/:company/banking/register',
+      '/:company/transfers',
+      '/:company/banking/reconcile',
+      '/:company/banking/reconciliations/:id',
+      '/:company/banking/imports',
+      '/:company/banking/imports/:id',
+      '/:company/banking/import',
+      '/:company/inventory',
+      '/:company/accounting/accounts',
+      '/:company/accounting/journal-entries',
+      '/:company/accounting/assets',
+      '/:company/payroll',
+      '/:company/tax',
+      '/:company/sales/invoices',
+      '/:company/sales/credit-memos',
+      '/:company/purchases/bills',
+      '/:company/expenses',
+      '/:company/expenses/create',
+      '/:company/expenses/:id',
+      '/:company/expenses/:id/edit',
+      '/:company/reports/aging',
+      '/:company/reports/financial-statements',
+      '/:company/reports/trial-balance',
+      '/pay/:company',
+      '/pay/:company/login',
+      '/my-pay/:company',
+      '/my-pay/:company/login',
+      '/settings/profile',
+      '/docs/:slug',
+    ]) {
+      expect(paths).toContain(path)
+    }
+    expect(paths.some((path) => path.includes('#'))).toBe(false)
+
+    const router = createAppRouter(createMemoryHistory())
+    expect(router.resolve('/auth/confirm-verification').fullPath).toBe('/auth/confirm-verification')
+    expect(router.resolve('/pay/acme').fullPath).toBe('/pay/acme')
+    expect(router.resolve('/my-pay/acme/login').fullPath).toBe('/my-pay/acme/login')
+  })
+
+  it('keeps the legacy settings and docs entry redirects', () => {
+    const byPath = new Map(routes.map((route) => [route.path, route]))
+    expect(byPath.get('/settings')?.redirect).toBe('/settings/profile')
+    expect(byPath.get('/docs')?.redirect).toBe('/docs/getting-started')
+  })
+
+  it('keeps the per-list settings URLs working through the combined screen', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    for (const list of [
+      'payment-terms',
+      'payment-methods',
+      'tax-codes',
+      'item-categories',
+      'asset-categories',
+      'items',
+    ]) {
+      await router.push(`/acme/settings/lists/${list}`)
+      expect(router.currentRoute.value.name).toBe('settings-lists')
+      expect(router.currentRoute.value.query.tab).toBe(list)
+    }
+  })
+
+  it('sends an anonymous staff page to login and a validated session to the company list', async () => {
+    const storage = new MemoryStorage()
+    const clients = createAudienceClients('http://127.0.0.1:8090', storage)
+    useClients(clients)
+    const anonymous = createAppRouter(createMemoryHistory())
+    await anonymous.push('/companies')
+    expect(anonymous.currentRoute.value.name).toBe('staff-login')
+
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const fetchMock = installFetch((call) => {
+      expect(call.url.endsWith('/api/lineledger/me')).toBe(true)
+      expect(call.url.includes('/auth-refresh')).toBe(false)
+      return {
+        status: 200,
+        json: {
+          id: 'user-1',
+          email: 'ada@example.test',
+          name: 'Ada',
+          locale: 'en',
+          audience: 'staff',
+          companies: [
+            { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },
+            { id: 'c2', slug: 'beta-co', name: 'Beta', role: 'accountant' },
+          ],
+        },
+      }
+    })
+    try {
+      const signedIn = createAppRouter(createMemoryHistory())
+      await signedIn.push('/companies')
+      expect(signedIn.currentRoute.value.name).toBe('companies')
+      await signedIn.push('/acme/settings/currencies')
+      expect(signedIn.currentRoute.value.name).toBe('settings-currencies')
+      await signedIn.push('/missing/settings/currencies')
+      expect(signedIn.currentRoute.value.name).toBe('companies')
+      expect(signedIn.currentRoute.value.query.unavailable).toBe('1')
+      await signedIn.push('/missing/dashboard')
+      expect(signedIn.currentRoute.value.name).toBe('companies')
+      expect(signedIn.currentRoute.value.query.unavailable).toBe('1')
+      await signedIn.push('/pay/acme')
+      expect(signedIn.currentRoute.value.name).toBe('customer-home')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('uses current /me memberships when navigating to a company', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    let allowed = true
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: allowed ? [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }] : [],
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/companies')
+      allowed = false
+      await router.push('/acme/dashboard')
+      expect(router.currentRoute.value.query.unavailable).toBe('1')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('opens legal review before the workspace and resumes after acceptance', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    let pending = true
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+        ...(pending ? { outstandingLegal: [{ key: 'terms', version: '2026-07-28', url: 'https://lineledger.ca/terms' }] } : {}),
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/acme/dashboard')
+      expect(router.currentRoute.value.name).toBe('legal-accept')
+      expect(router.currentRoute.value.query.from).toBe('/acme/dashboard')
+      pending = false
+      await router.replace('/acme/dashboard')
+      expect(router.currentRoute.value.name).toBe('staff-home')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('guards the QuickBooks import route with current company membership', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/acme/import-from-quickbooks')
+      expect(router.currentRoute.value.name).toBe('quickbooks-import')
+      await router.push('/missing/import-from-quickbooks')
+      expect(router.currentRoute.value.name).toBe('companies')
+      expect(router.currentRoute.value.query.unavailable).toBe('1')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('guards the contacts directory with current company membership', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/acme/contacts')
+      expect(router.currentRoute.value.name).toBe('contacts')
+      await router.push('/missing/contacts')
+      expect(router.currentRoute.value.name).toBe('companies')
+      expect(router.currentRoute.value.query.unavailable).toBe('1')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('guards every accounting workspace route with current company membership', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      const allowed: Array<[string, string]> = [
+        ['/acme/banking', 'banking'],
+        ['/acme/banking/register', 'banking-register'],
+        ['/acme/transfers', 'banking-transfers'],
+        ['/acme/banking/reconcile', 'banking-reconcile'],
+        ['/acme/banking/reconciliations/123', 'banking-reconciliation-show'],
+        ['/acme/banking/rules', 'banking-rules'],
+        ['/acme/banking/imports', 'banking-statement-imports'],
+        ['/acme/banking/imports/44', 'banking-statement-import'],
+        ['/acme/banking/import', 'banking-statement-imports'],
+        ['/acme/banking/import?account=2', 'banking-statement-imports'],
+        ['/acme/inventory', 'inventory'],
+        ['/acme/accounting/accounts', 'accounting-accounts'],
+        ['/acme/accounting/journal-entries', 'accounting-journals'],
+        ['/acme/accounting/assets', 'accounting-assets'],
+        ['/acme/payroll', 'payroll'],
+        ['/acme/tax', 'tax-returns'],
+        ['/acme/sales/invoices', 'sales-invoices'],
+        ['/acme/sales/credit-memos', 'sales-credit-memos'],
+        ['/acme/purchases/bills', 'purchases-bills'],
+        ['/acme/expenses', 'expenses'],
+        ['/acme/expenses/create', 'expenses-create'],
+        ['/acme/expenses/15', 'expenses-show'],
+        ['/acme/expenses/15/edit', 'expenses-edit'],
+        ['/acme/reports/aging', 'reports-aging'],
+        ['/acme/reports/financial-statements', 'reports-statements'],
+        ['/acme/reports/trial-balance', 'reports-trial-balance'],
+      ]
+      for (const [path, name] of allowed) {
+        await router.push(path)
+        expect(router.currentRoute.value.name).toBe(name)
+        if (path.includes('account=2')) {
+          expect(router.currentRoute.value.fullPath).toBe('/acme/banking/imports?account=2')
+        }
+      }
+      for (const [path] of allowed) {
+        await router.push(path.replace('/acme/', '/missing/'))
+        expect(router.currentRoute.value.name).toBe('companies')
+        expect(router.currentRoute.value.query.unavailable).toBe('1')
+      }
+    } finally {
+      fetchMock.restore()
+    }
+  })
+})

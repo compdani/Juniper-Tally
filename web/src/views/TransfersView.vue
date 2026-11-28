@@ -1,0 +1,401 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  accountingApi,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import {
+  ReportsApiError,
+  reportsApi,
+  type ReportsApi,
+  type TransferSummary,
+  type TransferWritePayload,
+} from '@/reports/api'
+
+const props = defineProps<{
+  api?: ReportsApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? reportsApi
+const ledger = props.accounts ?? accountingApi
+const { t } = useI18n()
+const route = useRoute()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+const accounts = ref<AccountSummary[]>([])
+const transfers = ref<TransferSummary[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+const formOpen = ref(false)
+const editing = ref<TransferSummary | null>(null)
+const formFrom = ref<number | null>(null)
+const formTo = ref<number | null>(null)
+const formNumber = ref('')
+const formDate = ref(todayDateString())
+const formAmount = ref('')
+const formMemo = ref('')
+const formError = ref('')
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('transfersUnexpectedError')
+  },
+})
+
+const transferAccounts = computed(() =>
+  accounts.value
+    .filter((account) => account.active && (account.subtype === 'bank' || account.subtype === 'credit_card'))
+    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) || a.id - b.id),
+)
+
+function accountLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+function describe(err: unknown): string {
+  if (err instanceof ReportsApiError) {
+    return err.message || t('transfersUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('transfersUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [page, accountList] = await Promise.all([
+      api.listTransfers(slug.value),
+      ledger.listAllAccounts(slug.value),
+    ])
+    transfers.value = page.items
+    accounts.value = accountList
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+function resetForm(): void {
+  editing.value = null
+  formFrom.value = transferAccounts.value[0]?.id ?? null
+  formTo.value = transferAccounts.value[1]?.id ?? transferAccounts.value[0]?.id ?? null
+  formNumber.value = ''
+  formDate.value = todayDateString()
+  formAmount.value = ''
+  formMemo.value = ''
+  formError.value = ''
+}
+
+async function openCreate(): Promise<void> {
+  await lock.release()
+  resetForm()
+  formOpen.value = true
+}
+
+async function openEdit(transfer: TransferSummary): Promise<void> {
+  const claimed = await lock.begin(slug.value, 'transfers', transfer.record_id ?? '')
+  if (!claimed) {
+    return
+  }
+  editing.value = transfer
+  formFrom.value = transfer.from_account_id
+  formTo.value = transfer.to_account_id
+  formNumber.value = transfer.transfer_no
+  formDate.value = transfer.transfer_date
+  formAmount.value = (transfer.from_amount_cents / 100).toFixed(2)
+  formMemo.value = transfer.memo
+  formError.value = ''
+  formOpen.value = true
+}
+
+async function closeForm(): Promise<void> {
+  formOpen.value = false
+  editing.value = null
+  await lock.release()
+}
+
+function buildPayload(): TransferWritePayload | null {
+  formError.value = ''
+  const amount = parseDecimalToCents(formAmount.value)
+  if (!formFrom.value || !formTo.value || formFrom.value === formTo.value) {
+    formError.value = t('transfersRequiredAccounts')
+    return null
+  }
+  if (amount === null || amount <= 0) {
+    formError.value = t('transfersRequiredAmount')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate.value.trim())) {
+    formError.value = t('transfersRequiredDate')
+    return null
+  }
+  const payload: TransferWritePayload = {
+    from_account_id: formFrom.value,
+    to_account_id: formTo.value,
+    transfer_date: formDate.value.trim(),
+    from_amount_cents: amount,
+    to_amount_cents: amount,
+    memo: formMemo.value.trim(),
+  }
+  if (formNumber.value.trim()) {
+    payload.transfer_no = formNumber.value.trim()
+  }
+  return payload
+}
+
+async function save(): Promise<void> {
+  const payload = buildPayload()
+  if (!payload) {
+    return
+  }
+  const current = editing.value
+  await perform(async () => {
+    const result = current
+      ? await api.updateTransfer(slug.value, current.id, payload)
+      : await api.createTransfer(slug.value, payload)
+    statusText.value = t('transfersSaved', { no: result.transfer_no })
+    await closeForm()
+    await load()
+  })
+}
+
+async function withLease(transfer: TransferSummary, run: () => Promise<void>): Promise<void> {
+  const claimed = await lock.begin(slug.value, 'transfers', transfer.record_id ?? '')
+  if (!claimed) {
+    return
+  }
+  try {
+    await run()
+  } finally {
+    await lock.release()
+  }
+}
+
+async function postTransfer(transfer: TransferSummary): Promise<void> {
+  await withLease(transfer, async () => {
+    await perform(async () => {
+      await api.runTransferAction(slug.value, transfer.id, 'post')
+      statusText.value = t('transfersPosted', { no: transfer.transfer_no })
+      await load()
+    })
+  })
+}
+
+async function voidTransfer(transfer: TransferSummary): Promise<void> {
+  await withLease(transfer, async () => {
+    await perform(async () => {
+      await api.runTransferAction(slug.value, transfer.id, 'void')
+      statusText.value = t('transfersVoided', { no: transfer.transfer_no })
+      await load()
+    })
+  })
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <AppShell>
+    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold">{{ t('transfersTitle') }}</h1>
+      <button
+        type="button"
+        data-testid="new-transfer"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        @click="openCreate"
+      >
+        {{ t('transfersNew') }}
+      </button>
+    </div>
+
+    <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
+    <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
+    <Notice v-if="statusText" kind="status" :message="statusText" class="mt-4" />
+    <Notice
+      v-if="lock.blocked.value"
+      kind="error"
+      :message="lock.message.value || t('editLockExpired')"
+      class="mt-4"
+    />
+
+    <form
+      v-if="formOpen"
+      class="mt-6 rounded-lg border border-border bg-card p-4"
+      data-testid="transfer-form"
+      @submit.prevent="save"
+    >
+      <h2 class="text-lg font-semibold">{{ editing ? t('transfersEdit') : t('transfersNew') }}</h2>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <label class="text-sm font-medium">
+          {{ t('transfersFrom') }}
+          <select
+            v-model.number="formFrom"
+            data-testid="transfer-from"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
+              {{ accountLabel(account) }}
+            </option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('transfersTo') }}
+          <select
+            v-model.number="formTo"
+            data-testid="transfer-to"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
+              {{ accountLabel(account) }}
+            </option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('transfersDate') }}
+          <input
+            v-model="formDate"
+            data-testid="transfer-date"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('transfersAmount') }}
+          <input
+            v-model="formAmount"
+            data-testid="transfer-amount"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            type="text"
+            inputmode="decimal"
+          />
+        </label>
+        <label class="text-sm font-medium sm:col-span-2">
+          {{ t('transfersMemo') }}
+          <input
+            v-model="formMemo"
+            data-testid="transfer-memo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </label>
+      </div>
+      <p v-if="formError" class="mt-3 text-sm text-destructive" data-testid="transfer-form-error">{{ formError }}</p>
+      <div class="mt-4 flex gap-2">
+        <button
+          type="submit"
+          data-testid="save-transfer"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy || lock.blocked.value"
+        >
+          {{ t('transfersSave') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm"
+          @click="closeForm"
+        >
+          {{ t('bankingCancel') }}
+        </button>
+      </div>
+    </form>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
+    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-3 py-2 font-medium">{{ t('transfersNumber') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('transfersDate') }}</th>
+            <th class="px-3 py-2 text-right font-medium">{{ t('transfersAmount') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('transfersStatus') }}</th>
+            <th class="px-3 py-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="!transfers.length">
+            <td colspan="5" class="px-3 py-6 text-center text-muted-foreground">{{ t('transfersEmpty') }}</td>
+          </tr>
+          <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
+            <td class="px-3 py-2 font-mono">{{ transfer.transfer_no }}</td>
+            <td class="px-3 py-2">{{ transfer.transfer_date }}</td>
+            <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(transfer.from_amount_cents) }}</td>
+            <td class="px-3 py-2">{{ transfer.status }}</td>
+            <td class="px-3 py-2 text-right">
+              <button
+                v-if="transfer.status === 'draft'"
+                type="button"
+                class="mr-2 text-sm underline-offset-2 hover:underline"
+                :data-testid="`edit-transfer-${transfer.id}`"
+                @click="openEdit(transfer)"
+              >
+                {{ t('transfersEdit') }}
+              </button>
+              <button
+                v-if="transfer.status === 'draft'"
+                type="button"
+                class="mr-2 text-sm underline-offset-2 hover:underline"
+                :data-testid="`post-transfer-${transfer.id}`"
+                @click="postTransfer(transfer)"
+              >
+                {{ t('transfersPost') }}
+              </button>
+              <button
+                v-if="transfer.status === 'posted'"
+                type="button"
+                class="text-sm underline-offset-2 hover:underline"
+                :data-testid="`void-transfer-${transfer.id}`"
+                @click="voidTransfer(transfer)"
+              >
+                {{ t('transfersVoid') }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </AppShell>
+</template>

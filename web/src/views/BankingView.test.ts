@@ -1,0 +1,370 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { todayDateString, type AccountSummary } from '@/accounting/api'
+import { clearRememberedMe, rememberMe } from '@/auth/session'
+import { en } from '@/i18n/en'
+import type {
+  AccountRegisterResult,
+  ChequeSummary,
+  DepositSummary,
+  ReportsApi,
+} from '@/reports/api'
+import BankingView from './BankingView.vue'
+
+afterEach(() => {
+  clearRememberedMe()
+  vi.clearAllMocks()
+})
+
+function account(
+  id: number,
+  code: string,
+  name: string,
+  type: string,
+  subtype: string,
+): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type,
+    subtype,
+    normal_balance: type === 'asset' || type === 'expense' ? 'debit' : 'credit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+const ACCOUNTS = [
+  account(1, '1000', 'Chequing', 'asset', 'bank'),
+  account(4, '4000', 'Sales', 'income', 'income'),
+  account(7, '6000', 'Utilities', 'expense', 'expense'),
+]
+
+function deposit(overrides: Partial<DepositSummary> = {}): DepositSummary {
+  return {
+    id: 1,
+    deposit_no: 'DEP-000001',
+    deposit_date: '2026-05-01',
+    amount_cents: 12500,
+    status: 'draft',
+    memo: 'May deposits',
+    updated: '2026-05-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function cheque(overrides: Partial<ChequeSummary> = {}): ChequeSummary {
+  return {
+    id: 8,
+    cheque_no: 'CHQ-000008',
+    cheque_date: '2026-05-02',
+    payee_name: 'Hydro One',
+    amount_cents: 5650,
+    status: 'draft',
+    memo: '',
+    updated: '2026-05-02 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+const REGISTER: AccountRegisterResult = {
+  account_id: 1,
+  account_code: '1000',
+  account_name: 'Chequing',
+  opening_balance_cents: 50000,
+  closing_balance_cents: 62500,
+  entries: [
+    {
+      journal_entry_id: 40,
+      entry_no: 'JE-000040',
+      entry_date: '2026-05-03',
+      memo: 'Deposit DEP-000001',
+      source_kind: 'deposit',
+      debit_cents: 12500,
+      credit_cents: 0,
+      running_balance_cents: 62500,
+    },
+  ],
+}
+
+function makeFake() {
+  const listDeposits = vi.fn(async () => ({
+    items: [
+      deposit({ id: 1, status: 'draft' }),
+      deposit({ id: 2, deposit_no: 'DEP-000002', status: 'posted' }),
+      deposit({ id: 3, deposit_no: 'DEP-000003', status: 'voided' }),
+    ],
+  }))
+  const createDeposit = vi.fn(async (_slug: string, payload: { deposit_no?: string }) => ({
+    ...deposit({ id: 99, deposit_no: payload.deposit_no ?? 'DEP-000099' }),
+    bank_account_id: 1,
+    lines: [],
+  }))
+  const runDepositAction = vi.fn(async (_slug: string, id: number, action: string) => ({
+    ...deposit({ id, status: action === 'post' ? 'posted' : 'voided' }),
+    bank_account_id: 1,
+    lines: [],
+  }))
+  const listCheques = vi.fn(async () => ({
+    items: [
+      cheque({ id: 8, status: 'draft' }),
+      cheque({ id: 9, cheque_no: 'CHQ-000009', status: 'posted' }),
+    ],
+  }))
+  const createCheque = vi.fn(async (_slug: string, payload: { cheque_no?: string }) => ({
+    ...cheque({ id: 98, cheque_no: payload.cheque_no ?? 'CHQ-000098' }),
+    bank_account_id: 1,
+    lines: [],
+  }))
+  const runChequeAction = vi.fn(async (_slug: string, id: number, action: string) => ({
+    ...cheque({ id, status: action === 'post' ? 'posted' : 'voided' }),
+    bank_account_id: 1,
+    lines: [],
+  }))
+  const getAccountRegister = vi.fn(async () => REGISTER)
+  const api = {
+    listDeposits,
+    createDeposit,
+    runDepositAction,
+    listCheques,
+    createCheque,
+    runChequeAction,
+    getAccountRegister,
+    listAssets: vi.fn(),
+    createAsset: vi.fn(),
+    depreciateAsset: vi.fn(),
+    disposeAsset: vi.fn(),
+    getProfitAndLoss: vi.fn(),
+    getBalanceSheet: vi.fn(),
+  } as unknown as ReportsApi
+  const accounts = {
+    listAllAccounts: vi.fn(async () => ACCOUNTS),
+  }
+  return {
+    api,
+    accounts,
+    listDeposits,
+    createDeposit,
+    runDepositAction,
+    listCheques,
+    createCheque,
+    runChequeAction,
+    getAccountRegister,
+  }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/banking', name: 'banking', component: BankingView },
+      { path: '/:company/banking/rules', name: 'banking-rules', component: { template: '<div />' } },
+      { path: '/:company/banking/reconcile', name: 'banking-reconcile', component: { template: '<div />' } },
+      { path: '/:company/banking/imports', name: 'banking-statement-imports', component: { template: '<div />' } },
+      { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/acme/banking')
+  await router.isReady()
+
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(BankingView, {
+    props: { api: fake.api, accounts: fake.accounts },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('BankingView', () => {
+  it('lists deposits with statuses and exact amounts', async () => {
+    rememberMe({
+      id: 'user-1',
+      email: 'ada@example.test',
+      name: 'Ada',
+      locale: 'en',
+      audience: 'staff',
+      companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+    })
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.listDeposits).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="banking-rules-link"]').attributes('href')).toBe('/acme/banking/rules')
+    expect(wrapper.get('[data-testid="banking-reconcile-link"]').attributes('href')).toBe('/acme/banking/reconcile')
+    expect(wrapper.get('[data-testid="banking-statement-import-link"]').attributes('href')).toBe(
+      '/acme/banking/imports',
+    )
+    expect(fake.listCheques).toHaveBeenCalledWith('acme')
+    const table = wrapper.get('[data-testid="deposit-table"]').text()
+    expect(table).toContain('DEP-000001')
+    expect(table).toContain('DEP-000002')
+    expect(table).toContain('125.00')
+    expect(wrapper.get('[data-testid="deposit-status-1"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="deposit-status-2"]').text()).toBe('Posted')
+    expect(wrapper.get('[data-testid="deposit-status-3"]').text()).toBe('Voided')
+    expect(wrapper.find('[data-testid="post-deposit-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="void-deposit-2"]').exists()).toBe(true)
+  })
+
+  it('posts a draft deposit and reloads the lists', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="post-deposit-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runDepositAction).toHaveBeenCalledWith('acme', 1, 'post', undefined)
+    expect(fake.listDeposits).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('DEP-000001')
+  })
+
+  it('creates a deposit with signed exact-cent lines and a positive total', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-deposit"]').trigger('click')
+    await wrapper.get('[data-testid="deposit-line-account"]').setValue('4')
+    await wrapper.get('[data-testid="deposit-line-description"]').setValue('Daily sales')
+    await wrapper.get('[data-testid="deposit-line-amount"]').setValue('130.00')
+    await wrapper.get('[data-testid="add-deposit-line"]').trigger('click')
+    await flushPromises()
+
+    const lineAccounts = wrapper.findAll('[data-testid="deposit-line-account"]')
+    await lineAccounts[1].setValue('7')
+    const descriptions = wrapper.findAll('[data-testid="deposit-line-description"]')
+    await descriptions[1].setValue('Bank fee')
+    const amounts = wrapper.findAll('[data-testid="deposit-line-amount"]')
+    await amounts[1].setValue('-5.00')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="deposit-total"]').text()).toBe('125.00')
+
+    await wrapper.get('[data-testid="deposit-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createDeposit).toHaveBeenCalledWith('acme', {
+      bank_account_id: 1,
+      deposit_date: todayDateString(),
+      memo: '',
+      lines: [
+        { account_id: 4, description: 'Daily sales', amount_cents: 13000 },
+        { account_id: 7, description: 'Bank fee', amount_cents: -500 },
+      ],
+    })
+    expect(fake.listDeposits).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="deposit-form"]').exists()).toBe(false)
+  })
+
+  it('requires a server confirmation before voiding a deposit', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="void-deposit-2"]').trigger('click')
+    expect(wrapper.get('[data-testid="deposit-void-confirm"]').text()).toContain('DEP-000002')
+    expect(fake.runDepositAction).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="deposit-void-yes"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runDepositAction).toHaveBeenCalledWith('acme', 2, 'void', undefined)
+    expect(fake.listDeposits).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists cheques and creates one with tax, then posts it', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-cheques"]').trigger('click')
+    await flushPromises()
+
+    const table = wrapper.get('[data-testid="cheque-table"]').text()
+    expect(table).toContain('CHQ-000008')
+    expect(table).toContain('Hydro One')
+    expect(table).toContain('56.50')
+
+    await wrapper.get('[data-testid="new-cheque"]').trigger('click')
+    await wrapper.get('[data-testid="cheque-payee"]').setValue('Hydro One')
+    await wrapper.get('[data-testid="cheque-line-account"]').setValue('7')
+    await wrapper.get('[data-testid="cheque-line-description"]').setValue('Utilities')
+    await wrapper.get('[data-testid="cheque-line-amount"]').setValue('50.00')
+    await wrapper.get('[data-testid="cheque-line-tax"]').setValue('6.50')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cheque-total"]').text()).toBe('56.50')
+
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createCheque).toHaveBeenCalledWith('acme', {
+      bank_account_id: 1,
+      payee_name: 'Hydro One',
+      cheque_date: todayDateString(),
+      memo: '',
+      lines: [
+        {
+          account_id: 7,
+          description: 'Utilities',
+          amount_cents: 5000,
+          tax_cents: 650,
+        },
+      ],
+    })
+    expect(wrapper.find('[data-testid="cheque-form"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="post-cheque-8"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runChequeAction).toHaveBeenCalledWith('acme', 8, 'post', undefined)
+  })
+
+  it('shows the account register with opening, running, and closing balances', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+
+    const year = todayDateString().slice(0, 4)
+    expect(fake.getAccountRegister).toHaveBeenCalledWith('acme', 1, `${year}-01-01`, todayDateString())
+
+    const table = wrapper.get('[data-testid="register-table"]').text()
+    expect(table).toContain('JE-000040')
+    expect(table).toContain('deposit')
+    expect(table).toContain('125.00')
+    expect(wrapper.get('[data-testid="register-opening"]').text()).toBe('500.00')
+    expect(wrapper.get('[data-testid="register-closing"]').text()).toBe('625.00')
+  })
+
+  it('reloads the register for a chosen account and date range', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="register-account"]').setValue('7')
+    await wrapper.get('[data-testid="register-from"]').setValue('2026-02-01')
+    await wrapper.get('[data-testid="register-to"]').setValue('2026-02-28')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fake.getAccountRegister).toHaveBeenLastCalledWith(
+      'acme',
+      7,
+      '2026-02-01',
+      '2026-02-28',
+    )
+  })
+})

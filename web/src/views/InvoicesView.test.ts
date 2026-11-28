@@ -1,0 +1,300 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { todayDateString, type AccountSummary } from '@/accounting/api'
+import type { ContactRecord } from '@/contacts/api'
+import type { DocumentsApi, InvoiceSummary } from '@/documents/api'
+import { en } from '@/i18n/en'
+import InvoicesView from './InvoicesView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function account(id: number, code: string, name: string, subtype = 'bank'): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type: subtype === 'income' ? 'income' : 'asset',
+    subtype,
+    normal_balance: 'debit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function contact(id: number, name: string): ContactRecord {
+  return {
+    id,
+    display_name: name,
+    company_name: '',
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    tax_number: '',
+    is_customer: true,
+    is_vendor: false,
+    is_employee: false,
+    billing_line1: '',
+    billing_line2: '',
+    billing_city: '',
+    billing_region: '',
+    billing_postal_code: '',
+    billing_country: '',
+    shipping_line1: '',
+    shipping_line2: '',
+    shipping_city: '',
+    shipping_region: '',
+    shipping_postal_code: '',
+    shipping_country: '',
+    notes: '',
+    active: true,
+    created: '2026-01-01 00:00:00.000Z',
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function invoice(overrides: Partial<InvoiceSummary> = {}): InvoiceSummary {
+  return {
+    id: 1,
+    contact_id: 9,
+    invoice_no: 'INV-000001',
+    invoice_date: '2026-02-01',
+    due_date: '2026-02-28',
+    status: 'draft',
+    subtotal_cents: 100000,
+    tax_cents: 13000,
+    total_cents: 113000,
+    amount_paid_cents: 0,
+    memo: '',
+    updated: '2026-02-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+const DRAFT = invoice({ id: 1, invoice_no: 'INV-000001', status: 'draft' })
+const POSTED = invoice({
+  id: 2,
+  invoice_no: 'INV-000002',
+  status: 'posted',
+  amount_paid_cents: 0,
+})
+const VOIDED = invoice({ id: 3, invoice_no: 'INV-000003', status: 'voided' })
+
+function makeFake(invoices: InvoiceSummary[] = [DRAFT, POSTED, VOIDED]) {
+  const listInvoices = vi.fn(async () => ({ items: invoices }))
+  const createInvoice = vi.fn(async (_slug: string, payload: { invoice_no?: string }) => ({
+    ...invoice({ id: 99, invoice_no: payload.invoice_no ?? 'INV-000099' }),
+    contact_id: 9,
+    lines: [],
+  }))
+  const runInvoiceAction = vi.fn(async (_slug: string, id: number, action: string) => ({
+    ...invoice({ id, status: action === 'post' ? 'posted' : 'voided' }),
+    contact_id: 9,
+    lines: [],
+  }))
+  const createCustomerReceipt = vi.fn(async () => ({
+    id: 12,
+    contact_id: 9,
+    receipt_no: 'REC-000012',
+    receipt_date: todayDateString(),
+    deposit_to_account_id: 1,
+    reference: '',
+    amount_cents: 113000,
+    memo: '',
+    status: 'draft',
+    applications: [{ invoice_id: 2, amount_cents: 113000 }],
+    updated: '2026-02-01 00:00:00.000Z',
+  }))
+  const runCustomerReceiptAction = vi.fn(async () => ({
+    id: 12,
+    contact_id: 9,
+    receipt_no: 'REC-000012',
+    receipt_date: todayDateString(),
+    deposit_to_account_id: 1,
+    reference: '',
+    amount_cents: 113000,
+    memo: '',
+    status: 'posted',
+    applications: [{ invoice_id: 2, amount_cents: 113000 }],
+    updated: '2026-02-01 00:00:00.000Z',
+  }))
+  const contacts = {
+    listContacts: vi.fn(async () => ({
+      items: [contact(9, 'Acme Customer'), contact(10, 'Beta Customer')],
+      next_after: null,
+    })),
+  }
+  const accounts = {
+    listAllAccounts: vi.fn(async () => [account(1, '1000', 'Chequing'), account(3, '4000', 'Revenue', 'income')]),
+  }
+  const api = {
+    listInvoices,
+    createInvoice,
+    runInvoiceAction,
+    createCustomerReceipt,
+    runCustomerReceiptAction,
+    listBills: vi.fn(async () => ({ items: [] })),
+    createBill: vi.fn(),
+    runBillAction: vi.fn(),
+    createBillPayment: vi.fn(),
+    runBillPaymentAction: vi.fn(),
+    getAgingReport: vi.fn(),
+  } as unknown as DocumentsApi
+  return {
+    api,
+    contacts,
+    accounts,
+    listInvoices,
+    createInvoice,
+    runInvoiceAction,
+    createCustomerReceipt,
+    runCustomerReceiptAction,
+  }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/sales/invoices', name: 'sales-invoices', component: InvoicesView },
+      { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/acme/sales/invoices')
+  await router.isReady()
+
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(InvoicesView, {
+    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper }
+}
+
+describe('InvoicesView', () => {
+  it('lists invoices with statuses, exact totals, paid, and balance due', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.listInvoices).toHaveBeenCalledWith('acme')
+    const table = wrapper.get('[data-testid="invoice-table"]').text()
+    expect(table).toContain('INV-000001')
+    expect(table).toContain('INV-000002')
+    expect(table).toContain('1,130.00')
+    expect(wrapper.get('[data-testid="invoice-status-1"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="invoice-status-2"]').text()).toBe('Posted')
+    expect(wrapper.get('[data-testid="invoice-status-3"]').text()).toBe('Voided')
+    expect(wrapper.find('[data-testid="post-invoice-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="receive-invoice-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="void-invoice-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="post-invoice-2"]').exists()).toBe(false)
+  })
+
+  it('posts a draft invoice and reloads the list', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="post-invoice-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runInvoiceAction).toHaveBeenCalledWith('acme', 1, 'post')
+    expect(fake.listInvoices).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('INV-000001')
+  })
+
+  it('records and posts a customer receipt applied to the chosen invoice', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="receive-invoice-2"]').trigger('click')
+    await flushPromises()
+
+    const amount = wrapper.get('[data-testid="receipt-amount"]').element as HTMLInputElement
+    expect(amount.value).toBe('1130.00')
+    const customer = wrapper.get('[data-testid="receipt-contact"]').element as HTMLSelectElement
+    expect(customer.value).toBe('9')
+    const deposit = wrapper.get('[data-testid="receipt-account"]').element as HTMLSelectElement
+    expect(deposit.value).toBe('1')
+
+    await wrapper.get('[data-testid="receipt-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createCustomerReceipt).toHaveBeenCalledWith('acme', {
+      contact_id: 9,
+      receipt_date: todayDateString(),
+      deposit_to_account_id: 1,
+      amount_cents: 113000,
+      applications: [{ invoice_id: 2, amount_cents: 113000 }],
+    })
+    expect(fake.runCustomerReceiptAction).toHaveBeenCalledWith('acme', 12, 'post')
+    expect(fake.listInvoices).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="receipt-form"]').exists()).toBe(false)
+  })
+
+  it('creates a draft invoice with exact integer-cent line totals', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-invoice"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await wrapper.get('[data-testid="invoice-line-description"]').setValue('Consulting')
+    await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('2.5')
+    await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="invoice-line-tax"]').setValue('13.00')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="invoice-subtotal"]').text()).toBe('250.00')
+    expect(wrapper.get('[data-testid="invoice-tax"]').text()).toBe('13.00')
+    expect(wrapper.get('[data-testid="invoice-total"]').text()).toBe('263.00')
+
+    await wrapper.get('[data-testid="invoice-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createInvoice).toHaveBeenCalledWith('acme', {
+      contact_id: 9,
+      invoice_date: todayDateString(),
+      due_date: todayDateString(),
+      memo: '',
+      lines: [
+        {
+          account_id: 3,
+          description: 'Consulting',
+          quantity: '2.5',
+          unit_price_cents: 10000,
+          line_tax_cents: 1300,
+        },
+      ],
+    })
+    expect(fake.listInvoices).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="invoice-form"]').exists()).toBe(false)
+  })
+
+  it('requires a server confirmation before voiding an invoice', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="void-invoice-2"]').trigger('click')
+    expect(wrapper.get('[data-testid="invoice-void-confirm"]').text()).toContain('INV-000002')
+    expect(fake.runInvoiceAction).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="invoice-void-yes"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runInvoiceAction).toHaveBeenCalledWith('acme', 2, 'void')
+    expect(fake.listInvoices).toHaveBeenCalledTimes(2)
+  })
+})

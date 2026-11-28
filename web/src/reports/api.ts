@@ -1,0 +1,493 @@
+import { clientFor } from '@/auth/clients'
+
+/**
+ * Banking, fixed-asset, and financial-statement API: bank deposits, cheques,
+ * the account register, the fixed asset register with monthly depreciation and
+ * disposal, and the Profit & Loss and Balance Sheet statements.
+ *
+ * Every request uses the active staff PocketBase bearer token and mirrors the
+ * routes registered in internal/web/banking_assets_reports.go. Amounts are
+ * exact integer cents on the wire and in this module; display formatting never
+ * performs floating point accounting.
+ */
+
+const API_PREFIX = '/api/lineledger/companies'
+
+function companyBase(slug: string): string {
+  return `${API_PREFIX}/${encodeURIComponent(slug)}`
+}
+
+export type DocumentStatus = 'draft' | 'posted' | 'voided' | (string & {})
+
+export type DocumentAction = 'post' | 'void'
+
+export type AssetStatus = 'active' | 'fully_depreciated' | 'disposed' | (string & {})
+
+export interface DepositLineInput {
+  account_id: number
+  description: string
+  /** Signed amounts are allowed on deposits for bank fees and adjustments. */
+  amount_cents: number
+  tax_cents?: number
+}
+
+export interface DepositSummary {
+  id: number
+  /** Native PocketBase id used by the staff edit lease. */
+  record_id?: string
+  deposit_no: string
+  deposit_date: string
+  amount_cents: number
+  status: DocumentStatus
+  memo: string
+  updated: string
+}
+
+export interface DepositResult extends DepositSummary {
+  bank_account_id: number
+  journal_entry_id?: number
+  lines: DepositLineInput[]
+}
+
+export interface DepositWritePayload {
+  bank_account_id: number
+  deposit_no?: string
+  deposit_date: string
+  memo?: string
+  lines: DepositLineInput[]
+}
+
+export interface DepositListResponse {
+  items: DepositSummary[]
+}
+
+export interface ChequeLineInput {
+  account_id: number
+  description: string
+  amount_cents: number
+  tax_cents?: number
+}
+
+export interface ChequeSummary {
+  id: number
+  /** Native PocketBase id used by the staff edit lease. */
+  record_id?: string
+  cheque_no: string
+  cheque_date: string
+  payee_name: string
+  amount_cents: number
+  status: DocumentStatus
+  memo: string
+  updated: string
+}
+
+export interface ChequeResult extends ChequeSummary {
+  bank_account_id: number
+  payee_contact_id?: number
+  journal_entry_id?: number
+  lines: ChequeLineInput[]
+}
+
+export interface ChequeWritePayload {
+  bank_account_id: number
+  payee_contact_id?: number
+  payee_name: string
+  cheque_no?: string
+  cheque_date: string
+  memo?: string
+  lines: ChequeLineInput[]
+}
+
+export interface ChequeListResponse {
+  items: ChequeSummary[]
+}
+
+export interface TransferSummary {
+  id: number
+  record_id?: string
+  transfer_no: string
+  from_account_id: number
+  to_account_id: number
+  transfer_date: string
+  memo: string
+  from_amount_cents: number
+  to_amount_cents: number
+  status: DocumentStatus
+  updated: string
+}
+
+export interface TransferWritePayload {
+  from_account_id: number
+  to_account_id: number
+  transfer_no?: string
+  transfer_date: string
+  from_amount_cents: number
+  to_amount_cents: number
+  memo?: string
+}
+
+export interface TransferListResponse {
+  items: TransferSummary[]
+}
+
+export interface AccountRegisterEntry {
+  journal_entry_id: number
+  entry_no: string
+  entry_date: string
+  memo: string
+  source_kind: string
+  source_public_id?: number
+  debit_cents: number
+  credit_cents: number
+  running_balance_cents: number
+}
+
+export interface AccountRegisterResult {
+  account_id: number
+  account_code: string
+  account_name: string
+  opening_balance_cents: number
+  closing_balance_cents: number
+  entries: AccountRegisterEntry[]
+}
+
+export interface AssetSummary {
+  id: number
+  /** Native PocketBase id used by the staff edit lease. */
+  record_id?: string
+  asset_no: string
+  name: string
+  acquired_date: string
+  in_service_date: string
+  cost_cents: number
+  salvage_value_cents: number
+  useful_life_months: number
+  accumulated_depreciation_cents: number
+  status: AssetStatus
+  updated: string
+}
+
+export interface AssetResult {
+  id: number
+  record_id?: string
+  asset_no: string
+  name: string
+  acquired_date: string
+  in_service_date: string
+  cost_cents: number
+  salvage_value_cents: number
+  useful_life_months: number
+  accumulated_depreciation_cents: number
+  status: AssetStatus
+  asset_category_id?: number
+  net_book_value_cents?: number
+}
+
+export interface AssetListResponse {
+  items: AssetSummary[]
+}
+
+export interface AssetWritePayload {
+  asset_no?: string
+  name: string
+  asset_account_id: number
+  accum_depreciation_account_id: number
+  depreciation_expense_account_id: number
+  acquired_date: string
+  in_service_date?: string
+  cost_cents: number
+  salvage_value_cents: number
+  useful_life_months: number
+}
+
+export interface AssetDepreciationResult {
+  asset: AssetResult
+  period: string
+  amount_cents: number
+  journal_entry_id?: number
+  already_posted: boolean
+}
+
+export interface AssetDisposalWritePayload {
+  disposal_date: string
+  proceeds_cents: number
+  proceeds_account_id?: number
+  gain_loss_account_id: number
+  memo?: string
+}
+
+export interface AssetDisposalResult {
+  asset: AssetResult
+  gain_loss_cents: number
+  journal_entry_id: number
+}
+
+export interface StatementLine {
+  id: number
+  code: string
+  name: string
+  type: string
+  subtype: string
+  balance_cents: number
+}
+
+export interface ProfitAndLossReport {
+  from: string
+  to: string
+  income: StatementLine[]
+  cost_of_goods_sold: StatementLine[]
+  expenses: StatementLine[]
+  total_income_cents: number
+  total_cogs_cents: number
+  gross_profit_cents: number
+  total_expenses_cents: number
+  net_income_cents: number
+}
+
+export interface BalanceSheetReport {
+  as_of: string
+  assets: StatementLine[]
+  liabilities: StatementLine[]
+  equity: StatementLine[]
+  current_net_income_cents: number
+  total_assets_cents: number
+  total_liabilities_cents: number
+  total_equity_cents: number
+  balanced: boolean
+}
+
+type ActionLease = { token: string; version: string }
+
+export interface ReportsApi {
+  listDeposits(slug: string): Promise<DepositListResponse>
+  createDeposit(slug: string, payload: DepositWritePayload): Promise<DepositResult>
+  runDepositAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<DepositResult>
+  listCheques(slug: string): Promise<ChequeListResponse>
+  createCheque(slug: string, payload: ChequeWritePayload): Promise<ChequeResult>
+  runChequeAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<ChequeResult>
+  listTransfers(slug: string): Promise<TransferListResponse>
+  createTransfer(slug: string, payload: TransferWritePayload): Promise<TransferSummary>
+  updateTransfer(slug: string, id: number, payload: TransferWritePayload): Promise<TransferSummary>
+  runTransferAction(slug: string, id: number, action: DocumentAction): Promise<TransferSummary>
+  deleteTransfer(slug: string, id: number): Promise<void>
+  getAccountRegister(
+    slug: string,
+    accountId: number,
+    from: string,
+    to: string,
+    source?: string,
+  ): Promise<AccountRegisterResult>
+  listAssets(slug: string): Promise<AssetListResponse>
+  createAsset(slug: string, payload: AssetWritePayload): Promise<AssetResult>
+  depreciateAsset(slug: string, id: number, period: string, lease?: ActionLease): Promise<AssetDepreciationResult>
+  disposeAsset(
+    slug: string,
+    id: number,
+    payload: AssetDisposalWritePayload,
+    lease?: ActionLease,
+  ): Promise<AssetDisposalResult>
+  getProfitAndLoss(slug: string, from: string, to: string): Promise<ProfitAndLossReport>
+  getBalanceSheet(slug: string, asOf: string): Promise<BalanceSheetReport>
+}
+
+export interface ReportsApiOptions {
+  /** Injectable fetch for unit tests. Defaults to the global fetch. */
+  fetchImpl?: typeof fetch
+  /** Injectable staff token source. Defaults to the staff PocketBase store. */
+  token?: () => string | null
+  /** Same-origin by default; tests may pass an absolute origin. */
+  baseUrl?: string
+}
+
+export class ReportsApiError extends Error {
+  readonly status: number
+  readonly payload: unknown
+
+  constructor(status: number, message: string, payload: unknown = null) {
+    super(message)
+    this.name = 'ReportsApiError'
+    this.status = status
+    this.payload = payload
+  }
+}
+
+export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
+  const baseURL = options.baseUrl ?? ''
+
+  function staffToken(): string | null {
+    if (options.token) {
+      return options.token()
+    }
+    return clientFor('staff').authStore.token || null
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers)
+    headers.set('Accept', 'application/json')
+    const token = staffToken()
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+
+    let body = init.body
+    if (body !== undefined && body !== null && !(body instanceof FormData)) {
+      headers.set('Content-Type', 'application/json')
+      body = JSON.stringify(body)
+    }
+
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseURL}${path}`, { ...init, headers, body })
+    } catch {
+      throw new ReportsApiError(0, 'network')
+    }
+
+    const payload = await readPayload(response)
+    if (!response.ok) {
+      throw new ReportsApiError(response.status, errorMessage(payload, response.status), payload)
+    }
+    return payload as T
+  }
+
+  function json<T>(path: string, method: string, body?: unknown, lease?: ActionLease): Promise<T> {
+    return request<T>(path, {
+      method,
+      ...(body === undefined ? {} : { body: body as BodyInit }),
+      ...(lease ? { headers: { 'X-Edit-Lock-Token': lease.token, 'X-Edit-Lock-Version': lease.version } } : {}),
+    })
+  }
+
+  function documentPath(slug: string, segment: string, id?: number): string {
+    const base = `${companyBase(slug)}/${segment}`
+    return id === undefined ? base : `${base}/${encodeURIComponent(String(id))}`
+  }
+
+  function actionPath(slug: string, segment: string, id: number, action: DocumentAction): string {
+    return `${documentPath(slug, segment, id)}/actions/${action}`
+  }
+
+  return {
+    listDeposits(slug) {
+      return request<DepositListResponse>(documentPath(slug, 'deposits'))
+    },
+
+    createDeposit(slug, payload) {
+      return json<DepositResult>(documentPath(slug, 'deposits'), 'POST', payload)
+    },
+
+    runDepositAction(slug, id, action, lease) {
+      return json<DepositResult>(actionPath(slug, 'deposits', id, action), 'POST', undefined, lease)
+    },
+
+    listCheques(slug) {
+      return request<ChequeListResponse>(documentPath(slug, 'cheques'))
+    },
+
+    createCheque(slug, payload) {
+      return json<ChequeResult>(documentPath(slug, 'cheques'), 'POST', payload)
+    },
+
+    runChequeAction(slug, id, action, lease) {
+      return json<ChequeResult>(actionPath(slug, 'cheques', id, action), 'POST', undefined, lease)
+    },
+
+    listTransfers(slug) {
+      return request<TransferListResponse>(documentPath(slug, 'transfers'))
+    },
+
+    createTransfer(slug, payload) {
+      return json<TransferSummary>(documentPath(slug, 'transfers'), 'POST', payload)
+    },
+
+    updateTransfer(slug, id, payload) {
+      return json<TransferSummary>(documentPath(slug, 'transfers', id), 'PUT', payload)
+    },
+
+    runTransferAction(slug, id, action) {
+      return json<TransferSummary>(actionPath(slug, 'transfers', id, action), 'POST')
+    },
+
+    deleteTransfer(slug, id) {
+      return request<void>(documentPath(slug, 'transfers', id), { method: 'DELETE' })
+    },
+
+    getAccountRegister(slug, accountId, from, to, source = '') {
+      const query = new URLSearchParams({ from, to })
+      if (source) {
+        query.set('source', source)
+      }
+      return request<AccountRegisterResult>(
+        `${documentPath(slug, 'accounts', accountId)}/register?${query.toString()}`,
+      )
+    },
+
+    listAssets(slug) {
+      return request<AssetListResponse>(documentPath(slug, 'assets'))
+    },
+
+    createAsset(slug, payload) {
+      return json<AssetResult>(documentPath(slug, 'assets'), 'POST', payload)
+    },
+
+    depreciateAsset(slug, id, period, lease) {
+      return json<AssetDepreciationResult>(
+        `${documentPath(slug, 'assets', id)}/actions/depreciate`,
+        'POST',
+        { period },
+        lease,
+      )
+    },
+
+    disposeAsset(slug, id, payload, lease) {
+      return json<AssetDisposalResult>(
+        `${documentPath(slug, 'assets', id)}/actions/dispose`,
+        'POST',
+        payload,
+        lease,
+      )
+    },
+
+    getProfitAndLoss(slug, from, to) {
+      const query = new URLSearchParams({ from, to })
+      return request<ProfitAndLossReport>(
+        `${companyBase(slug)}/reports/profit-and-loss?${query.toString()}`,
+      )
+    },
+
+    getBalanceSheet(slug, asOf) {
+      const query = new URLSearchParams({ as_of: asOf })
+      return request<BalanceSheetReport>(
+        `${companyBase(slug)}/reports/balance-sheet?${query.toString()}`,
+      )
+    },
+  }
+}
+
+async function readPayload(response: Response): Promise<unknown> {
+  const text = await response.text()
+  if (!text) {
+    return null
+  }
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return text
+  }
+}
+
+function errorMessage(payload: unknown, status: number): string {
+  if (payload && typeof payload === 'object' && 'message' in payload) {
+    const message = (payload as { message?: unknown }).message
+    if (typeof message === 'string' && message.trim()) {
+      return message
+    }
+  }
+  if (typeof payload === 'string' && payload.trim()) {
+    return payload
+  }
+  return `Reports request failed (${status}).`
+}
+
+/** Default client bound to the same-origin staff session. */
+export const reportsApi: ReportsApi = createReportsApi()

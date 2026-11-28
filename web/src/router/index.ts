@@ -1,0 +1,108 @@
+import { createRouter, createWebHistory, type Router, type RouterHistory } from 'vue-router'
+import { isCompanySlug, type Audience } from '@/auth/constants'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe, validateSession } from '@/auth/session'
+import type { AuthFailure } from '@/auth/types'
+import { safeInternalPath } from '@/format'
+import { applyLocale, i18n } from '@/i18n'
+import { routes } from './routes'
+
+/** Staff routes whose first segment is a company slug and require membership. */
+const COMPANY_ROUTES = new Set([
+  'staff-home',
+  'contacts',
+  'quickbooks-import',
+  'banking',
+  'banking-register',
+  'banking-transfers',
+  'banking-reconcile',
+  'banking-reconciliation-show',
+  'banking-rules',
+  'banking-statement-imports',
+  'banking-statement-import',
+  'banking-import-legacy',
+  'inventory',
+  'accounting-accounts',
+  'accounting-journals',
+  'journal-entry-templates',
+  'journal-entry-templates-create',
+  'journal-entry-templates-edit',
+  'accounting-assets',
+  'payroll',
+  'tax-returns',
+  'sales-invoices',
+  'sales-credit-memos',
+  'purchases-bills',
+  'expenses',
+  'expenses-create',
+  'expenses-show',
+  'expenses-edit',
+  'reports-aging',
+  'reports-statements',
+  'reports-trial-balance',
+  'settings-currencies',
+])
+
+export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
+  const router = createRouter({
+    history,
+    routes,
+  })
+
+  router.beforeEach(async (to) => {
+    if (to.meta.audience !== 'staff') {
+      return true
+    }
+
+    try {
+      const previous = cachedMe('staff')
+      const me = await validateSession('staff')
+      if (previous?.id !== me.id && (me.locale === 'en' || me.locale === 'fr')) {
+        applyLocale(me.locale)
+      }
+      if (to.name === 'legal-accept') {
+        return me.outstandingLegal?.length ? true : { name: 'companies' }
+      }
+      if (me.outstandingLegal?.length) {
+        return { name: 'legal-accept', query: { from: to.fullPath } }
+      }
+      if (typeof to.name === 'string' && COMPANY_ROUTES.has(to.name)) {
+        const slug = typeof to.params.company === 'string' ? to.params.company : ''
+        if (!isCompanySlug(slug)) {
+          return { name: 'not-found' }
+        }
+        if (!companyBySlug(me, slug)) {
+          return { name: 'companies', query: { unavailable: '1' } }
+        }
+      }
+      return true
+    } catch (err) {
+      const failure = asFailure(err)
+      if (failure.code === 'network' || failure.code === 'unexpected') {
+        const from = safeInternalPath(to.fullPath)
+        return { name: 'session-error', query: from ? { from } : { audience: 'staff' satisfies Audience } }
+      }
+      if (failure.code === 'forbidden') {
+        return { name: 'staff-login', query: { notice: 'unavailable' } }
+      }
+      return { name: 'staff-login' }
+    }
+  })
+
+  router.afterEach((to) => {
+    if (typeof document === 'undefined') {
+      return
+    }
+    const key = typeof to.meta.title === 'string' ? to.meta.title : 'appName'
+    document.title = `${String(i18n.global.t(key))} · Juniper Tally`
+  })
+
+  return router
+}
+
+function asFailure(err: unknown): AuthFailure {
+  if (err && typeof err === 'object' && 'code' in err && 'status' in err) {
+    return err as AuthFailure
+  }
+  return { code: 'unexpected', status: 0, message: '' }
+}

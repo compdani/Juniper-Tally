@@ -1,0 +1,478 @@
+package ledger_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/audit"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+func TestInventoryCategoriesAndItems(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+
+	if _, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{Name: "   "}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("blank category err = %v", err)
+	}
+	if _, err := svc.SaveItemCategory(ctx, env.salesActor, env.company.Id, ledger.ItemCategoryInput{Name: "Parts"}); !errors.Is(err, access.ErrSectionForbidden) {
+		t.Fatalf("sales category err = %v", err)
+	}
+	first, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{Name: "  Widgets  "})
+	if err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	if first.ID != 1 || first.Name != "Widgets" || first.Updated == "" {
+		t.Fatalf("category = %+v", first)
+	}
+	if _, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{Name: "widgets"}); !errors.Is(err, ledger.ErrInventoryConflict) {
+		t.Fatalf("duplicate category err = %v", err)
+	}
+
+	asset := env.insertAccount(t, env.company, 9101400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	income := env.insertAccount(t, env.company, 9104000, "4000", "Sales", "income", "income", "credit", false)
+	cogs := env.insertAccount(t, env.company, 9105000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	otherAsset := env.insertAccount(t, env.other, 9101401, "1400", "Other Inventory", "asset", "inventory", "debit", true)
+	_ = asset
+
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: " ", Type: "inventory", TrackInventory: true, Active: true,
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("blank item err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Bad Type", Type: "discount", Active: true,
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("bad type err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		ExpectedUpdated: "2020-01-01 00:00:00.000Z",
+		Name:            "Too Soon", Type: "service", Active: true,
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("create expected_updated err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Missing Category", Type: "inventory", TrackInventory: true, ItemCategoryID: 99, Active: true,
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("missing category err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Foreign Asset", Type: "inventory", TrackInventory: true, Active: true,
+		InventoryAssetAccountID: publicID(t, otherAsset),
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("foreign account err = %v", err)
+	}
+
+	created, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "  Bolt  ", SKU: " B-1 ", Type: "inventory", TrackInventory: true, Active: true,
+		ItemCategoryID: first.ID, InventoryAssetAccountID: publicID(t, asset),
+		IncomeAccountID: publicID(t, income), COGSAccountID: publicID(t, cogs),
+		DefaultPriceCents: 1250, ReorderPoint: "2.50", Description: "Hex bolt",
+	})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	if created.ID != 1 || created.Name != "Bolt" || created.SKU != "B-1" || created.Type != "inventory" ||
+		!created.TrackInventory || !created.Active || created.QtyOnHand != "0" || created.AvgCostCents != 0 ||
+		created.ItemCategoryID != first.ID || created.InventoryAssetAccountID != publicID(t, asset) ||
+		created.DefaultPriceCents != 1250 || created.ReorderPoint != "2.5" || created.Updated == "" {
+		t.Fatalf("item = %+v", created)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Second", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
+	}); !errors.Is(err, ledger.ErrInventoryConflict) {
+		t.Fatalf("duplicate sku err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.otherActor, env.company.Id, ledger.ItemInput{
+		ID: created.ID, ExpectedUpdated: created.Updated, Name: "Hijack", Type: "service", Active: true,
+	}); !errors.Is(err, access.ErrAccessDenied) {
+		t.Fatalf("cross-tenant update err = %v", err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		ID: 999, ExpectedUpdated: created.Updated, Name: "Missing", Type: "service", Active: true,
+	}); !errors.Is(err, ledger.ErrItemNotFound) {
+		t.Fatalf("missing item err = %v", err)
+	}
+
+	renamed, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		ID: created.ID, ExpectedUpdated: created.Updated,
+		Name: "Carriage Bolt", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
+		ItemCategoryID: first.ID, InventoryAssetAccountID: publicID(t, asset),
+		IncomeAccountID: publicID(t, income), COGSAccountID: publicID(t, cogs),
+		DefaultPriceCents: 1250, ReorderPoint: "2.5", Description: "Hex bolt",
+	})
+	if err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if renamed.Name != "Carriage Bolt" || renamed.Updated == created.Updated {
+		t.Fatalf("rename = %+v", renamed)
+	}
+	unchanged, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		ID: created.ID, ExpectedUpdated: "1999-01-01 00:00:00.000Z",
+		Name: "Carriage Bolt", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
+		ItemCategoryID: first.ID, InventoryAssetAccountID: publicID(t, asset),
+		IncomeAccountID: publicID(t, income), COGSAccountID: publicID(t, cogs),
+		DefaultPriceCents: 1250, ReorderPoint: "2.5", Description: "Hex bolt",
+	})
+	if err != nil || unchanged.Updated != renamed.Updated {
+		t.Fatalf("unchanged stale update = %+v, err=%v", unchanged, err)
+	}
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		ID: created.ID, ExpectedUpdated: created.Updated,
+		Name: "Stale Name", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
+	}); !errors.Is(err, ledger.ErrInventoryConflict) {
+		t.Fatalf("stale update err = %v", err)
+	}
+	if got := itemByPublicID(t, env.app, env.company.Id, created.ID).GetString("name"); got != "Carriage Bolt" {
+		t.Fatalf("stale update stored %q", got)
+	}
+}
+
+func TestInventoryFIFOLayersVoidAndShortage(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9201400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	offset := env.insertAccount(t, env.company, 9205000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	item := mustInventoryItem(t, svc, env, asset)
+
+	inbound, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-01",
+		Reason:         "count_correction",
+		Notes:          "opening layers",
+		Lines: []ledger.StockAdjustmentLineInput{
+			{ItemID: item.ID, QtyChange: "5", UnitCostCents: inventoryCents(100)},
+			{ItemID: item.ID, QtyChange: "5", UnitCostCents: inventoryCents(300)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create inbound: %v", err)
+	}
+	posted, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, inbound.ID, publicID(t, offset))
+	if err != nil {
+		t.Fatalf("post inbound: %v", err)
+	}
+	if posted.Status != "posted" || posted.JournalEntryID == 0 || len(posted.Lines) != 2 ||
+		posted.Lines[0].ValueCents != 500 || posted.Lines[1].ValueCents != 1500 {
+		t.Fatalf("posted inbound = %+v", posted)
+	}
+	layers := stockLayers(t, env.app, env.company.Id, itemRecordID(t, env.app, env.company.Id, item.ID))
+	if len(layers) != 2 || layers[0].GetString("layer_date") != layers[1].GetString("layer_date") ||
+		layers[0].GetString("qty_remaining") != "5" || int64(layers[0].GetFloat("unit_cost_cents")) != 100 ||
+		layers[1].GetString("qty_remaining") != "5" || int64(layers[1].GetFloat("unit_cost_cents")) != 300 ||
+		int64(layers[0].GetFloat("sequence_order")) >= int64(layers[1].GetFloat("sequence_order")) {
+		t.Fatalf("same-day layers = %s @ %v seq %v, %s @ %v seq %v",
+			layers[0].GetString("qty_remaining"), layers[0].GetFloat("unit_cost_cents"), layers[0].GetFloat("sequence_order"),
+			layers[1].GetString("qty_remaining"), layers[1].GetFloat("unit_cost_cents"), layers[1].GetFloat("sequence_order"))
+	}
+
+	beforeMoves := countCompanyRows(t, env.app, ledger.CollectionStockMovements, env.company.Id)
+	beforeJournals := countCompanyRows(t, env.app, ledger.CollectionJournalEntries, env.company.Id)
+	shortage, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-02",
+		Reason:         "shrinkage",
+		Lines: []ledger.StockAdjustmentLineInput{
+			{ItemID: item.ID, QtyChange: "-11"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create shortage: %v", err)
+	}
+	if _, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, shortage.ID, publicID(t, offset)); !errors.Is(err, ledger.ErrInsufficientStock) {
+		t.Fatalf("shortage err = %v", err)
+	}
+	if got := countCompanyRows(t, env.app, ledger.CollectionStockMovements, env.company.Id); got != beforeMoves {
+		t.Fatalf("shortage left movements %d, want %d", got, beforeMoves)
+	}
+	if got := countCompanyRows(t, env.app, ledger.CollectionJournalEntries, env.company.Id); got != beforeJournals {
+		t.Fatalf("shortage left journals %d, want %d", got, beforeJournals)
+	}
+	if got := itemByPublicID(t, env.app, env.company.Id, item.ID).GetString("qty_on_hand"); got != "10" {
+		t.Fatalf("shortage qty = %q", got)
+	}
+	if got := adjustmentStatus(t, env.app, env.company.Id, shortage.ID); got != "draft" {
+		t.Fatalf("shortage status = %q", got)
+	}
+
+	outbound, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-01",
+		Reason:         "damage",
+		Lines: []ledger.StockAdjustmentLineInput{
+			{ItemID: item.ID, QtyChange: "-6"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create outbound: %v", err)
+	}
+	consumed, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, outbound.ID, publicID(t, offset))
+	if err != nil {
+		t.Fatalf("post outbound: %v", err)
+	}
+	if consumed.Lines[0].ValueCents != -800 {
+		t.Fatalf("outbound value = %+v", consumed.Lines[0])
+	}
+	outs := stockMovements(t, env.app, env.company.Id, "out")
+	if len(outs) != 2 || int64(outs[0].GetFloat("unit_cost_cents")) != 100 || outs[0].GetString("qty_change") != "-5" ||
+		int64(outs[1].GetFloat("unit_cost_cents")) != 300 || outs[1].GetString("qty_change") != "-1" {
+		t.Fatalf("fifo slices = %q @ %v, %q @ %v",
+			outs[0].GetString("qty_change"), outs[0].GetFloat("unit_cost_cents"),
+			outs[1].GetString("qty_change"), outs[1].GetFloat("unit_cost_cents"))
+	}
+	layers = stockLayers(t, env.app, env.company.Id, itemRecordID(t, env.app, env.company.Id, item.ID))
+	if layers[0].GetString("qty_remaining") != "0" || layers[1].GetString("qty_remaining") != "4" {
+		t.Fatalf("consumed layers %s and %s", layers[0].GetString("qty_remaining"), layers[1].GetString("qty_remaining"))
+	}
+
+	if _, err := svc.VoidStockAdjustment(ctx, env.actor, env.company.Id, inbound.ID); !errors.Is(err, ledger.ErrInventoryConflict) {
+		t.Fatalf("void consumed inbound err = %v", err)
+	}
+	if got := adjustmentStatus(t, env.app, env.company.Id, inbound.ID); got != "posted" {
+		t.Fatalf("inbound status after rejected void = %q", got)
+	}
+	layers = stockLayers(t, env.app, env.company.Id, itemRecordID(t, env.app, env.company.Id, item.ID))
+	if layers[0].GetString("qty_remaining") != "0" || layers[1].GetString("qty_remaining") != "4" {
+		t.Fatalf("rejected void changed layers %s and %s", layers[0].GetString("qty_remaining"), layers[1].GetString("qty_remaining"))
+	}
+
+	voided, err := svc.VoidStockAdjustment(ctx, env.actor, env.company.Id, outbound.ID)
+	if err != nil {
+		t.Fatalf("void outbound: %v", err)
+	}
+	if voided.Status != "voided" || voided.VoidedAt == "" {
+		t.Fatalf("voided outbound = %+v", voided)
+	}
+	layers = stockLayers(t, env.app, env.company.Id, itemRecordID(t, env.app, env.company.Id, item.ID))
+	if layers[0].GetString("qty_remaining") != "5" || layers[1].GetString("qty_remaining") != "5" {
+		t.Fatalf("restored layers %s and %s", layers[0].GetString("qty_remaining"), layers[1].GetString("qty_remaining"))
+	}
+	// The void's reversal is dated on the company's current date (Laravel's
+	// JournalPoster::void), so value as of a date after it.
+	report, err := svc.InventoryValuation(ctx, env.actor, env.company.Id, time.Now().AddDate(0, 0, 2).Format(time.DateOnly))
+	if err != nil {
+		t.Fatalf("valuation: %v", err)
+	}
+	if report.DifferenceCents != 0 || report.LedgerInventoryBalanceCents != 2000 || report.TotalValuationCents != 2000 {
+		t.Fatalf("valuation = %+v", report)
+	}
+	if len(report.Items) != 1 || report.Items[0].QtyOnHand != "10" || len(report.Items[0].Layers) != 2 {
+		t.Fatalf("valuation item = %+v", report.Items)
+	}
+	assertInventoryIntegrity(t, env)
+}
+
+func TestInventoryWeightedAverageAndValuation(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	env.company.Set("inventory_costing_method", "weighted_average")
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+	asset := env.insertAccount(t, env.company, 9301400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	offset := env.insertAccount(t, env.company, 9305000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	item := mustInventoryItem(t, svc, env, asset)
+
+	for _, line := range []struct {
+		qty  string
+		cost int64
+	}{
+		{"10", 100},
+		{"10", 300},
+	} {
+		draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+			AdjustmentDate: "2026-11-03",
+			Reason:         "opening_balance",
+			Lines: []ledger.StockAdjustmentLineInput{
+				{ItemID: item.ID, QtyChange: line.qty, UnitCostCents: inventoryCents(line.cost)},
+			},
+		})
+		if err != nil {
+			t.Fatalf("create receipt %s: %v", line.qty, err)
+		}
+		if _, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, draft.ID, publicID(t, offset)); err != nil {
+			t.Fatalf("post receipt %s: %v", line.qty, err)
+		}
+	}
+	stored := itemByPublicID(t, env.app, env.company.Id, item.ID)
+	if stored.GetString("qty_on_hand") != "20" || int64(stored.GetFloat("avg_cost_cents")) != 200 {
+		t.Fatalf("weighted average after receipts qty=%q avg=%v", stored.GetString("qty_on_hand"), stored.GetFloat("avg_cost_cents"))
+	}
+
+	issue, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-04",
+		Reason:         "shrinkage",
+		Lines:          []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "-4"}},
+	})
+	if err != nil {
+		t.Fatalf("create issue: %v", err)
+	}
+	posted, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, issue.ID, publicID(t, offset))
+	if err != nil {
+		t.Fatalf("post issue: %v", err)
+	}
+	if posted.Lines[0].ValueCents != -800 {
+		t.Fatalf("weighted issue value = %d", posted.Lines[0].ValueCents)
+	}
+	stored = itemByPublicID(t, env.app, env.company.Id, item.ID)
+	if stored.GetString("qty_on_hand") != "16" || int64(stored.GetFloat("avg_cost_cents")) != 200 {
+		t.Fatalf("weighted average after issue qty=%q avg=%v", stored.GetString("qty_on_hand"), stored.GetFloat("avg_cost_cents"))
+	}
+	layers := stockLayers(t, env.app, env.company.Id, stored.Id)
+	if len(layers) != 2 || layers[0].GetString("qty_remaining") != "6" || layers[1].GetString("qty_remaining") != "10" {
+		t.Fatalf("weighted layers remaining %s and %s", layers[0].GetString("qty_remaining"), layers[1].GetString("qty_remaining"))
+	}
+
+	report, err := svc.InventoryValuation(ctx, env.actor, env.company.Id, "2026-11-26")
+	if err != nil {
+		t.Fatalf("valuation: %v", err)
+	}
+	if report.CostingMethod != "weighted_average" || report.DifferenceCents != 0 ||
+		report.TotalValuationCents != 3200 || report.LedgerInventoryBalanceCents != 3200 {
+		t.Fatalf("valuation = %+v", report)
+	}
+	if report.Items[0].AvgCostCents != 200 || report.Items[0].QtyOnHand != "16" || report.Items[0].TotalValueCents != 3200 {
+		t.Fatalf("valuation item = %+v", report.Items[0])
+	}
+	historical, err := svc.InventoryValuation(ctx, env.actor, env.company.Id, "2026-11-03")
+	if err != nil || historical.TotalValuationCents != 4000 || historical.DifferenceCents != 0 || len(historical.Items) != 1 || historical.Items[0].QtyOnHand != "20" {
+		t.Fatalf("historical valuation = %+v, err=%v", historical, err)
+	}
+	movements, err := svc.StockHistory(ctx, env.actor, env.company.Id, item.ID, "2026-11-04", "2026-11-04")
+	if err != nil || len(movements) != 1 || movements[0].QuantityAfter != "16" || movements[0].ValueAfter != 3200 {
+		t.Fatalf("historical movement with running balances = %+v, err=%v", movements, err)
+	}
+	assertInventoryIntegrity(t, env)
+}
+
+func mustInventoryItem(t *testing.T, svc *ledger.Service, env *accountEnv, asset *core.Record) ledger.ItemResult {
+	t.Helper()
+	item, err := svc.SaveItem(context.Background(), env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Widget", SKU: "W-1", Type: "inventory", TrackInventory: true, Active: true,
+		InventoryAssetAccountID: publicID(t, asset),
+	})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	return item
+}
+
+func inventoryCents(v int64) *int64 { return &v }
+
+func publicID(t *testing.T, rec *core.Record) int64 {
+	t.Helper()
+	return int64(rec.GetFloat("public_id"))
+}
+
+func itemByPublicID(t *testing.T, app core.App, companyID string, publicID int64) *core.Record {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter(ledger.CollectionItems, "company = {:company} && public_id = {:id}", dbx.Params{
+		"company": companyID, "id": publicID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func itemRecordID(t *testing.T, app core.App, companyID string, publicID int64) string {
+	t.Helper()
+	return itemByPublicID(t, app, companyID, publicID).Id
+}
+
+func stockLayers(t *testing.T, app core.App, companyID, itemID string) []*core.Record {
+	t.Helper()
+	recs, err := app.FindRecordsByFilter(ledger.CollectionStockLayers, "company = {:company} && item = {:item}", "layer_date,sequence_order,public_id", 50, 0, dbx.Params{
+		"company": companyID, "item": itemID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recs
+}
+
+func stockMovements(t *testing.T, app core.App, companyID, movementType string) []*core.Record {
+	t.Helper()
+	recs, err := app.FindRecordsByFilter(ledger.CollectionStockMovements, "company = {:company} && movement_type = {:type}", "sequence_order,public_id", 50, 0, dbx.Params{
+		"company": companyID, "type": movementType,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recs
+}
+
+func countCompanyRows(t *testing.T, app core.App, collection, companyID string) int {
+	t.Helper()
+	recs, err := app.FindRecordsByFilter(collection, "company = {:company}", "public_id", 500, 0, dbx.Params{"company": companyID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(recs)
+}
+
+func adjustmentStatus(t *testing.T, app core.App, companyID string, publicID int64) string {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter(ledger.CollectionStockAdjustments, "company = {:company} && public_id = {:id}", dbx.Params{
+		"company": companyID, "id": publicID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec.GetString("status")
+}
+
+func assertInventoryIntegrity(t *testing.T, env *accountEnv) {
+	t.Helper()
+	integrity, err := ledger.CheckIntegrity(context.Background(), env.app, env.company.Id)
+	if err != nil || !integrity.OK {
+		t.Fatalf("integrity = %+v, err=%v", integrity, err)
+	}
+	report, err := audit.Verify(env.app, env.company.Id)
+	if err != nil || !report.OK || report.CheckedRows == 0 {
+		t.Fatalf("audit = %+v, err=%v", report, err)
+	}
+}
+
+func TestInventoryBundleComponentsBlockUnsupportedStockSales(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9401400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	income := env.insertAccount(t, env.company, 9404000, "4000", "Sales", "income", "income", "credit", false)
+	stock := mustInventoryItem(t, svc, env, asset)
+	service, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{Name: "Service", Type: "service", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := []ledger.ItemComponentInput{{ItemID: stock.ID, Quantity: "2.50"}, {ItemID: service.ID, Quantity: "1"}}
+	input := ledger.ItemInput{Name: "Bundle", Type: "bundle", Active: true, IncomeAccountID: publicID(t, income), Components: &components}
+	bundle, err := svc.SaveItem(ctx, env.actor, env.company.Id, input)
+	if err != nil || len(bundle.Components) != 2 || bundle.Components[0].Quantity != "2.5" || !bundle.Components[0].TrackInventory || bundle.Components[1].ItemID != service.ID {
+		t.Fatalf("bundle = %+v, err=%v", bundle, err)
+	}
+
+	contact := insertTaxContact(t, env, env.company, 9400001, "Bundle Buyer", true, false)
+	if _, err := svc.SaveInvoice(ctx, env.actor, env.company.Id, ledger.InvoiceInput{
+		ContactID: contact.GetInt64("public_id"), InvoiceDate: "2026-11-03",
+		Lines: []ledger.DocumentLineInput{{ItemID: bundle.ID, Quantity: "1", UnitPriceCents: 10000}},
+	}); !errors.Is(err, ledger.ErrInventoryTrackedSale) {
+		t.Fatalf("bundle with stocked component: %v", err)
+	}
+	input.ID, input.ExpectedUpdated = bundle.ID, bundle.Updated
+	components[0].ItemID = bundle.ID
+	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, input); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("recursive bundle: %v", err)
+	}
+	native := itemByPublicID(t, env.app, env.company.Id, bundle.ID)
+	retained, err := ledger.LoadItemComponents(env.app, env.company.Id, native.Id)
+	if err != nil || len(retained) != 2 || retained[0].ItemID != stock.ID {
+		t.Fatalf("components after rejected edit: %+v, err=%v", retained, err)
+	}
+}

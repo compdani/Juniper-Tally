@@ -1,0 +1,191 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+const accountsPath = APIPrefix + "/companies/{slug}/accounts"
+
+// RegisterAccountRoutes exposes the company chart to authorized staff.
+func RegisterAccountRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+	r.GET(accountsPath, func(e *core.RequestEvent) error {
+		return listAccounts(e, policy)
+	})
+	r.POST(accountsPath, func(e *core.RequestEvent) error {
+		return saveAccount(e, policy, service, true)
+	})
+	r.PUT(accountsPath+"/{id}", func(e *core.RequestEvent) error {
+		return saveAccount(e, policy, service, false)
+	})
+}
+
+func saveAccount(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+	// The staff chart form may set or clear the optional default tax code. The
+	// shared ledger input keeps these fields out of JSON so v1 can report an
+	// omitted value separately; unwrap the pointer here.
+	var body struct {
+		ledger.AccountInput
+		DefaultTaxCodeID *int64 `json:"default_tax_code_id"`
+	}
+	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, 1<<20)
+	decoder := json.NewDecoder(e.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || body.ID != 0 {
+		return e.BadRequestError("Submit one valid account without a body ID.", nil)
+	}
+	input := body.AccountInput
+	if body.DefaultTaxCodeID != nil {
+		if *body.DefaultTaxCodeID < 0 {
+			return e.BadRequestError("The selected default tax code is invalid.", nil)
+		}
+		input.DefaultTaxCodeSet = true
+		input.DefaultTaxCodeID = *body.DefaultTaxCodeID
+	}
+	status := http.StatusCreated
+	if !create {
+		input.ID, err = positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested account wasn't found.", nil)
+		}
+		status = http.StatusOK
+	}
+	result, err := service.SaveAccount(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	switch {
+	case err == nil:
+		return e.JSON(status, struct {
+			ledger.AccountResult
+			RecordID         string `json:"record_id"`
+			DefaultTaxCodeID int64  `json:"default_tax_code_id"`
+		}{result, accountRecordID(e.App, tenant.Company.Id, result.ID), accountDefaultTaxPublicID(e.App, tenant.Company.Id, result.ID)})
+	case errors.Is(err, ledger.ErrInvalidAccount):
+		return e.BadRequestError("The account contains invalid fields or an invalid parent link.", nil)
+	case errors.Is(err, ledger.ErrAccountNotFound):
+		return e.NotFoundError("The requested account wasn't found.", nil)
+	case errors.Is(err, ledger.ErrAccountConflict):
+		return e.Error(http.StatusConflict, "The account changed or the code is already in use.", nil)
+	default:
+		return access.ToAPIError(e, err)
+	}
+}
+
+type accountSummary struct {
+	ID          int64        `db:"id" json:"id"`
+	RecordID    string       `db:"record_id" json:"record_id"`
+	ParentID    int64        `db:"parent_id" json:"parent_id"`
+	Code        string       `db:"code" json:"code"`
+	Name        string       `db:"name" json:"name"`
+	Type        string       `db:"type" json:"type"`
+	Subtype     string       `db:"subtype" json:"subtype"`
+	Normal      string       `db:"normal_balance" json:"normal_balance"`
+	Description string       `db:"description" json:"description"`
+	Active      bool         `db:"active" json:"active"`
+	System      bool         `db:"system" json:"system"`
+	Balance     ledger.Cents `db:"balance_cents" json:"balance_cents"`
+	Currency    string       `db:"currency_code" json:"currency_code,omitempty"`
+	DefaultTax  int64        `db:"default_tax_code_id" json:"default_tax_code_id"`
+	Updated     string       `db:"updated" json:"updated"`
+}
+
+func listAccounts(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+
+	const defaultLimit = 50
+	limit := int64(defaultLimit)
+	if raw := e.Request.URL.Query().Get("limit"); raw != "" {
+		limit, err = positivePublicID(raw)
+		if err != nil || limit > 100 {
+			return e.BadRequestError("The limit must be between 1 and 100.", nil)
+		}
+	}
+	var after int64
+	if raw := e.Request.URL.Query().Get("after"); raw != "" {
+		after, err = positivePublicID(raw)
+		if err != nil {
+			return e.BadRequestError("Use a valid account ID as the cursor.", nil)
+		}
+	}
+	items := make([]accountSummary, 0)
+	err = e.App.DB().NewQuery(`
+		SELECT account.public_id AS id, account.id AS record_id,
+		       COALESCE(parent.public_id, 0) AS parent_id,
+		       account.code, account.name, account.type, account.subtype, account.normal_balance,
+		       account.description, account.is_active AS active, account.is_system AS system,
+		       account.balance_cents, account.currency_code,
+		       COALESCE(tax.public_id, 0) AS default_tax_code_id, account.updated
+		FROM accounts AS account
+		LEFT JOIN accounts AS parent
+		  ON parent.id = account.parent AND parent.company = account.company
+		 AND parent.deleted_at = ''
+		LEFT JOIN tax_codes AS tax
+		  ON tax.id = account.default_tax_code AND tax.company = account.company
+		WHERE account.company = {:company} AND account.deleted_at = ''
+		  AND account.public_id > {:after}
+		ORDER BY account.public_id
+		LIMIT {:limit}
+	`).Bind(dbx.Params{
+		"company": tenant.Company.Id,
+		"after":   after,
+		"limit":   limit + 1,
+	}).WithContext(e.Request.Context()).All(&items)
+	if err != nil {
+		return e.InternalServerError("Couldn't load the chart of accounts.", err)
+	}
+	var nextAfter *int64
+	if int64(len(items)) > limit {
+		items = items[:limit]
+		next := items[len(items)-1].ID
+		nextAfter = &next
+	}
+	return e.JSON(http.StatusOK, struct {
+		Items     []accountSummary `json:"items"`
+		NextAfter *int64           `json:"next_after"`
+	}{items, nextAfter})
+}
+
+// accountRecordID returns the native PocketBase id for an account public id.
+// The staff chart uses it to acquire the shared edit lease.
+func accountRecordID(app core.App, companyID string, publicID int64) string {
+	rec, err := app.FindFirstRecordByFilter("accounts",
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": companyID, "id": publicID})
+	if err != nil {
+		return ""
+	}
+	return rec.Id
+}
+
+// accountDefaultTaxPublicID projects the optional default tax-code relation for
+// the staff chart form. Unknown or deleted codes project as zero.
+func accountDefaultTaxPublicID(app core.App, companyID string, publicID int64) int64 {
+	rec, err := app.FindFirstRecordByFilter("accounts",
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": companyID, "id": publicID})
+	if err != nil {
+		return 0
+	}
+	taxRecordID := rec.GetString("default_tax_code")
+	if taxRecordID == "" {
+		return 0
+	}
+	tax, err := app.FindRecordById("tax_codes", taxRecordID)
+	if err != nil || tax.GetString("company") != companyID {
+		return 0
+	}
+	return int64(tax.GetFloat("public_id"))
+}

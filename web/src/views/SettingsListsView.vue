@@ -1,0 +1,837 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import type { EditLocksApi } from '@/editlock/api'
+import { inventoryApi, type InventoryApi } from '@/inventory/api'
+import {
+  referenceListsApi,
+  ReferenceListsApiError,
+  type AssetCategoryRow,
+  type ItemCategoryRow,
+  type ItemRow,
+  type PaymentMethodRow,
+  type PaymentTermRow,
+  type ReferenceListKind,
+  type ReferenceListPayload,
+  type ReferenceListsApi,
+  type TaxAgencyRow,
+  type TaxCodeRow,
+} from '@/reference/api'
+
+type Row =
+  | PaymentTermRow
+  | PaymentMethodRow
+  | TaxAgencyRow
+  | TaxCodeRow
+  | ItemCategoryRow
+  | AssetCategoryRow
+  | ItemRow
+
+const props = defineProps<{
+  api?: ReferenceListsApi
+  locks?: EditLocksApi
+  accountsApi?: AccountingApi
+  inventory?: InventoryApi
+}>()
+const api = props.api ?? referenceListsApi
+const accountsApi = props.accountsApi ?? accountingApi
+const inventory = props.inventory ?? inventoryApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+const tabs: { kind: ReferenceListKind; labelKey: string }[] = [
+  { kind: 'payment-terms', labelKey: 'listsPaymentTerms' },
+  { kind: 'payment-methods', labelKey: 'listsPaymentMethods' },
+  { kind: 'tax-agencies', labelKey: 'listsTaxAgencies' },
+  { kind: 'tax-codes', labelKey: 'listsTaxCodes' },
+  { kind: 'item-categories', labelKey: 'listsItemCategories' },
+  { kind: 'asset-categories', labelKey: 'listsAssetCategories' },
+  { kind: 'items', labelKey: 'listsItems' },
+]
+
+const lockResources: Partial<Record<ReferenceListKind, string>> = {
+  'payment-terms': 'payment_terms',
+  'payment-methods': 'payment_methods',
+  'tax-agencies': 'tax_agencies',
+  'tax-codes': 'tax_codes',
+  'asset-categories': 'asset_categories',
+}
+
+function initialKind(): ReferenceListKind {
+  const requested = typeof route.query.tab === 'string' ? route.query.tab : ''
+  return tabs.some((tab) => tab.kind === requested)
+    ? (requested as ReferenceListKind)
+    : 'payment-terms'
+}
+
+const active = ref<ReferenceListKind>(initialKind())
+const rows = ref<Row[]>([])
+const loading = ref(false)
+const loadError = ref('')
+const statusText = ref('')
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    formError.value = err instanceof Error ? err.message : t('listsUnexpectedError')
+  },
+})
+
+interface DisplayRow {
+  key: string
+  row: Row
+  code: string
+  name: string
+  days: string
+  rate: string
+  agency: string
+  recoverable: string
+  sku: string
+  status: string
+}
+
+const agencies = ref<TaxAgencyRow[]>([])
+const agencyName = computed(() => new Map(agencies.value.map((a) => [a.id, a.name])))
+
+const displayRows = computed<DisplayRow[]>(() =>
+  rows.value.map((row) => {
+    const base: DisplayRow = {
+      key: `${active.value}-${row.id}`,
+      row,
+      code: '',
+      name: row.name,
+      days: '',
+      rate: '',
+      agency: '',
+      recoverable: '',
+      sku: '',
+      status: '—',
+    }
+    if ('is_active' in row) {
+      base.status = row.is_active ? t('listsActive') : t('listsInactive')
+    }
+    if ('days' in row) {
+      base.days = String(row.days)
+    }
+    if ('code' in row) {
+      base.code = row.code
+      base.rate = `${row.rate}%`
+      base.recoverable = row.is_recoverable ? t('listsYes') : t('listsNo')
+      base.agency = agencyName.value.get(row.agency_id) ?? ''
+    }
+    if ('sku' in row) {
+      base.sku = row.sku
+    }
+    return base
+  }),
+)
+
+function describe(err: unknown): string {
+  if (err instanceof ReferenceListsApiError) {
+    return err.status === 0 ? t('listsNetworkError') : err.message || t('listsUnexpectedError')
+  }
+  return err instanceof Error && err.message ? err.message : t('listsUnexpectedError')
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  statusText.value = ''
+  rows.value = []
+  try {
+    const response = await api.get<Row>(slug.value, active.value)
+    rows.value = response.items
+    if (active.value === 'tax-codes' || active.value === 'tax-agencies') {
+      await loadAgencies()
+    }
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadAgencies(): Promise<void> {
+  try {
+    const response = await api.get<TaxAgencyRow>(slug.value, 'tax-agencies')
+    agencies.value = response.items
+  } catch {
+    // The agency picker stays empty; the code editor still works.
+  }
+}
+
+const accounts = ref<AccountSummary[]>([])
+const activeAccounts = computed(() => accounts.value.filter((account) => account.active))
+const fixedAssetAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.subtype === 'fixed_asset'),
+)
+const expenseAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'expense'))
+const liabilityAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'liability'))
+
+function withSelected(options: AccountSummary[], selected: number): AccountSummary[] {
+  if (!selected || options.some((account) => account.id === selected)) {
+    return options
+  }
+  const current = accounts.value.find((account) => account.id === selected)
+  return current ? [...options, current] : options
+}
+
+const assetAccountOptions = computed(() => withSelected(fixedAssetAccounts.value, form.assetAccountId))
+const accumAccountOptions = computed(() => withSelected(fixedAssetAccounts.value, form.accumAccountId))
+const expenseAccountOptions = computed(() => withSelected(expenseAccounts.value, form.expenseAccountId))
+
+async function loadAccounts(): Promise<void> {
+  if (accounts.value.length) {
+    return
+  }
+  try {
+    accounts.value = await accountsApi.listAllAccounts(slug.value)
+  } catch {
+    // Account pickers are optional until the chart loads.
+  }
+}
+
+// Editor state
+interface EditorState {
+  id: number
+  recordId: string
+  name: string
+  days: number
+  isActive: boolean
+  isCheque: boolean
+  isCard: boolean
+  registration: string
+  payableAccountId: number
+  code: string
+  rate: string
+  agencyId: number
+  appliesTo: string
+  isRecoverable: boolean
+  description: string
+  assetAccountId: number
+  accumAccountId: number
+  expenseAccountId: number
+  usefulLife: number
+}
+
+const editorOpen = ref(false)
+const formError = ref('')
+const fieldErrors = ref<Record<string, string[]>>({})
+const saving = ref(false)
+const editing = ref<Row | null>(null)
+const pending = ref<Row | null>(null)
+const form = reactive<EditorState>({
+  id: 0,
+  recordId: '',
+  name: '',
+  days: 30,
+  isActive: true,
+  isCheque: false,
+  isCard: false,
+  registration: '',
+  payableAccountId: 0,
+  code: '',
+  rate: '',
+  agencyId: 0,
+  appliesTo: 'both',
+  isRecoverable: true,
+  description: '',
+  assetAccountId: 0,
+  accumAccountId: 0,
+  expenseAccountId: 0,
+  usefulLife: 0,
+})
+
+// Items are managed on the inventory screen. Item categories can be created
+// here but have no staff update route yet (the native collection has no parent
+// or active field), so the editor must not offer an edit that would create a
+// duplicate row.
+const canEdit = computed(() => active.value !== 'items' && active.value !== 'item-categories')
+const editorTitle = computed(() => {
+  if (editing.value) {
+    return t('listsFormEditTitle')
+  }
+  return active.value === 'item-categories' ? t('listsNewItemCategory') : t('listsFormCreateTitle')
+})
+
+function resetForm(): void {
+  form.id = 0
+  form.recordId = ''
+  form.name = ''
+  form.days = 30
+  form.isActive = true
+  form.isCheque = false
+  form.isCard = false
+  form.registration = ''
+  form.payableAccountId = liabilityAccounts.value[0]?.id ?? 0
+  form.code = ''
+  form.rate = ''
+  form.agencyId = agencies.value[0]?.id ?? 0
+  form.appliesTo = 'both'
+  form.isRecoverable = true
+  form.description = ''
+  form.assetAccountId = 0
+  form.accumAccountId = 0
+  form.expenseAccountId = 0
+  form.usefulLife = 0
+  formError.value = ''
+  fieldErrors.value = {}
+}
+
+async function closeEditor(): Promise<void> {
+  editorOpen.value = false
+  editing.value = null
+  pending.value = null
+  await lock.release()
+}
+
+async function openCreate(): Promise<void> {
+  await lock.release()
+  await loadAccounts()
+  resetForm()
+  editing.value = null
+  editorOpen.value = true
+}
+
+async function openEdit(row: Row): Promise<void> {
+  if (!canEdit.value) {
+    return
+  }
+  pending.value = row
+  const resource = lockResources[active.value]
+  if (resource) {
+    const claimed = await lock.begin(slug.value, resource, row.record_id ?? '')
+    if (!claimed) {
+      return
+    }
+  }
+  pending.value = null
+  await loadAccounts()
+  if (active.value === 'tax-codes') {
+    await loadAgencies()
+  }
+  resetForm()
+  editing.value = row
+  form.id = row.id
+  form.recordId = 'record_id' in row ? row.record_id : ''
+  form.name = row.name
+  if ('days' in row) form.days = row.days
+  if ('is_active' in row) form.isActive = row.is_active
+  if ('is_cheque' in row) form.isCheque = row.is_cheque
+  if ('is_card' in row) form.isCard = row.is_card
+  if ('registration_number' in row) form.registration = row.registration_number ?? ''
+  if ('payable_account_id' in row) form.payableAccountId = row.payable_account_id
+  if ('code' in row) {
+    form.code = row.code
+    form.rate = Number(row.rate).toString()
+    form.agencyId = row.agency_id
+    form.appliesTo = row.applies_to || 'both'
+    form.isRecoverable = row.is_recoverable
+  }
+  if ('description' in row) {
+    form.description = row.description ?? ''
+    form.assetAccountId = row.default_asset_account_id ?? 0
+    form.accumAccountId = row.default_accumulated_depreciation_account_id ?? 0
+    form.expenseAccountId = row.default_depreciation_expense_account_id ?? 0
+    form.usefulLife = row.default_useful_life_months ?? 0
+  }
+  editorOpen.value = true
+}
+
+async function takeOver(): Promise<void> {
+  const row = pending.value ?? editing.value
+  const resource = lockResources[active.value]
+  if (!row || !resource) {
+    return
+  }
+  const claimed = await lock.takeOver(slug.value, resource, row.record_id ?? '')
+  if (claimed) {
+    editorOpen.value = true
+  }
+}
+
+/** Converts a percentage text (up to five decimals) to exact basis points. */
+function percentToBasisPoints(text: string): string {
+  const clean = text.trim().replace(',', '.')
+  if (!/^\d+(\.\d{1,5})?$/.test(clean)) {
+    return clean
+  }
+  const [whole, fraction = ''] = clean.split('.')
+  const padded = (fraction + '00000').slice(0, 5)
+  const shifted = `${whole}${padded.slice(0, 2)}.${padded.slice(2)}`
+  return shifted.replace(/\.?0+$/, '') || '0'
+}
+
+function nullableId(id: number): number | null {
+  return id > 0 ? id : null
+}
+
+function payload(): ReferenceListPayload {
+  switch (active.value) {
+    case 'payment-terms':
+      return { name: form.name, days: form.days, is_active: form.isActive }
+    case 'payment-methods':
+      return {
+        name: form.name,
+        is_cheque: form.isCheque,
+        is_card: form.isCard,
+        is_active: form.isActive,
+      }
+    case 'tax-agencies':
+      return {
+        name: form.name,
+        registration_number: form.registration,
+        payable_account_id: nullableId(form.payableAccountId),
+        is_active: form.isActive,
+      }
+    case 'tax-codes':
+      return {
+        code: form.code,
+        name: form.name,
+        rate_basis_points: percentToBasisPoints(form.rate),
+        agency_id: nullableId(form.agencyId),
+        applies_to: form.appliesTo,
+        is_recoverable: form.isRecoverable,
+        is_active: form.isActive,
+      }
+    case 'asset-categories':
+      return {
+        name: form.name,
+        description: form.description,
+        default_asset_account_id: nullableId(form.assetAccountId),
+        default_accumulated_depreciation_account_id: nullableId(form.accumAccountId),
+        default_depreciation_expense_account_id: nullableId(form.expenseAccountId),
+        default_useful_life_months: form.usefulLife > 0 ? form.usefulLife : null,
+        is_active: form.isActive,
+      }
+    default:
+      return { name: form.name }
+  }
+}
+
+function takeFieldErrors(err: unknown): void {
+  fieldErrors.value = {}
+  if (!(err instanceof ReferenceListsApiError) || !err.payload || typeof err.payload !== 'object') {
+    return
+  }
+  const errors = (err.payload as { errors?: unknown }).errors
+  if (errors && typeof errors === 'object') {
+    fieldErrors.value = errors as Record<string, string[]>
+  }
+}
+
+async function submit(): Promise<void> {
+  saving.value = true
+  formError.value = ''
+  fieldErrors.value = {}
+  try {
+    if (active.value === 'item-categories') {
+      await inventory.createItemCategory(slug.value, { name: form.name })
+    } else if (editing.value) {
+      await api.update(slug.value, active.value, editing.value.id, payload(), {
+        token: lock.token.value,
+        version: lock.version.value,
+      })
+    } else {
+      await api.create(slug.value, active.value, payload())
+    }
+    statusText.value = t('listsSaved')
+    await closeEditor()
+    await load()
+  } catch (err) {
+    takeFieldErrors(err)
+    formError.value = describe(err)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function select(kind: ReferenceListKind): Promise<void> {
+  await closeEditor()
+  active.value = kind
+  void router.replace({ query: { ...route.query, tab: kind } })
+  await load()
+}
+
+function fieldMessage(name: string): string {
+  return fieldErrors.value[name]?.[0] ?? ''
+}
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (typeof tab !== 'string' || tab === active.value) {
+      return
+    }
+    if (tabs.some((entry) => entry.kind === tab)) {
+      void select(tab as ReferenceListKind)
+    }
+  },
+)
+
+onMounted(async () => {
+  await load()
+  await loadAccounts()
+})
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('listsTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('listsIntro') }}</p>
+      </div>
+      <button
+        v-if="active !== 'items'"
+        type="button"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        data-testid="list-new"
+        :disabled="loading || saving"
+        @click="openCreate"
+      >
+        {{ t('listsNew') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="formError" kind="error" :message="formError" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+      <div
+        v-if="lock.blocked.value || lock.state.value === 'lost'"
+        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        data-testid="list-lock-banner"
+      >
+        <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
+        <p class="mt-1">{{ lock.message.value || t('editLockExpired') }}</p>
+        <button
+          v-if="lock.blocked.value"
+          type="button"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          data-testid="list-take-over"
+          @click="takeOver"
+        >
+          {{ t('editLockTakeOver') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="list-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.kind"
+        type="button"
+        role="tab"
+        :aria-selected="active === tab.kind"
+        class="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium"
+        :class="active === tab.kind ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'"
+        :data-testid="`list-tab-${tab.kind}`"
+        @click="select(tab.kind)"
+      >
+        {{ t(tab.labelKey) }}
+      </button>
+    </div>
+
+    <form
+      v-if="editorOpen"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="list-editor"
+      @submit.prevent="submit"
+    >
+      <h2 class="text-lg font-semibold">{{ editorTitle }}</h2>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div v-if="active !== 'tax-codes'">
+          <label class="text-sm font-medium" for="list-name">{{ t('listsFieldName') }}</label>
+          <input
+            id="list-name"
+            v-model="form.name"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+            data-testid="list-field-name"
+          />
+          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
+        </div>
+
+        <div v-if="active === 'payment-terms'">
+          <label class="text-sm font-medium" for="list-days">{{ t('listsColumnDays') }}</label>
+          <input
+            id="list-days"
+            v-model.number="form.days"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="number"
+            min="0"
+            max="365"
+          />
+          <p v-if="fieldMessage('days')" class="mt-1 text-sm text-red-700">{{ fieldMessage('days') }}</p>
+        </div>
+
+        <div v-if="active === 'tax-codes'">
+          <label class="text-sm font-medium" for="list-code">{{ t('listsColumnCode') }}</label>
+          <input
+            id="list-code"
+            v-model="form.code"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono uppercase"
+            type="text"
+          />
+          <p v-if="fieldMessage('code')" class="mt-1 text-sm text-red-700">{{ fieldMessage('code') }}</p>
+        </div>
+        <div v-if="active === 'tax-codes'">
+          <label class="text-sm font-medium" for="list-code-name">{{ t('listsFieldName') }}</label>
+          <input
+            id="list-code-name"
+            v-model="form.name"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
+        </div>
+        <div v-if="active === 'tax-codes'">
+          <label class="text-sm font-medium" for="list-rate">{{ t('listsFieldRatePercent') }}</label>
+          <input
+            id="list-rate"
+            v-model="form.rate"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+            type="text"
+            inputmode="decimal"
+            placeholder="5"
+          />
+          <p v-if="fieldMessage('rate_basis_points')" class="mt-1 text-sm text-red-700">
+            {{ fieldMessage('rate_basis_points') }}
+          </p>
+        </div>
+        <div v-if="active === 'tax-codes'">
+          <label class="text-sm font-medium" for="list-agency">{{ t('listsTaxAgency') }}</label>
+          <select
+            id="list-agency"
+            v-model.number="form.agencyId"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsNone') }}</option>
+            <option v-for="agency in agencies" :key="agency.id" :value="agency.id">
+              {{ agency.name }}
+            </option>
+          </select>
+          <p v-if="fieldMessage('agency_id')" class="mt-1 text-sm text-red-700">{{ fieldMessage('agency_id') }}</p>
+        </div>
+        <div v-if="active === 'tax-codes'">
+          <label class="text-sm font-medium" for="list-applies">{{ t('listsAppliesTo') }}</label>
+          <select
+            id="list-applies"
+            v-model="form.appliesTo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option value="both">{{ t('listsAppliesBoth') }}</option>
+            <option value="sale_only">{{ t('listsAppliesSale') }}</option>
+            <option value="purchase_only">{{ t('listsAppliesPurchase') }}</option>
+          </select>
+        </div>
+
+        <div v-if="active === 'tax-agencies'">
+          <label class="text-sm font-medium" for="list-registration">{{ t('listsRegistration') }}</label>
+          <input
+            id="list-registration"
+            v-model="form.registration"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+            type="text"
+          />
+          <p v-if="fieldMessage('registration_number')" class="mt-1 text-sm text-red-700">
+            {{ fieldMessage('registration_number') }}
+          </p>
+        </div>
+        <div v-if="active === 'tax-agencies'">
+          <label class="text-sm font-medium" for="list-payable">{{ t('listsPayableAccount') }}</label>
+          <select
+            id="list-payable"
+            v-model.number="form.payableAccountId"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsSelectAccount') }}</option>
+            <option v-for="account in activeAccounts" :key="account.id" :value="account.id">
+              {{ account.code }} — {{ account.name }}
+            </option>
+          </select>
+          <p v-if="fieldMessage('payable_account_id')" class="mt-1 text-sm text-red-700">
+            {{ fieldMessage('payable_account_id') }}
+          </p>
+        </div>
+
+        <div v-if="active === 'asset-categories'" class="sm:col-span-2">
+          <label class="text-sm font-medium" for="list-description">{{ t('listsDescription') }}</label>
+          <textarea
+            id="list-description"
+            v-model="form.description"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            rows="2"
+          />
+        </div>
+        <div v-if="active === 'asset-categories'">
+          <label class="text-sm font-medium" for="list-asset-account">{{ t('listsDefaultAssetAccount') }}</label>
+          <select
+            id="list-asset-account"
+            v-model.number="form.assetAccountId"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsNone') }}</option>
+            <option v-for="account in assetAccountOptions" :key="account.id" :value="account.id">
+              {{ account.code }} — {{ account.name }}
+            </option>
+          </select>
+        </div>
+        <div v-if="active === 'asset-categories'">
+          <label class="text-sm font-medium" for="list-accum-account">{{ t('listsAccumulatedAccount') }}</label>
+          <select
+            id="list-accum-account"
+            v-model.number="form.accumAccountId"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsNone') }}</option>
+            <option v-for="account in accumAccountOptions" :key="account.id" :value="account.id">
+              {{ account.code }} — {{ account.name }}
+            </option>
+          </select>
+        </div>
+        <div v-if="active === 'asset-categories'">
+          <label class="text-sm font-medium" for="list-expense-account">{{ t('listsDepreciationAccount') }}</label>
+          <select
+            id="list-expense-account"
+            v-model.number="form.expenseAccountId"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsNone') }}</option>
+            <option v-for="account in expenseAccountOptions" :key="account.id" :value="account.id">
+              {{ account.code }} — {{ account.name }}
+            </option>
+          </select>
+        </div>
+        <div v-if="active === 'asset-categories'">
+          <label class="text-sm font-medium" for="list-useful-life">{{ t('listsUsefulLife') }}</label>
+          <input
+            id="list-useful-life"
+            v-model.number="form.usefulLife"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="number"
+            min="1"
+            max="1200"
+          />
+        </div>
+      </div>
+
+      <div class="mt-4 flex flex-wrap items-center gap-5">
+        <label v-if="active !== 'item-categories'" class="inline-flex items-center gap-2 text-sm">
+          <input v-model="form.isActive" type="checkbox" data-testid="list-field-active" />
+          {{ t('listsActive') }}
+        </label>
+        <label v-if="active === 'payment-methods'" class="inline-flex items-center gap-2 text-sm">
+          <input v-model="form.isCheque" type="checkbox" />
+          {{ t('listsCheque') }}
+        </label>
+        <label v-if="active === 'payment-methods'" class="inline-flex items-center gap-2 text-sm">
+          <input v-model="form.isCard" type="checkbox" />
+          {{ t('listsCard') }}
+        </label>
+        <label v-if="active === 'tax-codes'" class="inline-flex items-center gap-2 text-sm">
+          <input v-model="form.isRecoverable" type="checkbox" />
+          {{ t('listsColumnRecoverable') }}
+        </label>
+      </div>
+
+      <div class="mt-5 flex justify-end gap-2">
+        <button
+          type="button"
+          class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+          data-testid="list-cancel"
+          @click="closeEditor"
+        >
+          {{ t('listsCancel') }}
+        </button>
+        <button
+          type="submit"
+          class="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          data-testid="list-save"
+          :disabled="saving"
+        >
+          {{ t('listsSave') }}
+        </button>
+      </div>
+    </form>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('listsLoading') }}</p>
+    <p
+      v-else-if="!rows.length"
+      class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+      data-testid="list-empty"
+    >
+      {{ t('listsEmpty') }}
+    </p>
+    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+      <table class="w-full text-left text-sm" data-testid="list-table">
+        <thead class="border-b border-border bg-muted/40">
+          <tr>
+            <th class="px-3 py-2 font-medium">{{ t('listsColumnName') }}</th>
+            <th v-if="active === 'payment-terms'" class="px-3 py-2 font-medium">
+              {{ t('listsColumnDays') }}
+            </th>
+            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+              {{ t('listsColumnRate') }}
+            </th>
+            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+              {{ t('listsTaxAgency') }}
+            </th>
+            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+              {{ t('listsColumnRecoverable') }}
+            </th>
+            <th v-if="active === 'items'" class="px-3 py-2 font-medium">
+              {{ t('listsColumnSku') }}
+            </th>
+            <th class="px-3 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
+            <th class="px-3 py-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in displayRows" :key="row.key" class="border-t border-border">
+            <td class="px-3 py-2 font-medium">
+              <span v-if="row.code">{{ row.code }} — </span>{{ row.name }}
+            </td>
+            <td v-if="active === 'payment-terms'" class="px-3 py-2">{{ row.days }}</td>
+            <td v-if="active === 'tax-codes'" class="px-3 py-2 font-mono tabular-nums">
+              {{ row.rate }}
+            </td>
+            <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.agency }}</td>
+            <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.recoverable }}</td>
+            <td v-if="active === 'items'" class="px-3 py-2 font-mono">{{ row.sku }}</td>
+            <td class="px-3 py-2">
+              <span class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ row.status }}</span>
+            </td>
+            <td class="px-3 py-2 text-right">
+              <button
+                v-if="canEdit"
+                type="button"
+                class="rounded-md border border-border px-2 py-1 text-xs"
+                :data-testid="`list-edit-${row.row.id}`"
+                @click="openEdit(row.row)"
+              >
+                {{ t('listsEdit') }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </AppShell>
+</template>

@@ -1,0 +1,1369 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import {
+  accountingApi,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import {
+  ReportsApiError,
+  reportsApi,
+  type AccountRegisterResult,
+  type ChequeSummary,
+  type ChequeWritePayload,
+  type DepositLineInput,
+  type DepositSummary,
+  type DepositWritePayload,
+  type ReportsApi,
+} from '@/reports/api'
+
+const props = defineProps<{
+  api?: ReportsApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? reportsApi
+const ledger = props.accounts ?? accountingApi
+const { t } = useI18n()
+const route = useRoute()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+type Tab = 'deposits' | 'cheques' | 'register'
+
+interface LineDraft {
+  key: number
+  account_id: number | null
+  description: string
+  amount: string
+  tax: string
+}
+
+let nextLineKey = 0
+
+function blankLine(): LineDraft {
+  nextLineKey += 1
+  return { key: nextLineKey, account_id: null, description: '', amount: '', tax: '' }
+}
+
+const tab = ref<Tab>(route.name === 'banking-register' ? 'register' : 'deposits')
+const accounts = ref<AccountSummary[]>([])
+const deposits = ref<DepositSummary[]>([])
+const cheques = ref<ChequeSummary[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('bankingUnexpectedError')
+  },
+})
+const depositFormOpen = ref(false)
+const depositBank = ref<number | null>(null)
+const depositNumber = ref('')
+const depositDate = ref(todayDateString())
+const depositMemo = ref('')
+const depositLines = ref<LineDraft[]>([blankLine()])
+const depositFormError = ref('')
+const pendingDepositVoid = ref<DepositSummary | null>(null)
+
+const chequeFormOpen = ref(false)
+const chequeBank = ref<number | null>(null)
+const chequePayee = ref('')
+const chequeNumber = ref('')
+const chequeDate = ref(todayDateString())
+const chequeMemo = ref('')
+const chequeLines = ref<LineDraft[]>([blankLine()])
+const chequeFormError = ref('')
+const pendingChequeVoid = ref<ChequeSummary | null>(null)
+
+const registerAccount = ref<number | null>(null)
+const registerFrom = ref(`${todayDateString().slice(0, 4)}-01-01`)
+const registerTo = ref(todayDateString())
+const registerSource = ref('')
+const register = ref<AccountRegisterResult | null>(null)
+const registerRange = ref({ from: registerFrom.value, to: registerTo.value })
+const registerLoading = ref(false)
+const registerError = ref('')
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort(
+    (a, b) =>
+      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+      a.name.localeCompare(b.name) ||
+      a.id - b.id,
+  ),
+)
+
+const bankAccounts = computed(() => {
+  const banks = selectableAccounts.value.filter(
+    (account) => account.active && account.type === 'asset' && account.subtype === 'bank',
+  )
+  if (banks.length) {
+    return banks
+  }
+  const assets = selectableAccounts.value.filter(
+    (account) => account.active && account.type === 'asset',
+  )
+  return assets.length ? assets : selectableAccounts.value
+})
+
+function sourceDocumentPath(kind: string, id: number | undefined): string | null {
+  if (!id) {
+    return null
+  }
+  switch (kind) {
+    case 'invoice':
+      return `/${slug.value}/sales/invoices`
+    case 'credit_memo':
+      return `/${slug.value}/sales/credit-memos`
+    case 'transfer':
+      return `/${slug.value}/transfers`
+    case 'bill':
+    case 'bill_payment':
+      return `/${slug.value}/purchases/bills`
+    case 'deposit':
+    case 'cheque':
+    case 'customer_receipt':
+      return `/${slug.value}/banking`
+    default:
+      return null
+  }
+}
+
+function accountOptionLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+function preferredBankId(): number | null {
+  return bankAccounts.value[0]?.id ?? null
+}
+
+function describe(err: unknown): string {
+  if (err instanceof ReportsApiError) {
+    if (err.status === 0) {
+      return t('bankingNetworkError')
+    }
+    return err.message || t('bankingUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('bankingUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('documentStatusDraft')
+    case 'posted':
+      return t('documentStatusPosted')
+    case 'voided':
+      return t('documentStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case 'posted':
+      return 'bg-positive-bg text-positive'
+    case 'voided':
+      return 'bg-danger-bg text-destructive'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+function parseLineAmount(line: LineDraft, signed: boolean): number | null {
+  const cents = parseDecimalToCents(line.amount)
+  if (cents === null) {
+    return null
+  }
+  if (signed) {
+    return cents
+  }
+  return cents >= 0 ? cents : null
+}
+
+function lineTotal(line: LineDraft): number {
+  const amount = parseLineAmount(line, false)
+  const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
+  if (amount === null || tax === null || tax < 0) {
+    return 0
+  }
+  return amount + tax
+}
+
+const depositTotal = computed(() => {
+  let total = 0
+  for (const line of depositLines.value) {
+    const cents = parseLineAmount(line, true)
+    if (cents === null || cents === 0) {
+      return null
+    }
+    total += cents
+  }
+  return total
+})
+
+const chequeTotal = computed(() => {
+  let total = 0
+  for (const line of chequeLines.value) {
+    const cents = lineTotal(line)
+    if (cents <= 0) {
+      return null
+    }
+    total += cents
+  }
+  return total
+})
+
+async function refreshLists(): Promise<void> {
+  const [depositPage, chequePage] = await Promise.all([
+    api.listDeposits(slug.value),
+    api.listCheques(slug.value),
+  ])
+  deposits.value = depositPage.items
+  cheques.value = chequePage.items
+}
+
+async function loadInitial(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const [accountList, depositPage, chequePage] = await Promise.all([
+      ledger.listAllAccounts(slug.value),
+      api.listDeposits(slug.value),
+      api.listCheques(slug.value),
+    ])
+    accounts.value = accountList
+    deposits.value = depositPage.items
+    cheques.value = chequePage.items
+    registerAccount.value = registerAccount.value ?? preferredBankId()
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+    if (tab.value === 'register' && registerAccount.value) {
+      void loadRegister()
+    }
+  }
+}
+
+function openDepositForm(): void {
+  pendingDepositVoid.value = null
+  errorText.value = ''
+  statusText.value = ''
+  depositBank.value = preferredBankId()
+  depositNumber.value = ''
+  depositDate.value = todayDateString()
+  depositMemo.value = ''
+  depositLines.value = [blankLine()]
+  depositFormError.value = ''
+  depositFormOpen.value = true
+}
+
+function closeDepositForm(): void {
+  depositFormOpen.value = false
+  depositFormError.value = ''
+}
+
+function addDepositLine(): void {
+  depositLines.value = [...depositLines.value, blankLine()]
+}
+
+function removeDepositLine(index: number): void {
+  if (depositLines.value.length <= 1) {
+    return
+  }
+  depositLines.value = depositLines.value.filter((_, position) => position !== index)
+}
+
+function buildDepositPayload(): DepositWritePayload | null {
+  depositFormError.value = ''
+  if (!depositBank.value) {
+    depositFormError.value = t('bankingRequiredAccount')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(depositDate.value.trim())) {
+    depositFormError.value = t('bankingRequiredDate')
+    return null
+  }
+  const lines: DepositLineInput[] = []
+  for (const line of depositLines.value) {
+    if (!line.account_id) {
+      depositFormError.value = t('bankingRequiredLines')
+      return null
+    }
+    const cents = parseLineAmount(line, true)
+    if (cents === null || cents === 0) {
+      depositFormError.value = t('bankingInvalidAmount')
+      return null
+    }
+    lines.push({
+      account_id: line.account_id,
+      description: line.description.trim(),
+      amount_cents: cents,
+    })
+  }
+  const total = depositTotal.value
+  if (!lines.length || total === null || total <= 0) {
+    depositFormError.value = t('bankingDepositPositiveTotal')
+    return null
+  }
+  const payload: DepositWritePayload = {
+    bank_account_id: depositBank.value,
+    deposit_date: depositDate.value.trim(),
+    memo: depositMemo.value.trim(),
+    lines,
+  }
+  if (depositNumber.value.trim()) {
+    payload.deposit_no = depositNumber.value.trim()
+  }
+  return payload
+}
+
+async function saveDeposit(): Promise<void> {
+  const payload = buildDepositPayload()
+  if (!payload) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.createDeposit(slug.value, payload)
+    statusText.value = t('bankingDepositCreated', { no: result.deposit_no })
+    closeDepositForm()
+    await refreshLists()
+  })
+}
+
+async function withDocumentLease(
+  resource: 'deposits' | 'cheques',
+  recordID: string | undefined,
+  run: () => Promise<void>,
+): Promise<void> {
+  const claimed = await lock.begin(slug.value, resource, recordID ?? '')
+  if (!claimed) {
+    return
+  }
+  try {
+    await run()
+  } finally {
+    await lock.release()
+  }
+}
+
+async function postDeposit(deposit: DepositSummary): Promise<void> {
+  await withDocumentLease('deposits', deposit.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runDepositAction(slug.value, deposit.id, 'post', lock.credentials.value)
+      statusText.value = t('bankingDepositPosted', { no: result.deposit_no || deposit.deposit_no })
+      await refreshLists()
+    })
+  })
+}
+
+function requestVoidDeposit(deposit: DepositSummary): void {
+  errorText.value = ''
+  pendingDepositVoid.value = deposit
+}
+
+async function confirmVoidDeposit(): Promise<void> {
+  const deposit = pendingDepositVoid.value
+  if (!deposit) {
+    return
+  }
+  await withDocumentLease('deposits', deposit.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runDepositAction(slug.value, deposit.id, 'void', lock.credentials.value)
+      statusText.value = t('bankingDepositVoided', { no: result.deposit_no || deposit.deposit_no })
+      pendingDepositVoid.value = null
+      await refreshLists()
+    })
+  })
+}
+
+function openChequeForm(): void {
+  pendingChequeVoid.value = null
+  errorText.value = ''
+  statusText.value = ''
+  chequeBank.value = preferredBankId()
+  chequePayee.value = ''
+  chequeNumber.value = ''
+  chequeDate.value = todayDateString()
+  chequeMemo.value = ''
+  chequeLines.value = [blankLine()]
+  chequeFormError.value = ''
+  chequeFormOpen.value = true
+}
+
+function closeChequeForm(): void {
+  chequeFormOpen.value = false
+  chequeFormError.value = ''
+}
+
+function addChequeLine(): void {
+  chequeLines.value = [...chequeLines.value, blankLine()]
+}
+
+function removeChequeLine(index: number): void {
+  if (chequeLines.value.length <= 1) {
+    return
+  }
+  chequeLines.value = chequeLines.value.filter((_, position) => position !== index)
+}
+
+function buildChequePayload(): ChequeWritePayload | null {
+  chequeFormError.value = ''
+  if (!chequeBank.value) {
+    chequeFormError.value = t('bankingRequiredAccount')
+    return null
+  }
+  if (!chequePayee.value.trim()) {
+    chequeFormError.value = t('bankingRequiredPayee')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(chequeDate.value.trim())) {
+    chequeFormError.value = t('bankingRequiredDate')
+    return null
+  }
+  const lines: ChequeWritePayload['lines'] = []
+  for (const line of chequeLines.value) {
+    if (!line.account_id) {
+      chequeFormError.value = t('bankingRequiredLines')
+      return null
+    }
+    const cents = parseLineAmount(line, false)
+    const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
+    if (cents === null || cents <= 0 || tax === null || tax < 0) {
+      chequeFormError.value = t('bankingInvalidAmount')
+      return null
+    }
+    lines.push({
+      account_id: line.account_id,
+      description: line.description.trim(),
+      amount_cents: cents,
+      ...(tax > 0 ? { tax_cents: tax } : {}),
+    })
+  }
+  const total = chequeTotal.value
+  if (!lines.length || total === null || total <= 0) {
+    chequeFormError.value = t('bankingInvalidAmount')
+    return null
+  }
+  const payload: ChequeWritePayload = {
+    bank_account_id: chequeBank.value,
+    payee_name: chequePayee.value.trim(),
+    cheque_date: chequeDate.value.trim(),
+    memo: chequeMemo.value.trim(),
+    lines,
+  }
+  if (chequeNumber.value.trim()) {
+    payload.cheque_no = chequeNumber.value.trim()
+  }
+  return payload
+}
+
+async function saveCheque(): Promise<void> {
+  const payload = buildChequePayload()
+  if (!payload) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.createCheque(slug.value, payload)
+    statusText.value = t('bankingChequeCreated', { no: result.cheque_no })
+    closeChequeForm()
+    await refreshLists()
+  })
+}
+
+async function postCheque(cheque: ChequeSummary): Promise<void> {
+  await withDocumentLease('cheques', cheque.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runChequeAction(slug.value, cheque.id, 'post', lock.credentials.value)
+      statusText.value = t('bankingChequePosted', { no: result.cheque_no || cheque.cheque_no })
+      await refreshLists()
+    })
+  })
+}
+
+function requestVoidCheque(cheque: ChequeSummary): void {
+  errorText.value = ''
+  pendingChequeVoid.value = cheque
+}
+
+async function confirmVoidCheque(): Promise<void> {
+  const cheque = pendingChequeVoid.value
+  if (!cheque) {
+    return
+  }
+  await withDocumentLease('cheques', cheque.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runChequeAction(slug.value, cheque.id, 'void', lock.credentials.value)
+      statusText.value = t('bankingChequeVoided', { no: result.cheque_no || cheque.cheque_no })
+      pendingChequeVoid.value = null
+      await refreshLists()
+    })
+  })
+}
+
+async function loadRegister(): Promise<void> {
+  registerError.value = ''
+  if (!registerAccount.value) {
+    registerError.value = t('bankingRegisterRequiredAccount')
+    register.value = null
+    return
+  }
+  const from = registerFrom.value.trim()
+  const to = registerTo.value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) {
+    registerError.value = t('bankingRegisterRequiredDates')
+    register.value = null
+    return
+  }
+  registerLoading.value = true
+  try {
+    register.value = registerSource.value
+      ? await api.getAccountRegister(slug.value, registerAccount.value, from, to, registerSource.value)
+      : await api.getAccountRegister(slug.value, registerAccount.value, from, to)
+    registerRange.value = { from, to }
+  } catch (err) {
+    registerError.value = describe(err)
+    register.value = null
+  } finally {
+    registerLoading.value = false
+  }
+}
+
+function selectTab(next: Tab): void {
+  if (tab.value === next) {
+    return
+  }
+  tab.value = next
+  errorText.value = ''
+  statusText.value = ''
+  if (next === 'register') {
+    if (!loading.value) {
+      void loadRegister()
+    }
+  }
+}
+
+watch(
+  () => route.params.company,
+  () => {
+    registerAccount.value = null
+    register.value = null
+    void loadInitial()
+  },
+)
+
+onMounted(loadInitial)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('bankingTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('bankingIntro') }}</p>
+      </div>
+      <div v-if="company" class="flex flex-wrap gap-2">
+        <RouterLink
+          :to="{ name: 'banking-statement-imports', params: { company: slug } }"
+          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          data-testid="banking-statement-import-link"
+        >
+          {{ t('statementImportTitle') }}
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'banking-rules', params: { company: slug } }"
+          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          data-testid="banking-rules-link"
+        >
+          {{ t('bankRulesTitle') }}
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'banking-reconcile', params: { company: slug } }"
+          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          data-testid="banking-reconcile-link"
+        >
+          {{ t('reconcileTitle') }}
+        </RouterLink>
+      </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="banking-tabs">
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-deposits"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="tab === 'deposits' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        :aria-selected="tab === 'deposits'"
+        @click="selectTab('deposits')"
+      >
+        {{ t('bankingTabDeposits') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-cheques"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="tab === 'cheques' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        :aria-selected="tab === 'cheques'"
+        @click="selectTab('cheques')"
+      >
+        {{ t('bankingTabCheques') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="tab-register"
+        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
+        :class="tab === 'register' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        :aria-selected="tab === 'register'"
+        @click="selectTab('register')"
+      >
+        {{ t('bankingTabRegister') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+      <div
+        v-if="lock.blocked.value || lock.state.value === 'lost'"
+        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        data-testid="banking-lock-banner"
+      >
+        <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
+        <p class="mt-1">{{ lock.message.value || t('editLockExpired') }}</p>
+      </div>
+    </div>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('bankingLoading') }}</p>
+
+    <template v-else>
+      <section v-if="tab === 'deposits'" class="mt-6" data-testid="banking-deposits">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-semibold">{{ t('bankingTabDeposits') }}</h2>
+          <button
+            type="button"
+            data-testid="new-deposit"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+            @click="openDepositForm"
+          >
+            {{ t('bankingNewDeposit') }}
+          </button>
+        </div>
+
+        <form
+          v-if="depositFormOpen"
+          class="mt-4 rounded-lg border border-border bg-card p-5"
+          data-testid="deposit-form"
+          @submit.prevent="saveDeposit"
+        >
+          <h3 class="text-lg font-semibold">{{ t('bankingDepositFormHeading') }}</h3>
+          <Notice v-if="depositFormError" kind="error" :message="depositFormError" class="mt-3" />
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="deposit-bank">{{ t('bankingBankAccount') }}</label>
+              <select
+                id="deposit-bank"
+                v-model.number="depositBank"
+                data-testid="deposit-bank"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
+                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="deposit-number">{{ t('bankingDepositNo') }}</label>
+              <input
+                id="deposit-number"
+                v-model="depositNumber"
+                data-testid="deposit-number"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="text"
+                autocomplete="off"
+                :placeholder="t('bankingNumberHint')"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="deposit-date">{{ t('bankingDate') }}</label>
+              <input
+                id="deposit-date"
+                v-model="depositDate"
+                data-testid="deposit-date"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div class="sm:col-span-2 lg:col-span-4">
+              <label class="text-sm font-medium" for="deposit-memo">{{ t('bankingMemo') }}</label>
+              <input
+                id="deposit-memo"
+                v-model="depositMemo"
+                data-testid="deposit-memo"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="text"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <h4 class="mt-5 text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
+          <p class="mt-1 text-xs text-muted-foreground">{{ t('bankingDepositLineHint') }}</p>
+          <div class="mt-2 space-y-2">
+            <div
+              v-for="(line, index) in depositLines"
+              :key="line.key"
+              class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_7rem_auto]"
+              data-testid="deposit-line"
+            >
+              <select
+                v-model.number="line.account_id"
+                data-testid="deposit-line-account"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                :aria-label="t('bankingLineAccount')"
+              >
+                <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
+                <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+              <input
+                v-model="line.description"
+                data-testid="deposit-line-description"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                type="text"
+                :aria-label="t('bankingLineDescription')"
+                :placeholder="t('bankingLineDescription')"
+              />
+              <input
+                v-model="line.amount"
+                data-testid="deposit-line-amount"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                type="text"
+                inputmode="decimal"
+                :aria-label="t('bankingLineAmount')"
+                :placeholder="t('bankingLineAmount')"
+              />
+              <button
+                type="button"
+                data-testid="remove-deposit-line"
+                class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+                :disabled="depositLines.length <= 1"
+                @click="removeDepositLine(index)"
+              >
+                {{ t('bankingRemoveLine') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              data-testid="add-deposit-line"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+              @click="addDepositLine"
+            >
+              {{ t('bankingAddLine') }}
+            </button>
+            <p class="text-sm">
+              {{ t('bankingTotal') }}:
+              <span class="font-mono font-semibold tabular-nums" data-testid="deposit-total">
+                {{ depositTotal === null ? '—' : formatCents(depositTotal) }}
+              </span>
+            </p>
+          </div>
+
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="save-deposit"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('bankingSaveDeposit') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-deposit"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closeDepositForm"
+            >
+              {{ t('bankingCancel') }}
+            </button>
+          </div>
+        </form>
+
+        <div
+          v-if="pendingDepositVoid"
+          class="mt-4 rounded-md border border-destructive bg-danger-bg p-4"
+          data-testid="deposit-void-confirm"
+        >
+          <p class="text-sm font-medium">
+            {{ t('bankingConfirmVoidDeposit', { no: pendingDepositVoid.deposit_no }) }}
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="deposit-void-yes"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+              @click="confirmVoidDeposit"
+            >
+              {{ t('bankingVoid') }}
+            </button>
+            <button
+              type="button"
+              data-testid="deposit-void-no"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="pendingDepositVoid = null"
+            >
+              {{ t('bankingCancel') }}
+            </button>
+          </div>
+        </div>
+
+        <p
+          v-if="!deposits.length"
+          class="mt-4 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+        >
+          {{ t('bankingEmptyDeposits') }}
+        </p>
+
+        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="deposit-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColNumber') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColDate') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('bankingColAmount') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColStatus') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColMemo') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="deposit in deposits"
+                :key="deposit.id"
+                class="border-t border-border align-top"
+                :data-testid="`deposit-row-${deposit.id}`"
+              >
+                <td class="px-3 py-2 font-medium">{{ deposit.deposit_no }}</td>
+                <td class="px-3 py-2">{{ deposit.deposit_date }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(deposit.amount_cents) }}
+                </td>
+                <td class="px-3 py-2">
+                  <span
+                    :data-testid="`deposit-status-${deposit.id}`"
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="statusClass(deposit.status)"
+                  >
+                    {{ statusLabel(deposit.status) }}
+                  </span>
+                </td>
+                <td class="px-3 py-2">{{ deposit.memo }}</td>
+                <td class="px-3 py-2">
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-if="deposit.status === 'draft'"
+                      type="button"
+                      :data-testid="`post-deposit-${deposit.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      :disabled="busy"
+                      @click="postDeposit(deposit)"
+                    >
+                      {{ t('bankingPost') }}
+                    </button>
+                    <button
+                      v-if="deposit.status === 'posted'"
+                      type="button"
+                      :data-testid="`void-deposit-${deposit.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                      :disabled="busy"
+                      @click="requestVoidDeposit(deposit)"
+                    >
+                      {{ t('bankingVoid') }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-else-if="tab === 'cheques'" class="mt-6" data-testid="banking-cheques">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-semibold">{{ t('bankingTabCheques') }}</h2>
+          <button
+            type="button"
+            data-testid="new-cheque"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+            @click="openChequeForm"
+          >
+            {{ t('bankingNewCheque') }}
+          </button>
+        </div>
+
+        <form
+          v-if="chequeFormOpen"
+          class="mt-4 rounded-lg border border-border bg-card p-5"
+          data-testid="cheque-form"
+          @submit.prevent="saveCheque"
+        >
+          <h3 class="text-lg font-semibold">{{ t('bankingChequeFormHeading') }}</h3>
+          <Notice v-if="chequeFormError" kind="error" :message="chequeFormError" class="mt-3" />
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="cheque-bank">{{ t('bankingBankAccount') }}</label>
+              <select
+                id="cheque-bank"
+                v-model.number="chequeBank"
+                data-testid="cheque-bank"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
+                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="cheque-payee">{{ t('bankingPayee') }}</label>
+              <input
+                id="cheque-payee"
+                v-model="chequePayee"
+                data-testid="cheque-payee"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="text"
+                autocomplete="off"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="cheque-number">{{ t('bankingChequeNo') }}</label>
+              <input
+                id="cheque-number"
+                v-model="chequeNumber"
+                data-testid="cheque-number"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="text"
+                autocomplete="off"
+                :placeholder="t('bankingNumberHint')"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="cheque-date">{{ t('bankingDate') }}</label>
+              <input
+                id="cheque-date"
+                v-model="chequeDate"
+                data-testid="cheque-date"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="cheque-memo">{{ t('bankingMemo') }}</label>
+              <input
+                id="cheque-memo"
+                v-model="chequeMemo"
+                data-testid="cheque-memo"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="text"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <h4 class="mt-5 text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
+          <div class="mt-2 space-y-2">
+            <div
+              v-for="(line, index) in chequeLines"
+              :key="line.key"
+              class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_7rem_6rem_auto]"
+              data-testid="cheque-line"
+            >
+              <select
+                v-model.number="line.account_id"
+                data-testid="cheque-line-account"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                :aria-label="t('bankingLineAccount')"
+              >
+                <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
+                <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+              <input
+                v-model="line.description"
+                data-testid="cheque-line-description"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                type="text"
+                :aria-label="t('bankingLineDescription')"
+                :placeholder="t('bankingLineDescription')"
+              />
+              <input
+                v-model="line.amount"
+                data-testid="cheque-line-amount"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                type="text"
+                inputmode="decimal"
+                :aria-label="t('bankingLineAmount')"
+                :placeholder="t('bankingLineAmount')"
+              />
+              <input
+                v-model="line.tax"
+                data-testid="cheque-line-tax"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                type="text"
+                inputmode="decimal"
+                :aria-label="t('bankingLineTax')"
+                :placeholder="t('bankingLineTax')"
+              />
+              <button
+                type="button"
+                data-testid="remove-cheque-line"
+                class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+                :disabled="chequeLines.length <= 1"
+                @click="removeChequeLine(index)"
+              >
+                {{ t('bankingRemoveLine') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              data-testid="add-cheque-line"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+              @click="addChequeLine"
+            >
+              {{ t('bankingAddLine') }}
+            </button>
+            <p class="text-sm">
+              {{ t('bankingTotal') }}:
+              <span class="font-mono font-semibold tabular-nums" data-testid="cheque-total">
+                {{ chequeTotal === null ? '—' : formatCents(chequeTotal) }}
+              </span>
+            </p>
+          </div>
+
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="save-cheque"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('bankingSaveCheque') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-cheque"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closeChequeForm"
+            >
+              {{ t('bankingCancel') }}
+            </button>
+          </div>
+        </form>
+
+        <div
+          v-if="pendingChequeVoid"
+          class="mt-4 rounded-md border border-destructive bg-danger-bg p-4"
+          data-testid="cheque-void-confirm"
+        >
+          <p class="text-sm font-medium">
+            {{ t('bankingConfirmVoidCheque', { no: pendingChequeVoid.cheque_no }) }}
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="cheque-void-yes"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+              @click="confirmVoidCheque"
+            >
+              {{ t('bankingVoid') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cheque-void-no"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="pendingChequeVoid = null"
+            >
+              {{ t('bankingCancel') }}
+            </button>
+          </div>
+        </div>
+
+        <p
+          v-if="!cheques.length"
+          class="mt-4 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+        >
+          {{ t('bankingEmptyCheques') }}
+        </p>
+
+        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="cheque-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColNumber') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColDate') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColPayee') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('bankingColAmount') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColStatus') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('bankingColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="cheque in cheques"
+                :key="cheque.id"
+                class="border-t border-border align-top"
+                :data-testid="`cheque-row-${cheque.id}`"
+              >
+                <td class="px-3 py-2 font-medium">{{ cheque.cheque_no }}</td>
+                <td class="px-3 py-2">{{ cheque.cheque_date }}</td>
+                <td class="px-3 py-2">{{ cheque.payee_name }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(cheque.amount_cents) }}
+                </td>
+                <td class="px-3 py-2">
+                  <span
+                    :data-testid="`cheque-status-${cheque.id}`"
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="statusClass(cheque.status)"
+                  >
+                    {{ statusLabel(cheque.status) }}
+                  </span>
+                </td>
+                <td class="px-3 py-2">
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-if="cheque.status === 'draft'"
+                      type="button"
+                      :data-testid="`post-cheque-${cheque.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      :disabled="busy"
+                      @click="postCheque(cheque)"
+                    >
+                      {{ t('bankingPost') }}
+                    </button>
+                    <button
+                      v-if="cheque.status === 'posted'"
+                      type="button"
+                      :data-testid="`void-cheque-${cheque.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                      :disabled="busy"
+                      @click="requestVoidCheque(cheque)"
+                    >
+                      {{ t('bankingVoid') }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-else class="mt-6" data-testid="banking-register">
+        <h2 class="text-lg font-semibold">{{ t('bankingTabRegister') }}</h2>
+        <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="loadRegister">
+          <div class="min-w-[16rem]">
+            <label class="text-sm font-medium" for="register-account">{{ t('bankingRegisterAccount') }}</label>
+            <select
+              id="register-account"
+              v-model.number="registerAccount"
+              data-testid="register-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('bankingRegisterAccountPlaceholder') }}</option>
+              <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                {{ accountOptionLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="register-from">{{ t('bankingRegisterFrom') }}</label>
+            <input
+              id="register-from"
+              v-model="registerFrom"
+              data-testid="register-from"
+              class="mt-1 rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="register-to">{{ t('bankingRegisterTo') }}</label>
+            <input
+              id="register-to"
+              v-model="registerTo"
+              data-testid="register-to"
+              class="mt-1 rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="register-source">{{ t('bankingRegisterSource') }}</label>
+            <select
+              id="register-source"
+              v-model="registerSource"
+              data-testid="register-source"
+              class="mt-1 rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option value="">{{ t('bankingRegisterSourceAll') }}</option>
+              <option value="invoice">{{ t('bankingRegisterSourceInvoice') }}</option>
+              <option value="credit_memo">{{ t('bankingRegisterSourceCreditMemo') }}</option>
+              <option value="transfer">{{ t('bankingRegisterSourceTransfer') }}</option>
+              <option value="deposit">{{ t('bankingRegisterSourceDeposit') }}</option>
+              <option value="cheque">{{ t('bankingRegisterSourceCheque') }}</option>
+              <option value="bill">{{ t('bankingRegisterSourceBill') }}</option>
+              <option value="manual">{{ t('bankingRegisterSourceJournal') }}</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            data-testid="register-refresh"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="registerLoading"
+          >
+            {{ t('bankingRegisterShow') }}
+          </button>
+        </form>
+
+        <Notice v-if="registerError" kind="error" :message="registerError" class="mt-4" />
+
+        <p v-if="registerLoading" class="mt-4 text-sm text-muted-foreground">
+          {{ t('bankingRegisterLoading') }}
+        </p>
+
+        <div v-else-if="register" class="mt-4">
+          <p class="text-sm text-muted-foreground">
+            {{ t('bankingRegisterRange', { from: registerRange.from, to: registerRange.to }) }}
+          </p>
+          <p class="mt-1 text-sm">
+            {{ t('bankingRegisterOpening') }}:
+            <span class="font-mono tabular-nums" data-testid="register-opening">
+              {{ formatCents(register.opening_balance_cents) }}
+            </span>
+          </p>
+
+          <p
+            v-if="!register.entries.length"
+            class="mt-4 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          >
+            {{ t('bankingRegisterEmpty') }}
+          </p>
+
+          <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+            <table class="w-full text-left text-sm" data-testid="register-table">
+              <thead class="bg-muted">
+                <tr>
+                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColEntry') }}</th>
+                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColDate') }}</th>
+                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColMemo') }}</th>
+                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColSource') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColDebit') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColCredit') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColBalance') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(entry, index) in register.entries"
+                  :key="`${entry.journal_entry_id}-${index}`"
+                  class="border-t border-border"
+                  :data-testid="`register-row-${index}`"
+                >
+                  <td class="px-3 py-2 font-mono">{{ entry.entry_no }}</td>
+                  <td class="px-3 py-2">{{ entry.entry_date }}</td>
+                  <td class="px-3 py-2">{{ entry.memo }}</td>
+                  <td class="px-3 py-2">
+                    <RouterLink
+                      v-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
+                      :to="sourceDocumentPath(entry.source_kind, entry.source_public_id)!"
+                      class="underline-offset-2 hover:underline"
+                      :data-testid="`register-source-${index}`"
+                    >
+                      {{ entry.source_kind }}
+                    </RouterLink>
+                    <span v-else>{{ entry.source_kind }}</span>
+                  </td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ entry.debit_cents ? formatCents(entry.debit_cents) : '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ entry.credit_cents ? formatCents(entry.credit_cents) : '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                    {{ formatCents(entry.running_balance_cents) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="mt-3 text-sm font-medium">
+            {{ t('bankingRegisterClosing') }}:
+            <span class="font-mono tabular-nums" data-testid="register-closing">
+              {{ formatCents(register.closing_balance_cents) }}
+            </span>
+          </p>
+        </div>
+      </section>
+    </template>
+  </AppShell>
+</template>

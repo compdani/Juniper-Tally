@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { AccountSummary } from '@/accounting/api'
+import type { EditLocksApi } from '@/editlock/api'
+import { en } from '@/i18n/en'
+import type { ReportsApi, TransferSummary } from '@/reports/api'
+import TransfersView from './TransfersView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function account(id: number, code: string, name: string): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type: 'asset',
+    subtype: 'bank',
+    normal_balance: 'debit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function transfer(overrides: Partial<TransferSummary> = {}): TransferSummary {
+  return {
+    id: 1,
+    record_id: 'rec-transfer-1',
+    transfer_no: 'XFR-000001',
+    from_account_id: 1,
+    to_account_id: 2,
+    transfer_date: '2026-05-01',
+    memo: '',
+    from_amount_cents: 2500,
+    to_amount_cents: 2500,
+    status: 'draft',
+    updated: '2026-05-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function makeFake() {
+  const listTransfers = vi.fn(async () => ({ items: [transfer()] }))
+  const createTransfer = vi.fn(async () => transfer({ id: 2, transfer_no: 'XFR-000002' }))
+  const updateTransfer = vi.fn(async () => transfer({ memo: 'Move' }))
+  const runTransferAction = vi.fn(async () => transfer({ status: 'posted' }))
+  const deleteTransfer = vi.fn(async () => undefined)
+  const acquire = vi.fn(async () => ({
+    acquired: true,
+    enabled: true,
+    token: 'lease',
+    version: '1',
+    noun: 'transfer',
+  }))
+  const api = {
+    listTransfers,
+    createTransfer,
+    updateTransfer,
+    runTransferAction,
+    deleteTransfer,
+  } as unknown as ReportsApi
+  const locks = {
+    acquire,
+    heartbeat: vi.fn(async () => ({ status: 'held', version: '1' })),
+    release: vi.fn(async () => undefined),
+  } as unknown as EditLocksApi
+  return { api, locks, listTransfers, createTransfer, updateTransfer, runTransferAction, acquire }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:company/transfers', name: 'banking-transfers', component: TransfersView }],
+  })
+  await router.push('/acme/transfers')
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(TransfersView, {
+    props: {
+      api: fake.api,
+      locks: fake.locks,
+      accounts: { listAllAccounts: async () => [account(1, '1000', 'Chequing'), account(2, '1010', 'Savings')] },
+    },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('TransfersView', () => {
+  it('creates a transfer and posts a draft under an edit lease', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-transfer"]').trigger('click')
+    await wrapper.get('[data-testid="transfer-from"]').setValue('1')
+    await wrapper.get('[data-testid="transfer-to"]').setValue('2')
+    await wrapper.get('[data-testid="transfer-amount"]').setValue('25.00')
+    await wrapper.get('[data-testid="transfer-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createTransfer).toHaveBeenCalledWith('acme', expect.objectContaining({
+      from_account_id: 1,
+      to_account_id: 2,
+      from_amount_cents: 2500,
+      to_amount_cents: 2500,
+    }))
+
+    await wrapper.get('[data-testid="post-transfer-1"]').trigger('click')
+    await flushPromises()
+    expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
+    expect(fake.runTransferAction).toHaveBeenCalledWith('acme', 1, 'post')
+  })
+
+  it('takes an edit lease before changing a draft', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake)
+    await wrapper.get('[data-testid="edit-transfer-1"]').trigger('click')
+    await flushPromises()
+    expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
+    expect(wrapper.find('[data-testid="transfer-form"]').exists()).toBe(true)
+  })
+})
