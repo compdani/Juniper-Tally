@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,7 +40,9 @@ type DocumentPDF struct {
 	showLogo                                                          bool
 	layout                                                            string
 	chequeAmount                                                      int64
+	totalCents                                                        int64
 	footer, paymentInstructions                                       string
+	accent                                                            string
 	showItem, showQuantity, showUnit, showServiceDate, showTax        bool
 }
 
@@ -117,7 +120,53 @@ func (doc *DocumentPDF) AddTotal(label string, cents int64) {
 	if doc.Cheque && label == "Total" {
 		doc.chequeAmount = cents
 	}
+	doc.totalCents = cents
 	doc.totals = append(doc.totals, documentText{label, DocumentMoney(cents)})
+}
+
+// TotalCents is the most recent total AddTotal recorded, which is the balance
+// an invoice or statement email quotes.
+func (doc DocumentPDF) TotalCents() int64 { return doc.totalCents }
+
+// ApplyFormStyle applies a sales-form template over the company print settings:
+// its layout, logo visibility, accent colour and (when set) footer message.
+// Laravel's InvoicePdfRenderer uses the same precedence.
+func (doc *DocumentPDF) ApplyFormStyle(layout string, showLogo bool, accentColor, footerMessage string) {
+	switch strings.TrimSpace(layout) {
+	case "classic", "airy":
+		doc.layout = strings.TrimSpace(layout)
+	}
+	doc.showLogo = showLogo
+	accentColor = strings.TrimSpace(accentColor)
+	if len(accentColor) == 7 && accentColor[0] == '#' {
+		if _, err := strconv.ParseUint(accentColor[1:], 16, 32); err == nil {
+			doc.accent = accentColor
+		}
+	}
+	if footerMessage = strings.TrimSpace(footerMessage); footerMessage != "" {
+		doc.footer = footerMessage
+	}
+}
+
+// accentRGB returns the style accent as plain RGB triplets.
+func (doc DocumentPDF) accentRGB() (int, int, int, bool) {
+	if len(doc.accent) != 7 {
+		return 0, 0, 0, false
+	}
+	value, err := strconv.ParseUint(doc.accent[1:], 16, 32)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return int(value >> 16 & 0xff), int(value >> 8 & 0xff), int(value & 0xff), true
+}
+
+func (doc DocumentPDF) accentTint() (int, int, int, bool) {
+	r, g, b, ok := doc.accentRGB()
+	if !ok {
+		return 0, 0, 0, false
+	}
+	tint := func(component int) int { return int(float64(component)*0.1 + 255*0.9 + 0.5) }
+	return tint(r), tint(g), tint(b), true
 }
 
 func (doc *DocumentPDF) addSummaryRow(label, balance string) {
@@ -249,8 +298,12 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	if doc.layout == "airy" {
 		titleSize, titleHeight = 28, 16
 	}
+	if r, g, b, ok := doc.accentRGB(); ok {
+		pdf.SetTextColor(r, g, b)
+	}
 	pdf.SetFont("Go", "B", titleSize)
 	pdf.MultiCell(width, titleHeight, strings.TrimSpace(doc.Title+" "+doc.Number), "", "L", false)
+	pdf.SetTextColor(28, 40, 54)
 	pdf.SetFont("Go", "B", 11)
 	pdf.MultiCell(width, 5, doc.Company, "", "L", false)
 	pdf.SetFont("Go", "", 9)
@@ -306,11 +359,18 @@ func printDocumentTotals(pdf *fpdf.Fpdf, width float64, doc DocumentPDF) {
 		style := ""
 		if index == len(doc.totals)-1 {
 			style = "B"
+			if r, g, b, ok := doc.accentRGB(); ok {
+				pdf.SetDrawColor(r, g, b)
+				pdf.SetLineWidth(0.5)
+				pdf.Line(width*.72+1, pdf.GetY(), width-1, pdf.GetY())
+			}
 		}
 		pdf.SetFont("Go", style, 10)
 		pdf.CellFormat(width*.72, 6, total.label, "", 0, "R", false, 0, "")
 		pdf.CellFormat(width*.28, 6, total.value+" "+doc.Currency, "", 1, "R", false, 0, "")
 	}
+	pdf.SetDrawColor(0, 0, 0)
+	pdf.SetLineWidth(0.2)
 }
 
 func printStatementAging(pdf *fpdf.Fpdf, width float64, aging []documentText) {
@@ -373,7 +433,11 @@ func printDocumentTable(pdf *fpdf.Fpdf, width, bottom float64, doc DocumentPDF) 
 	}
 	header := func() {
 		pdf.SetFont("Go", "B", 8.5)
-		pdf.SetFillColor(232, 237, 244)
+		if r, g, b, ok := doc.accentTint(); ok {
+			pdf.SetFillColor(r, g, b)
+		} else {
+			pdf.SetFillColor(232, 237, 244)
+		}
 		wrapped, count := wrap(headers)
 		if pdf.GetY()+lineHeight*float64(count+1) > bottom {
 			pdf.AddPage()

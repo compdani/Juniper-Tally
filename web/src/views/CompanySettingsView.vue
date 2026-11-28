@@ -83,6 +83,11 @@ const form = reactive({
   lockDate: '',
   warnDate: '',
   agenticWrites: false,
+  organizationType: '',
+  contributionMethod: '',
+  membership: false,
+  fundraising: false,
+  funds: false,
 })
 
 const brandForm = reactive({
@@ -166,6 +171,11 @@ function applySettings(next: CompanySettings): void {
   form.lockDate = next.lock_date
   form.warnDate = next.warn_date
   form.agenticWrites = next.agentic_writes ?? false
+  form.organizationType = next.organization_type ?? ''
+  form.contributionMethod = next.contribution_method ?? ''
+  form.membership = next.features_membership ?? false
+  form.fundraising = next.features_fundraising ?? false
+  form.funds = next.features_funds ?? false
   brandForm.brandName = next.brand_name ?? brandForm.brandName
   brandForm.brandInitials = next.brand_initials ?? brandForm.brandInitials
   brandForm.brandTextColor = next.brand_text_color || '#ffffff'
@@ -267,6 +277,11 @@ async function save(): Promise<void> {
         lock_date: form.lockDate,
         warn_date: form.warnDate,
         ...(form.agenticWrites !== (settings.value.agentic_writes ?? false) ? { agentic_writes: form.agenticWrites } : {}),
+        ...(form.organizationType !== (settings.value.organization_type ?? '') ? { organization_type: form.organizationType } : {}),
+        ...(form.contributionMethod !== (settings.value.contribution_method ?? '') ? { contribution_method: form.contributionMethod } : {}),
+        ...(form.membership !== (settings.value.features_membership ?? false) ? { features_membership: form.membership } : {}),
+        ...(form.fundraising !== (settings.value.features_fundraising ?? false) ? { features_fundraising: form.fundraising } : {}),
+        ...(form.funds !== (settings.value.features_funds ?? false) ? { features_funds: form.funds } : {}),
         expected_updated: settings.value.updated,
       },
       lock.credentials.value,
@@ -658,6 +673,45 @@ onMounted(() => {
               <span v-if="errorFor('warn_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('warn_date') }}</span>
             </label>
           </div>
+        </fieldset>
+
+        <fieldset class="space-y-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <legend class="px-1 font-medium">Organization and modules</legend>
+          <label class="block">Organization type
+            <select v-model="form.organizationType" data-testid="settings-organization-type" :disabled="!!settings.organization_type"
+              class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+              <option v-if="!settings.organization_type" value="">Not specified</option>
+              <option value="sole_proprietorship">Sole proprietorship</option>
+              <option value="partnership">Partnership</option>
+              <option value="corporation">Corporation</option>
+              <option value="club">Club / Association</option>
+              <option value="non_profit">Non-profit</option>
+              <option value="charity">Charity</option>
+              <option value="other">Other / None</option>
+            </select>
+          </label>
+          <p class="text-muted-foreground">The organization type is set once and cannot be changed.</p>
+          <span v-if="errorFor('organization_type')" class="block text-destructive">{{ errorFor('organization_type') }}</span>
+          <label class="flex items-center gap-2">
+            <input v-model="form.membership" data-testid="settings-features-membership" type="checkbox" /> Membership
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.fundraising" data-testid="settings-features-fundraising" type="checkbox" /> Donations &amp; grants
+          </label>
+          <template v-if="['club', 'non_profit', 'charity'].includes(settings.organization_type ?? '')">
+            <label class="block">Contribution accounting method
+              <select v-model="form.contributionMethod" data-testid="settings-contribution-method"
+                class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+                <option value="">Not specified</option>
+                <option value="deferral">Deferral method</option>
+                <option value="restricted_fund">Restricted fund method</option>
+              </select>
+            </label>
+            <label v-if="form.contributionMethod === 'restricted_fund'" class="flex items-center gap-2">
+              <input v-model="form.funds" data-testid="settings-features-funds" type="checkbox" /> Fund accounting
+            </label>
+            <p class="text-muted-foreground">Changing the method only affects new entries. It never reclassifies existing ones.</p>
+          </template>
         </fieldset>
 
         <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">

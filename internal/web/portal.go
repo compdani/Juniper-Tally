@@ -304,7 +304,7 @@ func portalCustomerInvoicePDF(e *core.RequestEvent, policy *access.Access) error
 	if _, err := findPortalInvoice(e.App, tenant.Company.Id, contact.Id, id); err != nil {
 		return portalDocumentError(e, err)
 	}
-	doc, filename, err := loadDocumentPrint(e.App, tenant.Company, documentPrintSpecs[0], id, false)
+	doc, filename, err := reporting.LoadDocument(e.App, tenant.Company, reporting.DocumentSpecs[0], id, false)
 	if err != nil {
 		return portalDocumentError(e, err)
 	}
@@ -334,7 +334,7 @@ func portalStreamPDF(e *core.RequestEvent, doc reporting.DocumentPDF, filename, 
 	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
 		return err
 	}
-	filename = documentFilenameCharacters.ReplaceAllString(filename, "")
+	filename = reporting.DocumentFilenameCharacters.ReplaceAllString(filename, "")
 	e.Response.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename + ".pdf"}))
 	e.Response.Header().Set("Cache-Control", "no-store")
 	return e.Stream(http.StatusOK, "application/pdf", &pdf)

@@ -3,8 +3,10 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -203,15 +205,33 @@ type contactReferenceColumn struct {
 
 func contactReferenceColumns() []contactReferenceColumn {
 	return []contactReferenceColumn{
-		{CollectionJournalLines, "contact"},
-		{CollectionInvoices, "contact"},
-		{CollectionCreditMemos, "contact"},
-		{CollectionCustomerReceipts, "contact"},
-		{CollectionBills, "contact"},
-		{CollectionBillPayments, "contact"},
-		{CollectionDepositLines, "contact"},
-		{CollectionChequeLines, "contact"},
-		{CollectionCheques, "payee_contact"},
+		{"journal_lines", "contact"},
+		{"invoices", "contact"},
+		{"invoices", "sales_rep"},
+		{"estimates", "contact"},
+		{"estimates", "sales_rep"},
+		{"sales_orders", "contact"},
+		{"sales_orders", "sales_rep"},
+		{"credit_memos", "contact"},
+		{"credit_memos", "sales_rep"},
+		{"customer_receipts", "contact"},
+		{"sales_receipts", "contact"},
+		{"deposit_lines", "contact"},
+		{"donations", "contact"},
+		{"grants", "funder_contact"},
+		{"members", "contact"},
+		{"bills", "contact"},
+		{"vendor_credits", "contact"},
+		{"bill_payments", "contact"},
+		{"cheques", "payee_contact"},
+		{"cheque_lines", "contact"},
+		{"purchase_orders", "contact"},
+		{"expenses", "payee_contact"},
+		{"employee_payroll_profiles", "contact"},
+		{"pay_run_items", "contact"},
+		{"payroll_cheques", "payee_contact"},
+		{"bank_statement_lines", "suggested_contact"},
+		{"bank_rules", "action_contact"},
 	}
 }
 
@@ -476,6 +496,10 @@ func (s *Service) mergeContactInTx(txApp core.App, actor *access.Principal, comp
 		return ContactMergeResult{}, err
 	}
 
+	if err := refuseContactMergeCollisions(txApp, tenant.Company.Id, source.Id, target.Id); err != nil {
+		return ContactMergeResult{}, err
+	}
+
 	nowUTC := time.Now().UTC()
 	moved := make(map[string]int64)
 	for _, ref := range contactReferenceColumns() {
@@ -486,6 +510,10 @@ func (s *Service) mergeContactInTx(txApp core.App, actor *access.Principal, comp
 		if n > 0 {
 			moved[ref.table] += n
 		}
+	}
+
+	if err := repointContactDocuments(txApp, tenant.Company.Id, sourcePublicID, targetPublicID, moved); err != nil {
+		return ContactMergeResult{}, err
 	}
 
 	before := snapshotContact(target)
@@ -835,10 +863,83 @@ func absorbContact(target, source *core.Record) bool {
 		target.Set(field, value)
 		changed = true
 	}
-	for _, field := range []string{"is_customer", "is_vendor", "is_employee", "track_1099"} {
+	for _, field := range []string{"is_customer", "is_vendor", "is_employee", "is_donor", "is_member", "track_1099"} {
 		if source.GetBool(field) && !target.GetBool(field) {
 			target.Set(field, true)
 			changed = true
+		}
+	}
+	return changed
+}
+
+// refuseContactMergeCollisions mirrors MergeContacts: records that allow one
+// row per contact cannot collapse onto the survivor.
+func refuseContactMergeCollisions(txApp core.App, companyID, sourceID, targetID string) error {
+	params := dbx.Params{"company": companyID, "source": sourceID, "target": targetID}
+	for _, check := range []struct{ sql, message string }{
+		{"SELECT COUNT(*) FROM pay_run_items a JOIN pay_run_items b ON b.pay_run = a.pay_run AND b.company = a.company WHERE a.company = {:company} AND a.contact = {:source} AND b.contact = {:target}",
+			"these contacts both appear in the same pay run and cannot be merged"},
+		{"SELECT COUNT(*) FROM employee_payroll_profiles a JOIN employee_payroll_profiles b ON b.company = a.company WHERE a.company = {:company} AND a.contact = {:source} AND b.contact = {:target}",
+			"both contacts have employee payroll profiles and cannot be merged"},
+		{"SELECT COUNT(*) FROM members a JOIN members b ON b.company = a.company WHERE a.company = {:company} AND a.contact = {:source} AND b.contact = {:target}",
+			"both contacts have membership records and cannot be merged"},
+	} {
+		var n int
+		if err := txApp.DB().NewQuery(check.sql).Bind(params).Row(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("%w: %s", ErrInvalidContact, check.message)
+		}
+	}
+	return nil
+}
+
+// repointContactDocuments moves the contacts that recurring templates store by
+// public id.
+func repointContactDocuments(txApp core.App, companyID string, source, target int64, moved map[string]int64) error {
+	for _, table := range []string{"recurring_documents", "recurring_journal_entries"} {
+		schedules, err := txApp.FindRecordsByFilter(table, "company = {:company}", "", 0, 0, dbx.Params{"company": companyID})
+		if err != nil {
+			return err
+		}
+		for _, schedule := range schedules {
+			decoder := json.NewDecoder(strings.NewReader(schedule.GetString("template")))
+			decoder.UseNumber()
+			var template map[string]any
+			if err := decoder.Decode(&template); err != nil {
+				return fmt.Errorf("read %s template: %w", table, err)
+			}
+			if !repointTemplateContact(template, strconv.FormatInt(source, 10), strconv.FormatInt(target, 10)) {
+				continue
+			}
+			schedule.Set("template", template)
+			if err := txApp.Save(schedule); err != nil {
+				return fmt.Errorf("repoint %s template: %w", table, err)
+			}
+			moved[table]++
+		}
+	}
+	return nil
+}
+
+func repointTemplateContact(node any, source, target string) bool {
+	changed := false
+	switch node := node.(type) {
+	case map[string]any:
+		for key, value := range node {
+			if id, ok := value.(json.Number); ok && key == "contact_id" && id.String() == source {
+				node[key] = json.Number(target)
+				changed = true
+			} else if repointTemplateContact(value, source, target) {
+				changed = true
+			}
+		}
+	case []any:
+		for _, value := range node {
+			if repointTemplateContact(value, source, target) {
+				changed = true
+			}
 		}
 	}
 	return changed

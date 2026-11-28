@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { cachedMe } from '@/auth/session'
 import {
   createPortalStaffApi,
   PortalStaffApiError,
@@ -35,6 +36,9 @@ const today = new Date()
 const start = ref(`${today.getFullYear()}-01-01`)
 const end = ref(localDate(today))
 const message = ref('')
+const statementTo = ref('')
+const statementCc = ref('')
+const statementCcSelf = ref(false)
 const sentNotice = ref('')
 
 let generation = 0
@@ -121,7 +125,14 @@ async function sendStatement(): Promise<void> {
   error.value = ''
   sentNotice.value = ''
   try {
+    const cc = statementCc.value.trim()
+    const self = cachedMe('staff')?.email ?? ''
+    const ccValue = statementCcSelf.value && self && !statementTo.value.toLowerCase().includes(self.toLowerCase()) && !cc.toLowerCase().includes(self.toLowerCase())
+      ? (cc ? `${cc}, ${self}` : self)
+      : cc
     const result = await api.value.sendStatement(props.slug, props.contact.id, {
+      ...(statementTo.value.trim() ? { to: statementTo.value.trim() } : {}),
+      ...(ccValue ? { cc: ccValue } : {}),
       start: start.value,
       end: end.value,
       message: message.value,
@@ -217,6 +228,20 @@ watch(() => [props.slug, props.contact.id], load)
               <input id="portal-staff-end" v-model="end" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="date" data-testid="portal-staff-end" />
             </div>
           </div>
+          <div class="mt-2 grid gap-2 sm:grid-cols-2">
+            <div>
+              <label class="text-xs text-muted-foreground" for="portal-staff-to">To</label>
+              <input id="portal-staff-to" v-model="statementTo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="text" data-testid="portal-staff-to" />
+            </div>
+            <div>
+              <label class="text-xs text-muted-foreground" for="portal-staff-cc">CC</label>
+              <input id="portal-staff-cc" v-model="statementCc" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="text" data-testid="portal-staff-cc" />
+            </div>
+          </div>
+          <label class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <input v-model="statementCcSelf" type="checkbox" data-testid="portal-staff-cc-self">
+            CC my business email
+          </label>
           <label class="mt-2 block text-xs text-muted-foreground" for="portal-staff-message">{{ t('portalStaffMessage') }}</label>
           <textarea id="portal-staff-message" v-model="message" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" rows="2" data-testid="portal-staff-message" />
           <div class="mt-2 flex items-center gap-3">

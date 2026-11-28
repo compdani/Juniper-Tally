@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/salesmail"
 )
 
 type invoiceMailData struct {
@@ -75,30 +78,84 @@ func (s *Service) reminderMessage(ctx context.Context, company string, payload R
 	return Alert{Recipient: invoice.Recipient, Subject: replace.Replace(invoice.Subject), Text: body}, true, nil
 }
 
+// sendRecurringInvoice delivers the recurring post-and-email intent through
+// the same sender as the staff invoice modal, with the PDF attached and the
+// portal link. The contact's invoice_emails_enabled flag gates the automated
+// send; an opted-out or missing contact cancels the intent instead of recording
+// a delivery.
 func (s *Service) sendRecurringInvoice(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
 	var payload InvoiceEmail
 	if err := json.Unmarshal(work.Payload, &payload); err != nil || payload.InvoiceID <= 0 {
 		return jobs.ErrPermanent
 	}
-	var invoice invoiceMailData
-	err := s.app.DB().NewQuery(`SELECT ` + invoiceMailColumns + invoiceMailJoin + `
-		WHERE i.company = {:company} AND i.public_id = {:invoice} AND i.deleted_at = ''
-			AND i.journal_entry != '' AND i.recurring_document != ''
-			AND i.status IN ('posted', 'partial', 'paid')
-	`).WithContext(ctx).Bind(dbx.Params{"company": work.CompanyID, "invoice": payload.InvoiceID}).One(&invoice)
+	company, err := s.app.FindRecordById("companies", work.CompanyID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return jobs.ErrCancelled
 	}
 	if err != nil {
 		return err
 	}
-	return s.sendMail(ctx, lease, Alert{
-		Recipient: invoice.Recipient,
-		Subject:   fmt.Sprintf("Invoice %s from %s", invoice.Number, invoice.CompanyName),
-		Text: fmt.Sprintf("Invoice %s — %s %s outstanding, due %s.\n%s",
-			invoice.Number, centsForEmail(invoice.Balance), invoice.Currency, invoice.DueDate, s.customerPortalURL(invoice.Slug)),
+	if !company.GetBool("active") || company.GetString("deleted_at") != "" {
+		return jobs.ErrCancelled
+	}
+	invoice, err := s.app.FindFirstRecordByFilter("invoices",
+		"company = {:company} && public_id = {:invoice} && deleted_at = '' && journal_entry != '' && recurring_document != '' && (status = 'posted' || status = 'partial' || status = 'paid')",
+		dbx.Params{"company": company.Id, "invoice": payload.InvoiceID})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return jobs.ErrCancelled
+		}
+		return err
+	}
+	contact, err := s.app.FindRecordById("contacts", invoice.GetString("contact"))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err != nil || contact.GetString("company") != company.Id || contact.GetString("deleted_at") != "" {
+		return jobs.ErrCancelled
+	}
+	recipient := strings.TrimSpace(payload.Recipient)
+	if recipient == "" {
+		recipient = strings.TrimSpace(contact.GetString("email"))
+	}
+	address, err := mail.ParseAddress(recipient)
+	if err != nil {
+		return jobs.ErrCancelled
+	}
+	sent, err := salesmail.SendInvoice(s.app, company, invoice, contact, salesmail.InvoiceSendInput{
+		To: []mail.Address{*address}, Message: salesmail.InvoiceSettings(company).DefaultMessage(),
+		Enroll: true,
+	}, func(app core.App, company *core.Record, email salesmail.Email) (bool, error) {
+		return true, s.deliverSalesEmail(ctx, lease, email)
 	})
+	if err != nil {
+		return err
+	}
+	if !sent {
+		return jobs.ErrCancelled
+	}
+	return nil
+}
+
+func (s *Service) deliverSalesEmail(ctx context.Context, lease *jobs.Lease, email salesmail.Email) error {
+	delivery := mailDelivery{
+		Subject: email.Subject, Text: email.Text, HTML: email.HTML,
+		ReplyTo: email.ReplyTo, SenderName: email.SenderName,
+	}
+	for _, address := range email.To {
+		delivery.To = append(delivery.To, address.String())
+	}
+	for _, address := range email.Cc {
+		delivery.Cc = append(delivery.Cc, address.Address)
+	}
+	for _, address := range email.Bcc {
+		delivery.Bcc = append(delivery.Bcc, address.Address)
+	}
+	for name, data := range email.Attachments {
+		delivery.Attachments = append(delivery.Attachments, mailAttachment{name: name, mimeType: "application/pdf", data: data})
+	}
+	return s.deliverMail(ctx, lease, delivery, nil)
 }
 
 func (s *Service) customerPortalURL(slug string) string {

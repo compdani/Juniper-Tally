@@ -24,6 +24,8 @@ import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDe
 import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
+import { cachedMe } from '@/auth/session'
+import { createPortalStaffApi, PortalStaffApiError } from '@/portal/staffApi'
 
 const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi }>()
 const api = props.api ?? documentsApi
@@ -92,8 +94,26 @@ const dueDate = ref('')
 const terms = ref<number | null>(null)
 const salesRep = ref<number | null>(null)
 const customerPO = ref('')
+const shipDate = ref('')
+const shipVia = ref('')
+const fob = ref('')
+const trackingNo = ref('')
+const customerMessage = ref('')
+const formStyleID = ref<number | null>(null)
+const templateID = ref<number | null>(null)
 const memo = ref('')
 const lines = ref<Line[]>([newLine()])
+
+const sendOpen = ref(false)
+const sendTo = ref('')
+const sendCc = ref('')
+const sendBcc = ref('')
+const sendCcSelf = ref(false)
+const sendMessage = ref('')
+const sending = ref(false)
+const sendError = ref('')
+const sendNotice = ref('')
+const portalApi = createPortalStaffApi()
 
 const paying = ref(false)
 const payError = ref('')
@@ -251,6 +271,13 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
   terms.value = value?.terms_id || null
   salesRep.value = value?.sales_rep_id || null
   customerPO.value = value?.customer_po ?? ''
+  shipDate.value = value?.ship_date ?? ''
+  shipVia.value = value?.ship_via ?? ''
+  fob.value = value?.fob ?? ''
+  trackingNo.value = value?.tracking_no ?? ''
+  customerMessage.value = value?.customer_message ?? ''
+  formStyleID.value = value?.form_style_id ?? (value ? null : (opts.default_form_style_id ?? null))
+  templateID.value = null
   memo.value = value?.memo ?? ''
   lines.value = value?.lines?.map((line) => ({
     key: ++nextKey,
@@ -359,8 +386,100 @@ function payload() {
     ...(terms.value ? { terms_id: terms.value } : {}),
     ...(salesRep.value ? { sales_rep_id: salesRep.value } : {}),
     ...(customerPO.value.trim() ? { customer_po: customerPO.value.trim() } : {}),
+    form_style_id: formStyleID.value,
+    ship_date: shipDate.value,
+    ship_via: shipVia.value.trim(),
+    fob: fob.value.trim(),
+    tracking_no: trackingNo.value.trim(),
+    customer_message: customerMessage.value,
     memo: memo.value.trim(),
     lines: bodyLines,
+  }
+}
+
+function trimQuantity(raw: string): string {
+  const value = raw.trim()
+  if (!value.includes('.')) return value
+  const trimmed = value.replace(/0+$/, '').replace(/\.$/, '')
+  return trimmed || '0'
+}
+
+function blankLine(line: Line): boolean {
+  return !line.item_id && !line.account_id && !line.description.trim() && line.unit_price.trim() === ''
+}
+
+function applyTemplate(): void {
+  const template = options.value?.invoice_templates?.find((row) => row.id === templateID.value)
+  if (!template || editing.value) return
+  const additions: Line[] = template.lines.map((row) => ({
+    key: ++nextKey,
+    item_id: row.item_id || null,
+    account_id: row.account_id || null,
+    description: row.description ?? '',
+    quantity: trimQuantity(row.quantity),
+    unit_price: centsToDecimalString(row.unit_price_cents),
+    tax: '',
+    tax_code_id: row.tax_code_id || null,
+    secondary_tax_code_id: row.secondary_tax_code_id || null,
+    class_id: row.class_id || null,
+    location_id: row.location_id || null,
+    fund_id: null,
+    discount_pct: row.line_discount_pct ?? '',
+    markup_pct: row.line_markup_pct ?? '',
+  }))
+  if (lines.value.length === 1 && blankLine(lines.value[0])) {
+    lines.value = additions
+  } else {
+    lines.value = [...lines.value, ...additions]
+  }
+}
+
+function openSend(): void {
+  const current = invoice.value
+  if (!current) return
+  sendOpen.value = true
+  sendError.value = ''
+  sendNotice.value = ''
+  sendTo.value = ''
+  sendCc.value = ''
+  sendBcc.value = ''
+  sendMessage.value = ''
+  sendCcSelf.value = false
+}
+
+async function sendInvoice(): Promise<void> {
+  const current = invoice.value
+  if (!current || sending.value) return
+  sending.value = true
+  sendError.value = ''
+  sendNotice.value = ''
+  const cc = sendCc.value.trim()
+  const self = cachedMe('staff')?.email ?? ''
+  let ccValue = cc
+  if (sendCcSelf.value && self && !sendTo.value.toLowerCase().includes(self.toLowerCase()) && !cc.toLowerCase().includes(self.toLowerCase())) {
+    ccValue = ccValue ? `${ccValue}, ${self}` : self
+  }
+  try {
+    const result = await portalApi.sendInvoice(slug.value, current.id, {
+      ...(sendTo.value.trim() ? { to: sendTo.value.trim() } : {}),
+      ...(ccValue ? { cc: ccValue } : {}),
+      ...(sendBcc.value.trim() ? { bcc: sendBcc.value.trim() } : {}),
+      ...(sendMessage.value.trim() ? { message: sendMessage.value.trim() } : {}),
+    })
+    if (result.sent) {
+      sendNotice.value = sendTo.value.trim()
+        ? `Invoice sent to ${sendTo.value.trim()}.`
+        : 'Invoice sent to the customer.'
+      sendOpen.value = false
+    } else {
+      sendNotice.value = 'SMTP is not configured, so the invoice email was not sent.'
+    }
+  } catch (err) {
+    sendError.value = err instanceof PortalStaffApiError && err.status === 409
+      ? 'Another customer already uses that portal email. Resolve the duplicate first.'
+      : describe(err)
+  } finally {
+    sending.value = false
   }
 }
 
@@ -649,6 +768,15 @@ async function submitRefund(): Promise<void> {
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
+          <label v-if="!editing && options.show_template !== false && options.invoice_templates?.length" class="space-y-1 text-sm">
+            Template
+            <select v-model.number="templateID" data-testid="invoice-template-picker" :class="field" @change="applyTemplate">
+              <option :value="null">No template</option>
+              <option v-for="row in options.invoice_templates" :key="row.id" :value="row.id" :disabled="!row.is_active">
+                {{ row.name }}<span v-if="!row.is_active"> (inactive)</span>
+              </option>
+            </select>
+          </label>
           <label class="space-y-1 text-sm">Invoice #
             <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
           </label>
@@ -670,8 +798,30 @@ async function submitRefund(): Promise<void> {
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
+          <label v-if="options.form_styles?.length" class="space-y-1 text-sm">
+            Form style
+            <select v-model.number="formStyleID" data-testid="invoice-form-style" :class="field">
+              <option :value="null">Company default</option>
+              <option v-for="row in options.form_styles" :key="row.id" :value="row.id">{{ row.name }}</option>
+            </select>
+          </label>
           <label class="space-y-1 text-sm">Customer PO
             <input v-model="customerPO" maxlength="100" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Ship date
+            <input v-model="shipDate" type="date" data-testid="invoice-ship-date" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Ship via
+            <input v-model="shipVia" maxlength="255" data-testid="invoice-ship-via" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">FOB
+            <input v-model="fob" maxlength="255" data-testid="invoice-fob" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Tracking #
+            <input v-model="trackingNo" maxlength="255" data-testid="invoice-tracking-no" :class="field">
+          </label>
+          <label class="space-y-1 text-sm sm:col-span-2 lg:col-span-4">Message displayed on invoice
+            <textarea v-model="customerMessage" rows="2" data-testid="invoice-customer-message" :class="field"></textarea>
           </label>
           <label class="space-y-1 text-sm sm:col-span-2">Memo
             <input id="invoice-memo" v-model="memo" data-testid="invoice-memo" :class="field">
@@ -776,7 +926,14 @@ async function submitRefund(): Promise<void> {
         <div v-if="invoice.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ invoice.sales_rep_name || invoice.sales_rep_id }}</dd></div>
         <div v-if="invoice.terms_id"><dt class="text-muted-foreground">Terms</dt><dd>{{ invoice.terms_name || invoice.terms_id }}</dd></div>
         <div v-if="invoice.customer_po"><dt class="text-muted-foreground">Customer PO</dt><dd>{{ invoice.customer_po }}</dd></div>
+        <div v-if="invoice.ship_date"><dt class="text-muted-foreground">Ship date</dt><dd>{{ invoice.ship_date }}</dd></div>
+        <div v-if="invoice.ship_via"><dt class="text-muted-foreground">Ship via</dt><dd>{{ invoice.ship_via }}</dd></div>
+        <div v-if="invoice.fob"><dt class="text-muted-foreground">FOB</dt><dd>{{ invoice.fob }}</dd></div>
+        <div v-if="invoice.tracking_no"><dt class="text-muted-foreground">Tracking #</dt><dd>{{ invoice.tracking_no }}</dd></div>
       </dl>
+      <p v-if="invoice.customer_message" class="whitespace-pre-wrap rounded-lg border border-border bg-muted p-4 text-sm" data-testid="invoice-customer-message-text">
+        {{ invoice.customer_message }}
+      </p>
       <p v-if="invoice.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ invoice.memo }}</p>
 
       <div class="overflow-x-auto rounded-lg border border-border">
@@ -833,6 +990,8 @@ async function submitRefund(): Promise<void> {
       </div>
 
       <div class="flex flex-wrap gap-2">
+        <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft'" type="button" data-testid="send-invoice-email"
+          :class="button" :disabled="busy" @click="openSend">Send invoice</button>
         <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft' && balanceOf(invoice) > 0 && invoice.status !== 'paid'"
           type="button" :class="primary" :disabled="busy" @click="openPayment">Receive payment</button>
         <button v-if="(invoice.status === 'posted' || invoice.status === 'partial') && balanceOf(invoice) > 0"
@@ -931,6 +1090,35 @@ async function submitRefund(): Promise<void> {
           <button type="button" data-testid="invoice-void-no" :class="button" :disabled="busy" @click="confirming = null">Cancel</button>
         </div>
       </div>
+
+      <form v-if="sendOpen" class="space-y-3 rounded-lg border border-border p-4" data-testid="send-invoice-form" @submit.prevent="sendInvoice">
+        <h2 class="font-semibold">Send invoice to client</h2>
+        <p class="text-sm text-muted-foreground">They get a portal link and the invoice PDF attached.</p>
+        <Notice v-if="sendError" kind="error" :message="sendError" />
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-sm">To
+            <input v-model="sendTo" data-testid="send-invoice-to" :class="field">
+          </label>
+          <label class="text-sm">CC
+            <input v-model="sendCc" data-testid="send-invoice-cc" :class="field">
+          </label>
+          <label class="text-sm">BCC
+            <input v-model="sendBcc" data-testid="send-invoice-bcc" :class="field">
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input v-model="sendCcSelf" type="checkbox" data-testid="send-invoice-cc-self">
+          CC my business email
+        </label>
+        <label class="block text-sm">Message
+          <textarea v-model="sendMessage" rows="4" data-testid="send-invoice-message" :class="field"></textarea>
+        </label>
+        <div class="flex gap-2">
+          <button type="submit" :class="primary" :disabled="sending" data-testid="send-invoice-submit">Send</button>
+          <button type="button" :class="button" @click="sendOpen = false">Cancel</button>
+        </div>
+      </form>
+      <p v-if="sendNotice" class="text-sm" data-testid="send-invoice-notice">{{ sendNotice }}</p>
 
       <AttachmentsPanel :slug="slug" document-type="invoice" :document-id="invoice.id" />
     </section>

@@ -71,6 +71,11 @@ const (
 	CollectionClassifications         = "classifications"
 	CollectionLocations               = "locations"
 	CollectionFunds                   = "funds"
+	CollectionDonations               = "donations"
+	CollectionGrants                  = "grants"
+	CollectionGrantRecognitions       = "grant_recognitions"
+	CollectionMembershipLevels        = "membership_levels"
+	CollectionMembers                 = "members"
 	CollectionBankReconciliations     = "bank_reconciliations"
 	CollectionEmployeePayrollProfiles = "employee_payroll_profiles"
 	CollectionPayRuns                 = "pay_runs"
@@ -454,6 +459,9 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy(CollectionItems, "Catalog items, inventory quantities, and costs stay server-controlled."),
 		lockedBasePolicy("item_components", "Bundle component definitions stay server-controlled."),
 		lockedBasePolicy(CollectionInvoices, "Customer invoices stay server-controlled."),
+		lockedBasePolicy("form_styles", "Sales form styles stay server-controlled."),
+		lockedBasePolicy("invoice_templates", "Invoice templates stay server-controlled."),
+		lockedBasePolicy("invoice_template_lines", "Invoice template lines stay server-controlled."),
 		lockedBasePolicy("reminder_tiers", "Company payment reminder tiers stay server-controlled."),
 		lockedBasePolicy("recurring_documents", "Recurring document templates stay server-controlled."),
 		lockedBasePolicy("recurring_journal_entries", "Recurring journal templates stay server-controlled."),
@@ -504,6 +512,11 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy(CollectionClassifications, "Reporting classes are edited through the authorized reference-list route."),
 		lockedBasePolicy(CollectionLocations, "Reporting locations are edited through the authorized reference-list route."),
 		lockedBasePolicy(CollectionFunds, "Reporting funds are edited through the authorized reference-list route."),
+		lockedBasePolicy(CollectionDonations, "Donations and their restricted/deferred posting stay server-controlled."),
+		lockedBasePolicy(CollectionGrants, "Grants, award postings and deferred recognition stay server-controlled."),
+		lockedBasePolicy(CollectionGrantRecognitions, "Grant revenue recognition rows stay server-controlled."),
+		lockedBasePolicy(CollectionMembershipLevels, "Membership levels are edited through the authorized staff route."),
+		lockedBasePolicy(CollectionMembers, "Membership records, dues and auto-renew schedules stay server-controlled."),
 		lockedBasePolicy(CollectionBankReconciliations, "Bank reconciliation records and journal links stay server-controlled."),
 		lockedBasePolicy("bank_import_profiles", "Statement mapping profiles stay server-controlled."),
 		lockedBasePolicy("bank_statement_imports", "Statement file uploads and import state stay server-controlled."),

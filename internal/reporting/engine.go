@@ -50,6 +50,7 @@ type Parameters struct {
 	Kind                   string       `json:"kind,omitempty"`
 	Year                   int          `json:"year,omitempty"`
 	ShowAll                bool         `json:"show_all,omitempty"`
+	ActiveOnly             bool         `json:"active_only,omitempty"`
 	FloorCents             ledger.Cents `json:"floor_cents,omitempty"`
 	DoubtfulDays           int          `json:"doubtful_days,omitempty"`
 	Page                   int          `json:"page,omitempty"`
@@ -220,6 +221,15 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 			return Parameters{}, err
 		}
 		p.Start, p.End = from.Format(time.DateOnly), to.Format(time.DateOnly)
+		// Laravel's membership and fundraising pages default to the company's
+		// current calendar year rather than the fiscal year.
+		switch key {
+		case "reports.donations-by-donor", "reports.donations-by-fund", "reports.membership-revenue-by-level":
+			if get("range") == "" && get("start") == "" && get("end") == "" {
+				p.Start = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+				p.End = time.Date(today.Year(), time.December, 31, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+			}
+		}
 	}
 	if key == "payroll.reports.register" {
 		from, to, err := rangeDates("this_month", get("from"), get("to"), today, fiscalMonth)
@@ -370,6 +380,8 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 		}
 	case "reports.contact-statement":
 		p.Kind = get("kind")
+	case "reports.membership-roster":
+		p.ActiveOnly = get("active") != "0" && get("active") != "false"
 	case "reports.ar-aging", "reports.ap-aging":
 		p.OpenOnly = get("open_only") == "" || get("open_only") == "1" || get("open_only") == "true"
 		p.View = get("view")

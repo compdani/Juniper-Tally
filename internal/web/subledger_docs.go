@@ -1024,6 +1024,13 @@ func relationDisplayName(app core.App, companyID, collection, recordID string) s
 }
 
 func documentAPIError(e *core.RequestEvent, err error) error {
+	var fields *ledger.V1FieldErrors
+	if errors.As(err, &fields) {
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "The given data was invalid.",
+			"errors":  fields.Fields,
+		})
+	}
 	switch {
 	case errors.Is(err, ledger.ErrInsufficientStock):
 		return e.JSON(http.StatusUnprocessableEntity, map[string]any{

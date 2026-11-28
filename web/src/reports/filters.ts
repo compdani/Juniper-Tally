@@ -44,6 +44,7 @@ const filters: Record<string, Filter> = {
   year: { label: 'Year', type: 'number', min: 1 },
   open_only: { label: 'Unapplied credits', options: { true: 'Exclude unapplied credits', false: 'Include unapplied credits' } },
   inactive: { label: 'Inactive records', options: { true: 'Include inactive records', false: 'Active records only' } },
+  active: { label: 'Membership records', options: { true: 'Active members only', false: 'All members' } },
   all: { label: 'Vendor payments', options: { true: 'All tracked vendors', false: 'At or above the filing threshold' } },
   granularity: { label: 'Forecast interval', options: { week: 'Weekly', month: 'Monthly' } },
   floor: { label: 'Minimum cash balance', type: 'number', step: '0.01' },

@@ -152,6 +152,10 @@ func keyedDocumentValidation(err error) error {
 	if err == nil {
 		return nil
 	}
+	var fields *ledger.V1FieldErrors
+	if errors.As(err, &fields) {
+		return &validationError{fields.Fields}
+	}
 	if errors.Is(err, ledger.ErrInvoiceTotal) {
 		return &validationError{map[string][]string{
 			"lines": {ledger.ErrInvoiceTotal.Error()},

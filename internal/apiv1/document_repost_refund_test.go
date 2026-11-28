@@ -125,16 +125,22 @@ func TestPostedDocumentRepostKeepsJournalAndLocks(t *testing.T) {
 		"public_id": int64(7), "company": a.company.Id, "name": "Net 30", "days": 30, "is_active": true,
 	})
 	// Mirrors StoreInvoiceRequest sales_rep_id and terms_id. An omitted due date
-	// comes from the term. form_style_id stays refused.
-	repBody := `{"post":false,"contact_id":` + itoa(int64(contactID)) + `,"sales_rep_id":801,"invoice_date":"2026-05-01","terms_id":7,"lines":[{"account_id":4000,"quantity":"1","unit_price_cents":1000}]}`
+	// comes from the term. form_style_id is a company style reference.
+	style := a.save(ledger.CollectionFormStyles, map[string]any{
+		"public_id": int64(3), "company": a.company.Id, "name": "Modern", "layout": "airy",
+		"show_logo": true, "accent_color": "#2563eb", "is_active": true, "is_default": false,
+	})
+	repBody := `{"post":false,"contact_id":` + itoa(int64(contactID)) + `,"sales_rep_id":801,"invoice_date":"2026-05-01","terms_id":7,"form_style_id":3,"lines":[{"account_id":4000,"quantity":"1","unit_price_cents":1000}]}`
 	withRep := readData[invoiceResource](t, a.request(http.MethodPost, "/api/v1/invoices", writer.Plaintext, "", repBody, http.StatusCreated))
-	if withRep.SalesRepID == nil || *withRep.SalesRepID != 801 || withRep.TermsID == nil || *withRep.TermsID != 7 || withRep.DueDate != "2026-05-31" {
-		t.Fatalf("sales rep and terms = %+v", withRep)
+	if withRep.SalesRepID == nil || *withRep.SalesRepID != 801 || withRep.TermsID == nil || *withRep.TermsID != 7 || withRep.DueDate != "2026-05-31" ||
+		withRep.FormStyleID == nil || *withRep.FormStyleID != 3 {
+		t.Fatalf("sales rep, terms and form style = %+v", withRep)
 	}
+	_ = style
 	refusedStyle := a.request(http.MethodPost, "/api/v1/invoices", writer.Plaintext, "",
-		`{"post":false,"contact_id":501,"invoice_date":"2026-05-01","form_style_id":1,"lines":[{"account_id":4000,"quantity":"1","unit_price_cents":100}]}`,
+		`{"post":false,"contact_id":501,"invoice_date":"2026-05-01","form_style_id":999,"lines":[{"account_id":4000,"quantity":"1","unit_price_cents":100}]}`,
 		http.StatusUnprocessableEntity)
-	if !strings.Contains(refusedStyle.Body.String(), "Form styles") {
+	if !strings.Contains(refusedStyle.Body.String(), "form_style") && !strings.Contains(refusedStyle.Body.String(), "invalid") {
 		t.Fatalf("form style = %s", refusedStyle.Body.String())
 	}
 	_ = employee

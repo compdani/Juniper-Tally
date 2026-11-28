@@ -102,6 +102,20 @@ const (
 	// ResourceBudgets is the account-budget editor lease. The staff form takes
 	// it on update, and the index delete takes it before soft-deleting.
 	ResourceBudgets = "budgets"
+	// ResourceDonations, ResourceGrants and ResourceMembers are the nonprofit
+	// records. Donations and grants open from Fundraising, members from
+	// Customers, matching their routes.
+	ResourceDonations = "donations"
+	ResourceGrants    = "grants"
+	ResourceMembers   = "members"
+	// ResourceMembershipLevels is the settings-list membership tier lease.
+	ResourceMembershipLevels = "membership_levels"
+	// ResourceFormStyles is the settings-list form-style lease. The settings
+	// dialog takes it on edit and the save checks it.
+	ResourceFormStyles = "form_styles"
+	// ResourceInvoiceTemplates is the invoice-template editor lease. The form
+	// takes it on edit; the index delete verifies and releases it.
+	ResourceInvoiceTemplates = "invoice_templates"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -161,6 +175,12 @@ func SupportedResources() []string {
 		ResourceFunds,
 		ResourceEstimates,
 		ResourceBudgets,
+		ResourceFormStyles,
+		ResourceInvoiceTemplates,
+		ResourceDonations,
+		ResourceGrants,
+		ResourceMembers,
+		ResourceMembershipLevels,
 	}
 }
 
@@ -175,7 +195,9 @@ func Supports(resource string) bool {
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
 		ResourceRecurringJournals, ResourceRecurringDocuments, ResourceCompanies,
 		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates, ResourceBudgets,
-		ResourceClassifications, ResourceLocations, ResourceFunds:
+		ResourceClassifications, ResourceLocations, ResourceFunds,
+		ResourceFormStyles, ResourceInvoiceTemplates,
+		ResourceDonations, ResourceGrants, ResourceMembers, ResourceMembershipLevels:
 		return true
 	default:
 		return false
@@ -252,6 +274,18 @@ func Noun(resource string) string {
 		return "company"
 	case ResourceBudgets:
 		return "budget"
+	case ResourceFormStyles:
+		return "form style"
+	case ResourceInvoiceTemplates:
+		return "invoice template"
+	case ResourceDonations:
+		return "donation"
+	case ResourceGrants:
+		return "grant"
+	case ResourceMembers:
+		return "member"
+	case ResourceMembershipLevels:
+		return "membership level"
 	default:
 		return "record"
 	}
@@ -357,7 +391,16 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors}, true
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
 		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems,
-		ResourceClassifications, ResourceLocations, ResourceFunds:
+		ResourceClassifications, ResourceLocations, ResourceFunds,
+		ResourceFormStyles:
+		return []auth.Section{auth.SectionLists}, true
+	case ResourceInvoiceTemplates:
+		return []auth.Section{auth.SectionCustomers}, true
+	case ResourceDonations, ResourceGrants:
+		return []auth.Section{auth.SectionFundraising}, true
+	case ResourceMembers:
+		return []auth.Section{auth.SectionCustomers}, true
+	case ResourceMembershipLevels:
 		return []auth.Section{auth.SectionLists}, true
 	case ResourceCompanies:
 		return []auth.Section{auth.SectionSettings}, true

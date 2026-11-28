@@ -133,20 +133,29 @@ type DocumentLineResult struct {
 }
 
 // InvoiceInput creates (ID==0) or updates a draft invoice (ID>0).
-// A nil CustomerPO leaves an existing value unchanged.
+// A nil CustomerPO leaves an existing value unchanged. The same nil-means-
+// preserve rule applies to CustomerMessage and the shipping fields, so a REST
+// v1 edit that omits them cannot erase a message set through MCP. FormStyleID
+// follows Laravel's SaveInvoice: nil or 0 clears the style.
 type InvoiceInput struct {
-	CurrencyCode string              `json:"currency_code,omitempty"`
-	FXRate       string              `json:"fx_rate,omitempty"`
-	ID           int64               `json:"id"`
-	ContactID    int64               `json:"contact_id"`
-	SalesRepID   int64               `json:"sales_rep_id,omitempty"`
-	InvoiceNo    string              `json:"invoice_no"`
-	InvoiceDate  string              `json:"invoice_date"`
-	DueDate      string              `json:"due_date"`
-	TermsID      int64               `json:"terms_id,omitempty"`
-	Memo         string              `json:"memo"`
-	CustomerPO   *string             `json:"customer_po,omitempty"`
-	Lines        []DocumentLineInput `json:"lines"`
+	CurrencyCode    string              `json:"currency_code,omitempty"`
+	FXRate          string              `json:"fx_rate,omitempty"`
+	ID              int64               `json:"id"`
+	ContactID       int64               `json:"contact_id"`
+	SalesRepID      int64               `json:"sales_rep_id,omitempty"`
+	InvoiceNo       string              `json:"invoice_no"`
+	InvoiceDate     string              `json:"invoice_date"`
+	DueDate         string              `json:"due_date"`
+	TermsID         int64               `json:"terms_id,omitempty"`
+	FormStyleID     *int64              `json:"form_style_id,omitempty"`
+	Memo            string              `json:"memo"`
+	CustomerPO      *string             `json:"customer_po,omitempty"`
+	ShipDate        *string             `json:"ship_date,omitempty"`
+	ShipVia         *string             `json:"ship_via,omitempty"`
+	FOB             *string             `json:"fob,omitempty"`
+	TrackingNo      *string             `json:"tracking_no,omitempty"`
+	CustomerMessage *string             `json:"customer_message,omitempty"`
+	Lines           []DocumentLineInput `json:"lines"`
 }
 
 // InvoiceResult is the projection of one invoice and its lines.
@@ -171,6 +180,12 @@ type InvoiceResult struct {
 	AmountPaidCents Cents                `json:"amount_paid_cents"`
 	Memo            string               `json:"memo"`
 	CustomerPO      string               `json:"customer_po"`
+	FormStyleID     int64                `json:"form_style_id,omitempty"`
+	ShipDate        string               `json:"ship_date,omitempty"`
+	ShipVia         string               `json:"ship_via,omitempty"`
+	FOB             string               `json:"fob,omitempty"`
+	TrackingNo      string               `json:"tracking_no,omitempty"`
+	CustomerMessage string               `json:"customer_message,omitempty"`
 	JournalEntryID  int64                `json:"journal_entry_id,omitempty"`
 	Lines           []DocumentLineResult `json:"lines"`
 	Updated         string               `json:"updated"`
@@ -422,6 +437,45 @@ func (s *Service) SaveInvoice(ctx context.Context, actor *access.Principal, comp
 				return fmt.Errorf("%w: customer_po must be at most 100 characters", ErrInvalidDocument)
 			}
 			rec.Set("customer_po", customerPO)
+		}
+		formStyleID := ""
+		if input.FormStyleID != nil && *input.FormStyleID != 0 {
+			style, err := findCompanyRecordByPublicID(txApp, CollectionFormStyles, tenant.Company.Id, *input.FormStyleID)
+			if err != nil {
+				return &V1FieldErrors{Fields: map[string][]string{
+					"form_style_id": {"The selected form style is invalid."},
+				}}
+			}
+			formStyleID = style.Id
+		}
+		rec.Set("form_style", formStyleID)
+		if input.CustomerMessage != nil {
+			message := strings.TrimSpace(*input.CustomerMessage)
+			if utf8.RuneCountInString(message) > 4000 {
+				return fmt.Errorf("%w: customer_message must be at most 4000 characters", ErrInvalidDocument)
+			}
+			rec.Set("customer_message", message)
+		}
+		for field, value := range map[string]*string{
+			"ship_via": input.ShipVia, "fob": input.FOB, "tracking_no": input.TrackingNo,
+		} {
+			if value == nil {
+				continue
+			}
+			text := strings.TrimSpace(*value)
+			if utf8.RuneCountInString(text) > 255 {
+				return fmt.Errorf("%w: %s must be at most 255 characters", ErrInvalidDocument, field)
+			}
+			rec.Set(field, text)
+		}
+		if input.ShipDate != nil {
+			shipDate := strings.TrimSpace(*input.ShipDate)
+			if shipDate != "" {
+				if _, err := ParseDateOnly(shipDate); err != nil {
+					return fmt.Errorf("%w: ship_date is invalid", ErrInvalidDocument)
+				}
+			}
+			rec.Set("ship_date", shipDate)
 		}
 		if err := txApp.Save(rec); err != nil {
 			if isUniqueConstraintError(err) {
@@ -2239,6 +2293,12 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		BalanceCents:    Cents(documentOpenCents(inv)),
 		Memo:            inv.GetString("memo"),
 		CustomerPO:      inv.GetString("customer_po"),
+		FormStyleID:     lookupRecordPublicID(txApp, CollectionFormStyles, inv.GetString("form_style")),
+		ShipDate:        inv.GetString("ship_date"),
+		ShipVia:         inv.GetString("ship_via"),
+		FOB:             inv.GetString("fob"),
+		TrackingNo:      inv.GetString("tracking_no"),
+		CustomerMessage: inv.GetString("customer_message"),
 		JournalEntryID:  jePubID,
 		Lines:           lines,
 		Updated:         inv.GetString("updated"),

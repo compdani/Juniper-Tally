@@ -94,7 +94,7 @@ func TestStaffReportPrintUsesFiltersAndLiveAccess(t *testing.T) {
 		t.Fatalf("print response: status %d, headers %v", res.Code, res.Header())
 	}
 	env.get(t, "/print/reports.general-ledger", http.StatusNotFound)
-	env.get(t, "/print/reports.membership-roster", http.StatusNotFound)
+	env.get(t, "/print/reports.membership-roster", http.StatusForbidden)
 	env.get(t, "/print/reports.nonexistent", http.StatusNotFound)
 	env.member.Set("active", false)
 	if err := env.app.Save(env.member); err != nil {

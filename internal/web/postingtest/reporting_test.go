@@ -19,6 +19,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/mcp"
 	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -48,7 +49,9 @@ func newReportTest(t *testing.T) reportTest {
 	if err != nil {
 		t.Fatal(err)
 	}
+	app.Settings().Meta.AppURL = "https://books.test"
 	web.RegisterReportingRoutes(router, policy)
+	mcp.RegisterRoutes(router, policy)
 	web.RegisterInventoryRoutes(router, policy, ledger.NewService(app, policy))
 	web.RegisterContactRoutes(router, policy, ledger.NewService(app, policy))
 	handler, err := router.BuildMux()
@@ -76,7 +79,9 @@ func newReportTest(t *testing.T) reportTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reportTest{app: app, handler: handler, company: company, member: member, token: token}
+	env := reportTest{app: app, handler: handler, company: company, member: member, token: token}
+	t.Cleanup(func() { env.checkMCPNeighbour(t) })
+	return env
 }
 
 func (env reportTest) get(t *testing.T, path string, want int) []byte {
@@ -94,6 +99,15 @@ func (env reportTest) getCompany(t *testing.T, path string, want int) []byte {
 	env.handler.ServeHTTP(res, req)
 	if res.Code != want {
 		t.Fatalf("%s: got %d want %d: %s", path, res.Code, want, res.Body)
+	}
+	if want == http.StatusOK && env.token != "" {
+		// Another company's books in the same database must not change any answer.
+		addNeighbour(t, env.app, env.company)
+		again := httptest.NewRecorder()
+		env.handler.ServeHTTP(again, req)
+		if again.Code != want || !sameJSON(res.Body.Bytes(), again.Body.Bytes()) {
+			t.Errorf("%s changed when another company was added\nbefore %.900s\nafter  %.900s", path, res.Body, again.Body)
+		}
 	}
 	return res.Body.Bytes()
 }

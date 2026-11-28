@@ -1,10 +1,8 @@
 package web
 
 import (
-	"bytes"
 	"database/sql"
 	"errors"
-	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -22,6 +20,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
+	"github.com/compdani/lineledger/internal/salesmail"
 )
 
 const (
@@ -269,32 +268,9 @@ func sendInvoicePortalEmail(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.BadRequestError("Enter a valid BCC email address.", nil)
 	}
-	doc, filename, err := loadDocumentPrint(e.App, tenant.Company, documentPrintSpecs[0], id, false)
-	if err != nil {
-		return portalDocumentError(e, err)
-	}
-	var pdf bytes.Buffer
-	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
-		return err
-	}
-	brand := portalCompanyBrand(tenant.Company)
-	link := portalPortalURL(e.App, tenant.Company, fmt.Sprintf("/invoices/%d", int64(record.GetFloat("public_id"))))
-	amount := fmt.Sprintf("%s %s", portalMoney(record.GetInt64("total_cents")-record.GetInt64("amount_paid_cents")-record.GetInt64("reconciled_cents")), recordOrCompanyCurrency(record, tenant.Company))
-	lines := []string{}
-	if message := strings.TrimSpace(input.Message); message != "" {
-		lines = append(lines, message, "")
-	}
-	lines = append(lines,
-		fmt.Sprintf("Invoice %s — %s outstanding, due %s.", record.GetString("invoice_no"), amount, record.GetString("due_date")),
-		"",
-		"View this invoice and your account online: "+link,
-		"Sign in with the email address this message was sent to and a one-time code — no password is needed.",
-	)
-	text := strings.Join(lines, "\n")
-	htmlBody := portalEmailHTML(brand, text, "View invoice online", link)
-	sent, err := sendPortalMail(e.App, tenant.Company, to, cc, bcc,
-		fmt.Sprintf("Invoice %s from %s", record.GetString("invoice_no"), brand), text, htmlBody,
-		portalReplyTo(tenant.Company), map[string]io.Reader{filename + ".pdf": bytes.NewReader(pdf.Bytes())})
+	sent, err := salesmail.SendInvoice(e.App, tenant.Company, record, contact, salesmail.InvoiceSendInput{
+		To: to, Cc: cc, Bcc: bcc, Message: input.Message, BypassOptIn: true,
+	}, salesmail.DeliverWithMailClient)
 	if err != nil {
 		return e.InternalServerError("The invoice email could not be sent.", err)
 	}
@@ -388,28 +364,10 @@ func sendStatementPortalEmail(e *core.RequestEvent, policy *access.Access) error
 	if err != nil {
 		return portalDocumentError(e, err)
 	}
-	var pdf bytes.Buffer
-	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
-		return err
-	}
-	filename := "statement-" + start + "-to-" + end
-	brand := portalCompanyBrand(tenant.Company)
-	link := portalPortalURL(e.App, tenant.Company, "/statement?start="+url.QueryEscape(start)+"&end="+url.QueryEscape(end))
-	lines := []string{}
-	if message := strings.TrimSpace(input.Message); message != "" {
-		lines = append(lines, message, "")
-	}
-	lines = append(lines,
-		fmt.Sprintf("Your account statement for %s through %s is attached.", start, end),
-		"",
-		"View your live statement online: "+link,
-		"Sign in with the email address this message was sent to and a one-time code — no password is needed.",
-	)
-	text := strings.Join(lines, "\n")
-	htmlBody := portalEmailHTML(brand, text, "View statement online", link)
-	sent, err := sendPortalMail(e.App, tenant.Company, to, cc, bcc,
-		"Account statement from "+brand, text, htmlBody, portalReplyTo(tenant.Company),
-		map[string]io.Reader{filename + ".pdf": bytes.NewReader(pdf.Bytes())})
+	filename := salesmail.StatementFilename(contact, end)
+	sent, err := salesmail.SendStatement(e.App, tenant.Company, contact, doc, filename, salesmail.StatementSendInput{
+		To: to, Cc: cc, Bcc: bcc, Message: input.Message, Type: kind, Start: start, End: end,
+	}, salesmail.DeliverWithMailClient)
 	if err != nil {
 		return e.InternalServerError("The statement email could not be sent.", err)
 	}
@@ -539,36 +497,6 @@ func portalPortalURL(app core.App, company *core.Record, suffix string) string {
 		base = "http://localhost:8090"
 	}
 	return base + "/pay/" + url.PathEscape(company.GetString("slug")) + suffix
-}
-
-func portalReplyTo(company *core.Record) string {
-	var settings struct {
-		InvoiceSettings struct {
-			EmailFromAddress string `json:"email_from_address"`
-		} `json:"invoice_settings"`
-	}
-	_ = company.UnmarshalJSONField("settings", &settings)
-	return strings.TrimSpace(settings.InvoiceSettings.EmailFromAddress)
-}
-
-func portalMoney(cents int64) string {
-	sign := ""
-	if cents < 0 {
-		sign = "-"
-		cents = -cents
-	}
-	whole := fmt.Sprintf("%d", cents/100)
-	for at := len(whole) - 3; at > 0; at -= 3 {
-		whole = whole[:at] + "," + whole[at:]
-	}
-	return fmt.Sprintf("%s%s.%02d", sign, whole, cents%100)
-}
-
-func recordOrCompanyCurrency(record, company *core.Record) string {
-	if currency := strings.TrimSpace(record.GetString("currency_code")); currency != "" {
-		return currency
-	}
-	return company.GetString("currency_code")
 }
 
 func portalStaffError(e *core.RequestEvent, err error) error {

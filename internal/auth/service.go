@@ -784,6 +784,12 @@ func EnrollPortalContact(app core.App, in EnrollPortalContactInput) (*PortalEnro
 		return nil, errors.New("contact_ref is required")
 	}
 
+	// An automated send enrolls without a person.
+	actorCollection := CollectionUsers
+	if in.EnrolledBy == "" {
+		actorCollection = ""
+	}
+
 	var result PortalEnrollResult
 
 	txErr := app.RunInTransaction(func(txApp core.App) error {
@@ -839,7 +845,7 @@ func EnrollPortalContact(app core.App, in EnrollPortalContactInput) (*PortalEnro
 			}
 			if err := saveSecurityEvent(txApp, nil, securityEventInput{
 				Event:           EventPortalLinkRevoked,
-				ActorCollection: CollectionUsers,
+				ActorCollection: actorCollection,
 				ActorID:         in.EnrolledBy,
 				UserID:          in.EnrolledBy,
 				CompanyID:       in.CompanyID,
@@ -909,7 +915,7 @@ func EnrollPortalContact(app core.App, in EnrollPortalContactInput) (*PortalEnro
 
 			if err := saveSecurityEvent(txApp, nil, securityEventInput{
 				Event:           EventPortalLinkReconciliation,
-				ActorCollection: CollectionUsers,
+				ActorCollection: actorCollection,
 				ActorID:         in.EnrolledBy,
 				UserID:          in.EnrolledBy,
 				CompanyID:       in.CompanyID,
@@ -946,7 +952,7 @@ func EnrollPortalContact(app core.App, in EnrollPortalContactInput) (*PortalEnro
 
 		if err := saveSecurityEvent(txApp, nil, securityEventInput{
 			Event:           EventPortalLinkEnrolled,
-			ActorCollection: CollectionUsers,
+			ActorCollection: actorCollection,
 			ActorID:         in.EnrolledBy,
 			UserID:          in.EnrolledBy,
 			CompanyID:       in.CompanyID,

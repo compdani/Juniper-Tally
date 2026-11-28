@@ -95,7 +95,13 @@ export interface InvoiceWritePayload {
   due_date?: string
   terms_id?: number
   sales_rep_id?: number
+  form_style_id?: number | null
   customer_po?: string
+  ship_date?: string
+  ship_via?: string
+  fob?: string
+  tracking_no?: string
+  customer_message?: string
   currency_code?: string
   fx_rate?: string
   memo?: string
@@ -108,6 +114,12 @@ export interface InvoiceResult extends InvoiceSummary {
   sales_rep_name?: string
   terms_id?: number
   terms_name?: string
+  customer_message?: string
+  ship_date?: string
+  ship_via?: string
+  fob?: string
+  tracking_no?: string
+  form_style_id?: number
   journal_entry_id?: number
   lines: DocumentLineResult[]
   payments?: InvoicePaymentRow[]
@@ -386,6 +398,38 @@ export interface SalesDocumentOptions {
   classes: { id: number; name: string }[]
   locations: { id: number; name: string }[]
   funds: { id: number; name: string }[]
+  show_template?: boolean
+  default_form_style_id?: number
+  form_styles?: {
+    id: number
+    name: string
+    layout: string
+    show_logo: boolean
+    accent_color?: string
+    footer_message?: string
+    is_default: boolean
+  }[]
+  invoice_templates?: {
+    id: number
+    record_id?: string
+    name: string
+    is_active: boolean
+    lines: {
+      id: number
+      item_id?: number
+      account_id?: number
+      description: string
+      quantity: string
+      unit_price_cents: number
+      line_discount_pct?: string
+      line_markup_pct?: string
+      tax_code_id?: number
+      secondary_tax_code_id?: number
+      class_id?: number
+      location_id?: number
+      line_order: number
+    }[]
+  }[]
 }
 
 export interface CustomerReceiptRefundPayload {

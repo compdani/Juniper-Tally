@@ -457,6 +457,9 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 		if err := setRecurringLink(tx, actor.CompanyID, "invoices", invoice.ID, "recurring_document", template.Id); err != nil {
 			return occurrence{}, err
 		}
+		if err := stampRecurringInvoiceMember(tx, actor.CompanyID, invoice.ID, template.Id); err != nil {
+			return occurrence{}, err
+		}
 		result := occurrence{id: invoice.ID, period: on}
 		if template.GetString("automation_mode") != "draft" {
 			posted, err := svc.PostInvoice(ctx, actor, actor.CompanyID, invoice.ID)
@@ -598,4 +601,27 @@ func saveRecurringOccurrence(tx core.App, schedule *core.Record, on string) erro
 	rec.Set("schedule_id", schedule.Id)
 	rec.Set("scheduled_on", on)
 	return tx.Save(rec)
+}
+
+// stampRecurringInvoiceMember links a generated invoice back to the member whose
+// auto-renew schedule produced it, matching RecurringDocumentGenerator's
+// member_id stamp so dues history and the membership reports see it.
+func stampRecurringInvoiceMember(tx core.App, company string, invoicePublicID int64, templateID string) error {
+	member, err := tx.FindFirstRecordByFilter("members",
+		"company = {:company} && recurring_document = {:schedule} && deleted_at = ''",
+		dbx.Params{"company": company, "schedule": templateID})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	invoice, err := tx.FindFirstRecordByFilter("invoices",
+		"company = {:company} && public_id = {:id}",
+		dbx.Params{"company": company, "id": invoicePublicID})
+	if err != nil {
+		return err
+	}
+	invoice.Set("member", member.Id)
+	return tx.Save(invoice)
 }

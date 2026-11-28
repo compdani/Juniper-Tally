@@ -74,6 +74,19 @@ const COMPANY_ROUTES = new Set([
   'settings-currencies',
   'settings-company',
   'reminders',
+  'donations',
+  'donations-create',
+  'donations-show',
+  'donations-edit',
+  'grants',
+  'grants-create',
+  'grants-show',
+  'grants-edit',
+  'members',
+  'members-create',
+  'members-show',
+  'members-edit',
+  'settings-membership-levels',
 ])
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {

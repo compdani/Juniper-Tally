@@ -21,6 +21,10 @@ import SettingsListsView from '@/views/SettingsListsView.vue'
 import DocsView from '@/views/DocsView.vue'
 import EstimatesView from '@/views/EstimatesView.vue'
 import ContactsView from '@/views/ContactsView.vue'
+import DonationsView from '@/views/DonationsView.vue'
+import GrantsView from '@/views/GrantsView.vue'
+import MembersView from '@/views/MembersView.vue'
+import MembershipLevelsView from '@/views/MembershipLevelsView.vue'
 import ConfirmEmailChangeView from '@/views/ConfirmEmailChangeView.vue'
 import ConfirmPasswordResetView from '@/views/ConfirmPasswordResetView.vue'
 import ConfirmVerificationView from '@/views/ConfirmVerificationView.vue'
@@ -198,6 +202,18 @@ export const routes: RouteRecordRaw[] = [
     name: 'settings-lists',
     component: SettingsListsView,
     meta: { audience: 'staff', title: 'listsTitle' },
+  },
+  {
+    path: '/:company/settings/lists/membership-levels',
+    name: 'settings-membership-levels',
+    component: MembershipLevelsView,
+    meta: { audience: 'staff', title: 'membershipLevelsTitle' },
+  },
+  {
+    path: '/:company/settings/lists/form-styles',
+    name: 'form-styles',
+    component: () => import('@/views/FormStylesView.vue'),
+    meta: { audience: 'staff', title: 'formStylesTitle' },
   },
   // Laravel exposes one settings route per list; the ported screen combines
   // them into tabs. Keep the old deep links working and select the tab.
@@ -620,6 +636,78 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'creditMemosTitle' },
   },
   {
+    path: '/:company/donations',
+    name: 'donations',
+    component: DonationsView,
+    meta: { audience: 'staff', title: 'donationsTitle' },
+  },
+  {
+    path: '/:company/donations/create',
+    name: 'donations-create',
+    component: DonationsView,
+    meta: { audience: 'staff', title: 'donationsCreateTitle' },
+  },
+  {
+    path: '/:company/donations/:donation',
+    name: 'donations-show',
+    component: DonationsView,
+    meta: { audience: 'staff', title: 'donationsTitle' },
+  },
+  {
+    path: '/:company/donations/:donation/edit',
+    name: 'donations-edit',
+    component: DonationsView,
+    meta: { audience: 'staff', title: 'donationsEditTitle' },
+  },
+  {
+    path: '/:company/grants',
+    name: 'grants',
+    component: GrantsView,
+    meta: { audience: 'staff', title: 'grantsTitle' },
+  },
+  {
+    path: '/:company/grants/create',
+    name: 'grants-create',
+    component: GrantsView,
+    meta: { audience: 'staff', title: 'grantsCreateTitle' },
+  },
+  {
+    path: '/:company/grants/:grant',
+    name: 'grants-show',
+    component: GrantsView,
+    meta: { audience: 'staff', title: 'grantsTitle' },
+  },
+  {
+    path: '/:company/grants/:grant/edit',
+    name: 'grants-edit',
+    component: GrantsView,
+    meta: { audience: 'staff', title: 'grantsEditTitle' },
+  },
+  {
+    path: '/:company/members',
+    name: 'members',
+    component: MembersView,
+    meta: { audience: 'staff', title: 'membersTitle' },
+  },
+  {
+    path: '/:company/members/create',
+    name: 'members-create',
+    component: MembersView,
+    meta: { audience: 'staff', title: 'membersCreateTitle' },
+  },
+  {
+    path: '/:company/members/:member',
+    name: 'members-show',
+    component: MembersView,
+    meta: { audience: 'staff', title: 'membersTitle' },
+  },
+  {
+    path: '/:company/members/:member/edit',
+    name: 'members-edit',
+    component: MembersView,
+    meta: { audience: 'staff', title: 'membersEditTitle' },
+  },
+  {
     // Laravel's estimates.* pages. The list, create, show, and edit URLs match
     // routes/web.php, so no redirect is needed.
     path: '/:company/estimates',
@@ -728,6 +816,24 @@ export const routes: RouteRecordRaw[] = [
     name: 'vendor-credits-edit',
     component: VendorCreditsView,
     meta: { audience: 'staff', title: 'vendorCreditsTitle' },
+  },
+  {
+    path: '/:company/invoice-templates',
+    name: 'invoice-templates',
+    component: () => import('@/views/InvoiceTemplatesView.vue'),
+    meta: { audience: 'staff', title: 'invoiceTemplatesTitle' },
+  },
+  {
+    path: '/:company/invoice-templates/create',
+    name: 'invoice-templates-create',
+    component: () => import('@/views/InvoiceTemplatesView.vue'),
+    meta: { audience: 'staff', title: 'invoiceTemplatesTitle' },
+  },
+  {
+    path: '/:company/invoice-templates/:id/edit',
+    name: 'invoice-templates-edit',
+    component: () => import('@/views/InvoiceTemplatesView.vue'),
+    meta: { audience: 'staff', title: 'invoiceTemplatesTitle' },
   },
   {
     // Laravel URL; keeps bookmarks working.

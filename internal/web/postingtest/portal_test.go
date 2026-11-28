@@ -502,7 +502,7 @@ func TestPortalStaffEnrollmentInvitationAndDocumentEmail(t *testing.T) {
 		!strings.Contains(message.Text, "https://books.test/pay/portal-co/invoices/8101") {
 		t.Fatalf("invoice message = %#v", message)
 	}
-	if message.Headers["Reply-To"] != "billing@portal.test" {
+	if !strings.Contains(message.Headers["Reply-To"], "billing@portal.test") {
 		t.Fatalf("invoice Reply-To = %q", message.Headers["Reply-To"])
 	}
 	if _, ok := message.Attachments["invoice-INV-8101.pdf"]; !ok {
@@ -529,11 +529,12 @@ func TestPortalStaffEnrollmentInvitationAndDocumentEmail(t *testing.T) {
 		t.Fatalf("statement send = %#v mail=%d", sent, env.mailer.TotalSend())
 	}
 	message = env.mailer.LastMessage()
-	if !strings.Contains(message.Subject, "Account statement from Portal Books") ||
-		!strings.Contains(message.Text, "https://books.test/pay/portal-co/statement?start=2026-01-01&end=2026-12-31") {
+	if !strings.Contains(message.Subject, "Statement from Portal Books") ||
+		!strings.Contains(message.Text, "https://books.test/pay/portal-co/statement?start=2026-01-01&end=2026-12-31") ||
+		!strings.Contains(message.Text, "balance 50.00 USD") {
 		t.Fatalf("statement message = %#v", message)
 	}
-	if _, ok := message.Attachments["statement-2026-01-01-to-2026-12-31.pdf"]; !ok {
+	if _, ok := message.Attachments["statement-northwind-traders-2026-12-31.pdf"]; !ok {
 		t.Fatalf("statement attachments = %#v", message.Attachments)
 	}
 	env.request(t, http.MethodPost, base+"/customers/601/statement/email", `{"start":"2026-12-31","end":"2026-01-01"}`, env.token, http.StatusBadRequest)

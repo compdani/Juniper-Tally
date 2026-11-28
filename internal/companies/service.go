@@ -2,13 +2,16 @@ package companies
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
@@ -99,10 +102,15 @@ type CreatedCompany struct {
 // Settings is the company settings screen projection.
 type Settings struct {
 	CompanyView
-	LockDate           string `json:"lock_date"`
-	WarnDate           string `json:"warn_date"`
-	AgenticWrites      bool   `json:"agentic_writes"`
-	MCPWritesAvailable bool   `json:"mcp_writes_available"`
+	LockDate            string `json:"lock_date"`
+	WarnDate            string `json:"warn_date"`
+	AgenticWrites       bool   `json:"agentic_writes"`
+	OrganizationType    string `json:"organization_type"`
+	ContributionMethod  string `json:"contribution_method"`
+	FeaturesMembership  bool   `json:"features_membership"`
+	FeaturesFundraising bool   `json:"features_fundraising"`
+	FeaturesFunds       bool   `json:"features_funds"`
+	MCPWritesAvailable  bool   `json:"mcp_writes_available"`
 	BrandingFields
 }
 
@@ -117,6 +125,11 @@ type UpdateInput struct {
 	LockDate             *string `json:"lock_date"`
 	WarnDate             *string `json:"warn_date"`
 	AgenticWrites        *bool   `json:"agentic_writes"`
+	OrganizationType     *string `json:"organization_type"`
+	ContributionMethod   *string `json:"contribution_method"`
+	FeaturesMembership   *bool   `json:"features_membership"`
+	FeaturesFundraising  *bool   `json:"features_fundraising"`
+	FeaturesFunds        *bool   `json:"features_funds"`
 	ExpectedUpdated      string  `json:"expected_updated"`
 }
 
@@ -766,18 +779,83 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 		settings["mcp"] = mcp
 	}
 	company.Set("settings", settings)
+	if err := applyModules(txApp, company, input); err != nil {
+		return nil, err
+	}
 	return company, nil
+}
+
+// applyModules saves the module switches of Laravel's companies.edit page. The
+// organization type is set once, and the contribution method and funds apply
+// to a company that was already a non-profit.
+func applyModules(txApp core.App, company *core.Record, input UpdateInput) error {
+	validation := &ValidationError{Fields: map[string][]string{}}
+	if input.OrganizationType != nil && *input.OrganizationType != company.GetString("organization_type") {
+		switch {
+		case company.GetString("organization_type") != "":
+			validation.add("organization_type", "The organization type is set once and cannot be changed.")
+		case !slices.Contains([]string{"sole_proprietorship", "partnership", "corporation", "club", "non_profit", "charity", "other"}, *input.OrganizationType):
+			validation.add("organization_type", "Choose a listed organization type.")
+		}
+	}
+	nonprofit := slices.Contains([]string{"club", "non_profit", "charity"}, company.GetString("organization_type"))
+	if input.ContributionMethod != nil && *input.ContributionMethod != company.GetString("contribution_method") {
+		if !nonprofit || !slices.Contains([]string{"", "deferral", "restricted_fund"}, *input.ContributionMethod) {
+			validation.add("contribution_method", "The contribution method is invalid for this company.")
+		}
+	}
+	if input.FeaturesFunds != nil && *input.FeaturesFunds && !nonprofit {
+		validation.add("features_funds", "Fund accounting needs a non-profit company.")
+	}
+	if len(validation.Fields) > 0 {
+		return validation
+	}
+	if input.OrganizationType != nil {
+		company.Set("organization_type", *input.OrganizationType)
+	}
+	if input.ContributionMethod != nil {
+		company.Set("contribution_method", *input.ContributionMethod)
+	}
+	for field, value := range map[string]*bool{"features_membership": input.FeaturesMembership, "features_fundraising": input.FeaturesFundraising, "features_funds": input.FeaturesFunds} {
+		if value != nil {
+			company.Set(field, *value)
+		}
+	}
+	if input.FeaturesFunds == nil || !*input.FeaturesFunds {
+		return nil
+	}
+	// Enabling funds seeds the General Fund that untagged activity belongs to.
+	_, err := txApp.FindFirstRecordByFilter("funds", "company = {:company} && is_default = true", dbx.Params{"company": company.Id})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	publicID, err := ledger.NextSequence(txApp, "funds.public_id")
+	if err != nil {
+		return err
+	}
+	col, err := txApp.FindCollectionByNameOrId("funds")
+	if err != nil {
+		return err
+	}
+	fund := core.NewRecord(col)
+	fund.Load(map[string]any{"company": company.Id, "public_id": publicID, "name": "General Fund", "fund_type": "general", "is_default": true, "is_active": true})
+	return txApp.Save(fund)
 }
 
 func companySettingsView(company *core.Record) Settings {
 	view := companyView(company)
 	return Settings{
-		CompanyView:        view,
-		LockDate:           strings.TrimSpace(company.GetString("lock_date")),
-		WarnDate:           strings.TrimSpace(company.GetString("warn_date")),
-		BrandingFields:     brandingFields(company),
-		AgenticWrites:      CompanyMCPWritesEnabled(company),
-		MCPWritesAvailable: MCPWritesOperatorEnabled(),
+		CompanyView:         view,
+		LockDate:            strings.TrimSpace(company.GetString("lock_date")),
+		WarnDate:            strings.TrimSpace(company.GetString("warn_date")),
+		BrandingFields:      brandingFields(company),
+		AgenticWrites:       CompanyMCPWritesEnabled(company),
+		OrganizationType:    company.GetString("organization_type"),
+		ContributionMethod:  company.GetString("contribution_method"),
+		FeaturesMembership:  company.GetBool("features_membership"),
+		FeaturesFundraising: company.GetBool("features_fundraising"),
+		FeaturesFunds:       company.GetBool("features_funds"),
+		MCPWritesAvailable:  MCPWritesOperatorEnabled(),
 	}
 }
 

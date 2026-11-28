@@ -48,6 +48,7 @@ const invoiceSelect = `
 	       i.reconciled_cents,
 	       NULLIF(i.memo, '') AS memo,
 	       NULLIF(i.customer_po, '') AS customer_po,
+	       fs.public_id AS form_style_id,
 	       so.public_id AS sales_order_id,
 	       i.posted_at AS posted_at_raw,
 	       je.public_id AS journal_entry_id
@@ -55,6 +56,7 @@ const invoiceSelect = `
 	INNER JOIN contacts AS c ON c.id = i.contact AND c.company = i.company
 	LEFT JOIN contacts AS rep ON rep.id = i.sales_rep AND rep.company = i.company
 	LEFT JOIN payment_terms AS terms ON terms.id = i.terms AND terms.company = i.company
+	LEFT JOIN form_styles AS fs ON fs.id = i.form_style AND fs.company = i.company
 	LEFT JOIN sales_orders AS so ON so.id = i.sales_order AND so.company = i.company
 	LEFT JOIN journal_entries AS je ON je.id = i.journal_entry AND je.company = i.company
 	WHERE i.company = {:company}
@@ -117,6 +119,7 @@ type invoiceRow struct {
 	ReconciledCents int64   `db:"reconciled_cents"`
 	Memo            *string `db:"memo"`
 	CustomerPO      *string `db:"customer_po"`
+	FormStyleID     *int64  `db:"form_style_id"`
 	SalesOrderID    *int64  `db:"sales_order_id"`
 	PostedAtRaw     string  `db:"posted_at_raw"`
 	JournalEntryID  *int64  `db:"journal_entry_id"`
@@ -137,7 +140,8 @@ func (row invoiceRow) resource(lines []invoiceLineResource) (invoiceResource, er
 		SubtotalCents: row.SubtotalCents, TaxCents: row.TaxCents, TotalCents: row.TotalCents,
 		AmountPaidCents: row.AmountPaidCents, BalanceCents: row.TotalCents - row.AmountPaidCents - row.ReconciledCents,
 		Memo: row.Memo, CustomerPO: row.CustomerPO, SalesOrderID: row.SalesOrderID,
-		PostedAt: postedAt, JournalEntryID: row.JournalEntryID,
+		FormStyleID: row.FormStyleID,
+		PostedAt:    postedAt, JournalEntryID: row.JournalEntryID,
 		Lines: lines,
 	}, nil
 }
@@ -494,9 +498,6 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 	if body.CustomerPO != nil && utf8.RuneCountInString(strings.TrimSpace(*body.CustomerPO)) > 100 {
 		fields["customer_po"] = []string{"The customer po field must not be greater than 100 characters."}
 	}
-	if body.FormStyleID != nil && *body.FormStyleID != 0 {
-		fields["form_style_id"] = []string{"Form styles are not supported."}
-	}
 	var salesRepID int64
 	if body.SalesRepID != nil {
 		salesRepID = *body.SalesRepID
@@ -550,7 +551,7 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 	return ledger.InvoiceInput{
 		ContactID: body.ContactID, SalesRepID: salesRepID, InvoiceNo: strings.TrimSpace(body.InvoiceNo),
 		InvoiceDate: body.InvoiceDate, DueDate: body.DueDate, TermsID: termsID, Memo: body.Memo,
-		CustomerPO: body.CustomerPO, Lines: lines,
+		FormStyleID: body.FormStyleID, CustomerPO: body.CustomerPO, Lines: lines,
 	}, post, nil
 }
 

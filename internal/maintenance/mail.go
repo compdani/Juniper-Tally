@@ -31,8 +31,19 @@ func (s *Service) sendAlert(ctx context.Context, lease *jobs.Lease) error {
 	return s.sendMail(ctx, lease, alert)
 }
 
+// mailDelivery is one composed customer or operator message, including every
+// recipient class and optional sender identity.
+type mailDelivery struct {
+	To, Cc, Bcc []string
+	Subject     string
+	Text, HTML  string
+	ReplyTo     string
+	SenderName  string
+	Attachments []mailAttachment
+}
+
 func (s *Service) sendMail(ctx context.Context, lease *jobs.Lease, alert Alert) error {
-	return s.deliverMail(ctx, lease, alert, []string{alert.Recipient}, "", nil, nil)
+	return s.deliverMail(ctx, lease, mailDelivery{To: []string{alert.Recipient}, Subject: alert.Subject, Text: alert.Text}, nil)
 }
 
 type mailAttachment struct {
@@ -40,8 +51,8 @@ type mailAttachment struct {
 	data           []byte
 }
 
-func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, alert Alert, recipients []string, replyTo string, attachments []mailAttachment, authorize func(core.App) (bool, error)) error {
-	if alert.Subject == "" || strings.ContainsAny(alert.Subject, "\r\n") {
+func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, delivery mailDelivery, authorize func(core.App) (bool, error)) error {
+	if delivery.Subject == "" || strings.ContainsAny(delivery.Subject, "\r\n") {
 		return jobs.ErrPermanent
 	}
 	settings := s.app.Settings()
@@ -52,11 +63,11 @@ func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, alert Aler
 	if err != nil {
 		return jobs.ErrPermanent
 	}
-	if len(recipients) == 0 {
+	if len(delivery.To) == 0 {
 		return jobs.ErrPermanent
 	}
-	addresses, to := make([]string, 0, len(recipients)), make([]string, 0, len(recipients))
-	for _, recipient := range recipients {
+	addresses, to := make([]string, 0, len(delivery.To)), make([]string, 0, len(delivery.To))
+	for _, recipient := range delivery.To {
 		address, err := mail.ParseAddress(recipient)
 		if err != nil {
 			return jobs.ErrPermanent
@@ -64,19 +75,28 @@ func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, alert Aler
 		addresses, to = append(addresses, address.Address), append(to, address.String())
 	}
 	from.Name = settings.Meta.SenderName
+	if delivery.SenderName != "" {
+		from.Name = delivery.SenderName
+		if at := strings.LastIndex(from.Address, "@"); at >= 0 {
+			from.Address = "no-reply" + from.Address[at:]
+		}
+	}
 	var message bytes.Buffer
 	fmt.Fprintf(&message, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",
-		from.String(), strings.Join(to, ", "), mime.QEncoding.Encode("utf-8", alert.Subject))
-	if replyTo != "" {
-		address, err := mail.ParseAddress(replyTo)
+		from.String(), strings.Join(to, ", "), mime.QEncoding.Encode("utf-8", delivery.Subject))
+	if len(delivery.Cc) > 0 {
+		fmt.Fprintf(&message, "Cc: %s\r\n", strings.Join(delivery.Cc, ", "))
+	}
+	if delivery.ReplyTo != "" {
+		address, err := mail.ParseAddress(delivery.ReplyTo)
 		if err != nil {
 			return jobs.ErrPermanent
 		}
 		fmt.Fprintf(&message, "Reply-To: %s\r\n", address.String())
 	}
-	if len(attachments) == 0 {
-		fmt.Fprintf(&message, "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", alert.Text)
-	} else if err := writeAttachments(&message, alert.Text, attachments); err != nil {
+	if len(delivery.Attachments) == 0 {
+		fmt.Fprintf(&message, "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", delivery.Text)
+	} else if err := writeAttachments(&message, delivery.Text, delivery.Attachments); err != nil {
 		return err
 	}
 
@@ -90,8 +110,12 @@ func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, alert Aler
 	if err := client.Mail(from.Address); err != nil {
 		return err
 	}
-	for _, recipient := range addresses {
-		if err := client.Rcpt(recipient); err != nil {
+	for _, recipient := range append(append(append([]string{}, addresses...), delivery.Cc...), delivery.Bcc...) {
+		address, err := mail.ParseAddress(recipient)
+		if err != nil {
+			return jobs.ErrPermanent
+		}
+		if err := client.Rcpt(address.Address); err != nil {
 			return err
 		}
 	}

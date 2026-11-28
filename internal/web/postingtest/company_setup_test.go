@@ -379,6 +379,41 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 	}
 }
 
+// Mirrors companies.edit: the modules turn on here, the organization type is
+// set once, and funds need a company that is already a non-profit.
+func TestCompanySettingsTurnModulesOn(t *testing.T) {
+	env := newCompanyTestEnv(t)
+	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies", `{"name":"Harbour Club","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
+	path := "/api/lineledger/companies/" + created["slug"].(string) + "/settings"
+	updated := created["updated"].(string)
+	put := func(fields string, want int) map[string]any {
+		t.Helper()
+		got := env.doJSON(t, http.MethodPut, path, `{`+fields+`,"expected_updated":"`+updated+`"}`, want)
+		if want == http.StatusOK {
+			updated = got["updated"].(string)
+		}
+		return got
+	}
+	put(`"features_funds":true`, http.StatusUnprocessableEntity)
+	put(`"contribution_method":"deferral"`, http.StatusUnprocessableEntity)
+	put(`"organization_type":"cooperative"`, http.StatusUnprocessableEntity)
+	got := put(`"organization_type":"club","features_membership":true,"features_fundraising":true`, http.StatusOK)
+	if got["organization_type"] != "club" || got["features_membership"] != true || got["features_fundraising"] != true {
+		t.Fatalf("modules = %v", got)
+	}
+	put(`"organization_type":"corporation"`, http.StatusUnprocessableEntity)
+	for range 2 {
+		got = put(`"contribution_method":"restricted_fund","features_funds":true`, http.StatusOK)
+	}
+	if got["contribution_method"] != "restricted_fund" || got["features_funds"] != true || got["features_membership"] != true {
+		t.Fatalf("funds = %v", got)
+	}
+	funds, err := env.app.FindAllRecords("funds")
+	if err != nil || len(funds) != 1 || funds[0].GetString("name") != "General Fund" || !funds[0].GetBool("is_default") {
+		t.Fatalf("default fund = %v, %v", funds, err)
+	}
+}
+
 func TestCompanySettingsWriteRespectsEditLease(t *testing.T) {
 	env := newCompanyTestEnv(t)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",

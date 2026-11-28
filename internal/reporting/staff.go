@@ -39,6 +39,11 @@ func StaffBuilders(policy *access.Access) map[string]Builder {
 		"reports.audit-log":                          AuditLog,
 		"reports.customer-contact-list":              ContactList(true),
 		"reports.vendor-contact-list":                ContactList(false),
+		"reports.donations-by-donor":                 DonationsByDonor,
+		"reports.donations-by-fund":                  DonationsByFund,
+		"reports.grants-summary":                     GrantsSummary,
+		"reports.membership-roster":                  MembershipRoster,
+		"reports.membership-revenue-by-level":        MembershipRevenueByLevel,
 		"payroll.reports.register":                   PayrollRegister,
 	}
 	legacy := LegacyBuilders(policy)

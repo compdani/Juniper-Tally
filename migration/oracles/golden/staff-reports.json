@@ -1726,6 +1726,104 @@
                 "other": 0
             }
         },
+        "nonprofit_reports": {
+            "donations_by_donor": [
+                {
+                    "count": 1,
+                    "donor": "Oracle Donor Bob",
+                    "total_cents": 20000
+                },
+                {
+                    "count": 2,
+                    "donor": "Oracle Donor Alice",
+                    "total_cents": 15000
+                },
+                {
+                    "count": 1,
+                    "donor": "Anonymous",
+                    "total_cents": 2000
+                }
+            ],
+            "donations_by_fund": [
+                {
+                    "fund": "Oracle Building Fund",
+                    "total_cents": 38000
+                },
+                {
+                    "fund": "Oracle Program Fund",
+                    "total_cents": 12000
+                }
+            ],
+            "grants_summary": [
+                {
+                    "award_cents": 5000,
+                    "deferred_cents": 5000,
+                    "funder": "—",
+                    "grant_no": "GR-000003",
+                    "name": "Oracle Draft Grant",
+                    "recognized_cents": 0,
+                    "status": "Draft"
+                },
+                {
+                    "award_cents": 40000,
+                    "deferred_cents": 0,
+                    "funder": "—",
+                    "grant_no": "GR-000002",
+                    "name": "Oracle Completed Grant",
+                    "recognized_cents": 40000,
+                    "status": "Completed"
+                },
+                {
+                    "award_cents": 100000,
+                    "deferred_cents": 70000,
+                    "funder": "—",
+                    "grant_no": "GR-000001",
+                    "name": "Oracle Operating Grant",
+                    "recognized_cents": 30000,
+                    "status": "Active"
+                }
+            ],
+            "member_numbers": [
+                "MEM-000001",
+                "MEM-000002"
+            ],
+            "membership_revenue_by_level": [
+                {
+                    "count": 1,
+                    "level": "Oracle Family",
+                    "total_cents": 25000
+                },
+                {
+                    "count": 1,
+                    "level": "Oracle Individual",
+                    "total_cents": 10000
+                }
+            ],
+            "membership_roster": [
+                {
+                    "expires": "",
+                    "joined": "2025-01-01",
+                    "level": "Oracle Individual",
+                    "member_no": "MEM-000001",
+                    "name": "Oracle Member Carol",
+                    "open_dues": 10000,
+                    "status": "Active"
+                },
+                {
+                    "expires": "",
+                    "joined": "2025-02-01",
+                    "level": "Oracle Family",
+                    "member_no": "MEM-000002",
+                    "name": "Oracle Member Dana",
+                    "open_dues": 25000,
+                    "status": "Active"
+                }
+            ],
+            "range": {
+                "end": "2025-12-31",
+                "start": "2025-01-01"
+            }
+        },
         "nonprofit_statements": {
             "labels": {
                 "equity": "Net Assets",

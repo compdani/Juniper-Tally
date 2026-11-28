@@ -82,6 +82,11 @@ export interface CompanySettings extends CompanyView {
   lock_date: string
   warn_date: string
   agentic_writes?: boolean
+  organization_type?: string
+  contribution_method?: string
+  features_membership?: boolean
+  features_fundraising?: boolean
+  features_funds?: boolean
   mcp_writes_available?: boolean
   brand_name?: string
   brand_initials?: string
@@ -114,6 +119,11 @@ export interface UpdateCompanySettingsPayload {
   lock_date?: string
   warn_date?: string
   agentic_writes?: boolean
+  organization_type?: string
+  contribution_method?: string
+  features_membership?: boolean
+  features_fundraising?: boolean
+  features_funds?: boolean
   expected_updated: string
 }
 

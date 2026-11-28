@@ -538,6 +538,13 @@ onMounted(async () => {
       >
         {{ t('listsNew') }}
       </button>
+      <a
+        :href="`/${slug}/settings/lists/membership-levels`"
+        class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium"
+        data-testid="membership-levels-link"
+      >
+        {{ t('membershipLevelsTitle') }}
+      </a>
     </div>
 
     <div class="mt-4 space-y-3">

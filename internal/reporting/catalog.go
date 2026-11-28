@@ -202,6 +202,10 @@ func reportParameters(key string) []string {
 		return []string{"as_of", "period", "sort", "dir"}
 	case "reports.sales-by-customer-detail", "reports.statement-of-changes-in-net-assets":
 		return []string{"start", "end", "range"}
+	case "reports.donations-by-donor", "reports.donations-by-fund", "reports.membership-revenue-by-level":
+		return []string{"start", "end", "range"}
+	case "reports.membership-roster":
+		return []string{"active"}
 	case "reports.vendor-activity":
 		return []string{"start", "end", "range", "contact", "page"}
 	case "reports.unattributed-ar":

@@ -136,6 +136,10 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700400_mcp_write_proposals.go",
 		"1795700401_mcp_oauth.go",
 		"1795700500_budget_scope_and_edit_locks.go",
+		"1795700600_form_styles.go",
+		"1795700601_invoice_templates.go",
+		"1795700602_invoice_shipping_fields.go",
+		"1795700650_fundraising_membership.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -152,6 +156,39 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 
 	if err := app.ReloadCachedCollections(); err != nil {
 		t.Fatalf("reload cached collections: %v", err)
+	}
+
+	for _, check := range []struct {
+		collection string
+		fields     []string
+	}{
+		{"form_styles", []string{"public_id", "company", "name", "layout", "show_logo", "accent_color", "footer_message", "is_default", "is_active"}},
+		{"invoice_templates", []string{"public_id", "company", "name", "is_active", "deleted_at"}},
+		{"invoice_template_lines", []string{"public_id", "company", "invoice_template", "account", "description", "quantity", "unit_price_cents", "tax_code", "class", "location", "line_order"}},
+		{"invoices", []string{"form_style", "customer_message", "ship_date", "ship_via", "fob", "tracking_no"}},
+	} {
+		collection, err := app.FindCollectionByNameOrId(check.collection)
+		if err != nil {
+			t.Fatalf("find %s collection: %v", check.collection, err)
+		}
+		for _, field := range check.fields {
+			if collection.Fields.GetByName(field) == nil {
+				t.Fatalf("%s is missing field %q", check.collection, field)
+			}
+		}
+	}
+	locks, err := app.FindCollectionByNameOrId("edit_locks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resourceField, ok := locks.Fields.GetByName("resource").(*core.SelectField)
+	if !ok || resourceField == nil {
+		t.Fatal("edit_locks.resource is not a select field")
+	}
+	for _, resource := range []string{"form_styles", "invoice_templates"} {
+		if !slices.Contains(resourceField.Values, resource) {
+			t.Fatalf("edit_locks.resource is missing %q", resource)
+		}
 	}
 
 	// Verify native batch API is disabled.
@@ -405,6 +442,10 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700650_fundraising_membership.go",
+		"1795700602_invoice_shipping_fields.go",
+		"1795700601_invoice_templates.go",
+		"1795700600_form_styles.go",
 		"1795700500_budget_scope_and_edit_locks.go",
 		"1795700401_mcp_oauth.go",
 		"1795700400_mcp_write_proposals.go",

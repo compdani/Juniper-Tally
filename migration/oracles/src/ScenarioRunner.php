@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace LineLedger\MigrationOracle;
 
 use App\Actions\Companies\CreateCompany;
+use App\Actions\Fundraising\EnsureFundraisingAccounts;
+use App\Actions\Fundraising\SaveDonation;
+use App\Actions\Fundraising\SaveGrant;
+use App\Actions\Membership\BillMemberDues;
+use App\Actions\Membership\SaveMember;
+use App\Actions\MasterData\SaveMembershipLevel;
 use App\Enums\AccountType;
 use App\Enums\AccountSubtype;
 use App\Enums\AuditAction;
@@ -22,6 +28,8 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DataMigrationRun;
 use App\Models\Expense;
+use App\Models\Fund;
+use App\Models\Member;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\JournalEntry;
@@ -36,6 +44,10 @@ use App\Models\PaymentTerm;
 use App\Models\SecurityLog;
 use App\Models\TaxCode;
 use App\Services\Audit\AccountingAuditRecorder;
+use App\Services\Fundraising\DonationPoster;
+use App\Services\Fundraising\FundraisingReportCalculator;
+use App\Services\Fundraising\GrantPoster;
+use App\Services\Fundraising\RecognizeDeferredContribution;
 use App\Services\Migration\ContactLinkBackfiller;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\Importers\ChartOfAccountsImporter;
@@ -1066,11 +1078,208 @@ final class ScenarioRunner
             'lists' => $lists,
             'nonprofit_statements' => $nonprofitStatements,
             'audit_log' => self::auditReportEvidence(),
+            'nonprofit_reports' => self::nonprofitReportEvidence(),
         ];
 
         // Laravel reports contain Collections and quantities typed as float
         // even when their wire representation is an integer.
         return json_decode(json_encode($reports, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+
+    /**
+     * Membership and fundraising report evidence for the five reports that were
+     * blocked on the nonprofit schema. Each company is synthetic, isolated and
+     * uses the production save/post pipeline so the golden captures the same
+     * rounding, ordering and label rules as the pages.
+     */
+    private static function nonprofitReportEvidence(): array
+    {
+        $previousCompany = app()->has('current_company') ? app('current_company') : null;
+        $previousAuth = Auth::user();
+        $previousNow = CarbonImmutable::getTestNow();
+        $start = CarbonImmutable::parse('2025-01-01');
+        $end = CarbonImmutable::parse('2025-12-31');
+
+        // Fundraising company: deferral method, donations by donor and grants.
+        $fundraising = Company::factory()->forCountry(Country::UnitedStates)->create([
+            'organization_type' => OrganizationType::NonProfit,
+            'features_fundraising' => true,
+            'features_membership' => false,
+            'features_funds' => false,
+            'contribution_method' => 'deferral',
+        ]);
+        $owner = User::factory()->create();
+        $fundraising->members()->attach($owner, ['role' => 'owner']);
+        Auth::login($owner);
+        app()->instance('current_company', $fundraising);
+        app(EnsureFundraisingAccounts::class)->handle($fundraising);
+
+        $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+        $donationRevenue = Account::query()->where('type', AccountType::Income->value)
+            ->where('name', 'like', '%Donation%')->orderBy('code')->firstOrFail();
+        $grantRevenue = Account::query()->where('type', AccountType::Income->value)
+            ->where('name', 'like', '%Grant%')->orderBy('code')->firstOrFail();
+        $deferred = Account::query()->where('name', 'like', '%Deferred%')->orderBy('code')->firstOrFail();
+
+        $alice = Contact::factory()->create(['display_name' => 'Oracle Donor Alice']);
+        $bob = Contact::factory()->create(['display_name' => 'Oracle Donor Bob']);
+        $postDonation = function (int $cents, ?int $contactId, string $date) use ($bank, $donationRevenue): void {
+            $donation = app(SaveDonation::class)->handle([
+                'contact_id' => $contactId,
+                'donation_date' => $date,
+                'amount_cents' => $cents,
+                'deposit_to_account_id' => $bank->id,
+                'revenue_account_id' => $donationRevenue->id,
+            ]);
+            app(DonationPoster::class)->post($donation);
+        };
+        $postDonation(10000, $alice->id, '2025-03-01');
+        $postDonation(5000, $alice->id, '2025-04-01');
+        $postDonation(20000, $bob->id, '2025-05-01');
+        $postDonation(2000, null, '2025-06-01');
+
+        $operating = app(SaveGrant::class)->handle([
+            'name' => 'Oracle Operating Grant',
+            'award_amount_cents' => 100000,
+            'is_restricted' => true,
+            'deposit_to_account_id' => $bank->id,
+            'deferred_account_id' => $deferred->id,
+            'revenue_account_id' => $grantRevenue->id,
+            'period_start' => '2025-01-01',
+            'period_end' => '2025-12-31',
+        ]);
+        app(GrantPoster::class)->postAward($operating);
+        app(RecognizeDeferredContribution::class)->recognize($operating->fresh(), 30000, '2025-04-01');
+        $completed = app(SaveGrant::class)->handle([
+            'name' => 'Oracle Completed Grant',
+            'award_amount_cents' => 40000,
+            'is_restricted' => true,
+            'deposit_to_account_id' => $bank->id,
+            'deferred_account_id' => $deferred->id,
+            'revenue_account_id' => $grantRevenue->id,
+            'period_start' => '2025-01-01',
+            'period_end' => '2025-06-30',
+        ]);
+        app(GrantPoster::class)->postAward($completed);
+        app(RecognizeDeferredContribution::class)->recognize($completed->fresh(), 40000, '2025-06-30');
+        app(SaveGrant::class)->handle([
+            'name' => 'Oracle Draft Grant',
+            'award_amount_cents' => 5000,
+            'is_restricted' => true,
+            'deposit_to_account_id' => $bank->id,
+            'deferred_account_id' => $deferred->id,
+            'revenue_account_id' => $grantRevenue->id,
+        ]);
+
+        $calculator = app(FundraisingReportCalculator::class);
+        $donationsByDonor = $calculator->donationsByDonor($fundraising, $start, $end)->all();
+        $grantsSummary = $calculator->grantsSummary($fundraising)->all();
+
+        // Restricted-fund company: donations grouped by fund.
+        $fundCompany = Company::factory()->forCountry(Country::UnitedStates)->create([
+            'organization_type' => OrganizationType::NonProfit,
+            'features_fundraising' => true,
+            'features_funds' => true,
+            'contribution_method' => 'restricted_fund',
+        ]);
+        $fundCompany->members()->attach($owner, ['role' => 'owner']);
+        app()->instance('current_company', $fundCompany);
+        app(EnsureFundraisingAccounts::class)->handle($fundCompany);
+        $fundBank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+        $fundRevenue = Account::query()->where('type', AccountType::Income->value)
+            ->where('name', 'like', '%Donation%')->orderBy('code')->firstOrFail();
+        $building = Fund::create(['name' => 'Oracle Building Fund', 'fund_type' => 'restricted', 'is_active' => true]);
+        $program = Fund::create(['name' => 'Oracle Program Fund', 'fund_type' => 'restricted', 'is_active' => true]);
+        $postFundDonation = function (int $cents, Fund $fund, string $date) use ($fundBank, $fundRevenue): void {
+            $donation = app(SaveDonation::class)->handle([
+                'donation_date' => $date,
+                'amount_cents' => $cents,
+                'deposit_to_account_id' => $fundBank->id,
+                'revenue_account_id' => $fundRevenue->id,
+                'is_restricted' => true,
+                'fund_id' => $fund->id,
+            ]);
+            app(DonationPoster::class)->post($donation);
+        };
+        $postFundDonation(30000, $building, '2025-03-01');
+        $postFundDonation(12000, $program, '2025-04-01');
+        $postFundDonation(8000, $building, '2025-05-01');
+        $donationsByFund = $calculator->donationsByFund($fundCompany, $start, $end)->all();
+
+        // Membership company: two levels, posted dues, one auto-renew member.
+        $membership = Company::factory()->forCountry(Country::UnitedStates)->create([
+            'organization_type' => OrganizationType::NonProfit,
+            'features_membership' => true,
+        ]);
+        $membership->members()->attach($owner, ['role' => 'owner']);
+        app()->instance('current_company', $membership);
+        $income = Account::query()->where('type', AccountType::Income->value)->orderBy('code')->firstOrFail();
+        $individual = app(SaveMembershipLevel::class)->handle([
+            'name' => 'Oracle Individual',
+            'default_dues_cents' => 10000,
+            'billing_frequency' => 'annual',
+            'revenue_account_id' => $income->id,
+        ]);
+        $family = app(SaveMembershipLevel::class)->handle([
+            'name' => 'Oracle Family',
+            'default_dues_cents' => 25000,
+            'billing_frequency' => 'annual',
+            'revenue_account_id' => $income->id,
+        ]);
+        $carol = Contact::factory()->create(['display_name' => 'Oracle Member Carol']);
+        $dana = Contact::factory()->create(['display_name' => 'Oracle Member Dana']);
+        $carolMember = app(SaveMember::class)->handle([
+            'contact_id' => $carol->id,
+            'membership_level_id' => $individual->id,
+            'joined_on' => '2025-01-01',
+            'started_on' => '2025-01-01',
+            'auto_renew' => true,
+        ]);
+        $danaMember = app(SaveMember::class)->handle([
+            'contact_id' => $dana->id,
+            'membership_level_id' => $family->id,
+            'joined_on' => '2025-02-01',
+            'started_on' => '2025-02-01',
+            'auto_renew' => false,
+        ]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2025-03-01 12:00:00'));
+        app(BillMemberDues::class)->handle($carolMember, ['post' => true]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2025-04-01 12:00:00'));
+        app(BillMemberDues::class)->handle($danaMember, ['post' => true]);
+        // Freeze the roster date so derived statuses are stable in the golden.
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2025-06-15 12:00:00'));
+
+        $rosterPage = \Livewire\Livewire::new('pages::reports.membership-roster');
+        $rosterPage->company = $membership;
+        $rosterPage->activeOnly = true;
+        $exportRows = (new \ReflectionMethod($rosterPage, 'exportRows'))->invoke($rosterPage);
+        $revenuePage = \Livewire\Livewire::new('pages::reports.membership-revenue-by-level');
+        $revenuePage->company = $membership;
+        $revenuePage->from = $start->toDateString();
+        $revenuePage->to = $end->toDateString();
+        $revenue = $revenuePage->rows();
+
+        CarbonImmutable::setTestNow($previousNow);
+        Auth::logout();
+        if ($previousCompany !== null) {
+            app()->instance('current_company', $previousCompany);
+        } else {
+            app()->forgetInstance('current_company');
+        }
+        if ($previousAuth !== null) {
+            Auth::login($previousAuth);
+        }
+
+        return [
+            'range' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
+            'member_numbers' => [$carolMember->member_no, $danaMember->member_no],
+            'donations_by_donor' => $donationsByDonor,
+            'donations_by_fund' => $donationsByFund,
+            'grants_summary' => $grantsSummary,
+            'membership_roster' => $exportRows,
+            'membership_revenue_by_level' => $revenue,
+        ];
     }
 
     private static function nonprofitStatementEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array

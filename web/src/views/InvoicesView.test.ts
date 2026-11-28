@@ -238,6 +238,90 @@ describe('InvoicesView', () => {
     expect(fake.updateInvoice).toHaveBeenCalledWith('acme', 2, expect.any(Object), { token: 'lease', version: '1' })
   })
 
+  it('defaults to the company form style, applies a template and sends invoice fields', async () => {
+    const fake = makeFake()
+    fake.getSalesDocumentOptions.mockResolvedValueOnce({
+      ...options(),
+      show_template: true,
+      default_form_style_id: 21,
+      form_styles: [
+        { id: 21, name: 'House Style', layout: 'classic', show_logo: true, is_default: true },
+        { id: 22, name: 'Airy', layout: 'airy', show_logo: false, accent_color: '#aa12bc', is_default: false },
+      ],
+      invoice_templates: [{
+        id: 31, record_id: 'tpl-31', name: 'Retainer', is_active: true,
+        lines: [
+          { id: 311, account_id: 3, description: 'Consulting', quantity: '10.0000', unit_price_cents: 10000, tax_code_id: 0, line_order: 0 },
+          { id: 312, account_id: 3, description: 'Setup', quantity: '1.0000', unit_price_cents: 2500, line_order: 1 },
+        ],
+      }],
+    })
+    const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
+
+    expect(wrapper.find('[data-testid="invoice-form-style"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="invoice-form-style"]').element as HTMLSelectElement).value).toBe('21')
+    await wrapper.get('[data-testid="invoice-template-picker"]').setValue('31')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="invoice-line"]')).toHaveLength(2)
+    expect((wrapper.get('[data-testid="invoice-line-quantity"]').element as HTMLInputElement).value).toBe('10')
+
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    await wrapper.get('[data-testid="invoice-form-style"]').setValue('22')
+    await wrapper.get('[data-testid="invoice-ship-date"]').setValue('2026-02-03')
+    await wrapper.get('[data-testid="invoice-ship-via"]').setValue('Purolator')
+    await wrapper.get('[data-testid="invoice-fob"]').setValue('Origin')
+    await wrapper.get('[data-testid="invoice-tracking-no"]').setValue('TRK-1')
+    await wrapper.get('[data-testid="invoice-customer-message"]').setValue('Thanks!')
+    await wrapper.get('[data-testid="invoice-form"]').trigger('submit')
+    await flushPromises()
+
+    const payload = fake.createInvoice.mock.calls[0][1] as Record<string, unknown>
+    expect(payload.form_style_id).toBe(22)
+    expect(payload.ship_date).toBe('2026-02-03')
+    expect(payload.ship_via).toBe('Purolator')
+    expect(payload.fob).toBe('Origin')
+    expect(payload.tracking_no).toBe('TRK-1')
+    expect(payload.customer_message).toBe('Thanks!')
+  })
+
+  it('hides the template and style pickers when the company has none', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
+    expect(wrapper.find('[data-testid="invoice-form-style"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="invoice-template-picker"]').exists()).toBe(false)
+  })
+
+  it('sends the invoice from the show page with recipients and message', async () => {
+    const fake = makeFake()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ sent: true }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    }))
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+    try {
+      const { wrapper } = await mountView(fake, '/acme/sales/invoices/2')
+      await wrapper.get('[data-testid="send-invoice-email"]').trigger('click')
+      await wrapper.get('[data-testid="send-invoice-to"]').setValue('buyer@client.test')
+      await wrapper.get('[data-testid="send-invoice-cc"]').setValue('cc@client.test')
+      await wrapper.get('[data-testid="send-invoice-bcc"]').setValue('bcc@client.test')
+      await wrapper.get('[data-testid="send-invoice-message"]').setValue('Here you go.')
+      await wrapper.get('[data-testid="send-invoice-form"]').trigger('submit')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalled()
+      const call = (fetchMock.mock.calls as unknown[][]).find((args) => String(args[0] ?? '').includes('/actions/send-portal'))
+      expect(call).toBeDefined()
+      const [url, init] = call as unknown as [string, RequestInit]
+      expect(String(url)).toBe('/api/lineledger/companies/acme/invoices/2/actions/send-portal')
+      expect(JSON.parse(String(init.body))).toEqual({
+        to: 'buyer@client.test', cc: 'cc@client.test', bcc: 'bcc@client.test', message: 'Here you go.',
+      })
+      expect(wrapper.text()).toContain('Invoice sent to buyer@client.test.')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   it('surfaces a 409 conflict message', async () => {
     const fake = makeFake()
     fake.updateInvoice.mockRejectedValueOnce(new DocumentsApiError(409, 'Someone else changed this invoice.'))

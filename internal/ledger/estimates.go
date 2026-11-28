@@ -577,17 +577,19 @@ func (s *Service) ConvertEstimateToInvoice(ctx context.Context, actor *access.Pr
 			})
 		}
 		customerPO := strings.TrimSpace(rec.GetString("customer_po"))
+		customerMessage := rec.GetString("customer_message")
 		txService := NewServiceWithTaxCalculator(txApp, s.authorizer, s.taxCalculator)
 		out, err = txService.SaveInvoice(ctx, actor, companyID, InvoiceInput{
-			ContactID:   lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("contact")),
-			InvoiceNo:   "",
-			InvoiceDate: string(today),
-			DueDate:     "",
-			TermsID:     lookupRecordPublicID(txApp, "payment_terms", rec.GetString("terms")),
-			Memo:        rec.GetString("memo"),
-			CustomerPO:  &customerPO,
-			SalesRepID:  lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("sales_rep")),
-			Lines:       lines,
+			ContactID:       lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("contact")),
+			InvoiceNo:       "",
+			InvoiceDate:     string(today),
+			DueDate:         "",
+			TermsID:         lookupRecordPublicID(txApp, "payment_terms", rec.GetString("terms")),
+			Memo:            rec.GetString("memo"),
+			CustomerPO:      &customerPO,
+			CustomerMessage: &customerMessage,
+			SalesRepID:      lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("sales_rep")),
+			Lines:           lines,
 		})
 		if err != nil {
 			return err

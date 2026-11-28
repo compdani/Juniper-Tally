@@ -1,6 +1,8 @@
 package web
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -63,23 +65,37 @@ type salesTaxCodeOption struct {
 	Agency  string `json:"agency,omitempty"`
 }
 
+type salesFormStyleOption struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Layout        string `json:"layout"`
+	ShowLogo      bool   `json:"show_logo"`
+	AccentColor   string `json:"accent_color,omitempty"`
+	FooterMessage string `json:"footer_message,omitempty"`
+	IsDefault     bool   `json:"is_default"`
+}
+
 type salesOptions struct {
-	Today                string                `json:"today"`
-	NextInvoiceNumber    string                `json:"next_invoice_number,omitempty"`
-	NextCreditMemoNumber string                `json:"next_credit_memo_number,omitempty"`
-	NextReceiptNumber    string                `json:"next_receipt_number,omitempty"`
-	CompanyCurrency      string                `json:"company_currency_code"`
-	Customers            []salesCustomerOption `json:"customers"`
-	Accounts             []salesAccountOption  `json:"accounts"`
-	Items                []salesItemOption     `json:"items"`
-	TaxCodes             []salesTaxCodeOption  `json:"tax_codes"`
-	Terms                []salesTermOption     `json:"terms"`
-	SalesReps            []salesOption         `json:"sales_reps"`
-	PaymentMethods       []salesOption         `json:"payment_methods"`
-	DepositAccounts      []salesAccountOption  `json:"deposit_accounts"`
-	Classes              []salesOption         `json:"classes"`
-	Locations            []salesOption         `json:"locations"`
-	Funds                []salesOption         `json:"funds"`
+	Today                string                         `json:"today"`
+	ShowTemplate         bool                           `json:"show_template"`
+	DefaultFormStyleID   int64                          `json:"default_form_style_id,omitempty"`
+	FormStyles           []salesFormStyleOption         `json:"form_styles"`
+	InvoiceTemplates     []ledger.InvoiceTemplateResult `json:"invoice_templates"`
+	NextInvoiceNumber    string                         `json:"next_invoice_number,omitempty"`
+	NextCreditMemoNumber string                         `json:"next_credit_memo_number,omitempty"`
+	NextReceiptNumber    string                         `json:"next_receipt_number,omitempty"`
+	CompanyCurrency      string                         `json:"company_currency_code"`
+	Customers            []salesCustomerOption          `json:"customers"`
+	Accounts             []salesAccountOption           `json:"accounts"`
+	Items                []salesItemOption              `json:"items"`
+	TaxCodes             []salesTaxCodeOption           `json:"tax_codes"`
+	Terms                []salesTermOption              `json:"terms"`
+	SalesReps            []salesOption                  `json:"sales_reps"`
+	PaymentMethods       []salesOption                  `json:"payment_methods"`
+	DepositAccounts      []salesAccountOption           `json:"deposit_accounts"`
+	Classes              []salesOption                  `json:"classes"`
+	Locations            []salesOption                  `json:"locations"`
+	Funds                []salesOption                  `json:"funds"`
 }
 
 // RegisterSalesDocumentOptionsRoutes mounts the option lists the staff
@@ -103,21 +119,38 @@ func RegisterSalesDocumentOptionsRoutes(r *router.Router[*core.RequestEvent], po
 	}
 }
 
+// invoiceTemplatePickerVisible reads the settings invoice_settings.show_template
+// toggle (Laravel defaults it on).
+func invoiceTemplatePickerVisible(company *core.Record) bool {
+	var settings struct {
+		InvoiceSettings struct {
+			ShowTemplate *bool `json:"show_template"`
+		} `json:"invoice_settings"`
+	}
+	_ = company.UnmarshalJSONField("settings", &settings)
+	return settings.InvoiceSettings.ShowTemplate == nil || *settings.InvoiceSettings.ShowTemplate
+}
+
+func isSQLNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
 func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen string) (salesOptions, error) {
 	options := salesOptions{
-		Today:           string(ledger.CompanyToday(tenant.Company)),
-		CompanyCurrency: ledger.CompanyHomeCurrency(tenant.Company),
-		Customers:       []salesCustomerOption{},
-		Accounts:        []salesAccountOption{},
-		Items:           []salesItemOption{},
-		TaxCodes:        []salesTaxCodeOption{},
-		Terms:           []salesTermOption{},
-		SalesReps:       []salesOption{},
-		PaymentMethods:  []salesOption{},
-		DepositAccounts: []salesAccountOption{},
-		Classes:         []salesOption{},
-		Locations:       []salesOption{},
-		Funds:           []salesOption{},
+		Today:            string(ledger.CompanyToday(tenant.Company)),
+		CompanyCurrency:  ledger.CompanyHomeCurrency(tenant.Company),
+		Customers:        []salesCustomerOption{},
+		Accounts:         []salesAccountOption{},
+		Items:            []salesItemOption{},
+		TaxCodes:         []salesTaxCodeOption{},
+		Terms:            []salesTermOption{},
+		SalesReps:        []salesOption{},
+		PaymentMethods:   []salesOption{},
+		DepositAccounts:  []salesAccountOption{},
+		Classes:          []salesOption{},
+		Locations:        []salesOption{},
+		Funds:            []salesOption{},
+		FormStyles:       []salesFormStyleOption{},
+		InvoiceTemplates: []ledger.InvoiceTemplateResult{},
+		ShowTemplate:     true,
 	}
 	switch screen {
 	case "invoices":
@@ -126,6 +159,40 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 			return options, err
 		}
 		options.NextInvoiceNumber = fmt.Sprintf("INV-%06d", next)
+		options.ShowTemplate = invoiceTemplatePickerVisible(tenant.Company)
+		styles, err := app.FindRecordsByFilter("form_styles", "company = {:company} && is_active = true", "name", 0, 0,
+			dbx.Params{"company": tenant.Company.Id})
+		if err != nil && !isSQLNoRows(err) {
+			return options, err
+		}
+		for _, style := range styles {
+			layout := style.GetString("layout")
+			if layout == "" {
+				layout = "classic"
+			}
+			row := salesFormStyleOption{
+				ID: int64(style.GetFloat("public_id")), Name: style.GetString("name"), Layout: layout,
+				ShowLogo: style.GetBool("show_logo"), AccentColor: style.GetString("accent_color"),
+				FooterMessage: style.GetString("footer_message"), IsDefault: style.GetBool("is_default"),
+			}
+			options.FormStyles = append(options.FormStyles, row)
+			if row.IsDefault {
+				options.DefaultFormStyleID = row.ID
+			}
+		}
+		templates, err := app.FindRecordsByFilter(ledger.CollectionInvoiceTemplates,
+			"company = {:company} && deleted_at = ''", "-is_active,name", 0, 0,
+			dbx.Params{"company": tenant.Company.Id})
+		if err != nil && !isSQLNoRows(err) {
+			return options, err
+		}
+		for _, template := range templates {
+			result, err := ledger.ReadInvoiceTemplateRecord(app, tenant.Company.Id, template)
+			if err != nil {
+				return options, err
+			}
+			options.InvoiceTemplates = append(options.InvoiceTemplates, result)
+		}
 	case "credit-memos":
 		next, err := ledger.PeekSequence(app, "company:"+tenant.Company.Id+":credit_memo_no")
 		if err != nil {

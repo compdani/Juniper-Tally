@@ -90,6 +90,13 @@ func (w *workspaceAccess) canAny(sections ...auth.Section) bool {
 	return false
 }
 
+// feature reads one of the company's module toggles (features_fundraising,
+// features_membership, features_funds). Laravel's pages self-gate on these in
+// addition to the section check.
+func (w *workspaceAccess) feature(name string) bool {
+	return w.tenant != nil && w.tenant.Company != nil && w.tenant.Company.GetBool(name)
+}
+
 func workspaceToday(company *core.Record) time.Time {
 	loc := time.UTC
 	if zone := strings.TrimSpace(company.GetString("timezone")); zone != "" {
@@ -546,7 +553,7 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 		}})
 	}
 	if workspace.can(auth.SectionCustomers) {
-		groups = append(groups, navigationGroup{Key: "customers", Label: "Sales", Items: []navigationItem{
+		salesItems := []navigationItem{
 			{Key: "sales.customers", Label: "Customers", Path: "/" + slug + "/contacts"},
 			{Key: "sales.estimates", Label: "Estimates", Path: "/" + slug + "/estimates"},
 			{Key: "sales.sales_orders", Label: "Sales orders", Path: "/" + slug + "/sales-orders"},
@@ -556,6 +563,16 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 			{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"},
 			{Key: "sales.recurring_invoices", Label: "Recurring", Path: "/" + slug + "/recurring?type=invoice"},
 			{Key: "sales.reminders", Label: "Payment reminders", Path: "/" + slug + "/reminders"},
+		}
+		if workspace.feature("features_membership") {
+			salesItems = append(salesItems, navigationItem{Key: "sales.members", Label: "Members", Path: "/" + slug + "/members"})
+		}
+		groups = append(groups, navigationGroup{Key: "customers", Label: "Sales", Items: salesItems})
+	}
+	if workspace.feature("features_fundraising") && workspace.can(auth.SectionFundraising) {
+		groups = append(groups, navigationGroup{Key: "fundraising", Label: "Fundraising", Items: []navigationItem{
+			{Key: "fundraising.donations", Label: "Donations", Path: "/" + slug + "/donations"},
+			{Key: "fundraising.grants", Label: "Grants", Path: "/" + slug + "/grants"},
 		}})
 	}
 	if workspace.can(auth.SectionVendors) {

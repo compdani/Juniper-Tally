@@ -25,9 +25,13 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 ## 0. Bookkeeping (do first and keep current)
 
 - [ ] Link server tests beside the Vue tests for the `web.*` manifest rows that cite only a mocked-API Vue test, and return a row to `in_progress` when it has none.
-- [ ] Run `govulncheck ./cmd/lineledger` in CI. A dependency added on 2026-11-28 brought seven reachable advisories that no test could show.
-- [ ] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF.
-- [ ] Review each MCP read tool's query for company scope and soft deletes, beyond the catalog isolation test.
+- [x] Run `govulncheck ./cmd/lineledger` in CI (the `vulnerabilities` job of `migration-parity.yml`). Not yet run on GitHub.
+- [x] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF, together with `ship_date`, `ship_via`, `fob` and `tracking_no`. An edit that omits the message preserves it, so a message set through MCP is not erased.
+- [x] Review each MCP read tool's query for company scope and soft deletes. `internal/web/postingtest/neighbour_test.go` copies a company's books into a second company and requires identical MCP and report answers; `foreign_records_test.go` gives an empty company another company's ids. `list-invoices` labels foreign amounts as home currency, as Laravel does.
+- [ ] Company settings still lack the other module switches of `companies.edit` (inventory, estimates, orders, classes, locations, budgets and so on), and the setup wizard does not ask for modules. Membership, fundraising, the contribution method, funds and the organization type are on the settings screen.
+- [ ] Build the invoice settings screen (`web.settings.invoices`). `show_template`, the email sender and the default message are read but have no editor.
+- [ ] The airy invoice layout is a spacing variant, not a port of Laravel's separate design, and automated invoice email is plain text with the PDF.
+- [ ] After a contact merge, the merged contact's portal link is not moved. The survivor is enrolled on its next send.
 - [ ] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
 - [x] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
 - [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.
@@ -102,14 +106,15 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [x] Sales receipt print and PDF (`web.sales-receipts.print`, `export.document-sales-receipt-pdf`).
 - [x] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
 - [x] Scheduled reminder tier selection, consent recheck, and durable SMTP dispatch.
-- [ ] Invoice templates and layout, share/print/email, statements and the reminder worklist (`web.invoice-templates.*`, `web.reminders.*`).
+- [x] Invoice templates and form styles (`web.invoice-templates.*`, `web.lists.form-styles`): settings CRUD with the staff edit lease, per-invoice style selection, template application when creating an invoice, and PDF layout, logo, accent and footer overrides.
+- [ ] Invoice reminder worklist and configurable statement-column screens (`web.reminders.*`).
 - [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
 - [x] Staff CRUD for recurring invoice and bill schedules, with tenant validation and draft-only bills.
 - [x] Recurring invoice and bill staff screens (`web.recurring.*`): list, create, edit, show, pause/resume and delete.
 - [x] Manual recurring generation ("Generate now") for journal, invoice and bill schedules with the scheduled job's occurrence uniqueness and posting modes, plus generated-entry/document lists and status-only pause/resume.
-- [ ] Invoice PDF and portal payment links in automated email.
+- [x] Invoice and statement email with the customer opt-in rule, To/CC/BCC, Reply-To from invoice settings, Laravel's subject and message templates, the portal link and the PDF attachment. Recurring post-and-email now uses the same sender and records a durable delivery receipt; a refused or failed send is not marked delivered. Card payment links remain out of scope.
 - [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
-- [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Tracked items and bundle components post inventory and cost of goods sold. Credit memos return tracked items.
+- [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` accepts a company form style and the invoice PDF honours its layout, logo, accent and footer. Tracked items and bundle components post inventory and cost of goods sold. Credit memos return tracked items.
 - [x] Per-line discounts (and invoice markups) on invoices, credit memos, sales orders, sales receipts and bills, matching `TaxCalculator::line`: gross truncates toward zero, markup and discount round half away from zero, the discount clamps to the base, and tax is charged on the discounted subtotal. The stored subtotal and posting/repost/void legs use the net amount; a discounted estimate converts instead of being refused. The staff forms expose the percentage inputs and previews; REST v1 keeps Laravel's request shape, which does not carry these fields.
 - [x] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the same signed Go line validator: a negative line stores a negative subtotal and tax, and invoice/bill posting flips the income or expense leg and both tax legs. REST v1 invoices accept the negative bound and refuse a net credit with `422` on `lines`; REST v1 bills and sales orders keep Laravel's `min:0` request rule while their save actions accept dated discounts from the staff screen.
 - [x] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections. Invoice, credit-memo, receipt, bill, bill-payment, sales-order and transfer drafts keep their numbers; staff lists, REST v1, aging, applications, fulfillment, leases, integrity and QuickBooks reconstruction ignore them.
@@ -148,7 +153,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 
 - [ ] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
 - [x] Budget vs. actuals, including the budget's class/location scope when the report does not choose one (`internal/reporting/budget.go`).
-- [ ] Funds and restricted accounting, grants and recognition, donations, member dues and membership reports (`web.donations.*`, `web.grants.*`, `web.members.*`; `feature.nonprofit-membership-fundraising`).
+- [x] Funds and restricted accounting, grants and recognition, donations, member dues and membership reports (`web.donations.*`, `web.grants.*`, `web.members.*`, `web.lists.membership-levels`; `feature.nonprofit-membership-fundraising`). Donations post to the deposit account and credit donation revenue, deferred restricted liability or fund-tagged revenue; voids reverse on the company's current date. Grants post awards, recognize deferred revenue and reverse on void. Membership levels, members, dues invoices through the existing invoice service, auto-renew schedules and the scheduled generation path are server-tested; five reports are compared with a Laravel golden. Official donation receipts stay retired.
 
 ## 9. Payroll and employee portal (item 37)
 
@@ -181,7 +186,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Staff contact statements, Vendor Activity, Unattributed AR, directory lists and Profit Insights with Laravel golden comparisons.
 - [x] Staff saved reports, favourites, management package execution and combined statements with live access checks.
 - [x] CSV and XLSX downloads for staff reports available through the report engine, including saved and combined reports.
-- [ ] Complete the report catalog with membership and fundraising reports.
+- [x] Complete the report catalog with membership and fundraising reports: donations by donor and fund, grants summary, membership roster and dues revenue by level, each with a Laravel golden comparison and the company feature gate enforced server-side.
 - [x] Open purchase orders report and vendor credit activity in purchase reports.
 - [x] Include pay-now sales in Sales by Customer, Sales by Customer (Detail), and Sales by Item.
 - [x] Generic Vue report catalog and viewer at the Laravel report paths, with URL filters, drill-through and CSV/XLSX exports.

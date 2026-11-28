@@ -340,7 +340,9 @@ func (s *Service) sendScheduledReport(ctx context.Context, lease *jobs.Lease) er
 		}
 		attachments = append(attachments, mailAttachment{name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx.Bytes()})
 	}
-	return s.deliverMail(ctx, lease, alert, recipients, replyTo, attachments, func(tx core.App) (bool, error) {
+	return s.deliverMail(ctx, lease, mailDelivery{
+		To: recipients, Subject: alert.Subject, Text: alert.Text, ReplyTo: replyTo, Attachments: attachments,
+	}, func(tx core.App) (bool, error) {
 		return read(tx, false)
 	})
 }
