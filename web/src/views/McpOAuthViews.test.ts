@@ -61,6 +61,41 @@ describe('MCP OAuth screens', () => {
     }))
   })
 
+  it('asks for the password before approving, without keeping it', async () => {
+    const fragment = btoa('client_id=test&code_challenge=challenge').replace(/=+$/, '')
+    const preview = { client: 'Connector', company: 'Cedar Ridge Books', scopes: ['mcp:read'], redirect_uri: 'https://example.test/callback', consent_token: 'opaque' }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(preview))
+      .mockResolvedValueOnce(Response.json({ error: 'password_required' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 422 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ redirect: 'https://example.test/callback?code=one' }))
+    vi.stubGlobal('fetch', fetch)
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const wrapper = await mountOAuthView(OAuthConsentView, '/oauth/consent#' + fragment)
+    const authorize = async () => {
+      await wrapper.findAll('button').find((button) => button.text() === 'Authorize')!.trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.find('#consent-password').exists()).toBe(false)
+    await authorize()
+    expect(assign).not.toHaveBeenCalled()
+    await wrapper.get('#consent-password').setValue('wrong')
+    await authorize()
+    expect(wrapper.text()).toContain('The password is incorrect.')
+    expect((wrapper.get('#consent-password').element as HTMLInputElement).value).toBe('')
+    expect(assign).not.toHaveBeenCalled()
+    await wrapper.get('#consent-password').setValue('right')
+    await authorize()
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+      '/api/lineledger/oauth/consent', '/api/lineledger/oauth/consent',
+      '/api/lineledger/auth/confirm-password', '/api/lineledger/auth/confirm-password', '/api/lineledger/oauth/consent',
+    ])
+    expect(fetch.mock.calls[4]![1].body).not.toContain('right')
+    expect(assign).toHaveBeenCalledWith('https://example.test/callback?code=one')
+    assign.mockRestore()
+  })
+
   it('requires confirmation before revoking app access and updates the list', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ apps: [{

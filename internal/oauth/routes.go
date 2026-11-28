@@ -196,6 +196,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 	ctx := e.Request.Context()
 	var response any
 	status = http.StatusInternalServerError
+	code := "invalid_request"
 	err = e.App.RunInTransaction(func(tx core.App) error {
 		user, actor, err := s.staff(tx, e.Request)
 		if err != nil {
@@ -241,6 +242,18 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			}
 			return nil
 		}
+		// An approved app keeps access until it is revoked, so approving needs the
+		// same password confirmation, bound to this token, as issuing an API key.
+		// Denying doesn't. The consent isn't spent, so the caller can retry.
+		if input.Decision == "allow" {
+			if _, err := auth.RequirePrivilegedStaff(tx, bearer(e.Request), time.Now().UTC()); err != nil {
+				status = http.StatusForbidden
+				if errors.Is(err, auth.ErrRecentAuthRequired) {
+					code = "password_required"
+				}
+				return err
+			}
+		}
 		if len(input.ConsentToken) != 43 {
 			status = http.StatusBadRequest
 			return fosite.ErrInvalidRequest
@@ -277,7 +290,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 		})
 	})
 	if err != nil {
-		return oauthError(e, status, "invalid_request")
+		return oauthError(e, status, code)
 	}
 	return e.JSON(http.StatusOK, response)
 }

@@ -35,11 +35,30 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   })
   if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    if (response.status === 403 && body?.error === 'password_required') throw new PasswordRequiredError()
     throw new Error(response.status === 403
       ? 'You do not have access to authorize this connection.'
       : 'The authorization request could not be completed.')
   }
   return response
+}
+
+/** The server wants the password confirmed in this session before approving. */
+export class PasswordRequiredError extends Error {}
+
+export async function confirmPassword(password: string): Promise<void> {
+  const response = await fetch('/api/lineledger/auth/confirm-password', {
+    method: 'POST',
+    cache: 'no-store',
+    // Same Bearer form as the consent call: the confirmation is bound to it.
+    headers: { Authorization: `Bearer ${clientFor('staff').authStore.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+  if (response.ok) return
+  if (response.status === 422) throw new Error('The password is incorrect.')
+  if (response.status === 429) throw new Error('Too many password attempts. Try again in a minute.')
+  throw new Error('The password could not be confirmed.')
 }
 
 export async function previewConsent(query: string): Promise<ConsentPreview> {

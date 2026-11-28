@@ -3,12 +3,14 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AuthLayout from '@/components/AuthLayout.vue'
 import Notice from '@/components/Notice.vue'
-import { consentRequest, decideConsent, previewConsent, scopeLabel, type ConsentPreview } from '@/oauth/api'
+import { confirmPassword, consentRequest, decideConsent, PasswordRequiredError, previewConsent, scopeLabel, type ConsentPreview } from '@/oauth/api'
 
 const query = consentRequest(useRoute().hash)
 const preview = ref<ConsentPreview | null>(null)
 const error = ref('')
 const pending = ref(true)
+const needsPassword = ref(false)
+const password = ref('')
 
 onMounted(async () => {
   try {
@@ -26,9 +28,16 @@ async function decide(decision: 'allow' | 'deny'): Promise<void> {
   error.value = ''
   pending.value = true
   try {
+    if (decision === 'allow' && needsPassword.value) {
+      const entered = password.value
+      password.value = ''
+      if (!entered) throw new Error('Enter your password to authorize this app.')
+      await confirmPassword(entered)
+    }
     window.location.assign(await decideConsent(query, preview.value, decision))
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'The authorization request could not be completed.'
+    if (err instanceof PasswordRequiredError) needsPassword.value = true
+    else error.value = err instanceof Error ? err.message : 'The authorization request could not be completed.'
     pending.value = false
   }
 }
@@ -56,6 +65,10 @@ function callbackHost(value: string): string {
         </ul>
       </div>
       <p class="text-sm text-muted-foreground">You’ll return to <strong>{{ callbackHost(preview.redirect_uri) }}</strong> after choosing.</p>
+      <form v-if="needsPassword" @submit.prevent="decide('allow')">
+        <label class="text-sm font-medium" for="consent-password">Confirm your password to authorize this app</label>
+        <input id="consent-password" v-model="password" class="mt-1 block w-full rounded-md border border-border px-3 py-2 text-sm" type="password" autocomplete="current-password" :disabled="pending" />
+      </form>
       <div class="flex justify-end gap-2">
         <button class="rounded-md border border-border px-4 py-2 text-sm font-medium disabled:opacity-60" type="button" :disabled="pending" @click="decide('deny')">Deny</button>
         <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" type="button" :disabled="pending" @click="decide('allow')">Authorize</button>

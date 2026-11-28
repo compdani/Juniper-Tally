@@ -28,7 +28,6 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Run `govulncheck ./cmd/lineledger` in CI. A dependency added on 2026-11-28 brought seven reachable advisories that no test could show.
 - [ ] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF.
 - [ ] Review each MCP read tool's query for company scope and soft deletes, beyond the catalog isolation test.
-- [ ] Decide whether approving an MCP app requires password confirmation.
 - [ ] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
 - [x] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
 - [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.

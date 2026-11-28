@@ -117,6 +117,13 @@ func (o *oauthFixture) approve(user string, query url.Values) string {
 		o.t.Fatalf("unexpected consent details")
 	}
 	base["decision"], base["consent_token"] = "allow", preview["consent_token"]
+	record, err := o.app.FindAuthRecordByToken(user, core.TokenTypeAuth)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	if err := auth.ConfirmStaffPassword(o.app, record, "Fixture!12345", user); err != nil {
+		o.t.Fatal(err)
+	}
 	confirmed := o.json(http.MethodPost, "/api/lineledger/oauth/consent", user, base, http.StatusOK)
 	callback, err := url.Parse(confirmed["redirect"].(string))
 	if err != nil || callback.Query().Get("state") != query.Get("state") || callback.Query().Get("code") == "" {
@@ -212,6 +219,64 @@ func TestOAuthDiscoveryPKCEAndCodeReplay(t *testing.T) {
 	o.form("/oauth/token", o.exchangeForm(code), http.StatusBadRequest)
 	o.request(http.MethodPost, path, token, ping, nil, http.StatusUnauthorized)
 	o.form("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {o.client}, "refresh_token": {refresh}}, http.StatusBadRequest)
+}
+
+// Approving an app needs a password confirmed with this same token, like
+// issuing an API key. Denying doesn't, and a refusal doesn't spend the consent.
+func TestOAuthApprovalRequiresPasswordConfirmation(t *testing.T) {
+	o := newOAuthFixture(t)
+	login, _ := o.signIn(o.owner, o.company.Id, auth.RoleOwner, nil)
+	const consentPath = "/api/lineledger/oauth/consent"
+	start := func() map[string]any {
+		w := o.request(http.MethodGet, "/oauth/authorize?"+o.authorization(QAPath+"/first").Encode(), "", "", nil, http.StatusSeeOther)
+		location, err := url.Parse(w.Header().Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		query, err := base64.RawURLEncoding.DecodeString(location.Fragment)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := map[string]any{"request": string(query)}
+		body["consent_token"] = o.json(http.MethodPost, consentPath, login, body, http.StatusOK)["consent_token"]
+		return body
+	}
+	refused := func(body map[string]any) {
+		t.Helper()
+		if reply := o.json(http.MethodPost, consentPath, login, body, http.StatusForbidden); reply["error"] != "password_required" {
+			t.Fatalf("refusal = %v", reply)
+		}
+		for _, name := range []string{"ll_oauth_auth_codes", "ll_oauth_pkce"} {
+			if rows, err := o.app.FindAllRecords(name); err != nil || len(rows) != 0 {
+				t.Fatalf("refused approval wrote %d rows to %s: %v", len(rows), name, err)
+			}
+		}
+	}
+	denied := start()
+	denied["decision"] = "deny"
+	if reply := o.json(http.MethodPost, consentPath, login, denied, http.StatusOK); !strings.Contains(reply["redirect"].(string), "access_denied") {
+		t.Fatalf("deny = %v", reply)
+	}
+
+	body := start()
+	body["decision"] = "allow"
+	refused(body)
+	if err := auth.ConfirmStaffPassword(o.app, o.owner, "wrong", login); err == nil {
+		t.Fatal("wrong password was confirmed")
+	}
+	refused(body)
+	// A confirmation made in another session doesn't count for this one.
+	if err := auth.ConfirmStaffPassword(o.app, o.owner, "Fixture!12345", "another-session-token"); err != nil {
+		t.Fatal(err)
+	}
+	refused(body)
+	if err := auth.ConfirmStaffPassword(o.app, o.owner, "Fixture!12345", login); err != nil {
+		t.Fatal(err)
+	}
+	reply := o.json(http.MethodPost, consentPath, login, body, http.StatusOK)
+	if callback, err := url.Parse(reply["redirect"].(string)); err != nil || callback.Query().Get("code") == "" {
+		t.Fatalf("approval after confirmation = %v", reply)
+	}
 }
 
 func TestOAuthRefreshReuseRevocationAndLiveTenant(t *testing.T) {

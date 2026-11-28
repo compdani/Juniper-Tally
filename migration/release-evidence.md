@@ -844,8 +844,9 @@ original tax period is filed, which Laravel doesn't check.
   unused registered clients are pruned after seven days; the registration limit
   uses the trusted client address.
 
-Open owner decision: whether approving an MCP app requires password
-confirmation, as issuing an API key does. Laravel does not ask.
+Approving an MCP app requires the same token-bound password confirmation as
+issuing an API key (owner decision 2026-11-28). Laravel does not ask, so this
+is an accepted difference. `TestOAuthApprovalRequiresPasswordConfirmation`.
 
 ## Release checks
 
