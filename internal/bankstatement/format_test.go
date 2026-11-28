@@ -7,13 +7,13 @@ import (
 
 func TestFormatMetadataAndCapabilities(t *testing.T) {
 	cases := []struct {
-		format          Format
-		label           string
-		needsMapping    bool
-		isOFXFamily     bool
-		hasStableIDs    bool
-		isSelfDescrib   bool
-		sniffAliases    []string
+		format        Format
+		label         string
+		needsMapping  bool
+		isOFXFamily   bool
+		hasStableIDs  bool
+		isSelfDescrib bool
+		sniffAliases  []string
 	}{
 		{FormatCSV, "CSV", true, false, false, false, []string{"txt"}},
 		{FormatXLSX, "Excel", true, false, false, false, nil},

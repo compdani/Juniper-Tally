@@ -92,6 +92,8 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [ ] Recurring invoice and bill staff screens (`web.recurring.*`), manual generation, and invoice PDF/portal payment links in automated email.
 - [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
 - [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Inventory-tracked items are refused until cost layers can supply a cost of goods sold.
+- [ ] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the Go line validator, and posting assumes positive line amounts, so the change needs signed income and tax legs.
+- [ ] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections.
 
 ## 6. Purchasing and AP (item 34)
 

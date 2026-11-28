@@ -391,6 +391,10 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err != nil {
 		return err
 	}
+	before, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, invDate, "Invoice "+inv.GetString("invoice_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
@@ -398,10 +402,16 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err := txApp.Save(inv); err != nil {
 		return fmt.Errorf("save reposted invoice: %w", err)
 	}
+	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "invoice.reposted", "invoice", inv.Id, map[string]any{
-		"invoice_no":  inv.GetString("invoice_no"),
-		"total_cents": total,
-		"journal_id":  lookupRecordPublicID(txApp, CollectionJournalEntries, journalID),
+		"journal_before": before,
+		"journal_after":  after,
+		"invoice_no":     inv.GetString("invoice_no"),
+		"total_cents":    total,
+		"journal_id":     lookupRecordPublicID(txApp, CollectionJournalEntries, journalID),
 	})
 }
 
@@ -444,6 +454,10 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err != nil {
 		return err
 	}
+	before, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
@@ -451,7 +465,13 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err := txApp.Save(cm); err != nil {
 		return err
 	}
+	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "credit_memo.reposted", "credit_memo", cm.Id, map[string]any{
+		"journal_before": before,
+		"journal_after":  after,
 		"credit_memo_no": cm.GetString("credit_memo_no"),
 		"total_cents":    total,
 	})
@@ -614,6 +634,10 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 	if err != nil {
 		return err
 	}
+	before, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, recDate, memo, jLines, nil); err != nil {
 		return err
 	}
@@ -638,9 +662,15 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 	if err := txApp.Save(rec); err != nil {
 		return err
 	}
+	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "customer_receipt.reposted", "customer_receipt", rec.Id, map[string]any{
-		"receipt_no":   rec.GetString("receipt_no"),
-		"amount_cents": amount,
+		"journal_before": before,
+		"journal_after":  after,
+		"receipt_no":     rec.GetString("receipt_no"),
+		"amount_cents":   amount,
 	})
 }
 
@@ -678,4 +708,23 @@ func billPaymentApplicationBillIDs(txApp core.App, companyID, paymentID string) 
 		ids = append(ids, rec.GetString("bill"))
 	}
 	return ids, nil
+}
+
+// journalAuditSnapshot captures a journal entry and its lines for an audit
+// payload, the way Laravel's posters record journal_before / journal_after on
+// a repost (AccountingAuditRecorder::snapshotJournalEntry).
+func journalAuditSnapshot(txApp core.App, companyID, journalID string) (map[string]any, error) {
+	entry, err := txApp.FindRecordById(CollectionJournalEntries, journalID)
+	if err != nil {
+		return nil, fmt.Errorf("load journal %s for audit: %w", journalID, err)
+	}
+	lines, err := loadJournalLines(txApp, companyID, entry.Id)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := loadExistingLineAccountsByRecordID(txApp, companyID, lines, false)
+	if err != nil {
+		return nil, err
+	}
+	return snapshotJournalEntry(entry, lines, accounts), nil
 }

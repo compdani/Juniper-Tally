@@ -10,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -137,7 +139,41 @@ func TestSubledgerDocumentRoutesARAPAgingAndAuth(t *testing.T) {
 	if err := json.Unmarshal(invRes.Body.Bytes(), &inv); err != nil || inv.TotalCents != 25000 {
 		t.Fatalf("invoice = %+v, err=%v", inv, err)
 	}
-	doJSON(http.MethodPost, base+"/invoices/"+strconv.FormatInt(inv.ID, 10)+"/actions/post", "", token, http.StatusOK)
+	// GuardsEditLockedForm: while another staff member holds the invoice's
+	// lease, a staff save or post is refused with 423.
+	colleague := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "ARAP Colleague", "email": "colleague@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": colleague.Id, "role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": colleague.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	invRecord, err := app.FindFirstRecordByFilter(ledger.CollectionInvoices, "public_id = {:id}", dbx.Params{"id": inv.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := editlock.New(nil, nil).Acquire(app, colleague.Id, company.Id, editlock.ResourceInvoices, invRecord.Id, false)
+	if err != nil || !held.Acquired {
+		t.Fatalf("colleague lease = %+v, err=%v", held, err)
+	}
+	invPath := base + "/invoices/" + strconv.FormatInt(inv.ID, 10)
+	lockedPost := doJSON(http.MethodPost, invPath+"/actions/post", "", token, http.StatusLocked)
+	if lockedPost.Header().Get("Retry-After") == "" {
+		t.Fatal("locked invoice post omitted Retry-After")
+	}
+	doJSON(http.MethodPut, invPath,
+		`{"contact_id":`+strconv.FormatInt(cust.ID, 10)+`,"invoice_date":"2026-01-01","due_date":"2026-01-31","lines":[{"account_id":9604,"description":"Changed","quantity":"1","unit_price_cents":25000}]}`,
+		token, http.StatusLocked)
+	if err := editlock.New(nil, nil).Release(app, colleague.Id, held.Token); err != nil {
+		t.Fatal(err)
+	}
+	doJSON(http.MethodPost, invPath+"/actions/post", "", token, http.StatusOK)
 
 	recRes := doJSON(http.MethodPost, base+"/customer-receipts",
 		`{"contact_id":`+strconv.FormatInt(cust.ID, 10)+`,"receipt_date":"2026-02-05","deposit_to_account_id":9601,"amount_cents":10000,"applications":[{"invoice_id":`+strconv.FormatInt(inv.ID, 10)+`,"amount_cents":10000}]}`,

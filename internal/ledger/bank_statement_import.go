@@ -75,9 +75,9 @@ const (
 	bankStatementDuplicateReason = "Already imported in a previous statement."
 
 	// Idempotency operation names scoped in ll_command_results.
-	opBankImportProfileCreate          = "bank_import_profile.create"
-	opBankStatementImportPreview       = "bank_statement_import.preview"
-	opBankStatementImportApplyMapping  = "bank_statement_import.apply_mapping"
+	opBankImportProfileCreate         = "bank_import_profile.create"
+	opBankStatementImportPreview      = "bank_statement_import.preview"
+	opBankStatementImportApplyMapping = "bank_statement_import.apply_mapping"
 
 	// Audit resource types and actions.
 	auditResourceBankImportProfile     = "bank_import_profile"

@@ -276,6 +276,27 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'billsTitle' },
   },
   {
+    // Laravel URL; keeps bookmarks working.
+    path: '/:company/invoices',
+    name: 'sales-invoices-legacy',
+    redirect: (to) => ({ name: 'sales-invoices', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'invoicesTitle' },
+  },
+  {
+    // Laravel URL; keeps bookmarks working.
+    path: '/:company/credit-memos',
+    name: 'sales-credit-memos-legacy',
+    redirect: (to) => ({ name: 'sales-credit-memos', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'creditMemosTitle' },
+  },
+  {
+    // Laravel URL; keeps bookmarks working.
+    path: '/:company/bills',
+    name: 'purchases-bills-legacy',
+    redirect: (to) => ({ name: 'purchases-bills', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
     path: '/:company/expenses/create',
     name: 'expenses-create',
     component: ExpensesView,

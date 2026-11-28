@@ -23,7 +23,7 @@ var candidateDateFormats = []string{
 
 var (
 	firstPartDigitsPattern = regexp.MustCompile(`^(\d{1,2})[/\-.]`)
-	lenientDateLayouts = []string{
+	lenientDateLayouts     = []string{
 		"2006-01-02",
 		"2006/01/02",
 		"2006.01.02",

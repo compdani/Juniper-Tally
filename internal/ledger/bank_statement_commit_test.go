@@ -732,11 +732,11 @@ func TestBankStatementCommitConsistentValidationChecks(t *testing.T) {
 }
 
 // TestBankStatementCommitDuplicateAndOneToOneContention verifies:
-// 1. Overlapping staged imports cannot commit duplicate fingerprints.
-// 2. Different-fingerprint imports cannot double-claim a journal line already
-//    matched on another committed import (even after its rec is cancelled!).
-// 3. Within one import, two lines cannot claim the same journal line, while an
-//    atomic swap in one ConfirmBankStatementMatches batch succeeds.
+//  1. Overlapping staged imports cannot commit duplicate fingerprints.
+//  2. Different-fingerprint imports cannot double-claim a journal line already
+//     matched on another committed import (even after its rec is cancelled!).
+//  3. Within one import, two lines cannot claim the same journal line, while an
+//     atomic swap in one ConfirmBankStatementMatches batch succeeds.
 func TestBankStatementCommitDuplicateAndOneToOneContention(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
@@ -855,12 +855,12 @@ func TestBankStatementCommitDuplicateAndOneToOneContention(t *testing.T) {
 }
 
 // TestBankStatementCommitPeriodAndReconciliationSafeguards verifies:
-// - lock_date blocks commit (ErrPeriodLocked) and rolls back inline ConfirmMatches
-// - warn_date blocks without ConfirmWarnings (ErrWarningConfirmation), succeeds
-//   with ConfirmWarnings=true and audits warnings_confirmed
-// - prior-period posted cheque clearing on open-period statement is allowed
-// - chronological completed-reconciliation safeguard blocks opening a new rec on
-//   or before a completed reconciliation's statement_date
+//   - lock_date blocks commit (ErrPeriodLocked) and rolls back inline ConfirmMatches
+//   - warn_date blocks without ConfirmWarnings (ErrWarningConfirmation), succeeds
+//     with ConfirmWarnings=true and audits warnings_confirmed
+//   - prior-period posted cheque clearing on open-period statement is allowed
+//   - chronological completed-reconciliation safeguard blocks opening a new rec on
+//     or before a completed reconciliation's statement_date
 func TestBankStatementCommitPeriodAndReconciliationSafeguards(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)

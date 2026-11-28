@@ -14,6 +14,8 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
@@ -32,6 +34,7 @@ import { inventoryApi, type InventoryApi } from '@/inventory/api'
 import { referenceListsApi, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
 
 const props = defineProps<{
+  locks?: EditLocksApi
   api?: DocumentsApi
   contacts?: Pick<ContactsApi, 'listContacts'>
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
@@ -89,6 +92,12 @@ const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
+const { withLease } = useRecordActionLease({
+  locks: props.locks,
+  onBlocked: (message) => {
+    errorText.value = message
+  },
+})
 const statusText = ref('')
 
 const formOpen = ref(false)
@@ -484,11 +493,13 @@ async function saveDraft(): Promise<void> {
 }
 
 async function postInvoice(invoice: InvoiceSummary): Promise<void> {
-  await perform(async () => {
-    const result = await api.runInvoiceAction(slug.value, invoice.id, 'post')
-    statusText.value = t('invoicesPosted', { no: result.invoice_no || invoice.invoice_no })
-    pendingVoid.value = null
-    await refreshList()
+  await withLease(slug.value, 'invoices', invoice.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runInvoiceAction(slug.value, invoice.id, 'post')
+      statusText.value = t('invoicesPosted', { no: result.invoice_no || invoice.invoice_no })
+      pendingVoid.value = null
+      await refreshList()
+    })
   })
 }
 
@@ -502,11 +513,13 @@ async function confirmVoid(): Promise<void> {
   if (!invoice) {
     return
   }
-  await perform(async () => {
-    const result = await api.runInvoiceAction(slug.value, invoice.id, 'void')
-    statusText.value = t('invoicesVoided', { no: result.invoice_no || invoice.invoice_no })
-    pendingVoid.value = null
-    await refreshList()
+  await withLease(slug.value, 'invoices', invoice.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runInvoiceAction(slug.value, invoice.id, 'void')
+      statusText.value = t('invoicesVoided', { no: result.invoice_no || invoice.invoice_no })
+      pendingVoid.value = null
+      await refreshList()
+    })
   })
 }
 

@@ -759,13 +759,13 @@ func TestBankStatementMatchForeignCurrencyAndBankIsolation(t *testing.T) {
 
 	usdCSV := []byte(strings.Join([]string{
 		"Date,Description,Amount",
-		"2026-03-01,USD DEPOSIT,1000.00",     // matches usdDepPubID (NOT home 1400.00)
-		"2026-03-01,WRONG HOME AMT,1400.00",  // must NOT match home cents
-		"2026-03-02,MANUAL NO MEMO,135.00",   // must NOT match memo-less manual JE
-		"2026-03-03,EUR MEMO,60.00",          // must NOT match EUR memo on USD account
-		"2026-03-04,LEGACY FEED,100.00",      // matches legacyFeedPubID
-		"2026-03-05,USD WIRE FEE,-50.00",     // matches usdOutPubID
-		"2026-03-06,CAD BANK LEAK,250.00",    // different bank account -> unmatched
+		"2026-03-01,USD DEPOSIT,1000.00",      // matches usdDepPubID (NOT home 1400.00)
+		"2026-03-01,WRONG HOME AMT,1400.00",   // must NOT match home cents
+		"2026-03-02,MANUAL NO MEMO,135.00",    // must NOT match memo-less manual JE
+		"2026-03-03,EUR MEMO,60.00",           // must NOT match EUR memo on USD account
+		"2026-03-04,LEGACY FEED,100.00",       // matches legacyFeedPubID
+		"2026-03-05,USD WIRE FEE,-50.00",      // matches usdOutPubID
+		"2026-03-06,CAD BANK LEAK,250.00",     // different bank account -> unmatched
 		"2026-03-07,OTHER TENANT LEAK,750.00", // different tenant -> unmatched
 	}, "\n") + "\n")
 
@@ -943,16 +943,16 @@ func TestBankStatementMatchDeterministicSuggestions(t *testing.T) {
 
 	csv := []byte(strings.Join([]string{
 		"Date,Description,Amount",
-		recent1 + ",  netflix  ,-15.00",                                                       // 0: exact same-account -> expA
-		recent1 + `,"Pre-Authorized Payment, L SOCIO DIGITAL FEE/FRA    ,",-2520.00`,         // 1: fuzzy MerchantKey -> expA + activeVendor + GST
-		recent1 + ",ACME SUPPLIES,-5.00",                                                     // 2: inactive vendor dropped -> expA, contact=nil
-		recent1 + ",CHQ 00999,-10.00",                                                        // 3: short key -> nil
-		recent1 + ",ANCIENT VENDOR,-10.00",                                                   // 4: outside 365d -> nil
-		recent1 + ",GHOST ACCOUNT,-10.00",                                                    // 5: inactive account -> nil
-		recent1 + ",CONTROL ACCOUNT,-10.00",                                                  // 6: AR control account -> nil
-		recent1 + ",CROSS TENANT CO,-10.00",                                                  // 7: other company -> nil
-		recent1 + ",SOCIO REFUND,50.00",                                                      // 8: inflow -> expA + activeVendor, tax=nil
-		recent1 + ",UNSEEN PRE-TAGGED VENDOR,-99.00",                                         // 9: pre-tagged contact -> contact_default expB + nil tax (sale_only dropped)
+		recent1 + ",  netflix  ,-15.00", // 0: exact same-account -> expA
+		recent1 + `,"Pre-Authorized Payment, L SOCIO DIGITAL FEE/FRA    ,",-2520.00`, // 1: fuzzy MerchantKey -> expA + activeVendor + GST
+		recent1 + ",ACME SUPPLIES,-5.00",                                             // 2: inactive vendor dropped -> expA, contact=nil
+		recent1 + ",CHQ 00999,-10.00",                                                // 3: short key -> nil
+		recent1 + ",ANCIENT VENDOR,-10.00",                                           // 4: outside 365d -> nil
+		recent1 + ",GHOST ACCOUNT,-10.00",                                            // 5: inactive account -> nil
+		recent1 + ",CONTROL ACCOUNT,-10.00",                                          // 6: AR control account -> nil
+		recent1 + ",CROSS TENANT CO,-10.00",                                          // 7: other company -> nil
+		recent1 + ",SOCIO REFUND,50.00",                                              // 8: inflow -> expA + activeVendor, tax=nil
+		recent1 + ",UNSEEN PRE-TAGGED VENDOR,-99.00",                                 // 9: pre-tagged contact -> contact_default expB + nil tax (sale_only dropped)
 	}, "\n") + "\n")
 
 	staged, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{

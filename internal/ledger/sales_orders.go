@@ -181,7 +181,7 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			if err != nil {
 				return fmt.Errorf("%w: invalid quantity %q", ErrInvalidDocument, ln.Quantity)
 			}
-			sub, err := ln.UnitPriceCents.MultiplyDecimal(qty, RoundHalfAwayFromZero)
+			sub, err := ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
 			if err != nil {
 				return fmt.Errorf("%w: sales order line amount overflow", ErrInvalidDocument)
 			}
@@ -787,7 +787,7 @@ func loadSalesOrderResultInTx(txApp core.App, companyID string, rec *core.Record
 	}
 	projected := make([]SalesOrderLineResult, 0, len(lines))
 	for _, ln := range lines {
-		sub, err := ln.unitPrice.MultiplyDecimal(ln.quantity, RoundHalfAwayFromZero)
+		sub, err := ln.unitPrice.MultiplyDecimal(ln.quantity, RoundTowardZero)
 		if err != nil {
 			return SalesOrderResult{}, err
 		}

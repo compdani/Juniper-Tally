@@ -395,6 +395,10 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
+	before, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, billDate, "Bill "+bill.GetString("bill_no"), plan.jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
@@ -413,9 +417,15 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err := txApp.Save(bill); err != nil {
 		return err
 	}
+	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "bill.reposted", "bill", bill.Id, map[string]any{
-		"bill_no":     bill.GetString("bill_no"),
-		"total_cents": total,
+		"journal_before": before,
+		"journal_after":  after,
+		"bill_no":        bill.GetString("bill_no"),
+		"total_cents":    total,
 	})
 }
 
@@ -498,6 +508,10 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 	if err != nil {
 		return err
 	}
+	before, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, payDate, plan.entryMemo, plan.jLines, nil); err != nil {
 		return err
 	}
@@ -521,9 +535,15 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 	if err := recomputeTouchedBills(txApp, tenant.Company.Id, billIDs); err != nil {
 		return err
 	}
+	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "bill_payment.reposted", "bill_payment", rec.Id, map[string]any{
-		"payment_no":   rec.GetString("payment_no"),
-		"amount_cents": amount,
+		"journal_before": before,
+		"journal_after":  after,
+		"payment_no":     rec.GetString("payment_no"),
+		"amount_cents":   amount,
 	})
 }
 

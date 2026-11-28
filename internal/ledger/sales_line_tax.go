@@ -167,7 +167,7 @@ func salesLineSubtotal(ln DocumentLineInput, creditMemo bool) (Cents, error) {
 	if qty == "" {
 		qty = "1.0000"
 	}
-	return ln.UnitPriceCents.MultiplyDecimal(qty, RoundHalfAwayFromZero)
+	return ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
 }
 
 func requireSalesTaxCode(txApp core.App, companyID string, publicID int64) (*core.Record, error) {

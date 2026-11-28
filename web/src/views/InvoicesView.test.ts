@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { todayDateString, type AccountSummary } from '@/accounting/api'
 import type { ContactRecord } from '@/contacts/api'
 import type { DocumentsApi, InvoiceSummary } from '@/documents/api'
+import type { EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
 import InvoicesView from './InvoicesView.vue'
 
@@ -296,5 +297,61 @@ describe('InvoicesView', () => {
 
     expect(fake.runInvoiceAction).toHaveBeenCalledWith('acme', 2, 'void')
     expect(fake.listInvoices).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('InvoicesView edit lease', () => {
+  async function mountWithLocks(fake: ReturnType<typeof makeFake>, locks: EditLocksApi) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:company/sales/invoices', name: 'sales-invoices', component: InvoicesView }],
+    })
+    await router.push('/acme/sales/invoices')
+    await router.isReady()
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    const wrapper = mount(InvoicesView, {
+      props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts, locks },
+      global: { plugins: [router, i18n] },
+    })
+    await flushPromises()
+    await flushPromises()
+    return wrapper
+  }
+
+  function fakeLocks(acquired: boolean) {
+    return {
+      acquire: vi.fn(async () =>
+        acquired
+          ? { acquired: true, enabled: true, token: 'lease', version: '1', noun: 'invoice' }
+          : { acquired: false, enabled: true, noun: 'invoice', message: 'This invoice is being edited by someone else.' },
+      ),
+      heartbeat: vi.fn(async () => ({ status: 'held', version: '1' })),
+      release: vi.fn(async () => undefined),
+    }
+  }
+
+  it('holds the invoice lease while posting', async () => {
+    const fake = makeFake([{ ...DRAFT, record_id: 'rec-inv-1' }])
+    const locks = fakeLocks(true)
+    const wrapper = await mountWithLocks(fake, locks as unknown as EditLocksApi)
+
+    await wrapper.get('[data-testid="post-invoice-1"]').trigger('click')
+    await flushPromises()
+
+    expect(locks.acquire).toHaveBeenCalledWith('acme', 'invoices', 'rec-inv-1', false)
+    expect(fake.runInvoiceAction).toHaveBeenCalledWith('acme', 1, 'post')
+    expect(locks.release).toHaveBeenCalled()
+  })
+
+  it('does not post while someone else holds the invoice', async () => {
+    const fake = makeFake([{ ...DRAFT, record_id: 'rec-inv-1' }])
+    const locks = fakeLocks(false)
+    const wrapper = await mountWithLocks(fake, locks as unknown as EditLocksApi)
+
+    await wrapper.get('[data-testid="post-invoice-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.runInvoiceAction).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('being edited')
   })
 })

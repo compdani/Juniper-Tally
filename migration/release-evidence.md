@@ -571,6 +571,66 @@ typecheck and build passed, and Vitest passed 337 tests in 56 files. Both
 payroll verification commands passed from the built binary. The parity
 manifest and schema map passed structural validation.
 
+## Medium-tier review remediation
+
+A review of the medium-tier REST v1 and document work (2026-11-27) found the
+following. Each fix has a regression test.
+
+- Every document void dates its reversal on the company's current date and
+  checks only that date against the lock date, matching JournalPoster::void.
+  A document from a closed period can now be voided in the open one, and its
+  reversal lands in the current tax period (`TestDocumentVoidDatesReversalTodayAndChecksTodaysLock`).
+  This supersedes the earlier note that cheque voids date reversals on the
+  original posting date.
+- A refund that sits on a live deposit can't be voided until it comes off the
+  deposit. A voided receipt keeps its applications as history, and the
+  invoices it paid reopen (`TestReceiptVoidRefundOnDepositAndKeptApplications`).
+- REST v1 create-and-post runs in one transaction for invoices, credit memos,
+  receipts, bills, bill payments and transfers, so a failed post leaves no
+  draft and no used number (`TestCreateAndPostRollsBackTheDraftWhenPostingFails`).
+- Invoice refunds return 423 while the invoice or the payment is being edited
+  (`TestInvoiceRefundRespectsTheInvoiceLease`).
+- Validation failures return Laravel's field-keyed `errors`: duplicate document
+  numbers are 422 on the number field (not 409), refund input errors are keyed
+  to `amount_cents`, `refunded_receipt_id`, `refund_date` and so on, line errors
+  to `lines`, and a duplicate or over-long refund `receipt_no` is a 422 instead
+  of a 500 (`TestDocumentValidationErrorsAreKeyedLikeLaravel`).
+- Issuing or revoking an API key requires a password confirmation made with
+  the same token within three hours, like Laravel's session-bound
+  password.confirm. A fresh token alone is no longer enough. Password
+  confirmation and logout-all are limited to five attempts per user per
+  minute (`TestPrivilegedStaffRequiresPasswordConfirmationForThisToken`,
+  `TestLogoutAllAndPasswordConfirmation`).
+- An API key with an empty ability list is still refused. Laravel treats it as
+  unrestricted. Every production key is issued fresh, so this is an accepted,
+  documented difference: send `["*"]` for an unrestricted key.
+- Staff saves, posts and voids of invoices, credit memos, receipts, bills and
+  bill payments honour the edit lease and return 423 while someone else holds
+  it. The Vue invoice, credit memo and bill screens take the lease around post
+  and void (`TestSubledgerDocumentRoutesARAPAgingAndAuth`, `InvoicesView.test.ts`).
+- Invoice, bill and sales order line amounts truncate quantity × unit price
+  toward zero, like TaxCalculator::line. They previously rounded half away
+  from zero, and so did the Vue form preview
+  (`TestInvoiceLineSubtotalTruncatesLikeLaravel`, `documents/api.test.ts`).
+- Repost audit rows carry `journal_before` and `journal_after` snapshots for
+  invoices, credit memos, receipts, bills and bill payments.
+- Page links keep the `status`, `from`, `to`, `account_id` and `bill_type`
+  filters, like `withQueryString()` (`TestListPageLinksKeepFilters`).
+- The Laravel `/{company}/invoices`, `/credit-memos` and `/bills` URLs redirect
+  to the Vue screens. The served OpenAPI notes that `form_style_id` must be
+  null until form styles exist.
+- Already fixed before this pass, and now covered by tests: reposted foreign
+  sales documents keep their foreign amounts, and a sales order fulfillment
+  invoice takes the customer's currency
+  (`TestSalesOrderFulfillmentInvoiceUsesCustomerCurrency`).
+
+Still open from the review: draft deletes remove the row, where Laravel soft
+deletes. Every reader of those collections would need a `deleted_at` filter,
+so this is scheduled as its own change. A bill void still refuses when the
+original tax period is filed, which Laravel doesn't check. New gap found:
+Laravel accepts negative unit prices on invoice lines (discount lines) when
+the subtotal stays positive. Go refuses them.
+
 ## Release checks
 
 | Check | Passing threshold | Evidence to record | Owner |

@@ -58,11 +58,11 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return e.BadRequestError("Submit one valid invoice without a body ID.", nil)
 		}
 		input.ID = id
-		res, err := service.SaveInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
-		if err != nil {
-			return documentAPIError(e, err)
-		}
-		return e.JSON(http.StatusOK, res)
+		// GuardsEditLockedForm: a staff save honours the editor's lease and
+		// refuses while someone else holds it.
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoiceResult, error) {
+			return s.SaveInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		})
 	})
 	r.POST(base+"/invoices/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
@@ -75,17 +75,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		switch e.Request.PathValue("action") {
 		case "post":
-			res, err := service.PostInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoiceResult, error) {
+				return s.PostInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		case "void":
-			res, err := service.VoidInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoiceResult, error) {
+				return s.VoidInvoice(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		default:
 			return e.NotFoundError("The requested invoice action wasn't found.", nil)
 		}
@@ -104,6 +100,12 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		if err := decodeStrictJSON(e, &input); err != nil {
 			return err
 		}
+		if input.ID != 0 {
+			// An update honours the editor's lease (GuardsEditLockedForm).
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCreditMemos, input.ID, func(s *ledger.Service) (ledger.CreditMemoResult, error) {
+				return s.SaveCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			})
+		}
 		res, err := service.SaveCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 		if err != nil {
 			return documentAPIError(e, err)
@@ -121,17 +123,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		switch e.Request.PathValue("action") {
 		case "post":
-			res, err := service.PostCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCreditMemos, id, func(s *ledger.Service) (ledger.CreditMemoResult, error) {
+				return s.PostCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		case "void":
-			res, err := service.VoidCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCreditMemos, id, func(s *ledger.Service) (ledger.CreditMemoResult, error) {
+				return s.VoidCreditMemo(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		default:
 			return e.NotFoundError("The requested credit memo action wasn't found.", nil)
 		}
@@ -146,6 +144,12 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		var input ledger.CustomerReceiptInput
 		if err := decodeStrictJSON(e, &input); err != nil {
 			return err
+		}
+		if input.ID != 0 {
+			// An update honours the editor's lease (GuardsEditLockedForm).
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCustomerReceipts, input.ID, func(s *ledger.Service) (ledger.CustomerReceiptResult, error) {
+				return s.SaveCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			})
 		}
 		res, err := service.SaveCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 		if err != nil {
@@ -164,17 +168,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		switch e.Request.PathValue("action") {
 		case "post":
-			res, err := service.PostCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCustomerReceipts, id, func(s *ledger.Service) (ledger.CustomerReceiptResult, error) {
+				return s.PostCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		case "void":
-			res, err := service.VoidCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionCustomerReceipts, id, func(s *ledger.Service) (ledger.CustomerReceiptResult, error) {
+				return s.VoidCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		default:
 			return e.NotFoundError("The requested receipt action wasn't found.", nil)
 		}
@@ -243,11 +243,9 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		if key := e.Request.Header.Get("Idempotency-Key"); key != "" {
 			input.IdempotencyKey = key
 		}
-		res, err := service.SaveBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
-		if err != nil {
-			return documentAPIError(e, err)
-		}
-		return e.JSON(http.StatusOK, res)
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBills, id, func(s *ledger.Service) (ledger.BillResult, error) {
+			return s.SaveBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		})
 	})
 	r.POST(base+"/bills/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
@@ -260,17 +258,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		switch e.Request.PathValue("action") {
 		case "post":
-			res, err := service.PostBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBills, id, func(s *ledger.Service) (ledger.BillResult, error) {
+				return s.PostBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		case "void":
-			res, err := service.VoidBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBills, id, func(s *ledger.Service) (ledger.BillResult, error) {
+				return s.VoidBill(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		default:
 			return e.NotFoundError("The requested bill action wasn't found.", nil)
 		}
@@ -289,6 +283,12 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		if key := e.Request.Header.Get("Idempotency-Key"); key != "" {
 			input.IdempotencyKey = key
 		}
+		if input.ID != 0 {
+			// An update honours the editor's lease (GuardsEditLockedForm).
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBillPayments, input.ID, func(s *ledger.Service) (ledger.BillPaymentResult, error) {
+				return s.SaveBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			})
+		}
 		res, err := service.SaveBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 		if err != nil {
 			return documentAPIError(e, err)
@@ -306,17 +306,13 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		switch e.Request.PathValue("action") {
 		case "post":
-			res, err := service.PostBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBillPayments, id, func(s *ledger.Service) (ledger.BillPaymentResult, error) {
+				return s.PostBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		case "void":
-			res, err := service.VoidBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
-			if err != nil {
-				return documentAPIError(e, err)
-			}
-			return e.JSON(http.StatusOK, res)
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBillPayments, id, func(s *ledger.Service) (ledger.BillPaymentResult, error) {
+				return s.VoidBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			})
 		default:
 			return e.NotFoundError("The requested bill payment action wasn't found.", nil)
 		}

@@ -1774,7 +1774,7 @@ func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLin
 		if ln.LineTaxCents < 0 || int64(ln.LineTaxCents) > MaxSafeCents {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d line_tax_cents out of range", ErrInvalidDocument, i+1)
 		}
-		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundHalfAwayFromZero)
+		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundTowardZero)
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d amount overflow", ErrInvalidDocument, i+1)
 		}

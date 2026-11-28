@@ -1115,8 +1115,8 @@ func TestExpenseServiceForeignCurrencyPostingRoundingAndReversal(t *testing.T) {
 		PayeeContactID:   int64Ptr(8711),
 		Memo:             "June cloud + tools",
 		Lines: []ledger.ExpenseLineInput{
-			{AccountID: 8705, Description: "API usage", AmountCents: 100, TaxCodeID: int64Ptr(8731)},     // 100 + 5 GST
-			{AccountID: 8706, Description: "Seats", AmountCents: 300, TaxCodeID: int64Ptr(8731)},         // 300 + 15 GST
+			{AccountID: 8705, Description: "API usage", AmountCents: 100, TaxCodeID: int64Ptr(8731)}, // 100 + 5 GST
+			{AccountID: 8706, Description: "Seats", AmountCents: 300, TaxCodeID: int64Ptr(8731)},     // 300 + 15 GST
 		},
 	})
 	if err != nil {
@@ -1218,10 +1218,10 @@ func TestExpenseServiceForeignCurrencyPostingRoundingAndReversal(t *testing.T) {
 		t.Fatalf("expected 4 foreign JE lines, got %d err=%v", len(jLines1), err)
 	}
 	wantLines1 := []struct {
-		acc     string
-		dr, cr  int64
+		acc      string
+		dr, cr   int64
 		fdr, fcr int64
-		memo    string
+		memo     string
 	}{
 		{expA.Id, 134, 0, 100, 0, "API usage"},
 		{expB.Id, 400, 0, 300, 0, "Seats"},

@@ -1,10 +1,12 @@
 package apiv1
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -60,6 +62,38 @@ func TestInvoicesV1CustomerPOLifecycleAndAbilityGate(t *testing.T) {
 	reposted := readData[invoiceResource](t, a.request(http.MethodPatch, "/api/v1/invoices/"+itoa(created.ID), writer.Plaintext, "", invoiceBody("INV-API", customer.GetInt("public_id"), false), http.StatusOK))
 	if reposted.Status != "posted" || reposted.JournalEntryID == nil || *reposted.JournalEntryID != *posted.JournalEntryID || reposted.TotalCents != 25000 {
 		t.Fatalf("repost = %+v, journal %v", reposted, posted.JournalEntryID)
+	}
+	// Like InvoicePoster::repost, the audit row records the journal before and
+	// after the in-place rewrite (20000 before, 25000 after).
+	repostAudit, err := a.app.FindFirstRecordByFilter("ll_audit_rows", "company = {:company} && action = 'invoice.reposted'", dbx.Params{"company": a.company.Id})
+	if err != nil {
+		t.Fatalf("invoice.reposted audit row: %v", err)
+	}
+	var auditPayload struct {
+		Before struct {
+			Lines []struct {
+				Debit int64 `json:"debit_cents"`
+			} `json:"lines"`
+		} `json:"journal_before"`
+		After struct {
+			Lines []struct {
+				Debit int64 `json:"debit_cents"`
+			} `json:"lines"`
+		} `json:"journal_after"`
+	}
+	if err := json.Unmarshal([]byte(repostAudit.GetString("payload")), &auditPayload); err != nil {
+		t.Fatalf("repost audit payload %s: %v", repostAudit.GetString("payload"), err)
+	}
+	sumDebit := func(lines []struct {
+		Debit int64 `json:"debit_cents"`
+	}) (total int64) {
+		for _, line := range lines {
+			total += line.Debit
+		}
+		return total
+	}
+	if sumDebit(auditPayload.Before.Lines) != 20000 || sumDebit(auditPayload.After.Lines) != 25000 {
+		t.Fatalf("repost audit before/after = %+v", auditPayload)
 	}
 
 	direct := readData[invoiceResource](t, a.request(http.MethodPost, "/api/v1/invoices", writer.Plaintext, "", invoiceBody("INV-POST", customer.GetInt("public_id"), true), http.StatusCreated))

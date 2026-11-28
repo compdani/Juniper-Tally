@@ -26,6 +26,8 @@ export type AgingKind = 'receivable' | 'payable'
 
 export interface InvoiceSummary {
   id: number
+  /** Native record id used for the staff edit lease. */
+  record_id?: string
   /** Present on write results and when the list projection includes it. */
   contact_id?: number
   invoice_no: string
@@ -84,6 +86,8 @@ export interface InvoiceListResponse {
 
 export interface CreditMemoSummary {
   id: number
+  /** Native record id used for the staff edit lease. */
+  record_id?: string
   contact_id?: number
   credit_memo_no: string
   credit_memo_date: string
@@ -145,6 +149,8 @@ export interface CustomerReceiptResult {
 
 export interface BillSummary {
   id: number
+  /** Native record id used for the staff edit lease. */
+  record_id?: string
   /** Present on write results and when the list projection includes it. */
   contact_id?: number
   bill_type: BillType | (string & {})
@@ -322,8 +328,9 @@ export function parseQuantityToScaledUnits(raw: string): number | null {
 }
 
 /**
- * Exact line subtotal in cents for `unitPriceCents × quantity`, rounding half
- * away from zero once, matching the server's quantity multiplication.
+ * Exact line subtotal in cents for `unitPriceCents × quantity`, truncated
+ * toward zero like Laravel's TaxCalculator::line (intdiv) and the server's
+ * document line multiplication.
  */
 export function lineSubtotalCents(unitPriceCents: number, quantity: string): number | null {
   if (!Number.isSafeInteger(unitPriceCents)) {
@@ -337,11 +344,7 @@ export function lineSubtotalCents(unitPriceCents: number, quantity: string): num
   const denominator = 10000n
   const negative = numerator < 0n
   const absolute = negative ? -numerator : numerator
-  let quotient = absolute / denominator
-  const remainder = absolute % denominator
-  if (remainder * 2n >= denominator) {
-    quotient += 1n
-  }
+  const quotient = absolute / denominator
   const result = negative ? -quotient : quotient
   if (result > BigInt(Number.MAX_SAFE_INTEGER) || result < BigInt(Number.MIN_SAFE_INTEGER)) {
     return null

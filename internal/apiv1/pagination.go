@@ -27,10 +27,11 @@ func newPagination(e *core.RequestEvent) pagination {
 		configured.User == nil && (configured.Scheme == "http" || configured.Scheme == "https") {
 		path.Scheme, path.Host = configured.Scheme, configured.Host
 	}
-	// Keep the list parameters in links. Credential-like or unrelated query
-	// parameters are ignored and never included in a response.
+	// Keep the list parameters in links, as Laravel's withQueryString() does,
+	// so following next_page_url stays on the same filtered list. Credential-
+	// like or unrelated query parameters are ignored and never echoed.
 	linkQuery := make(url.Values)
-	for _, key := range []string{"search", "sort", "direction", "per_page"} {
+	for _, key := range []string{"search", "sort", "direction", "per_page", "status", "from", "to", "account_id", "bill_type"} {
 		if values, ok := query[key]; ok {
 			linkQuery[key] = values
 		}

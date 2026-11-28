@@ -300,3 +300,23 @@ func transferBody(fromID, toID int, fromAmount, toAmount int64, post bool) strin
 	}
 	return `{"post":` + flag + `,"from_account_id":` + itoa(int64(fromID)) + `,"to_account_id":` + itoa(int64(toID)) + `,"transfer_date":"2026-05-04","from_amount_cents":` + itoa(fromAmount) + `,"to_amount_cents":` + itoa(toAmount) + `,"memo":"Move"}`
 }
+
+// Mirrors FulfillSalesOrder going through SaveInvoice, whose
+// resolveCurrencyCode defaults to the customer's currency: fulfilling a USD
+// customer's order makes a USD invoice, not a home-currency one.
+func TestSalesOrderFulfillmentInvoiceUsesCustomerCurrency(t *testing.T) {
+	a := newAPITest(t)
+	writer := a.issue(a.path, a.token, `["sales-orders:write"]`)
+	setupInvoiceBooks(t, a)
+	usdCustomer := a.save(ledger.CollectionContacts, map[string]any{
+		"public_id": int64(611), "company": a.company.Id, "display_name": "USD Customer",
+		"is_customer": true, "is_active": true, "currency_code": "USD",
+	})
+	order := readData[salesOrderResource](t, a.request(http.MethodPost, "/api/v1/sales-orders", writer.Plaintext, "",
+		salesOrderBody(int64(usdCustomer.GetInt("public_id")), "1"), http.StatusCreated))
+	invoice := readData[invoiceResource](t, a.request(http.MethodPost, "/api/v1/sales-orders/"+itoa(order.ID)+"/fulfill", writer.Plaintext, "",
+		`{"lines":{"`+itoa(order.Lines[0].ID)+`":"1"}}`, http.StatusCreated))
+	if got := bankingRecord(t, a, ledger.CollectionInvoices, invoice.ID).GetString("currency_code"); got != "USD" {
+		t.Fatalf("fulfillment invoice currency = %q, want USD", got)
+	}
+}

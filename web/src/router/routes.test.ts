@@ -75,6 +75,18 @@ describe('canonical routes', () => {
     expect(byPath.get('/docs')?.redirect).toBe('/docs/getting-started')
   })
 
+  it('redirects the Laravel invoice, credit memo and bill URLs to their screens', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    for (const [legacy, target] of [
+      ['/acme/invoices?status=posted', '/acme/sales/invoices?status=posted'],
+      ['/acme/credit-memos', '/acme/sales/credit-memos'],
+      ['/acme/bills', '/acme/purchases/bills'],
+    ]) {
+      await router.push(legacy)
+      expect(router.currentRoute.value.fullPath).toBe(target)
+    }
+  })
+
   it('keeps the per-list settings URLs working through the combined screen', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
     for (const list of [

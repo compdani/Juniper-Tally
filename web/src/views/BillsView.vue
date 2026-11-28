@@ -14,6 +14,8 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
@@ -28,6 +30,7 @@ import {
 } from '@/documents/api'
 
 const props = defineProps<{
+  locks?: EditLocksApi
   api?: DocumentsApi
   contacts?: Pick<ContactsApi, 'listContacts'>
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
@@ -73,6 +76,12 @@ const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
+const { withLease } = useRecordActionLease({
+  locks: props.locks,
+  onBlocked: (message) => {
+    errorText.value = message
+  },
+})
 const statusText = ref('')
 
 const formOpen = ref(false)
@@ -391,11 +400,13 @@ async function saveDraft(): Promise<void> {
 }
 
 async function postBill(bill: BillSummary): Promise<void> {
-  await perform(async () => {
-    const result = await api.runBillAction(slug.value, bill.id, 'post')
-    statusText.value = t('billsPosted', { no: billTitle(result) })
-    pendingVoid.value = null
-    await refreshList()
+  await withLease(slug.value, 'bills', bill.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runBillAction(slug.value, bill.id, 'post')
+      statusText.value = t('billsPosted', { no: billTitle(result) })
+      pendingVoid.value = null
+      await refreshList()
+    })
   })
 }
 
@@ -409,11 +420,13 @@ async function confirmVoid(): Promise<void> {
   if (!bill) {
     return
   }
-  await perform(async () => {
-    const result = await api.runBillAction(slug.value, bill.id, 'void')
-    statusText.value = t('billsVoided', { no: billTitle(result) })
-    pendingVoid.value = null
-    await refreshList()
+  await withLease(slug.value, 'bills', bill.record_id, async () => {
+    await perform(async () => {
+      const result = await api.runBillAction(slug.value, bill.id, 'void')
+      statusText.value = t('billsVoided', { no: billTitle(result) })
+      pendingVoid.value = null
+      await refreshList()
+    })
   })
 }
 
