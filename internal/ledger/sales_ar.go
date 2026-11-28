@@ -27,6 +27,10 @@ var (
 	// tax-inclusive total is zero or negative. The API checks the pre-tax
 	// subtotal with the same sentence.
 	ErrCreditMemoTotal = errors.New("The credit memo total must be greater than zero.")
+	// ErrInvoiceTotal is returned before an invoice is saved when its pre-tax
+	// subtotal is zero or negative. Laravel's InvoiceLineRules refuses a net
+	// credit because a credit memo is the right document for one.
+	ErrInvoiceTotal = errors.New("The invoice total must be greater than zero. Use a credit memo for a net credit.")
 )
 
 const (
@@ -283,7 +287,7 @@ func (s *Service) SaveInvoice(ctx context.Context, actor *access.Principal, comp
 		if err != nil {
 			return err
 		}
-		vlines, subtotal, taxTotal, grandTotal, err := validateDocLinesInTx(txApp, tenant.Company.Id, prepared)
+		vlines, subtotal, taxTotal, grandTotal, err := validateDocLinesInTx(txApp, tenant.Company.Id, prepared, true)
 		if err != nil {
 			return err
 		}
@@ -1753,7 +1757,7 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 	return out, subtotal, taxTotal, grand, nil
 }
 
-func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLineInput) ([]validatedDocLine, Cents, Cents, Cents, error) {
+func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLineInput, invoice bool) ([]validatedDocLine, Cents, Cents, Cents, error) {
 	out := make([]validatedDocLine, 0, len(inputs))
 	var subtotal, taxTotal Cents
 	for i, ln := range inputs {
@@ -1768,10 +1772,12 @@ func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLin
 		if !positiveQtyPattern.MatchString(qtyStr) {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d invalid quantity %q", ErrInvalidDocument, i+1, qtyStr)
 		}
-		if ln.UnitPriceCents < 0 || int64(ln.UnitPriceCents) > MaxSafeCents {
+		// A negative unit price is a discount or credit line, like Laravel's
+		// InvoiceLineRules; the line still stores a signed subtotal and tax.
+		if int64(ln.UnitPriceCents) < -MaxSafeCents || int64(ln.UnitPriceCents) > MaxSafeCents {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d unit_price_cents out of range", ErrInvalidDocument, i+1)
 		}
-		if ln.LineTaxCents < 0 || int64(ln.LineTaxCents) > MaxSafeCents {
+		if int64(ln.LineTaxCents) < -MaxSafeCents || int64(ln.LineTaxCents) > MaxSafeCents {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d line_tax_cents out of range", ErrInvalidDocument, i+1)
 		}
 		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundTowardZero)
@@ -1807,7 +1813,16 @@ func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLin
 		})
 	}
 	grand, err := subtotal.Add(taxTotal)
-	if err != nil || grand <= 0 {
+	if err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("%w: document total overflow", ErrInvalidDocument)
+	}
+	// Laravel's InvoiceLineRules checks the pre-tax subtotal, not the
+	// tax-inclusive one: a net credit belongs in a credit memo. The poster's
+	// own zero-total guard still applies to every document afterwards.
+	if invoice && subtotal <= 0 {
+		return nil, 0, 0, 0, ErrInvoiceTotal
+	}
+	if grand <= 0 {
 		return nil, 0, 0, 0, fmt.Errorf("%w: document total must be positive", ErrInvalidDocument)
 	}
 	return out, subtotal, taxTotal, grand, nil

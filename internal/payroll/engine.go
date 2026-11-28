@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 //go:embed constants_data.json
@@ -205,6 +206,14 @@ type ConstantSet struct {
 // IsQuebec reports whether the constant set uses Revenu Québec rules (QPP/QPIP/QC tax).
 func (c *ConstantSet) IsQuebec() bool { return c.Province == "QC" }
 
+func (c *ConstantSet) EmployeeContributionLimits() (pension, pension2, ei, qpip int64) {
+	if qc := c.prov.Quebec; c.IsQuebec() && qc != nil {
+		return qc.QPP.MaxContributionCents, qc.QPP2.MaxContributionCents, qc.EI.MaxPremiumCents,
+			centsTimesRate(qc.QPIP.MaxInsurableCents, qc.QPIP.EmployeeRate)
+	}
+	return c.fed.CPP.MaxContributionCents, c.fed.CPP2.MaxContributionCents, c.fed.EI.MaxPremiumCents, 0
+}
+
 // ConstantsFor resolves the effective statutory table for payDate (YYYY-MM-DD)
 // and province (e.g. "ON", "QC", "BC"). Refuses dates before the earliest table
 // or past Dec 31 of the latest table year.
@@ -280,7 +289,11 @@ type PeriodInput struct {
 	Province                 string
 	PayPeriodsPerYear        int
 	GrossEarningsCents       int64
+	Bases                    *EarningsBases // nil uses gross earnings for all bases
 	DeductionsPerPeriodCents int64
+	AnnualDeductionsCents    int64
+	AdditionalTaxCents       int64
+	VoluntaryDeductionsCents int64
 	FederalClaimCents        int64 // -1 uses default basic personal amount; 0 = Claim Code 0
 	ProvincialClaimCents     int64 // -1 uses default provincial BPA; 0 = Claim Code 0
 	YTDPensionableCents      int64
@@ -290,37 +303,50 @@ type PeriodInput struct {
 	YTDInsurableCents        int64
 	YTDQPIPEmployeeCents     int64
 	YTDQPIPInsurableCents    int64
+	YTDBonusTaxableCents     int64
 	CPPExempt                bool
 	EIExempt                 bool
 	QPIPExempt               bool
 	IncomeTaxExempt          bool
+	DateOfBirth              string // optional YYYY-MM-DD
+	CPT30ElectionDate        string // optional YYYY-MM-DD
+}
+
+type EarningsBases struct {
+	PensionableCents   int64
+	InsurableCents     int64
+	TaxableCents       int64
+	QPIPInsurableCents *int64 // nil uses EI insurable earnings
+	BonusTaxableCents  int64
 }
 
 // DeductionResult holds exact integer-cent employee deductions and employer
 // contributions for one pay period.
 type DeductionResult struct {
-	GrossCents              int64
-	CPPEmployeeCents        int64
-	CPPEmployerCents        int64
-	CPP2EmployeeCents       int64
-	CPP2EmployerCents       int64
-	QPPEmployeeCents        int64
-	QPPEmployerCents        int64
-	QPP2EmployeeCents       int64
-	QPP2EmployerCents       int64
-	EIEmployeeCents         int64
-	EIEmployerCents         int64
-	QPIPEmployeeCents       int64
-	QPIPEmployerCents       int64
-	FederalTaxCents         int64
-	ProvincialTaxCents      int64
-	QuebecTaxCents          int64
-	TotalEmployeeDedCents   int64
-	TotalEmployerContrCents int64
-	NetPayCents             int64
-	PensionableUsedCents    int64
-	InsurableUsedCents      int64
-	QPIPInsurableUsedCents  int64
+	GrossCents               int64
+	CPPEmployeeCents         int64
+	CPPEmployerCents         int64
+	CPP2EmployeeCents        int64
+	CPP2EmployerCents        int64
+	QPPEmployeeCents         int64
+	QPPEmployerCents         int64
+	QPP2EmployeeCents        int64
+	QPP2EmployerCents        int64
+	EIEmployeeCents          int64
+	EIEmployerCents          int64
+	QPIPEmployeeCents        int64
+	QPIPEmployerCents        int64
+	FederalTaxCents          int64
+	ProvincialTaxCents       int64
+	QuebecTaxCents           int64
+	AdditionalTaxCents       int64
+	VoluntaryDeductionsCents int64
+	TotalEmployeeDedCents    int64
+	TotalEmployerContrCents  int64
+	NetPayCents              int64
+	PensionableUsedCents     int64
+	InsurableUsedCents       int64
+	QPIPInsurableUsedCents   int64
 }
 
 // PayPeriodsForFrequency maps LineLedger pay frequencies to annual periods.
@@ -349,8 +375,13 @@ func CalculatePeriod(in PeriodInput) (DeductionResult, error) {
 	if in.PayPeriodsPerYear <= 0 || in.GrossEarningsCents < 0 {
 		return DeductionResult{}, fmt.Errorf("payroll: invalid pay periods or negative gross")
 	}
-	if in.GrossEarningsCents == 0 {
-		return DeductionResult{}, nil
+	bases := EarningsBases{
+		PensionableCents: in.GrossEarningsCents,
+		InsurableCents:   in.GrossEarningsCents,
+		TaxableCents:     in.GrossEarningsCents,
+	}
+	if in.Bases != nil {
+		bases = *in.Bases
 	}
 
 	cppCfg := c.fed.CPP
@@ -366,44 +397,48 @@ func CalculatePeriod(in PeriodInput) (DeductionResult, error) {
 
 	// 1. CPP / QPP + CPP2 / QPP2
 	var pensionEmp, pension2Emp, basePension, enhancedPension, pensionUsed int64
-	if !in.CPPExempt {
-		exempPerPeriod := ratDivInt(cppCfg.BasicExemptionCents, int64(in.PayPeriodsPerYear))
-		contributory := new(big.Rat).Sub(new(big.Rat).SetInt64(in.GrossEarningsCents), exempPerPeriod)
+	if !in.CPPExempt && !pensionAgeExempt(in, c.IsQuebec()) {
+		exempPerPeriod := truncateRat(ratDivInt(cppCfg.BasicExemptionCents, int64(in.PayPeriodsPerYear)), 100000000)
+		contributory := new(big.Rat).Sub(new(big.Rat).SetInt64(bases.PensionableCents), exempPerPeriod)
 		if contributory.Sign() > 0 {
 			uncapped := roundRatToCents(ratMulStr(contributory, cppCfg.Rate))
 			room := max64(0, cppCfg.MaxContributionCents-in.YTDCPPEmployeeCents)
 			pensionEmp = min64(uncapped, room)
 			if pensionEmp > 0 {
-				ratio := new(big.Rat).Quo(mustRat(cppCfg.BaseRate), mustRat(cppCfg.Rate))
+				ratio := truncateRat(new(big.Rat).Quo(mustRat(cppCfg.BaseRate), mustRat(cppCfg.Rate)), 10000000000)
 				basePension = roundRatToCents(new(big.Rat).Mul(new(big.Rat).SetInt64(pensionEmp), ratio))
 			}
 			firstAdd := pensionEmp - basePension
 
-			cpp2Base := max64(0, min64(in.YTDPensionableCents+in.GrossEarningsCents, cpp2Cfg.UpperCents)-max64(in.YTDPensionableCents, cpp2Cfg.LowerCents))
+			cpp2Base := max64(0, min64(in.YTDPensionableCents+bases.PensionableCents, cpp2Cfg.UpperCents)-max64(in.YTDPensionableCents, cpp2Cfg.LowerCents))
 			cpp2Uncapped := centsTimesRate(cpp2Base, cpp2Cfg.Rate)
 			cpp2Room := max64(0, cpp2Cfg.MaxContributionCents-in.YTDCPP2EmployeeCents)
 			pension2Emp = min64(cpp2Uncapped, cpp2Room)
 
 			enhancedPension = firstAdd + pension2Emp
-			pensionUsed = max64(0, min64(in.GrossEarningsCents, cpp2Cfg.UpperCents-in.YTDPensionableCents))
+			pensionUsed = max64(0, min64(bases.PensionableCents, cpp2Cfg.UpperCents-in.YTDPensionableCents))
 		}
 	}
 
 	// 2. EI
 	var eiEmp, eiEr, insurableUsed int64
-	if !in.EIExempt {
-		uncapped := centsTimesRate(in.GrossEarningsCents, eiRate)
+	if !in.EIExempt && bases.InsurableCents > 0 {
+		uncapped := centsTimesRate(bases.InsurableCents, eiRate)
 		room := max64(0, eiMaxPrem-in.YTDEIEmployeeCents)
 		eiEmp = min64(uncapped, room)
 		eiEr = centsTimesRate(eiEmp, c.fed.EI.EmployerFactor)
-		insurableUsed = max64(0, min64(in.GrossEarningsCents, c.fed.EI.MaxInsurableCents-in.YTDInsurableCents))
+		insurableUsed = max64(0, min64(bases.InsurableCents, c.fed.EI.MaxInsurableCents-in.YTDInsurableCents))
 	}
 
 	// 3. QPIP (Québec only)
 	var qpipEmp, qpipEr, qpipUsed int64
 	if c.IsQuebec() && c.prov.Quebec != nil && !in.QPIPExempt {
 		qcfg := c.prov.Quebec.QPIP
-		qpipUsed = max64(0, min64(in.GrossEarningsCents, qcfg.MaxInsurableCents-in.YTDQPIPInsurableCents))
+		qpipBase := bases.InsurableCents
+		if bases.QPIPInsurableCents != nil {
+			qpipBase = *bases.QPIPInsurableCents
+		}
+		qpipUsed = max64(0, min64(qpipBase, qcfg.MaxInsurableCents-in.YTDQPIPInsurableCents))
 		if qpipUsed > 0 {
 			empUncapped := centsTimesRate(qpipUsed, qcfg.EmployeeRate)
 			maxEmp := centsTimesRate(qcfg.MaxInsurableCents, qcfg.EmployeeRate)
@@ -423,8 +458,6 @@ func CalculatePeriod(in PeriodInput) (DeductionResult, error) {
 	}
 
 	p := int64(in.PayPeriodsPerYear)
-	a := max64(0, p*(in.GrossEarningsCents-in.DeductionsPerPeriodCents-enhancedPension))
-
 	baseAnnualMax := centsTimesRate(cppCfg.MaxPensionableCents-cppCfg.BasicExemptionCents, cppCfg.BaseRate)
 	annualBaseCpp := min64(p*basePension, baseAnnualMax)
 	annualEi := min64(p*eiEmp, eiMaxPrem)
@@ -434,8 +467,61 @@ func CalculatePeriod(in PeriodInput) (DeductionResult, error) {
 		annualQpip = min64(p*qpipEmp, centsTimesRate(qcfg.MaxInsurableCents, qcfg.EmployeeRate))
 	}
 	creditBase := annualBaseCpp + annualEi + annualQpip
+	bonus := min64(max64(0, bases.BonusTaxableCents), bases.TaxableCents)
+	var enhancedBonus int64
+	if bases.TaxableCents > 0 {
+		enhancedBonus = roundRatToCents(ratDivInt(enhancedPension*bonus, bases.TaxableCents))
+	}
+	annualRegular := p*(bases.TaxableCents-bonus-in.DeductionsPerPeriodCents-enhancedPension+enhancedBonus) - in.AnnualDeductionsCents
 
-	// Federal tax
+	var fedPeriod, provPeriod int64
+	if !in.IncomeTaxExempt {
+		fedAnnual, provAnnual := annualIncomeTax(c, max64(0, annualRegular), fedClaim, provClaim, creditBase)
+		fedPeriod = roundRatToCents(ratDivInt(fedAnnual, p))
+		provPeriod = roundRatToCents(ratDivInt(provAnnual, p))
+		if bonus > 0 {
+			withYTD := annualRegular + max64(0, in.YTDBonusTaxableCents)
+			fedBefore, provBefore := annualIncomeTax(c, max64(0, withYTD), fedClaim, provClaim, creditBase)
+			fedAfter, provAfter := annualIncomeTax(c, max64(0, withYTD+bonus-enhancedBonus), fedClaim, provClaim, creditBase)
+			fedPeriod += max64(0, fedAfter-fedBefore)
+			provPeriod += max64(0, provAfter-provBefore)
+		}
+	}
+
+	res := DeductionResult{
+		GrossCents:               in.GrossEarningsCents,
+		EIEmployeeCents:          eiEmp,
+		EIEmployerCents:          eiEr,
+		QPIPEmployeeCents:        qpipEmp,
+		QPIPEmployerCents:        qpipEr,
+		FederalTaxCents:          fedPeriod,
+		AdditionalTaxCents:       in.AdditionalTaxCents,
+		VoluntaryDeductionsCents: in.VoluntaryDeductionsCents,
+		PensionableUsedCents:     pensionUsed,
+		InsurableUsedCents:       insurableUsed,
+		QPIPInsurableUsedCents:   qpipUsed,
+	}
+	if c.IsQuebec() {
+		res.QPPEmployeeCents = pensionEmp
+		res.QPPEmployerCents = pensionEmp
+		res.QPP2EmployeeCents = pension2Emp
+		res.QPP2EmployerCents = pension2Emp
+		res.QuebecTaxCents = provPeriod
+	} else {
+		res.CPPEmployeeCents = pensionEmp
+		res.CPPEmployerCents = pensionEmp
+		res.CPP2EmployeeCents = pension2Emp
+		res.CPP2EmployerCents = pension2Emp
+		res.ProvincialTaxCents = provPeriod
+	}
+
+	res.TotalEmployeeDedCents = pensionEmp + pension2Emp + eiEmp + qpipEmp + fedPeriod + provPeriod + in.AdditionalTaxCents + in.VoluntaryDeductionsCents
+	res.TotalEmployerContrCents = pensionEmp + pension2Emp + eiEr + qpipEr
+	res.NetPayCents = in.GrossEarningsCents - res.TotalEmployeeDedCents
+	return res, nil
+}
+
+func annualIncomeTax(c *ConstantSet, a, fedClaim, provClaim, creditBase int64) (int64, int64) {
 	t3 := bracketTax(a, c.fed.Tax.Brackets)
 	fedBpa := phaseoutBPA(a, c.fed.Tax.BPAMaxCents, c.fed.Tax.BPAMinCents, c.fed.Tax.BPAPhaseoutLowCents, c.fed.Tax.BPAPhaseoutHighCents)
 	tc := totalClaim(fedClaim, fedBpa, c.fed.Tax.BPAMaxCents, c.allFedBasicClaims)
@@ -477,43 +563,25 @@ func CalculatePeriod(in PeriodInput) (DeductionResult, error) {
 		provAnnual = provBasic + surtax + hp
 	}
 
-	if in.IncomeTaxExempt {
-		fedAnnual = 0
-		provAnnual = 0
-	}
+	return fedAnnual, provAnnual
+}
 
-	fedPeriod := max64(0, roundRatToCents(ratDivInt(fedAnnual, p)))
-	provPeriod := max64(0, roundRatToCents(ratDivInt(provAnnual, p)))
-
-	res := DeductionResult{
-		GrossCents:             in.GrossEarningsCents,
-		EIEmployeeCents:        eiEmp,
-		EIEmployerCents:        eiEr,
-		QPIPEmployeeCents:      qpipEmp,
-		QPIPEmployerCents:      qpipEr,
-		FederalTaxCents:        fedPeriod,
-		PensionableUsedCents:   pensionUsed,
-		InsurableUsedCents:     insurableUsed,
-		QPIPInsurableUsedCents: qpipUsed,
+func pensionAgeExempt(in PeriodInput, quebec bool) bool {
+	if dob, err := time.Parse(time.DateOnly, in.DateOfBirth); err == nil {
+		firstAfterBirthday := func(years int) string {
+			birthday := dob.AddDate(years, 0, 0)
+			return time.Date(birthday.Year(), birthday.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		}
+		firstAfter18, firstAfter70 := firstAfterBirthday(18), firstAfterBirthday(70)
+		if in.PayDate < firstAfter18 || (!quebec && in.PayDate >= firstAfter70) {
+			return true
+		}
 	}
-	if c.IsQuebec() {
-		res.QPPEmployeeCents = pensionEmp
-		res.QPPEmployerCents = pensionEmp
-		res.QPP2EmployeeCents = pension2Emp
-		res.QPP2EmployerCents = pension2Emp
-		res.QuebecTaxCents = provPeriod
-	} else {
-		res.CPPEmployeeCents = pensionEmp
-		res.CPPEmployerCents = pensionEmp
-		res.CPP2EmployeeCents = pension2Emp
-		res.CPP2EmployerCents = pension2Emp
-		res.ProvincialTaxCents = provPeriod
+	if election, err := time.Parse(time.DateOnly, in.CPT30ElectionDate); err == nil && !quebec {
+		effective := time.Date(election.Year(), election.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		return in.PayDate >= effective
 	}
-
-	res.TotalEmployeeDedCents = pensionEmp + pension2Emp + eiEmp + qpipEmp + fedPeriod + provPeriod
-	res.TotalEmployerContrCents = pensionEmp + pension2Emp + eiEr + qpipEr
-	res.NetPayCents = in.GrossEarningsCents - res.TotalEmployeeDedCents
-	return res, nil
+	return false
 }
 
 func bracketTax(aCents int64, brackets []taxBracket) int64 {
@@ -537,7 +605,7 @@ func phaseoutBPA(aCents, maxCents, minCents, low, high int64) int64 {
 	if aCents >= high {
 		return minCents
 	}
-	frac := new(big.Rat).SetFrac(big.NewInt(aCents-low), big.NewInt(high-low))
+	frac := truncateRat(ratDivInt(aCents-low, high-low), 10000000000)
 	red := roundRatToCents(new(big.Rat).Mul(new(big.Rat).SetInt64(maxCents-minCents), frac))
 	return maxCents - red
 }
@@ -598,6 +666,14 @@ func mustRat(s string) *big.Rat {
 
 func ratDivInt(num, den int64) *big.Rat {
 	return new(big.Rat).SetFrac(big.NewInt(num), big.NewInt(den))
+}
+
+// BCMath truncates division to the scale requested by the Laravel calculator.
+func truncateRat(r *big.Rat, scale int64) *big.Rat {
+	var scaled big.Int
+	scaled.Mul(r.Num(), big.NewInt(scale))
+	scaled.Quo(&scaled, r.Denom())
+	return new(big.Rat).SetFrac(&scaled, big.NewInt(scale))
 }
 
 func ratMulStr(v *big.Rat, rate string) *big.Rat {

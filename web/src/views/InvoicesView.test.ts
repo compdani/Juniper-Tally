@@ -284,6 +284,63 @@ describe('InvoicesView', () => {
     expect(wrapper.find('[data-testid="invoice-form"]').exists()).toBe(false)
   })
 
+  it('creates a draft invoice with a negative discount line', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-invoice"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await wrapper.get('[data-testid="invoice-line-description"]').setValue('Consulting')
+    await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
+    await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="invoice-line-tax"]').setValue('0')
+    await wrapper.get('[data-testid="add-invoice-line"]').trigger('click')
+    await flushPromises()
+
+    const accounts = wrapper.findAll('[data-testid="invoice-line-account"]')
+    const descriptions = wrapper.findAll('[data-testid="invoice-line-description"]')
+    const quantities = wrapper.findAll('[data-testid="invoice-line-quantity"]')
+    const prices = wrapper.findAll('[data-testid="invoice-line-unit-price"]')
+    const taxes = wrapper.findAll('[data-testid="invoice-line-tax"]')
+    await accounts[1].setValue('3')
+    await descriptions[1].setValue('Member discount')
+    await quantities[1].setValue('1')
+    await prices[1].setValue('-15.00')
+    await taxes[1].setValue('0')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="invoice-subtotal"]').text()).toBe('85.00')
+    expect(wrapper.get('[data-testid="invoice-total"]').text()).toBe('85.00')
+
+    await wrapper.get('[data-testid="invoice-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createInvoice).toHaveBeenCalledWith('acme', {
+      contact_id: 9,
+      invoice_date: todayDateString(),
+      due_date: todayDateString(),
+      memo: '',
+      lines: [
+        {
+          account_id: 3,
+          description: 'Consulting',
+          quantity: '1',
+          unit_price_cents: 10000,
+          line_tax_cents: 0,
+        },
+        {
+          account_id: 3,
+          description: 'Member discount',
+          quantity: '1',
+          unit_price_cents: -1500,
+          line_tax_cents: 0,
+        },
+      ],
+    })
+  })
+
   it('requires a server confirmation before voiding an invoice', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

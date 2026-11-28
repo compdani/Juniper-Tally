@@ -2,18 +2,35 @@ package web
 
 import (
 	"net/http"
+	"strings"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/payroll"
 )
 
 // RegisterPayrollRoutes mounts Work Item 37 employee payroll profile and pay
 // run endpoints under SectionPayroll authorization.
 func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	base := APIPrefix + "/companies/{slug}/payroll"
+	registerPayrollRemittanceRoutes(r, policy, service, base)
+	registerPayrollFilingRoutes(r, policy, service, base)
+	registerPayrollRecurringRoutes(r, policy, service, base)
+
+	r.GET(base+"/reports/verification", func(e *core.RequestEvent) error {
+		if _, err := authorizeSectionRoute(e, policy, auth.SectionPayroll); err != nil {
+			return err
+		}
+		result, err := payroll.VerifyCalculations()
+		if err != nil {
+			return e.InternalServerError("Couldn't verify payroll calculations.", err)
+		}
+		return e.JSON(http.StatusOK, result)
+	})
 
 	r.POST(base+"/profiles", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
@@ -32,7 +49,40 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	})
 
 	r.GET(base+"/pay-runs", func(e *core.RequestEvent) error {
-		return listSubledgerDocs(e, policy, auth.SectionPayroll, ledger.CollectionPayRuns, "pay_run_no,pay_frequency,period_start,period_end,pay_date,status,gross_cents,employee_deductions_cents,net_cents,employer_contributions_cents,updated")
+		return listPayrollRecords(e, policy, ledger.CollectionPayRuns, "pay_run_no,pay_frequency,period_start,period_end,pay_date,status,gross_cents,employee_deductions_cents,net_cents,employer_contributions_cents,updated")
+	})
+	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
+		return listPayrollRecords(e, policy, ledger.CollectionPayrollCheques, "cheque_no,cheque_date,status,payee_name,amount_cents")
+	})
+	r.POST(base+"/cheques/{id}/actions/void", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+		}
+		if err := service.VoidPayrollCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id); err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.NoContent(http.StatusNoContent)
+	})
+
+	r.GET(base+"/pay-runs/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested pay run wasn't found.", nil)
+		}
+		result, err := service.PayRunDetail(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
 	})
 
 	r.POST(base+"/pay-runs", func(e *core.RequestEvent) error {
@@ -61,6 +111,26 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return e.NotFoundError("The requested pay run wasn't found.", nil)
 		}
 		switch e.Request.PathValue("action") {
+		case "issue-cheques":
+			var input ledger.IssuePayrollChequesInput
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+			result, err := service.IssuePayrollCheques(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusCreated, map[string]any{"items": result})
+		case "recalculate":
+			var input ledger.PayRunInput
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+			res, err := service.RecalculatePayRun(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, res)
 		case "post":
 			var accts ledger.PayRunPostingAccounts
 			if err := decodeStrictJSON(e, &accts); err != nil {
@@ -81,4 +151,25 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return e.NotFoundError("The requested pay run action wasn't found.", nil)
 		}
 	})
+}
+
+func listPayrollRecords(e *core.RequestEvent, policy *access.Access, collection, fieldsCSV string) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+	if err != nil {
+		return err
+	}
+	records, err := e.App.FindRecordsByFilter(collection, "company = {:company}", "-public_id", 100, 0, dbx.Params{"company": tenant.Company.Id})
+	if err != nil {
+		return e.InternalServerError("Couldn't load payroll records.", err)
+	}
+	fields := strings.Split(fieldsCSV, ",")
+	items := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		item := map[string]any{"id": record.GetInt64("public_id")}
+		for _, name := range fields {
+			item[name] = record.Get(name)
+		}
+		items = append(items, item)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
 }

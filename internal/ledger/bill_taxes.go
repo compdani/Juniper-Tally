@@ -79,9 +79,6 @@ func billLineTaxLegs(tx core.App, book *accountBook, company *core.Record, line 
 		if amount == 0 {
 			continue
 		}
-		if amount < 0 {
-			return 0, nil, fmt.Errorf("%w: bill line tax cannot be negative", ErrInvalidDocument)
-		}
 		codeID := line.GetString(field.code)
 		if codeID == "" {
 			// Existing imports and staff drafts may carry uncoded tax cents.

@@ -478,6 +478,13 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("employee_accrual_balances", "Payroll accrual balances stay server-controlled."),
 		lockedBasePolicy(CollectionPayRuns, "Pay runs stay server-controlled."),
 		lockedBasePolicy(CollectionPayRunItems, "Pay run items and statutory deductions stay server-controlled."),
+		lockedBasePolicy("payroll_remittances", "Payroll remittance snapshots and journal links stay server-controlled."),
+		lockedBasePolicy("workers_comp_settings", "Provincial employer levy settings stay server-controlled."),
+		lockedBasePolicy("payroll_slip_filings", "Finalized statutory payroll filings stay server-controlled."),
+		lockedBasePolicy("payroll_slip_filing_lines", "Finalized employee slip amounts stay server-controlled."),
+		lockedBasePolicy("payroll_cheques", "Payroll cheques are issued and voided through authorized ledger commands."),
+		lockedBasePolicy("pay_run_line_accruals", "Per-run accrual snapshots stay server-controlled."),
+		lockedBasePolicy("employee_recurring_items", "Employee recurring payroll setup stays server-controlled."),
 	}
 }
 

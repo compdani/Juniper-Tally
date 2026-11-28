@@ -127,12 +127,14 @@ func TestCalculatePeriodOntarioAndQuebecAndCaps(t *testing.T) {
 	}
 }
 
+// Mirrors tests/Feature/Payroll/PayrollVerificationTest.php using a fixture
+// exported from the Laravel deduction engine.
 func TestLaravelPayrollCalculationReferences(t *testing.T) {
 	report, err := payroll.VerifyCalculations()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Cases == 0 || report.Matched == 0 || len(report.Failures) != 0 {
+	if report.Cases != 117 || report.Matched != 2106 || report.Awaiting != 0 || len(report.Failures) != 0 {
 		t.Fatalf("payroll references: %+v", report)
 	}
 	t.Logf("%d cases, %d matched amounts, %d components awaiting references", report.Cases, report.Matched, report.Awaiting)

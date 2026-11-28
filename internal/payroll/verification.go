@@ -12,22 +12,32 @@ import (
 var referenceCasesJSON []byte
 
 type calculationReference struct {
-	ID                         string
-	Province                   string
-	Frequency                  string
-	PayDate                    string
-	GrossPerPeriodCents        int64
-	FederalClaimCents          int64
-	ProvincialClaimCents       int64
-	ExpectedCppEmployeeCents   *int64
-	ExpectedCpp2EmployeeCents  *int64
-	ExpectedEiEmployeeCents    *int64
-	ExpectedQppEmployeeCents   *int64
-	ExpectedQpipEmployeeCents  *int64
-	ExpectedFederalTaxCents    *int64
-	ExpectedProvincialTaxCents *int64
-	ExpectedQuebecTaxCents     *int64
-	YTD                        struct {
+	ID                                  string
+	Province                            string
+	Frequency                           string
+	PayDate                             string
+	GrossPerPeriodCents                 int64
+	FederalClaimCents                   int64
+	ProvincialClaimCents                int64
+	ExpectedCppEmployeeCents            *int64
+	ExpectedCpp2EmployeeCents           *int64
+	ExpectedEiEmployeeCents             *int64
+	ExpectedQppEmployeeCents            *int64
+	ExpectedQpipEmployeeCents           *int64
+	ExpectedFederalTaxCents             *int64
+	ExpectedProvincialTaxCents          *int64
+	ExpectedQuebecTaxCents              *int64
+	ExpectedQpp2EmployeeCents           *int64
+	ExpectedCppEmployerCents            *int64
+	ExpectedCpp2EmployerCents           *int64
+	ExpectedEiEmployerCents             *int64
+	ExpectedQppEmployerCents            *int64
+	ExpectedQpp2EmployerCents           *int64
+	ExpectedQpipEmployerCents           *int64
+	ExpectedTaxablePensionableUsedCents *int64
+	ExpectedInsurableUsedCents          *int64
+	ExpectedQpipInsurableUsedCents      *int64
+	YTD                                 struct {
 		PensionableCents   int64
 		InsurableCents     int64
 		CppEmployeeCents   int64
@@ -41,10 +51,10 @@ type calculationReference struct {
 }
 
 type CalculationVerification struct {
-	Cases    int
-	Matched  int
-	Awaiting int
-	Failures []string
+	Cases    int      `json:"cases"`
+	Matched  int      `json:"matched"`
+	Awaiting int      `json:"awaiting"`
+	Failures []string `json:"failures"`
 }
 
 func VerifyCalculations() (CalculationVerification, error) {
@@ -79,10 +89,20 @@ func VerifyCalculations() (CalculationVerification, error) {
 			{"CPP2", ref.ExpectedCpp2EmployeeCents, got.CPP2EmployeeCents},
 			{"EI", ref.ExpectedEiEmployeeCents, got.EIEmployeeCents},
 			{"QPP", ref.ExpectedQppEmployeeCents, got.QPPEmployeeCents},
+			{"QPP2", ref.ExpectedQpp2EmployeeCents, got.QPP2EmployeeCents},
 			{"QPIP", ref.ExpectedQpipEmployeeCents, got.QPIPEmployeeCents},
 			{"federal tax", ref.ExpectedFederalTaxCents, got.FederalTaxCents},
 			{"provincial tax", ref.ExpectedProvincialTaxCents, got.ProvincialTaxCents},
 			{"Quebec tax", ref.ExpectedQuebecTaxCents, got.QuebecTaxCents},
+			{"employer CPP", ref.ExpectedCppEmployerCents, got.CPPEmployerCents},
+			{"employer CPP2", ref.ExpectedCpp2EmployerCents, got.CPP2EmployerCents},
+			{"employer EI", ref.ExpectedEiEmployerCents, got.EIEmployerCents},
+			{"employer QPP", ref.ExpectedQppEmployerCents, got.QPPEmployerCents},
+			{"employer QPP2", ref.ExpectedQpp2EmployerCents, got.QPP2EmployerCents},
+			{"employer QPIP", ref.ExpectedQpipEmployerCents, got.QPIPEmployerCents},
+			{"pensionable earnings used", ref.ExpectedTaxablePensionableUsedCents, got.PensionableUsedCents},
+			{"insurable earnings used", ref.ExpectedInsurableUsedCents, got.InsurableUsedCents},
+			{"QPIP insurable earnings used", ref.ExpectedQpipInsurableUsedCents, got.QPIPInsurableUsedCents},
 		} {
 			switch {
 			case check.want == nil:

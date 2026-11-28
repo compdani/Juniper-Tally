@@ -30,6 +30,8 @@ import PayrollView from '@/views/PayrollView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
+import RecurringDocumentsView from '@/views/RecurringDocumentsView.vue'
+import RecurringJournalsView from '@/views/RecurringJournalsView.vue'
 import SessionErrorView from '@/views/SessionErrorView.vue'
 import StaffHomeView from '@/views/StaffHomeView.vue'
 import StaffLoginView from '@/views/StaffLoginView.vue'
@@ -238,6 +240,54 @@ export const routes: RouteRecordRaw[] = [
     name: 'journal-entry-templates-edit',
     component: JournalEntryTemplatesView,
     meta: { audience: 'staff', title: 'journalTemplatesTitle' },
+  },
+  {
+    path: '/:company/recurring-journal',
+    name: 'recurring-journal',
+    component: RecurringJournalsView,
+    meta: { audience: 'staff', title: 'recurringJournalsTitle' },
+  },
+  {
+    path: '/:company/recurring-journal/create',
+    name: 'recurring-journal-create',
+    component: RecurringJournalsView,
+    meta: { audience: 'staff', title: 'recurringJournalsTitle' },
+  },
+  {
+    path: '/:company/recurring-journal/:id/edit',
+    name: 'recurring-journal-edit',
+    component: RecurringJournalsView,
+    meta: { audience: 'staff', title: 'recurringJournalsTitle' },
+  },
+  {
+    path: '/:company/recurring-journal/:id',
+    name: 'recurring-journal-show',
+    component: RecurringJournalsView,
+    meta: { audience: 'staff', title: 'recurringJournalsTitle' },
+  },
+  {
+    path: '/:company/recurring',
+    name: 'recurring',
+    component: RecurringDocumentsView,
+    meta: { audience: 'staff', title: 'recurringDocumentsTitle' },
+  },
+  {
+    path: '/:company/recurring/create',
+    name: 'recurring-create',
+    component: RecurringDocumentsView,
+    meta: { audience: 'staff', title: 'recurringDocumentsTitle' },
+  },
+  {
+    path: '/:company/recurring/:id/edit',
+    name: 'recurring-edit',
+    component: RecurringDocumentsView,
+    meta: { audience: 'staff', title: 'recurringDocumentsTitle' },
+  },
+  {
+    path: '/:company/recurring/:id',
+    name: 'recurring-show',
+    component: RecurringDocumentsView,
+    meta: { audience: 'staff', title: 'recurringDocumentsTitle' },
   },
   {
     path: '/:company/accounting/assets',

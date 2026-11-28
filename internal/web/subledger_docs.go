@@ -415,6 +415,13 @@ func documentAPIError(e *core.RequestEvent, err error) error {
 				"lines": {ledger.ErrCreditMemoTotal.Error()},
 			},
 		})
+	case errors.Is(err, ledger.ErrInvoiceTotal):
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "The given data was invalid.",
+			"errors": map[string][]string{
+				"lines": {ledger.ErrInvoiceTotal.Error()},
+			},
+		})
 	case errors.Is(err, ledger.ErrMissingExchangeRate):
 		return e.Error(http.StatusUnprocessableEntity, "No exchange rate is on file for this currency and date.", nil)
 	case errors.Is(err, ledger.ErrV1IdempotencyClash):

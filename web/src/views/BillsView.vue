@@ -272,8 +272,6 @@ function lineAmounts(line: LineDraft): LineAmounts {
     subtotal !== null &&
     tax !== null &&
     unit !== null &&
-    unit >= 0 &&
-    tax >= 0 &&
     quantity !== null &&
     quantity > 0
   return {

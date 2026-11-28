@@ -1,0 +1,281 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { AccountSummary } from '@/accounting/api'
+import { en } from '@/i18n/en'
+import type { JournalTemplatesApi } from '@/journalTemplates/api'
+import {
+  RecurringApiError,
+  type RecurringApi,
+  type RecurringJournal,
+} from '@/recurring/api'
+import RecurringJournalsView from './RecurringJournalsView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function journal(overrides: Partial<RecurringJournal> = {}): RecurringJournal {
+  return {
+    id: 'rj-1',
+    name: 'Monthly depreciation',
+    memo: 'Depreciation',
+    frequency: 'monthly',
+    day_anchor: 'day_of_month',
+    day_of_month: 1,
+    start_date: '2026-01-01',
+    end_type: 'never',
+    end_date: '',
+    max_occurrences: 0,
+    is_active: true,
+    lines: [
+      { account_id: 1, debit_cents: 120000, credit_cents: 0, memo: 'Depreciation' },
+      { account_id: 2, debit_cents: 0, credit_cents: 120000, memo: '' },
+    ],
+    next_run_date: '2026-12-01',
+    occurrences_generated: 3,
+    last_generated_at: '2026-11-01',
+    paused_reason: '',
+    updated: '2026-11-01 00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function account(id: number, code: string, name: string): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type: 'expense',
+    subtype: 'expense',
+    normal_balance: 'debit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01',
+  }
+}
+
+function makeFake(record = journal()) {
+  const listJournals = vi.fn(async () => ({ items: [record] }))
+  const getJournal = vi.fn(async () => record)
+  const createJournal = vi.fn(async (_slug: string, input: Partial<RecurringJournal>) => ({
+    ...record,
+    ...input,
+    id: 'rj-new',
+  }))
+  const updateJournal = vi.fn(
+    async (_slug: string, _id: string, input: Partial<RecurringJournal>) => ({
+      ...record,
+      ...input,
+      updated: '2026-12-02 00:00:00.000Z',
+    }),
+  )
+  const removeJournal = vi.fn(async () => undefined)
+  const api = {
+    listJournals,
+    getJournal,
+    createJournal,
+    updateJournal,
+    removeJournal,
+  } as unknown as RecurringApi
+  return { api, record, listJournals, getJournal, createJournal, updateJournal, removeJournal }
+}
+
+async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/recurring-journal', name: 'recurring-journal', component: RecurringJournalsView },
+      {
+        path: '/:company/recurring-journal/create',
+        name: 'recurring-journal-create',
+        component: RecurringJournalsView,
+      },
+      {
+        path: '/:company/recurring-journal/:id/edit',
+        name: 'recurring-journal-edit',
+        component: RecurringJournalsView,
+      },
+      {
+        path: '/:company/recurring-journal/:id',
+        name: 'recurring-journal-show',
+        component: RecurringJournalsView,
+      },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(RecurringJournalsView, {
+    props: {
+      api: fake.api,
+      accountsApi: {
+        listAllAccounts: async () => [
+          account(1, '6000', 'Depreciation expense'),
+          account(2, '1500', 'Accumulated depreciation'),
+        ],
+      },
+      templatesApi: {
+        list: async () => ({
+          items: [
+            {
+              id: 9,
+              record_id: 'tpl-9',
+              name: 'Monthly rent',
+              is_active: true,
+              line_count: 2,
+              updated: '2026-01-01',
+            },
+          ],
+        }),
+        get: async () => ({
+          id: 9,
+          record_id: 'tpl-9',
+          name: 'Monthly rent',
+          is_active: true,
+          line_count: 2,
+          updated: '2026-01-01',
+          lines: [
+            { account_id: 1, debit_cents: 50000, credit_cents: 0, memo: 'Rent' },
+            { account_id: 2, debit_cents: 0, credit_cents: 50000, memo: '' },
+          ],
+        }),
+      } as unknown as Pick<JournalTemplatesApi, 'list' | 'get'>,
+    },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('RecurringJournalsView', () => {
+  it('lists schedules with frequency, next run, generated count and status', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring-journal', fake)
+
+    expect(fake.listJournals).toHaveBeenCalledWith('acme')
+    const row = wrapper.get('[data-testid="recurring-journal-row"]').text()
+    expect(row).toContain('Monthly depreciation')
+    expect(row).toContain('Monthly')
+    expect(row).toContain('2026-12-01')
+    expect(row).toContain('3')
+    expect(row).toContain('Active')
+  })
+
+  it('creates a schedule from the form and copies a journal template', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
+
+    await wrapper.get('[data-testid="recurring-journal-template"]').setValue('9')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="recurring-journal-name"]').element.value).toBe(
+      'Monthly rent',
+    )
+    expect(
+      wrapper.get<HTMLInputElement>('[data-testid="recurring-journal-debit-0"]').element.value,
+    ).toBe('500.00')
+
+    await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Monthly rent')
+    await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createJournal).toHaveBeenCalledWith(
+      'acme',
+      expect.objectContaining({
+        name: 'Monthly rent',
+        frequency: 'monthly',
+        start_date: expect.any(String),
+        lines: [
+          { account_id: 1, debit_cents: 50000, credit_cents: 0, memo: 'Rent' },
+          { account_id: 2, debit_cents: 0, credit_cents: 50000, memo: '' },
+        ],
+      }),
+    )
+  })
+
+  it('loads an existing schedule for edit and saves with expected_updated', async () => {
+    const fake = makeFake()
+    // The lease registry has no recurring-journal resource, so the editor
+    // relies on the projection's updated token instead of taking a lease.
+    const { wrapper } = await mountAt('/acme/recurring-journal/rj-1/edit', fake)
+
+    expect(fake.getJournal).toHaveBeenCalledWith('acme', 'rj-1')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="recurring-journal-name"]').element.value).toBe(
+      'Monthly depreciation',
+    )
+
+    await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.updateJournal).toHaveBeenCalledWith(
+      'acme',
+      'rj-1',
+      expect.objectContaining({
+        name: 'Monthly depreciation',
+        expected_updated: '2026-11-01 00:00:00.000Z',
+      }),
+    )
+  })
+
+  it('pauses and resumes a schedule from the show screen', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring-journal/rj-1', fake)
+
+    await wrapper.get('[data-testid="recurring-journal-pause"]').trigger('click')
+    await flushPromises()
+    expect(fake.updateJournal).toHaveBeenCalledWith(
+      'acme',
+      'rj-1',
+      expect.objectContaining({ is_active: false }),
+    )
+
+    await wrapper.get('[data-testid="recurring-journal-resume"]').trigger('click')
+    await flushPromises()
+    expect(fake.updateJournal).toHaveBeenLastCalledWith(
+      'acme',
+      'rj-1',
+      expect.objectContaining({ is_active: true }),
+    )
+  })
+
+  it('shows a validation message when the template does not balance', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
+
+    await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Unbalanced')
+    await wrapper.get('[data-testid="recurring-journal-account-0"]').setValue('1')
+    await wrapper.get('[data-testid="recurring-journal-debit-0"]').setValue('10.00')
+    await wrapper.get('[data-testid="recurring-journal-account-1"]').setValue('2')
+    await wrapper.get('[data-testid="recurring-journal-credit-1"]').setValue('9.00')
+    await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('must balance')
+    expect(fake.createJournal).not.toHaveBeenCalled()
+  })
+
+  it('shows the server message when the API refuses a save', async () => {
+    const fake = makeFake()
+    fake.createJournal.mockRejectedValueOnce(
+      new RecurringApiError(422, 'Select a valid account for every journal line.'),
+    )
+    const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
+
+    await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Rent')
+    await wrapper.get('[data-testid="recurring-journal-account-0"]').setValue('1')
+    await wrapper.get('[data-testid="recurring-journal-debit-0"]').setValue('10.00')
+    await wrapper.get('[data-testid="recurring-journal-account-1"]').setValue('2')
+    await wrapper.get('[data-testid="recurring-journal-credit-1"]').setValue('10.00')
+    await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Select a valid account for every journal line.',
+    )
+  })
+})

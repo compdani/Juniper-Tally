@@ -66,7 +66,8 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
 - [ ] Dashboard, section-aware global search, navigation and insights (`web.dashboard.*`, `web.insights.*`, `web.navigation.*`).
 - [x] Recurring journal staff CRUD, journal-template snapshots, and scheduled draft generation.
-- [ ] Account history/register and recurring journal screens (`web.recurring-journal.*`).
+- [x] Recurring journal screens (`web.recurring-journal.*`): list, create (including copy from a journal-entry template), edit, show, pause/resume and delete.
+- [ ] Account history/register.
 - [ ] Manual opening-balance workspace for fresh companies (`web.opening-balances.*`, 7 routes).
 - [ ] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
 - [ ] Budgets (`web.budgets.*`).
@@ -89,10 +90,11 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [ ] Invoice templates and layout, share/print/email, statements and the reminder worklist (`web.invoice-templates.*`, `web.reminders.*`).
 - [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
 - [x] Staff CRUD for recurring invoice and bill schedules, with tenant validation and draft-only bills.
-- [ ] Recurring invoice and bill staff screens (`web.recurring.*`), manual generation, and invoice PDF/portal payment links in automated email.
+- [x] Recurring invoice and bill staff screens (`web.recurring.*`): list, create, edit, show, pause/resume and delete.
+- [ ] Manual recurring generation, and invoice PDF/portal payment links in automated email.
 - [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
 - [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Inventory-tracked items are refused until cost layers can supply a cost of goods sold.
-- [ ] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the Go line validator, and posting assumes positive line amounts, so the change needs signed income and tax legs.
+- [x] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the same signed Go line validator: a negative line stores a negative subtotal and tax, and invoice/bill posting flips the income or expense leg and both tax legs. REST v1 invoices accept the negative bound and refuse a net credit with `422` on `lines`; REST v1 bills and sales orders keep Laravel's `min:0` request rule while their save actions accept dated discounts from the staff screen.
 - [ ] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections.
 
 ## 6. Purchasing and AP (item 34)
@@ -131,14 +133,17 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 
 ## 9. Payroll and employee portal (item 37)
 
-- [ ] Payroll schedules, profiles and recurring items, time entries, time-off policies and requests (`web.payroll.*` 15, `web.pay-runs.*`, `web.payroll-schedules.*`, `web.time-*`).
+- [ ] Payroll schedules, time-entry integration, time-off policies and requests, and staff payroll screens (`web.payroll.*`, `web.pay-runs.*`, `web.payroll-schedules.*`, `web.time-*`).
 - [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
-- [ ] Provincial and Québec calculation engine with exact cent-by-cent parity, plus remittances, workers' compensation and year-end slips (T4, RL-1, ROE).
-- [ ] Payroll cheques and pay stubs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`, `export.rl1-xml`, `export.roe-xml`).
+- [x] Provincial and Québec statutory calculations match the Laravel verification matrix across all 117 cases.
+- [x] Staff profile and recurring item saves, manual earnings, year-to-date limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
+- [x] CRA, Revenu Québec and workers' compensation remittance posting and reversal.
+- [x] T4, RL-1 and ROE XML exports (`export.cra-xml` T4, `export.rl1-xml`, `export.roe-xml`).
+- [ ] Payroll cheque and pay stub PDFs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`).
 - [ ] Employee portal: record permission matrix and self-service (`web.employee-portal.*` 10, `export.employee-portal-*`).
 - [x] Payroll verification commands for loaded calculation references and contribution constants.
-- [ ] Payroll slip template verification and payroll account backfill.
-- [ ] Keep SIN encrypted at rest and out of logs.
+- [x] Payroll slip template verification and payroll account backfill.
+- [x] Keep SIN encrypted at rest and out of logs.
 
 ## 10. Tax and statutory (item 38)
 

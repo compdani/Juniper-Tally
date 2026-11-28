@@ -1,0 +1,1011 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  accountingApi,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import {
+  journalTemplatesApi,
+  type JournalTemplatesApi,
+  type JournalTemplateSummary,
+} from '@/journalTemplates/api'
+import {
+  recurringApi,
+  RecurringApiError,
+  type RecurringApi,
+  type RecurringJournal,
+  type RecurringJournalInput,
+  type RecurrenceDayAnchor,
+  type RecurrenceEndType,
+  type RecurrenceFrequency,
+} from '@/recurring/api'
+
+const props = defineProps<{
+  api?: RecurringApi
+  accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
+  templatesApi?: Pick<JournalTemplatesApi, 'list' | 'get'>
+}>()
+
+// internal/editlock has no recurring-journal resource, so this editor cannot
+// take a staff lease. Saves send the projection's `updated` as expected_updated.
+const api = props.api ?? recurringApi
+const accountsApi = props.accountsApi ?? accountingApi
+const templatesApi = props.templatesApi ?? journalTemplatesApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
+  if (route.name === 'recurring-journal-create') return 'create'
+  if (route.name === 'recurring-journal-edit') return 'edit'
+  if (route.name === 'recurring-journal-show') return 'show'
+  return 'list'
+})
+
+const journals = ref<RecurringJournal[]>([])
+const detail = ref<RecurringJournal | null>(null)
+const accounts = ref<AccountSummary[]>([])
+const templates = ref<JournalTemplateSummary[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+interface LineState {
+  key: number
+  accountId: number
+  debit: string
+  credit: string
+  memo: string
+}
+
+const form = reactive({
+  name: '',
+  memo: '',
+  frequency: 'monthly' as RecurrenceFrequency,
+  startDate: todayDateString(),
+  dayAnchor: 'day_of_month' as RecurrenceDayAnchor,
+  dayOfMonth: 1,
+  endType: 'never' as RecurrenceEndType,
+  endDate: '',
+  maxOccurrences: 1,
+  templateId: 0,
+  lines: [] as LineState[],
+})
+
+let lineKey = 1
+
+function todayDay(): number {
+  const day = Number(todayDateString().slice(8, 10))
+  return Number.isFinite(day) && day > 0 ? day : 1
+}
+
+function emptyLine(): LineState {
+  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '' }
+}
+
+function resetForm(): void {
+  form.name = ''
+  form.memo = ''
+  form.frequency = 'monthly'
+  form.startDate = todayDateString()
+  form.dayAnchor = 'day_of_month'
+  form.dayOfMonth = todayDay()
+  form.endType = 'never'
+  form.endDate = ''
+  form.maxOccurrences = 1
+  form.templateId = 0
+  form.lines = [emptyLine(), emptyLine()]
+}
+
+function fillForm(record: RecurringJournal): void {
+  form.name = record.name
+  form.memo = record.memo
+  form.frequency = record.frequency
+  form.startDate = record.start_date
+  form.dayAnchor = record.day_anchor
+  form.dayOfMonth = record.day_of_month || todayDay()
+  form.endType = record.end_type
+  form.endDate = record.end_date
+  form.maxOccurrences = record.max_occurrences || 1
+  form.templateId = 0
+  form.lines = record.lines.length
+    ? record.lines.map((line) => ({
+        key: lineKey++,
+        accountId: line.account_id,
+        debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
+        credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
+        memo: line.memo ?? '',
+      }))
+    : [emptyLine(), emptyLine()]
+}
+
+function decimal(cents: number): string {
+  return (cents / 100).toFixed(2)
+}
+
+function describe(err: unknown): string {
+  if (err instanceof RecurringApiError) {
+    return err.message || t('recurringUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('recurringUnexpectedError')
+}
+
+function frequencyLabel(frequency: RecurrenceFrequency): string {
+  switch (frequency) {
+    case 'weekly':
+      return t('recurrenceWeekly')
+    case 'quarterly':
+      return t('recurrenceQuarterly')
+    case 'semi_annual':
+      return t('recurrenceSemiAnnual')
+    case 'annual':
+      return t('recurrenceAnnual')
+    default:
+      return t('recurrenceMonthly')
+  }
+}
+
+const frequencyOptions: RecurrenceFrequency[] = [
+  'weekly',
+  'monthly',
+  'quarterly',
+  'semi_annual',
+  'annual',
+]
+
+const dayAnchorOptions: RecurrenceDayAnchor[] = ['day_of_month', 'last_day', 'last_business_day']
+
+function dayAnchorLabel(anchor: RecurrenceDayAnchor): string {
+  switch (anchor) {
+    case 'last_day':
+      return t('recurrenceLastDay')
+    case 'last_business_day':
+      return t('recurrenceLastBusinessDay')
+    default:
+      return t('recurrenceDayOfMonth')
+  }
+}
+
+const endTypeOptions: RecurrenceEndType[] = ['never', 'on_date', 'after_occurrences']
+
+function endTypeLabel(endType: RecurrenceEndType): string {
+  switch (endType) {
+    case 'on_date':
+      return t('recurrenceEndOnDate')
+    case 'after_occurrences':
+      return t('recurrenceEndAfterOccurrences')
+    default:
+      return t('recurrenceEndNever')
+  }
+}
+
+function accountLabel(id: number): string {
+  const account = accounts.value.find((row) => row.id === id)
+  return account ? `${account.code} — ${account.name}` : `#${id}`
+}
+
+function statusLabel(record: RecurringJournal): string {
+  if (record.paused_reason) return t('recurringJournalsNeedsAttention')
+  if (!record.is_active) {
+    return record.next_run_date ? t('recurringJournalsPaused') : t('recurringJournalsEnded')
+  }
+  return t('recurringJournalsActive')
+}
+
+function statusClass(record: RecurringJournal): string {
+  if (record.paused_reason) return 'bg-destructive/10 text-destructive'
+  if (!record.is_active) return 'bg-muted text-muted-foreground'
+  return 'bg-emerald-500/10 text-emerald-700'
+}
+
+const visibleJournals = computed(() =>
+  journals.value.slice().sort((a, b) => {
+    if (a.is_active !== b.is_active) return a.is_active ? -1 : 1
+    return (a.next_run_date || '9999-12-31').localeCompare(b.next_run_date || '9999-12-31')
+  }),
+)
+
+const totalDebits = computed(() =>
+  form.lines.reduce((total, line) => total + (parseDecimalToCents(line.debit) ?? 0), 0),
+)
+const totalCredits = computed(() =>
+  form.lines.reduce((total, line) => total + (parseDecimalToCents(line.credit) ?? 0), 0),
+)
+const difference = computed(() => totalDebits.value - totalCredits.value)
+
+async function loadAccounts(): Promise<void> {
+  if (accounts.value.length) return
+  try {
+    accounts.value = await accountsApi.listAllAccounts(slug.value)
+  } catch {
+    // The editor still renders; the account picker stays empty.
+  }
+}
+
+async function loadTemplates(): Promise<void> {
+  if (templates.value.length) return
+  try {
+    const response = await templatesApi.list(slug.value)
+    templates.value = response.items.filter((template) => template.is_active)
+  } catch {
+    // Copying a template is optional.
+  }
+}
+
+async function loadList(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const response = await api.listJournals(slug.value)
+    journals.value = response.items
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadDetail(id: string): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  detail.value = null
+  try {
+    const record = await api.getJournal(slug.value, id)
+    detail.value = record
+    if (mode.value === 'edit') {
+      fillForm(record)
+    }
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function copyTemplate(): Promise<void> {
+  if (!form.templateId) return
+  errorText.value = ''
+  try {
+    const template = await templatesApi.get(slug.value, form.templateId)
+    if (!form.name.trim()) form.name = template.name
+    if (!form.memo.trim()) form.memo = template.name
+    form.lines = template.lines.length
+      ? template.lines.map((line) => ({
+          key: lineKey++,
+          accountId: line.account_id,
+          debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
+          credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
+          memo: line.memo ?? '',
+        }))
+      : [emptyLine(), emptyLine()]
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
+function addLine(): void {
+  form.lines.push(emptyLine())
+}
+
+function removeLine(index: number): void {
+  if (form.lines.length <= 1) return
+  form.lines.splice(index, 1)
+}
+
+function validate(): string {
+  if (!form.name.trim() || form.name.trim().length > 255) {
+    return t('recurringJournalsNameRequired')
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate)) {
+    return t('recurringStartDateRequired')
+  }
+  if (form.frequency !== 'weekly' && form.dayAnchor === 'day_of_month') {
+    if (!Number.isInteger(form.dayOfMonth) || form.dayOfMonth < 1 || form.dayOfMonth > 31) {
+      return t('recurringDayOfMonthInvalid')
+    }
+  }
+  if (form.endType === 'on_date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.endDate) || form.endDate < form.startDate) {
+      return t('recurringEndDateInvalid')
+    }
+  }
+  if (form.endType === 'after_occurrences') {
+    if (!Number.isInteger(form.maxOccurrences) || form.maxOccurrences < 1) {
+      return t('recurringMaxOccurrencesInvalid')
+    }
+  }
+
+  let amountLines = 0
+  for (const line of form.lines) {
+    const debit = line.debit.trim() ? parseDecimalToCents(line.debit) : 0
+    const credit = line.credit.trim() ? parseDecimalToCents(line.credit) : 0
+    if (debit === null || credit === null || debit < 0 || credit < 0) {
+      return t('recurringJournalsAmountInvalid')
+    }
+    if (debit > 0 && credit > 0) {
+      return t('recurringJournalsOneSide')
+    }
+    if (debit > 0 || credit > 0) {
+      amountLines += 1
+      if (!line.accountId) return t('recurringJournalsLineAccountRequired')
+    }
+  }
+  if (amountLines < 2) {
+    return t('recurringJournalsLinesMin')
+  }
+  if (totalDebits.value !== totalCredits.value || totalDebits.value === 0) {
+    return t('recurringJournalsLinesBalanced')
+  }
+  return ''
+}
+
+function buildPayload(extra: Partial<RecurringJournalInput> = {}): RecurringJournalInput {
+  return {
+    name: form.name.trim(),
+    memo: form.memo.trim(),
+    frequency: form.frequency,
+    day_anchor: form.frequency === 'weekly' ? 'day_of_month' : form.dayAnchor,
+    day_of_month:
+      form.frequency !== 'weekly' && form.dayAnchor === 'day_of_month' ? form.dayOfMonth : 0,
+    start_date: form.startDate,
+    end_type: form.endType,
+    end_date: form.endType === 'on_date' ? form.endDate : '',
+    max_occurrences: form.endType === 'after_occurrences' ? form.maxOccurrences : 0,
+    lines: form.lines.map((line) => ({
+      account_id: line.accountId,
+      debit_cents: parseDecimalToCents(line.debit) ?? 0,
+      credit_cents: parseDecimalToCents(line.credit) ?? 0,
+      memo: line.memo.trim(),
+    })),
+    ...extra,
+  }
+}
+
+function recordPayload(
+  record: RecurringJournal,
+  extra: Partial<RecurringJournalInput> = {},
+): RecurringJournalInput {
+  return {
+    name: record.name,
+    memo: record.memo,
+    frequency: record.frequency,
+    day_anchor: record.day_anchor,
+    day_of_month: record.day_of_month,
+    start_date: record.start_date,
+    end_type: record.end_type,
+    end_date: record.end_date,
+    max_occurrences: record.max_occurrences,
+    lines: record.lines.map((line) => ({
+      account_id: line.account_id,
+      debit_cents: line.debit_cents,
+      credit_cents: line.credit_cents,
+      memo: line.memo ?? '',
+      ...(line.contact_id ? { contact_id: line.contact_id } : {}),
+    })),
+    ...extra,
+  }
+}
+
+async function save(): Promise<void> {
+  errorText.value = ''
+  statusText.value = ''
+  const message = validate()
+  if (message) {
+    errorText.value = message
+    return
+  }
+  busy.value = true
+  try {
+    if (mode.value === 'edit' && detail.value) {
+      detail.value = await api.updateJournal(slug.value, detail.value.id, {
+        ...buildPayload(),
+        expected_updated: detail.value.updated,
+      })
+      statusText.value = t('recurringJournalsSaved')
+      await router.push({
+        name: 'recurring-journal-show',
+        params: { company: slug.value, id: detail.value.id },
+      })
+    } else {
+      const created = await api.createJournal(slug.value, buildPayload())
+      statusText.value = t('recurringJournalsSaved')
+      await router.push({
+        name: 'recurring-journal-show',
+        params: { company: slug.value, id: created.id },
+      })
+    }
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function setActive(active: boolean): Promise<void> {
+  const record = detail.value
+  if (!record || busy.value) return
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    const updated = await api.updateJournal(slug.value, record.id, {
+      ...recordPayload(record),
+      is_active: active,
+      expected_updated: record.updated,
+    })
+    detail.value = updated
+    statusText.value = active ? t('recurringJournalsResumedToast') : t('recurringJournalsPausedToast')
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function remove(record: RecurringJournal): Promise<void> {
+  if (!globalThis.confirm?.(t('recurringJournalsDeleteConfirm'))) {
+    return
+  }
+  busy.value = true
+  errorText.value = ''
+  try {
+    await api.removeJournal(slug.value, record.id)
+    statusText.value = t('recurringJournalsDeleted')
+    await router.push({ name: 'recurring-journal', params: { company: slug.value } })
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function openShow(record: RecurringJournal): Promise<void> {
+  await router.push({
+    name: 'recurring-journal-show',
+    params: { company: slug.value, id: record.id },
+  })
+}
+
+async function openCreate(): Promise<void> {
+  await router.push({ name: 'recurring-journal-create', params: { company: slug.value } })
+}
+
+async function openEdit(record: RecurringJournal): Promise<void> {
+  await router.push({
+    name: 'recurring-journal-edit',
+    params: { company: slug.value, id: record.id },
+  })
+}
+
+async function cancel(): Promise<void> {
+  await router.push({ name: 'recurring-journal', params: { company: slug.value } })
+}
+
+async function syncFromRoute(): Promise<void> {
+  errorText.value = ''
+  statusText.value = ''
+  loadError.value = ''
+  if (mode.value === 'create') {
+    resetForm()
+    detail.value = null
+    loading.value = false
+    await Promise.all([loadAccounts(), loadTemplates()])
+    return
+  }
+  if (mode.value === 'edit' || mode.value === 'show') {
+    const id = typeof route.params.id === 'string' ? route.params.id : ''
+    if (!id) {
+      loadError.value = t('recurringUnexpectedError')
+      loading.value = false
+      return
+    }
+    await Promise.all([loadDetail(id), loadAccounts()])
+    return
+  }
+  detail.value = null
+  await loadList()
+}
+
+watch(
+  [() => route.name, () => route.params.id],
+  () => {
+    void syncFromRoute()
+  },
+  { immediate: true },
+)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">{{ t('recurringJournalsTitle') }}</h1>
+        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
+          {{ t('recurringJournalsIntro') }}
+        </p>
+      </div>
+      <button
+        v-if="mode === 'list'"
+        type="button"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        data-testid="new-recurring-journal"
+        @click="openCreate"
+      >
+        {{ t('recurringJournalsNew') }}
+      </button>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">
+      {{ t('recurringJournalsLoading') }}
+    </p>
+
+    <template v-else-if="mode === 'list'">
+      <p
+        v-if="!journals.length"
+        class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+        data-testid="recurring-journals-empty"
+      >
+        {{ t('recurringJournalsEmpty') }}
+      </p>
+      <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="w-full text-left text-sm" data-testid="recurring-journals-table">
+          <thead class="border-b border-border bg-muted/40">
+            <tr>
+              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsName') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsFrequency') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsNextRun') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsGenerated') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="journal in visibleJournals"
+              :key="journal.id"
+              class="border-t border-border"
+              data-testid="recurring-journal-row"
+            >
+              <td class="px-3 py-2 font-medium">
+                <button type="button" class="underline" @click="openShow(journal)">
+                  {{ journal.name || t('recurringJournalsUntitled') }}
+                </button>
+              </td>
+              <td class="px-3 py-2">{{ frequencyLabel(journal.frequency) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ journal.next_run_date || '—' }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ journal.occurrences_generated }}</td>
+              <td class="px-3 py-2">
+                <span class="rounded-full px-2 py-0.5 text-xs" :class="statusClass(journal)">
+                  {{ statusLabel(journal) }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <section
+      v-else-if="mode === 'create' || mode === 'edit'"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+    >
+      <form data-testid="recurring-journal-form" @submit.prevent="save">
+        <h2 class="text-lg font-semibold">
+          {{ mode === 'edit' ? t('recurringJournalsEditTitle') : t('recurringJournalsNewTitle') }}
+        </h2>
+
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <label class="text-sm font-medium">
+            {{ t('recurringJournalsScheduleName') }}
+            <input
+              v-model="form.name"
+              data-testid="recurring-journal-name"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+              :placeholder="t('recurringJournalsNamePlaceholder')"
+            />
+          </label>
+          <label class="text-sm font-medium">
+            {{ t('recurringJournalsMemo') }}
+            <input
+              v-model="form.memo"
+              data-testid="recurring-journal-memo"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+            />
+            <span class="mt-1 block text-xs font-normal text-muted-foreground">
+              {{ t('recurringJournalsMemoHelp') }}
+            </span>
+          </label>
+          <label v-if="mode === 'create'" class="text-sm font-medium sm:col-span-2">
+            {{ t('recurringJournalsCopyTemplate') }}
+            <select
+              v-model.number="form.templateId"
+              data-testid="recurring-journal-template"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              @change="copyTemplate"
+            >
+              <option :value="0">{{ t('recurringJournalsNoTemplate') }}</option>
+              <option v-for="template in templates" :key="template.id" :value="template.id">
+                {{ template.name }}
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {{ t('recurringJournalsSchedule') }}
+        </h3>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <label class="text-sm font-medium">
+            {{ t('recurringJournalsFrequency') }}
+            <select
+              v-model="form.frequency"
+              data-testid="recurring-frequency"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="option in frequencyOptions" :key="option" :value="option">
+                {{ frequencyLabel(option) }}
+              </option>
+            </select>
+          </label>
+          <label class="text-sm font-medium">
+            {{ t('recurringStartDate') }}
+            <input
+              v-model="form.startDate"
+              data-testid="recurring-start-date"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </label>
+          <label v-if="form.frequency !== 'weekly'" class="text-sm font-medium">
+            {{ t('recurringJournalsRunsOn') }}
+            <select
+              v-model="form.dayAnchor"
+              data-testid="recurring-day-anchor"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="option in dayAnchorOptions" :key="option" :value="option">
+                {{ dayAnchorLabel(option) }}
+              </option>
+            </select>
+          </label>
+          <label
+            v-if="form.frequency !== 'weekly' && form.dayAnchor === 'day_of_month'"
+            class="text-sm font-medium"
+          >
+            {{ t('recurringJournalsDayOfMonth') }}
+            <input
+              v-model.number="form.dayOfMonth"
+              data-testid="recurring-day-of-month"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="number"
+              min="1"
+              max="31"
+            />
+          </label>
+        </div>
+
+        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+          <label class="text-sm font-medium">
+            {{ t('recurringJournalsEnds') }}
+            <select
+              v-model="form.endType"
+              data-testid="recurring-end-type"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="option in endTypeOptions" :key="option" :value="option">
+                {{ endTypeLabel(option) }}
+              </option>
+            </select>
+          </label>
+          <label v-if="form.endType === 'on_date'" class="text-sm font-medium">
+            {{ t('recurringJournalsEndDate') }}
+            <input
+              v-model="form.endDate"
+              data-testid="recurring-end-date"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </label>
+          <label v-if="form.endType === 'after_occurrences'" class="text-sm font-medium">
+            {{ t('recurringJournalsMaxOccurrences') }}
+            <input
+              v-model.number="form.maxOccurrences"
+              data-testid="recurring-max-occurrences"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="number"
+              min="1"
+            />
+          </label>
+        </div>
+
+        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {{ t('recurringJournalsTemplateLines') }}
+        </h3>
+        <div class="mt-3 overflow-x-auto rounded-lg border border-border">
+          <table class="w-full text-sm" data-testid="recurring-journal-lines">
+            <thead class="bg-muted/40">
+              <tr>
+                <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsCredit') }}</th>
+                <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsLineMemo') }}</th>
+                <th class="px-3 py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(line, index) in form.lines"
+                :key="line.key"
+                class="border-t border-border"
+                data-testid="recurring-journal-line"
+              >
+                <td class="px-3 py-2">
+                  <select
+                    v-model.number="line.accountId"
+                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                    :data-testid="`recurring-journal-account-${index}`"
+                  >
+                    <option :value="0">{{ t('recurringJournalsSelectAccount') }}</option>
+                    <option v-for="account in accounts" :key="account.id" :value="account.id">
+                      {{ account.code }} — {{ account.name }}
+                    </option>
+                  </select>
+                </td>
+                <td class="px-3 py-2">
+                  <input
+                    v-model="line.debit"
+                    class="w-full rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    :data-testid="`recurring-journal-debit-${index}`"
+                  />
+                </td>
+                <td class="px-3 py-2">
+                  <input
+                    v-model="line.credit"
+                    class="w-full rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    :data-testid="`recurring-journal-credit-${index}`"
+                  />
+                </td>
+                <td class="px-3 py-2">
+                  <input
+                    v-model="line.memo"
+                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                    type="text"
+                    :data-testid="`recurring-journal-line-memo-${index}`"
+                  />
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <button
+                    type="button"
+                    class="rounded-md border border-border px-2 py-1 text-xs disabled:opacity-50"
+                    :disabled="form.lines.length <= 1"
+                    :data-testid="`recurring-journal-remove-${index}`"
+                    @click="removeLine(index)"
+                  >
+                    {{ t('recurringJournalsRemoveLine') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot class="border-t border-border bg-muted/30">
+              <tr>
+                <td class="px-3 py-2 font-medium">{{ t('recurringJournalsTotals') }}</td>
+                <td class="px-3 py-2 text-right font-mono" data-testid="recurring-journal-total-debits">
+                  {{ formatCents(totalDebits) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono" data-testid="recurring-journal-total-credits">
+                  {{ formatCents(totalCredits) }}
+                </td>
+                <td class="px-3 py-2 text-sm text-muted-foreground" data-testid="recurring-journal-balance">
+                  {{
+                    difference === 0 && totalDebits > 0
+                      ? t('recurringJournalsBalanced')
+                      : difference !== 0
+                        ? t('recurringJournalsOffBy', { amount: formatCents(Math.abs(difference)) })
+                        : t('recurringJournalsEnterAmounts')
+                  }}
+                </td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-journal-add-line"
+            @click="addLine"
+          >
+            {{ t('recurringJournalsAddLine') }}
+          </button>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+              data-testid="recurring-journal-cancel"
+              @click="cancel"
+            >
+              {{ t('recurringJournalsCancel') }}
+            </button>
+            <button
+              type="submit"
+              class="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              data-testid="recurring-journal-save"
+              :disabled="busy"
+            >
+              {{ t('recurringJournalsSave') }}
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section v-else-if="mode === 'show' && detail" class="mt-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold">
+            {{ detail.name || t('recurringJournalsUntitled') }}
+          </h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            {{ t('recurringJournalsShowTitle') }}{{ detail.memo ? ` — ${detail.memo}` : '' }}
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-journal-edit"
+            @click="openEdit(detail)"
+          >
+            {{ t('recurringJournalsEdit') }}
+          </button>
+          <button
+            v-if="detail.is_active"
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-journal-pause"
+            :disabled="busy"
+            @click="setActive(false)"
+          >
+            {{ t('recurringJournalsPause') }}
+          </button>
+          <button
+            v-else-if="detail.next_run_date"
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-journal-resume"
+            :disabled="busy"
+            @click="setActive(true)"
+          >
+            {{ t('recurringJournalsResume') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-destructive px-3 text-sm text-destructive"
+            data-testid="recurring-journal-delete"
+            :disabled="busy"
+            @click="remove(detail)"
+          >
+            {{ t('recurringJournalsDelete') }}
+          </button>
+        </div>
+      </div>
+
+      <p
+        v-if="detail.paused_reason"
+        class="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        data-testid="recurring-journal-paused-reason"
+      >
+        {{ t('recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
+      </p>
+
+      <dl class="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div>
+          <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsFrequency') }}</dt>
+          <dd class="text-lg font-semibold">{{ frequencyLabel(detail.frequency) }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsNextRun') }}</dt>
+          <dd class="text-lg font-semibold">{{ detail.next_run_date || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsGenerated') }}</dt>
+          <dd class="text-lg font-semibold">{{ detail.occurrences_generated }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsStatus') }}</dt>
+          <dd class="text-lg font-semibold">{{ statusLabel(detail) }}</dd>
+        </div>
+      </dl>
+
+      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        {{ t('recurringJournalsTemplateLines') }}
+      </h3>
+      <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="w-full text-sm" data-testid="recurring-journal-detail-lines">
+          <thead class="border-b border-border bg-muted/40">
+            <tr>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsMemo') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
+              <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsCredit') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(line, index) in detail.lines" :key="index" class="border-t border-border">
+              <td class="px-3 py-2">
+                {{ accountLabel(line.account_id) }}
+              </td>
+              <td class="px-3 py-2 text-muted-foreground">{{ line.memo }}</td>
+              <td class="px-3 py-2 text-right font-mono">
+                {{ line.debit_cents > 0 ? formatCents(line.debit_cents) : '' }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono">
+                {{ line.credit_cents > 0 ? formatCents(line.credit_cents) : '' }}
+              </td>
+            </tr>
+          </tbody>
+          <tfoot class="border-t border-border bg-muted/30">
+            <tr>
+              <td colspan="2" class="px-3 py-2 text-right font-medium">
+                {{ t('recurringJournalsTotals') }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono">
+                {{ formatCents(detail.lines.reduce((sum, line) => sum + line.debit_cents, 0)) }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono">
+                {{ formatCents(detail.lines.reduce((sum, line) => sum + line.credit_cents, 0)) }}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="mt-6">
+        <button
+          type="button"
+          class="text-sm text-muted-foreground underline-offset-2 hover:underline"
+          data-testid="recurring-journal-back"
+          @click="cancel"
+        >
+          {{ t('recurringJournalsBack') }}
+        </button>
+      </div>
+    </section>
+  </AppShell>
+</template>

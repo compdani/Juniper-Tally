@@ -149,6 +149,11 @@ func keyedDocumentValidation(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, ledger.ErrInvoiceTotal) {
+		return &validationError{map[string][]string{
+			"lines": {ledger.ErrInvoiceTotal.Error()},
+		}}
+	}
 	text := err.Error()
 	if errors.Is(err, ledger.ErrDocumentConflict) || errors.Is(err, ledger.ErrInvalidDocument) {
 		if m := duplicateNumberPattern.FindStringSubmatch(text); m != nil {

@@ -521,6 +521,14 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 		if strings.TrimSpace(line.Quantity) == "" {
 			fields[prefix+".quantity"] = []string{"The quantity field is required."}
 		}
+		// Laravel allows a negative invoice line (a discount posted to a
+		// contra-revenue account) but keeps the same numeric bounds.
+		if line.UnitPriceCents < -999999999999 {
+			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must be at least -999999999999."}
+		}
+		if line.UnitPriceCents > 999999999999 {
+			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must not be greater than 999999999999."}
+		}
 		if utf8.RuneCountInString(line.Description) > 1000 {
 			fields[prefix+".description"] = []string{"The description field must not be greater than 1000 characters."}
 		}

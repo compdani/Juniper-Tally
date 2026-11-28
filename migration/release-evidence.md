@@ -537,13 +537,10 @@ subsystem checks, and offsite retention policy and rehearsal remain open.
 [Audit checkpoint regression](../internal/audit/checkpoint_test.go) ·
 [Application and durable job integrity regression](../internal/ledger/integrity_subledgers_test.go)
 
-The existing Canada and Québec payroll engine matches all 391 reference
-amounts loaded by the Laravel verification matrix across 117 cases. The
-same suite counts 545 components with no reference value. The binary
-commands `payroll:verify-calculations` and `payroll:verify-constants`
-check the embedded matrix and rederive 28 contribution maxima. Pay-run
-posting, persisted YTD and remittances, workers' compensation, slips and
-account backfill remain open.
+The baseline Canada and Québec verification suite matched 391 reference
+amounts across 117 cases and identified 545 components awaiting reference
+values. The binary exposed commands to check that matrix and rederive
+28 contribution maxima.
 [Payroll verification tests](../internal/payroll/engine_test.go)
 
 The staff GIFI download uses chart mappings and exact-cent accrual balances.
@@ -551,7 +548,7 @@ It folds prior and current earnings into equity, refuses an unmapped
 nonzero balance or an unbalanced export, and writes ordered ASCII GIFI01
 records with CRLF. The release still needs editable GIFI mapping, the
 complete company header fields, the report UI, and a tax-software
-import rehearsal. CRA payroll XML, US 1099 and UK statutory exports
+import rehearsal. T4A XML, US 1099 and UK statutory exports
 remain open.
 [GIFI export regression](../internal/ledger/gifi_test.go)
 
@@ -570,6 +567,61 @@ jobs, maintenance, ledger, audit, staff posting and edit locks. Vue
 typecheck and build passed, and Vitest passed 337 tests in 56 files. Both
 payroll verification commands passed from the built binary. The parity
 manifest and schema map passed structural validation.
+
+### Payroll engine and staff endpoints
+
+The Laravel oracle fills all 545 previously missing reference components and
+adds QPP2, employer contributions and the earnings used for annual limits.
+`TestLaravelPayrollCalculationReferences` matched 2,106 amounts across 117
+cases. The embedded federal and provincial tables matched Laravel's tables,
+and `TestLoadedPayrollConstants` rederived 28 contribution ceilings.
+[Oracle exporter](oracles/bin/export-payroll-references.php) ·
+[Calculation tests](../internal/payroll/engine_test.go)
+
+Staff can calculate, recalculate, post and void pay runs. A posting checks
+earlier calculations, the saved year-to-date basis and annual caps. Manual
+overtime and bonus earnings, recurring deductions and noncash taxable
+benefits match Laravel cent amounts in the ledger tests. Vacation, policy and
+banked-time accruals and settlements reverse with the GL on the company's
+current date. Payroll cheques post against net pay clearing and must be voided
+before the run. CRA, Revenu Québec and workers' compensation remittances snapshot
+posted liabilities, prevent duplicate payments by period start and support
+reversal. Tests exercise the ledger, annual caps, paid status and staff routes.
+[Ledger tests](../internal/ledger/payroll_test.go) ·
+[Staff posting tests](../internal/web/postingtest/payroll_test.go)
+
+Staff can finalize and unlock T4 and RL-1 amounts and export T4, RL-1 and ROE
+XML. T4 and ROE passed CRA 1-27-1 and Service Canada W-2.0 validation. RL-1
+matches a versioned Laravel output fixture. Official Revenu Québec partner
+schema validation remains open. `payroll:verify-slip-templates` uses Python 3
+and PyMuPDF and verified 68 field impressions on each shipped T4 template.
+`payroll:backfill-accounts` creates missing Canadian payroll accounts and
+preserves existing accounts.
+[XML tests](../internal/payroll/slip_xml_test.go) ·
+[Template command test](../internal/maintenance/payroll_templates_test.go)
+
+Migration `1795700118` upgrades the earlier SIN format. Configure a 32-byte
+secret with `LINELEDGER_PAYROLL_SIN_KEY` or use the key passed to PocketBase
+with `--encryptionEnv`. Store the key separately from the database and retain
+it with the deployment's backup credentials. The staff regression scans
+PocketBase activity logs and audit payloads after successful and rejected
+profile saves and an authorized statutory download. Finalized slip snapshots
+store amounts and contact references. Staff XML downloads resolve the SIN
+only while generating the file.
+[SIN and staff export tests](../internal/web/postingtest/payroll_test.go)
+
+Payroll schedule and time-entry integration, cheque and pay stub PDFs,
+banked-time aging, and employee portal work remain open. The staff remittance
+API takes explicit period and due dates. Older PocketBase pay runs may lack
+statutory bases saved by the current calculator. Review those historical
+amounts before filing from a migrated database.
+
+This payroll pass passed `go build ./...`, `go vet ./...`, and
+`go test ./internal/ledger ./internal/payroll ./internal/access ./internal/maintenance ./internal/web/... ./migrations/ ./cmd/lineledger -count=1`.
+The payroll Go files are formatted, both migration validators passed, and
+regenerating the calculation JSON produced the checked-in fixture byte for
+byte. The binary created 25 accounts on a disposable Canadian company and
+created zero on the second backfill.
 
 ## Medium-tier review remediation
 
@@ -627,9 +679,7 @@ following. Each fix has a regression test.
 Still open from the review: draft deletes remove the row, where Laravel soft
 deletes. Every reader of those collections would need a `deleted_at` filter,
 so this is scheduled as its own change. A bill void still refuses when the
-original tax period is filed, which Laravel doesn't check. New gap found:
-Laravel accepts negative unit prices on invoice lines (discount lines) when
-the subtotal stays positive. Go refuses them.
+original tax period is filed, which Laravel doesn't check.
 
 ## Release checks
 
@@ -663,13 +713,15 @@ Staff use native PocketBase password sign-in followed by an email OTP. Account r
 
 **Reference lists and journal templates.** `POST/PUT/DELETE /api/lineledger/companies/{slug}/reference-lists/{kind}` now delegate payment terms, payment methods, tax agencies, tax codes and asset categories to the same v1 validation, audit and persistence helpers the REST adapters use; updates run in one transaction under the edit lease, and a stale lease is a `409` rather than a `500`. A delete first verifies and releases the caller's own lease, then the adapter's machine guard is the single writer check, so deleting while holding the lease works and another member's live lease still returns `423`. The settings screen creates, edits and deactivates those rows, reads `?tab=`, and keeps Laravel's per-list URLs (`/settings/lists/tax-codes`, `/settings/lists/items`, ...) working as redirects. Item categories can be created through the existing inventory route but have no edit or deactivate until the medium-tier schema work adds `parent` and `is_active`. Tax agencies require an existing payable account because the v1 adapter does; Laravel's blank-field auto-create is not duplicated. The payment-method card flag is shown to every company, and the asset-category CCA class is left to the tax work.
 
-Migration `1795700300` adds locked `journal_entry_templates` and `journal_entry_template_lines` collections. Staff routes under `/api/lineledger/companies/{slug}/journal-entry-templates` list, show, create, edit and delete templates, and `POST /{id}/journal-drafts` turns a template into an unposted draft through the existing journal service. The Vue screens live at the Laravel paths `/:company/journal-entry-templates`, `/create` and `/:id/edit`; they show a debit/credit balance indicator and a create-draft action, reload when the shared component changes route, and refuse an inactive template. A draft from a template refuses a line that has both a debit and a credit instead of silently dropping one side. Class, location and fund template columns are deferred with the reporting-dimension work, and the template form does not yet take a staff edit lease because the lease registry has no journal-template resource. Recurring journal screens were skipped: the hard-tier `recurring_journal_entries` collection stores a generic JSON line template and has no staff CRUD service, so no journal-template source is available yet.
+Migration `1795700300` adds locked `journal_entry_templates` and `journal_entry_template_lines` collections. Staff routes under `/api/lineledger/companies/{slug}/journal-entry-templates` list, show, create, edit and delete templates, and `POST /{id}/journal-drafts` turns a template into an unposted draft through the existing journal service. The Vue screens live at the Laravel paths `/:company/journal-entry-templates`, `/create` and `/:id/edit`; they show a debit/credit balance indicator and a create-draft action, reload when the shared component changes route, and refuse an inactive template. A draft from a template refuses a line that has both a debit and a credit instead of silently dropping one side. Class, location and fund template columns are deferred with the reporting-dimension work, and the template form does not yet take a staff edit lease because the lease registry has no journal-template resource. The former note that recurring journal screens were skipped is superseded: `internal/web` now has staff CRUD handlers and the Vue screens are recorded below.
 
 **Public pages.** The 36 Laravel docs pages are generated from `resources/views/pages/docs` into `web/src/docs/content.ts` and served by `DocsView` under `/docs/:slug`, with `/docs` and `/settings` redirects. The port now renders headings, text, ordered and unordered lists, Flux and plain tables, screenshots and callouts. `migration/build_docs.py` regenerates `content.ts` from the Blade source, resolves its paths from the repository root, refuses to write when no source pages are found, and `npm run copy-docs` copies the 272 screenshots into the Vite output so the embedded binary serves them. Docs are rendered with text interpolation only (no `v-html`). `POST /csp-report` is mounted and always returns 204, logging an allowlisted truncated subset, with a 16 KiB body cap and a per-IP 10-per-minute limit matching Laravel's throttle. An authenticated `/` now sends a single-company member to that company's dashboard and a multi-company member to the picker; `/me` does not yet carry Laravel's current-company field, so the home row stays `in_progress`. The welcome/setup page and the `/welcome` redirect still depend on the item 14 company-creation work, which the medium tier owns.
 
 **Runbooks.** [operator-runbooks.md](../docs/operator-runbooks.md) records onboarding, credential recovery, rate/mail health, backup/restore, cheque printing, tenant export, provider reconnection and PocketBase upgrades from the code as it exists. Cheque printing, tenant export, Stripe reconnection and rate/mail automation are marked TODO.
 
 **Verification run.** `npm test` passed 53 files / 332 tests, `npm run typecheck` and `npm run build` passed, `go build ./...` and `go vet ./...` passed, and `go test ./internal/web/... ./internal/apiv1/ ./internal/editlock/ ./migrations/ -count=1` passed before the concurrent v1 agent added migration `1795700204`. A final rerun of `./migrations/` fails only `TestPhase1MigrationsFreshInstallIdempotentAndReversible` because that new migration is not yet in the test's expected list. The final `./internal/apiv1/` rerun also reports two failures in the concurrent invoice/credit-memo work (`TestCreditMemosV1LifecycleAbilityAndEditLock` and `TestInvoicesV1CustomerPOLifecycleAndAbilityGate`, both expecting `409` and getting `200`); those tests passed earlier on the settled tree before that work landed. `./internal/web/...` and `./internal/editlock/` still pass. The full `go test ./...` was not rerun for this pass; the self-review note records the exact commands and results.
+
+**Recurring schedules.** The Vue screens for recurring journal entries and recurring invoices/bills now live at the Laravel paths: `/:company/recurring-journal`, `/create`, `/:id/edit`, `/:id` and `/:company/recurring`, `/create`, `/:id/edit`, `/:id` (`RecurringJournalsView.vue` and `RecurringDocumentsView.vue`). No redirects are needed because the Laravel URLs are already the screen URLs. Both screens list the Laravel columns, create and edit the calendar rule (frequency, start, day anchor, end rule) and line template, pause/resume with `is_active`, and delete with a confirmation. A new memorized entry can copy an active journal-entry template's lines; Laravel's `?from=` memorize button has no Vue source screen yet. Invoice schedules expose the automation mode; bill schedules always draft. Validation before save mirrors the server's messages (balanced journal lines, account per amount line, contact per schedule, positive quantity, nonnegative price, end date on or after start), and a `422` from the API is shown in the page notice. Lists and show screens call the existing staff routes under `/api/lineledger/companies/{slug}/recurring-journal-entries` and `/recurring-documents/{kind}`; the editors send the projection's `updated` as `expected_updated`. The edit-lease registry has no recurring-journal or recurring-document resource, so these editors skip `useServerEditLock` and rely on optimistic concurrency instead. `web/src/views/RecurringJournalsView.test.ts` and `RecurringDocumentsView.test.ts` cover list, create (invoice, bill and template copy), edit with `expected_updated`, pause/resume, and client and server validation messages. Not matched: there is no staff "generate now" endpoint, so that action is absent. Pause and resume re-submit the stored template through `PUT` because there is no status-only endpoint, so a schedule whose contact or line references were deactivated after creation can refuse a pause until it is edited. The show screens do not list generated occurrences because `internal/web` has no projection of documents or entries linked to a schedule; the `show` manifest rows stay `in_progress` with that note, while list/create/edit are `implemented`. Contact pickers load the first 100 active customers or vendors per role rather than Laravel's searchable combo; inline contact creation, contact-driven terms/tax defaults, and class/location line dimensions are not ported because the schedule payloads do not carry those fields. `npm test` passed 59 files / 355 tests, `npm run typecheck` and `npm run build` passed, and `python3 migration/check_parity_manifest.py` passed. `go build ./...` passed. `go test ./internal/web/... -count=1` passed for `internal/web`; the `postingtest` package reported only the concurrent payroll work's unmanifested `payroll_remittances` collection, which this change did not touch.
 
 ## Medium-tier progress
 
@@ -704,6 +756,8 @@ Sales orders store `item_id`, tax codes, and `terms_id`, and tax is calculated a
 Invoice and credit-memo lines now store `item_id`, `tax_code_id`, and `secondary_tax_code_id` (migration `1795700205` adds those columns to credit-memo lines; invoice lines already had them). A blank line adopts the item's income account, description, price, and usable sales tax codes. A line that already has a price keeps that price and its tax codes. Primary and secondary tax are each `TaxCalculator` rounding on the same pre-tax subtotal — secondary tax is not compounded — and posting credits each agency's payable account (`Sales tax` on an invoice, `Sales tax reversal` on a credit memo). Uncoded tax still uses the system tax payable account. Repost and void follow those legs. A sales-order fulfillment invoice posts the copied item and tax. Inventory-tracked items return 422 (`ErrInventoryTrackedSale`): Laravel posts cost of goods sold from cost layers, and the inventory service does not return a sale-issue cost, so those items are refused instead of posting a zero cost. `form_style_id` stays refused because there is no form-styles collection. Bill line tax was left to the concurrent purchasing work. `TestInvoiceAndCreditMemoLineTaxAndItems` mirrors `InvoicePostingTest`, `InvoiceSecondaryTaxTest`, `InvoiceItemPickKeepsPriceTest`, and the negative-quantity sales-by-item case.
 
 Staff transfers are `GET/POST/PUT/DELETE /api/lineledger/companies/{slug}/transfers` plus post and void actions. The Vue screen at `/{company}/transfers` lists, creates, edits, posts, and voids home-currency transfers and takes an edit lease on the editor and on post/void (`TransfersView.test.ts`). The account register accepts a `source` filter, keeps the running balance, and links a row to its source document when the journal names one. Cross-currency transfers stay refused.
+
+**Negative document lines.** Invoice, bill and sales-order lines now accept a negative unit price, like Laravel's `TaxCalculator::line` and `intdiv` math: the line stores a signed subtotal and tax, and quantity × price still truncates toward zero. REST v1 invoices take `unit_price_cents` from −999,999,999,999 to 999,999,999,999 and a net-credit or zero pre-tax subtotal returns `422` on `lines` with "The invoice total must be greater than zero. Use a credit memo for a net credit." (`TestInvoiceV1NegativeLinePostsRepostsAndVoids`, `TestInvoiceV1NetCreditAndUnitPriceBounds`, mirroring `tests/Feature/Api/V1/CreateInvoiceTest.php` and `InvoiceLifecycleTest.php`). REST v1 bills and sales orders keep Laravel's `min:0` request rule (`TestBillsAndSalesOrdersV1KeepZeroUnitPriceFloor`), while the shared ledger save path accepts the signed lines the staff forms and `SaveBill`/`SaveSalesOrder` send. Posting flips each signed leg: an invoice discount debits its contra-revenue account and reduces the agency tax credit, and a bill discount credits the expense account and can credit the agency payable when its negative input tax exceeds the positive lines' tax (`TestInvoiceNegativeLinePostsNetAndTaxLegs`, `TestBillNegativeLinePostsCreditedExpense`, `TestSalesOrderDiscountLineFulfillsAndPosts`, `TestMixedSignLineTaxRoundingBoundary`). A foreign invoice converts both signs at the locked rate and keeps the foreign memo on each line (`TestForeignInvoiceDiscountLine`). Repost rewrites the same journal with the new signed legs and void reverses every leg (`TestInvoiceV1NegativeLinePostsRepostsAndVoids`). The Vue invoice and bill totals show signed lines; REST requests still enforce the per-document floors.
 
 ### Easy-tier self-review
 

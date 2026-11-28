@@ -225,7 +225,7 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			})
 			taxes = append(taxes, lineTax{primary: primary, secondary: secondary, itemID: itemID, taxID: taxID, secondaryID: secondaryID})
 		}
-		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, docLines)
+		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, docLines, false)
 		if err != nil {
 			return err
 		}
@@ -501,7 +501,7 @@ func (s *Service) FulfillSalesOrder(ctx context.Context, actor *access.Principal
 		if len(docLines) == 0 {
 			return fmt.Errorf("%w: select at least one quantity to invoice", ErrInvalidDocument)
 		}
-		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, docLines)
+		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, docLines, false)
 		if err != nil {
 			return err
 		}

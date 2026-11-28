@@ -224,7 +224,7 @@ func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, company
 			return err
 		}
 
-		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, input.Lines)
+		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, input.Lines, false)
 		if err != nil {
 			return err
 		}
