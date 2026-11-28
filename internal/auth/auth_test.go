@@ -252,6 +252,15 @@ func (e *testEnv) createMembership(companyID, userID string, role auth.CompanyRo
 	return rec
 }
 
+func (e *testEnv) latestSecurityEvent(name string) *core.Record {
+	e.t.Helper()
+	records, err := e.app.FindRecordsByFilter(auth.CollectionSecurityEvents, "event = {:event}", "-recorded_at", 1, 0, map[string]any{"event": name})
+	if err != nil || len(records) == 0 {
+		return nil
+	}
+	return records[0]
+}
+
 func (e *testEnv) createSuperuser(email, password string) *core.Record {
 	e.t.Helper()
 	col, err := e.app.FindCachedCollectionByNameOrId(core.CollectionNameSuperusers)
@@ -1804,5 +1813,297 @@ func TestCompanyRolesSectionsAndInvitations(t *testing.T) {
 	}
 	if !auth.CanAccessSection(liveMem, auth.SectionBanking) || !auth.CanAccessSection(liveMem, auth.SectionReports) || auth.CanAccessSection(liveMem, auth.SectionSettings) {
 		t.Fatalf("unexpected invited custom sections: %v", liveMem.GetStringSlice("sections"))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 8. Company membership management and invitation lifecycle
+// ---------------------------------------------------------------------------
+
+// Covers tests/Feature/Companies/CompanyMemberTest.php,
+// tests/Feature/Companies/MemberSectionAccessTest.php and
+// tests/Feature/Audit/MembershipSecurityLogTest.php.
+func TestCompanyMemberManagementRulesAndAudit(t *testing.T) {
+	env := newTestEnv(t)
+
+	owner := env.createStaff("owner@example.test", true, true)
+	secondOwner := env.createStaff("second.owner@example.test", true, true)
+	admin := env.createStaff("admin@example.test", true, true)
+	member := env.createStaff("member@example.test", true, true)
+	other := env.createStaff("other@example.test", true, true)
+
+	company := env.createCompany("Ledger Works", "ledger-works", true)
+	otherCompany := env.createCompany("Other Works", "other-works", true)
+	env.createMembership(company.Id, owner.Id, auth.RoleOwner, nil, true)
+	env.createMembership(company.Id, secondOwner.Id, auth.RoleOwner, nil, true)
+	env.createMembership(company.Id, admin.Id, auth.RoleAdmin, nil, true)
+	memberMembership := env.createMembership(company.Id, member.Id, auth.RoleAccountant, nil, true)
+	env.createMembership(otherCompany.Id, other.Id, auth.RoleAccountant, nil, true)
+
+	// Owner changes an accountant to admin.
+	change, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, member.Id, auth.RoleAdmin, nil)
+	if err != nil {
+		t.Fatalf("owner update member role: %v", err)
+	}
+	if !change.Changed || change.Downgraded || change.Membership.GetString("role") != string(auth.RoleAdmin) {
+		t.Fatalf("unexpected change = %#v", change)
+	}
+	event := env.latestSecurityEvent(auth.EventCompanyMemberRoleChanged)
+	if event == nil || event.GetString("user") != owner.Id {
+		t.Fatalf("role change event = %#v", event)
+	}
+	if event.GetString("metadata") == "" {
+		t.Fatalf("role change event metadata missing: %#v", event)
+	}
+
+	// Custom sections are stored; a preset role clears them.
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, member.Id, auth.RoleCustom,
+		[]string{string(auth.SectionBanking), string(auth.SectionReports)}); err != nil {
+		t.Fatalf("owner update custom sections: %v", err)
+	}
+	customMembership, err := auth.FindActiveMembership(env.app, company.Id, member.Id)
+	if err != nil || !auth.CanAccessSection(customMembership, auth.SectionBanking) || auth.CanAccessSection(customMembership, auth.SectionCustomers) {
+		t.Fatalf("custom membership sections = %v, err=%v", customMembership, err)
+	}
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, member.Id, auth.RoleAccountant, nil); err != nil {
+		t.Fatalf("preset role clears sections: %v", err)
+	}
+	presetMembership, err := auth.FindActiveMembership(env.app, company.Id, member.Id)
+	if err != nil || len(presetMembership.GetStringSlice("sections")) != 0 {
+		t.Fatalf("preset membership sections = %v, err=%v", presetMembership.GetStringSlice("sections"), err)
+	}
+
+	// Only an owner can manage members. An admin is refused.
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, admin.Id, member.Id, auth.RoleCustom, []string{"banking"}); !errors.Is(err, auth.ErrMemberPermissionDenied) {
+		t.Fatalf("admin update member err = %v, want ErrMemberPermissionDenied", err)
+	}
+	if _, err := auth.RemoveMember(env.app, company.Id, admin.Id, member.Id); !errors.Is(err, auth.ErrMemberPermissionDenied) {
+		t.Fatalf("admin remove member err = %v, want ErrMemberPermissionDenied", err)
+	}
+
+	// Members cannot elevate or otherwise modify themselves.
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, member.Id, member.Id, auth.RoleAdmin, nil); !errors.Is(err, auth.ErrCannotModifySelf) {
+		t.Fatalf("self elevation err = %v, want ErrCannotModifySelf", err)
+	}
+	if _, err := auth.RemoveMember(env.app, company.Id, owner.Id, owner.Id); !errors.Is(err, auth.ErrCannotModifySelf) {
+		t.Fatalf("self removal err = %v, want ErrCannotModifySelf", err)
+	}
+
+	// A member from another company is not addressable.
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, other.Id, auth.RoleAdmin, nil); !errors.Is(err, auth.ErrMemberNotFound) {
+		t.Fatalf("cross-company update err = %v, want ErrMemberNotFound", err)
+	}
+
+	// A second owner may be demoted; the sole remaining owner stays protected by
+	// the self guard.
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, secondOwner.Id, auth.RoleAdmin, nil); err != nil {
+		t.Fatalf("demote a second owner: %v", err)
+	}
+	if _, err := auth.UpdateMemberAccess(env.app, company.Id, owner.Id, owner.Id, auth.RoleAdmin, nil); !errors.Is(err, auth.ErrCannotModifySelf) {
+		t.Fatalf("sole owner self-demotion err = %v, want ErrCannotModifySelf", err)
+	}
+	var owners int
+	if err := env.app.DB().NewQuery("SELECT COUNT(*) FROM company_members WHERE company = {:company} AND role = 'owner' AND active = 1 AND revoked_at = ''").
+		Bind(map[string]any{"company": company.Id}).Row(&owners); err != nil || owners != 1 {
+		t.Fatalf("active owners after demotion = %d, err=%v", owners, err)
+	}
+
+	// Removal deactivates the membership, records the event and rotates the
+	// target's token so the revoked session stops working immediately.
+	memberToken, err := member.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.RemoveMember(env.app, company.Id, owner.Id, member.Id); err != nil {
+		t.Fatalf("owner remove member: %v", err)
+	}
+	if _, err := auth.FindActiveMembership(env.app, company.Id, member.Id); !errors.Is(err, auth.ErrMembershipNotFound) {
+		t.Fatalf("removed membership lookup err = %v, want ErrMembershipNotFound", err)
+	}
+	if _, err := env.app.FindAuthRecordByToken(memberToken, core.TokenTypeAuth); err == nil {
+		t.Fatal("removed member's existing token must stop working after removal")
+	}
+	if event := env.latestSecurityEvent(auth.EventCompanyMemberRemoved); event == nil || event.GetString("user") != owner.Id {
+		t.Fatalf("removal event = %#v", event)
+	}
+
+	// Cross-company membership of the actor remains untouched.
+	if _, err := auth.FindActiveMembership(env.app, otherCompany.Id, other.Id); err != nil {
+		t.Fatalf("other company membership should be active: %v", err)
+	}
+	_ = memberMembership
+}
+
+// Covers tests/Feature/Companies/CompanyInvitationTest.php and
+// tests/Feature/Companies/MemberSectionAccessTest.php.
+func TestInvitationResendPreviewExpiryReuseAndEmail(t *testing.T) {
+	env := newTestEnv(t)
+
+	owner := env.createStaff("owner@example.test", true, true)
+	invitee := env.createStaff("invitee@example.test", true, true)
+	company := env.createCompany("Ledger Works", "ledger-works", true)
+	env.createMembership(company.Id, owner.Id, auth.RoleOwner, nil, true)
+
+	created, err := auth.CreateInvitation(env.app, auth.CreateInvitationInput{
+		CompanyID: company.Id,
+		Email:     "invitee@example.test",
+		Role:      auth.RoleCustom,
+		Sections:  []auth.Section{auth.SectionBanking},
+		InvitedBy: owner.Id,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := auth.PreviewInvitation(env.app, created.PlainToken)
+	if err != nil {
+		t.Fatalf("preview invitation: %v", err)
+	}
+	if preview.CompanySlug != company.GetString("slug") || preview.Email != "invitee@example.test" ||
+		preview.Status != "pending" || preview.Role != string(auth.RoleCustom) {
+		t.Fatalf("preview = %#v", preview)
+	}
+
+	// Resend rotates the token and extends the expiry; the old link stops working.
+	oldToken := created.PlainToken
+	resend, err := auth.ResendInvitation(env.app, company.Id, created.Record.Id, owner.Id, time.Hour)
+	if err != nil {
+		t.Fatalf("resend invitation: %v", err)
+	}
+	if resend.PlainToken == oldToken {
+		t.Fatal("resend must issue a new plaintext token")
+	}
+	if _, err := auth.FindInvitationByToken(env.app, oldToken); !errors.Is(err, auth.ErrInvitationInvalid) {
+		t.Fatalf("old invitation token err = %v, want ErrInvitationInvalid", err)
+	}
+
+	// With SMTP off the mail path logs and skips delivery without failing the
+	// invitation.
+	env.mailer.Reset()
+	if sent, err := auth.SendInvitationEmail(env.app, resend); err != nil || sent || env.mailer.TotalSend() != 0 {
+		t.Fatalf("disabled SMTP send sent=%v err=%v total=%d", sent, err, env.mailer.TotalSend())
+	}
+
+	// The invitation email goes through PocketBase's MailClient when SMTP is on.
+	env.app.Settings().SMTP.Enabled = true
+	if err := env.app.Save(env.app.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	env.mailer.Reset()
+	sent, err := auth.SendInvitationEmail(env.app, resend)
+	if err != nil || !sent || env.mailer.TotalSend() != 1 {
+		t.Fatalf("send invitation email sent=%v err=%v total=%d", sent, err, env.mailer.TotalSend())
+	}
+	message := env.mailer.LastMessage()
+	if !strings.Contains(message.Subject, "Ledger Works") || !strings.Contains(message.Text, resend.PlainToken) {
+		t.Fatalf("invitation email = %#v", message)
+	}
+
+	// Expired invitations cannot be redeemed, and resending an expired invitation
+	// issues a working replacement.
+	resend.Record.Set("expires_at", time.Now().UTC().Add(-time.Minute))
+	if err := env.app.Save(resend.Record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.RedeemInvitation(env.app, invitee.Id, resend.PlainToken); !errors.Is(err, auth.ErrInvitationExpired) {
+		t.Fatalf("expired invitation err = %v, want ErrInvitationExpired", err)
+	}
+	replacement, err := auth.ResendInvitation(env.app, company.Id, resend.Record.Id, owner.Id, time.Hour)
+	if err != nil {
+		t.Fatalf("resend expired invitation: %v", err)
+	}
+	membership, err := auth.RedeemInvitation(env.app, invitee.Id, replacement.PlainToken)
+	if err != nil {
+		t.Fatalf("redeem replacement invitation: %v", err)
+	}
+	if membership.GetString("role") != string(auth.RoleCustom) {
+		t.Fatalf("replacement membership role = %q", membership.GetString("role"))
+	}
+
+	// Single-use: the same link cannot be redeemed again.
+	if _, err := auth.RedeemInvitation(env.app, invitee.Id, replacement.PlainToken); !errors.Is(err, auth.ErrInvitationAlreadyAccepted) {
+		t.Fatalf("reused invitation err = %v, want ErrInvitationAlreadyAccepted", err)
+	}
+}
+
+// Covers tests/Feature/Companies/CompanyInvitationTest.php and
+// tests/Feature/Auth/RegistrationTest.php for the invitation-link registration
+// gates.
+func TestInvitationRegistrationRespectsRegistrationsTermsAndReuse(t *testing.T) {
+	env := newTestEnv(t)
+
+	owner := env.createStaff("owner@example.test", true, true)
+	company := env.createCompany("Ledger Works", "ledger-works", true)
+	env.createMembership(company.Id, owner.Id, auth.RoleOwner, nil, true)
+
+	created, err := auth.CreateInvitation(env.app, auth.CreateInvitationInput{
+		CompanyID: company.Id,
+		Email:     "new.hire@example.test",
+		Role:      auth.RoleCustom,
+		Sections:  []auth.Section{auth.SectionReports},
+		InvitedBy: owner.Id,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := auth.InvitationRegistrationInput{
+		Name:            "New Hire",
+		Email:           "new.hire@example.test",
+		Password:        testStaffPass,
+		PasswordConfirm: testStaffPass,
+		Terms:           true,
+	}
+
+	if _, err := auth.RegisterInvitationUser(env.app, created.PlainToken, input); !errors.Is(err, auth.ErrRegistrationsClosed) {
+		t.Fatalf("closed registration err = %v, want ErrRegistrationsClosed", err)
+	}
+	if err := auth.SetRegistrationsEnabled(env.app, true); err != nil {
+		t.Fatal(err)
+	}
+	noTerms := input
+	noTerms.Terms = false
+	if _, err := auth.RegisterInvitationUser(env.app, created.PlainToken, noTerms); !errors.Is(err, auth.ErrTermsNotAccepted) {
+		t.Fatalf("missing terms err = %v, want ErrTermsNotAccepted", err)
+	}
+	weak := input
+	weak.Password, weak.PasswordConfirm = "short", "short"
+	if _, err := auth.RegisterInvitationUser(env.app, created.PlainToken, weak); !errors.Is(err, auth.ErrWeakPassword) {
+		t.Fatalf("weak password err = %v, want ErrWeakPassword", err)
+	}
+
+	result, err := auth.RegisterInvitationUser(env.app, created.PlainToken, input)
+	if err != nil {
+		t.Fatalf("register via invitation: %v", err)
+	}
+	if !result.User.Verified() || !result.User.GetBool("active") || result.User.GetBool("site_admin") {
+		t.Fatalf("registered user = %#v", result.User)
+	}
+	if result.Membership.GetString("role") != string(auth.RoleCustom) ||
+		!auth.CanAccessSection(result.Membership, auth.SectionReports) ||
+		auth.CanAccessSection(result.Membership, auth.SectionCustomers) {
+		t.Fatalf("registered membership sections = %v", result.Membership.GetStringSlice("sections"))
+	}
+	acceptances, err := env.app.FindRecordsByFilter(auth.CollectionLegalAcceptances, "user = {:user}", "", 0, 0, map[string]any{"user": result.User.Id})
+	if err != nil || len(acceptances) != 2 {
+		t.Fatalf("legal acceptances = %d, err=%v", len(acceptances), err)
+	}
+
+	// The token is single-use.
+	if _, err := auth.RegisterInvitationUser(env.app, created.PlainToken, input); !errors.Is(err, auth.ErrInvitationAlreadyAccepted) {
+		t.Fatalf("reused registration token err = %v, want ErrInvitationAlreadyAccepted", err)
+	}
+
+	// An existing account cannot re-register through an invitation.
+	existingUser := env.createStaff("existing@example.test", true, true)
+	second, err := auth.CreateInvitation(env.app, auth.CreateInvitationInput{
+		CompanyID: company.Id, Email: existingUser.Email(), Role: auth.RoleAccountant, InvitedBy: owner.Id,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := input
+	existing.Email = existingUser.Email()
+	if _, err := auth.RegisterInvitationUser(env.app, second.PlainToken, existing); !errors.Is(err, auth.ErrEmailAlreadyRegistered) {
+		t.Fatalf("existing account err = %v, want ErrEmailAlreadyRegistered", err)
 	}
 }

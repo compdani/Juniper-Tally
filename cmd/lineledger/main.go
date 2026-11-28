@@ -108,7 +108,9 @@ func run() error {
 
 		web.RegisterSessionRoutes(se.Router, policy)
 		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))
+		web.RegisterInvitationRoutes(se.Router, policy)
 		web.RegisterProtectedFileRoutes(se.Router, policy)
+		web.RegisterAttachmentRoutes(se.Router, policy)
 		web.RegisterHealthRoutes(
 			se.Router,
 			web.NewLivenessHandler(buildVersion),

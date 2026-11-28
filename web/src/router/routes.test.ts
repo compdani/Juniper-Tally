@@ -24,6 +24,8 @@ describe('canonical routes', () => {
       '/auth/confirm-email-change',
       '/companies',
       '/welcome',
+      '/register',
+      '/invitations/:token/accept',
       '/companies/new',
       '/:company/dashboard',
       '/:company/settings/company',

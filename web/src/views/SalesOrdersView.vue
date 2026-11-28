@@ -40,6 +40,7 @@ import {
   type SalesOrdersApi,
 } from '@/salesOrders/api'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 
 const props = defineProps<{
@@ -978,6 +979,8 @@ async function deleteOrder(): Promise<void> {
           </table>
         </div>
       </div>
+
+      <AttachmentsPanel class="mt-6" :slug="slug" document-type="sales_order" :document-id="current.id" />
     </section>
   </AppShell>
 </template>

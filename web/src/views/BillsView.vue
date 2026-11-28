@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
@@ -1022,6 +1023,7 @@ onMounted(loadInitial)
                 <div class="flex flex-wrap gap-2">
                   <DocumentPrintButton :company="slug" :path="`reimbursements/${bill.id}/print`" v-if="bill.bill_type === 'employee_reimbursement'" />
                   <DocumentPrintButton :company="slug" :path="`bills/${bill.id}/print`" v-else />
+                  <AttachmentsPanel compact :slug="slug" document-type="bill" :document-id="bill.id" />
                   <button
                     v-if="(bill.status === 'posted' || bill.status === 'partial') && bill.bill_type !== 'employee_reimbursement'"
                     type="button"

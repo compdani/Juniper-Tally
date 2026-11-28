@@ -34,6 +34,9 @@ const (
 	MFADuration             = 5 * time.Minute
 	StepUpMaxAge            = 10 * time.Minute
 	ReservationExpiryBuffer = 5 * time.Minute
+	// DefaultInvitationTTL matches the Laravel invite-member modal's
+	// now()->addDays(3).
+	DefaultInvitationTTL = 72 * time.Hour
 )
 
 // Site setting keys.
@@ -300,6 +303,8 @@ const (
 	EventCompanyMemberInvited       = "company_member_invited"
 	EventCompanyInvitationCancelled = "company_invitation_cancelled"
 	EventCompanyMemberJoined        = "company_member_joined"
+	EventCompanyMemberRoleChanged   = "company_member_role_changed"
+	EventCompanyMemberRemoved       = "company_member_removed"
 	EventPortalLoginSucceeded       = "portal_login_succeeded"
 	EventPortalLoginDenied          = "portal_login_denied"
 	EventPortalLinkEnrolled         = "portal_link_enrolled"
@@ -311,6 +316,8 @@ const (
 var (
 	ErrInvalidAudience           = errors.New("invalid portal audience")
 	ErrInvalidEmail              = errors.New("invalid email address")
+	ErrInvalidName               = errors.New("invalid name")
+	ErrPasswordMismatch          = errors.New("password confirmation does not match")
 	ErrInvalidRole               = errors.New("invalid company role")
 	ErrInvalidSections           = errors.New("invalid section selection")
 	ErrIneligibleAccount         = errors.New("account is not eligible")
@@ -327,9 +334,20 @@ var (
 	ErrInvitationEmailMismatch   = errors.New("invitation email does not match the verified user email")
 	ErrAlreadyCompanyMember      = errors.New("this email already belongs to an active company member")
 	ErrInvitationDuplicate       = errors.New("a pending invitation already exists for this email")
+	ErrMemberNotFound            = errors.New("company member not found")
+	ErrMemberPermissionDenied    = errors.New("insufficient company membership permission")
+	ErrCannotModifySelf          = errors.New("you cannot change your own company membership")
+	ErrLastOwner                 = errors.New("a company must keep at least one active owner")
+	ErrEmailAlreadyRegistered    = errors.New("an account already exists for this email address")
+	ErrWeakPassword              = errors.New("password does not meet the staff password policy")
+	ErrTermsNotAccepted          = errors.New("the terms of service and privacy policy must be accepted")
 	ErrPortalLinkAmbiguous       = errors.New("ambiguous portal contact link requires reconciliation")
 	ErrPortalAccessDenied        = errors.New("portal access denied")
 )
+
+// PasswordPolicyMessage is the Laravel-style validation message returned when
+// a staff password fails ValidateStaffPassword.
+const PasswordPolicyMessage = "Use at least 12 characters with upper- and lowercase letters, a number, and a symbol."
 
 // NormalizeEmail returns the canonical lowercase trimmed email address.
 func NormalizeEmail(email string) string {

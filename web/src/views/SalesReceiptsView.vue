@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
   documentsApi, DocumentsApiError, lineSubtotalCents, parseQuantityToScaledUnits,
@@ -435,6 +436,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
           <button type="button" :class="button" :disabled="busy" @click="confirming = null">Cancel</button>
         </div>
       </div>
+      <AttachmentsPanel :slug="slug" document-type="sales_receipt" :document-id="receipt.id" />
     </section>
   </AppShell>
 </template>

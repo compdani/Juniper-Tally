@@ -27,6 +27,9 @@ const (
 //	GET  /api/lineledger/companies/{slug}/settings
 //	PUT  /api/lineledger/companies/{slug}/settings
 func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *companies.Service) {
+	registerCompanyMemberRoutes(r, policy, service)
+	registerCompanyBrandingRoutes(r, policy, service)
+
 	r.GET(companySetupPath, func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
 		actor, err := policy.AuthenticateRequest(e.App, e)

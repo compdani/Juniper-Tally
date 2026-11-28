@@ -6,6 +6,7 @@ import { formatCents } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
   expenseConfirmationRequired,
@@ -1499,6 +1500,7 @@ onBeforeUnmount(() => {
         </table>
       </div>
       <p v-if="detail.memo" class="text-sm text-muted-foreground">{{ detail.memo }}</p>
+      <AttachmentsPanel :slug="slug" document-type="expense" :document-id="detail.id" />
     </section>
 
     <div v-if="pendingDelete" class="mt-4 rounded-lg border border-border bg-card p-4" role="dialog" data-testid="confirm-delete">

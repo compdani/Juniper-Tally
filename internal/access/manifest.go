@@ -16,6 +16,7 @@ const CollectionCompanyNavSummaries = "company_nav_summaries"
 // Phase 2 posting, Phase 5 QuickBooks wizard, and sub-ledger collections. All stay locked.
 const (
 	CollectionAccounts                = "accounts"
+	CollectionAttachments             = "attachments"
 	CollectionJournalEntries          = "journal_entries"
 	CollectionJournalLines            = "journal_lines"
 	CollectionJournalEntryTemplates   = "journal_entry_templates"
@@ -425,6 +426,7 @@ func Manifest() []CollectionPolicy {
 			AllowNativeFileDownloads:   false,
 			Rationale:                  "Staged QuickBooks export files are protected, tenant-isolated, and accessed only through Go routes.",
 		},
+		lockedBasePolicy(CollectionAttachments, "Attachment metadata and protected file blobs are served only through section-checked staff routes."),
 		lockedBasePolicy("company_api_keys", "Tenant API key digests and grants stay server-controlled."),
 		lockedBasePolicy("ll_schedule_runs", "Schedule leases, outcomes, and retry state stay server-controlled."),
 		lockedBasePolicy("edit_locks", "Edit leases and their tokens stay server-controlled."),

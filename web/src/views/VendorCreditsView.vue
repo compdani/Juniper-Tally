@@ -14,6 +14,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
@@ -695,6 +696,7 @@ onMounted(() => {
           </tfoot>
         </table>
       </div>
+      <AttachmentsPanel :slug="slug" document-type="vendor_credit" :document-id="current.id" />
     </div>
 
     <div v-if="mode === 'list'" class="mt-6 overflow-x-auto rounded-lg border border-border">

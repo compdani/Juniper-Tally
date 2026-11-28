@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
@@ -770,6 +771,7 @@ onMounted(loadInitial)
             <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(memo.total_cents) }}</td>
             <td class="px-3 py-2">
               <DocumentPrintButton :company="slug" :path="`credit-memos/${memo.id}/print`" />
+              <AttachmentsPanel compact :slug="slug" document-type="credit_memo" :document-id="memo.id" />
               <button
                 v-if="memo.status === 'draft'"
                 type="button"

@@ -23,6 +23,7 @@ import {
 } from '@/banking/reconciliationApi'
 import { bankReconciliationMessages } from '@/banking/reconciliationMessages'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 
 const props = defineProps<{
@@ -924,6 +925,8 @@ onMounted(() => {
           </table>
         </div>
       </div>
+
+      <AttachmentsPanel :slug="slug" document-type="bank_reconciliation" :document-id="detail.id" />
     </section>
 
     <!-- STATE A & STATE B: Reconcile Workspace -->

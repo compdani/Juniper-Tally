@@ -81,6 +81,13 @@ export interface CreatedCompany extends CompanyView {
 export interface CompanySettings extends CompanyView {
   lock_date: string
   warn_date: string
+  brand_name?: string
+  brand_initials?: string
+  brand_text_color?: string
+  brand_background_color?: string
+  document_logo_max_height?: number
+  logo_url?: string
+  document_logo_url?: string
 }
 
 export interface CreateCompanyPayload {

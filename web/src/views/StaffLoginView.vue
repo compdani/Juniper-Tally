@@ -223,6 +223,9 @@ onBeforeUnmount(stopTimer)
       <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" :disabled="pending || !email" @click="onVerification">
         {{ t('sendVerification') }}
       </button>
+      <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/register" data-test="staff-register-link">
+        {{ t('createAccount') }}
+      </RouterLink>
     </form>
 
     <form v-else class="flex flex-col gap-4" @submit.prevent="onCode">

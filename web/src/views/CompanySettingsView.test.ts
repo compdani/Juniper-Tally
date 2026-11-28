@@ -12,6 +12,15 @@ import {
   type SaveLease,
   type UpdateCompanySettingsPayload,
 } from '@/companies/api'
+import type {
+  CompanyAdminApi,
+  CompanyBranding,
+  CompanyInvitation,
+  CompanyMember,
+  CreateInvitationPayload,
+  UpdateBrandingPayload,
+  UpdateMemberPayload,
+} from '@/companies/admin'
 import type { EditLease, EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
 import CompanySettingsView from './CompanySettingsView.vue'
@@ -113,7 +122,121 @@ function makeLocks(lease: EditLease = { acquired: true, token: 'lease-token', ve
   }
 }
 
-async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/settings/company') {
+function makeAdmin() {
+  const members: CompanyMember[] = [
+    {
+      user_id: 'user-1',
+      name: 'Owner',
+      email: 'owner@example.test',
+      role: 'owner',
+      sections: ['customers', 'settings'],
+      custom_sections: [],
+      is_owner: true,
+      membership_since: '2026-11-01T00:00:00Z',
+    },
+    {
+      user_id: 'user-2',
+      name: 'Morgan Member',
+      email: 'morgan@example.test',
+      role: 'accountant',
+      sections: ['customers', 'reports'],
+      custom_sections: [],
+      is_owner: false,
+      membership_since: '2026-11-02T00:00:00Z',
+    },
+  ]
+  const invitations: CompanyInvitation[] = []
+  const branding: CompanyBranding = {
+    brand_name: 'Cedar Ridge',
+    brand_initials: 'CR',
+    brand_text_color: '#ffffff',
+    brand_background_color: '#18181b',
+    document_logo_max_height: 64,
+  }
+  const listMembers = vi.fn(async () => members)
+  const updateMember = vi.fn(async (_slug: string, userId: string, payload: UpdateMemberPayload, _lease?: SaveLease) => {
+    const member = members.find((item) => item.user_id === userId) ?? members[1]
+    return {
+      ...member,
+      role: payload.role,
+      custom_sections: (payload.sections ?? []) as CompanyMember['custom_sections'],
+      sections: payload.role === 'custom' ? payload.sections ?? [] : member.sections,
+    }
+  })
+  const removeMember = vi.fn(async () => undefined)
+  const listInvitations = vi.fn(async () => invitations)
+  const createInvitation = vi.fn(async (_slug: string, payload: CreateInvitationPayload, _lease?: SaveLease) => {
+    const created: CompanyInvitation = {
+      id: 'inv-1',
+      email: payload.email,
+      role: payload.role,
+      sections: payload.sections ?? [],
+      invited_by_name: 'Owner',
+      created_at: '2026-11-28T00:00:00Z',
+      expires_at: '2026-12-01T00:00:00Z',
+      status: 'pending',
+      expired: false,
+      email_sent: true,
+    }
+    invitations.splice(0, invitations.length, created)
+    return created
+  })
+  const resendInvitation = vi.fn(async (_slug: string, id: string) => invitations.find((item) => item.id === id) ?? invitations[0])
+  const revokeInvitation = vi.fn(async () => {
+    invitations.splice(0, invitations.length)
+  })
+  const getBranding = vi.fn(async () => ({ branding, updated: '2026-11-28 00:00:00.000Z' }))
+  const updateBranding = vi.fn(async (_slug: string, payload: UpdateBrandingPayload) => {
+    Object.assign(branding, {
+      brand_name: payload.brand_name ?? branding.brand_name,
+      brand_initials: payload.brand_initials ?? branding.brand_initials,
+      brand_text_color: payload.brand_text_color ?? branding.brand_text_color,
+      brand_background_color: payload.brand_background_color ?? branding.brand_background_color,
+      document_logo_max_height: payload.document_logo_max_height ?? branding.document_logo_max_height,
+    })
+    return { branding, updated: '2026-11-28 02:00:00.000Z' }
+  })
+  const uploadBrandingLogo = vi.fn(async () => {
+    branding.document_logo_url = '/api/lineledger/companies/acme/branding/logo/document_logo'
+    return { branding, updated: '2026-11-28 03:00:00.000Z' }
+  })
+  const deleteBrandingLogo = vi.fn(async () => {
+    delete branding.document_logo_url
+    return { branding, updated: '2026-11-28 04:00:00.000Z' }
+  })
+  const fetchBrandingLogo = vi.fn(async () => new Blob(['logo'], { type: 'image/png' }))
+  return {
+    members,
+    invitations,
+    branding,
+    api: {
+      listMembers,
+      updateMember,
+      removeMember,
+      listInvitations,
+      createInvitation,
+      resendInvitation,
+      revokeInvitation,
+      getBranding,
+      updateBranding,
+      uploadBrandingLogo,
+      deleteBrandingLogo,
+      fetchBrandingLogo,
+    } as CompanyAdminApi,
+    listMembers,
+    updateMember,
+    removeMember,
+    listInvitations,
+    createInvitation,
+    resendInvitation,
+    revokeInvitation,
+    getBranding,
+    updateBranding,
+    uploadBrandingLogo,
+  }
+}
+
+async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/settings/company', admin?: CompanyAdminApi) {
   rememberMe({
     id: 'user-1',
     email: 'owner@example.test',
@@ -133,7 +256,7 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(CompanySettingsView, {
-    props: { api, locks },
+    props: { api, locks, ...(admin ? { admin } : {}) },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -222,5 +345,111 @@ describe('CompanySettingsView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('The warning date must be on or after the lock date.')
+  })
+})
+
+describe('CompanySettingsView administration tabs', () => {
+  it('lists members and saves a custom section selection with the edit lease', async () => {
+    const fake = makeAdmin()
+    const { wrapper } = await mountView(makeApi().api, makeLocks().locks, '/acme/settings/company?tab=members', fake.api)
+
+    expect(fake.listMembers).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="member-user-2"]').text()).toContain('Morgan Member')
+    expect(wrapper.get('[data-testid="member-user-2"]').text()).toContain('Accountant')
+
+    await wrapper.get('[data-testid="edit-member-user-2"]').trigger('click')
+    await wrapper.get('[data-testid="member-role-user-2"]').setValue('custom')
+    await wrapper.get('[data-testid="member-section-user-2-reports"]').setValue(true)
+    await wrapper.get('[data-testid="member-form-user-2"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.updateMember).toHaveBeenCalledWith(
+      'acme',
+      'user-2',
+      { role: 'custom', sections: ['reports'] },
+      { token: 'lease-token', version: 'lease-version' },
+    )
+    expect(wrapper.text()).toContain('Member access updated.')
+  })
+
+  it('removes a member after inline confirmation', async () => {
+    const fake = makeAdmin()
+    const { wrapper } = await mountView(makeApi().api, makeLocks().locks, '/acme/settings/company?tab=members', fake.api)
+
+    await wrapper.get('[data-testid="remove-member-user-2"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-remove-user-2"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.removeMember).toHaveBeenCalledWith(
+      'acme',
+      'user-2',
+      { token: 'lease-token', version: 'lease-version' },
+    )
+    expect(wrapper.text()).toContain('Member removed.')
+  })
+
+  it('creates, resends and revokes invitations', async () => {
+    const fake = makeAdmin()
+    const { wrapper } = await mountView(makeApi().api, makeLocks().locks, '/acme/settings/company?tab=invitations', fake.api)
+
+    await wrapper.get('[data-testid="invite-email"]').setValue('new@example.test')
+    await wrapper.get('[data-testid="invite-role"]').setValue('custom')
+    await wrapper.get('[data-testid="invite-section-reports"]').setValue(true)
+    await wrapper.get('[data-testid="invitation-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createInvitation).toHaveBeenCalledWith(
+      'acme',
+      { email: 'new@example.test', role: 'custom', sections: ['reports'] },
+      { token: 'lease-token', version: 'lease-version' },
+    )
+    expect(wrapper.text()).toContain('Invitation sent.')
+
+    await wrapper.get('[data-testid="resend-invitation-inv-1"]').trigger('click')
+    await flushPromises()
+    expect(fake.resendInvitation).toHaveBeenCalledWith('acme', 'inv-1', {
+      token: 'lease-token',
+      version: 'lease-version',
+    })
+
+    await wrapper.get('[data-testid="revoke-invitation-inv-1"]').trigger('click')
+    await flushPromises()
+    expect(fake.revokeInvitation).toHaveBeenCalledWith('acme', 'inv-1', {
+      token: 'lease-token',
+      version: 'lease-version',
+    })
+    expect(wrapper.text()).toContain('Invitation revoked.')
+  })
+
+  it('saves branding and refreshes the version', async () => {
+    const fake = makeAdmin()
+    const { wrapper } = await mountView(makeApi().api, makeLocks().locks, '/acme/settings/company?tab=branding', fake.api)
+
+    expect(fake.getBranding).toHaveBeenCalledWith('acme')
+    expect((wrapper.get('[data-testid="branding-initials"]').element as HTMLInputElement).value).toBe('CR')
+
+    await wrapper.get('[data-testid="branding-name"]').setValue('Cedar Ridge Trading')
+    await wrapper.get('[data-testid="branding-initials"]').setValue('ct')
+    await wrapper.get('[data-testid="branding-text-color"]').setValue('#fefefe')
+    await wrapper.get('[data-testid="branding-document-height"]').setValue('72')
+    await wrapper.get('[data-testid="branding-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.updateBranding).toHaveBeenCalledWith(
+      'acme',
+      {
+        brand_name: 'Cedar Ridge Trading',
+        brand_initials: 'CT',
+        brand_text_color: '#fefefe',
+        brand_background_color: '#18181b',
+        document_logo_max_height: 72,
+        expected_updated: '2026-11-28 00:00:00.000Z',
+      },
+      { token: 'lease-token', version: 'lease-version' },
+    )
+    expect(wrapper.text()).toContain('Branding saved.')
+    expect((wrapper.get('[data-testid="branding-preview"]').element as HTMLElement).style.backgroundColor).toBe(
+      '#18181b',
+    )
   })
 })

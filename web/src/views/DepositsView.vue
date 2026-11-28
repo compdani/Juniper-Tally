@@ -27,6 +27,7 @@ import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 
 const props = defineProps<{
@@ -770,6 +771,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
       </div>
 
       <p class="mt-4 text-right text-sm font-semibold">{{ t('depositsTotal') }}: <span class="ml-2 font-mono">{{ formatCents(current.amount_cents) }}</span></p>
+      <AttachmentsPanel class="mt-4" :slug="slug" document-type="deposit" :document-id="current.id" />
     </section>
   </AppShell>
 </template>

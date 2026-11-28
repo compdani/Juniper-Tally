@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
@@ -14,15 +14,31 @@ import {
   type CompanySettings,
   type CompanySetupOptions,
 } from '@/companies/api'
+import {
+  companyAdminApi,
+  companyRoles,
+  companySections,
+  type BrandingLogoKind,
+  type CompanyAdminApi,
+  type CompanyBranding,
+  type CompanyInvitation,
+  type CompanyMember,
+  type CompanyRole,
+  type CompanySection,
+} from '@/companies/admin'
 import { editLocks, type EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 
+type Tab = 'general' | 'members' | 'invitations' | 'branding'
+
 const props = defineProps<{
   api?: CompanyApi
+  admin?: CompanyAdminApi
   locks?: EditLocksApi
 }>()
 
 const api = props.api ?? companyApi
+const admin = props.admin ?? companyAdminApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +48,8 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 
 const lock = useServerEditLock({ locks: props.locks ?? editLocks })
 
+const TAB_NAMES: Tab[] = ['general', 'members', 'invitations', 'branding']
+
 const options = ref<CompanySetupOptions | null>(null)
 const settings = ref<CompanySettings | null>(null)
 const loading = ref(true)
@@ -40,6 +58,20 @@ const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
+const tab = ref<Tab>(tabFromRoute())
+
+const members = ref<CompanyMember[]>([])
+const invitations = ref<CompanyInvitation[]>([])
+const branding = ref<CompanyBranding | null>(null)
+const adminLoading = ref(false)
+const adminError = ref('')
+const adminStatus = ref('')
+const adminFieldErrors = ref<Record<string, string[]>>({})
+const editingMemberId = ref('')
+const editRole = ref<CompanyRole>('accountant')
+const editSections = ref<CompanySection[]>([])
+const confirmingRemoval = ref('')
+const logoPreviews = reactive<Record<BrandingLogoKind, string>>({ logo: '', document_logo: '' })
 
 const form = reactive({
   name: '',
@@ -52,8 +84,74 @@ const form = reactive({
   warnDate: '',
 })
 
+const brandForm = reactive({
+  brandName: '',
+  brandInitials: '',
+  brandTextColor: '#ffffff',
+  brandBackgroundColor: '#18181b',
+  documentLogoMaxHeight: 64,
+})
+
+const inviteForm = reactive({
+  email: '',
+  role: 'accountant' as CompanyRole,
+  sections: [] as CompanySection[],
+})
+
+const canWrite = computed(() => !lock.blocked.value)
+
+watch(
+  () => route.query.tab,
+  () => {
+    const next = tabFromRoute()
+    if (next !== tab.value) {
+      tab.value = next
+    }
+  },
+)
+
+watch(tab, (value) => {
+  void loadTab(value)
+})
+
+function tabFromRoute(): Tab {
+  const raw = typeof route.query.tab === 'string' ? route.query.tab : ''
+  return (TAB_NAMES as string[]).includes(raw) ? (raw as Tab) : 'general'
+}
+
+function selectTab(next: Tab): void {
+  if (tab.value === next) {
+    void loadTab(next)
+    return
+  }
+  tab.value = next
+  if (next === 'general') {
+    const query = { ...route.query }
+    delete query.tab
+    void router.replace({ query })
+    return
+  }
+  void router.replace({ query: { ...route.query, tab: next } })
+}
+
 function errorFor(field: string): string {
   return fieldErrors.value[field]?.[0] ?? ''
+}
+
+function adminErrorFor(field: string): string {
+  return adminFieldErrors.value[field]?.[0] ?? ''
+}
+
+function roleLabel(role: CompanyRole): string {
+  return companyRoles.find((item) => item.value === role)?.label ?? role
+}
+
+function sectionLabel(section: CompanySection): string {
+  return companySections.find((item) => item.value === section)?.label ?? section
+}
+
+function memberSections(member: CompanyMember): string {
+  return member.sections.map(sectionLabel).join(', ')
 }
 
 function applySettings(next: CompanySettings): void {
@@ -66,6 +164,32 @@ function applySettings(next: CompanySettings): void {
   form.basis = next.accounting_basis
   form.lockDate = next.lock_date
   form.warnDate = next.warn_date
+  brandForm.brandName = next.brand_name ?? brandForm.brandName
+  brandForm.brandInitials = next.brand_initials ?? brandForm.brandInitials
+  brandForm.brandTextColor = next.brand_text_color || '#ffffff'
+  brandForm.brandBackgroundColor = next.brand_background_color || '#18181b'
+  brandForm.documentLogoMaxHeight = next.document_logo_max_height ?? 64
+}
+
+function applyBranding(next: CompanyBranding, updated?: string): void {
+  branding.value = next
+  brandForm.brandName = next.brand_name
+  brandForm.brandInitials = next.brand_initials
+  brandForm.brandTextColor = next.brand_text_color || '#ffffff'
+  brandForm.brandBackgroundColor = next.brand_background_color || '#18181b'
+  brandForm.documentLogoMaxHeight = next.document_logo_max_height
+  if (settings.value && updated) {
+    settings.value.updated = updated
+  }
+  if (settings.value) {
+    settings.value.brand_name = next.brand_name
+    settings.value.brand_initials = next.brand_initials
+    settings.value.brand_text_color = next.brand_text_color
+    settings.value.brand_background_color = next.brand_background_color
+    settings.value.document_logo_max_height = next.document_logo_max_height
+  }
+  void loadLogoPreview('logo')
+  void loadLogoPreview('document_logo')
 }
 
 async function load(): Promise<void> {
@@ -80,12 +204,39 @@ async function load(): Promise<void> {
     }
     applySettings(await api.getSettings(slug.value))
     await lock.begin(slug.value, 'companies', settings.value?.id ?? '')
+    await loadTab(tab.value)
   } catch (err) {
     settings.value = null
     await lock.release()
     loadError.value = err instanceof CompanyApiError ? t('companySettingsLoadFailed') : t('unexpected')
   } finally {
     loading.value = false
+  }
+}
+
+async function loadTab(next: Tab): Promise<void> {
+  if (!slug.value || !settings.value) {
+    return
+  }
+  if (next === 'general') {
+    return
+  }
+  adminLoading.value = true
+  adminError.value = ''
+  try {
+    if (next === 'members') {
+      members.value = await admin.listMembers(slug.value)
+    } else if (next === 'invitations') {
+      invitations.value = await admin.listInvitations(slug.value)
+    } else {
+      const result = await admin.getBranding(slug.value)
+      applyBranding(result.branding, result.updated)
+      settings.value.updated = result.updated
+    }
+  } catch (err) {
+    adminError.value = err instanceof CompanyApiError ? err.message : t('unexpected')
+  } finally {
+    adminLoading.value = false
   }
 }
 
@@ -127,20 +278,24 @@ async function save(): Promise<void> {
       })
     }
   } catch (err) {
-    if (err instanceof CompanyApiError && err.status === 422) {
-      fieldErrors.value = err.fields
-      errorText.value = t('companySettingsInvalid')
-    } else if (err instanceof CompanyApiError && err.status === 409) {
-      errorText.value = t('companySettingsChanged')
-      await load()
-    } else if (err instanceof CompanyApiError && err.status === 423) {
-      errorText.value = t('companySettingsLocked')
-      await lock.begin(slug.value, 'companies', settings.value.id)
-    } else {
-      errorText.value = t('companySettingsSaveFailed')
-    }
+    handleCompanyError(err)
   } finally {
     busy.value = false
+  }
+}
+
+function handleCompanyError(err: unknown): void {
+  if (err instanceof CompanyApiError && err.status === 422) {
+    fieldErrors.value = err.fields
+    errorText.value = t('companySettingsInvalid')
+  } else if (err instanceof CompanyApiError && err.status === 409) {
+    errorText.value = t('companySettingsChanged')
+    void load()
+  } else if (err instanceof CompanyApiError && err.status === 423) {
+    errorText.value = t('companySettingsLocked')
+    void lock.begin(slug.value, 'companies', settings.value?.id ?? '')
+  } else {
+    errorText.value = t('companySettingsSaveFailed')
   }
 }
 
@@ -154,6 +309,236 @@ async function takeOver(): Promise<void> {
   }
 }
 
+function handleAdminError(err: unknown, fallback: string): void {
+  adminFieldErrors.value = {}
+  if (err instanceof CompanyApiError) {
+    adminError.value = err.status === 422 ? t('companySettingsInvalid') : err.message
+    if (err.status === 422) {
+      adminFieldErrors.value = err.fields
+    }
+    return
+  }
+  adminError.value = fallback
+}
+
+async function refreshMembers(): Promise<void> {
+  if (!slug.value) return
+  members.value = await admin.listMembers(slug.value)
+}
+
+function startEditMember(member: CompanyMember): void {
+  adminError.value = ''
+  editingMemberId.value = member.user_id
+  editRole.value = member.role
+  editSections.value = member.role === 'custom' ? [...member.custom_sections] : []
+  confirmingRemoval.value = ''
+}
+
+function cancelEditMember(): void {
+  editingMemberId.value = ''
+}
+
+function toggleEditSection(section: CompanySection): void {
+  editSections.value = editSections.value.includes(section)
+    ? editSections.value.filter((item) => item !== section)
+    : [...editSections.value, section]
+}
+
+async function saveMember(member: CompanyMember): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  adminFieldErrors.value = {}
+  try {
+    await admin.updateMember(
+      slug.value,
+      member.user_id,
+      {
+        role: editRole.value,
+        sections: editRole.value === 'custom' ? editSections.value : [],
+      },
+      lock.credentials.value,
+    )
+    editingMemberId.value = ''
+    adminStatus.value = t('membersSaved')
+    await refreshMembers()
+  } catch (err) {
+    handleAdminError(err, t('membersSaveFailed'))
+  }
+}
+
+function askRemoveMember(member: CompanyMember): void {
+  editingMemberId.value = ''
+  confirmingRemoval.value = member.user_id
+}
+
+async function removeMember(member: CompanyMember): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  try {
+    await admin.removeMember(slug.value, member.user_id, lock.credentials.value)
+    confirmingRemoval.value = ''
+    adminStatus.value = t('membersRemoved')
+    await refreshMembers()
+  } catch (err) {
+    handleAdminError(err, t('membersRemoveFailed'))
+  }
+}
+
+function toggleInviteSection(section: CompanySection): void {
+  inviteForm.sections = inviteForm.sections.includes(section)
+    ? inviteForm.sections.filter((item) => item !== section)
+    : [...inviteForm.sections, section]
+}
+
+async function refreshInvitations(): Promise<void> {
+  if (!slug.value) return
+  invitations.value = await admin.listInvitations(slug.value)
+}
+
+async function createInvitation(): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  adminFieldErrors.value = {}
+  try {
+    const created = await admin.createInvitation(
+      slug.value,
+      {
+        email: inviteForm.email.trim(),
+        role: inviteForm.role,
+        sections: inviteForm.role === 'custom' ? inviteForm.sections : [],
+      },
+      lock.credentials.value,
+    )
+    inviteForm.email = ''
+    inviteForm.role = 'accountant'
+    inviteForm.sections = []
+    adminStatus.value = created.email_sent ? t('invitationsSent') : t('invitationsNotEmailed')
+    await refreshInvitations()
+  } catch (err) {
+    handleAdminError(err, t('invitationsSendFailed'))
+  }
+}
+
+async function resendInvitation(invitation: CompanyInvitation): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  try {
+    const resent = await admin.resendInvitation(slug.value, invitation.id, lock.credentials.value)
+    adminStatus.value = resent.email_sent ? t('invitationsResent') : t('invitationsNotEmailed')
+    await refreshInvitations()
+  } catch (err) {
+    handleAdminError(err, t('invitationsSendFailed'))
+  }
+}
+
+async function revokeInvitation(invitation: CompanyInvitation): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  try {
+    await admin.revokeInvitation(slug.value, invitation.id, lock.credentials.value)
+    adminStatus.value = t('invitationsRevoked')
+    await refreshInvitations()
+  } catch (err) {
+    handleAdminError(err, t('invitationsRevokeFailed'))
+  }
+}
+
+async function loadLogoPreview(kind: BrandingLogoKind): Promise<void> {
+  const url = branding.value ? (kind === 'logo' ? branding.value.logo_url : branding.value.document_logo_url) : ''
+  if (!url) {
+    if (logoPreviews[kind]) {
+      URL.revokeObjectURL?.(logoPreviews[kind])
+    }
+    logoPreviews[kind] = ''
+    return
+  }
+  try {
+    const blob = await admin.fetchBrandingLogo(slug.value, kind)
+    if (logoPreviews[kind]) {
+      URL.revokeObjectURL?.(logoPreviews[kind])
+    }
+    logoPreviews[kind] = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : ''
+  } catch {
+    logoPreviews[kind] = ''
+  }
+}
+
+async function saveBranding(): Promise<void> {
+  if (!canWrite.value || !settings.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  adminFieldErrors.value = {}
+  try {
+    const result = await admin.updateBranding(
+      slug.value,
+      {
+        brand_name: brandForm.brandName.trim(),
+        brand_initials: brandForm.brandInitials.trim().toUpperCase(),
+        brand_text_color: brandForm.brandTextColor.trim(),
+        brand_background_color: brandForm.brandBackgroundColor.trim(),
+        document_logo_max_height: brandForm.documentLogoMaxHeight,
+        expected_updated: settings.value.updated,
+      },
+      lock.credentials.value,
+    )
+    applyBranding(result.branding, result.updated)
+    adminStatus.value = t('brandingSaved')
+  } catch (err) {
+    handleAdminError(err, t('brandingSaveFailed'))
+  }
+}
+
+async function uploadLogo(kind: BrandingLogoKind, event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || !canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  try {
+    const result = await admin.uploadBrandingLogo(slug.value, kind, file, lock.credentials.value)
+    applyBranding(result.branding, result.updated)
+    adminStatus.value = kind === 'logo' ? t('brandingLogoSaved') : t('brandingDocumentLogoSaved')
+    input.value = ''
+  } catch (err) {
+    handleAdminError(err, t('brandingSaveFailed'))
+    input.value = ''
+  }
+}
+
+async function removeLogo(kind: BrandingLogoKind): Promise<void> {
+  if (!canWrite.value) {
+    return
+  }
+  adminError.value = ''
+  adminStatus.value = ''
+  try {
+    const result = await admin.deleteBrandingLogo(slug.value, kind, lock.credentials.value)
+    applyBranding(result.branding, result.updated)
+    adminStatus.value = t('brandingLogoRemoved')
+  } catch (err) {
+    handleAdminError(err, t('brandingSaveFailed'))
+  }
+}
+
 onMounted(() => {
   void load()
 })
@@ -161,7 +546,7 @@ onMounted(() => {
 
 <template>
   <AppShell>
-    <div class="mx-auto max-w-2xl">
+    <div class="mx-auto max-w-5xl">
       <h1 class="text-2xl font-semibold">{{ t('companySettingsTitle') }}</h1>
       <p class="mt-2 text-sm text-muted-foreground">
         {{ t('companySettingsIntro', { company: company?.name ?? slug }) }}
@@ -178,7 +563,28 @@ onMounted(() => {
         </button>
       </p>
 
-      <form v-if="settings && options" class="mt-6 space-y-4" data-testid="company-settings-form" @submit.prevent="save">
+      <nav class="mt-6 flex flex-wrap gap-2 border-b border-border pb-2" role="tablist">
+        <button
+          v-for="name in TAB_NAMES"
+          :key="name"
+          type="button"
+          role="tab"
+          :aria-selected="tab === name"
+          :data-testid="'tab-' + name"
+          class="rounded-md px-3 py-2 text-sm font-medium"
+          :class="tab === name ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+          @click="selectTab(name)"
+        >
+          {{ t(name === 'general' ? 'companySettingsTabGeneral' : name === 'members' ? 'companySettingsTabMembers' : name === 'invitations' ? 'companySettingsTabInvitations' : 'companySettingsTabBranding') }}
+        </button>
+      </nav>
+
+      <form
+        v-if="tab === 'general' && settings && options"
+        class="mt-6 space-y-4"
+        data-testid="company-settings-form"
+        @submit.prevent="save"
+      >
         <label class="block text-sm">
           {{ t('companySettingsName') }}
           <input v-model="form.name" data-testid="settings-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="text" maxlength="255" />
@@ -272,6 +678,216 @@ onMounted(() => {
           </button>
         </div>
       </form>
+
+      <section v-if="tab === 'members'" class="mt-6 space-y-4" data-testid="members-tab">
+        <Notice v-if="adminError" kind="error" :message="adminError" />
+        <Notice v-if="adminStatus" kind="status" :message="adminStatus" />
+        <h2 class="text-lg font-semibold">{{ t('membersTitle') }}</h2>
+        <p class="text-sm text-muted-foreground">{{ t('membersIntro') }}</p>
+        <p v-if="adminLoading" class="text-sm text-muted-foreground">{{ t('loading') }}</p>
+
+        <div v-for="member in members" :key="member.user_id" class="rounded-lg border border-border bg-card px-4 py-3" :data-testid="'member-' + member.user_id">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="font-medium">{{ member.name }} <span class="text-xs text-muted-foreground">{{ member.email }}</span></p>
+              <p class="text-sm">{{ t('membersRole') }}: {{ roleLabel(member.role) }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('membersSections') }}: {{ memberSections(member) || '—' }}</p>
+            </div>
+            <div v-if="!member.is_owner && canWrite" class="flex gap-2">
+              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" :data-testid="'edit-member-' + member.user_id" @click="startEditMember(member)">
+                {{ t('membersEdit') }}
+              </button>
+              <button type="button" class="rounded-md border border-destructive px-3 py-1 text-sm text-destructive" :data-testid="'remove-member-' + member.user_id" @click="askRemoveMember(member)">
+                {{ t('membersRemove') }}
+              </button>
+            </div>
+            <span v-else-if="member.is_owner" class="text-xs text-muted-foreground">{{ t('membersOwnerLocked') }}</span>
+          </div>
+
+          <form v-if="editingMemberId === member.user_id" class="mt-3 space-y-3 border-t border-border pt-3" :data-testid="'member-form-' + member.user_id" @submit.prevent="saveMember(member)">
+            <label class="block text-sm">
+              {{ t('membersRole') }}
+              <select v-model="editRole" :data-testid="'member-role-' + member.user_id" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
+                <option v-for="role in companyRoles" :key="role.value" :value="role.value">{{ role.label }}</option>
+              </select>
+              <span v-if="adminErrorFor('role')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('role') }}</span>
+            </label>
+            <fieldset v-if="editRole === 'custom'" class="space-y-2">
+              <legend class="text-sm font-medium">{{ t('membersSections') }}</legend>
+              <label v-for="section in companySections" :key="section.value" class="mr-4 inline-flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  :checked="editSections.includes(section.value)"
+                  :data-testid="'member-section-' + member.user_id + '-' + section.value"
+                  @change="toggleEditSection(section.value)"
+                />
+                {{ section.label }}
+              </label>
+              <span v-if="adminErrorFor('sections')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('sections') }}</span>
+            </fieldset>
+            <div class="flex gap-2">
+              <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground" :data-testid="'save-member-' + member.user_id">
+                {{ t('membersSave') }}
+              </button>
+              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" @click="cancelEditMember">
+                {{ t('cancel') }}
+              </button>
+            </div>
+          </form>
+
+          <div v-if="confirmingRemoval === member.user_id" class="mt-3 border-t border-border pt-3 text-sm" :data-testid="'remove-confirm-' + member.user_id">
+            <p>{{ t('membersRemoveConfirm', { name: member.name }) }}</p>
+            <div class="mt-2 flex gap-2">
+              <button type="button" class="rounded-md bg-destructive px-3 py-1 text-sm text-white" :data-testid="'confirm-remove-' + member.user_id" @click="removeMember(member)">
+                {{ t('membersRemove') }}
+              </button>
+              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" @click="confirmingRemoval = ''">
+                {{ t('cancel') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="tab === 'invitations'" class="mt-6 space-y-4" data-testid="invitations-tab">
+        <Notice v-if="adminError" kind="error" :message="adminError" />
+        <Notice v-if="adminStatus" kind="status" :message="adminStatus" />
+        <h2 class="text-lg font-semibold">{{ t('invitationsTitle') }}</h2>
+        <p class="text-sm text-muted-foreground">{{ t('invitationsIntro') }}</p>
+
+        <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="invitation-form" @submit.prevent="createInvitation">
+          <label class="block text-sm">
+            {{ t('invitationsEmail') }}
+            <input v-model="inviteForm.email" type="email" required data-testid="invite-email" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <span v-if="adminErrorFor('email')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('email') }}</span>
+          </label>
+          <label class="block text-sm">
+            {{ t('membersRole') }}
+            <select v-model="inviteForm.role" data-testid="invite-role" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+              <option v-for="role in companyRoles" :key="role.value" :value="role.value">{{ role.label }}</option>
+            </select>
+          </label>
+          <fieldset v-if="inviteForm.role === 'custom'" class="space-y-2">
+            <legend class="text-sm font-medium">{{ t('membersSections') }}</legend>
+            <label v-for="section in companySections" :key="section.value" class="mr-4 inline-flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                :checked="inviteForm.sections.includes(section.value)"
+                :data-testid="'invite-section-' + section.value"
+                @change="toggleInviteSection(section.value)"
+              />
+              {{ section.label }}
+            </label>
+            <span v-if="adminErrorFor('sections')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('sections') }}</span>
+          </fieldset>
+          <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground disabled:opacity-60" :disabled="!canWrite" data-testid="invite-submit">
+            {{ t('invitationsSend') }}
+          </button>
+        </form>
+
+        <p v-if="adminLoading" class="text-sm text-muted-foreground">{{ t('loading') }}</p>
+        <div v-for="invitation in invitations" :key="invitation.id" class="rounded-lg border border-border bg-card px-4 py-3" :data-testid="'invitation-' + invitation.id">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="font-medium">{{ invitation.email }}</p>
+              <p class="text-sm">{{ t('membersRole') }}: {{ roleLabel(invitation.role) }} — {{ invitation.status }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ invitation.expires_at }}</p>
+            </div>
+            <div v-if="canWrite" class="flex gap-2">
+              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" :data-testid="'resend-invitation-' + invitation.id" @click="resendInvitation(invitation)">
+                {{ t('invitationsResend') }}
+              </button>
+              <button type="button" class="rounded-md border border-destructive px-3 py-1 text-sm text-destructive" :data-testid="'revoke-invitation-' + invitation.id" @click="revokeInvitation(invitation)">
+                {{ t('invitationsRevoke') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="tab === 'branding'" class="mt-6 space-y-4" data-testid="branding-tab">
+        <Notice v-if="adminError" kind="error" :message="adminError" />
+        <Notice v-if="adminStatus" kind="status" :message="adminStatus" />
+        <h2 class="text-lg font-semibold">{{ t('brandingTitle') }}</h2>
+        <p class="text-sm text-muted-foreground">{{ t('brandingIntro') }}</p>
+
+        <div class="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+          <span
+            class="flex h-12 w-12 items-center justify-center rounded-md text-lg font-semibold"
+            :style="{ backgroundColor: brandForm.brandBackgroundColor, color: brandForm.brandTextColor }"
+            data-testid="branding-preview"
+          >
+            {{ brandForm.brandInitials || 'JT' }}
+          </span>
+          <span class="text-sm">{{ brandForm.brandName || settings?.name }}</span>
+        </div>
+
+        <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="branding-form" @submit.prevent="saveBranding">
+          <label class="block text-sm">
+            {{ t('brandingName') }}
+            <input v-model="brandForm.brandName" data-testid="branding-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" maxlength="255" />
+            <span v-if="adminErrorFor('brand_name')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('brand_name') }}</span>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <label class="block text-sm">
+              {{ t('brandingInitials') }}
+              <input v-model="brandForm.brandInitials" data-testid="branding-initials" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" maxlength="4" />
+            </label>
+            <label class="block text-sm">
+              {{ t('brandingTextColor') }}
+              <input v-model="brandForm.brandTextColor" type="color" data-testid="branding-text-color" class="mt-1 block h-10 w-full rounded-md border border-border bg-card" />
+            </label>
+            <label class="block text-sm">
+              {{ t('brandingBackgroundColor') }}
+              <input v-model="brandForm.brandBackgroundColor" type="color" data-testid="branding-background-color" class="mt-1 block h-10 w-full rounded-md border border-border bg-card" />
+            </label>
+          </div>
+          <span v-if="adminErrorFor('brand_initials')" class="block text-sm text-destructive">{{ adminErrorFor('brand_initials') }}</span>
+          <span v-if="adminErrorFor('brand_text_color')" class="block text-sm text-destructive">{{ adminErrorFor('brand_text_color') }}</span>
+          <span v-if="adminErrorFor('brand_background_color')" class="block text-sm text-destructive">{{ adminErrorFor('brand_background_color') }}</span>
+          <label class="block text-sm">
+            {{ t('brandingDocumentHeight') }}
+            <input v-model.number="brandForm.documentLogoMaxHeight" type="number" min="24" max="160" data-testid="branding-document-height" class="mt-1 block w-32 rounded-md border border-border bg-card px-3 py-2" />
+          </label>
+          <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground disabled:opacity-60" :disabled="!canWrite" data-testid="branding-save">
+            {{ t('brandingSave') }}
+          </button>
+        </form>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="rounded-lg border border-border bg-card px-4 py-3">
+            <p class="text-sm font-medium">{{ t('brandingLogo') }}</p>
+            <img v-if="logoPreviews.logo" :src="logoPreviews.logo" alt="" class="mt-2 max-h-24" data-testid="branding-logo-preview" />
+            <p v-else class="mt-2 text-xs text-muted-foreground">{{ t('brandingNoLogo') }}</p>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="mt-2 block text-sm"
+              data-testid="branding-logo-file"
+              @change="uploadLogo('logo', $event)"
+            />
+            <button v-if="branding?.logo_url" type="button" class="mt-2 text-sm text-destructive underline" :disabled="!canWrite" @click="removeLogo('logo')">
+              {{ t('brandingRemoveLogo') }}
+            </button>
+          </div>
+          <div class="rounded-lg border border-border bg-card px-4 py-3">
+            <p class="text-sm font-medium">{{ t('brandingDocumentLogo') }}</p>
+            <img v-if="logoPreviews.document_logo" :src="logoPreviews.document_logo" alt="" class="mt-2 max-h-24" data-testid="branding-document-logo-preview" />
+            <p v-else class="mt-2 text-xs text-muted-foreground">{{ t('brandingNoLogo') }}</p>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="mt-2 block text-sm"
+              data-testid="branding-document-logo-file"
+              @change="uploadLogo('document_logo', $event)"
+            />
+            <p class="mt-2 text-xs text-muted-foreground">{{ t('brandingDocumentLogoHint') }}</p>
+            <button v-if="branding?.document_logo_url" type="button" class="mt-2 text-sm text-destructive underline" :disabled="!canWrite" @click="removeLogo('document_logo')">
+              {{ t('brandingRemoveLogo') }}
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   </AppShell>
 </template>

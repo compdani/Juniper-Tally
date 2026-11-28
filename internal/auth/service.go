@@ -462,7 +462,7 @@ func CreateInvitation(app core.App, in CreateInvitationInput) (*CreatedInvitatio
 
 	ttl := in.TTL
 	if ttl <= 0 {
-		ttl = 7 * 24 * time.Hour
+		ttl = DefaultInvitationTTL
 	}
 
 	plainToken, err := generateOpaqueToken(32)
@@ -531,6 +531,9 @@ func CreateInvitation(app core.App, in CreateInvitationInput) (*CreatedInvitatio
 		rec.Set("expires_at", now.Add(ttl))
 
 		if err := txApp.Save(rec); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
+				return ErrInvitationDuplicate
+			}
 			return err
 		}
 
@@ -597,6 +600,21 @@ func CancelInvitation(app core.App, invitationID, actorID string) error {
 // transaction, comparing the SHA-256 token hash in constant time and verifying
 // that the receiving staff account is verified, active, and matches the invited email.
 func RedeemInvitation(app core.App, userID, rawToken string) (*core.Record, error) {
+	var membership *core.Record
+	txErr := app.RunInTransaction(func(txApp core.App) error {
+		var err error
+		membership, err = redeemInvitationTx(txApp, userID, rawToken)
+		return err
+	})
+	if txErr != nil {
+		return nil, txErr
+	}
+	return membership, nil
+}
+
+// redeemInvitationTx is the transactional core shared by RedeemInvitation and
+// invitation-link registration.
+func redeemInvitationTx(txApp core.App, userID, rawToken string) (*core.Record, error) {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
 		return nil, ErrInvitationInvalid
@@ -605,117 +623,110 @@ func RedeemInvitation(app core.App, userID, rawToken string) (*core.Record, erro
 	submittedHash := hashOpaqueToken(rawToken)
 	var membership *core.Record
 
-	txErr := app.RunInTransaction(func(txApp core.App) error {
-		user, err := txApp.FindRecordById(CollectionUsers, userID)
-		if err != nil || !IsStaffEligible(user) {
-			return ErrIneligibleAccount
-		}
-
-		inv, err := txApp.FindFirstRecordByFilter(
-			CollectionCompanyInvitations,
-			"token_hash = {:hash}",
-			dbx.Params{"hash": submittedHash},
-		)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrInvitationInvalid
-			}
-			return err
-		}
-
-		storedHash := inv.GetString("token_hash")
-		if len(storedHash) != len(submittedHash) ||
-			subtle.ConstantTimeCompare([]byte(storedHash), []byte(submittedHash)) != 1 {
-			return ErrInvitationInvalid
-		}
-
-		if !inv.GetDateTime("accepted_at").IsZero() {
-			return ErrInvitationAlreadyAccepted
-		}
-		if !inv.GetDateTime("cancelled_at").IsZero() {
-			return ErrInvitationCancelled
-		}
-
-		now := time.Now().UTC()
-		if !inv.GetDateTime("expires_at").Time().After(now) {
-			return ErrInvitationExpired
-		}
-
-		if NormalizeEmail(user.Email()) != inv.GetString("normalized_email") {
-			return ErrInvitationEmailMismatch
-		}
-
-		companyID := inv.GetString("company")
-		company, err := txApp.FindRecordById(CollectionCompanies, companyID)
-		if err != nil || !IsCompanyActive(company) {
-			return ErrCompanyInactive
-		}
-
-		inv.Set("accepted_at", now)
-		inv.Set("accepted_by", user.Id)
-		if err := txApp.Save(inv); err != nil {
-			return err
-		}
-
-		existing, err := txApp.FindFirstRecordByFilter(
-			CollectionCompanyMembers,
-			"company = {:company} && user = {:user}",
-			dbx.Params{
-				"company": companyID,
-				"user":    user.Id,
-			},
-		)
-		if errors.Is(err, sql.ErrNoRows) {
-			membersCol, colErr := txApp.FindCachedCollectionByNameOrId(CollectionCompanyMembers)
-			if colErr != nil {
-				return colErr
-			}
-			member := core.NewRecord(membersCol)
-			member.Set("company", companyID)
-			member.Set("user", user.Id)
-			member.Set("role", inv.GetString("role"))
-			member.Set("sections", inv.GetStringSlice("sections"))
-			member.Set("active", true)
-			member.Set("revoked_at", "")
-			if err := txApp.Save(member); err != nil {
-				return err
-			}
-			membership = member
-		} else if err != nil {
-			return err
-		} else {
-			if existing.GetBool("active") && existing.GetDateTime("revoked_at").IsZero() {
-				membership = existing
-				return nil
-			}
-			existing.Set("role", inv.GetString("role"))
-			existing.Set("sections", inv.GetStringSlice("sections"))
-			existing.Set("active", true)
-			existing.Set("revoked_at", "")
-			if err := txApp.Save(existing); err != nil {
-				return err
-			}
-			membership = existing
-		}
-
-		return saveSecurityEvent(txApp, nil, securityEventInput{
-			Event:           EventCompanyMemberJoined,
-			ActorCollection: CollectionUsers,
-			ActorID:         user.Id,
-			UserID:          user.Id,
-			CompanyID:       companyID,
-			AttemptedEmail:  user.Email(),
-			Metadata: map[string]any{
-				"invitation_id": inv.Id,
-				"role":          membership.GetString("role"),
-			},
-		})
-	})
-	if txErr != nil {
-		return nil, txErr
+	user, err := txApp.FindRecordById(CollectionUsers, userID)
+	if err != nil || !IsStaffEligible(user) {
+		return nil, ErrIneligibleAccount
 	}
 
-	return membership, nil
+	inv, err := txApp.FindFirstRecordByFilter(
+		CollectionCompanyInvitations,
+		"token_hash = {:hash}",
+		dbx.Params{"hash": submittedHash},
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvitationInvalid
+		}
+		return nil, err
+	}
+
+	storedHash := inv.GetString("token_hash")
+	if len(storedHash) != len(submittedHash) ||
+		subtle.ConstantTimeCompare([]byte(storedHash), []byte(submittedHash)) != 1 {
+		return nil, ErrInvitationInvalid
+	}
+
+	if !inv.GetDateTime("accepted_at").IsZero() {
+		return nil, ErrInvitationAlreadyAccepted
+	}
+	if !inv.GetDateTime("cancelled_at").IsZero() {
+		return nil, ErrInvitationCancelled
+	}
+
+	now := time.Now().UTC()
+	if !inv.GetDateTime("expires_at").Time().After(now) {
+		return nil, ErrInvitationExpired
+	}
+
+	if NormalizeEmail(user.Email()) != inv.GetString("normalized_email") {
+		return nil, ErrInvitationEmailMismatch
+	}
+
+	companyID := inv.GetString("company")
+	company, err := txApp.FindRecordById(CollectionCompanies, companyID)
+	if err != nil || !IsCompanyActive(company) {
+		return nil, ErrCompanyInactive
+	}
+
+	inv.Set("accepted_at", now)
+	inv.Set("accepted_by", user.Id)
+	if err := txApp.Save(inv); err != nil {
+		return nil, err
+	}
+
+	existing, err := txApp.FindFirstRecordByFilter(
+		CollectionCompanyMembers,
+		"company = {:company} && user = {:user}",
+		dbx.Params{
+			"company": companyID,
+			"user":    user.Id,
+		},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		membersCol, colErr := txApp.FindCachedCollectionByNameOrId(CollectionCompanyMembers)
+		if colErr != nil {
+			return nil, colErr
+		}
+		member := core.NewRecord(membersCol)
+		member.Set("company", companyID)
+		member.Set("user", user.Id)
+		member.Set("role", inv.GetString("role"))
+		member.Set("sections", inv.GetStringSlice("sections"))
+		member.Set("active", true)
+		member.Set("revoked_at", "")
+		if err := txApp.Save(member); err != nil {
+			return nil, err
+		}
+		membership = member
+	} else if err != nil {
+		return nil, err
+	} else {
+		if existing.GetBool("active") && existing.GetDateTime("revoked_at").IsZero() {
+			membership = existing
+			return membership, nil
+		}
+		existing.Set("role", inv.GetString("role"))
+		existing.Set("sections", inv.GetStringSlice("sections"))
+		existing.Set("active", true)
+		existing.Set("revoked_at", "")
+		if err := txApp.Save(existing); err != nil {
+			return nil, err
+		}
+		membership = existing
+	}
+
+	return membership, saveSecurityEvent(txApp, nil, securityEventInput{
+		Event:           EventCompanyMemberJoined,
+		ActorCollection: CollectionUsers,
+		ActorID:         user.Id,
+		UserID:          user.Id,
+		CompanyID:       companyID,
+		AttemptedEmail:  user.Email(),
+		Metadata: map[string]any{
+			"invitation_id": inv.Id,
+			"role":          membership.GetString("role"),
+		},
+	})
 }
 
 // ---------------------------------------------------------------------------

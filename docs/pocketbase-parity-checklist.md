@@ -39,7 +39,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
 - [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
-- [ ] Build the remaining Vue shell: public registration, invitation acceptance, full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`).
+- [ ] Build the remaining Vue shell: full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`). Public registration and invitation acceptance are delivered.
 - [ ] Approve the legal document links and versions (item 14).
 - [ ] Verify the operator proxy and network allowlist, managed encryption keys and protected attachment delivery (item 15).
 - [x] Mitigate the PocketBase v0.42.3 `tools/cron` shutdown race in the Go executable (review F-09).
@@ -61,12 +61,12 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
 - [ ] Add Vue leases to remaining editors, including journal templates, and enforce the rest of the staff write routes (`feature.edit-locks`).
 - [x] Reporting dimensions (classes, locations, funds) on all documents and journal lines. Classes, locations and funds are staff reference lists with Vue tabs; invoice, credit-memo, receipt, estimate, sales-order, bill, vendor-credit, purchase-order, expense, cheque, deposit and journal lines store the optional relations, and the invoice/credit-memo/receipt/bill/vendor-credit/expense/cheque posters copy class and location (fund on manual journal entries) onto the GL. The report engine already filters posted journal lines by class, location and fund.
-- [ ] Attachments on every document type (`web.attachments.*`, `export.attachment-download`).
+- [x] Attachments on every document type (`web.attachments.*`, `export.attachment-download`).
 
 ## 3. Master data and workspace (items 30–31)
 
 - [x] Company settings screen for regional, fiscal, accounting-basis and lock-date settings, owner-only with a staff edit lease (`web.companies.edit`).
-- [ ] Build the remaining company settings UI: users, invitations, sections and roles, branding, and the 14 reference lists (`web.settings.*`, `web.lists.*`; `feature.roles-sections`, `feature.companies-onboarding`).
+- [x] Company settings Members, Invitations and Branding tabs: live member roles and custom sections, last-owner and self-modification guards, audit events and immediate session revocation, invitation create/resend/revoke with expiry and mail, protected workspace and document logo uploads plus brand colors, and public registration/invitation acceptance screens (`web.companies.edit`, `web.invitations.accept`; `feature.roles-sections`, `feature.companies-onboarding`). The 14 reference lists were already delivered.
 - [x] Settings lists: create/edit/deactivate for payment terms, payment methods, tax agencies, tax codes and asset categories, with staff edit leases and redirects from Laravel's per-list URLs. Tax code catalog prefill and automatic payable-account setup remain in progress. Item categories stay create-only until the inventory schema gains parent and active fields.
 - [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).

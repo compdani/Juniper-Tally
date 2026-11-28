@@ -127,10 +127,12 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700209_purchase_orders_vendor_credits.go",
 		"1795700210_reporting_dimensions.go",
 		"1795700211_document_line_discounts.go",
+		"1795700212_company_branding.go",
 		"1795700300_phase4_journal_entry_templates.go",
 		"1795700301_phase4_estimates.go",
 		"1795700302_late_reporting_dimension_lines.go",
 		"1795700303_bank_statement_original_files.go",
+		"1795700304_create_attachments.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -282,8 +284,29 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatal(err)
 	}
 	settingsField, ok := companiesCol.Fields.GetByName("settings").(*core.JSONField)
-	if !ok || settingsField == nil || settingsField.MaxSize != 262144 {
-		t.Fatalf("companies.settings must be a JSON field with 262144 max size, got %#v", companiesCol.Fields.GetByName("settings"))
+	if !ok || settingsField == nil || settingsField.MaxSize != 4*1024*1024 {
+		t.Fatalf("companies.settings must be a JSON field with 4 MiB max size for the logo data URI, got %#v", companiesCol.Fields.GetByName("settings"))
+	}
+
+	// Migration 1795700212 adds the Laravel branding columns and both protected
+	// logo uploads (2 MiB each).
+	for _, name := range []string{"brand_name", "brand_initials", "brand_text_color", "brand_background_color"} {
+		field, ok := companiesCol.Fields.GetByName(name).(*core.TextField)
+		if !ok || field == nil {
+			t.Fatalf("companies.%s must be a TextField, got %#v", name, companiesCol.Fields.GetByName(name))
+		}
+	}
+	if _, ok := companiesCol.Fields.GetByName("document_logo_max_height").(*core.NumberField); !ok {
+		t.Fatal("companies.document_logo_max_height must be a NumberField")
+	}
+	for _, name := range []string{"logo", "document_logo"} {
+		field, ok := companiesCol.Fields.GetByName(name).(*core.FileField)
+		if !ok || field == nil {
+			t.Fatalf("companies.%s must be a FileField, got %#v", name, companiesCol.Fields.GetByName(name))
+		}
+		if !field.Protected || field.MaxSelect != 1 || field.MaxSize != 2*1024*1024 {
+			t.Fatalf("companies.%s must be one protected 2 MiB file, got %#v", name, field)
+		}
 	}
 
 	// Verify company_members roles and sections match Laravel enums.
@@ -371,10 +394,12 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700304_create_attachments.go",
 		"1795700303_bank_statement_original_files.go",
 		"1795700302_late_reporting_dimension_lines.go",
 		"1795700301_phase4_estimates.go",
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700212_company_branding.go",
 		"1795700211_document_line_discounts.go",
 		"1795700210_reporting_dimensions.go",
 		"1795700209_purchase_orders_vendor_credits.go",
@@ -445,6 +470,15 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	for _, name := range []string{"company_api_keys", "ll_schedule_runs", "edit_locks", "exchange_rates", "payment_terms", "payment_methods", "bank_reconciliations", "bank_import_profiles", "bank_statement_imports", "bank_statement_lines", "bank_rules", "expenses", "expense_lines", "company_currencies", "journal_entry_templates", "journal_entry_template_lines"} {
 		if _, err := app.FindCollectionByNameOrId(name); err == nil {
 			t.Fatalf("%s should be deleted after rollback", name)
+		}
+	}
+	companiesAfterBrandingDown, err := app.FindCollectionByNameOrId("companies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"brand_name", "brand_initials", "brand_text_color", "brand_background_color", "document_logo_max_height", "logo", "document_logo"} {
+		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
+			t.Fatalf("companies.%s should be removed after reverting 1795700212", name)
 		}
 	}
 

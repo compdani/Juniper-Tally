@@ -101,6 +101,7 @@ type Settings struct {
 	CompanyView
 	LockDate string `json:"lock_date"`
 	WarnDate string `json:"warn_date"`
+	BrandingFields
 }
 
 // UpdateInput is a settings save. Omitted fields keep their stored value.
@@ -756,9 +757,10 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 func companySettingsView(company *core.Record) Settings {
 	view := companyView(company)
 	return Settings{
-		CompanyView: view,
-		LockDate:    strings.TrimSpace(company.GetString("lock_date")),
-		WarnDate:    strings.TrimSpace(company.GetString("warn_date")),
+		CompanyView:    view,
+		LockDate:       strings.TrimSpace(company.GetString("lock_date")),
+		WarnDate:       strings.TrimSpace(company.GetString("warn_date")),
+		BrandingFields: brandingFields(company),
 	}
 }
 

@@ -31,12 +31,14 @@ import SalesOrdersView from '@/views/SalesOrdersView.vue'
 import InventoryView from '@/views/InventoryView.vue'
 import JournalEntriesView from '@/views/JournalEntriesView.vue'
 import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
+import InvitationAcceptView from '@/views/InvitationAcceptView.vue'
 import LegalAcceptanceView from '@/views/LegalAcceptanceView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import PayrollEmployeesView from '@/views/PayrollEmployeesView.vue'
 import PayrollView from '@/views/PayrollView.vue'
 import PayRunsView from '@/views/PayRunsView.vue'
 import PurchaseOrdersView from '@/views/PurchaseOrdersView.vue'
+import RegisterView from '@/views/RegisterView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
@@ -90,6 +92,18 @@ export const routes: RouteRecordRaw[] = [
     name: 'confirm-email-change',
     component: ConfirmEmailChangeView,
     meta: { title: 'emailChangeTitle' },
+  },
+  {
+    path: '/register',
+    name: 'staff-register',
+    component: RegisterView,
+    meta: { title: 'registrationTitle' },
+  },
+  {
+    path: '/invitations/:token/accept',
+    name: 'invitation-accept',
+    component: InvitationAcceptView,
+    meta: { title: 'invitationTitle' },
   },
   {
     path: '/legal/accept',

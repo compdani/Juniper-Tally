@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
@@ -1028,6 +1029,8 @@ async function deleteEstimate(): Promise<void> {
           <span>{{ t('estimatesTax') }}: <span class="font-mono">{{ formatCents(current.tax_cents) }}</span></span>
           <span class="font-semibold">{{ t('estimatesTotal') }}: <span class="font-mono">{{ formatCents(current.total_cents) }}</span></span>
         </div>
+
+        <AttachmentsPanel class="mt-4" :slug="slug" document-type="estimate" :document-id="current.id" />
       </template>
     </section>
   </AppShell>

@@ -558,12 +558,21 @@ func validateStaffPassword(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to read password.", err)
 	}
 	password, _ := info.Body["password"].(string)
+	if err := ValidateStaffPassword(password); err != nil {
+		return e.BadRequestError(PasswordPolicyMessage, nil)
+	}
+	return nil
+}
+
+// ValidateStaffPassword enforces the Fortify passwordRules() policy used by
+// public staff registration, invitation-link registration and password resets.
+func ValidateStaffPassword(password string) error {
 	if utf8.RuneCountInString(password) < 12 ||
 		!strings.ContainsFunc(password, unicode.IsLower) ||
 		!strings.ContainsFunc(password, unicode.IsUpper) ||
 		!strings.ContainsFunc(password, unicode.IsDigit) ||
 		!strings.ContainsFunc(password, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }) {
-		return e.BadRequestError("Use at least 12 characters with upper- and lowercase letters, a number, and a symbol.", nil)
+		return ErrWeakPassword
 	}
 	return nil
 }
@@ -827,12 +836,6 @@ func isTruthyBool(v any) bool {
 }
 
 func recordSignupLegalAcceptances(app core.App, re *core.RequestEvent, userID string, opts Options) error {
-	col, err := app.FindCachedCollectionByNameOrId(CollectionLegalAcceptances)
-	if err != nil {
-		return err
-	}
-
-	now := time.Now().UTC()
 	ip := ""
 	ua := ""
 	if re != nil {
@@ -841,13 +844,22 @@ func recordSignupLegalAcceptances(app core.App, re *core.RequestEvent, userID st
 			ua = truncateString(re.Request.UserAgent(), 512)
 		}
 	}
+	return recordLegalAcceptances(app, userID, ip, ua, opts.LegalTermsVersion, opts.LegalPrivacyVersion)
+}
 
+func recordLegalAcceptances(app core.App, userID, ip, ua, termsVersion, privacyVersion string) error {
+	col, err := app.FindCachedCollectionByNameOrId(CollectionLegalAcceptances)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
 	docs := []struct {
 		key     string
 		version string
 	}{
-		{key: "terms", version: opts.LegalTermsVersion},
-		{key: "privacy", version: opts.LegalPrivacyVersion},
+		{key: "terms", version: termsVersion},
+		{key: "privacy", version: privacyVersion},
 	}
 
 	for _, d := range docs {

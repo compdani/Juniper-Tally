@@ -22,6 +22,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -1017,6 +1018,7 @@ onMounted(loadInitial)
               </button>
             </div>
           </div>
+          <AttachmentsPanel class="mt-4" :slug="slug" document-type="journal_entry" :document-id="detail.id" />
         </div>
         <p v-else class="mt-3 text-sm text-muted-foreground">{{ t('journalsSelectHint') }}</p>
       </section>
