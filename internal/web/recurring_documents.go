@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/maintenance"
 )
 
 const recurringDocumentCollection = "recurring_documents"
@@ -36,6 +39,7 @@ type recurringDocumentInput struct {
 type recurringDocumentView struct {
 	recurringDocumentInput
 	ID          string `json:"id"`
+	RecordID    string `json:"record_id"`
 	Type        string `json:"document_type"`
 	NextRunDate string `json:"next_run_date"`
 	Generated   int64  `json:"occurrences_generated"`
@@ -91,6 +95,18 @@ func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return writeRecurringDocument(e, policy, method)
 		})
 	}
+	r.GET(path+"/{id}/generated", func(e *core.RequestEvent) error {
+		return listRecurringDocumentGenerated(e, policy)
+	})
+	r.POST(path+"/{id}/generate", func(e *core.RequestEvent) error {
+		return generateRecurringDocumentNow(e, policy)
+	})
+	r.POST(path+"/{id}/pause", func(e *core.RequestEvent) error {
+		return setRecurringDocumentActive(e, policy, false)
+	})
+	r.POST(path+"/{id}/resume", func(e *core.RequestEvent) error {
+		return setRecurringDocumentActive(e, policy, true)
+	})
 }
 
 func authorizeRecurringDocument(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, string, auth.Section, error) {
@@ -112,8 +128,10 @@ func authorizeRecurringDocument(e *core.RequestEvent, policy *access.Access) (*a
 
 func recurringDocumentError(e *core.RequestEvent, err error) error {
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, maintenance.ErrRecurringNotFound):
 		return e.NotFoundError("The requested recurring document wasn't found.", nil)
+	case errors.Is(err, maintenance.ErrRecurringPaused), errors.Is(err, maintenance.ErrRecurringOccurrenceExists):
+		return e.Error(http.StatusUnprocessableEntity, err.Error(), nil)
 	case errors.Is(err, errRecurringDocumentChanged):
 		return e.Error(http.StatusConflict, err.Error(), nil)
 	default:
@@ -131,7 +149,7 @@ func findRecurringDocument(app core.App, company, kind, id string) (*core.Record
 func recurringDocumentProjection(app core.App, row *core.Record) (recurringDocumentView, error) {
 	view := recurringDocumentView{
 		recurringDocumentInput: recurringDocumentInput{recurringScheduleInput: recurringScheduleProjection(row), Mode: row.GetString("automation_mode")},
-		ID:                     row.Id, Type: row.GetString("document_kind"), NextRunDate: row.GetString("next_run_date"),
+		ID:                     row.Id, RecordID: row.Id, Type: row.GetString("document_kind"), NextRunDate: row.GetString("next_run_date"),
 		Generated: row.GetInt64("occurrences_generated"), LastRun: row.GetString("last_generated_at"),
 		PauseReason: row.GetString("paused_reason"), Updated: row.GetString("updated"),
 	}
@@ -168,6 +186,7 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 			return err
 		}
 		var row *core.Record
+		var finish func(core.App) error
 		if method == http.MethodPost {
 			col, err := tx.FindCollectionByNameOrId(recurringDocumentCollection)
 			if err != nil {
@@ -183,7 +202,16 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 			if err != nil {
 				return err
 			}
+			finish, err = beginStaffActionLease(e, tx, tenant, editlock.ResourceRecurringDocuments, row.Id)
+			if err != nil {
+				return err
+			}
 			if method == http.MethodDelete {
+				if finish != nil {
+					if err := finish(tx); err != nil {
+						return err
+					}
+				}
 				return tx.Delete(row)
 			}
 			if input.ExpectedUpdated != "" && input.ExpectedUpdated != row.GetString("updated") {
@@ -195,6 +223,11 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 		}
 		if err := tx.Save(row); err != nil {
 			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
 		}
 		var err error
 		view, err = recurringDocumentProjection(tx, row)
@@ -210,6 +243,134 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 		return e.JSON(http.StatusCreated, view)
 	}
 	return e.JSON(http.StatusOK, view)
+}
+
+type recurringGeneratedDocument struct {
+	ID           int64  `json:"id"`
+	DocumentNo   string `json:"document_no"`
+	DocumentDate string `json:"document_date"`
+	TotalCents   int64  `json:"total_cents"`
+	Status       string `json:"status"`
+}
+
+func recurringDocumentRecord(e *core.RequestEvent, tx core.App, tenant *access.AuthorizedTenant) (*core.Record, func(core.App) error, error) {
+	kind := e.Request.PathValue("kind")
+	row, err := findRecurringDocument(tx, tenant.Company.Id, kind, e.Request.PathValue("id"))
+	if err != nil {
+		return nil, nil, err
+	}
+	finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceRecurringDocuments, row.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return row, finish, nil
+}
+
+func listRecurringDocumentGenerated(e *core.RequestEvent, policy *access.Access) error {
+	tenant, kind, _, err := authorizeRecurringDocument(e, policy)
+	if err != nil {
+		return err
+	}
+	row, err := findRecurringDocument(e.App, tenant.Company.Id, kind, e.Request.PathValue("id"))
+	if err != nil {
+		return recurringDocumentError(e, err)
+	}
+	collection, dateField, noField := ledger.CollectionInvoices, "invoice_date", "invoice_no"
+	if kind == "bill" {
+		collection, dateField, noField = ledger.CollectionBills, "bill_date", "bill_no"
+	}
+	records, err := e.App.FindRecordsByFilter(collection,
+		"company = {:company} && recurring_document = {:schedule} && deleted_at = ''",
+		"-"+dateField+",-public_id", 50, 0,
+		dbx.Params{"company": tenant.Company.Id, "schedule": row.Id})
+	if err != nil {
+		return e.InternalServerError("Couldn't load generated documents.", err)
+	}
+	items := make([]recurringGeneratedDocument, 0, len(records))
+	for _, record := range records {
+		items = append(items, recurringGeneratedDocument{
+			ID: int64(record.GetFloat("public_id")), DocumentNo: record.GetString(noField),
+			DocumentDate: record.GetString(dateField), TotalCents: record.GetInt64("total_cents"),
+			Status: record.GetString("status"),
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
+}
+
+func generateRecurringDocumentNow(e *core.RequestEvent, policy *access.Access) error {
+	tenant, _, section, err := authorizeRecurringDocument(e, policy)
+	if err != nil {
+		return err
+	}
+	var generated maintenance.GeneratedRecurring
+	var item recurringDocumentView
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), section); err != nil {
+			return err
+		}
+		row, finish, err := recurringDocumentRecord(e, tx, tenant)
+		if err != nil {
+			return err
+		}
+		generated, err = maintenance.GenerateRecurringOne(e.Request.Context(), tx, tenant.Principal,
+			recurringDocumentCollection, row.Id, time.Now())
+		if err != nil {
+			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		fresh, err := findRecurringDocument(tx, tenant.Company.Id, row.GetString("document_kind"), row.Id)
+		if err != nil {
+			return err
+		}
+		item, err = recurringDocumentProjection(tx, fresh)
+		return err
+	})
+	if err != nil {
+		return recurringDocumentError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"generated": generated, "schedule": item})
+}
+
+func setRecurringDocumentActive(e *core.RequestEvent, policy *access.Access, active bool) error {
+	tenant, _, section, err := authorizeRecurringDocument(e, policy)
+	if err != nil {
+		return err
+	}
+	var item recurringDocumentView
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), section); err != nil {
+			return err
+		}
+		row, finish, err := recurringDocumentRecord(e, tx, tenant)
+		if err != nil {
+			return err
+		}
+		if active && row.GetString("next_run_date") == "" {
+			return recurringJournalValidation("This schedule has ended. Create a new schedule to run it again.")
+		}
+		row.Set("is_active", active)
+		if active {
+			row.Set("paused_reason", "")
+		}
+		if err := tx.Save(row); err != nil {
+			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		item, err = recurringDocumentProjection(tx, row)
+		return err
+	})
+	if err != nil {
+		return recurringDocumentError(e, err)
+	}
+	return e.JSON(http.StatusOK, item)
 }
 
 func applyRecurringDocumentInput(tx core.App, row *core.Record, input *recurringDocumentInput) error {

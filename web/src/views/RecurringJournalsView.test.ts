@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccountSummary } from '@/accounting/api'
+import type { EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
 import type { JournalTemplatesApi } from '@/journalTemplates/api'
 import {
@@ -13,6 +14,19 @@ import {
 } from '@/recurring/api'
 import RecurringJournalsView from './RecurringJournalsView.vue'
 
+function fakeLocks(): EditLocksApi {
+  return {
+    acquire: vi.fn(async () => ({
+      acquired: true,
+      token: 't'.repeat(40),
+      version: 'v'.repeat(20),
+      noun: 'recurring journal schedule',
+    })),
+    heartbeat: vi.fn(async () => ({ status: 'held' })),
+    release: vi.fn(async () => undefined),
+  }
+}
+
 afterEach(() => {
   vi.clearAllMocks()
 })
@@ -20,6 +34,7 @@ afterEach(() => {
 function journal(overrides: Partial<RecurringJournal> = {}): RecurringJournal {
   return {
     id: 'rj-1',
+    record_id: 'rec-rj-1',
     name: 'Monthly depreciation',
     memo: 'Depreciation',
     frequency: 'monthly',
@@ -76,14 +91,48 @@ function makeFake(record = journal()) {
     }),
   )
   const removeJournal = vi.fn(async () => undefined)
+  const pauseJournal = vi.fn(async (_slug: string, _id: string, _lease?: unknown) => ({
+    ...record,
+    is_active: false,
+  }))
+  const resumeJournal = vi.fn(async (_slug: string, _id: string, _lease?: unknown) => ({
+    ...record,
+    is_active: true,
+    paused_reason: '',
+  }))
+  const generatedEntries = [
+    { id: 31, entry_no: 'JE-000031', entry_date: '2026-11-01', status: 'posted' as const },
+  ]
+  const listGeneratedJournal = vi.fn(async () => ({ items: generatedEntries }))
+  const generateJournal = vi.fn(async () => ({
+    generated: { id: 32, period: '2026-12-01', posted: false },
+    schedule: { ...record, occurrences_generated: record.occurrences_generated + 1 },
+  }))
   const api = {
     listJournals,
     getJournal,
     createJournal,
     updateJournal,
     removeJournal,
+    pauseJournal,
+    resumeJournal,
+    listGeneratedJournal,
+    generateJournal,
   } as unknown as RecurringApi
-  return { api, record, listJournals, getJournal, createJournal, updateJournal, removeJournal }
+  return {
+    api,
+    record,
+    listJournals,
+    getJournal,
+    createJournal,
+    updateJournal,
+    removeJournal,
+    pauseJournal,
+    resumeJournal,
+    listGeneratedJournal,
+    generateJournal,
+    generatedEntries,
+  }
 }
 
 async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
@@ -114,6 +163,7 @@ async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
   const wrapper = mount(RecurringJournalsView, {
     props: {
       api: fake.api,
+      locks: fakeLocks(),
       accountsApi: {
         listAllAccounts: async () => [
           account(1, '6000', 'Depreciation expense'),
@@ -219,27 +269,50 @@ describe('RecurringJournalsView', () => {
         name: 'Monthly depreciation',
         expected_updated: '2026-11-01 00:00:00.000Z',
       }),
+      expect.objectContaining({ token: 't'.repeat(40), version: 'v'.repeat(20) }),
     )
   })
 
-  it('pauses and resumes a schedule from the show screen', async () => {
+  it('pauses and resumes a schedule from the show screen without resubmitting the template', async () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring-journal/rj-1', fake)
 
     await wrapper.get('[data-testid="recurring-journal-pause"]').trigger('click')
     await flushPromises()
-    expect(fake.updateJournal).toHaveBeenCalledWith(
+    expect(fake.pauseJournal).toHaveBeenCalledWith(
       'acme',
       'rj-1',
-      expect.objectContaining({ is_active: false }),
+      expect.objectContaining({ token: 't'.repeat(40) }),
     )
+    expect(fake.updateJournal).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="recurring-journal-resume"]').trigger('click')
     await flushPromises()
-    expect(fake.updateJournal).toHaveBeenLastCalledWith(
+    expect(fake.resumeJournal).toHaveBeenCalledWith(
       'acme',
       'rj-1',
-      expect.objectContaining({ is_active: true }),
+      expect.objectContaining({ token: 't'.repeat(40) }),
+    )
+  })
+
+  it('lists generated entries and generates one now', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring-journal/rj-1', fake)
+
+    expect(fake.listGeneratedJournal).toHaveBeenCalledWith('acme', 'rj-1')
+    expect(wrapper.get('[data-testid="recurring-journal-generated"]').text()).toContain(
+      'JE-000031',
+    )
+
+    await wrapper.get('[data-testid="recurring-journal-generate"]').trigger('click')
+    await flushPromises()
+    expect(fake.generateJournal).toHaveBeenCalledWith(
+      'acme',
+      'rj-1',
+      expect.objectContaining({ token: 't'.repeat(40) }),
+    )
+    expect(wrapper.get('[data-testid="recurring-journal-generated"]').text()).toContain(
+      'JE-000031',
     )
   })
 

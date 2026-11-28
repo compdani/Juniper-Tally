@@ -52,6 +52,7 @@ const transferSelect = `
 	INNER JOIN accounts AS ta ON ta.id = t.to_account AND ta.company = t.company
 	LEFT JOIN journal_entries AS je ON je.id = t.journal_entry AND je.company = t.company
 	WHERE t.company = {:company}
+	  AND (t.deleted_at = '' OR t.deleted_at IS NULL)
 `
 
 type transferResource struct {
@@ -133,7 +134,7 @@ func listTransfers(e *core.RequestEvent, app core.App, tenant *access.Authorized
 	rows := make([]transferRow, 0)
 	var resources []transferResource
 	err := app.RunInTransaction(func(txApp core.App) error {
-		if err := txApp.DB().NewQuery("SELECT COUNT(*) FROM transfers AS t WHERE t.company = {:company}" + filterSQL).
+		if err := txApp.DB().NewQuery("SELECT COUNT(*) FROM transfers AS t WHERE t.company = {:company} AND (t.deleted_at = '' OR t.deleted_at IS NULL)" + filterSQL).
 			Bind(params).WithContext(e.Request.Context()).Row(&pager.total); err != nil {
 			return err
 		}
@@ -348,6 +349,9 @@ func transferRecord(app core.App, companyID string, id int64) (*core.Record, err
 			return nil, access.ErrCrossTenantRecord
 		}
 		return nil, err
+	}
+	if rec.GetString("deleted_at") != "" {
+		return nil, access.ErrCrossTenantRecord
 	}
 	return rec, nil
 }

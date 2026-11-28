@@ -1033,6 +1033,7 @@ func (s *Service) BackfillQuickBooksControlContacts(
 					FROM %s je
 					INNER JOIN %s d ON d.company = je.company AND d.public_id = je.source_public_id
 					WHERE je.id = %s.journal_entry
+					  AND (d.deleted_at = '' OR d.deleted_at IS NULL)
 					LIMIT 1
 				)
 				WHERE company = {:company}
@@ -1049,6 +1050,7 @@ func (s *Service) BackfillQuickBooksControlContacts(
 					  AND je.source_kind = {:source_kind}
 					  AND je.has_source_public_id = true
 					  AND d.contact != ''
+					  AND (d.deleted_at = '' OR d.deleted_at IS NULL)
 				  )
 			`, CollectionJournalLines, CollectionJournalEntries, sp.table, CollectionJournalLines, CollectionAccounts, CollectionJournalEntries, sp.table)).Bind(dbx.Params{
 				"company":     tenant.Company.Id,

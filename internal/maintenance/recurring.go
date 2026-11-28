@@ -92,6 +92,184 @@ type occurrence struct {
 	period string
 }
 
+// ErrRecurringNotFound is returned when the schedule is missing or belongs to
+// another company.
+var ErrRecurringNotFound = errors.New("this recurring schedule wasn't found")
+
+// ErrRecurringPaused is the manual generation refusal for an inactive schedule.
+var ErrRecurringPaused = errors.New("this recurring schedule is paused or ended")
+
+// ErrRecurringOccurrenceExists prevents a second document for the same
+// scheduled date. The scheduled job records the same occurrence row.
+var ErrRecurringOccurrenceExists = errors.New("this occurrence has already been generated")
+
+// GeneratedRecurring identifies one manually generated occurrence.
+type GeneratedRecurring struct {
+	PublicID     int64  `json:"id"`
+	DocumentKind string `json:"document_type,omitempty"`
+	Period       string `json:"period"`
+	Posted       bool   `json:"posted"`
+}
+
+// GenerateRecurringOne creates one occurrence immediately for the staff
+// "Generate now" action. It mirrors Laravel's generateOne(): the schedule must
+// be active, the occurrence uses next_run_date (or the company's today when the
+// cursor is empty), and the same posting and occurrence-uniqueness rules as the
+// scheduled job apply. The caller owns tx and the staff edit lease.
+func GenerateRecurringOne(ctx context.Context, tx core.App, actor *access.Principal, table, id string, at time.Time) (GeneratedRecurring, error) {
+	if tx == nil || actor == nil || strings.TrimSpace(actor.CompanyID) == "" {
+		return GeneratedRecurring{}, access.ErrInvalidActor
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return GeneratedRecurring{}, err
+		}
+	}
+	if table != "recurring_documents" && table != "recurring_journal_entries" {
+		return GeneratedRecurring{}, fmt.Errorf("unsupported recurring schedule table %q", table)
+	}
+	company, err := tx.FindRecordById("companies", actor.CompanyID)
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+	template, err := tx.FindRecordById(table, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return GeneratedRecurring{}, ErrRecurringNotFound
+	}
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+	if template.GetString("company") != company.Id {
+		return GeneratedRecurring{}, ErrRecurringNotFound
+	}
+	if !template.GetBool("is_active") {
+		return GeneratedRecurring{}, ErrRecurringPaused
+	}
+
+	var document recurringDocumentTemplate
+	var journal recurringJournalTemplate
+	var accounts []int64
+	var recipient string
+	if table == "recurring_documents" {
+		if err := readRecurringTemplate(template, &document); err != nil {
+			return GeneratedRecurring{}, err
+		}
+		for _, line := range document.Lines {
+			accounts = append(accounts, line.AccountID)
+		}
+		contact, err := findRecurringReference(tx, "contacts", company.Id, document.ContactID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return GeneratedRecurring{}, errors.New("The linked contact no longer exists.")
+		}
+		if err != nil {
+			return GeneratedRecurring{}, err
+		}
+		recipient = strings.TrimSpace(contact.GetString("email"))
+	} else {
+		if err := readRecurringTemplate(template, &journal); err != nil {
+			return GeneratedRecurring{}, err
+		}
+		if len(journal.Lines) == 0 {
+			return GeneratedRecurring{}, errors.New("The schedule has no lines.")
+		}
+		for _, line := range journal.Lines {
+			accounts = append(accounts, line.AccountID)
+		}
+	}
+	seen := make(map[int64]bool, len(accounts))
+	for _, account := range accounts {
+		if seen[account] {
+			continue
+		}
+		seen[account] = true
+		_, err := findRecurringReference(tx, "accounts", company.Id, account)
+		if errors.Is(err, sql.ErrNoRows) {
+			return GeneratedRecurring{}, errors.New("A line account no longer exists.")
+		}
+		if err != nil {
+			return GeneratedRecurring{}, err
+		}
+	}
+	termID, err := recurringTermID(tx, company.Id, template.GetString("terms"))
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+
+	on := template.GetString("next_run_date")
+	if on == "" {
+		loc := time.UTC
+		if zone := company.GetString("timezone"); zone != "" {
+			loc, err = time.LoadLocation(zone)
+			if err != nil {
+				return GeneratedRecurring{}, err
+			}
+		}
+		on = at.In(loc).Format(time.DateOnly)
+	}
+	date, err := time.Parse(time.DateOnly, on)
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+	exists, err := hasRecurringOccurrence(tx, template, on)
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+	if exists {
+		return GeneratedRecurring{}, ErrRecurringOccurrenceExists
+	}
+
+	svc := ledger.NewService(tx, nil)
+	result := GeneratedRecurring{Period: on}
+	if table == "recurring_documents" {
+		generated, err := generateRecurringDocument(ctx, tx, svc, actor, template, date, termID, document)
+		if err != nil {
+			return GeneratedRecurring{}, err
+		}
+		result.PublicID = generated.id
+		result.DocumentKind = template.GetString("document_kind")
+		result.Posted = generated.post
+	} else {
+		generated, err := generateRecurringJournal(ctx, tx, svc, actor, template, on, journal)
+		if err != nil {
+			return GeneratedRecurring{}, err
+		}
+		result.PublicID = generated.id
+		result.DocumentKind = "journal_entry"
+	}
+	if err := saveRecurringOccurrence(tx, template, on); err != nil {
+		return GeneratedRecurring{}, err
+	}
+
+	nextDate, err := nextRecurringDate(template, date)
+	if err != nil {
+		return GeneratedRecurring{}, err
+	}
+	next := nextDate.Format(time.DateOnly)
+	count := template.GetInt64("occurrences_generated") + 1
+	template.Set("next_run_date", next)
+	template.Set("last_generated_at", time.Now().UTC())
+	template.Set("occurrences_generated", count)
+	if recurringEnded(template, next, count) {
+		template.Set("is_active", false)
+		template.Set("next_run_date", "")
+	}
+	if err := tx.Save(template); err != nil {
+		return GeneratedRecurring{}, err
+	}
+
+	if table == "recurring_documents" && template.GetString("automation_mode") == "post_and_email" && result.Posted && recipient != "" {
+		_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
+			CompanyID: company.Id, Kind: InvoiceEmailKind,
+			DedupeKey: "recurring-invoice:" + template.Id + ":" + on,
+			Payload:   InvoiceEmail{InvoiceID: result.PublicID, Recipient: recipient},
+		})
+		if err != nil {
+			return GeneratedRecurring{}, err
+		}
+	}
+	return result, nil
+}
+
 func generateRecurring(ctx context.Context, tx core.App, actor *access.Principal, table, id string, at time.Time) error {
 	company, err := tx.FindRecordById("companies", actor.CompanyID)
 	if err != nil {
@@ -187,7 +365,7 @@ func generateRecurring(ctx context.Context, tx core.App, actor *access.Principal
 			if table == "recurring_documents" {
 				mostRecent, err = generateRecurringDocument(ctx, tx, svc, actor, template, date, termID, document)
 			} else {
-				err = generateRecurringJournal(ctx, tx, svc, actor, template, next, journal)
+				_, err = generateRecurringJournal(ctx, tx, svc, actor, template, next, journal)
 				var fields *ledger.V1FieldErrors
 				if errors.As(err, &fields) {
 					return pauseRecurring(tx, template, firstJournalIssue(fields))
@@ -296,17 +474,23 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 	if err != nil {
 		return occurrence{}, err
 	}
-	return occurrence{}, setRecurringLink(tx, actor.CompanyID, "bills", bill.ID, "recurring_document", template.Id)
+	if err := setRecurringLink(tx, actor.CompanyID, "bills", bill.ID, "recurring_document", template.Id); err != nil {
+		return occurrence{}, err
+	}
+	return occurrence{id: bill.ID, period: on}, nil
 }
 
-func generateRecurringJournal(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, template *core.Record, on string, input recurringJournalTemplate) error {
+func generateRecurringJournal(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, template *core.Record, on string, input recurringJournalTemplate) (occurrence, error) {
 	draft, err := svc.V1CreateJournalEntry(ctx, actor, actor.CompanyID, ledger.V1JournalSaveInput{
 		EntryDate: on, Memo: input.Memo, Lines: input.Lines,
 	})
 	if err != nil {
-		return err
+		return occurrence{}, err
 	}
-	return setRecurringLink(tx, actor.CompanyID, "journal_entries", draft.EntryID, "recurring_journal_entry", template.Id)
+	if err := setRecurringLink(tx, actor.CompanyID, "journal_entries", draft.EntryID, "recurring_journal_entry", template.Id); err != nil {
+		return occurrence{}, err
+	}
+	return occurrence{id: draft.EntryID, period: on}, nil
 }
 
 func setRecurringLink(tx core.App, company, table string, id int64, field, template string) error {

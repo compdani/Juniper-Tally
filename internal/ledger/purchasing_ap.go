@@ -559,8 +559,8 @@ func (s *Service) VoidBill(ctx context.Context, actor *access.Principal, company
 	return out, nil
 }
 
-// DeleteDraftBill removes a draft bill and its lines. Posted bills are voided
-// through VoidBill instead.
+// DeleteDraftBill soft-deletes a draft bill and removes its lines. Posted
+// bills are voided through VoidBill instead.
 func (s *Service) DeleteDraftBill(ctx context.Context, actor *access.Principal, companyID string, billPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -584,7 +584,8 @@ func (s *Service) DeleteDraftBill(ctx context.Context, actor *access.Principal, 
 			Bind(dbx.Params{"bill": bill.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete bill lines: %w", err)
 		}
-		return txApp.Delete(bill)
+		bill.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(bill)
 	})
 }
 
@@ -1233,8 +1234,8 @@ func postBillPaymentInTx(
 	}, nil
 }
 
-// DeleteDraftBillPayment removes a draft payment and its applications.
-// Posted payments are voided through VoidBillPayment instead.
+// DeleteDraftBillPayment soft-deletes a draft payment and removes its
+// applications. Posted payments are voided through VoidBillPayment instead.
 func (s *Service) DeleteDraftBillPayment(ctx context.Context, actor *access.Principal, companyID string, paymentPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -1258,7 +1259,8 @@ func (s *Service) DeleteDraftBillPayment(ctx context.Context, actor *access.Prin
 			Bind(dbx.Params{"pay": rec.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete bill payment applications: %w", err)
 		}
-		return txApp.Delete(rec)
+		rec.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(rec)
 	})
 }
 
@@ -1575,6 +1577,9 @@ func recomputeBillPaymentStateInTx(txApp core.App, companyID, billRecID string) 
 	bill, err := txApp.FindRecordById(CollectionBills, billRecID)
 	if err != nil || bill.GetString("company") != companyID {
 		return err
+	}
+	if isRecordSoftDeleted(bill) {
+		return nil
 	}
 	paid, err := liveBillPaidCentsInTx(txApp, companyID, billRecID)
 	if err != nil {

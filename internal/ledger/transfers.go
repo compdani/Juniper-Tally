@@ -228,7 +228,7 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 	return out, nil
 }
 
-// DeleteDraftTransfer removes a transfer that has not been posted.
+// DeleteDraftTransfer soft-deletes a transfer that has not been posted.
 func (s *Service) DeleteDraftTransfer(ctx context.Context, actor *access.Principal, companyID string, transferPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -245,7 +245,8 @@ func (s *Service) DeleteDraftTransfer(ctx context.Context, actor *access.Princip
 		if rec.GetString("status") != "draft" || strings.TrimSpace(rec.GetString("journal_entry")) != "" {
 			return fmt.Errorf("%w: only a draft transfer can be deleted", ErrDocumentConflict)
 		}
-		return txApp.Delete(rec)
+		rec.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(rec)
 	})
 }
 

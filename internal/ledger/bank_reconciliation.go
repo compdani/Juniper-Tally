@@ -2077,7 +2077,7 @@ func optionalRecordPublicID(app core.App, collection, companyID, recordID string
 		return nil
 	}
 	rec, err := app.FindRecordById(collection, recordID)
-	if err != nil || rec == nil || rec.GetString("company") != companyID {
+	if err != nil || rec == nil || rec.GetString("company") != companyID || isRecordSoftDeleted(rec) {
 		return nil
 	}
 	pubID, err := int64FromRecord(rec, "public_id")

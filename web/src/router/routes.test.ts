@@ -49,6 +49,19 @@ describe('canonical routes', () => {
       '/:company/recurring/:id/edit',
       '/:company/accounting/assets',
       '/:company/payroll',
+      '/:company/payroll/employees',
+      '/:company/payroll/employees/:contact/setup',
+      '/:company/pay-runs',
+      '/:company/pay-runs/create',
+      '/:company/pay-runs/:id',
+      '/:company/pay-runs/:id/edit',
+      '/:company/payroll/reports/remittances',
+      '/:company/payroll/reports/pd7a',
+      '/:company/payroll/reports/revenu-quebec',
+      '/:company/payroll/reports/workers-comp',
+      '/:company/payroll/reports/t4',
+      '/:company/payroll/reports/rl1',
+      '/:company/payroll/reports/roe',
       '/:company/tax',
       '/:company/sales/invoices',
       '/:company/sales/credit-memos',
@@ -92,6 +105,35 @@ describe('canonical routes', () => {
     ]) {
       await router.push(legacy)
       expect(router.currentRoute.value.fullPath).toBe(target)
+    }
+  })
+
+  it('routes payroll list, create, show and Laravel edit URLs distinctly', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/acme/pay-runs')
+    expect(router.currentRoute.value.name).toBe('pay-runs')
+    await router.push('/acme/pay-runs/create')
+    expect(router.currentRoute.value.name).toBe('pay-runs-create')
+    await router.push('/acme/pay-runs/12')
+    expect(router.currentRoute.value.name).toBe('pay-runs-show')
+    expect(router.currentRoute.value.params.id).toBe('12')
+    await router.push('/acme/pay-runs/12/edit')
+    expect(router.currentRoute.value.name).toBe('pay-runs-show')
+    expect(router.currentRoute.value.params.id).toBe('12')
+    await router.push('/acme/payroll/employees/22/setup')
+    expect(router.currentRoute.value.name).toBe('payroll-employee-setup')
+  })
+
+  it('opens the combined remittance screen from Laravel agency report URLs', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    for (const [report, agency] of [
+      ['pd7a', 'cra'],
+      ['revenu-quebec', 'revenu_quebec'],
+      ['workers-comp', 'workers_comp'],
+    ] as const) {
+      await router.push(`/acme/payroll/reports/${report}`)
+      expect(router.currentRoute.value.name).toBe('payroll-remittances')
+      expect(router.currentRoute.value.query.agency).toBe(agency)
     }
   })
 

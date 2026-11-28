@@ -122,6 +122,18 @@ func TestPayrollRoutesCalculatePostVoidAndAuthorize(t *testing.T) {
 		`{"contact_id":`+strconv.FormatInt(emp.ID, 10)+`,"province":"ON","pay_frequency":"biweekly","pay_type":"salary","sin":"046-454-287","active":true}`,
 		token, http.StatusBadRequest)
 
+	profileList := doJSON(http.MethodGet, base+"/payroll/profiles", "", token, http.StatusOK)
+	if body := profileList.Body.String(); !strings.Contains(body, `"contact_id":`+strconv.FormatInt(emp.ID, 10)) ||
+		!strings.Contains(body, `"has_sin":true`) || strings.Contains(body, "046454286") || strings.Contains(body, "046-454-286") {
+		t.Fatalf("profile list projection = %s", body)
+	}
+	profile := doJSON(http.MethodGet, base+"/payroll/profiles/"+strconv.FormatInt(emp.ID, 10), "", token, http.StatusOK)
+	if body := profile.Body.String(); !strings.Contains(body, `"hire_date":"2026-01-01"`) ||
+		!strings.Contains(body, `"default_hours_per_period":75`) || strings.Contains(body, "046454286") {
+		t.Fatalf("profile projection = %s", body)
+	}
+	doJSON(http.MethodGet, base+"/payroll/profiles/999999", "", token, http.StatusNotFound)
+
 	runRes := doJSON(http.MethodPost, base+"/payroll/pay-runs",
 		`{"pay_frequency":"biweekly","period_start":"2026-03-01","period_end":"2026-03-14","pay_date":"2026-03-15","items":[{"contact_id":`+strconv.FormatInt(emp.ID, 10)+`}]}`,
 		token, http.StatusCreated)

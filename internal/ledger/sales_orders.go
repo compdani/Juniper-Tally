@@ -392,7 +392,8 @@ func (s *Service) CancelSalesOrder(ctx context.Context, actor *access.Principal,
 	return out, nil
 }
 
-// DeleteSalesOrder removes an order that has no invoiced quantity.
+// DeleteSalesOrder soft-deletes an order that has no invoiced quantity. Its
+// number stays taken, matching Laravel's SoftDeletes model.
 func (s *Service) DeleteSalesOrder(ctx context.Context, actor *access.Principal, companyID string, orderPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -413,11 +414,8 @@ func (s *Service) DeleteSalesOrder(ctx context.Context, actor *access.Principal,
 		if status == "partial" || status == "closed" {
 			return fmt.Errorf("%w: a sales order with invoices cannot be deleted; cancel it instead", ErrDocumentConflict)
 		}
-		if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionSalesOrderLines + " WHERE sales_order = {:order}").
-			Bind(dbx.Params{"order": rec.Id}).WithContext(ctx).Execute(); err != nil {
-			return fmt.Errorf("delete sales order lines: %w", err)
-		}
-		return txApp.Delete(rec)
+		rec.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(rec)
 	})
 }
 

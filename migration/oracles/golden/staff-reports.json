@@ -1,0 +1,1623 @@
+{
+    "description": "Staff report rows and totals generated from the representative synthetic ledger.",
+    "evidence": {
+        "account_code": "4000",
+        "aging": {
+            "ap": {
+                "detail": {
+                    "adjustments": [],
+                    "adjustments_total": 0,
+                    "buckets": {
+                        "b1_30": {
+                            "label": "1–30 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b31_60": {
+                            "label": "31–60 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b61_90": {
+                            "label": "61–90 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b90_plus": {
+                            "label": "90+ days",
+                            "rows": [
+                                {
+                                    "balance": 26000,
+                                    "days_overdue": 335,
+                                    "doc_date": "2025-01-30",
+                                    "doc_no": "BILL-000005",
+                                    "due_date": "2025-01-30",
+                                    "name": "Vendor 2"
+                                },
+                                {
+                                    "balance": 27500,
+                                    "days_overdue": 694,
+                                    "doc_date": "2024-02-06",
+                                    "doc_no": "BILL-000004",
+                                    "due_date": "2024-02-06",
+                                    "name": "Vendor 3"
+                                },
+                                {
+                                    "balance": 27500,
+                                    "days_overdue": 328,
+                                    "doc_date": "2025-02-06",
+                                    "doc_no": "BILL-000006",
+                                    "due_date": "2025-02-06",
+                                    "name": "Vendor 3"
+                                }
+                            ],
+                            "subtotal": 81000
+                        },
+                        "current": {
+                            "label": "Current",
+                            "rows": [],
+                            "subtotal": 0
+                        }
+                    },
+                    "grand_total": 81000
+                },
+                "summary": {
+                    "rows": [
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 26000,
+                            "current": 0,
+                            "name": "Vendor 2",
+                            "total": 26000
+                        },
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 55000,
+                            "current": 0,
+                            "name": "Vendor 3",
+                            "total": 55000
+                        }
+                    ],
+                    "totals": {
+                        "b1_30": 0,
+                        "b31_60": 0,
+                        "b61_90": 0,
+                        "b90_plus": 81000,
+                        "current": 0,
+                        "total": 81000
+                    }
+                }
+            },
+            "ar": {
+                "detail": {
+                    "adjustments": [],
+                    "adjustments_total": 0,
+                    "buckets": {
+                        "b1_30": {
+                            "label": "1–30 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b31_60": {
+                            "label": "31–60 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b61_90": {
+                            "label": "61–90 days",
+                            "rows": [],
+                            "subtotal": 0
+                        },
+                        "b90_plus": {
+                            "label": "90+ days",
+                            "rows": [
+                                {
+                                    "balance": 50000,
+                                    "days_overdue": 363,
+                                    "doc_date": "2025-01-02",
+                                    "doc_no": "INV-000009",
+                                    "due_date": "2025-01-02",
+                                    "name": "Customer 1"
+                                },
+                                {
+                                    "balance": 52500,
+                                    "days_overdue": 356,
+                                    "doc_date": "2025-01-09",
+                                    "doc_no": "INV-000010",
+                                    "due_date": "2025-01-09",
+                                    "name": "Customer 2"
+                                },
+                                {
+                                    "balance": 55000,
+                                    "days_overdue": 715,
+                                    "doc_date": "2024-01-16",
+                                    "doc_no": "INV-000007",
+                                    "due_date": "2024-01-16",
+                                    "name": "Customer 3"
+                                },
+                                {
+                                    "balance": 55000,
+                                    "days_overdue": 349,
+                                    "doc_date": "2025-01-16",
+                                    "doc_no": "INV-000011",
+                                    "due_date": "2025-01-16",
+                                    "name": "Customer 3"
+                                },
+                                {
+                                    "balance": 57500,
+                                    "days_overdue": 708,
+                                    "doc_date": "2024-01-23",
+                                    "doc_no": "INV-000008",
+                                    "due_date": "2024-01-23",
+                                    "name": "Customer 4"
+                                },
+                                {
+                                    "balance": 57500,
+                                    "days_overdue": 342,
+                                    "doc_date": "2025-01-23",
+                                    "doc_no": "INV-000012",
+                                    "due_date": "2025-01-23",
+                                    "name": "Customer 4"
+                                }
+                            ],
+                            "subtotal": 327500
+                        },
+                        "current": {
+                            "label": "Current",
+                            "rows": [],
+                            "subtotal": 0
+                        }
+                    },
+                    "grand_total": 327500
+                },
+                "summary": {
+                    "rows": [
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 50000,
+                            "current": 0,
+                            "name": "Customer 1",
+                            "total": 50000
+                        },
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 52500,
+                            "current": 0,
+                            "name": "Customer 2",
+                            "total": 52500
+                        },
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 110000,
+                            "current": 0,
+                            "name": "Customer 3",
+                            "total": 110000
+                        },
+                        {
+                            "b1_30": 0,
+                            "b31_60": 0,
+                            "b61_90": 0,
+                            "b90_plus": 115000,
+                            "current": 0,
+                            "name": "Customer 4",
+                            "total": 115000
+                        }
+                    ],
+                    "totals": {
+                        "b1_30": 0,
+                        "b31_60": 0,
+                        "b61_90": 0,
+                        "b90_plus": 327500,
+                        "current": 0,
+                        "total": 327500
+                    }
+                }
+            }
+        },
+        "cash_flow": {
+            "cash_beginning": 10146500,
+            "cash_ending": 10215500,
+            "financing": [],
+            "investing": [],
+            "net_change": 69000,
+            "net_income": 51500,
+            "operating": [
+                {
+                    "code": "1100",
+                    "current": -10000,
+                    "name": "Accounts Receivable",
+                    "prior": 0
+                },
+                {
+                    "code": "2000",
+                    "current": 27500,
+                    "name": "Accounts Payable",
+                    "prior": 26000
+                }
+            ],
+            "prior_cash_beginning": 10069000,
+            "prior_cash_ending": 10146500,
+            "prior_net_change": 77500,
+            "prior_net_income": 51500,
+            "prior_total_financing": 0,
+            "prior_total_investing": 0,
+            "prior_total_operating": 77500,
+            "reconciles": true,
+            "total_financing": 0,
+            "total_investing": 0,
+            "total_operating": 69000
+        },
+        "cash_on_hand": [
+            {
+                "active": true,
+                "balance": 10215500,
+                "code": "1000",
+                "name": "Chequing",
+                "subtype": "Bank"
+            },
+            {
+                "active": true,
+                "balance": 0,
+                "code": "1010",
+                "name": "Savings",
+                "subtype": "Bank"
+            },
+            {
+                "active": true,
+                "balance": 0,
+                "code": "1200",
+                "name": "Undeposited Funds",
+                "subtype": "Undeposited Funds"
+            }
+        ],
+        "general_ledger": {
+            "entries": [
+                {
+                    "date": "2025-01-16",
+                    "entry_no": "JE-000024",
+                    "lines": [
+                        {
+                            "account_code": "1100",
+                            "account_name": "Accounts Receivable",
+                            "credit": 0,
+                            "debit": 55000,
+                            "memo": "AR — Customer 3"
+                        },
+                        {
+                            "account_code": "4000",
+                            "account_name": "Sales",
+                            "credit": 55000,
+                            "debit": 0,
+                            "memo": null
+                        }
+                    ],
+                    "memo": "Invoice INV-000011 — Customer 3",
+                    "total_credit": 55000,
+                    "total_debit": 55000
+                },
+                {
+                    "date": "2025-01-23",
+                    "entry_no": "JE-000025",
+                    "lines": [
+                        {
+                            "account_code": "1100",
+                            "account_name": "Accounts Receivable",
+                            "credit": 0,
+                            "debit": 57500,
+                            "memo": "AR — Customer 4"
+                        },
+                        {
+                            "account_code": "4000",
+                            "account_name": "Sales",
+                            "credit": 57500,
+                            "debit": 0,
+                            "memo": null
+                        }
+                    ],
+                    "memo": "Invoice INV-000012 — Customer 4",
+                    "total_credit": 57500,
+                    "total_debit": 57500
+                },
+                {
+                    "date": "2025-01-30",
+                    "entry_no": "JE-000026",
+                    "lines": [
+                        {
+                            "account_code": "6000",
+                            "account_name": "Advertising",
+                            "credit": 0,
+                            "debit": 26000,
+                            "memo": "Operating supplies"
+                        },
+                        {
+                            "account_code": "2000",
+                            "account_name": "Accounts Payable",
+                            "credit": 26000,
+                            "debit": 0,
+                            "memo": "Bill — Vendor 2"
+                        }
+                    ],
+                    "memo": "Bill BILL-000005 — Vendor 2",
+                    "total_credit": 26000,
+                    "total_debit": 26000
+                },
+                {
+                    "date": "2025-02-06",
+                    "entry_no": "JE-000027",
+                    "lines": [
+                        {
+                            "account_code": "6000",
+                            "account_name": "Advertising",
+                            "credit": 0,
+                            "debit": 27500,
+                            "memo": "Operating supplies"
+                        },
+                        {
+                            "account_code": "2000",
+                            "account_name": "Accounts Payable",
+                            "credit": 27500,
+                            "debit": 0,
+                            "memo": "Bill — Vendor 3"
+                        }
+                    ],
+                    "memo": "Bill BILL-000006 — Vendor 3",
+                    "total_credit": 27500,
+                    "total_debit": 27500
+                },
+                {
+                    "date": "2025-02-13",
+                    "entry_no": "JE-000028",
+                    "lines": [
+                        {
+                            "account_code": "1000",
+                            "account_name": "Chequing",
+                            "credit": 0,
+                            "debit": 50000,
+                            "memo": "Deposit"
+                        },
+                        {
+                            "account_code": "1100",
+                            "account_name": "Accounts Receivable",
+                            "credit": 50000,
+                            "debit": 0,
+                            "memo": "AR — Customer 1"
+                        }
+                    ],
+                    "memo": "Receipt REC-000005 — Customer 1",
+                    "total_credit": 50000,
+                    "total_debit": 50000
+                },
+                {
+                    "date": "2025-02-20",
+                    "entry_no": "JE-000029",
+                    "lines": [
+                        {
+                            "account_code": "1000",
+                            "account_name": "Chequing",
+                            "credit": 0,
+                            "debit": 52500,
+                            "memo": "Deposit"
+                        },
+                        {
+                            "account_code": "1100",
+                            "account_name": "Accounts Receivable",
+                            "credit": 52500,
+                            "debit": 0,
+                            "memo": "AR — Customer 2"
+                        }
+                    ],
+                    "memo": "Receipt REC-000006 — Customer 2",
+                    "total_credit": 52500,
+                    "total_debit": 52500
+                },
+                {
+                    "date": "2025-02-27",
+                    "entry_no": "JE-000030",
+                    "lines": [
+                        {
+                            "account_code": "2000",
+                            "account_name": "Accounts Payable",
+                            "credit": 0,
+                            "debit": 26000,
+                            "memo": "Bill — Vendor 2"
+                        },
+                        {
+                            "account_code": "1000",
+                            "account_name": "Chequing",
+                            "credit": 26000,
+                            "debit": 0,
+                            "memo": "Payment"
+                        }
+                    ],
+                    "memo": "Payment PAY-000003 — Vendor 2",
+                    "total_credit": 26000,
+                    "total_debit": 26000
+                },
+                {
+                    "date": "2025-03-06",
+                    "entry_no": "JE-000031",
+                    "lines": [
+                        {
+                            "account_code": "6000",
+                            "account_name": "Advertising",
+                            "credit": 0,
+                            "debit": 7500,
+                            "memo": null
+                        },
+                        {
+                            "account_code": "1000",
+                            "account_name": "Chequing",
+                            "credit": 7500,
+                            "debit": 0,
+                            "memo": null
+                        }
+                    ],
+                    "memo": "Monthly depreciation",
+                    "total_credit": 7500,
+                    "total_debit": 7500
+                }
+            ],
+            "entry_count": 8,
+            "line_count": 16,
+            "total_credit": 302000,
+            "total_debit": 302000
+        },
+        "income_accrual": {
+            "cogs": [],
+            "expense": [
+                {
+                    "code": "6000",
+                    "current": 61000,
+                    "name": "Advertising",
+                    "prior": 61000
+                }
+            ],
+            "gross_profit": 112500,
+            "income": [
+                {
+                    "code": "4000",
+                    "current": 112500,
+                    "name": "Sales",
+                    "prior": 112500
+                }
+            ],
+            "net_income": 51500,
+            "prior_gross_profit": 112500,
+            "prior_net_income": 51500,
+            "prior_total_cogs": 0,
+            "prior_total_expense": 61000,
+            "prior_total_income": 112500,
+            "total_cogs": 0,
+            "total_expense": 61000,
+            "total_income": 112500
+        },
+        "income_cash": {
+            "cogs": [],
+            "expense": [
+                {
+                    "code": "6000",
+                    "current": 33500,
+                    "name": "Advertising",
+                    "prior": 35000
+                }
+            ],
+            "gross_profit": 102500,
+            "income": [
+                {
+                    "code": "4000",
+                    "current": 102500,
+                    "name": "Sales",
+                    "prior": 112500
+                }
+            ],
+            "net_income": 69000,
+            "prior_gross_profit": 112500,
+            "prior_net_income": 77500,
+            "prior_total_cogs": 0,
+            "prior_total_expense": 35000,
+            "prior_total_income": 112500,
+            "total_cogs": 0,
+            "total_expense": 33500,
+            "total_income": 102500
+        },
+        "inventory_reports": {
+            "stock": [
+                {
+                    "below_reorder": true,
+                    "name": "Oracle Widget",
+                    "qty_on_hand": 6,
+                    "reorder_point": 10,
+                    "sku": "WIDGET",
+                    "unit_cost_cents": 267
+                }
+            ],
+            "valuation": {
+                "rows": [
+                    {
+                        "avg_cost_cents": 267,
+                        "name": "Oracle Widget",
+                        "qty": 6,
+                        "sku": "WIDGET",
+                        "value_cents": 1600
+                    }
+                ],
+                "total_value_cents": 1600
+            }
+        },
+        "lists": {
+            "account-list": [
+                {
+                    "active": true,
+                    "balance": 10215500,
+                    "code": "1000",
+                    "currency": "CAD",
+                    "name": "Chequing",
+                    "subtype": "Bank",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1010",
+                    "currency": "CAD",
+                    "name": "Savings",
+                    "subtype": "Bank",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 327500,
+                    "code": "1100",
+                    "currency": "CAD",
+                    "name": "Accounts Receivable",
+                    "subtype": "Accounts Receivable",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1200",
+                    "currency": "CAD",
+                    "name": "Undeposited Funds",
+                    "subtype": "Undeposited Funds",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1300",
+                    "currency": "CAD",
+                    "name": "Prepaid Expenses",
+                    "subtype": "Current Asset",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1400",
+                    "currency": "CAD",
+                    "name": "Inventory Asset",
+                    "subtype": "Inventory",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1500",
+                    "currency": "CAD",
+                    "name": "Office Equipment",
+                    "subtype": "Fixed Asset",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "1510",
+                    "currency": "CAD",
+                    "name": "Accumulated Depreciation",
+                    "subtype": "Fixed Asset",
+                    "type": "Asset"
+                },
+                {
+                    "active": true,
+                    "balance": 81000,
+                    "code": "2000",
+                    "currency": "CAD",
+                    "name": "Accounts Payable",
+                    "subtype": "Accounts Payable",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2100",
+                    "currency": "CAD",
+                    "name": "Credit Card",
+                    "subtype": "Credit Card",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2200",
+                    "currency": "CAD",
+                    "name": "GST/HST Payable",
+                    "subtype": "Tax Payable",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2210",
+                    "currency": "CAD",
+                    "name": "PST Payable",
+                    "subtype": "Tax Payable",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2300",
+                    "currency": "CAD",
+                    "name": "Employee Reimbursements Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2400",
+                    "currency": "CAD",
+                    "name": "CPP Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2410",
+                    "currency": "CAD",
+                    "name": "EI Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2420",
+                    "currency": "CAD",
+                    "name": "Income Tax Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2421",
+                    "currency": "CAD",
+                    "name": "Quebec Income Tax Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2422",
+                    "currency": "CAD",
+                    "name": "QPP Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2423",
+                    "currency": "CAD",
+                    "name": "QPIP Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2424",
+                    "currency": "CAD",
+                    "name": "QHSF Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2425",
+                    "currency": "CAD",
+                    "name": "CNESST Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2426",
+                    "currency": "CAD",
+                    "name": "Workers' Compensation Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2430",
+                    "currency": "CAD",
+                    "name": "Vacation Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2435",
+                    "currency": "CAD",
+                    "name": "Banked Time Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2440",
+                    "currency": "CAD",
+                    "name": "Net Pay Clearing",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2450",
+                    "currency": "CAD",
+                    "name": "RRSP Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2460",
+                    "currency": "CAD",
+                    "name": "Garnishments Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2470",
+                    "currency": "CAD",
+                    "name": "Employee Benefits Payable",
+                    "subtype": "Current Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "2700",
+                    "currency": "CAD",
+                    "name": "Bank Loan",
+                    "subtype": "Long Term Liability",
+                    "type": "Liability"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "3000",
+                    "currency": "CAD",
+                    "name": "Opening Balance Equity",
+                    "subtype": "Equity",
+                    "type": "Equity"
+                },
+                {
+                    "active": true,
+                    "balance": 10000000,
+                    "code": "3100",
+                    "currency": "CAD",
+                    "name": "Owner Contributions",
+                    "subtype": "Equity",
+                    "type": "Equity"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "3200",
+                    "currency": "CAD",
+                    "name": "Owner Draws",
+                    "subtype": "Equity",
+                    "type": "Equity"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "3900",
+                    "currency": "CAD",
+                    "name": "Retained Earnings",
+                    "subtype": "Retained Earnings",
+                    "type": "Equity"
+                },
+                {
+                    "active": true,
+                    "balance": 215000,
+                    "code": "4000",
+                    "currency": "CAD",
+                    "name": "Sales",
+                    "subtype": "Income",
+                    "type": "Income"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "4100",
+                    "currency": "CAD",
+                    "name": "Services",
+                    "subtype": "Income",
+                    "type": "Income"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "4900",
+                    "currency": "CAD",
+                    "name": "Other Income",
+                    "subtype": "Other Income",
+                    "type": "Income"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "5000",
+                    "currency": "CAD",
+                    "name": "Cost of Goods Sold",
+                    "subtype": "Cost of Goods Sold",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 61000,
+                    "code": "6000",
+                    "currency": "CAD",
+                    "name": "Advertising",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6010",
+                    "currency": "CAD",
+                    "name": "Bank Charges",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6020",
+                    "currency": "CAD",
+                    "name": "Insurance",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6030",
+                    "currency": "CAD",
+                    "name": "Meals & Entertainment",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6040",
+                    "currency": "CAD",
+                    "name": "Office Supplies",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6050",
+                    "currency": "CAD",
+                    "name": "Professional Fees",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6060",
+                    "currency": "CAD",
+                    "name": "Rent",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6070",
+                    "currency": "CAD",
+                    "name": "Software & Subscriptions",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6080",
+                    "currency": "CAD",
+                    "name": "Telephone & Internet",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6090",
+                    "currency": "CAD",
+                    "name": "Travel",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6100",
+                    "currency": "CAD",
+                    "name": "Utilities",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6200",
+                    "currency": "CAD",
+                    "name": "Wages & Salaries Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6210",
+                    "currency": "CAD",
+                    "name": "Employer CPP/QPP Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6220",
+                    "currency": "CAD",
+                    "name": "Employer EI Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6221",
+                    "currency": "CAD",
+                    "name": "Employer QPIP Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6230",
+                    "currency": "CAD",
+                    "name": "Vacation Pay Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6240",
+                    "currency": "CAD",
+                    "name": "QHSF Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6250",
+                    "currency": "CAD",
+                    "name": "CNESST Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6260",
+                    "currency": "CAD",
+                    "name": "Employer Benefit Contributions Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6270",
+                    "currency": "CAD",
+                    "name": "Employer RPP Contributions Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6280",
+                    "currency": "CAD",
+                    "name": "Workers' Compensation Expense",
+                    "subtype": "Expense",
+                    "type": "Expense"
+                },
+                {
+                    "active": true,
+                    "balance": 0,
+                    "code": "6900",
+                    "currency": "CAD",
+                    "name": "Miscellaneous Expense",
+                    "subtype": "Other Expense",
+                    "type": "Expense"
+                }
+            ],
+            "customer-contact-list": [
+                {
+                    "address": "",
+                    "balance": 50000,
+                    "company": "Customer 1 Co.",
+                    "currency": "CAD",
+                    "email": "customer-1@example.test",
+                    "name": "Customer 1",
+                    "phone": "555-0100",
+                    "terms": ""
+                },
+                {
+                    "address": "",
+                    "balance": 52500,
+                    "company": "Customer 2 Co.",
+                    "currency": "CAD",
+                    "email": "customer-2@example.test",
+                    "name": "Customer 2",
+                    "phone": "555-0100",
+                    "terms": ""
+                },
+                {
+                    "address": "",
+                    "balance": 110000,
+                    "company": "Customer 3 Co.",
+                    "currency": "CAD",
+                    "email": "customer-3@example.test",
+                    "name": "Customer 3",
+                    "phone": "555-0100",
+                    "terms": ""
+                },
+                {
+                    "address": "",
+                    "balance": 115000,
+                    "company": "Customer 4 Co.",
+                    "currency": "CAD",
+                    "email": "customer-4@example.test",
+                    "name": "Customer 4",
+                    "phone": "555-0100",
+                    "terms": ""
+                }
+            ],
+            "vendor-contact-list": [
+                {
+                    "address": "",
+                    "balance": 0,
+                    "company": "Vendor 1 Co.",
+                    "currency": "CAD",
+                    "email": "vendor-1@example.test",
+                    "name": "Vendor 1",
+                    "phone": "555-0100",
+                    "terms": ""
+                },
+                {
+                    "address": "",
+                    "balance": 26000,
+                    "company": "Vendor 2 Co.",
+                    "currency": "CAD",
+                    "email": "vendor-2@example.test",
+                    "name": "Vendor 2",
+                    "phone": "555-0100",
+                    "terms": ""
+                },
+                {
+                    "address": "",
+                    "balance": 55000,
+                    "company": "Vendor 3 Co.",
+                    "currency": "CAD",
+                    "email": "vendor-3@example.test",
+                    "name": "Vendor 3",
+                    "phone": "555-0100",
+                    "terms": ""
+                }
+            ]
+        },
+        "open_documents": {
+            "open-bills": {
+                "rows": [
+                    {
+                        "balance": 27500,
+                        "bill_date": "2025-02-06",
+                        "bill_no": "BILL-000006",
+                        "days_overdue": 328,
+                        "due_date": "2025-02-06",
+                        "name": "Vendor 3",
+                        "paid": 0,
+                        "total": 27500,
+                        "type": "bill"
+                    },
+                    {
+                        "balance": 26000,
+                        "bill_date": "2025-01-30",
+                        "bill_no": "BILL-000005",
+                        "days_overdue": 335,
+                        "due_date": "2025-01-30",
+                        "name": "Vendor 2",
+                        "paid": 0,
+                        "total": 26000,
+                        "type": "bill"
+                    },
+                    {
+                        "balance": 27500,
+                        "bill_date": "2024-02-06",
+                        "bill_no": "BILL-000004",
+                        "days_overdue": 694,
+                        "due_date": "2024-02-06",
+                        "name": "Vendor 3",
+                        "paid": 0,
+                        "total": 27500,
+                        "type": "bill"
+                    }
+                ],
+                "totals": {
+                    "balance": 81000,
+                    "count": 3,
+                    "credits": 0,
+                    "gross_balance": 81000,
+                    "paid": 0,
+                    "total": 81000
+                }
+            },
+            "open-invoices": {
+                "rows": [
+                    {
+                        "balance": 57500,
+                        "days_overdue": 342,
+                        "due_date": "2025-01-23",
+                        "invoice_date": "2025-01-23",
+                        "invoice_no": "INV-000012",
+                        "name": "Customer 4",
+                        "paid": 0,
+                        "total": 57500,
+                        "type": "invoice"
+                    },
+                    {
+                        "balance": 55000,
+                        "days_overdue": 349,
+                        "due_date": "2025-01-16",
+                        "invoice_date": "2025-01-16",
+                        "invoice_no": "INV-000011",
+                        "name": "Customer 3",
+                        "paid": 0,
+                        "total": 55000,
+                        "type": "invoice"
+                    },
+                    {
+                        "balance": 52500,
+                        "days_overdue": 356,
+                        "due_date": "2025-01-09",
+                        "invoice_date": "2025-01-09",
+                        "invoice_no": "INV-000010",
+                        "name": "Customer 2",
+                        "paid": 0,
+                        "total": 52500,
+                        "type": "invoice"
+                    },
+                    {
+                        "balance": 50000,
+                        "days_overdue": 363,
+                        "due_date": "2025-01-02",
+                        "invoice_date": "2025-01-02",
+                        "invoice_no": "INV-000009",
+                        "name": "Customer 1",
+                        "paid": 0,
+                        "total": 50000,
+                        "type": "invoice"
+                    },
+                    {
+                        "balance": 57500,
+                        "days_overdue": 708,
+                        "due_date": "2024-01-23",
+                        "invoice_date": "2024-01-23",
+                        "invoice_no": "INV-000008",
+                        "name": "Customer 4",
+                        "paid": 0,
+                        "total": 57500,
+                        "type": "invoice"
+                    },
+                    {
+                        "balance": 55000,
+                        "days_overdue": 715,
+                        "due_date": "2024-01-16",
+                        "invoice_date": "2024-01-16",
+                        "invoice_no": "INV-000007",
+                        "name": "Customer 3",
+                        "paid": 0,
+                        "total": 55000,
+                        "type": "invoice"
+                    }
+                ],
+                "totals": {
+                    "balance": 327500,
+                    "count": 6,
+                    "credits": 0,
+                    "gross_balance": 327500,
+                    "paid": 0,
+                    "total": 327500
+                }
+            }
+        },
+        "payroll_register": {
+            "rows": [
+                {
+                    "cpp_cents": 7550,
+                    "deductions_cents": 123,
+                    "ei_cents": 1850,
+                    "employer_cents": 10630,
+                    "gross_cents": 123456,
+                    "name": "Oracle Employee",
+                    "net_cents": 97560,
+                    "pay_date": "2025-06-20",
+                    "run_no": "ORACLE-1",
+                    "tax_cents": 16373
+                },
+                {
+                    "cpp_cents": 7550,
+                    "deductions_cents": 123,
+                    "ei_cents": 1850,
+                    "employer_cents": 10630,
+                    "gross_cents": 123456,
+                    "name": "Oracle Employee",
+                    "net_cents": 97560,
+                    "pay_date": "2025-06-21",
+                    "run_no": "ORACLE-2",
+                    "tax_cents": 16373
+                }
+            ],
+            "totals": {
+                "cpp_cents": 15100,
+                "deductions_cents": 246,
+                "ei_cents": 3700,
+                "employer_cents": 21260,
+                "gross_cents": 246912,
+                "line_count": 2,
+                "net_cents": 195120,
+                "tax_cents": 32746
+            }
+        },
+        "purchases_by_item": [
+            {
+                "amount_cents": 53500,
+                "label": "No item",
+                "qty": 2
+            }
+        ],
+        "purchases_by_vendor": [
+            {
+                "amount_cents": 27500,
+                "label": "Vendor 3",
+                "qty": 1
+            },
+            {
+                "amount_cents": 26000,
+                "label": "Vendor 2",
+                "qty": 1
+            }
+        ],
+        "range": {
+            "end": "2025-12-31",
+            "start": "2025-01-15"
+        },
+        "sales_by_customer": [
+            {
+                "amount_cents": 57500,
+                "label": "Customer 4",
+                "qty": 1
+            },
+            {
+                "amount_cents": 55000,
+                "label": "Customer 3",
+                "qty": 1
+            }
+        ],
+        "sales_by_customer_detail": [
+            {
+                "amount_cents": 55000,
+                "contact": "Customer 3",
+                "date": "2025-01-16",
+                "no": "INV-000011",
+                "type": "Invoice"
+            },
+            {
+                "amount_cents": 57500,
+                "contact": "Customer 4",
+                "date": "2025-01-23",
+                "no": "INV-000012",
+                "type": "Invoice"
+            }
+        ],
+        "sales_by_item": [
+            {
+                "amount_cents": 112500,
+                "label": "No item",
+                "qty": 2
+            }
+        ],
+        "sales_by_rep": [
+            {
+                "amount_cents": 57500,
+                "label": "No sales rep",
+                "qty": 1
+            },
+            {
+                "amount_cents": 55000,
+                "label": "Customer 1",
+                "qty": 1
+            }
+        ],
+        "sales_by_rep_detail": [
+            {
+                "account_code": "4000",
+                "account_name": "Sales",
+                "amount_cents": 55000,
+                "contact": "Customer 3",
+                "date": "2025-01-16",
+                "no": "INV-000011",
+                "type": "Invoice"
+            }
+        ],
+        "sales_rep_fixture": {
+            "invoice": "INV-000011",
+            "name": "Customer 1"
+        },
+        "sales_tax": {
+            "drill": [
+                {
+                    "amount_cents": 1203,
+                    "balance_effect_cents": 1203,
+                    "document": "Journal TAX-1",
+                    "entry_date": "2025-12-31",
+                    "entry_no": "TAX-1"
+                }
+            ],
+            "summary": {
+                "agency": "Oracle GST",
+                "collected": 1203,
+                "net": 802,
+                "paid": 401,
+                "payable_account": "2200 — GST/HST Payable"
+            }
+        },
+        "single_account": {
+            "closing": 215000,
+            "lines": [
+                {
+                    "credit": 55000,
+                    "date": "2025-01-16",
+                    "debit": 0,
+                    "entry_no": "JE-000024",
+                    "memo": "Invoice INV-000011 — Customer 3",
+                    "running": 157500,
+                    "split": "Accounts Receivable"
+                },
+                {
+                    "credit": 57500,
+                    "date": "2025-01-23",
+                    "debit": 0,
+                    "entry_no": "JE-000025",
+                    "memo": "Invoice INV-000012 — Customer 4",
+                    "running": 215000,
+                    "split": "Accounts Receivable"
+                }
+            ],
+            "opening": 102500,
+            "page_opening": 102500
+        },
+        "transactions": [
+            {
+                "account": "1100 — Accounts Receivable",
+                "credit": 0,
+                "date": "2025-01-16",
+                "debit": 55000,
+                "entry_no": "JE-000024",
+                "group": "2025-01",
+                "memo": "AR — Customer 3",
+                "name": "Customer 3"
+            },
+            {
+                "account": "4000 — Sales",
+                "credit": 55000,
+                "date": "2025-01-16",
+                "debit": 0,
+                "entry_no": "JE-000024",
+                "group": "2025-01",
+                "memo": "Invoice INV-000011 — Customer 3",
+                "name": null
+            },
+            {
+                "account": "1100 — Accounts Receivable",
+                "credit": 0,
+                "date": "2025-01-23",
+                "debit": 57500,
+                "entry_no": "JE-000025",
+                "group": "2025-01",
+                "memo": "AR — Customer 4",
+                "name": "Customer 4"
+            },
+            {
+                "account": "4000 — Sales",
+                "credit": 57500,
+                "date": "2025-01-23",
+                "debit": 0,
+                "entry_no": "JE-000025",
+                "group": "2025-01",
+                "memo": "Invoice INV-000012 — Customer 4",
+                "name": null
+            },
+            {
+                "account": "6000 — Advertising",
+                "credit": 0,
+                "date": "2025-01-30",
+                "debit": 26000,
+                "entry_no": "JE-000026",
+                "group": "2025-01",
+                "memo": "Operating supplies",
+                "name": null
+            },
+            {
+                "account": "2000 — Accounts Payable",
+                "credit": 26000,
+                "date": "2025-01-30",
+                "debit": 0,
+                "entry_no": "JE-000026",
+                "group": "2025-01",
+                "memo": "Bill — Vendor 2",
+                "name": "Vendor 2"
+            },
+            {
+                "account": "6000 — Advertising",
+                "credit": 0,
+                "date": "2025-02-06",
+                "debit": 27500,
+                "entry_no": "JE-000027",
+                "group": "2025-02",
+                "memo": "Operating supplies",
+                "name": null
+            },
+            {
+                "account": "2000 — Accounts Payable",
+                "credit": 27500,
+                "date": "2025-02-06",
+                "debit": 0,
+                "entry_no": "JE-000027",
+                "group": "2025-02",
+                "memo": "Bill — Vendor 3",
+                "name": "Vendor 3"
+            },
+            {
+                "account": "1000 — Chequing",
+                "credit": 0,
+                "date": "2025-02-13",
+                "debit": 50000,
+                "entry_no": "JE-000028",
+                "group": "2025-02",
+                "memo": "Deposit",
+                "name": null
+            },
+            {
+                "account": "1100 — Accounts Receivable",
+                "credit": 50000,
+                "date": "2025-02-13",
+                "debit": 0,
+                "entry_no": "JE-000028",
+                "group": "2025-02",
+                "memo": "AR — Customer 1",
+                "name": "Customer 1"
+            },
+            {
+                "account": "1000 — Chequing",
+                "credit": 0,
+                "date": "2025-02-20",
+                "debit": 52500,
+                "entry_no": "JE-000029",
+                "group": "2025-02",
+                "memo": "Deposit",
+                "name": null
+            },
+            {
+                "account": "1100 — Accounts Receivable",
+                "credit": 52500,
+                "date": "2025-02-20",
+                "debit": 0,
+                "entry_no": "JE-000029",
+                "group": "2025-02",
+                "memo": "AR — Customer 2",
+                "name": "Customer 2"
+            },
+            {
+                "account": "2000 — Accounts Payable",
+                "credit": 0,
+                "date": "2025-02-27",
+                "debit": 26000,
+                "entry_no": "JE-000030",
+                "group": "2025-02",
+                "memo": "Bill — Vendor 2",
+                "name": "Vendor 2"
+            },
+            {
+                "account": "1000 — Chequing",
+                "credit": 26000,
+                "date": "2025-02-27",
+                "debit": 0,
+                "entry_no": "JE-000030",
+                "group": "2025-02",
+                "memo": "Payment",
+                "name": null
+            },
+            {
+                "account": "6000 — Advertising",
+                "credit": 0,
+                "date": "2025-03-06",
+                "debit": 7500,
+                "entry_no": "JE-000031",
+                "group": "2025-03",
+                "memo": "Monthly depreciation",
+                "name": null
+            },
+            {
+                "account": "1000 — Chequing",
+                "credit": 7500,
+                "date": "2025-03-06",
+                "debit": 0,
+                "entry_no": "JE-000031",
+                "group": "2025-03",
+                "memo": "Monthly depreciation",
+                "name": null
+            }
+        ]
+    },
+    "fixtures": [],
+    "format_version": 1,
+    "oracle": "staff-reports"
+}

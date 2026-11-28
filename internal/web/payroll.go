@@ -20,6 +20,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	registerPayrollRemittanceRoutes(r, policy, service, base)
 	registerPayrollFilingRoutes(r, policy, service, base)
 	registerPayrollRecurringRoutes(r, policy, service, base)
+	registerPayrollProfileReadRoutes(r, policy, base)
 
 	r.GET(base+"/reports/verification", func(e *core.RequestEvent) error {
 		if _, err := authorizeSectionRoute(e, policy, auth.SectionPayroll); err != nil {

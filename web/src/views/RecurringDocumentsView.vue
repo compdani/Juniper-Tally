@@ -16,6 +16,8 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import type { EditLocksApi } from '@/editlock/api'
 import { inventoryApi, type InventoryApi, type ItemResult } from '@/inventory/api'
 import {
   referenceListsApi,
@@ -31,6 +33,7 @@ import {
   type RecurringDocument,
   type RecurringDocumentInput,
   type RecurringDocumentKind,
+  type RecurringGeneratedDocument,
   type RecurrenceDayAnchor,
   type RecurrenceEndType,
   type RecurrenceFrequency,
@@ -42,10 +45,9 @@ const props = defineProps<{
   contactsApi?: Pick<ContactsApi, 'listContacts'>
   inventoryApi?: Pick<InventoryApi, 'listAllItems'>
   referenceApi?: Pick<ReferenceListsApi, 'get'>
+  locks?: EditLocksApi
 }>()
 
-// internal/editlock has no recurring-document resource, so this editor cannot
-// take a staff lease. Saves send the projection's `updated` as expected_updated.
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const contactsApiImpl = props.contactsApi ?? contactsApi
@@ -68,6 +70,7 @@ const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
 
 const documents = ref<RecurringDocument[]>([])
 const detail = ref<RecurringDocument | null>(null)
+const generated = ref<RecurringGeneratedDocument[]>([])
 const accounts = ref<AccountSummary[]>([])
 const contacts = ref<ContactRecord[]>([])
 const loadedRoles = new Set<string>()
@@ -79,6 +82,13 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
+
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('recurringUnexpectedError')
+  },
+})
 
 const validFilters = ['all', 'invoice', 'bill'] as const
 type TypeFilter = (typeof validFilters)[number]
@@ -274,6 +284,14 @@ function statusClass(record: RecurringDocument): string {
   return 'bg-emerald-500/10 text-emerald-700'
 }
 
+function generatedStatusLabel(status: string): string {
+  if (status === 'voided') return t('recurringGeneratedVoided')
+  if (status === 'posted' || status === 'partial' || status === 'paid') {
+    return t('recurringGeneratedPosted')
+  }
+  return t('recurringGeneratedDraft')
+}
+
 function contactLabel(id: number): string {
   return contacts.value.find((row) => row.id === id)?.display_name ?? `#${id}`
 }
@@ -444,6 +462,20 @@ async function loadById(id: string): Promise<RecurringDocument> {
   }
 }
 
+async function loadGenerated(record: RecurringDocument): Promise<void> {
+  generated.value = []
+  try {
+    const response = await api.listGeneratedDocuments(
+      slug.value,
+      record.document_type,
+      record.id,
+    )
+    generated.value = response.items
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
 async function loadDetail(id: string): Promise<void> {
   loading.value = true
   loadError.value = ''
@@ -453,6 +485,19 @@ async function loadDetail(id: string): Promise<void> {
     detail.value = record
     if (mode.value === 'edit') {
       fillForm(record)
+    }
+    const claimed = await lock.begin(
+      slug.value,
+      'recurring_documents',
+      record.record_id || record.id,
+    )
+    if (!claimed) {
+      errorText.value = lock.message.value || t('editLockExpired')
+    }
+    if (mode.value === 'show') {
+      await loadGenerated(record)
+    } else {
+      generated.value = []
     }
     await Promise.all([
       loadAccounts(),
@@ -563,44 +608,6 @@ function buildPayload(extra: Partial<RecurringDocumentInput> = {}): RecurringDoc
   return payload
 }
 
-function recordPayload(
-  record: RecurringDocument,
-  extra: Partial<RecurringDocumentInput> = {},
-): RecurringDocumentInput {
-  return {
-    name: record.name,
-    memo: record.memo,
-    contact_id: record.contact_id,
-    automation_mode: record.automation_mode,
-    frequency: record.frequency,
-    day_anchor: record.day_anchor,
-    day_of_month: record.day_of_month,
-    start_date: record.start_date,
-    end_type: record.end_type,
-    end_date: record.end_date,
-    max_occurrences: record.max_occurrences,
-    lines: record.lines.map((line) => ({
-      account_id: line.account_id,
-      description: line.description ?? '',
-      quantity: line.quantity,
-      unit_price_cents: line.unit_price_cents,
-      ...(line.item_id ? { item_id: line.item_id } : {}),
-      ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
-      ...(line.secondary_tax_code_id
-        ? { secondary_tax_code_id: line.secondary_tax_code_id }
-        : {}),
-    })),
-    ...(record.terms_id ? { terms_id: record.terms_id } : {}),
-    ...(record.document_type === 'bill'
-      ? {
-          bill_type: record.bill_type || 'vendor',
-          vendor_reference: record.vendor_reference ?? '',
-        }
-      : {}),
-    ...extra,
-  }
-}
-
 async function save(): Promise<void> {
   errorText.value = ''
   statusText.value = ''
@@ -612,10 +619,16 @@ async function save(): Promise<void> {
   busy.value = true
   try {
     if (mode.value === 'edit' && detail.value) {
-      detail.value = await api.updateDocument(slug.value, kind.value, detail.value.id, {
-        ...buildPayload(),
-        expected_updated: detail.value.updated,
-      })
+      detail.value = await api.updateDocument(
+        slug.value,
+        kind.value,
+        detail.value.id,
+        {
+          ...buildPayload(),
+          expected_updated: detail.value.updated,
+        },
+        lock.credentials.value,
+      )
       statusText.value = t('recurringDocumentsSaved')
       await router.push({
         name: 'recurring-show',
@@ -643,13 +656,48 @@ async function setActive(active: boolean): Promise<void> {
   errorText.value = ''
   statusText.value = ''
   try {
-    const updated = await api.updateDocument(slug.value, record.document_type, record.id, {
-      ...recordPayload(record),
-      is_active: active,
-      expected_updated: record.updated,
-    })
+    const updated = active
+      ? await api.resumeDocument(
+          slug.value,
+          record.document_type,
+          record.id,
+          lock.credentials.value,
+        )
+      : await api.pauseDocument(
+          slug.value,
+          record.document_type,
+          record.id,
+          lock.credentials.value,
+        )
     detail.value = updated
-    statusText.value = active ? t('recurringDocumentsResumedToast') : t('recurringDocumentsPausedToast')
+    statusText.value = active
+      ? t('recurringDocumentsResumedToast')
+      : t('recurringDocumentsPausedToast')
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function generateNow(): Promise<void> {
+  const record = detail.value
+  if (!record || busy.value) return
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    const result = await api.generateDocument(
+      slug.value,
+      record.document_type,
+      record.id,
+      lock.credentials.value,
+    )
+    detail.value = result.schedule as RecurringDocument
+    await loadGenerated(result.schedule as RecurringDocument)
+    statusText.value = t('recurringDocumentsGeneratedToast', {
+      number: result.generated.id,
+    })
   } catch (err) {
     errorText.value = describe(err)
   } finally {
@@ -664,7 +712,12 @@ async function remove(record: RecurringDocument): Promise<void> {
   busy.value = true
   errorText.value = ''
   try {
-    await api.removeDocument(slug.value, record.document_type, record.id)
+    await api.removeDocument(
+      slug.value,
+      record.document_type,
+      record.id,
+      lock.credentials.value,
+    )
     statusText.value = t('recurringDocumentsDeleted')
     await router.push({ name: 'recurring', params: { company: slug.value } })
   } catch (err) {
@@ -703,9 +756,11 @@ function changeFilter(): void {
 }
 
 async function syncFromRoute(): Promise<void> {
+  await lock.release()
   errorText.value = ''
   statusText.value = ''
   loadError.value = ''
+  generated.value = []
   filter.value = initialFilter()
   if (mode.value === 'create') {
     resetForm()
@@ -776,6 +831,11 @@ watch(
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
+      <Notice
+        v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
+        kind="error"
+        :message="lock.message.value"
+      />
     </div>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">
@@ -1235,6 +1295,16 @@ watch(
             v-if="detail.is_active"
             type="button"
             class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-document-generate"
+            :disabled="busy || lock.blocked.value"
+            @click="generateNow"
+          >
+            {{ t('recurringJournalsGenerateNow') }}
+          </button>
+          <button
+            v-if="detail.is_active"
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
             data-testid="recurring-document-pause"
             :disabled="busy"
             @click="setActive(false)"
@@ -1318,6 +1388,48 @@ watch(
               </td>
               <td class="px-3 py-2">
                 {{ line.tax_code_id ? taxLabel(line.tax_code_id) : '—' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        {{ t('recurringDocumentsGeneratedTitle') }}
+      </h3>
+      <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="w-full text-sm" data-testid="recurring-document-generated">
+          <thead class="border-b border-border bg-muted/40">
+            <tr>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedDate') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedNumber') }}</th>
+              <th class="px-3 py-2 text-right font-medium">
+                {{ t('recurringDocumentsTotal') }}
+              </th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="document in generated"
+              :key="document.id"
+              class="border-t border-border"
+              data-testid="recurring-document-generated-row"
+            >
+              <td class="px-3 py-2 whitespace-nowrap">{{ document.document_date }}</td>
+              <td class="px-3 py-2 font-mono">{{ document.document_no }}</td>
+              <td class="px-3 py-2 text-right font-mono">
+                {{ formatCents(document.total_cents) }}
+              </td>
+              <td class="px-3 py-2">
+                <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {{ generatedStatusLabel(document.status) }}
+                </span>
+              </td>
+            </tr>
+            <tr v-if="!generated.length">
+              <td colspan="4" class="px-3 py-6 text-center text-muted-foreground">
+                {{ t('recurringDocumentsGeneratedEmpty') }}
               </td>
             </tr>
           </tbody>

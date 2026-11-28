@@ -1,0 +1,1171 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  accountingApi,
+  formatCents,
+  parseDecimalToCents,
+  todayDateString,
+  type AccountingApi,
+  type AccountSummary,
+} from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import type { MessageKey } from '@/i18n/en'
+import {
+  PAY_FREQUENCIES,
+  PayrollApiError,
+  payrollApi,
+  type PayFrequency,
+  type PayRunItemResult,
+  type PayRunLineInput,
+  type PayRunPostingAccounts,
+  type PayRunResult,
+  type PayRunSummary,
+  type PayRunWritePayload,
+  type PayrollApi,
+  type PayrollChequeSummary,
+} from '@/payroll/api'
+
+const props = defineProps<{
+  api?: PayrollApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+  contacts?: Pick<ContactsApi, 'listContacts'>
+}>()
+
+const api = props.api ?? payrollApi
+const ledger = props.accounts ?? accountingApi
+const directory = props.contacts ?? contactsApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+
+type Mode = 'list' | 'create' | 'show'
+const mode = computed<Mode>(() => {
+  if (route.name === 'pay-runs-create') {
+    return 'create'
+  }
+  if (route.name === 'pay-runs-show') {
+    return 'show'
+  }
+  return 'list'
+})
+const runId = computed(() => Number(route.params.id ?? 0))
+
+const loading = ref(false)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+function describe(err: unknown): string {
+  if (err instanceof PayrollApiError) {
+    return err.status === 0 ? t('payrollNetworkError') : err.message || t('payrollUnexpectedError')
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return t('payrollUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) {
+    return false
+  }
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function frequencyLabel(frequency: string): string {
+  switch (frequency) {
+    case 'weekly':
+      return t('payrollFrequencyWeekly')
+    case 'biweekly':
+      return t('payrollFrequencyBiweekly')
+    case 'semi_monthly':
+      return t('payrollFrequencySemiMonthly')
+    case 'monthly':
+      return t('payrollFrequencyMonthly')
+    default:
+      return frequency
+  }
+}
+
+function provinceLabel(province: string): string {
+  return t(`payrollProvince${province}` as MessageKey)
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('payrollStatusDraft')
+    case 'calculated':
+      return t('payrollStatusCalculated')
+    case 'posted':
+      return t('payrollStatusPosted')
+    case 'paid':
+      return t('payrollStatusPaid')
+    case 'voided':
+      return t('payrollStatusVoided')
+    default:
+      return status
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case 'posted':
+    case 'paid':
+      return 'bg-positive-bg text-positive'
+    case 'voided':
+      return 'bg-muted text-muted-foreground'
+    default:
+      return 'border border-border bg-card'
+  }
+}
+
+function employeeName(contactId: number): string {
+  const found = employees.value.find((employee) => employee.id === contactId)
+  return found ? contactLabel(found) : `#${contactId}`
+}
+
+function contactLabel(contact: ContactRecord): string {
+  return contact.display_name || contact.company_name || contact.email || `#${contact.id}`
+}
+
+// --- shared loads -------------------------------------------------------
+
+const runs = ref<PayRunSummary[]>([])
+const employees = ref<ContactRecord[]>([])
+const accounts = ref<AccountSummary[]>([])
+const cheques = ref<PayrollChequeSummary[]>([])
+const run = ref<PayRunResult | null>(null)
+
+async function loadEmployees(): Promise<void> {
+  if (employees.value.length) {
+    return
+  }
+  const page = await directory.listContacts(slug.value, { role: 'employee', limit: 200 })
+  employees.value = page.items
+}
+
+async function loadAccounts(): Promise<void> {
+  if (accounts.value.length) {
+    return
+  }
+  accounts.value = await ledger.listAllAccounts(slug.value)
+}
+
+async function loadList(): Promise<void> {
+  const [page, chequePage] = await Promise.all([
+    api.listPayRuns(slug.value),
+    api.listPayrollCheques(slug.value),
+  ])
+  runs.value = page.items
+  cheques.value = chequePage.items
+  await loadEmployees()
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    if (mode.value === 'list') {
+      await loadList()
+    } else if (mode.value === 'create') {
+      await loadEmployees()
+    } else if (mode.value === 'show') {
+      const [detail] = await Promise.all([api.getPayRun(slug.value, runId.value), loadAccounts()])
+      run.value = detail
+      await loadEmployees()
+    }
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(
+  () => [route.name, route.params.company, route.params.id] as const,
+  () => {
+    errorText.value = ''
+    statusText.value = ''
+    void load()
+  },
+  { immediate: true },
+)
+
+// --- list ---------------------------------------------------------------
+
+const statusFilter = ref('')
+const visibleRuns = computed(() =>
+  statusFilter.value
+    ? runs.value.filter((item) => item.status === statusFilter.value)
+    : runs.value,
+)
+
+function openRun(item: PayRunSummary): void {
+  void router.push({ name: 'pay-runs-show', params: { company: slug.value, id: item.id } })
+}
+
+async function voidRun(item: PayRunSummary): Promise<void> {
+  await perform(async () => {
+    const result = await api.voidPayRun(slug.value, item.id)
+    statusText.value = t('payrollVoided', { no: result.pay_run_no })
+    if (mode.value === 'show') {
+      run.value = result
+    }
+    await loadList()
+  })
+}
+
+async function voidCheque(cheque: PayrollChequeSummary): Promise<void> {
+  await perform(async () => {
+    await api.voidPayrollCheque(slug.value, cheque.id)
+    statusText.value = t('payrollChequeVoided')
+    const page = await api.listPayrollCheques(slug.value)
+    cheques.value = page.items
+  })
+}
+
+// --- create -------------------------------------------------------------
+
+interface RunRow {
+  contactId: number
+  selected: boolean
+  hours: string
+  regularPay: string
+}
+
+const rows = ref<RunRow[]>([])
+const runFrequency = ref<PayFrequency>('biweekly')
+const periodStart = ref('')
+const periodEnd = ref('')
+const payDate = ref(todayDateString())
+const formError = ref('')
+
+watch(employees, (list) => {
+  if (!list.length) {
+    return
+  }
+  rows.value = list.map((employee) => ({
+    contactId: employee.id,
+    selected: false,
+    hours: '',
+    regularPay: '',
+  }))
+})
+
+function selectAll(value: boolean): void {
+  for (const row of rows.value) {
+    row.selected = value
+  }
+}
+
+function validDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+}
+
+function buildRunPayload(): PayRunWritePayload | null {
+  formError.value = ''
+  if (!validDate(periodStart.value.trim()) || !validDate(periodEnd.value.trim())) {
+    formError.value = t('payrollRequiredDates')
+    return null
+  }
+  if (periodEnd.value.trim() < periodStart.value.trim() || !validDate(payDate.value.trim())) {
+    formError.value = t('payrollRequiredDates')
+    return null
+  }
+  const items: PayRunLineInput[] = []
+  for (const [index, row] of rows.value.entries()) {
+    if (!row.selected) {
+      continue
+    }
+    const item: PayRunLineInput = { contact_id: row.contactId }
+    if (row.hours.trim()) {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(row.hours.trim())) {
+        formError.value = t('payrollRequiredHoursOrPay', { line: index + 1 })
+        return null
+      }
+      item.hours = row.hours.trim()
+    }
+    if (row.regularPay.trim()) {
+      const cents = parseDecimalToCents(row.regularPay)
+      if (cents === null || cents < 0) {
+        formError.value = t('payrollRequiredHoursOrPay', { line: index + 1 })
+        return null
+      }
+      item.regular_pay_cents = cents
+    }
+    items.push(item)
+  }
+  if (!items.length) {
+    formError.value = t('payrollRequiredItems')
+    return null
+  }
+  return {
+    pay_frequency: runFrequency.value,
+    period_start: periodStart.value.trim(),
+    period_end: periodEnd.value.trim(),
+    pay_date: payDate.value.trim(),
+    items,
+  }
+}
+
+async function createRun(): Promise<void> {
+  const payload = buildRunPayload()
+  if (!payload) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.createPayRun(slug.value, payload)
+    statusText.value = t('payrollCreated', {
+      no: result.pay_run_no,
+      net: formatCents(result.net_cents),
+    })
+    await router.push({ name: 'pay-runs-show', params: { company: slug.value, id: result.id } })
+  })
+}
+
+// --- show ---------------------------------------------------------------
+
+const selectableAccounts = computed(() =>
+  [...accounts.value].sort(
+    (a, b) =>
+      a.code.localeCompare(b.code, undefined, { numeric: true }) ||
+      a.name.localeCompare(b.name) ||
+      a.id - b.id,
+  ),
+)
+const activeAccounts = computed(() => selectableAccounts.value.filter((account) => account.active))
+const expenseAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'expense'),
+)
+const liabilityAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'liability'),
+)
+const clearingAccounts = computed(() =>
+  activeAccounts.value.filter(
+    (account) => account.type === 'asset' || account.type === 'liability',
+  ),
+)
+
+function accountLabel(account: AccountSummary): string {
+  return `${account.code} — ${account.name}`
+}
+
+const postingOpen = ref(false)
+const postWages = ref<number | null>(null)
+const postEmployerTax = ref<number | null>(null)
+const postCpp = ref<number | null>(null)
+const postQpp = ref<number | null>(null)
+const postEi = ref<number | null>(null)
+const postQpip = ref<number | null>(null)
+const postIncomeTax = ref<number | null>(null)
+const postQuebecTax = ref<number | null>(null)
+const postClearing = ref<number | null>(null)
+const postError = ref('')
+
+watch(
+  () => route.params.id,
+  () => {
+    postingOpen.value = false
+    postError.value = ''
+  },
+)
+
+function openPosting(): void {
+  postingOpen.value = true
+  postWages.value = expenseAccounts.value[0]?.id ?? null
+  postEmployerTax.value = expenseAccounts.value[1]?.id ?? expenseAccounts.value[0]?.id ?? null
+  postCpp.value = liabilityAccounts.value[0]?.id ?? null
+  postQpp.value = null
+  postEi.value = null
+  postQpip.value = null
+  postIncomeTax.value = null
+  postQuebecTax.value = null
+  postClearing.value = clearingAccounts.value[0]?.id ?? null
+  postError.value = ''
+}
+
+function closePosting(): void {
+  postingOpen.value = false
+  postError.value = ''
+}
+
+function buildPostingAccounts(): PayRunPostingAccounts | null {
+  postError.value = ''
+  if (!postWages.value) {
+    postError.value = t('payrollRequiredWagesAccount')
+    return null
+  }
+  if (!postEmployerTax.value) {
+    postError.value = t('payrollRequiredEmployerTaxAccount')
+    return null
+  }
+  if (!postClearing.value) {
+    postError.value = t('payrollRequiredNetPayAccount')
+    return null
+  }
+  const payload: PayRunPostingAccounts = {
+    wages_expense_account_id: postWages.value,
+    employer_tax_expense_account_id: postEmployerTax.value,
+    net_pay_clearing_account_id: postClearing.value,
+  }
+  if (postCpp.value) payload.cpp_payable_account_id = postCpp.value
+  if (postQpp.value) payload.qpp_payable_account_id = postQpp.value
+  if (postEi.value) payload.ei_payable_account_id = postEi.value
+  if (postQpip.value) payload.qpip_payable_account_id = postQpip.value
+  if (postIncomeTax.value) payload.income_tax_payable_account_id = postIncomeTax.value
+  if (postQuebecTax.value) payload.quebec_tax_payable_account_id = postQuebecTax.value
+  return payload
+}
+
+async function submitPosting(): Promise<void> {
+  if (!run.value) {
+    return
+  }
+  const payload = buildPostingAccounts()
+  if (!payload) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.postPayRun(slug.value, run.value?.id ?? 0, payload)
+    statusText.value = t('payrollPosted', { no: result.pay_run_no })
+    run.value = result
+    closePosting()
+    await loadList()
+  })
+}
+
+function runPayloadFromDetail(detail: PayRunResult): PayRunWritePayload {
+  const items: PayRunLineInput[] = detail.items.map((item: PayRunItemResult) => {
+    const line: PayRunLineInput = { contact_id: item.contact_id }
+    if (item.hours) {
+      line.hours = item.hours
+    }
+    if (item.regular_pay_cents) {
+      line.regular_pay_cents = item.regular_pay_cents
+    }
+    return line
+  })
+  return {
+    pay_run_no: detail.pay_run_no,
+    pay_frequency: detail.pay_frequency as PayFrequency,
+    period_start: detail.period_start,
+    period_end: detail.period_end,
+    pay_date: detail.pay_date,
+    items,
+  }
+}
+
+async function recalculate(): Promise<void> {
+  const detail = run.value
+  if (!detail) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.recalculatePayRun(
+      slug.value,
+      detail.id,
+      runPayloadFromDetail(detail),
+    )
+    run.value = result
+    statusText.value = t('payrollRecalculated', { no: result.pay_run_no })
+    await loadList()
+  })
+}
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">
+          {{
+            mode === 'create'
+              ? t('payrollFormHeading')
+              : mode === 'show' && run
+                ? t('payrollRunDetailHeading', { no: run.pay_run_no })
+                : t('payrollRunsHeading')
+          }}
+        </h1>
+        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
+          {{ t('payrollHubRunsNote') }}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink
+          :to="{ name: 'payroll', params: { company: slug } }"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+        >
+          {{ t('payrollBackToPayroll') }}
+        </RouterLink>
+        <RouterLink
+          v-if="mode === 'list'"
+          :to="{ name: 'pay-runs-create', params: { company: slug } }"
+          data-testid="new-pay-run"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        >
+          {{ t('payrollNewRun') }}
+        </RouterLink>
+        <RouterLink
+          v-else
+          :to="{ name: 'pay-runs', params: { company: slug } }"
+          data-testid="back-to-runs"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+        >
+          {{ t('payrollBackToRuns') }}
+        </RouterLink>
+      </div>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('payrollLoading') }}</p>
+
+    <template v-else>
+      <section v-if="mode === 'list'" class="mt-6" data-testid="pay-runs-panel">
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label class="text-sm font-medium" for="run-status-filter">
+              {{ t('payrollFilterStatus') }}
+            </label>
+            <select
+              id="run-status-filter"
+              v-model="statusFilter"
+              data-testid="run-status-filter"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option value="">{{ t('payrollFilterAll') }}</option>
+              <option value="draft">{{ t('payrollStatusDraft') }}</option>
+              <option value="posted">{{ t('payrollStatusPosted') }}</option>
+              <option value="voided">{{ t('payrollStatusVoided') }}</option>
+            </select>
+          </div>
+        </div>
+
+        <p
+          v-if="!visibleRuns.length"
+          class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          data-testid="pay-runs-empty"
+        >
+          {{ statusFilter ? t('payrollNoRunsFiltered') : t('payrollRunsEmpty') }}
+        </p>
+
+        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="pay-run-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColRunNo') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColPayDate') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColPeriod') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColGross') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColNet') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColStatus') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in visibleRuns"
+                :key="item.id"
+                class="border-t border-border align-top"
+                :data-testid="`pay-run-row-${item.id}`"
+              >
+                <td class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="underline-offset-2 hover:underline"
+                    :data-testid="`open-run-${item.id}`"
+                    @click="openRun(item)"
+                  >
+                    {{ item.pay_run_no }}
+                  </button>
+                </td>
+                <td class="px-3 py-2">{{ item.pay_date }}</td>
+                <td class="px-3 py-2">{{ item.period_start }} – {{ item.period_end }}</td>
+                <td
+                  class="px-3 py-2 text-right font-mono tabular-nums"
+                  :data-testid="`run-gross-${item.id}`"
+                >
+                  {{ formatCents(item.gross_cents) }}
+                </td>
+                <td
+                  class="px-3 py-2 text-right font-mono tabular-nums"
+                  :data-testid="`run-net-${item.id}`"
+                >
+                  {{ formatCents(item.net_cents) }}
+                </td>
+                <td class="px-3 py-2">
+                  <span
+                    :data-testid="`run-status-${item.id}`"
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="statusClass(item.status)"
+                  >
+                    {{ statusLabel(item.status) }}
+                  </span>
+                </td>
+                <td class="px-3 py-2">
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      :data-testid="`open-run-action-${item.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md border border-border px-3 text-xs font-medium"
+                      @click="openRun(item)"
+                    >
+                      {{ t('payrollOpen') }}
+                    </button>
+                    <button
+                      v-if="item.status === 'draft' || item.status === 'posted'"
+                      type="button"
+                      :data-testid="`void-run-${item.id}`"
+                      class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                      :disabled="busy"
+                      @click="voidRun(item)"
+                    >
+                      {{ t('payrollVoid') }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 class="mt-8 text-lg font-semibold">{{ t('payrollChequesHeading') }}</h2>
+        <p
+          v-if="!cheques.length"
+          class="mt-3 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          data-testid="payroll-cheques-empty"
+        >
+          {{ t('payrollChequesEmpty') }}
+        </p>
+        <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="payroll-cheque-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('payrollChequeNo') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollChequeDate') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollChequePayee') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollChequeAmount') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollChequeStatus') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="cheque in cheques"
+                :key="cheque.id"
+                class="border-t border-border"
+                :data-testid="`payroll-cheque-row-${cheque.id}`"
+              >
+                <td class="px-3 py-2 font-medium">{{ cheque.cheque_no }}</td>
+                <td class="px-3 py-2">{{ cheque.cheque_date }}</td>
+                <td class="px-3 py-2">{{ cheque.payee_name }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(cheque.amount_cents) }}
+                </td>
+                <td class="px-3 py-2">{{ cheque.status }}</td>
+                <td class="px-3 py-2">
+                  <button
+                    v-if="cheque.status !== 'voided'"
+                    type="button"
+                    :data-testid="`void-cheque-${cheque.id}`"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
+                    :disabled="busy"
+                    @click="voidCheque(cheque)"
+                  >
+                    {{ t('payrollVoidCheque') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-else-if="mode === 'create'" class="mt-6" data-testid="pay-run-form">
+        <Notice v-if="formError" kind="error" :message="formError" class="mb-4" />
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label class="text-sm font-medium" for="run-frequency">{{ t('payrollFrequency') }}</label>
+            <select
+              id="run-frequency"
+              v-model="runFrequency"
+              data-testid="run-frequency"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="frequency in PAY_FREQUENCIES" :key="frequency" :value="frequency">
+                {{ frequencyLabel(frequency) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="run-period-start">
+              {{ t('payrollPeriodStart') }}
+            </label>
+            <input
+              id="run-period-start"
+              v-model="periodStart"
+              data-testid="run-period-start"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="run-period-end">{{ t('payrollPeriodEnd') }}</label>
+            <input
+              id="run-period-end"
+              v-model="periodEnd"
+              data-testid="run-period-end"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="run-pay-date">{{ t('payrollPayDate') }}</label>
+            <input
+              id="run-pay-date"
+              v-model="payDate"
+              data-testid="run-pay-date"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+        </div>
+
+        <h2 class="mt-6 text-lg font-semibold">{{ t('payrollSelectEmployees') }}</h2>
+        <p v-if="!employees.length" class="mt-2 text-sm text-muted-foreground">
+          {{ t('payrollNoEmployees') }}
+        </p>
+        <template v-else>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="select-all-employees"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="selectAll(true)"
+            >
+              {{ t('payrollSelectAll') }}
+            </button>
+            <button
+              type="button"
+              data-testid="clear-all-employees"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="selectAll(false)"
+            >
+              {{ t('payrollClearAll') }}
+            </button>
+          </div>
+
+          <div class="mt-4 space-y-3">
+            <div
+              v-for="(row, index) in rows"
+              :key="row.contactId"
+              class="grid items-end gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-5"
+              :data-testid="`run-line-${index}`"
+            >
+              <label class="inline-flex items-center gap-2 text-sm font-medium">
+                <input
+                  v-model="row.selected"
+                  type="checkbox"
+                  :data-testid="`line-selected-${index}`"
+                  :aria-label="t('payrollEmployeeSelected', { name: employeeName(row.contactId) })"
+                />
+                {{ employeeName(row.contactId) }}
+              </label>
+              <div>
+                <label class="text-sm" :for="`line-hours-${index}`">{{ t('payrollLineHours') }}</label>
+                <input
+                  :id="`line-hours-${index}`"
+                  v-model="row.hours"
+                  :data-testid="`line-hours-${index}`"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                  :disabled="!row.selected"
+                />
+              </div>
+              <div>
+                <label class="text-sm" :for="`line-pay-${index}`">
+                  {{ t('payrollLineRegularPay') }}
+                </label>
+                <input
+                  :id="`line-pay-${index}`"
+                  v-model="row.regularPay"
+                  :data-testid="`line-pay-${index}`"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                  :disabled="!row.selected"
+                />
+              </div>
+              <p class="text-xs text-muted-foreground">{{ t('payrollItemsHint') }}</p>
+            </div>
+          </div>
+        </template>
+
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="save-pay-run"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy || !employees.length"
+            @click="createRun"
+          >
+            {{ t('payrollCreateRun') }}
+          </button>
+          <RouterLink
+            :to="{ name: 'pay-runs', params: { company: slug } }"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          >
+            {{ t('payrollCancel') }}
+          </RouterLink>
+        </div>
+      </section>
+
+      <section v-else-if="mode === 'show' && run" class="mt-6" data-testid="pay-run-detail">
+        <div class="flex flex-wrap items-center gap-3">
+          <span
+            :data-testid="`run-status-${run.id}`"
+            class="rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="statusClass(run.status)"
+          >
+            {{ statusLabel(run.status) }}
+          </span>
+          <span class="text-sm text-muted-foreground">
+            {{ frequencyLabel(run.pay_frequency) }} · {{ run.period_start }} – {{ run.period_end }}
+            · {{ t('payrollColPayDate') }} {{ run.pay_date }}
+          </span>
+        </div>
+
+        <p v-if="run.status === 'draft'" class="mt-3 text-sm text-muted-foreground">
+          {{ t('payrollRunDraftNote') }}
+        </p>
+        <p v-else-if="run.status === 'posted'" class="mt-3 text-sm text-muted-foreground">
+          {{ t('payrollRunPostedNote') }}
+        </p>
+        <p v-else class="mt-3 text-sm text-muted-foreground">{{ t('payrollRunVoidedNote') }}</p>
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-4">
+          <div class="rounded-lg border border-border bg-card p-3">
+            <p class="text-xs text-muted-foreground">{{ t('payrollColGross') }}</p>
+            <p class="mt-1 font-mono tabular-nums">{{ formatCents(run.gross_cents) }}</p>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-3">
+            <p class="text-xs text-muted-foreground">{{ t('payrollColDeductions') }}</p>
+            <p class="mt-1 font-mono tabular-nums">
+              {{ formatCents(run.employee_deductions_cents) }}
+            </p>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-3">
+            <p class="text-xs text-muted-foreground">{{ t('payrollColNet') }}</p>
+            <p class="mt-1 font-mono tabular-nums">{{ formatCents(run.net_cents) }}</p>
+          </div>
+          <div class="rounded-lg border border-border bg-card p-3">
+            <p class="text-xs text-muted-foreground">{{ t('payrollColEmployer') }}</p>
+            <p class="mt-1 font-mono tabular-nums">
+              {{ formatCents(run.employer_contributions_cents) }}
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-6 flex flex-wrap gap-2">
+          <button
+            v-if="run.status === 'draft' || run.status === 'calculated'"
+            type="button"
+            data-testid="recalculate-run"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+            @click="recalculate"
+          >
+            {{ t('payrollRecalculate') }}
+          </button>
+          <button
+            v-if="run.status === 'draft' || run.status === 'calculated'"
+            type="button"
+            data-testid="post-run"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+            @click="openPosting"
+          >
+            {{ t('payrollPost') }}
+          </button>
+          <button
+            v-if="run.status === 'draft' || run.status === 'calculated' || run.status === 'posted'"
+            type="button"
+            data-testid="void-run"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive disabled:opacity-60"
+            :disabled="busy"
+            @click="voidRun(run)"
+          >
+            {{ t('payrollVoid') }}
+          </button>
+        </div>
+
+        <form
+          v-if="postingOpen"
+          class="mt-6 rounded-lg border border-border bg-card p-5"
+          data-testid="post-run-form"
+          @submit.prevent="submitPosting"
+        >
+          <h2 class="text-lg font-semibold">{{ t('payrollPostHeading', { no: run.pay_run_no }) }}</h2>
+          <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label class="text-sm font-medium" for="post-wages">{{ t('payrollWagesAccount') }}</label>
+              <select
+                id="post-wages"
+                v-model.number="postWages"
+                data-testid="post-wages"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
+                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-employer-tax">
+                {{ t('payrollEmployerTaxAccount') }}
+              </label>
+              <select
+                id="post-employer-tax"
+                v-model.number="postEmployerTax"
+                data-testid="post-employer-tax"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
+                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-cpp">{{ t('payrollCppPayable') }}</label>
+              <select
+                id="post-cpp"
+                v-model.number="postCpp"
+                data-testid="post-cpp"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-qpp">{{ t('payrollQppPayable') }}</label>
+              <select
+                id="post-qpp"
+                v-model.number="postQpp"
+                data-testid="post-qpp"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-ei">{{ t('payrollEiPayable') }}</label>
+              <select
+                id="post-ei"
+                v-model.number="postEi"
+                data-testid="post-ei"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-qpip">{{ t('payrollQpipPayable') }}</label>
+              <select
+                id="post-qpip"
+                v-model.number="postQpip"
+                data-testid="post-qpip"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-income-tax">
+                {{ t('payrollIncomeTaxPayable') }}
+              </label>
+              <select
+                id="post-income-tax"
+                v-model.number="postIncomeTax"
+                data-testid="post-income-tax"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-quebec-tax">
+                {{ t('payrollQuebecTaxPayable') }}
+              </label>
+              <select
+                id="post-quebec-tax"
+                v-model.number="postQuebecTax"
+                data-testid="post-quebec-tax"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountNone') }}</option>
+                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="post-clearing">
+                {{ t('payrollNetPayClearing') }}
+              </label>
+              <select
+                id="post-clearing"
+                v-model.number="postClearing"
+                data-testid="post-clearing"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
+                <option v-for="account in clearingAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="confirm-post-run"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('payrollConfirmPost') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-post-run"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closePosting"
+            >
+              {{ t('payrollCancel') }}
+            </button>
+          </div>
+        </form>
+
+        <h2 class="mt-8 text-lg font-semibold">{{ t('payrollRunCalcPreview') }}</h2>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollRunPreviewNote') }}</p>
+        <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="w-full text-left text-sm" data-testid="pay-run-lines">
+            <thead class="bg-muted">
+              <tr>
+                <th class="px-3 py-2 font-medium">{{ t('payrollLineEmployee') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('payrollColProvince') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollLineHours') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollLineRegularPay') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColVacation') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColGross') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipCpp') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQpp') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipEi') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQpip') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipIncomeTax') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollSlipQuebecTax') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColNet') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in run.items"
+                :key="item.id"
+                class="border-t border-border"
+                :data-testid="`run-line-row-${item.contact_id}`"
+              >
+                <td class="px-3 py-2 font-medium">{{ employeeName(item.contact_id) }}</td>
+                <td class="px-3 py-2">{{ provinceLabel(item.province) }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ item.hours }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.regular_pay_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.vacation_pay_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.gross_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.cpp_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.qpp_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.ei_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.qpip_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.federal_tax_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.quebec_tax_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  {{ formatCents(item.net_pay_cents) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p
+        v-else-if="mode === 'show'"
+        class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+        data-testid="pay-run-missing"
+      >
+        {{ t('payrollNoRunsFiltered') }}
+      </p>
+    </template>
+  </AppShell>
+</template>

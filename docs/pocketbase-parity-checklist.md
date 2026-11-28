@@ -91,11 +91,12 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
 - [x] Staff CRUD for recurring invoice and bill schedules, with tenant validation and draft-only bills.
 - [x] Recurring invoice and bill staff screens (`web.recurring.*`): list, create, edit, show, pause/resume and delete.
-- [ ] Manual recurring generation, and invoice PDF/portal payment links in automated email.
+- [x] Manual recurring generation ("Generate now") for journal, invoice and bill schedules with the scheduled job's occurrence uniqueness and posting modes, plus generated-entry/document lists and status-only pause/resume.
+- [ ] Invoice PDF and portal payment links in automated email.
 - [x] Foreign invoice and credit-memo rate locks, receipt and refund FX, void reversal and home-currency AR aging.
 - [x] REST v1 `invoices` (including `customer_po`, `sales_rep_id`, `terms_id`, and edit leases), `credit-memos`, `receipts` and `sales-orders` (29 operations, including invoice and credit-memo refunds). Posted invoices, credit memos, and receipts can be edited and reposted in place. Receipt refunds record `refunded_cents`, card refunds, and cheque refunds. Sales orders store items, tax codes, and terms, and fulfillment invoices use the company time zone. Invoice and credit-memo lines store items and primary and secondary tax codes, and posting credits each agency's payable account. `form_style_id` stays refused: there is no form-styles collection. Inventory-tracked items are refused until cost layers can supply a cost of goods sold.
 - [x] Accept negative unit prices on invoice lines (discount lines) when the pre-tax subtotal stays positive, like Laravel's `lines.*.unit_price_cents` (min −999,999,999,999) and InvoiceLineRules. Invoices, bills and sales orders share the same signed Go line validator: a negative line stores a negative subtotal and tax, and invoice/bill posting flips the income or expense leg and both tax legs. REST v1 invoices accept the negative bound and refuse a net credit with `422` on `lines`; REST v1 bills and sales orders keep Laravel's `min:0` request rule while their save actions accept dated discounts from the staff screen.
-- [ ] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections.
+- [x] Soft-delete draft documents (`deleted_at`) instead of removing the row, and filter `deleted_at` in every reader of those collections. Invoice, credit-memo, receipt, bill, bill-payment, sales-order and transfer drafts keep their numbers; staff lists, REST v1, aging, applications, fulfillment, leases, integrity and QuickBooks reconstruction ignore them.
 
 ## 6. Purchasing and AP (item 34)
 
@@ -133,7 +134,8 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 
 ## 9. Payroll and employee portal (item 37)
 
-- [ ] Payroll schedules, time-entry integration, time-off policies and requests, and staff payroll screens (`web.payroll.*`, `web.pay-runs.*`, `web.payroll-schedules.*`, `web.time-*`).
+- [x] Staff payroll screens: pay-run list, create and calculated preview with post/void, employee profiles with recurring items and masked SIN, remittances, and T4/RL-1/ROE download (`web.payroll.*`, `web.pay-runs.*`).
+- [ ] Payroll schedules, time-entry integration, time-off policies and requests (`web.payroll-schedules.*`, `web.time-*`).
 - [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
 - [x] Provincial and Québec statutory calculations match the Laravel verification matrix across all 117 cases.
 - [x] Staff profile and recurring item saves, manual earnings, year-to-date limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
@@ -158,6 +160,9 @@ Reconciliation, statement import (CSV/OFX/QFX/QBO/XLSX), rules, match/commit, re
 
 Trial balance, aging and accrual financial statements are available. Staff Profit and Loss and Balance Sheet APIs support prior-period and prior-year comparisons.
 
+- [x] Staff Report Center catalog and shared report parameters, table output, and drill-through.
+- [x] Staff General Ledger, Transactions, cash and accrual Income Statement, Cash Flow, Cash on Hand, AR/AP aging and open documents, Inventory Stock Status, and Sales Tax report APIs with Laravel golden comparisons. The same oracle verifies the existing Inventory Valuation API and the new Payroll Register.
+- [x] Staff Sales by Rep and its account/document drill-through. The Laravel oracle also covers the available document types in customer, item, and vendor reports.
 - [ ] Port the rest of the report catalog: 57 report routes covering sales, purchases, GL, cash flow, budget, inventory, payroll and statutory. Include comparisons, filters, cash/accrual modes and drill-through (`web.reports.*`; `fixtures.reports-golden`).
 - [ ] Memorized reports, favourites, report groups, management packages and consolidated multi-company groups (`web.report-groups.*`, `export.management-package-pdf`, `export.memorized-group-zip`).
 - [ ] Scheduled report email (`job.*.reports.send-scheduled`).

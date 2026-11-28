@@ -49,6 +49,7 @@ const salesOrderSelect = `
 	INNER JOIN contacts AS c ON c.id = so.contact AND c.company = so.company
 	LEFT JOIN payment_terms AS terms ON terms.id = so.terms AND terms.company = so.company
 	WHERE so.company = {:company}
+	  AND (so.deleted_at = '' OR so.deleted_at IS NULL)
 `
 
 type salesOrderLineResource struct {
@@ -147,7 +148,7 @@ func listSalesOrders(e *core.RequestEvent, app core.App, tenant *access.Authoriz
 	rows := make([]salesOrderRow, 0)
 	var resources []salesOrderResource
 	err := app.RunInTransaction(func(txApp core.App) error {
-		if err := txApp.DB().NewQuery("SELECT COUNT(*) FROM sales_orders AS so WHERE so.company = {:company}" + filterSQL).
+		if err := txApp.DB().NewQuery("SELECT COUNT(*) FROM sales_orders AS so WHERE so.company = {:company} AND (so.deleted_at = '' OR so.deleted_at IS NULL)" + filterSQL).
 			Bind(params).WithContext(e.Request.Context()).Row(&pager.total); err != nil {
 			return err
 		}
@@ -352,6 +353,9 @@ func salesOrderRecord(app core.App, companyID string, id int64) (*core.Record, e
 			return nil, access.ErrCrossTenantRecord
 		}
 		return nil, err
+	}
+	if rec.GetString("deleted_at") != "" {
+		return nil, access.ErrCrossTenantRecord
 	}
 	return rec, nil
 }

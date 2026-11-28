@@ -117,6 +117,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700203_phase4_sales_purchase_transfers.go",
 		"1795700204_phase4_document_repost_refunds.go",
 		"1795700205_phase4_credit_memo_line_tax.go",
+		"1795700206_phase4_recurring_edit_locks.go",
+		"1795700207_phase4_draft_soft_deletes.go",
 		"1795700300_phase4_journal_entry_templates.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
@@ -349,6 +351,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	}
 	if !slices.Equal(revertedPhase4, []string{
 		"1795700300_phase4_journal_entry_templates.go",
+		"1795700207_phase4_draft_soft_deletes.go",
+		"1795700206_phase4_recurring_edit_locks.go",
 		"1795700205_phase4_credit_memo_line_tax.go",
 		"1795700204_phase4_document_repost_refunds.go",
 		"1795700203_phase4_sales_purchase_transfers.go",

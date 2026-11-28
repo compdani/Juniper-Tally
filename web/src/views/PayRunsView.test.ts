@@ -1,0 +1,412 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { AccountSummary } from '@/accounting/api'
+import type { ContactRecord } from '@/contacts/api'
+import { en } from '@/i18n/en'
+import {
+  PayrollApiError,
+  type PayRunItemResult,
+  type PayRunResult,
+  type PayrollApi,
+  type PayrollChequeSummary,
+} from '@/payroll/api'
+import PayRunsView from './PayRunsView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function account(
+  id: number,
+  code: string,
+  name: string,
+  type: string,
+  subtype: string,
+): AccountSummary {
+  return {
+    id,
+    parent_id: 0,
+    code,
+    name,
+    type,
+    subtype,
+    normal_balance: type === 'asset' || type === 'expense' ? 'debit' : 'credit',
+    description: '',
+    active: true,
+    system: false,
+    balance_cents: 0,
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+const ACCOUNTS = [
+  account(10, '1000', 'Chequing', 'asset', 'bank'),
+  account(40, '5000', 'Wages expense', 'expense', 'expense'),
+  account(41, '5010', 'Employer taxes', 'expense', 'expense'),
+  account(50, '2100', 'CPP payable', 'liability', 'liability'),
+  account(51, '2110', 'EI payable', 'liability', 'liability'),
+  account(52, '2120', 'Income tax payable', 'liability', 'liability'),
+]
+
+function contact(id: number, displayName: string): ContactRecord {
+  return {
+    id,
+    display_name: displayName,
+    company_name: '',
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    tax_number: '',
+    is_customer: false,
+    is_vendor: false,
+    is_employee: true,
+    billing_line1: '',
+    billing_line2: '',
+    billing_city: '',
+    billing_region: '',
+    billing_postal_code: '',
+    billing_country: 'CA',
+    shipping_line1: '',
+    shipping_line2: '',
+    shipping_city: '',
+    shipping_region: '',
+    shipping_postal_code: '',
+    shipping_country: 'CA',
+    notes: '',
+    active: true,
+    created: '2026-01-01 00:00:00.000Z',
+    updated: '2026-01-01 00:00:00.000Z',
+  }
+}
+
+function line(contactId: number, overrides: Partial<PayRunItemResult> = {}): PayRunItemResult {
+  return {
+    id: contactId * 10,
+    contact_id: contactId,
+    province: 'ON',
+    hours: '80',
+    regular_pay_cents: 300000,
+    vacation_pay_cents: 12000,
+    gross_cents: 312000,
+    cpp_cents: 12000,
+    cpp2_cents: 0,
+    qpp_cents: 0,
+    qpp2_cents: 0,
+    ei_cents: 5000,
+    qpip_cents: 0,
+    federal_tax_cents: 40000,
+    provincial_tax_cents: 18000,
+    quebec_tax_cents: 0,
+    net_pay_cents: 237000,
+    employer_cpp_cents: 12000,
+    employer_cpp2_cents: 0,
+    employer_qpp_cents: 0,
+    employer_qpp2_cents: 0,
+    employer_ei_cents: 7000,
+    employer_qpip_cents: 0,
+    ...overrides,
+  }
+}
+
+function payRun(id: number, overrides: Partial<PayRunResult> = {}): PayRunResult {
+  return {
+    id,
+    pay_run_no: `PR-${String(id).padStart(6, '0')}`,
+    pay_frequency: 'biweekly',
+    period_start: '2026-03-01',
+    period_end: '2026-03-14',
+    pay_date: '2026-03-20',
+    status: 'draft',
+    gross_cents: 400000,
+    employee_deductions_cents: 80000,
+    net_cents: 320000,
+    employer_contributions_cents: 30000,
+    updated: '2026-03-20 00:00:00.000Z',
+    items: [line(22), line(23, { net_pay_cents: 250000 })],
+    ...overrides,
+  }
+}
+
+function cheque(overrides: Partial<PayrollChequeSummary> = {}): PayrollChequeSummary {
+  return {
+    id: 5,
+    cheque_no: '1001',
+    cheque_date: '2026-03-20',
+    status: 'issued',
+    payee_name: 'Ada Lovelace',
+    amount_cents: 237000,
+    ...overrides,
+  }
+}
+
+function makeFake() {
+  let runs: PayRunResult[] = [
+    payRun(1),
+    payRun(2, { status: 'posted' }),
+    payRun(3, { status: 'voided' }),
+  ]
+  let cheques: PayrollChequeSummary[] = [cheque()]
+  const listPayRuns = vi.fn(async () => ({ items: runs }))
+  const listPayrollCheques = vi.fn(async () => ({ items: cheques }))
+  const getPayRun = vi.fn(async (_slug: string, id: number) => {
+    const found = runs.find((item) => item.id === id)
+    return found ?? payRun(id)
+  })
+  const createPayRun = vi.fn(async () => payRun(9))
+  const recalculatePayRun = vi.fn(async (_slug: string, id: number) =>
+    payRun(id, { status: 'calculated' }),
+  )
+  const postPayRun = vi.fn(async (_slug: string, id: number) =>
+    payRun(id, { status: 'posted' }),
+  )
+  const voidPayRun = vi.fn(async (_slug: string, id: number) => {
+    const result = payRun(id, { status: 'voided' })
+    runs = runs.map((item) => (item.id === id ? result : item))
+    return result
+  })
+  const voidPayrollCheque = vi.fn(async () => {
+    cheques = cheques.map((item) => ({ ...item, status: 'voided' }))
+  })
+
+  const api = {
+    listPayRuns,
+    listPayrollCheques,
+    getPayRun,
+    createPayRun,
+    recalculatePayRun,
+    postPayRun,
+    voidPayRun,
+    voidPayrollCheque,
+    saveEmployeePayrollProfile: vi.fn(),
+    listEmployeeProfiles: vi.fn(),
+    getEmployeeProfile: vi.fn(),
+    listPayrollRecurringItems: vi.fn(),
+    savePayrollRecurringItems: vi.fn(),
+    listPayrollRemittances: vi.fn(),
+    createPayrollRemittance: vi.fn(),
+    voidPayrollRemittance: vi.fn(),
+    getPayrollRemittancePreview: vi.fn(),
+    getPayrollSlips: vi.fn(),
+    setPayrollSlipsFinalized: vi.fn(),
+    downloadPayrollSlipXml: vi.fn(),
+    getPayrollROE: vi.fn(),
+    downloadPayrollROEXml: vi.fn(),
+    listTaxAgencies: vi.fn(),
+    createTaxAgency: vi.fn(),
+    listTaxCodes: vi.fn(),
+    createTaxCode: vi.fn(),
+    listTaxReturns: vi.fn(),
+    createTaxReturn: vi.fn(),
+    fileTaxReturn: vi.fn(),
+    voidTaxReturn: vi.fn(),
+    getCCASchedule: vi.fn(),
+  } as unknown as PayrollApi
+
+  const accounts = { listAllAccounts: vi.fn(async () => ACCOUNTS) }
+  const contacts = {
+    listContacts: vi.fn(async () => ({
+      items: [contact(22, 'Ada Lovelace'), contact(23, 'Grace Hopper')],
+      next_after: null,
+    })),
+  }
+
+  return {
+    api,
+    accounts,
+    contacts,
+    listPayRuns,
+    listPayrollCheques,
+    getPayRun,
+    createPayRun,
+    recalculatePayRun,
+    postPayRun,
+    voidPayRun,
+    voidPayrollCheque,
+  }
+}
+
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/pay-runs') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/payroll', name: 'payroll', component: { template: '<div />' } },
+      { path: '/:company/pay-runs', name: 'pay-runs', component: PayRunsView },
+      { path: '/:company/pay-runs/create', name: 'pay-runs-create', component: PayRunsView },
+      { path: '/:company/pay-runs/:id', name: 'pay-runs-show', component: PayRunsView },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(PayRunsView, {
+    props: { api: fake.api, accounts: fake.accounts, contacts: fake.contacts },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('PayRunsView', () => {
+  it('lists pay runs and payroll cheques with status and totals', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.listPayRuns).toHaveBeenCalledWith('acme')
+    expect(fake.listPayrollCheques).toHaveBeenCalledWith('acme')
+
+    const table = wrapper.get('[data-testid="pay-run-table"]').text()
+    expect(table).toContain('PR-000001')
+    expect(table).toContain('2026-03-01 – 2026-03-14')
+    expect(wrapper.get('[data-testid="run-status-1"]').text()).toBe('Draft')
+    expect(wrapper.get('[data-testid="run-status-2"]').text()).toBe('Posted')
+    expect(wrapper.get('[data-testid="run-status-3"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="run-gross-1"]').text()).toBe('4,000.00')
+    expect(wrapper.get('[data-testid="run-net-1"]').text()).toBe('3,200.00')
+
+    expect(wrapper.get('[data-testid="payroll-cheque-row-5"]').text()).toContain('Ada Lovelace')
+    expect(wrapper.get('[data-testid="payroll-cheque-row-5"]').text()).toContain('2,370.00')
+  })
+
+  it('filters by status and voids a run and a cheque', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="run-status-filter"]').setValue('posted')
+    expect(wrapper.find('[data-testid="pay-run-row-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pay-run-row-2"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="run-status-filter"]').setValue('')
+    await wrapper.get('[data-testid="void-run-2"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.voidPayRun).toHaveBeenCalledWith('acme', 2)
+    expect(wrapper.get('[role="status"]').text()).toContain('PR-000002')
+
+    await wrapper.get('[data-testid="void-cheque-5"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.voidPayrollCheque).toHaveBeenCalledWith('acme', 5)
+    expect(wrapper.get('[role="status"]').text()).toContain('Payroll cheque voided.')
+  })
+
+  it('creates a pay run from selected employees and opens the calculated preview', async () => {
+    const fake = makeFake()
+    const { wrapper, router } = await mountView(fake, '/acme/pay-runs/create')
+
+    await wrapper.get('[data-testid="run-frequency"]').setValue('monthly')
+    await wrapper.get('[data-testid="run-period-start"]').setValue('2026-04-01')
+    await wrapper.get('[data-testid="run-period-end"]').setValue('2026-04-30')
+    await wrapper.get('[data-testid="run-pay-date"]').setValue('2026-05-05')
+    await wrapper.get('[data-testid="line-selected-0"]').setValue(true)
+    await wrapper.get('[data-testid="line-hours-0"]').setValue('80')
+    await wrapper.get('[data-testid="line-selected-1"]').setValue(true)
+    await wrapper.get('[data-testid="line-pay-1"]').setValue('2000.00')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="save-pay-run"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createPayRun).toHaveBeenCalledWith('acme', {
+      pay_frequency: 'monthly',
+      period_start: '2026-04-01',
+      period_end: '2026-04-30',
+      pay_date: '2026-05-05',
+      items: [
+        { contact_id: 22, hours: '80' },
+        { contact_id: 23, regular_pay_cents: 200000 },
+      ],
+    })
+    expect(router.currentRoute.value.name).toBe('pay-runs-show')
+    expect(fake.getPayRun).toHaveBeenCalledWith('acme', 9)
+    expect(wrapper.find('[data-testid="pay-run-detail"]').exists()).toBe(true)
+  })
+
+  it('requires selected employees and valid dates before calculating', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/create')
+
+    await wrapper.get('[data-testid="run-period-start"]').setValue('2026-04-01')
+    await wrapper.get('[data-testid="run-period-end"]').setValue('2026-04-30')
+    await wrapper.get('[data-testid="save-pay-run"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.createPayRun).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Add at least one employee')
+  })
+
+  it('previews calculated earnings and deductions, recalculates, posts and voids', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/1')
+
+    const row = wrapper.get('[data-testid="run-line-row-22"]').text()
+    expect(row).toContain('Ada Lovelace')
+    expect(row).toContain('3,000.00')
+    expect(row).toContain('120.00')
+    expect(row).toContain('2,370.00')
+
+    await wrapper.get('[data-testid="recalculate-run"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.recalculatePayRun).toHaveBeenCalledWith(
+      'acme',
+      1,
+      expect.objectContaining({
+        pay_run_no: 'PR-000001',
+        pay_frequency: 'biweekly',
+        items: [
+          { contact_id: 22, hours: '80', regular_pay_cents: 300000 },
+          { contact_id: 23, hours: '80', regular_pay_cents: 300000 },
+        ],
+      }),
+    )
+    expect(wrapper.get('[role="status"]').text()).toContain('recalculated')
+
+    await wrapper.get('[data-testid="post-run"]').trigger('click')
+    await wrapper.get('[data-testid="post-wages"]').setValue('40')
+    await wrapper.get('[data-testid="post-employer-tax"]').setValue('41')
+    await wrapper.get('[data-testid="post-cpp"]').setValue('50')
+    await wrapper.get('[data-testid="post-income-tax"]').setValue('52')
+    await wrapper.get('[data-testid="post-clearing"]').setValue('10')
+    await wrapper.get('[data-testid="post-run-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.postPayRun).toHaveBeenCalledWith('acme', 1, {
+      wages_expense_account_id: 40,
+      employer_tax_expense_account_id: 41,
+      cpp_payable_account_id: 50,
+      income_tax_payable_account_id: 52,
+      net_pay_clearing_account_id: 10,
+    })
+    expect(wrapper.find('[data-testid="post-run-form"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="void-run"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.voidPayRun).toHaveBeenCalledWith('acme', 1)
+    expect(wrapper.get('[role="status"]').text()).toContain('PR-000001')
+  })
+
+  it('shows the server message when an action conflicts', async () => {
+    const fake = makeFake()
+    fake.postPayRun.mockRejectedValueOnce(
+      new PayrollApiError(409, 'The pay run was already posted.'),
+    )
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/1')
+
+    await wrapper.get('[data-testid="post-run"]').trigger('click')
+    await wrapper.get('[data-testid="post-run-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('The pay run was already posted.')
+    expect(wrapper.find('[data-testid="post-run-form"]').exists()).toBe(true)
+  })
+})

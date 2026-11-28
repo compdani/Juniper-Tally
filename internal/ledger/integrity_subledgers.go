@@ -26,7 +26,9 @@ func subledgerIntegrityIssues(ctx context.Context, tx core.App, company string) 
 			SELECT a.id, a.public_id
 			FROM %[1]s a
 			LEFT JOIN %[2]s src ON src.id = a.%[3]s AND src.company = a.company
+			  AND (src.deleted_at = '' OR src.deleted_at IS NULL)
 			LEFT JOIN %[4]s dest ON dest.id = a.%[5]s AND dest.company = a.company
+			  AND (dest.deleted_at = '' OR dest.deleted_at IS NULL)
 			WHERE a.company = {:company}
 			  AND (src.id IS NULL OR dest.id IS NULL OR src.contact != dest.contact
 			       OR a.amount_cents IS NULL OR CAST(a.amount_cents AS INTEGER) != a.amount_cents

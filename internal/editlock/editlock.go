@@ -73,6 +73,13 @@ const (
 	ResourceTransfers        = "transfers"
 	ResourceJournalTemplates = "journal_entry_templates"
 	ResourceTaxReturns       = "tax_returns"
+	// ResourceRecurringJournals is the recurring journal-entry schedule lease.
+	// The staff editor, show actions, and delete take it.
+	ResourceRecurringJournals = "recurring_journal_entries"
+	// ResourceRecurringDocuments is the recurring invoice/bill schedule lease.
+	// Invoice schedules need the customers section and bill schedules need
+	// vendors, so the lease narrows by the stored document_kind.
+	ResourceRecurringDocuments = "recurring_documents"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -121,6 +128,8 @@ func SupportedResources() []string {
 		ResourceBills,
 		ResourceBillPayments,
 		ResourceTransfers,
+		ResourceRecurringJournals,
+		ResourceRecurringDocuments,
 	}
 }
 
@@ -132,7 +141,8 @@ func Supports(resource string) bool {
 		ResourceContacts, ResourceDeposits, ResourceCheques, ResourceItems, ResourceAssets,
 		ResourceExpenses, ResourceInvoices, ResourceCreditMemos,
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
-		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns:
+		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
+		ResourceRecurringJournals, ResourceRecurringDocuments:
 		return true
 	default:
 		return false
@@ -187,6 +197,10 @@ func Noun(resource string) string {
 		return "bill payment"
 	case ResourceTransfers:
 		return "transfer"
+	case ResourceRecurringJournals:
+		return "recurring journal schedule"
+	case ResourceRecurringDocuments:
+		return "recurring document schedule"
 	default:
 		return "record"
 	}
@@ -277,6 +291,13 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionVendors}, true
 	case ResourceTransfers:
 		return []auth.Section{auth.SectionBanking}, true
+	case ResourceRecurringJournals:
+		return []auth.Section{auth.SectionAccounting}, true
+	case ResourceRecurringDocuments:
+		// Invoice schedules open from customers and bill schedules from
+		// vendors. recurringDocumentSectionPermitted narrows the record's
+		// document_kind to one of these.
+		return []auth.Section{auth.SectionCustomers, auth.SectionVendors}, true
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
 		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems:
 		return []auth.Section{auth.SectionLists}, true

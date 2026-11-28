@@ -14,6 +14,8 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { useServerEditLock } from '@/editlock/useEditLock'
+import type { EditLocksApi } from '@/editlock/api'
 import {
   journalTemplatesApi,
   type JournalTemplatesApi,
@@ -23,6 +25,7 @@ import {
   recurringApi,
   RecurringApiError,
   type RecurringApi,
+  type RecurringGeneratedJournal,
   type RecurringJournal,
   type RecurringJournalInput,
   type RecurrenceDayAnchor,
@@ -34,10 +37,9 @@ const props = defineProps<{
   api?: RecurringApi
   accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
   templatesApi?: Pick<JournalTemplatesApi, 'list' | 'get'>
+  locks?: EditLocksApi
 }>()
 
-// internal/editlock has no recurring-journal resource, so this editor cannot
-// take a staff lease. Saves send the projection's `updated` as expected_updated.
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const templatesApi = props.templatesApi ?? journalTemplatesApi
@@ -49,6 +51,13 @@ const slug = computed(() => (typeof route.params.company === 'string' ? route.pa
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
+const lock = useServerEditLock({
+  locks: props.locks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('recurringUnexpectedError')
+  },
+})
+
 const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
   if (route.name === 'recurring-journal-create') return 'create'
   if (route.name === 'recurring-journal-edit') return 'edit'
@@ -58,6 +67,7 @@ const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
 
 const journals = ref<RecurringJournal[]>([])
 const detail = ref<RecurringJournal | null>(null)
+const generated = ref<RecurringGeneratedJournal[]>([])
 const accounts = ref<AccountSummary[]>([])
 const templates = ref<JournalTemplateSummary[]>([])
 const loading = ref(true)
@@ -217,6 +227,17 @@ function statusClass(record: RecurringJournal): string {
   return 'bg-emerald-500/10 text-emerald-700'
 }
 
+function generatedStatusLabel(status: RecurringGeneratedJournal['status']): string {
+  switch (status) {
+    case 'posted':
+      return t('recurringGeneratedPosted')
+    case 'voided':
+      return t('recurringGeneratedVoided')
+    default:
+      return t('recurringGeneratedDraft')
+  }
+}
+
 const visibleJournals = computed(() =>
   journals.value.slice().sort((a, b) => {
     if (a.is_active !== b.is_active) return a.is_active ? -1 : 1
@@ -264,6 +285,16 @@ async function loadList(): Promise<void> {
   }
 }
 
+async function loadGenerated(id: string): Promise<void> {
+  generated.value = []
+  try {
+    const response = await api.listGeneratedJournal(slug.value, id)
+    generated.value = response.items
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
 async function loadDetail(id: string): Promise<void> {
   loading.value = true
   loadError.value = ''
@@ -273,6 +304,19 @@ async function loadDetail(id: string): Promise<void> {
     detail.value = record
     if (mode.value === 'edit') {
       fillForm(record)
+    }
+    const claimed = await lock.begin(
+      slug.value,
+      'recurring_journal_entries',
+      record.record_id || record.id,
+    )
+    if (!claimed) {
+      errorText.value = lock.message.value || t('editLockExpired')
+    }
+    if (mode.value === 'show') {
+      await loadGenerated(id)
+    } else {
+      generated.value = []
     }
   } catch (err) {
     loadError.value = describe(err)
@@ -380,31 +424,6 @@ function buildPayload(extra: Partial<RecurringJournalInput> = {}): RecurringJour
   }
 }
 
-function recordPayload(
-  record: RecurringJournal,
-  extra: Partial<RecurringJournalInput> = {},
-): RecurringJournalInput {
-  return {
-    name: record.name,
-    memo: record.memo,
-    frequency: record.frequency,
-    day_anchor: record.day_anchor,
-    day_of_month: record.day_of_month,
-    start_date: record.start_date,
-    end_type: record.end_type,
-    end_date: record.end_date,
-    max_occurrences: record.max_occurrences,
-    lines: record.lines.map((line) => ({
-      account_id: line.account_id,
-      debit_cents: line.debit_cents,
-      credit_cents: line.credit_cents,
-      memo: line.memo ?? '',
-      ...(line.contact_id ? { contact_id: line.contact_id } : {}),
-    })),
-    ...extra,
-  }
-}
-
 async function save(): Promise<void> {
   errorText.value = ''
   statusText.value = ''
@@ -416,10 +435,15 @@ async function save(): Promise<void> {
   busy.value = true
   try {
     if (mode.value === 'edit' && detail.value) {
-      detail.value = await api.updateJournal(slug.value, detail.value.id, {
-        ...buildPayload(),
-        expected_updated: detail.value.updated,
-      })
+      detail.value = await api.updateJournal(
+        slug.value,
+        detail.value.id,
+        {
+          ...buildPayload(),
+          expected_updated: detail.value.updated,
+        },
+        lock.credentials.value,
+      )
       statusText.value = t('recurringJournalsSaved')
       await router.push({
         name: 'recurring-journal-show',
@@ -447,13 +471,31 @@ async function setActive(active: boolean): Promise<void> {
   errorText.value = ''
   statusText.value = ''
   try {
-    const updated = await api.updateJournal(slug.value, record.id, {
-      ...recordPayload(record),
-      is_active: active,
-      expected_updated: record.updated,
-    })
+    const updated = active
+      ? await api.resumeJournal(slug.value, record.id, lock.credentials.value)
+      : await api.pauseJournal(slug.value, record.id, lock.credentials.value)
     detail.value = updated
     statusText.value = active ? t('recurringJournalsResumedToast') : t('recurringJournalsPausedToast')
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function generateNow(): Promise<void> {
+  const record = detail.value
+  if (!record || busy.value) return
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    const result = await api.generateJournal(slug.value, record.id, lock.credentials.value)
+    detail.value = result.schedule as RecurringJournal
+    await loadGenerated(record.id)
+    statusText.value = t('recurringJournalsGeneratedToast', {
+      number: result.generated.id,
+    })
   } catch (err) {
     errorText.value = describe(err)
   } finally {
@@ -468,7 +510,7 @@ async function remove(record: RecurringJournal): Promise<void> {
   busy.value = true
   errorText.value = ''
   try {
-    await api.removeJournal(slug.value, record.id)
+    await api.removeJournal(slug.value, record.id, lock.credentials.value)
     statusText.value = t('recurringJournalsDeleted')
     await router.push({ name: 'recurring-journal', params: { company: slug.value } })
   } catch (err) {
@@ -501,9 +543,11 @@ async function cancel(): Promise<void> {
 }
 
 async function syncFromRoute(): Promise<void> {
+  await lock.release()
   errorText.value = ''
   statusText.value = ''
   loadError.value = ''
+  generated.value = []
   if (mode.value === 'create') {
     resetForm()
     detail.value = null
@@ -559,6 +603,11 @@ watch(
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
+      <Notice
+        v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
+        kind="error"
+        :message="lock.message.value"
+      />
     </div>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">
@@ -898,6 +947,16 @@ watch(
             v-if="detail.is_active"
             type="button"
             class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            data-testid="recurring-journal-generate"
+            :disabled="busy || lock.blocked.value"
+            @click="generateNow"
+          >
+            {{ t('recurringJournalsGenerateNow') }}
+          </button>
+          <button
+            v-if="detail.is_active"
+            type="button"
+            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
             data-testid="recurring-journal-pause"
             :disabled="busy"
             @click="setActive(false)"
@@ -993,6 +1052,42 @@ watch(
               </td>
             </tr>
           </tfoot>
+        </table>
+      </div>
+
+      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        {{ t('recurringJournalsGeneratedTitle') }}
+      </h3>
+      <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="w-full text-sm" data-testid="recurring-journal-generated">
+          <thead class="border-b border-border bg-muted/40">
+            <tr>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedDate') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedNumber') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="entry in generated"
+              :key="entry.id"
+              class="border-t border-border"
+              data-testid="recurring-journal-generated-row"
+            >
+              <td class="px-3 py-2 whitespace-nowrap">{{ entry.entry_date }}</td>
+              <td class="px-3 py-2 font-mono">{{ entry.entry_no }}</td>
+              <td class="px-3 py-2">
+                <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {{ generatedStatusLabel(entry.status) }}
+                </span>
+              </td>
+            </tr>
+            <tr v-if="!generated.length">
+              <td colspan="3" class="px-3 py-6 text-center text-muted-foreground">
+                {{ t('recurringJournalsGeneratedEmpty') }}
+              </td>
+            </tr>
+          </tbody>
         </table>
       </div>
 

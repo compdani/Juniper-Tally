@@ -255,6 +255,9 @@ func salesReceiptPosting(tx core.App, company *core.Record, book *accountBook, r
 		if err != nil {
 			return nil, err
 		}
+		if isRecordSoftDeleted(invoice) {
+			return nil, fmt.Errorf("%w: applied invoice must belong to the receipt customer and currency", ErrInvalidDocument)
+		}
 		if invoice.GetString("company") != company.Id || invoice.GetString("contact") != contact ||
 			effectiveBillCurrency(company, invoice) != currency {
 			return nil, fmt.Errorf("%w: applied invoice must belong to the receipt customer and currency", ErrInvalidDocument)
@@ -336,6 +339,9 @@ func refundSourceRate(tx core.App, company, refund *core.Record, currency string
 		source, err := tx.FindRecordById(ref.collection, id)
 		if err != nil {
 			return "", err
+		}
+		if isRecordSoftDeleted(source) {
+			return "", fmt.Errorf("%w: refund source currency does not match", ErrInvalidDocument)
 		}
 		if source.GetString("company") != company.Id || effectiveBillCurrency(company, source) != currency {
 			return "", fmt.Errorf("%w: refund source currency does not match", ErrInvalidDocument)

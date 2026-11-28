@@ -9,7 +9,17 @@ use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Models\DataMigrationRun;
+use App\Models\EmployeePayrollProfile;
+use App\Models\Invoice;
+use App\Models\Item;
+use App\Models\JournalEntry;
+use App\Models\PayRun;
+use App\Models\PayRunLine;
+use App\Models\StockLayer;
+use App\Models\StockMovement;
+use App\Models\TaxAgency;
 use App\Models\User;
 use App\Services\Migration\ContactLinkBackfiller;
 use App\Services\Migration\ImportContext;
@@ -29,8 +39,11 @@ use App\Services\Migration\SystemAccountMapper;
 use App\Services\Proof\ProofValidator;
 use App\Services\Proof\ScenarioBuilder;
 use App\Services\Reporting\CashBasisCalculator;
+use App\Services\Reporting\InventoryReportBuilder;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
+use App\Services\Reporting\PayrollRegisterCalculator;
 use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\SalesPurchaseReportBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +70,8 @@ final class ScenarioRunner
     private const FULL_HISTORY_IIF_RECONSTRUCTION = 'quickbooks-full-history-iif-reconstruction';
 
     private const REPRESENTATIVE_LEDGER = 'representative-ledger';
+
+    private const STAFF_REPORTS = 'staff-reports';
 
     private const LARGE_IMPORT = 'quickbooks-large-import';
 
@@ -124,6 +139,10 @@ final class ScenarioRunner
                 'quickbooks/full-history-reconstruction/open-bills.csv',
             ],
         ],
+        self::STAFF_REPORTS => [
+            'description' => 'Staff report rows and totals generated from the representative synthetic ledger.',
+            'fixtures' => [],
+        ],
         self::REPRESENTATIVE_LEDGER => [
             'description' => 'Representative three-year ledger built through the existing Save/Post pipeline and validated by the existing ProofValidator, with cash-basis and aging evidence.',
             'fixtures' => [],
@@ -169,6 +188,7 @@ final class ScenarioRunner
                 self::FULL_HISTORY_RECONSTRUCTION => self::quickBooksFullHistoryReconstruction($key, 'csv'),
                 self::FULL_HISTORY_IIF_RECONSTRUCTION => self::quickBooksFullHistoryReconstruction($key, 'iif'),
                 self::REPRESENTATIVE_LEDGER => self::representativeLedger(),
+                self::STAFF_REPORTS => self::staffReports(),
                 self::LARGE_IMPORT => self::largeQuickBooksImport(),
             };
         } finally {
@@ -662,6 +682,241 @@ final class ScenarioRunner
             'aging' => self::aging($company, $conversionDate),
             'row_counts' => self::reconstructionRowCounts($company),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function staffReports(): array
+    {
+        $scenario = app(ScenarioBuilder::class)->buildThreeYearScenario(perYear: 10);
+        $company = $scenario->company;
+        app()->instance('current_company', $company);
+
+        $start = CarbonImmutable::parse('2025-01-15');
+        $end = CarbonImmutable::parse('2025-12-31');
+        $account = Account::query()->where('code', '4000')->sole();
+        $calculator = app(ReportCalculator::class);
+        $all = $calculator->generalLedgerAllAccountsPaginated($start, $end, 25);
+        $single = $calculator->generalLedgerPaginated($account, $start, $end, 25);
+        $transactions = \Livewire\Livewire::new('pages::reports.transactions');
+        $transactions->company = $company;
+        $transactions->startDate = $start->toDateString();
+        $transactions->endDate = $end->toDateString();
+        $transactions->groupBy = 'month';
+        $rows = (new \ReflectionMethod($transactions, 'exportRows'))->invoke($transactions);
+        $transactionRows = iterator_to_array($rows, false);
+        unset($all['paginator'], $single['paginator']);
+
+        $customerDetail = \Livewire\Livewire::new('pages::reports.sales-by-customer-detail');
+        $customerDetail->company = $company;
+        $customerDetail->startDate = $start->toDateString();
+        $customerDetail->endDate = $end->toDateString();
+        $rep = Contact::query()->where('display_name', 'Customer 1')->sole();
+        $repInvoice = Invoice::query()->whereBetween('invoice_date', [$start, $end])->orderBy('invoice_no')->firstOrFail();
+        $repInvoice->forceFill(['sales_rep_id' => $rep->id])->save();
+        $sales = app(SalesPurchaseReportBuilder::class);
+        $withoutKey = static fn (array $row): array => array_diff_key($row, ['key' => true]);
+        $summary = fn (string $group) => $sales->salesByDimension($company, $start, $end, $group);
+        $purchases = fn (string $group) => $sales->purchasesByDimension($company, $start, $end, $group)->map($withoutKey);
+        $cashFlow = $calculator->cashFlow($company, $start, $end, comparison: true);
+        $cashOnHand = \Livewire\Livewire::new('pages::reports.cash-on-hand');
+        $cashOnHand->company = $company;
+        $cashOnHand->asOf = $end->toDateString();
+        $income = \Livewire\Livewire::new('pages::reports.income-statement');
+        $income->company = $company;
+        $income->startDate = $start->toDateString();
+        $income->endDate = $end->toDateString();
+        $income->comparisonBasis = 'prior_year';
+        $incomeAccrual = $income->report();
+        $income->reportBasis = 'cash';
+        $incomeCash = $income->report();
+        $aging = [];
+        foreach (['ar', 'ap'] as $kind) {
+            $page = \Livewire\Livewire::new('pages::reports.'.$kind.'-aging');
+            $page->company = $company;
+            $page->asOf = $end->toDateString();
+            $page->excludeUnappliedCredits = false;
+            $summaryReport = $page->report();
+            $summaryReport['rows'] = array_map(fn (array $row) => array_diff_key($row, ['contact_id' => true]), $summaryReport['rows']);
+            $detailReport = $page->detailReport();
+            foreach ($detailReport['buckets'] as &$bucket) {
+                $bucket['rows'] = array_map(fn (array $row) => array_diff_key($row, ['doc_id' => true, 'contact_id' => true]), $bucket['rows']);
+            }
+            unset($bucket);
+            $detailReport['adjustments'] = array_map(fn (array $row) => array_diff_key($row, ['contact_id' => true]), $detailReport['adjustments']);
+            $aging[$kind] = ['summary' => $summaryReport, 'detail' => $detailReport];
+        }
+        $open = [];
+        foreach (['open-invoices', 'open-bills'] as $key) {
+            $page = \Livewire\Livewire::new('pages::reports.'.$key);
+            $page->company = $company;
+            $page->asOf = $end->toDateString();
+            $report = $page->report();
+            $report['rows'] = array_map(fn (array $row) => array_diff_key($row, ['id' => true, 'contact_id' => true]), $report['rows']);
+            $open[$key] = $report;
+        }
+        // ScenarioBuilder supplies Faker-generated profile fields; pin the
+        // contact-list columns so the report snapshot is reproducible.
+        foreach (Contact::query()->get() as $contact) {
+            $slug = strtolower(str_replace(' ', '-', $contact->display_name));
+            $contact->forceFill([
+                'company_name' => $contact->display_name.' Co.',
+                'email' => $slug.'@example.test',
+                'phone' => '555-0100',
+                'mobile' => null,
+            ])->save();
+        }
+        $lists = [];
+        foreach (['account-list', 'customer-contact-list', 'vendor-contact-list'] as $key) {
+            $page = \Livewire\Livewire::new('pages::reports.'.$key);
+            $page->company = $company;
+            if ($key === 'account-list') {
+                $page->asOf = $end->toDateString();
+            }
+            $lists[$key] = array_map(fn (array $row) => array_diff_key($row, ['id' => true]), $page->rows());
+        }
+
+        $reports = [
+            'range' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
+            'account_code' => $account->code,
+            'general_ledger' => $all,
+            'single_account' => $single,
+            'transactions' => $transactionRows,
+            'sales_rep_fixture' => ['name' => $rep->display_name, 'invoice' => $repInvoice->invoice_no],
+            'sales_by_customer' => $summary('contact')->map($withoutKey),
+            'sales_by_item' => $summary('item')->map($withoutKey),
+            'sales_by_rep' => $summary('sales_rep')->map($withoutKey),
+            'sales_by_customer_detail' => $customerDetail->rows()->map(fn (array $row) => array_diff_key($row, ['contact_id' => true])),
+            'sales_by_rep_detail' => $sales->salesByRepDetail($company, $start, $end, $rep->id)->map(fn ($row) => [
+                'account_code' => $row->accountCode, 'account_name' => $row->accountName,
+                'date' => $row->docDate, 'type' => $row->docType, 'no' => $row->docNo,
+                'contact' => $row->contact, 'amount_cents' => $row->amountCents,
+            ]),
+            'purchases_by_vendor' => $purchases('contact'),
+            'purchases_by_item' => $purchases('item'),
+            'cash_flow' => self::statementEvidence($cashFlow),
+            'cash_on_hand' => array_map(fn (array $row) => array_diff_key($row, ['id' => true]), $cashOnHand->rows()),
+            'income_accrual' => self::statementEvidence($incomeAccrual),
+            'income_cash' => self::statementEvidence($incomeCash),
+            'aging' => $aging,
+            'open_documents' => $open,
+            'inventory_reports' => self::inventoryReportEvidence($company, $end),
+            'payroll_register' => self::payrollRegisterEvidence($company, $start, $end),
+            'sales_tax' => self::salesTaxEvidence($company, $start, $end),
+            'lists' => $lists,
+        ];
+
+        // Laravel reports contain Collections and quantities typed as float
+        // even when their wire representation is an integer.
+        return json_decode(json_encode($reports, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private static function salesTaxEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $payable = Account::query()->where('subtype', 'tax_payable')->orderBy('code')->firstOrFail();
+        $agency = TaxAgency::create([
+            'company_id' => $company->id, 'name' => 'Oracle GST', 'payable_account_id' => $payable->id,
+        ]);
+        $income = Account::query()->where('code', '4000')->sole();
+        $bank = Account::query()->where('code', '1000')->sole();
+        $expense = Account::query()->where('code', '6000')->sole();
+        $post = function (string $number, ?string $source, Account $offset, int $amount, bool $posted) use ($company, $end, $payable): void {
+            $entry = JournalEntry::create([
+                'company_id' => $company->id, 'entry_no' => $number, 'entry_date' => $end->toDateString(),
+                'source_type' => $source, 'is_posted' => $posted,
+            ]);
+            foreach ([[$payable, $amount], [$offset, -$amount]] as $i => [$account, $signed]) {
+                $entry->lines()->create([
+                    'account_id' => $account->id, 'line_order' => $i,
+                    'debit_cents' => max(0, -$signed), 'credit_cents' => max(0, $signed),
+                ]);
+            }
+        };
+        $post('TAX-1', null, $income, 1203, true);
+        $post('TAX-2', null, $expense, -401, true);
+        $post('TAX-3', null, $bank, -202, true);
+        $post('TAX-4', null, $income, 999, false);
+        $calculator = app(ReportCalculator::class);
+        $tax = $calculator->salesTaxForAgency($agency, $start, $end);
+        $lines = $calculator->salesTaxLines($agency, $start, $end)->where('bucket', 'collected')->values();
+
+        return [
+            'summary' => ['agency' => $agency->name, 'payable_account' => $payable->code.' — '.$payable->name] + $tax,
+            'drill' => $lines->map(fn (array $row) => [
+                'entry_date' => $row['entry_date']->toDateString(), 'entry_no' => $row['entry_no'],
+                'document' => $row['doc_label'], 'amount_cents' => $row['amount_cents'],
+                'balance_effect_cents' => $row['balance_effect_cents'],
+            ]),
+        ];
+    }
+
+    private static function inventoryReportEvidence(Company $company, CarbonImmutable $date): array
+    {
+        $item = Item::factory()->create([
+            'company_id' => $company->id, 'name' => 'Oracle Widget', 'sku' => 'WIDGET',
+            'track_inventory' => true, 'qty_on_hand_cached' => 6, 'reorder_point' => 10,
+            'unit_cost_cents_cached' => 267,
+        ]);
+        foreach ([[4, 250], [2, 300]] as [$quantity, $cost]) {
+            $movement = StockMovement::create([
+                'company_id' => $company->id, 'item_id' => $item->id, 'movement_date' => $date,
+                'qty_change' => $quantity, 'unit_cost_cents' => $cost, 'total_cost_cents' => $quantity * $cost,
+            ]);
+            StockLayer::create([
+                'company_id' => $company->id, 'item_id' => $item->id, 'stock_movement_id' => $movement->id,
+                'qty_remaining' => $quantity, 'unit_cost_cents' => $cost,
+            ]);
+        }
+        $report = app(InventoryReportBuilder::class);
+        $withoutId = fn (array $row) => array_diff_key($row, ['item_id' => true]);
+        $valuation = $report->valuationSummary($company);
+        $valuation['rows'] = $valuation['rows']->map($withoutId);
+
+        return ['stock' => $report->stockStatus($company)->map($withoutId), 'valuation' => $valuation];
+    }
+
+    private static function payrollRegisterEvidence(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $employee = Contact::create(['company_id' => $company->id, 'display_name' => 'Oracle Employee', 'is_employee' => true]);
+        $profile = EmployeePayrollProfile::factory()->create(['company_id' => $company->id, 'contact_id' => $employee->id]);
+        foreach (['posted', 'paid', 'draft'] as $i => $status) {
+            $run = PayRun::factory()->create([
+                'company_id' => $company->id, 'run_no' => 'ORACLE-'.($i + 1), 'status' => $status,
+                'period_start_date' => '2025-06-01', 'period_end_date' => '2025-06-14',
+                'pay_date' => '2025-06-'.(20 + $i),
+            ]);
+            $line = PayRunLine::create([
+                'company_id' => $company->id, 'pay_run_id' => $run->id, 'contact_id' => $employee->id,
+                'employee_payroll_profile_id' => $profile->id, 'province_of_employment' => 'QC',
+                'pay_basis' => 'salary', 'gross_cents' => 123456, 'net_cents' => 97560,
+                'qpp_employee_computed_cents' => 7000, 'qpp2_employee_computed_cents' => 550,
+                'qpp_employer_computed_cents' => 7000, 'qpp2_employer_computed_cents' => 550,
+                'ei_employee_computed_cents' => 1250, 'ei_employer_computed_cents' => 1750,
+                'qpip_employee_computed_cents' => 600, 'qpip_employer_computed_cents' => 840,
+                'qhsf_employer_computed_cents' => 200, 'cnesst_employer_computed_cents' => 100,
+                'wc_employer_computed_cents' => 190, 'federal_tax_computed_cents' => 8000,
+                'quebec_tax_computed_cents' => 8200, 'additional_tax_override_cents' => 173,
+            ]);
+            $line->deductions()->create(['company_id' => $company->id, 'code' => 'union', 'name' => 'Union', 'amount_cents' => 123]);
+        }
+        $report = app(PayrollRegisterCalculator::class);
+
+        return ['rows' => $report->rows($company, $start, $end), 'totals' => $report->summary($company, $start, $end)];
+    }
+
+    private static function statementEvidence(array $report): array
+    {
+        foreach ($report as &$value) {
+            if (is_array($value)) {
+                $value = collect($value)->flatMap(fn (array $section) => $section['rows'])
+                    ->map(fn (array $row) => array_diff_key($row, ['id' => true, 'section_id' => true]))
+                    ->values()->all();
+            }
+        }
+        unset($value);
+
+        return $report;
     }
 
     /**

@@ -136,6 +136,7 @@ func run() error {
 		web.RegisterPayrollRoutes(se.Router, policy, journals)
 		web.RegisterTaxAndPortalRoutes(se.Router, policy, journals)
 		web.RegisterTrialBalanceRoute(se.Router, policy, journals)
+		web.RegisterReportingRoutes(se.Router, policy)
 		web.RegisterQuickBooksTemplates(se.Router, policy)
 		web.RegisterQuickBooksChart(se.Router, policy, journals)
 		web.RegisterQuickBooksControlAccounts(se.Router, policy, journals)

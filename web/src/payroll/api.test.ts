@@ -381,6 +381,75 @@ describe('tax API client', () => {
     expect(calls[0].method).toBe('GET')
   })
 
+  it('loads payroll profiles, remittances and year-end slips', async () => {
+    const { api, calls } = client((call) =>
+      call.url.includes('.xml')
+        ? new Response(new Blob(['<xml />'], { type: 'application/xml' }), { status: 200 })
+        : jsonResponse({ items: [] }),
+    )
+
+    await api.listEmployeeProfiles('acme')
+    expect(calls[0].url).toBe(`${BASE}/payroll/profiles`)
+
+    await api.getEmployeeProfile('acme', 22)
+    expect(calls[1].url).toBe(`${BASE}/payroll/profiles/22`)
+
+    await api.listPayrollRecurringItems('acme', 22)
+    expect(calls[2].url).toBe(`${BASE}/payroll/profiles/22/recurring-items`)
+
+    await api.listPayrollRemittances('acme')
+    expect(calls[3].url).toBe(`${BASE}/payroll/remittances`)
+
+    await api.getPayrollRemittancePreview('acme', 'revenu-quebec', '2026-03-01', '2026-03-31')
+    const previewUrl = new URL(calls[4].url, 'http://line.test')
+    expect(previewUrl.pathname).toBe(`${BASE}/payroll/reports/revenu-quebec`)
+    expect(previewUrl.searchParams.get('period_start')).toBe('2026-03-01')
+    expect(previewUrl.searchParams.get('period_end')).toBe('2026-03-31')
+
+    await api.getPayrollSlips('acme', 't4', 2025)
+    const slipsUrl = new URL(calls[5].url, 'http://line.test')
+    expect(slipsUrl.pathname).toBe(`${BASE}/payroll/reports/t4`)
+    expect(slipsUrl.searchParams.get('year')).toBe('2025')
+
+    await api.setPayrollSlipsFinalized('acme', 'rl1', 2025, true)
+    const finalizeUrl = new URL(calls[6].url, 'http://line.test')
+    expect(finalizeUrl.pathname).toBe(`${BASE}/payroll/reports/rl1/actions/finalize`)
+    expect(finalizeUrl.searchParams.get('year')).toBe('2025')
+    expect(calls[6].method).toBe('POST')
+
+    const blob = await api.downloadPayrollSlipXml('acme', 't4', 2025)
+    expect(blob).toBeInstanceOf(Blob)
+    const xmlUrl = new URL(calls[7].url, 'http://line.test')
+    expect(xmlUrl.pathname).toBe(`${BASE}/payroll/reports/t4.xml`)
+    expect(calls[7].headers.get('authorization')).toBe('Bearer staff-token')
+  })
+
+  it('records and reverses a remittance with its bank account', async () => {
+    const { api, calls } = client(() =>
+      jsonResponse({ id: 9, status: 'paid', total_cents: 35000 }, 201),
+    )
+
+    await api.createPayrollRemittance('acme', {
+      agency: 'cra',
+      period_start: '2026-03-01',
+      period_end: '2026-03-31',
+      due_date: '2026-04-15',
+      payment_date: '2026-04-14',
+      bank_account_id: 10,
+      reference: 'CRA-2',
+    })
+    expect(calls[0].url).toBe(`${BASE}/payroll/remittances`)
+    expect(JSON.parse(String(calls[0].body))).toMatchObject({
+      agency: 'cra',
+      bank_account_id: 10,
+      reference: 'CRA-2',
+    })
+
+    await api.voidPayrollRemittance('acme', 9)
+    expect(calls[1].url).toBe(`${BASE}/payroll/remittances/9/actions/void`)
+    expect(calls[1].method).toBe('POST')
+  })
+
   it('surfaces server validation messages and network failures', async () => {
     const conflict = client(() => jsonResponse({ message: 'The pay run was already posted.' }, 409))
     const error = await conflict.api

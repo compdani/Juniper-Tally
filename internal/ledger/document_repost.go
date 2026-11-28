@@ -207,6 +207,7 @@ func liveInvoiceAppliedCents(txApp core.App, companyID, invoiceID string) (int64
 		WHERE ra.company = {:company}
 		  AND ra.invoice = {:inv}
 		  AND cr.status = 'posted'
+		  AND (cr.deleted_at = '' OR cr.deleted_at IS NULL)
 	`).Bind(dbx.Params{"company": companyID, "inv": invoiceID}).Row(&paid)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
@@ -613,6 +614,9 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 		invoice, err := txApp.FindRecordById(CollectionInvoices, invoiceID)
 		if err != nil {
 			return err
+		}
+		if isRecordSoftDeleted(invoice) {
+			return ErrDocumentNotFound
 		}
 		live, err := liveInvoiceAppliedCents(txApp, tenant.Company.Id, invoiceID)
 		if err != nil {

@@ -420,6 +420,9 @@ func (m *Manager) memberStill(app core.App, companyID, userID, resource, recordI
 	if resource == ResourceContacts {
 		return contactRolePermitted(app, companyID, membership, recordID) == nil
 	}
+	if resource == ResourceRecurringDocuments {
+		return recurringDocumentSectionPermitted(app, companyID, membership, recordID)
+	}
 	// Any listed section is enough. Deposits and cheques are opened from
 	// banking or opening balances; a single-section resource still requires
 	// that one section.

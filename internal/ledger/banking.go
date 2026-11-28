@@ -735,7 +735,7 @@ func registerSourcePublicID(txApp core.App, companyID, kind, journalRecordID str
 		"company = {:company} && journal_entry = {:entry}",
 		dbx.Params{"company": companyID, "entry": journalRecordID},
 	)
-	if err != nil || rec == nil || rec.GetString("company") != companyID {
+	if err != nil || rec == nil || rec.GetString("company") != companyID || isRecordSoftDeleted(rec) {
 		cache[key] = 0
 		return 0
 	}

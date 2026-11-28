@@ -64,6 +64,26 @@ export interface EmployeePayrollProfileWritePayload {
   /** Plaintext SIN for the write only; the API never returns it. */
   sin?: string
   active: boolean
+  accrue_vacation?: boolean
+  income_tax_exempt?: boolean
+  federal_claim_zero?: boolean
+  provincial_claim_zero?: boolean
+  annual_tax_deductions_cents?: number
+  additional_tax_cents?: number
+  date_of_birth?: string
+  cpt30_election_date?: string
+  workers_comp_exempt?: boolean
+  workers_comp_rate_bp?: number | null
+  hire_date?: string
+  employee_id?: string
+  job_title?: string
+  document_locale?: string
+  dental_benefits_code?: number
+  default_hours_per_period?: number
+  indian_act_exempt?: boolean
+  banked_overtime_enabled?: boolean
+  banked_overtime_agreement_date?: string
+  banked_overtime_multiplier_bp?: number | null
 }
 
 /** Employee profile projection; the raw or encrypted SIN is never returned. */
@@ -82,6 +102,67 @@ export interface EmployeePayrollProfileResult {
   qpip_exempt: boolean
   has_sin: boolean
   active: boolean
+}
+
+/** Read projection of one employee profile. The SIN itself is never present. */
+export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResult {
+  accrue_vacation: boolean
+  income_tax_exempt: boolean
+  federal_claim_zero: boolean
+  provincial_claim_zero: boolean
+  workers_comp_exempt: boolean
+  workers_comp_rate_bp?: number | null
+  annual_tax_deductions_cents: number
+  additional_tax_cents: number
+  date_of_birth?: string
+  hire_date: string
+  cpt30_election_date?: string
+  employee_id: string
+  job_title: string
+  document_locale: string
+  dental_benefits_code: number
+  default_hours_per_period: number
+  indian_act_exempt: boolean
+  banked_overtime_enabled: boolean
+  banked_overtime_agreement_date: string
+  banked_overtime_multiplier_bp?: number | null
+}
+
+export interface PayrollProfileListResponse {
+  items: EmployeePayrollProfileDetail[]
+}
+
+export type PayrollRecurringKind = 'earning' | 'deduction' | 'contribution' | 'accrual'
+
+export interface PayrollRecurringItem {
+  kind: PayrollRecurringKind
+  code: string
+  name: string
+  type?: string
+  calc_type?: 'fixed' | 'percent_of_gross' | (string & {})
+  calc_basis?: string
+  amount_cents: number
+  percent_bp: number
+  annual_maximum_cents?: number | null
+  cpp_qpp?: boolean | null
+  ei_insurable_earnings?: boolean | null
+  qpip?: boolean | null
+  taxable_federal?: boolean | null
+  taxable_provincial?: boolean | null
+  pre_tax_federal?: boolean | null
+  pre_tax_provincial?: boolean | null
+  tax_as_bonus?: boolean | null
+  add_to_net_pay_only?: boolean | null
+  add_to_bases_only: boolean
+  subtract_from_salary: boolean
+  expense_account_id?: number
+  liability_account_id?: number
+  t4_box?: string
+  active: boolean
+}
+
+export interface PayrollRecurringItemListResponse {
+  items: PayrollRecurringItem[]
 }
 
 export interface PayRunLineInput {
@@ -253,15 +334,179 @@ export interface CCAScheduleReport {
   total_cca_cents: number
 }
 
+export interface PayrollChequeSummary {
+  id: number
+  cheque_no: string
+  cheque_date: string
+  status: string
+  payee_name: string
+  amount_cents: number
+}
+
+export interface PayrollChequeListResponse {
+  items: PayrollChequeSummary[]
+}
+
+export type RemittanceAgency = 'cra' | 'revenu_quebec' | 'workers_comp'
+
+export interface PayrollRemittanceSummaryRow {
+  id: number
+  agency: RemittanceAgency | (string & {})
+  frequency: string
+  period_start: string
+  period_end: string
+  due_date: string
+  payment_date: string
+  status: string
+  total_cents: number
+  breakdown?: Record<string, number>
+  reference: string
+  notes: string
+}
+
+export interface PayrollRemittanceListResponse {
+  items: PayrollRemittanceSummaryRow[]
+}
+
+export interface PayrollRemittanceWritePayload {
+  agency: RemittanceAgency
+  period_start: string
+  period_end: string
+  due_date: string
+  payment_date: string
+  bank_account_id: number
+  reference?: string
+  notes?: string
+}
+
+export interface PayrollRemittanceResult extends PayrollRemittanceWritePayload {
+  id: number
+  status: string
+  frequency: string
+  total_cents: number
+  breakdown: Record<string, number>
+  journal_entry_id?: number
+}
+
+/** Breakdown returned by the PD7A, Revenu Québec and workers' compensation previews. */
+export interface PayrollRemittancePreview {
+  [key: string]: number
+}
+
+export interface PayrollSlipAmounts {
+  employment_cents: number
+  indian_act_employment_cents: number
+  cpp_cents: number
+  cpp2_cents: number
+  qpp_cents: number
+  qpp2_cents: number
+  ei_cents: number
+  income_tax_cents: number
+  quebec_tax_cents: number
+  insurable_cents: number
+  pensionable_cents: number
+  qpip_cents: number
+  qpip_insurable_cents: number
+  employer_cpp_cents: number
+  employer_cpp2_cents: number
+  employer_qpp_cents: number
+  employer_qpp2_cents: number
+  employer_ei_cents: number
+  employer_qpip_cents: number
+  qhsf_cents: number
+}
+
+export interface PayrollSlipRow extends PayrollSlipAmounts {
+  contact_id: number
+  name: string
+  province: string
+  other?: Record<string, number>
+}
+
+export interface PayrollSlipReport {
+  type: 't4' | 'rl1' | (string & {})
+  year: number
+  finalized_at?: string
+  wsdrf_applicable?: boolean
+  slips: PayrollSlipRow[]
+  totals: PayrollSlipAmounts
+}
+
+export interface PayrollROEPeriod {
+  period_end: string
+  insurable_hours: number
+  insurable_earnings_cents: number
+}
+
+export interface PayrollROEReport {
+  employee: string
+  first_day: string
+  last_day: string
+  final_period_end: string
+  pay_period_type: string
+  reason: string
+  total_insurable_hours: number
+  total_insurable_earnings_cents: number
+  block_15b_periods: number
+  periods: PayrollROEPeriod[]
+}
+
 export interface PayrollApi {
   saveEmployeePayrollProfile(
     slug: string,
     payload: EmployeePayrollProfileWritePayload,
   ): Promise<EmployeePayrollProfileResult>
+  listEmployeeProfiles(slug: string): Promise<PayrollProfileListResponse>
+  getEmployeeProfile(slug: string, contactId: number): Promise<EmployeePayrollProfileDetail>
+  listPayrollRecurringItems(
+    slug: string,
+    contactId: number,
+  ): Promise<PayrollRecurringItemListResponse>
+  savePayrollRecurringItems(
+    slug: string,
+    contactId: number,
+    items: PayrollRecurringItem[],
+  ): Promise<void>
   listPayRuns(slug: string): Promise<PayRunListResponse>
+  getPayRun(slug: string, id: number): Promise<PayRunResult>
   createPayRun(slug: string, payload: PayRunWritePayload): Promise<PayRunResult>
+  recalculatePayRun(slug: string, id: number, payload: PayRunWritePayload): Promise<PayRunResult>
   postPayRun(slug: string, id: number, accounts: PayRunPostingAccounts): Promise<PayRunResult>
   voidPayRun(slug: string, id: number): Promise<PayRunResult>
+  listPayrollCheques(slug: string): Promise<PayrollChequeListResponse>
+  voidPayrollCheque(slug: string, id: number): Promise<void>
+  listPayrollRemittances(slug: string): Promise<PayrollRemittanceListResponse>
+  createPayrollRemittance(
+    slug: string,
+    payload: PayrollRemittanceWritePayload,
+  ): Promise<PayrollRemittanceResult>
+  voidPayrollRemittance(slug: string, id: number): Promise<void>
+  getPayrollRemittancePreview(
+    slug: string,
+    report: 'pd7a' | 'revenu-quebec' | 'workers-comp',
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<PayrollRemittancePreview>
+  getPayrollSlips(slug: string, kind: 't4' | 'rl1', year: number): Promise<PayrollSlipReport>
+  setPayrollSlipsFinalized(
+    slug: string,
+    kind: 't4' | 'rl1',
+    year: number,
+    finalized: boolean,
+  ): Promise<void>
+  downloadPayrollSlipXml(slug: string, kind: 't4' | 'rl1', year: number): Promise<Blob>
+  getPayrollROE(
+    slug: string,
+    contactId: number,
+    lastDay: string,
+    reason: string,
+  ): Promise<PayrollROEReport>
+  downloadPayrollROEXml(
+    slug: string,
+    contactId: number,
+    lastDay: string,
+    reason: string,
+  ): Promise<Blob>
   listTaxAgencies(slug: string): Promise<TaxAgencyListResponse>
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
@@ -344,6 +589,26 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
     })
   }
 
+  async function requestBlob(path: string): Promise<Blob> {
+    const headers = new Headers({ Accept: 'application/xml' })
+    const token = staffToken()
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseURL}${path}`, { headers })
+    } catch {
+      throw new PayrollApiError(0, 'network')
+    }
+    if (!response.ok) {
+      const payload = await readPayload(response)
+      throw new PayrollApiError(response.status, errorMessage(payload, response.status), payload)
+    }
+    return response.blob()
+  }
+
   function documentPath(slug: string, segment: string, id?: number): string {
     const base = `${companyBase(slug)}/${segment}`
     return id === undefined ? base : `${base}/${encodeURIComponent(String(id))}`
@@ -358,12 +623,48 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       )
     },
 
+    listEmployeeProfiles(slug) {
+      return request<PayrollProfileListResponse>(`${companyBase(slug)}/payroll/profiles`)
+    },
+
+    getEmployeeProfile(slug, contactId) {
+      return request<EmployeePayrollProfileDetail>(
+        `${companyBase(slug)}/payroll/profiles/${encodeURIComponent(String(contactId))}`,
+      )
+    },
+
+    listPayrollRecurringItems(slug, contactId) {
+      return request<PayrollRecurringItemListResponse>(
+        `${companyBase(slug)}/payroll/profiles/${encodeURIComponent(String(contactId))}/recurring-items`,
+      )
+    },
+
+    async savePayrollRecurringItems(slug, contactId, items) {
+      await json<unknown>(
+        `${companyBase(slug)}/payroll/profiles/${encodeURIComponent(String(contactId))}/recurring-items`,
+        'PUT',
+        { items },
+      )
+    },
+
     listPayRuns(slug) {
       return request<PayRunListResponse>(documentPath(slug, 'payroll/pay-runs'))
     },
 
+    getPayRun(slug, id) {
+      return request<PayRunResult>(documentPath(slug, 'payroll/pay-runs', id))
+    },
+
     createPayRun(slug, payload) {
       return json<PayRunResult>(documentPath(slug, 'payroll/pay-runs'), 'POST', payload)
+    },
+
+    recalculatePayRun(slug, id, payload) {
+      return json<PayRunResult>(
+        `${documentPath(slug, 'payroll/pay-runs', id)}/actions/recalculate`,
+        'POST',
+        payload,
+      )
     },
 
     postPayRun(slug, id, accounts) {
@@ -378,6 +679,87 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       return json<PayRunResult>(
         `${documentPath(slug, 'payroll/pay-runs', id)}/actions/void`,
         'POST',
+      )
+    },
+
+    listPayrollCheques(slug) {
+      return request<PayrollChequeListResponse>(`${companyBase(slug)}/payroll/cheques`)
+    },
+
+    async voidPayrollCheque(slug, id) {
+      await json<unknown>(
+        `${companyBase(slug)}/payroll/cheques/${encodeURIComponent(String(id))}/actions/void`,
+        'POST',
+      )
+    },
+
+    listPayrollRemittances(slug) {
+      return request<PayrollRemittanceListResponse>(`${companyBase(slug)}/payroll/remittances`)
+    },
+
+    createPayrollRemittance(slug, payload) {
+      return json<PayrollRemittanceResult>(
+        `${companyBase(slug)}/payroll/remittances`,
+        'POST',
+        payload,
+      )
+    },
+
+    async voidPayrollRemittance(slug, id) {
+      await json<unknown>(
+        `${companyBase(slug)}/payroll/remittances/${encodeURIComponent(String(id))}/actions/void`,
+        'POST',
+      )
+    },
+
+    getPayrollRemittancePreview(slug, report, periodStart, periodEnd) {
+      const query = new URLSearchParams({ period_start: periodStart, period_end: periodEnd })
+      return request<PayrollRemittancePreview>(
+        `${companyBase(slug)}/payroll/reports/${report}?${query.toString()}`,
+      )
+    },
+
+    getPayrollSlips(slug, kind, year) {
+      const query = new URLSearchParams({ year: String(year) })
+      return request<PayrollSlipReport>(
+        `${companyBase(slug)}/payroll/reports/${kind}?${query.toString()}`,
+      )
+    },
+
+    async setPayrollSlipsFinalized(slug, kind, year, finalized) {
+      const query = new URLSearchParams({ year: String(year) })
+      await json<unknown>(
+        `${companyBase(slug)}/payroll/reports/${kind}/actions/${finalized ? 'finalize' : 'unlock'}?${query.toString()}`,
+        'POST',
+      )
+    },
+
+    downloadPayrollSlipXml(slug, kind, year) {
+      const query = new URLSearchParams({ year: String(year) })
+      return requestBlob(
+        `${companyBase(slug)}/payroll/reports/${kind}.xml?${query.toString()}`,
+      )
+    },
+
+    getPayrollROE(slug, contactId, lastDay, reason) {
+      const query = new URLSearchParams({
+        contact_id: String(contactId),
+        last_day: lastDay,
+        reason,
+      })
+      return request<PayrollROEReport>(
+        `${companyBase(slug)}/payroll/reports/roe?${query.toString()}`,
+      )
+    },
+
+    downloadPayrollROEXml(slug, contactId, lastDay, reason) {
+      const query = new URLSearchParams({
+        contact_id: String(contactId),
+        last_day: lastDay,
+        reason,
+      })
+      return requestBlob(
+        `${companyBase(slug)}/payroll/reports/roe.xml?${query.toString()}`,
       )
     },
 

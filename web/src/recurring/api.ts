@@ -6,14 +6,19 @@ import { clientFor } from '@/auth/clients'
  * Recurring journal entries:
  *   GET/POST      /api/lineledger/companies/{slug}/recurring-journal-entries
  *   GET/PUT/DELETE /api/lineledger/companies/{slug}/recurring-journal-entries/{id}
+ *   POST          .../{id}/generate | /pause | /resume
+ *   GET           .../{id}/generated
  *
  * Recurring invoices and bills:
  *   GET/POST      /api/lineledger/companies/{slug}/recurring-documents/{kind}
- *   GET/PUT/DELETE /api/lineledger/companies/{slug}/recurring-documents/{kind}/{id}
+ *   GET/PUT/DELETE .../{kind}/{id}
+ *   POST          .../{kind}/{id}/generate | /pause | /resume
+ *   GET           .../{kind}/{id}/generated
  *
- * Schedules store a line template and a calendar rule. The hourly maintenance
- * job turns due schedules into drafts; these routes never generate a document
- * themselves and there is no staff "generate now" endpoint.
+ * Schedules store a line template and a calendar rule. The scheduled job turns
+ * due schedules into drafts; the generated list and Generate now action drive
+ * the same occurrence rules on demand. Every write on an existing schedule
+ * sends the staff edit-lease token and version when the screen holds them.
  */
 
 const API_PREFIX = '/api/lineledger/companies'
@@ -64,6 +69,7 @@ export interface RecurringJournalInput extends RecurringScheduleInput {
 
 export interface RecurringJournal extends RecurringJournalInput {
   id: string
+  record_id: string
   next_run_date: string
   occurrences_generated: number
   last_generated_at: string
@@ -93,12 +99,44 @@ export interface RecurringDocumentInput extends RecurringScheduleInput {
 
 export interface RecurringDocument extends RecurringDocumentInput {
   id: string
+  record_id: string
   document_type: RecurringDocumentKind
   next_run_date: string
   occurrences_generated: number
   last_generated_at: string
   paused_reason: string
   updated: string
+}
+
+/** Staff edit-lease credentials sent on writes to an existing schedule. */
+export interface RecurringLease {
+  token: string
+  version: string
+}
+
+export interface RecurringGeneratedJournal {
+  id: number
+  entry_no: string
+  entry_date: string
+  status: 'draft' | 'posted' | 'voided'
+}
+
+export interface RecurringGeneratedDocument {
+  id: number
+  document_no: string
+  document_date: string
+  total_cents: number
+  status: string
+}
+
+export interface RecurringGenerateResult {
+  generated: {
+    id: number
+    document_type?: string
+    period: string
+    posted: boolean
+  }
+  schedule: RecurringJournal | RecurringDocument
 }
 
 export interface RecurringListResponse<T> {
@@ -109,8 +147,24 @@ export interface RecurringApi {
   listJournals(slug: string): Promise<RecurringListResponse<RecurringJournal>>
   getJournal(slug: string, id: string): Promise<RecurringJournal>
   createJournal(slug: string, input: RecurringJournalInput): Promise<RecurringJournal>
-  updateJournal(slug: string, id: string, input: RecurringJournalInput): Promise<RecurringJournal>
-  removeJournal(slug: string, id: string): Promise<void>
+  updateJournal(
+    slug: string,
+    id: string,
+    input: RecurringJournalInput,
+    lease?: RecurringLease,
+  ): Promise<RecurringJournal>
+  removeJournal(slug: string, id: string, lease?: RecurringLease): Promise<void>
+  pauseJournal(slug: string, id: string, lease?: RecurringLease): Promise<RecurringJournal>
+  resumeJournal(slug: string, id: string, lease?: RecurringLease): Promise<RecurringJournal>
+  generateJournal(
+    slug: string,
+    id: string,
+    lease?: RecurringLease,
+  ): Promise<RecurringGenerateResult>
+  listGeneratedJournal(
+    slug: string,
+    id: string,
+  ): Promise<RecurringListResponse<RecurringGeneratedJournal>>
   listDocuments(
     slug: string,
     kind: RecurringDocumentKind,
@@ -126,8 +180,37 @@ export interface RecurringApi {
     kind: RecurringDocumentKind,
     id: string,
     input: RecurringDocumentInput,
+    lease?: RecurringLease,
   ): Promise<RecurringDocument>
-  removeDocument(slug: string, kind: RecurringDocumentKind, id: string): Promise<void>
+  removeDocument(
+    slug: string,
+    kind: RecurringDocumentKind,
+    id: string,
+    lease?: RecurringLease,
+  ): Promise<void>
+  pauseDocument(
+    slug: string,
+    kind: RecurringDocumentKind,
+    id: string,
+    lease?: RecurringLease,
+  ): Promise<RecurringDocument>
+  resumeDocument(
+    slug: string,
+    kind: RecurringDocumentKind,
+    id: string,
+    lease?: RecurringLease,
+  ): Promise<RecurringDocument>
+  generateDocument(
+    slug: string,
+    kind: RecurringDocumentKind,
+    id: string,
+    lease?: RecurringLease,
+  ): Promise<RecurringGenerateResult>
+  listGeneratedDocuments(
+    slug: string,
+    kind: RecurringDocumentKind,
+    id: string,
+  ): Promise<RecurringListResponse<RecurringGeneratedDocument>>
 }
 
 export interface RecurringApiOptions {
@@ -151,7 +234,12 @@ export class RecurringApiError extends Error {
 export function createRecurringApi(options: RecurringApiOptions = {}): RecurringApi {
   const baseURL = options.baseUrl ?? ''
 
-  async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  async function request<T>(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    lease?: RecurringLease,
+  ): Promise<T> {
     const headers = new Headers({ Accept: 'application/json' })
     const token = options.token ? options.token() : clientFor('staff').authStore.token || null
     if (token) {
@@ -159,6 +247,10 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     }
     if (body !== undefined) {
       headers.set('Content-Type', 'application/json')
+    }
+    if (lease?.token && lease.version) {
+      headers.set('X-Edit-Lock-Token', lease.token)
+      headers.set('X-Edit-Lock-Version', lease.version)
     }
     const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     const response = await fetchImpl(`${baseURL}${path}`, {
@@ -202,11 +294,23 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     createJournal(slug, input) {
       return request(journals(slug), 'POST', input)
     },
-    updateJournal(slug, id, input) {
-      return request(`${journals(slug)}/${encodeURIComponent(id)}`, 'PUT', input)
+    updateJournal(slug, id, input, lease) {
+      return request(`${journals(slug)}/${encodeURIComponent(id)}`, 'PUT', input, lease)
     },
-    async removeJournal(slug, id) {
-      await request(`${journals(slug)}/${encodeURIComponent(id)}`, 'DELETE')
+    async removeJournal(slug, id, lease) {
+      await request(`${journals(slug)}/${encodeURIComponent(id)}`, 'DELETE', undefined, lease)
+    },
+    pauseJournal(slug, id, lease) {
+      return request(`${journals(slug)}/${encodeURIComponent(id)}/pause`, 'POST', undefined, lease)
+    },
+    resumeJournal(slug, id, lease) {
+      return request(`${journals(slug)}/${encodeURIComponent(id)}/resume`, 'POST', undefined, lease)
+    },
+    generateJournal(slug, id, lease) {
+      return request(`${journals(slug)}/${encodeURIComponent(id)}/generate`, 'POST', undefined, lease)
+    },
+    listGeneratedJournal(slug, id) {
+      return request(`${journals(slug)}/${encodeURIComponent(id)}/generated`)
     },
     listDocuments(slug, kind) {
       return request(documents(slug, kind))
@@ -217,11 +321,23 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     createDocument(slug, kind, input) {
       return request(documents(slug, kind), 'POST', input)
     },
-    updateDocument(slug, kind, id, input) {
-      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}`, 'PUT', input)
+    updateDocument(slug, kind, id, input, lease) {
+      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}`, 'PUT', input, lease)
     },
-    async removeDocument(slug, kind, id) {
-      await request(`${documents(slug, kind)}/${encodeURIComponent(id)}`, 'DELETE')
+    async removeDocument(slug, kind, id, lease) {
+      await request(`${documents(slug, kind)}/${encodeURIComponent(id)}`, 'DELETE', undefined, lease)
+    },
+    pauseDocument(slug, kind, id, lease) {
+      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}/pause`, 'POST', undefined, lease)
+    },
+    resumeDocument(slug, kind, id, lease) {
+      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}/resume`, 'POST', undefined, lease)
+    },
+    generateDocument(slug, kind, id, lease) {
+      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}/generate`, 'POST', undefined, lease)
+    },
+    listGeneratedDocuments(slug, kind, id) {
+      return request(`${documents(slug, kind)}/${encodeURIComponent(id)}/generated`)
     },
   }
 }

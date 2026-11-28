@@ -62,13 +62,20 @@ func contactRoleSections(rec *core.Record) []auth.Section {
 // section enabled. A missing role match is the same not-found error as a
 // foreign id, so the response does not reveal the other role.
 func (m *Manager) authorizeHeldRecord(app core.App, tenant *access.AuthorizedTenant, resource, recordID string) error {
-	if resource != ResourceContacts {
+	switch resource {
+	case ResourceContacts:
+		if tenant == nil || tenant.Membership == nil {
+			return access.ErrCrossTenantRecord
+		}
+		return contactRolePermitted(app, tenant.Company.Id, tenant.Membership, recordID)
+	case ResourceRecurringDocuments:
+		if tenant == nil || tenant.Membership == nil {
+			return access.ErrCrossTenantRecord
+		}
+		return authorizeRecurringDocumentRecord(app, tenant.Company.Id, tenant.Membership, recordID)
+	default:
 		return nil
 	}
-	if tenant == nil || tenant.Membership == nil {
-		return access.ErrCrossTenantRecord
-	}
-	return contactRolePermitted(app, tenant.Company.Id, tenant.Membership, recordID)
 }
 
 func contactRolePermitted(app core.App, companyID string, membership *core.Record, recordID string) error {

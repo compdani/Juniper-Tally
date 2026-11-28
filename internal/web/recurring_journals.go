@@ -13,6 +13,8 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
 )
@@ -46,6 +48,7 @@ type recurringJournalInput struct {
 type recurringJournalView struct {
 	recurringJournalInput
 	ID          string `json:"id"`
+	RecordID    string `json:"record_id"`
 	NextRunDate string `json:"next_run_date"`
 	Generated   int64  `json:"occurrences_generated"`
 	LastRun     string `json:"last_generated_at"`
@@ -99,6 +102,18 @@ func RegisterRecurringJournalRoutes(r *router.Router[*core.RequestEvent], policy
 			return writeRecurringJournal(e, policy, method)
 		})
 	}
+	r.GET(path+"/{id}/generated", func(e *core.RequestEvent) error {
+		return listRecurringJournalGenerated(e, policy)
+	})
+	r.POST(path+"/{id}/generate", func(e *core.RequestEvent) error {
+		return generateRecurringJournalNow(e, policy)
+	})
+	r.POST(path+"/{id}/pause", func(e *core.RequestEvent) error {
+		return setRecurringJournalActive(e, policy, false)
+	})
+	r.POST(path+"/{id}/resume", func(e *core.RequestEvent) error {
+		return setRecurringJournalActive(e, policy, true)
+	})
 }
 
 func findRecurringJournal(app core.App, company, id string) (*core.Record, error) {
@@ -109,7 +124,7 @@ func findRecurringJournal(app core.App, company, id string) (*core.Record, error
 func recurringJournalProjection(row *core.Record) (recurringJournalView, error) {
 	item := recurringJournalView{
 		recurringJournalInput: recurringJournalInput{recurringScheduleInput: recurringScheduleProjection(row)},
-		ID:                    row.Id, NextRunDate: row.GetString("next_run_date"), Generated: row.GetInt64("occurrences_generated"),
+		ID:                    row.Id, RecordID: row.Id, NextRunDate: row.GetString("next_run_date"), Generated: row.GetInt64("occurrences_generated"),
 		LastRun: row.GetString("last_generated_at"), PauseReason: row.GetString("paused_reason"), Updated: row.GetString("updated"),
 	}
 	err := json.Unmarshal([]byte(row.GetString("template")), &item.recurringJournalContent)
@@ -124,11 +139,19 @@ func (err recurringJournalValidation) Error() string { return string(err) }
 
 func recurringJournalAPIError(e *core.RequestEvent, err error) error {
 	var invalid recurringJournalValidation
+	var locked *editlock.Locked
+	var lost *editlock.Lost
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, maintenance.ErrRecurringNotFound):
 		return e.NotFoundError("The requested recurring journal wasn't found.", nil)
+	case errors.Is(err, maintenance.ErrRecurringPaused), errors.Is(err, maintenance.ErrRecurringOccurrenceExists):
+		return e.Error(http.StatusUnprocessableEntity, err.Error(), nil)
 	case errors.Is(err, errRecurringJournalChanged):
 		return e.Error(http.StatusConflict, err.Error(), nil)
+	case errors.As(err, &locked):
+		return writeStaffLocked(e, locked)
+	case errors.As(err, &lost):
+		return e.JSON(http.StatusConflict, map[string]any{"message": lost.Error(), "state": lost.State})
 	case errors.As(err, &invalid):
 		return e.Error(http.StatusUnprocessableEntity, invalid.Error(), nil)
 	default:
@@ -155,6 +178,7 @@ func writeRecurringJournal(e *core.RequestEvent, policy *access.Access, method s
 			return err
 		}
 		var row *core.Record
+		var finish func(core.App) error
 		if method == http.MethodPost {
 			col, err := tx.FindCollectionByNameOrId(recurringJournalCollection)
 			if err != nil {
@@ -169,7 +193,16 @@ func writeRecurringJournal(e *core.RequestEvent, policy *access.Access, method s
 			if err != nil {
 				return err
 			}
+			finish, err = beginStaffActionLease(e, tx, tenant, editlock.ResourceRecurringJournals, row.Id)
+			if err != nil {
+				return err
+			}
 			if method == http.MethodDelete {
+				if finish != nil {
+					if err := finish(tx); err != nil {
+						return err
+					}
+				}
 				return tx.Delete(row)
 			}
 			if input.ExpectedUpdated != "" && input.ExpectedUpdated != row.GetString("updated") {
@@ -181,6 +214,11 @@ func writeRecurringJournal(e *core.RequestEvent, policy *access.Access, method s
 		}
 		if err := tx.Save(row); err != nil {
 			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
 		}
 		var err error
 		item, err = recurringJournalProjection(row)
@@ -197,6 +235,133 @@ func writeRecurringJournal(e *core.RequestEvent, policy *access.Access, method s
 	default:
 		return e.JSON(http.StatusOK, item)
 	}
+}
+
+type recurringGeneratedJournal struct {
+	ID        int64  `json:"id"`
+	EntryNo   string `json:"entry_no"`
+	EntryDate string `json:"entry_date"`
+	Status    string `json:"status"`
+}
+
+func recurringJournalRecord(e *core.RequestEvent, tx core.App, tenant *access.AuthorizedTenant) (*core.Record, func(core.App) error, error) {
+	row, err := findRecurringJournal(tx, tenant.Company.Id, e.Request.PathValue("id"))
+	if err != nil {
+		return nil, nil, err
+	}
+	finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceRecurringJournals, row.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return row, finish, nil
+}
+
+func listRecurringJournalGenerated(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+	row, err := findRecurringJournal(e.App, tenant.Company.Id, e.Request.PathValue("id"))
+	if err != nil {
+		return recurringJournalAPIError(e, err)
+	}
+	records, err := e.App.FindRecordsByFilter("journal_entries",
+		"company = {:company} && recurring_journal_entry = {:schedule}", "-entry_date,-public_id", 50, 0,
+		dbx.Params{"company": tenant.Company.Id, "schedule": row.Id})
+	if err != nil {
+		return e.InternalServerError("Couldn't load generated journal entries.", err)
+	}
+	items := make([]recurringGeneratedJournal, 0, len(records))
+	for _, record := range records {
+		status := "draft"
+		switch {
+		case record.GetString("voided_at") != "":
+			status = "voided"
+		case record.GetBool("is_posted"):
+			status = "posted"
+		}
+		items = append(items, recurringGeneratedJournal{
+			ID: int64(record.GetFloat("public_id")), EntryNo: record.GetString("entry_no"),
+			EntryDate: record.GetString("entry_date"), Status: status,
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
+}
+
+func generateRecurringJournalNow(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+	var generated maintenance.GeneratedRecurring
+	var item recurringJournalView
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), auth.SectionAccounting); err != nil {
+			return err
+		}
+		row, finish, err := recurringJournalRecord(e, tx, tenant)
+		if err != nil {
+			return err
+		}
+		generated, err = maintenance.GenerateRecurringOne(e.Request.Context(), tx, tenant.Principal,
+			recurringJournalCollection, row.Id, time.Now())
+		if err != nil {
+			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		fresh, err := findRecurringJournal(tx, tenant.Company.Id, row.Id)
+		if err != nil {
+			return err
+		}
+		item, err = recurringJournalProjection(fresh)
+		return err
+	})
+	if err != nil {
+		return recurringJournalAPIError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"generated": generated, "schedule": item})
+}
+
+func setRecurringJournalActive(e *core.RequestEvent, policy *access.Access, active bool) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+	var item recurringJournalView
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), auth.SectionAccounting); err != nil {
+			return err
+		}
+		row, finish, err := recurringJournalRecord(e, tx, tenant)
+		if err != nil {
+			return err
+		}
+		if active && row.GetString("next_run_date") == "" {
+			return recurringJournalValidation("This schedule has ended. Create a new schedule to run it again.")
+		}
+		row.Set("is_active", active)
+		if active {
+			row.Set("paused_reason", "")
+		}
+		if err := tx.Save(row); err != nil {
+			return err
+		}
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		item, err = recurringJournalProjection(row)
+		return err
+	})
+	if err != nil {
+		return recurringJournalAPIError(e, err)
+	}
+	return e.JSON(http.StatusOK, item)
 }
 
 func applyRecurringJournalInput(tx core.App, company string, row *core.Record, input *recurringJournalInput) error {

@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccountSummary } from '@/accounting/api'
 import type { ContactRecord, ContactsApi, ContactListResponse } from '@/contacts/api'
+import type { EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
 import type { InventoryApi, ItemResult } from '@/inventory/api'
 import type { PaymentTermRow, ReferenceListsApi, TaxCodeRow } from '@/reference/api'
@@ -19,9 +20,23 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+function fakeLocks(): EditLocksApi {
+  return {
+    acquire: vi.fn(async () => ({
+      acquired: true,
+      token: 't'.repeat(40),
+      version: 'v'.repeat(20),
+      noun: 'recurring document schedule',
+    })),
+    heartbeat: vi.fn(async () => ({ status: 'held' })),
+    release: vi.fn(async () => undefined),
+  }
+}
+
 function document(overrides: Partial<RecurringDocument> = {}): RecurringDocument {
   return {
     id: 'rd-1',
+    record_id: 'rec-rd-1',
     document_type: 'invoice',
     name: 'Monthly retainer',
     memo: '',
@@ -173,12 +188,45 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
     }),
   )
   const removeDocument = vi.fn(async () => undefined)
+  const pauseDocument = vi.fn(
+    async (_slug: string, kind: string, id: string, _lease?: unknown) => ({
+      ...(id === bill.id ? bill : invoice),
+      document_type: kind,
+      is_active: false,
+    }),
+  )
+  const resumeDocument = vi.fn(
+    async (_slug: string, kind: string, id: string, _lease?: unknown) => ({
+      ...(id === bill.id ? bill : invoice),
+      document_type: kind,
+      is_active: true,
+      paused_reason: '',
+    }),
+  )
+  const generatedDocuments = [
+    {
+      id: 41,
+      document_no: 'INV-000041',
+      document_date: '2026-11-30',
+      total_cents: 5000,
+      status: 'draft',
+    },
+  ]
+  const listGeneratedDocuments = vi.fn(async () => ({ items: generatedDocuments }))
+  const generateDocument = vi.fn(async () => ({
+    generated: { id: 42, document_type: 'invoice', period: '2026-12-31', posted: false },
+    schedule: { ...invoice, occurrences_generated: invoice.occurrences_generated + 1 },
+  }))
   const api = {
     listDocuments,
     getDocument,
     createDocument,
     updateDocument,
     removeDocument,
+    pauseDocument,
+    resumeDocument,
+    listGeneratedDocuments,
+    generateDocument,
   } as unknown as RecurringApi
   return {
     api,
@@ -189,6 +237,11 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
     createDocument,
     updateDocument,
     removeDocument,
+    pauseDocument,
+    resumeDocument,
+    listGeneratedDocuments,
+    generateDocument,
+    generatedDocuments,
   }
 }
 
@@ -212,6 +265,7 @@ async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
   const wrapper = mount(RecurringDocumentsView, {
     props: {
       api: fake.api,
+      locks: fakeLocks(),
       accountsApi: {
         listAllAccounts: async () => [
           account(1, '4000', 'Sales'),
@@ -333,29 +387,50 @@ describe('RecurringDocumentsView', () => {
         contact_id: 11,
         expected_updated: '2026-11-01 00:00:00.000Z',
       }),
+      expect.objectContaining({ token: 't'.repeat(40), version: 'v'.repeat(20) }),
     )
   })
 
-  it('pauses and resumes a schedule from the show screen', async () => {
+  it('pauses and resumes a schedule from the show screen without resubmitting the template', async () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring/rd-1', fake)
 
     await wrapper.get('[data-testid="recurring-document-pause"]').trigger('click')
     await flushPromises()
-    expect(fake.updateDocument).toHaveBeenCalledWith(
+    expect(fake.pauseDocument).toHaveBeenCalledWith(
       'acme',
       'invoice',
       'rd-1',
-      expect.objectContaining({ is_active: false }),
+      expect.objectContaining({ token: 't'.repeat(40) }),
     )
+    expect(fake.updateDocument).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="recurring-document-resume"]').trigger('click')
     await flushPromises()
-    expect(fake.updateDocument).toHaveBeenLastCalledWith(
+    expect(fake.resumeDocument).toHaveBeenCalledWith(
       'acme',
       'invoice',
       'rd-1',
-      expect.objectContaining({ is_active: true }),
+      expect.objectContaining({ token: 't'.repeat(40) }),
+    )
+  })
+
+  it('lists generated documents and generates one now', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/recurring/rd-1', fake)
+
+    expect(fake.listGeneratedDocuments).toHaveBeenCalledWith('acme', 'invoice', 'rd-1')
+    expect(wrapper.get('[data-testid="recurring-document-generated"]').text()).toContain(
+      'INV-000041',
+    )
+
+    await wrapper.get('[data-testid="recurring-document-generate"]').trigger('click')
+    await flushPromises()
+    expect(fake.generateDocument).toHaveBeenCalledWith(
+      'acme',
+      'invoice',
+      'rd-1',
+      expect.objectContaining({ token: 't'.repeat(40) }),
     )
   })
 

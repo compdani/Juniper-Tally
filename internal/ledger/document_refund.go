@@ -485,6 +485,9 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 		if err != nil {
 			return err
 		}
+		if isRecordSoftDeleted(billRec) {
+			return ErrDocumentNotFound
+		}
 		billIDs = append(billIDs, billRec.Id)
 		fx := ""
 		if isForeign {

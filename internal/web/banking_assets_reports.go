@@ -343,6 +343,9 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 	}
 	items := make([]map[string]any, 0, len(records))
 	for _, rec := range records {
+		if rec.GetString("deleted_at") != "" {
+			continue
+		}
 		items = append(items, map[string]any{
 			"id":                int64(rec.GetFloat("public_id")),
 			"record_id":         rec.Id,

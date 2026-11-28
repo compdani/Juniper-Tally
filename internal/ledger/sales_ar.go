@@ -585,7 +585,8 @@ func (s *Service) DeleteDraftInvoice(ctx context.Context, actor *access.Principa
 		}); err != nil {
 			return err
 		}
-		return txApp.Delete(inv)
+		inv.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(inv)
 	})
 }
 
@@ -848,8 +849,8 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 	return out, nil
 }
 
-// DeleteDraftCreditMemo hard-deletes a draft credit memo and its lines.
-// Posted credit memos are voided through VoidCreditMemo instead.
+// DeleteDraftCreditMemo soft-deletes a draft credit memo and removes its
+// lines. Posted credit memos are voided through VoidCreditMemo instead.
 func (s *Service) DeleteDraftCreditMemo(ctx context.Context, actor *access.Principal, companyID string, cmPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -875,7 +876,8 @@ func (s *Service) DeleteDraftCreditMemo(ctx context.Context, actor *access.Princ
 		}); err != nil {
 			return err
 		}
-		return txApp.Delete(cm)
+		cm.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(cm)
 	})
 }
 
@@ -1027,8 +1029,8 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 	return out, nil
 }
 
-// DeleteDraftCustomerReceipt removes a draft receipt and its applications.
-// Posted receipts are voided through VoidCustomerReceipt instead.
+// DeleteDraftCustomerReceipt soft-deletes a draft receipt and removes its
+// applications. Posted receipts are voided through VoidCustomerReceipt instead.
 func (s *Service) DeleteDraftCustomerReceipt(ctx context.Context, actor *access.Principal, companyID string, receiptPublicID int64) error {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
@@ -1049,7 +1051,8 @@ func (s *Service) DeleteDraftCustomerReceipt(ctx context.Context, actor *access.
 			Bind(dbx.Params{"rec": rec.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete receipt applications: %w", err)
 		}
-		return txApp.Delete(rec)
+		rec.Set("deleted_at", time.Now().UTC())
+		return txApp.Save(rec)
 	})
 }
 
@@ -1116,7 +1119,7 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 				return fmt.Errorf("%w: receipt applications exceed receipt amount", ErrInvalidDocument)
 			}
 			invRec, err := txApp.FindRecordById(CollectionInvoices, appRec.GetString("invoice"))
-			if err != nil || invRec.GetString("company") != tenant.Company.Id {
+			if err != nil || invRec.GetString("company") != tenant.Company.Id || isRecordSoftDeleted(invRec) {
 				return fmt.Errorf("%w: applied invoice not found", ErrInvalidDocument)
 			}
 			if invRec.GetString("contact") != rec.GetString("contact") {
@@ -1940,6 +1943,9 @@ func recomputeInvoicePaymentStateInTx(txApp core.App, companyID, invoiceRecID st
 	if err != nil || inv.GetString("company") != companyID {
 		return err
 	}
+	if isRecordSoftDeleted(inv) {
+		return nil
+	}
 	var paid int64
 	if err := txApp.DB().NewQuery(`
 		SELECT COALESCE(SUM(ra.amount_cents), 0)
@@ -1948,6 +1954,7 @@ func recomputeInvoicePaymentStateInTx(txApp core.App, companyID, invoiceRecID st
 		WHERE ra.company = {:company}
 		  AND ra.invoice = {:inv}
 		  AND cr.status = 'posted'
+		  AND (cr.deleted_at = '' OR cr.deleted_at IS NULL)
 	`).Bind(dbx.Params{"company": companyID, "inv": invoiceRecID}).Row(&paid); err != nil {
 		return err
 	}
@@ -1980,6 +1987,9 @@ func findCompanyRecordByPublicID(txApp core.App, collection, companyID string, p
 			return nil, ErrDocumentNotFound
 		}
 		return nil, err
+	}
+	if isRecordSoftDeleted(rec) {
+		return nil, ErrDocumentNotFound
 	}
 	return rec, nil
 }
