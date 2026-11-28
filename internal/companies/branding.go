@@ -2,7 +2,6 @@ package companies
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -92,10 +91,9 @@ func (s *Service) UpdateBranding(ctx context.Context, actor *access.Principal, s
 	return settings, err
 }
 
-// UploadBrandingLogo stores one protected logo upload. The document mark also
-// becomes settings.document_logo (a base64 data URI) because the existing Go
-// PDF renderer reads that setting; the protected file remains the source of
-// truth for downloads and re-rendering.
+// UploadBrandingLogo stores one protected logo upload. Document PDFs read the
+// file at render time (reporting.DocumentPDF.LoadLogo), like Laravel's
+// Company::documentLogoDataUri, so nothing is copied into settings.
 func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principal, slug, kind, filename, mimeType string, data []byte, lease LeaseHook) (Settings, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return Settings{}, access.ErrInvalidActor
@@ -135,11 +133,6 @@ func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principa
 			return &ValidationError{Fields: map[string][]string{"logo": {"Upload a PNG, JPEG or WebP image."}}}
 		}
 		company.Set(kind, stored)
-		if kind == BrandingDocumentLogo {
-			values := companySettings(company)
-			values[BrandingDocumentLogo] = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
-			company.Set("settings", values)
-		}
 		if err := txApp.Save(company); err != nil {
 			return err
 		}
@@ -154,8 +147,7 @@ func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principa
 	return settings, err
 }
 
-// DeleteBrandingLogo clears one protected logo field. Removing the document
-// logo also clears the PDF compatibility data URI.
+// DeleteBrandingLogo clears one protected logo field.
 func (s *Service) DeleteBrandingLogo(ctx context.Context, actor *access.Principal, slug, kind string, lease LeaseHook) (Settings, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return Settings{}, access.ErrInvalidActor
@@ -183,11 +175,6 @@ func (s *Service) DeleteBrandingLogo(ctx context.Context, actor *access.Principa
 			}
 		}
 		company.Set(kind, nil)
-		if kind == BrandingDocumentLogo {
-			values := companySettings(company)
-			delete(values, BrandingDocumentLogo)
-			company.Set("settings", values)
-		}
 		if err := txApp.Save(company); err != nil {
 			return err
 		}

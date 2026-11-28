@@ -2,7 +2,6 @@ package reporting
 
 import (
 	"bytes"
-	"encoding/base64"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -13,6 +12,7 @@ import (
 
 	"codeberg.org/go-pdf/fpdf"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/companies"
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -36,6 +36,7 @@ type DocumentPDF struct {
 	summaryRows                                                       map[int]documentText
 	lineKeys                                                          []string
 	logo                                                              []byte
+	showLogo                                                          bool
 	layout                                                            string
 	chequeAmount                                                      int64
 	footer, paymentInstructions                                       string
@@ -47,7 +48,6 @@ type documentPDFSettings struct {
 	AddressLine2      string `json:"address_line2"`
 	AddressCity       string `json:"address_city"`
 	AddressPostalCode string `json:"address_postal_code"`
-	DocumentLogo      string `json:"document_logo"`
 	InvoiceLayout     string `json:"invoice_layout"`
 	InvoiceSettings   struct {
 		ShowLogo            *bool               `json:"show_logo"`
@@ -84,13 +84,25 @@ func NewDocumentPDF(company *core.Record, title, number string) DocumentPDF {
 		doc.HideZeroQuantity = view.HideZeroQuantity
 		doc.paymentInstructions = view.PaymentInstructions
 	}
-	if defaultDocumentOption(view.ShowLogo) {
-		_, source, found := strings.Cut(settings.DocumentLogo, ";base64,")
-		if found {
-			doc.logo, _ = base64.StdEncoding.DecodeString(source)
-		}
-	}
+	doc.showLogo = defaultDocumentOption(view.ShowLogo)
 	return doc
+}
+
+// LoadLogo reads the company's document logo from protected storage at render
+// time, falling back to the workspace logo when no document logo is set, like
+// Laravel's Company::documentLogoDataUri. It does nothing when the invoice
+// settings hide the logo.
+func (doc *DocumentPDF) LoadLogo(app core.App, company *core.Record) {
+	if !doc.showLogo || app == nil || company == nil {
+		return
+	}
+	kind := companies.BrandingDocumentLogo
+	if strings.TrimSpace(company.GetString(kind)) == "" {
+		kind = companies.BrandingLogo
+	}
+	if data, _, err := companies.BrandingLogoBytes(app, company, kind); err == nil && len(data) > 0 {
+		doc.logo = data
+	}
 }
 
 func defaultDocumentOption(option *bool) bool { return option == nil || *option }

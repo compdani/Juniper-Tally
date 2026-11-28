@@ -115,6 +115,7 @@ func loadDocumentPrint(app core.App, company *core.Record, spec documentPrintSpe
 		return doc, "", ledger.ErrDocumentNotFound
 	}
 	doc = reporting.NewDocumentPDF(company, spec.title, record.GetString(spec.number))
+	doc.LoadLogo(app, company)
 	if doc.Number == "" {
 		return doc, "", ledger.ErrDocumentNotFound
 	}

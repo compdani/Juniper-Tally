@@ -35,13 +35,6 @@ func init() {
 		if col.Fields.GetByName("document_logo_max_height") == nil {
 			col.Fields.Add(&core.NumberField{Name: "document_logo_max_height", OnlyInt: true})
 		}
-		// The existing Go PDF renderer reads settings.document_logo as a base64
-		// data URI (Laravel builds the same URI from the logo disk). A 2 MiB
-		// upload is ~2.7 MiB encoded, so the JSON document needs room above the
-		// original 256 KiB settings limit.
-		if settings, ok := col.Fields.GetByName("settings").(*core.JSONField); ok && settings != nil {
-			settings.MaxSize = 4 * 1024 * 1024
-		}
 		for _, name := range []string{"logo", "document_logo"} {
 			if col.Fields.GetByName(name) == nil {
 				col.Fields.Add(&core.FileField{
@@ -62,9 +55,6 @@ func init() {
 			if col.Fields.GetByName(name) != nil {
 				col.Fields.RemoveByName(name)
 			}
-		}
-		if settings, ok := col.Fields.GetByName("settings").(*core.JSONField); ok && settings != nil {
-			settings.MaxSize = 262144
 		}
 		return app.Save(col)
 	})

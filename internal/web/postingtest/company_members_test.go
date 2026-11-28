@@ -2,7 +2,6 @@ package postingtest
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -214,7 +213,7 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 	}
 
 	// Branding: colors, initials and both protected logo uploads. The document
-	// logo is mirrored into settings.document_logo for the existing PDF renderer.
+	// logo is read from its protected file when a PDF is rendered.
 	branding := env.doJSONToken(t, http.MethodPut, base+"/branding", `{
 		"brand_name":"Cedar Ridge","brand_initials":"cr","brand_text_color":"#fefefe",
 		"brand_background_color":"#123456","document_logo_max_height":72,"expected_updated":"`+created["updated"].(string)+`"
@@ -248,21 +247,19 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Like Company::documentLogoDataUri, the logo stays in its protected file
+	// and is read when a PDF is rendered; nothing is copied into settings.
 	settings := map[string]any{}
 	if err := company.UnmarshalJSONField("settings", &settings); err != nil {
 		t.Fatal(err)
 	}
-	dataURI, _ := settings["document_logo"].(string)
-	if !strings.HasPrefix(dataURI, "data:image/png;base64,") {
-		t.Fatalf("settings.document_logo = %q", dataURI)
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(dataURI, "data:image/png;base64,"))
-	if err != nil || !bytes.Equal(raw, png) {
-		t.Fatalf("settings.document_logo bytes invalid: %v", err)
+	if _, found := settings["document_logo"]; found {
+		t.Fatalf("settings must not carry a copy of the logo: %#v", settings)
 	}
 
 	var pdf bytes.Buffer
 	doc := reporting.NewDocumentPDF(company, "Invoice", "INV-1")
+	doc.LoadLogo(env.app, company)
 	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -270,8 +267,8 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 		t.Fatal("invoice PDF did not embed the uploaded document logo")
 	}
 
-	// Deleting the document logo clears both the protected file and the PDF data
-	// URI again.
+	// Deleting the document logo clears the protected file; with no workspace
+	// logo either, PDFs render without an image.
 	env.doJSONToken(t, http.MethodDelete, base+"/branding/logo/document_logo", "", env.token,
 		env.companyLease(t, companyID), http.StatusOK)
 	env.doToken(t, http.MethodGet, base+"/branding/logo/document_logo", "", env.token, nil, http.StatusNotFound)
@@ -279,12 +276,14 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings = map[string]any{}
-	if err := company.UnmarshalJSONField("settings", &settings); err != nil {
+	pdf.Reset()
+	doc = reporting.NewDocumentPDF(company, "Invoice", "INV-1")
+	doc.LoadLogo(env.app, company)
+	if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
 		t.Fatal(err)
 	}
-	if _, found := settings["document_logo"]; found {
-		t.Fatalf("settings.document_logo should be cleared: %#v", settings)
+	if bytes.Contains(pdf.Bytes(), []byte("/Subtype /Image")) {
+		t.Fatal("invoice PDF still embeds a deleted logo")
 	}
 }
 

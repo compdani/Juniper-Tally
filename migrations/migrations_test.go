@@ -284,8 +284,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatal(err)
 	}
 	settingsField, ok := companiesCol.Fields.GetByName("settings").(*core.JSONField)
-	if !ok || settingsField == nil || settingsField.MaxSize != 4*1024*1024 {
-		t.Fatalf("companies.settings must be a JSON field with 4 MiB max size for the logo data URI, got %#v", companiesCol.Fields.GetByName("settings"))
+	if !ok || settingsField == nil || settingsField.MaxSize != 262144 {
+		t.Fatalf("companies.settings must stay a JSON field with the 256 KiB max size (logos live in protected file fields), got %#v", companiesCol.Fields.GetByName("settings"))
 	}
 
 	// Migration 1795700212 adds the Laravel branding columns and both protected

@@ -61,6 +61,7 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 		return doc, "", err
 	}
 	doc = NewDocumentPDF(company, "Customer Statement", "")
+	doc.LoadLogo(app, company)
 	doc.Recipient, doc.Address = DocumentContact(contact, "billing")
 	doc.RecipientLabel = "Statement For"
 	location, err := time.LoadLocation(company.GetString("timezone"))
