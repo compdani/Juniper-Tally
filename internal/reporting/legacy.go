@@ -78,11 +78,11 @@ func LegacyBuilders(policy *access.Access) map[string]Builder {
 			}
 			table := newTable("movements", Column{"date", "Date", Date}, Column{"kind", "Type", Text},
 				Column{"qty", "Quantity Change", Decimal}, Column{"qty_after", "Quantity After", Decimal},
-				Column{"unit_cost", "Unit Cost", Cents}, Column{"value", "Value", Cents}, Column{"value_after", "Value After", Cents})
+				Column{"unit_cost", "Unit Cost", Cents}, Column{"value", "Value", Cents}, Column{"value_after", "Value After", Cents}, Column{"notes", "Notes", Text})
 			for _, movement := range movements {
 				table.Rows = append(table.Rows, Row{Values: map[string]any{
 					"date": movement.Date, "kind": movement.Kind, "qty": movement.Quantity, "qty_after": movement.QuantityAfter,
-					"unit_cost": movement.UnitCost, "value": movement.Value, "value_after": movement.ValueAfter,
+					"unit_cost": movement.UnitCost, "value": movement.Value, "value_after": movement.ValueAfter, "notes": movement.Notes,
 				}})
 			}
 			return []Table{table}, nil

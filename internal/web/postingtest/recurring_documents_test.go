@@ -169,6 +169,15 @@ func TestRecurringBillGenerateNowStaysDraft(t *testing.T) {
 	if !strings.Contains(generated.Body.String(), `"posted":false`) || !strings.Contains(generated.Body.String(), `"document_type":"bill"`) {
 		t.Fatalf("bill generate = %s", generated.Body)
 	}
+	created := observedRouteAudits(t, f.app, company.Id, "bill.created")
+	updated := observedRouteAudits(t, f.app, company.Id, "bill.updated")
+	if len(created) != 1 || len(updated) != 1 {
+		t.Fatalf("generated bill audit rows = %d creates, %d updates", len(created), len(updated))
+	}
+	changes := updated[0].payload(t).Changes
+	if diff := changes["recurring_document_id"]; len(changes) != 1 || diff.From != nil || diff.To != schedule.ID {
+		t.Fatalf("recurring bill changes = %+v", changes)
+	}
 	list := f.do(t, http.MethodGet, bills+"/"+schedule.ID+"/generated", "", nil, http.StatusOK)
 	if !strings.Contains(list.Body.String(), `"status":"draft"`) || !strings.Contains(list.Body.String(), `"document_no":"BILL-`) {
 		t.Fatalf("bill generated list = %s", list.Body)

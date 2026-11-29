@@ -35,6 +35,7 @@ const (
 // EnvelopeV1 is the deterministic version 1 payload hashed to produce row_hash
 // and persisted verbatim in ll_audit_rows.hash_input.
 type EnvelopeV1 struct {
+	RequestDetails
 	Version         int64           `json:"v"`
 	CompanyID       string          `json:"company_id"`
 	Sequence        int64           `json:"sequence"`
@@ -361,6 +362,16 @@ func BuildEnvelopeV1(env EnvelopeV1) ([]byte, string, error) {
 	writeCanonicalString(&buf, env.ActorCollection)
 	buf.WriteString(`,"actor_id":`)
 	writeCanonicalString(&buf, env.ActorID)
+	for _, detail := range []struct{ key, value string }{
+		{"actor_ip", env.ActorIP}, {"actor_user_agent", env.ActorUserAgent}, {"api_key_id", env.APIKeyID},
+	} {
+		if detail.value != "" {
+			buf.WriteByte(',')
+			writeCanonicalString(&buf, detail.key)
+			buf.WriteByte(':')
+			writeCanonicalString(&buf, detail.value)
+		}
+	}
 	buf.WriteString(`,"company_id":`)
 	writeCanonicalString(&buf, env.CompanyID)
 	buf.WriteString(`,"occurred_at":`)
@@ -417,9 +428,6 @@ func ParseEnvelopeV1(raw string) (EnvelopeV1, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(rawBytes, &top); err != nil {
 		return EnvelopeV1{}, fmt.Errorf("hash_input is not a JSON object: %w", err)
-	}
-	if len(top) != len(envelopeV1RequiredKeys) {
-		return EnvelopeV1{}, fmt.Errorf("hash_input key count = %d, want %d", len(top), len(envelopeV1RequiredKeys))
 	}
 	for k := range envelopeV1RequiredKeys {
 		if _, ok := top[k]; !ok {

@@ -155,7 +155,22 @@ func (m *remapper) changeRow(t table, r row) error {
 			parts[1] = m.historicalID("assets", parts[1])
 			r["source_external_id"] = strings.Join(parts, ":")
 		}
+	case "assets":
+		if old := numberString(r["source_id"]); old != "" && old != "0" {
+			target := resourceTables[asString(r["source_type"])]
+			r["source_id"] = m.public[target][old]
+			if r["source_id"] == int64(0) {
+				r["source_type"] = ""
+			}
+		}
 	case "stock_layers", "stock_movements":
+		if old := asString(r["source_line_id"]); old != "" {
+			target := map[string]string{
+				"bill": "bill_lines", "invoice": "invoice_lines", "credit_memo": "credit_memo_lines",
+				"sales_receipt": "sales_receipt_lines", "stock_adjustment": "stock_adjustment_lines",
+			}[asString(r["source_kind"])]
+			r["source_line_id"] = m.historicalID(target, old)
+		}
 		if raw := asString(r["source_id"]); raw != "" {
 			target := resourceTables[asString(r["source_kind"])]
 			if validID(raw) {
@@ -458,6 +473,30 @@ func listOrValue(table string) *jsonRule {
 	return &jsonRule{kind: refPublic, table: table, item: refPublicRule(table)}
 }
 
+// Observed fields share the backup schema's relation registry. Their keys
+// differ from the richer historical posting snapshots, which use public IDs.
+func observedAuditRules(resource string, changes bool) *jsonRule {
+	fields := map[string]*jsonRule{"id": refPublicRule(resource)}
+	for _, field := range strings.Fields(tableFields[resource]) {
+		name, kind, _ := strings.Cut(field, ":")
+		parts := strings.Split(kind, "/")
+		if len(parts) == 3 && parts[0] == "r" {
+			fields[name+"_id"] = refRecordRule(parts[1])
+		}
+	}
+	if resource == "tax_returns" {
+		fields["excluded_journal_lines"] = arrayOf(refPublicRule("journal_lines"))
+		fields["return_adjustments"] = arrayOf(taxAdjustmentRule())
+		fields["return_line_snapshot"] = arrayOf(taxLineRule())
+	}
+	if changes {
+		for name, rule := range fields {
+			fields[name] = openObjectRule(map[string]*jsonRule{"from": rule, "to": rule})
+		}
+	}
+	return openObjectRule(fields)
+}
+
 func auditFieldRules(resource string) map[string]*jsonRule {
 	rules := map[string]*jsonRule{
 		"id":        literalRule(),
@@ -507,8 +546,8 @@ func auditFieldRules(resource string) map[string]*jsonRule {
 		"journal_after":        journalSnapshot(),
 		"original":             journalSnapshot(),
 		"lines":                &jsonRule{kind: refLiteral, item: journalLineRule()},
-		"attributes":           openObjectRule(nil),
-		"changes":              openObjectRule(nil),
+		"attributes":           observedAuditRules(resource, false),
+		"changes":              observedAuditRules(resource, true),
 		"rate_snapshot":        openObjectRule(nil),
 		"reconciliation":       openObjectRule(nil),
 		"crossed_dates":        arrayOf(literalRule()),

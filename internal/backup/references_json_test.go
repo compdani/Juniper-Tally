@@ -256,3 +256,51 @@ func deepCopyJSON(t *testing.T, value any) any {
 	}
 	return out
 }
+
+func TestObservedAuditSnapshotsRemapAttributeReferences(t *testing.T) {
+	m := referenceFixture()
+	payload := map[string]any{
+		"attributes": map[string]any{
+			"id": jn("7"), "company_id": m.oldCompany, "contact_id": "conold000000000",
+			"memo": "conold000000000",
+		},
+		"changes": map[string]any{
+			"contact_id":       map[string]any{"from": "conold000000000", "to": nil},
+			"journal_entry_id": map[string]any{"from": nil, "to": "jenold000000000"},
+		},
+	}
+	mapped, err := m.jsonField("ll_audit_rows", "payload", "invoice", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"attributes": map[string]any{
+			"id": int64(719), "company_id": m.newCompany, "contact_id": "connew000000000",
+			"memo": "conold000000000",
+		},
+		"changes": map[string]any{
+			"contact_id":       map[string]any{"from": "connew000000000", "to": nil},
+			"journal_entry_id": map[string]any{"from": nil, "to": "jennew000000000"},
+		},
+	}
+	if !reflect.DeepEqual(mapped, want) {
+		t.Fatalf("observed snapshot = %#v, want %#v", mapped, want)
+	}
+}
+
+func TestAssetSourceRemapsItsOriginatingTable(t *testing.T) {
+	for _, source := range []struct {
+		resource string
+		want     int64
+	}{{"bill", 717}, {"journal_entry", 713}, {"cheque", 740}, {"unknown", 0}} {
+		m := referenceFixture()
+		m.public["cheques"] = map[string]int64{"7": 740}
+		asset := row{"company": m.oldCompany, "source_type": source.resource, "source_id": jn("7")}
+		if err := m.changeRow(table{name: "assets"}, asset); err != nil {
+			t.Fatal(err)
+		}
+		if asset["source_id"] != source.want || source.want == 0 && asset["source_type"] != "" {
+			t.Fatalf("restored source %s = %+v", source.resource, asset)
+		}
+	}
+}

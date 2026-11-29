@@ -290,6 +290,18 @@ func TestEmployeePortalInfoWhitelistAndSensitiveValues(t *testing.T) {
 		t.Fatalf("stored contact = %#v", reloaded)
 	}
 
+	rows := observedRouteAudits(t, env.app, env.company.Id, "contact.updated")
+	if len(rows) != 1 {
+		t.Fatalf("portal address observer rows = %d", len(rows))
+	}
+	changes := rows[0].payload(t).Changes
+	if diff := changes["billing_line1"]; diff.From != "1 Old Street" || diff.To != "123 New Street" {
+		t.Fatalf("portal address observer changes = %+v", changes)
+	}
+	if foreign := observedRouteAudits(t, env.app, env.otherCompany.Id, "contact.updated"); len(foreign) != 0 {
+		t.Fatalf("portal update crossed company boundary: %+v", foreign)
+	}
+
 	// Every non-whitelisted field is refused, so pay, tax, role, approver and
 	// status cannot be changed through the portal.
 	for _, body := range []string{

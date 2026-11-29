@@ -144,12 +144,17 @@ func (t transport) route(s server, scoped bool) func(*core.RequestEvent) error {
 		}
 		authenticate := func(app core.App) (*access.AuthorizedTenant, string, error) {
 			if scoped {
-				return t.oauth.Authenticate(r.Context(), app, key, r.URL.Path)
+				tenant, id, err := t.oauth.Authenticate(r.Context(), app, key, r.URL.Path)
+				if err == nil {
+					tenant.Principal.SetAuditRequest(e)
+				}
+				return tenant, id, err
 			}
 			principal, err := t.keys.AuthenticateAPIKey(r.Context(), app, key)
 			if err != nil {
 				return nil, "", err
 			}
+			principal.SetAuditRequest(e)
 			tenant, err := t.policy.AuthorizeCompanyByID(app, principal, principal.CompanyID,
 				access.CompanyAuthOptions{AllowedAudiences: []access.ActorKind{access.ActorAPIKey}})
 			return tenant, principal.ActorID, err

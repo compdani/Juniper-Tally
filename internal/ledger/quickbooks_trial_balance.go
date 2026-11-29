@@ -457,6 +457,13 @@ func postOpeningTrialBalanceInTx(txApp core.App, tenant *access.AuthorizedTenant
 		return nil, err
 	}
 
+	// The setup wizard's synchronizer mutes model events. The QuickBooks
+	// CSV importer runs the same posting with its observer events enabled.
+	if openingStateID == "" {
+		if err := writeImportedJournalDraftObservers(txApp, tenant, entry, createdLines); err != nil {
+			return nil, err
+		}
+	}
 	snap := snapshotJournalEntry(entry, createdLines, accountsByID)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, entry.Id, snap); err != nil {
 		return nil, err

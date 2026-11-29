@@ -94,6 +94,7 @@ export interface ChequeWritePayload {
   payee_name: string
   new_payee_name?: string
   payee_address?: ChequeAddress
+  update_payee_address?: boolean
   memo?: string
   lines: ChequeLineInput[]
 }

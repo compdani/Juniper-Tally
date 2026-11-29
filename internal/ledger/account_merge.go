@@ -241,7 +241,7 @@ func (s *Service) mergeAccountsInTx(txApp core.App, actor *access.Principal, com
 			moved[ref.table+"."+ref.column] = count
 		}
 	}
-	if err := repointAccountJSON(txApp, tenant.Company.Id, loserPublicID, survivorPublicID, moved); err != nil {
+	if err := repointAccountJSON(txApp, tenant.Company.Id, loserPublicID, survivor, moved); err != nil {
 		return AccountMergeResult{}, err
 	}
 	// Sub-accounts follow their parent. The survivor is not one of them because
@@ -465,21 +465,52 @@ var accountMergeJSON = []struct {
 	{"report_groups", "settings", []string{"accounts"}},
 }
 
-func repointAccountJSON(txApp core.App, companyID string, loser, survivor int64, moved map[string]int64) error {
+// DefaultAccountCashFlowActivity matches the statement bucket for accounts
+// that have no explicit activity override.
+func DefaultAccountCashFlowActivity(accountType, subtype string) string {
+	if subtype == "bank" || accountType == "income" || accountType == "expense" {
+		return ""
+	}
+	switch subtype {
+	case "fixed_asset", "other_asset":
+		return "investing"
+	case "long_term_liability", "other_liability", "equity", "retained_earnings",
+		"unrestricted_net_assets", "restricted_net_assets", "endowment_net_assets":
+		return "financing"
+	}
+	switch accountType {
+	case "asset", "liability":
+		return "operating"
+	case "equity":
+		return "financing"
+	}
+	return ""
+}
+
+func repointAccountJSON(txApp core.App, companyID string, loser int64, survivor *core.Record, moved map[string]int64) error {
+	survivorID := strconv.FormatInt(survivor.GetInt64("public_id"), 10)
+	survivorActivity := survivor.GetString("cash_flow_activity")
+	if survivorActivity == "" {
+		survivorActivity = DefaultAccountCashFlowActivity(survivor.GetString("type"), survivor.GetString("subtype"))
+	}
 	for _, ref := range accountMergeJSON {
 		filter, params := "company = {:company}", dbx.Params{"company": companyID}
+		statement := "''"
 		switch ref.table {
 		case "companies":
 			filter = "id = {:company}"
+		case "report_sections":
+			statement = "statement"
 		case "report_groups":
 			// A combined report names its companies inside the settings.
 			filter, params = "settings LIKE {:company}", dbx.Params{"company": "%" + companyID + "%"}
 		}
 		var rows []struct {
-			ID    string `db:"id"`
-			Value string `db:"value"`
+			ID        string `db:"id"`
+			Value     string `db:"value"`
+			Statement string `db:"statement"`
 		}
-		if err := txApp.DB().NewQuery("SELECT id, COALESCE(" + ref.column + ", '') AS value FROM " + ref.table + " WHERE " + filter).
+		if err := txApp.DB().NewQuery("SELECT id, " + statement + " AS statement, COALESCE(" + ref.column + ", '') AS value FROM " + ref.table + " WHERE " + filter).
 			Bind(params).All(&rows); err != nil {
 			return fmt.Errorf("read %s.%s: %w", ref.table, ref.column, err)
 		}
@@ -493,7 +524,13 @@ func repointAccountJSON(txApp core.App, companyID string, loser, survivor int64,
 			if err := decoder.Decode(&value); err != nil {
 				return fmt.Errorf("read %s.%s: %w", ref.table, ref.column, err)
 			}
-			value, changed := repointAccountValue(value, ref.keys, companyID, strconv.FormatInt(loser, 10), json.Number(strconv.FormatInt(survivor, 10)))
+			loserID := strconv.FormatInt(loser, 10)
+			changed := false
+			if row.Statement == "cash-flow" {
+				changed = removeIncompatibleCashFlowMembership(value, loserID, survivorActivity)
+			}
+			repointed, repointedAny := repointAccountValue(value, ref.keys, companyID, loserID, json.Number(survivorID))
+			value, changed = repointed, changed || repointedAny
 			if !changed {
 				continue
 			}
@@ -509,6 +546,27 @@ func repointAccountJSON(txApp core.App, companyID string, loser, survivor int64,
 		}
 	}
 	return nil
+}
+
+func removeIncompatibleCashFlowMembership(value any, loser, survivorActivity string) bool {
+	sections, _ := value.([]any)
+	changed := false
+	for _, value := range sections {
+		section, _ := value.(map[string]any)
+		if section["group_key"] == survivorActivity {
+			continue
+		}
+		accounts, _ := section["accounts"].([]any)
+		kept := slices.DeleteFunc(accounts, func(account any) bool {
+			id, ok := account.(json.Number)
+			return ok && id.String() == loser
+		})
+		if len(kept) != len(accounts) {
+			section["accounts"] = kept
+			changed = true
+		}
+	}
+	return changed
 }
 
 func repointAccountValue(value any, keys []string, companyID, loser string, survivor json.Number) (any, bool) {

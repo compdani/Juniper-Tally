@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +64,7 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerDeactivationHook(app)
 	registerCollectionLifetimeRotationHook(app)
 	registerStaffSessionHooks(app)
+	registerNewDeviceSecurityEvent(app)
 	registerReservationCleanupCron(app)
 	if opts.Turnstile.Active() {
 		app.OnServe().BindFunc(func(e *core.ServeEvent) error {
@@ -69,6 +72,28 @@ func RegisterWithOptions(app core.App, opts Options) {
 			return e.Next()
 		})
 	}
+}
+
+// PocketBase emits this hook only when a staff sign-in would send a
+// new-device notification. Record it before attempting delivery.
+func registerNewDeviceSecurityEvent(app core.App) {
+	app.OnMailerRecordAuthAlertSend(CollectionUsers).BindFunc(func(e *core.MailerRecordEvent) error {
+		info, _ := e.Meta["info"].(string)
+		_, origin, _ := strings.Cut(html.UnescapeString(info), " - ")
+		ip, agent, _ := strings.Cut(origin, " ")
+		metadata := map[string]any{}
+		if _, err := netip.ParseAddr(ip); err == nil {
+			metadata["ip"] = ip
+		} else {
+			ip = ""
+		}
+		recordSecurityEvent(e.App, nil, securityEventInput{
+			Event: EventLoginFromNewDevice, ActorCollection: CollectionUsers,
+			ActorID: e.Record.Id, UserID: e.Record.Id, CompanyID: e.Record.GetString("current_company"),
+			IPAddress: ip, UserAgent: strings.ToValidUTF8(agent, "\uFFFD"), Metadata: metadata,
+		})
+		return e.Next()
+	})
 }
 
 func registerEmailNormalizationHooks(app core.App) {

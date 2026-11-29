@@ -103,6 +103,7 @@ func (a *Access) AuthenticateRequest(app core.App, e *core.RequestEvent) (*Princ
 	if err != nil {
 		return nil, err
 	}
+	principal.SetAuditRequest(e)
 	if principal.IsPortal() {
 		boundCompany, err := auth.PortalPasswordSessionCompany(
 			app, rawBearerToken(e), principal.ActorID, time.Now().UTC())
@@ -673,6 +674,7 @@ func (a *Access) authorizeStaffCompany(
 	scoped.Role = role
 	scoped.Sections = auth.EffectiveSections(role, membership.GetStringSlice("sections"))
 
+	scoped.AuditRequest = p.AuditRequest
 	scoped.PeriodLock = p.PeriodLock
 	if decide := scoped.PeriodLock; decide != nil {
 		company.SetRaw(PeriodLockKey, func(date string) error { return decide(app, company, role, date) })

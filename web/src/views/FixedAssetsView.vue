@@ -23,6 +23,9 @@ import {
   type AssetCategory,
   type AssetResult,
   type AssetSummary,
+  type AssetSourcePrefill,
+  type AssetSourceLineType,
+  type AssetSourceType,
   type AssetWritePayload,
   type DepreciationDraft,
   type ReportsApi,
@@ -107,6 +110,21 @@ const formDisposalNotes = ref('')
 const formNotes = ref('')
 const formActive = ref(true)
 const formError = ref('')
+const source = ref<AssetSourcePrefill | null>(null)
+const sourceLine = ref<{ type: AssetSourceLineType; id: number } | null>(null)
+const formSource = computed(() => editingAsset.value ?? source.value)
+
+function sourceName(type: AssetSourceType): string {
+  return { bill: 'Bill', cheque: 'Check', journal_entry: 'Journal entry' }[type]
+}
+
+function sourceLink(type: AssetSourceType, id: number) {
+  const company = slug.value
+  if (type === 'journal_entry') {
+    return { name: 'accounting-journals', params: { company, entry: id } }
+  }
+  return { name: type === 'bill' ? 'purchases-bills-show' : 'cheques-show', params: { company, id } }
+}
 
 const depreciationAsset = ref<AssetSummary | null>(null)
 const depreciationPeriod = ref(todayDateString().slice(0, 7))
@@ -281,6 +299,7 @@ async function loadInitial(): Promise<void> {
         if (formMode.value) populateForm(record)
       } else if (mode.value === 'accounting-assets-create') {
         openCreate()
+        await prefillAssetFromSource()
       }
     }
   } catch (err) {
@@ -318,7 +337,29 @@ function populateForm(asset: AssetResult): void {
   formOpen.value = true
 }
 
+async function prefillAssetFromSource(): Promise<void> {
+  const { source_type: type, source_id: raw } = route.query
+  const id = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : 0
+  if ((type !== 'bill_line' && type !== 'cheque_line' && type !== 'journal_line') ||
+    !Number.isSafeInteger(id) || id <= 0) return
+
+  try {
+    const prefill = await api.getAssetSourcePrefill(slug.value, type, id)
+    source.value = prefill
+    sourceLine.value = { type, id }
+    formName.value = prefill.name
+    formDescription.value = prefill.description
+    formAssetAccount.value = prefill.asset_account_id
+    formAcquired.value = prefill.acquired_date
+    formCost.value = centsToDecimalString(prefill.cost_cents)
+  } catch (err) {
+    if (!(err instanceof ReportsApiError && err.status === 404)) throw err
+  }
+}
+
 function openCreate(): void {
+  source.value = null
+  sourceLine.value = null
   editingAsset.value = null
   errorText.value = ''
   statusText.value = ''
@@ -402,6 +443,10 @@ function buildPayload(): AssetWritePayload | null {
     auto_depreciate: formAuto.value,
     status: formStatus.value,
     is_active: formActive.value,
+  }
+  if (!editingAsset.value && sourceLine.value) {
+    payload.source_line_type = sourceLine.value.type
+    payload.source_line_id = sourceLine.value.id
   }
   if (formAccumAccount.value) payload.accum_depreciation_account_id = formAccumAccount.value
   if (formExpenseAccount.value) payload.depreciation_expense_account_id = formExpenseAccount.value
@@ -658,6 +703,9 @@ onMounted(loadInitial)
       @submit.prevent="saveAsset"
     >
       <h2 class="text-lg font-semibold">{{ t('assetsFormHeading') }}</h2>
+      <p v-if="formSource?.source_type && formSource.source_id" class="mt-2 text-sm">
+        Source <RouterLink class="underline" :to="sourceLink(formSource.source_type, formSource.source_id)">{{ sourceName(formSource.source_type) }} #{{ formSource.source_id }}</RouterLink>
+      </p>
       <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
       <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
@@ -1059,6 +1107,9 @@ onMounted(loadInitial)
         <div><dt class="text-muted-foreground">{{ t('assetsColAccumDep') }}</dt><dd class="font-mono">{{ formatCents(detail.accumulated_depreciation_cents) }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('assetsColNbv') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents - detail.accumulated_depreciation_cents) }}</dd></div>
       </dl>
+      <p v-if="detail.source_type && detail.source_id" class="text-sm">
+        Source <RouterLink class="underline" :to="sourceLink(detail.source_type, detail.source_id)">{{ sourceName(detail.source_type) }} #{{ detail.source_id }}</RouterLink>
+      </p>
       <p v-if="detail.description" class="text-sm">{{ detail.description }}</p>
       <p v-if="detail.notes" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ detail.notes }}</p>
       <div class="flex flex-wrap gap-2">

@@ -315,6 +315,7 @@ func persistContact(e *core.RequestEvent, app core.App, tenant *access.Authorize
 		rec.Set("is_vendor", false)
 		rec.Set("is_employee", false)
 	}
+	original := rec.Original()
 	applyContactWrite(rec, write, role, existing == nil)
 	if err := app.Save(rec); err != nil {
 		return 0, nil, err
@@ -331,7 +332,14 @@ func persistContact(e *core.RequestEvent, app core.App, tenant *access.Authorize
 	payload := map[string]any{"public_id": resource.ID, "role": role.flag, "after": after}
 	if existing != nil {
 		action = auditActionContactUpdated
+		changes := ledger.AuditModelChanges(ledger.AuditModelAttributes(original), ledger.AuditModelAttributes(rec))
+		if len(changes) == 0 {
+			return status, envelope{Data: resource}, nil
+		}
 		payload["before"] = before
+		payload["changes"] = changes
+	} else {
+		payload["attributes"] = ledger.AuditModelAttributes(rec)
 	}
 	if err := appendContactAudit(app, tenant, action, rec.Id, payload); err != nil {
 		return 0, nil, err
@@ -676,8 +684,7 @@ func deleteContact(role contactRole) resourceOperation {
 		// transaction. A refused or failed delete rolls the version bump back
 		// with the rest of the transaction.
 		err = editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceContacts, rec.Id, func() error {
-			before, err := contactSnapshot(app, rec)
-			if err != nil {
+			if err := ledger.WriteObservedDeletion(app, tenant, rec, "contact"); err != nil {
 				return err
 			}
 			// Soft delete keeps the row, its public id, and every sub-ledger
@@ -686,8 +693,7 @@ func deleteContact(role contactRole) resourceOperation {
 			if err := app.Save(rec); err != nil {
 				return err
 			}
-			payload := map[string]any{"public_id": id, "role": role.flag, "before": before}
-			return appendContactAudit(app, tenant, auditActionContactDeleted, rec.Id, payload)
+			return nil
 		})
 		return http.StatusNoContent, nil, err
 	}
@@ -829,6 +835,7 @@ func appendContactAudit(app core.App, tenant *access.AuthorizedTenant, action, r
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	return audit.Append(app, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

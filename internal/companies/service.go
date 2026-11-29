@@ -291,7 +291,7 @@ func (s *Service) Create(ctx context.Context, actor *access.Principal, input Cre
 				}
 				selected = SelectChartRows(preview, codes)
 			}
-			accountIDs, err := seedChart(txApp, company.Id, SeedRows(selected))
+			accountIDs, err := seedChart(txApp, company.Id, actor, SeedRows(selected))
 			if err != nil {
 				return err
 			}
@@ -705,7 +705,7 @@ func setDefaultInventoryAccounts(txApp core.App, company *core.Record, rows []Ch
 	return txApp.Save(company)
 }
 
-func seedChart(txApp core.App, companyID string, rows []AccountSeed) (map[string]string, error) {
+func seedChart(txApp core.App, companyID string, actor *access.Principal, rows []AccountSeed) (map[string]string, error) {
 	collection, err := txApp.FindCollectionByNameOrId(ledger.CollectionAccounts)
 	if err != nil {
 		return nil, fmt.Errorf("load accounts collection: %w", err)
@@ -732,6 +732,13 @@ func seedChart(txApp core.App, companyID string, rows []AccountSeed) (map[string
 		if err := txApp.Save(record); err != nil {
 			return nil, fmt.Errorf("seed account %s: %w", row.Code, err)
 		}
+		if err := audit.Append(txApp, audit.Event{
+			CompanyID: companyID, ActorCollection: actor.Collection, ActorID: actor.ActorID,
+			RequestDetails: actor.AuditRequest, Action: "account.created", ResourceType: "account",
+			ResourceID: record.Id, Payload: map[string]any{"attributes": ledger.AuditModelAttributes(record)},
+		}); err != nil {
+			return nil, err
+		}
 		ids[row.Code] = record.Id
 	}
 	for _, row := range rows {
@@ -742,7 +749,8 @@ func seedChart(txApp core.App, companyID string, rows []AccountSeed) (map[string
 		if !ok || parentID == ids[row.Code] {
 			continue
 		}
-		record, err := txApp.FindRecordById(ledger.CollectionAccounts, ids[row.Code])
+		record, err := txApp.FindFirstRecordByFilter(ledger.CollectionAccounts, "company = {:company} && id = {:id}",
+			dbx.Params{"company": companyID, "id": ids[row.Code]})
 		if err != nil {
 			return nil, err
 		}
@@ -986,6 +994,7 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 				actorCollection = string(tenant.Principal.Kind)
 			}
 			if err := audit.Append(txApp, audit.Event{
+				RequestDetails:  tenant.Principal.AuditRequest,
 				CompanyID:       updated.Id,
 				ActorCollection: actorCollection,
 				ActorID:         tenant.Principal.ActorID,

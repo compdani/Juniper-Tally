@@ -148,12 +148,15 @@ var documentFields = map[string]bool{
 
 var scalarReferences = map[string]string{
 	"attachments.attachable_id":             "Remap using attachable_type.",
+	"ll_audit_rows.api_key_id":              "Preserve as historical attribution; API key credentials are excluded.",
 	"ll_audit_rows.actor_id":                "Match staff by email and remove integration actor identifiers.",
 	"ll_audit_rows.resource_id":             "Remap using resource_type or detach historical missing records.",
 	"journal_entries.source_public_id":      "Remap using source_kind.",
 	"journal_entries.source_external_id":    "Remap the asset depreciation key. Keep QuickBooks source hashes.",
 	"inbox_items.promoted_document_id":      "Remap using promoted_document_type.",
 	"stock_layers.source_id":                "Remap using source_kind.",
+	"assets.source_id":                      "Remap the originating bill, cheque, or journal entry public ID.",
+	"stock_movements.source_line_id":        "Remap using the source document kind.",
 	"stock_movements.source_id":             "Remap using source_kind.",
 	"ll_recurring_occurrences.schedule_id":  "Remap using schedule_kind.",
 	"bank_statement_lines.external_id":      "Keep the statement provider's own transaction identifier.",

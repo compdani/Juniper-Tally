@@ -747,7 +747,7 @@ func (s *Service) FulfillPurchaseOrder(ctx context.Context, actor *access.Princi
 		bill.Set("fx_rate", "")
 		bill.Set("has_home_total_cents", false)
 		bill.Set("home_total_cents", int64(0))
-		if err := txApp.Save(bill); err != nil {
+		if err := saveObservedDraft(txApp, tenant, bill, "bill"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: bill_no %q already exists", ErrDocumentConflict, billNo)
 			}

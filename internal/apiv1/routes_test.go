@@ -415,3 +415,28 @@ func (a *apiTest) confirmPassword(token string) {
 		a.t.Fatalf("confirm password: %v", err)
 	}
 }
+
+func TestAccountingAuditRecordsAuthenticatedAPIKey(t *testing.T) {
+	a := newAPITest(t)
+	key := a.issue(a.path, a.token, `["accounts:write"]`)
+	req := httptest.NewRequest(http.MethodPost, accountsURL, strings.NewReader(`{"code":"1800","name":"Equipment","subtype":"fixed_asset"}`))
+	req.RemoteAddr = "192.0.2.43:5250"
+	req.Header.Set("Authorization", "Bearer "+key.Plaintext)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "API accounting fixture")
+	result := httptest.NewRecorder()
+	a.router.ServeHTTP(result, req)
+	if result.Code != http.StatusCreated {
+		t.Fatalf("create account = %d: %s", result.Code, result.Body)
+	}
+	row, err := a.app.FindFirstRecordByFilter("ll_audit_rows", "company = {:company} && action = 'account.created'",
+		dbx.Params{"company": a.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.GetString("api_key_id") != key.ID || row.GetString("actor_ip") != "192.0.2.43" ||
+		row.GetString("actor_user_agent") != "API accounting fixture" || strings.Contains(row.GetString("hash_input"), key.Plaintext) {
+		t.Fatalf("API audit attribution mismatch: IP = %q, API key = %q, UA = %q",
+			row.GetString("actor_ip"), row.GetString("api_key_id"), row.GetString("actor_user_agent"))
+	}
+}

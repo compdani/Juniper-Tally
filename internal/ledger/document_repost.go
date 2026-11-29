@@ -440,11 +440,14 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err := reverseSaleStock(txApp, tenant.Company, "invoice", inv.Id, ""); err != nil {
 		return err
 	}
-	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, "Invoice "+inv.GetString("invoice_no"), lineRecs)
 	if err != nil {
 		return err
 	}
 	jLines = append(jLines, stockLines...)
+	if err := attachStockMovementJournal(txApp, tenant.Company.Id, "invoice", inv.Id, journalID); err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, invDate, "Invoice "+inv.GetString("invoice_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
@@ -512,11 +515,14 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err := reverseSaleStock(txApp, tenant.Company, "credit_memo", cm.Id, ""); err != nil {
 		return err
 	}
-	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, "Credit memo "+cm.GetString("credit_memo_no"), lineRecs)
 	if err != nil {
 		return err
 	}
 	jLines = append(jLines, stockLines...)
+	if err := attachStockMovementJournal(txApp, tenant.Company.Id, "credit_memo", cm.Id, journalID); err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}

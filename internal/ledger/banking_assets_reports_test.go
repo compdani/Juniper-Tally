@@ -2,8 +2,11 @@ package ledger_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+
+	"ganigeorgiev.com/pocketbase/dbx"
 
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -36,6 +39,19 @@ func TestBankingAssetsAndFinancialStatements(t *testing.T) {
 	})
 	if err != nil || dep.AmountCents != 97500 {
 		t.Fatalf("save deposit = %+v, err=%v", dep, err)
+	}
+	created, err := env.app.FindFirstRecordByFilter("ll_audit_rows", "company = {:company} && action = 'deposit.created'",
+		dbx.Params{"company": env.company.Id})
+	if err != nil {
+		t.Fatalf("legacy deposit creation audit: %v", err)
+	}
+	var payload struct {
+		Attributes struct {
+			AmountCents int64 `json:"amount_cents"`
+		}
+	}
+	if err := json.Unmarshal([]byte(created.GetString("payload")), &payload); err != nil || payload.Attributes.AmountCents != 97500 {
+		t.Fatalf("legacy deposit audit amount = %d: %v, payload %s", payload.Attributes.AmountCents, err, created.GetString("payload"))
 	}
 	if _, err := svc.PostDeposit(ctx, env.actor, env.company.Id, dep.ID); err != nil {
 		t.Fatalf("post deposit: %v", err)

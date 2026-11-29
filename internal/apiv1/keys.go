@@ -218,7 +218,8 @@ func recordTime(rec *core.Record, name string) *time.Time {
 
 func auditKeyChange(app core.App, tenant *access.AuthorizedTenant, keyID, action string) error {
 	return audit.Append(app, audit.Event{
-		CompanyID: tenant.Company.Id, ActorCollection: tenant.Principal.Collection, ActorID: tenant.Principal.ActorID,
+		RequestDetails: tenant.Principal.AuditRequest,
+		CompanyID:      tenant.Company.Id, ActorCollection: tenant.Principal.Collection, ActorID: tenant.Principal.ActorID,
 		Action: action, ResourceType: "api_key", ResourceID: keyID, OccurredAt: time.Now().UTC(),
 		Payload: map[string]any{},
 	})

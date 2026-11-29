@@ -150,7 +150,7 @@ func saveOpeningBalanceItem(ctx context.Context, tx core.App, tenant *access.Aut
 	doc.Set(kind.dateField(), string(date))
 	doc.Set("memo", memo)
 	doc.Set("amount_cents", cmd.Amount)
-	if err := tx.Save(doc); err != nil {
+	if err := saveObservedDraft(tx, tenant, doc, kind.kind); err != nil {
 		return err
 	}
 	if creating {

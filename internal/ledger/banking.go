@@ -226,7 +226,7 @@ func (s *Service) SaveDeposit(ctx context.Context, actor *access.Principal, comp
 		rec.Set("amount_cents", int64(total))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
 		rec.Set("status", "draft")
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "deposit"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: deposit_no %q already exists", ErrDocumentConflict, depNo)
 			}
@@ -498,7 +498,7 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		rec.Set("amount_cents", int64(total))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
 		rec.Set("status", "draft")
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "cheque"); err != nil {
 			return err
 		}
 

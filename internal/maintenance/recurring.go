@@ -115,11 +115,21 @@ type GeneratedRecurring struct {
 // "Generate now" action. It mirrors Laravel's generateOne(): the schedule must
 // be active, the occurrence uses next_run_date (or the company's today when the
 // cursor is empty), and the same posting and occurrence-uniqueness rules as the
-// scheduled job apply. The caller owns tx and the staff edit lease.
+// scheduled job apply. The route caller holds the staff edit lease.
 func GenerateRecurringOne(ctx context.Context, tx core.App, actor *access.Principal, table, id string, at time.Time) (GeneratedRecurring, error) {
 	if tx == nil || actor == nil || strings.TrimSpace(actor.CompanyID) == "" {
 		return GeneratedRecurring{}, access.ErrInvalidActor
 	}
+	var result GeneratedRecurring
+	err := tx.RunInTransaction(func(app core.App) error {
+		var err error
+		result, err = generateRecurringOneInTx(ctx, app, actor, table, id, at)
+		return err
+	})
+	return result, err
+}
+
+func generateRecurringOneInTx(ctx context.Context, tx core.App, actor *access.Principal, table, id string, at time.Time) (GeneratedRecurring, error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return GeneratedRecurring{}, err
@@ -221,7 +231,7 @@ func GenerateRecurringOne(ctx context.Context, tx core.App, actor *access.Princi
 	svc := ledger.NewService(tx, nil)
 	result := GeneratedRecurring{Period: on}
 	if table == "recurring_documents" {
-		generated, err := generateRecurringDocument(ctx, tx, svc, actor, template, date, termID, document)
+		generated, err := generateRecurringDocument(ctx, tx, svc, actor, company, template, date, termID, document)
 		if err != nil {
 			return GeneratedRecurring{}, err
 		}
@@ -229,7 +239,7 @@ func GenerateRecurringOne(ctx context.Context, tx core.App, actor *access.Princi
 		result.DocumentKind = template.GetString("document_kind")
 		result.Posted = generated.post
 	} else {
-		generated, err := generateRecurringJournal(ctx, tx, svc, actor, template, on, journal)
+		generated, err := generateRecurringJournal(ctx, tx, svc, actor, company, template, on, journal)
 		if err != nil {
 			return GeneratedRecurring{}, err
 		}
@@ -363,9 +373,9 @@ func generateRecurring(ctx context.Context, tx core.App, actor *access.Principal
 		}
 		if !alreadyGenerated {
 			if table == "recurring_documents" {
-				mostRecent, err = generateRecurringDocument(ctx, tx, svc, actor, template, date, termID, document)
+				mostRecent, err = generateRecurringDocument(ctx, tx, svc, actor, company, template, date, termID, document)
 			} else {
-				_, err = generateRecurringJournal(ctx, tx, svc, actor, template, next, journal)
+				_, err = generateRecurringJournal(ctx, tx, svc, actor, company, template, next, journal)
 				var fields *ledger.V1FieldErrors
 				if errors.As(err, &fields) {
 					return pauseRecurring(tx, template, firstJournalIssue(fields))
@@ -445,8 +455,9 @@ func recurringTermID(tx core.App, company, termID string) (int64, error) {
 	return rec.GetInt64("public_id"), nil
 }
 
-func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, template *core.Record, date time.Time, terms int64, input recurringDocumentTemplate) (occurrence, error) {
+func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, company, template *core.Record, date time.Time, terms int64, input recurringDocumentTemplate) (occurrence, error) {
 	on := date.Format(time.DateOnly)
+	tenant := &access.AuthorizedTenant{Company: company, Principal: actor}
 	if template.GetString("document_kind") == "invoice" {
 		invoice, err := svc.SaveInvoice(ctx, actor, actor.CompanyID, ledger.InvoiceInput{
 			ContactID: input.ContactID, InvoiceDate: on, TermsID: terms, Memo: input.Memo, Lines: input.Lines,
@@ -454,10 +465,10 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 		if err != nil {
 			return occurrence{}, err
 		}
-		if err := setRecurringLink(tx, actor.CompanyID, "invoices", invoice.ID, "recurring_document", template.Id); err != nil {
+		if err := setRecurringLink(tx, tenant, "invoices", "invoice", invoice.ID, "recurring_document", template.Id); err != nil {
 			return occurrence{}, err
 		}
-		if err := stampRecurringInvoiceMember(tx, actor.CompanyID, invoice.ID, template.Id); err != nil {
+		if err := stampRecurringInvoiceMember(tx, tenant, invoice.ID, template.Id); err != nil {
 			return occurrence{}, err
 		}
 		result := occurrence{id: invoice.ID, period: on}
@@ -477,33 +488,33 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 	if err != nil {
 		return occurrence{}, err
 	}
-	if err := setRecurringLink(tx, actor.CompanyID, "bills", bill.ID, "recurring_document", template.Id); err != nil {
+	if err := setRecurringLink(tx, tenant, "bills", "bill", bill.ID, "recurring_document", template.Id); err != nil {
 		return occurrence{}, err
 	}
 	return occurrence{id: bill.ID, period: on}, nil
 }
 
-func generateRecurringJournal(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, template *core.Record, on string, input recurringJournalTemplate) (occurrence, error) {
+func generateRecurringJournal(ctx context.Context, tx core.App, svc *ledger.Service, actor *access.Principal, company, template *core.Record, on string, input recurringJournalTemplate) (occurrence, error) {
 	draft, err := svc.V1CreateJournalEntry(ctx, actor, actor.CompanyID, ledger.V1JournalSaveInput{
 		EntryDate: on, Memo: input.Memo, Lines: input.Lines,
 	})
 	if err != nil {
 		return occurrence{}, err
 	}
-	if err := setRecurringLink(tx, actor.CompanyID, "journal_entries", draft.EntryID, "recurring_journal_entry", template.Id); err != nil {
+	if err := setRecurringLink(tx, &access.AuthorizedTenant{Company: company, Principal: actor}, "journal_entries", "journal_entry", draft.EntryID, "recurring_journal_entry", template.Id); err != nil {
 		return occurrence{}, err
 	}
 	return occurrence{id: draft.EntryID, period: on}, nil
 }
 
-func setRecurringLink(tx core.App, company, table string, id int64, field, template string) error {
+func setRecurringLink(tx core.App, tenant *access.AuthorizedTenant, table, resource string, id int64, field, template string) error {
 	rec, err := tx.FindFirstRecordByFilter(table, "company = {:company} && public_id = {:id}",
-		dbx.Params{"company": company, "id": id})
+		dbx.Params{"company": tenant.Company.Id, "id": id})
 	if err != nil {
 		return err
 	}
 	rec.Set(field, template)
-	return tx.Save(rec)
+	return ledger.SaveObservedModelUpdate(tx, tenant, rec, resource)
 }
 
 func recurringEnded(record *core.Record, next string, occurrences int64) bool {
@@ -606,10 +617,10 @@ func saveRecurringOccurrence(tx core.App, schedule *core.Record, on string) erro
 // stampRecurringInvoiceMember links a generated invoice back to the member whose
 // auto-renew schedule produced it, matching RecurringDocumentGenerator's
 // member_id stamp so dues history and the membership reports see it.
-func stampRecurringInvoiceMember(tx core.App, company string, invoicePublicID int64, templateID string) error {
+func stampRecurringInvoiceMember(tx core.App, tenant *access.AuthorizedTenant, invoicePublicID int64, templateID string) error {
 	member, err := tx.FindFirstRecordByFilter("members",
 		"company = {:company} && recurring_document = {:schedule} && deleted_at = ''",
-		dbx.Params{"company": company, "schedule": templateID})
+		dbx.Params{"company": tenant.Company.Id, "schedule": templateID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -618,10 +629,10 @@ func stampRecurringInvoiceMember(tx core.App, company string, invoicePublicID in
 	}
 	invoice, err := tx.FindFirstRecordByFilter("invoices",
 		"company = {:company} && public_id = {:id}",
-		dbx.Params{"company": company, "id": invoicePublicID})
+		dbx.Params{"company": tenant.Company.Id, "id": invoicePublicID})
 	if err != nil {
 		return err
 	}
 	invoice.Set("member", member.Id)
-	return tx.Save(invoice)
+	return ledger.SaveObservedModelUpdate(tx, tenant, invoice, "invoice")
 }

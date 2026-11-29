@@ -721,6 +721,7 @@ func appendReplayAudit(txApp core.App, actor *access.Principal, companyID, runID
 		actorCollection = string(actor.Kind)
 	}
 	err := audit.Append(txApp, audit.Event{
+		RequestDetails:  actor.AuditRequest,
 		CompanyID:       companyID,
 		ActorCollection: actorCollection,
 		ActorID:         actor.ActorID,

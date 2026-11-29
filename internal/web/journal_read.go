@@ -2,6 +2,7 @@ package web
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -36,6 +37,16 @@ type journalSummary struct {
 	Revision int64  `json:"revision"`
 	Posted   bool   `json:"posted"`
 	Voided   bool   `json:"voided"`
+}
+
+type journalAuditEvent struct {
+	Sequence int64           `db:"sequence" json:"sequence"`
+	Action   string          `db:"action" json:"action"`
+	Date     string          `db:"occurred_at" json:"occurred_at"`
+	Actor    string          `db:"actor_name" json:"actor"`
+	IP       string          `db:"actor_ip" json:"actor_ip,omitempty"`
+	Data     string          `db:"payload" json:"-"`
+	Payload  json.RawMessage `db:"-" json:"payload"`
 }
 
 type journalDetailLine struct {
@@ -129,6 +140,7 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 	var response struct {
 		journalSummary
 		Lines []journalDetailLine `json:"lines"`
+		Audit []journalAuditEvent `json:"audit_trail"`
 	}
 	err = e.App.RunInTransaction(func(txApp core.App) error {
 		if _, err := policy.AuthorizeInTx(txApp, tenant.Principal, tenant.Company.Id, access.CompanyAuthOptions{
@@ -174,6 +186,44 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 		}
 		if response.Lines == nil {
 			response.Lines = []journalDetailLine{}
+		}
+		response.Audit = []journalAuditEvent{}
+		err = txApp.DB().NewQuery(`WITH posting_sources AS (
+			SELECT resource_type, resource_id FROM ll_audit_rows INDEXED BY idx_audit_journal_public
+			WHERE company = {:company} AND json_extract(payload, '$.journal_id') = {:number}
+				AND action IN ('invoice.posted', 'credit_memo.posted', 'customer_receipt.posted', 'deposit.posted', 'cheque.posted')
+		), matched AS (
+			SELECT id FROM ll_audit_rows INDEXED BY idx_audit_journal_resource
+			WHERE company = {:company} AND resource_type = 'journal_entry' AND resource_id IN ({:record}, {:public})
+			UNION
+			SELECT id FROM ll_audit_rows INDEXED BY idx_audit_journal_public
+			WHERE company = {:company} AND json_extract(payload, '$.journal_id') = {:number}
+			UNION
+			SELECT id FROM ll_audit_rows INDEXED BY idx_audit_journal_entry
+			WHERE company = {:company} AND json_extract(payload, '$.journal_entry_id') IN ({:record}, {:number})
+			UNION
+			SELECT id FROM ll_audit_rows INDEXED BY idx_audit_journal_after
+			WHERE company = {:company} AND json_extract(payload, '$.journal_after.entry.record_id') = {:record}
+			UNION
+			SELECT related.id FROM posting_sources origin
+			CROSS JOIN ll_audit_rows AS related INDEXED BY idx_audit_journal_resource
+			WHERE related.company = {:company} AND related.resource_type = origin.resource_type
+				AND related.resource_id = origin.resource_id
+				AND related.action IN ('invoice.voided', 'credit_memo.voided', 'customer_receipt.voided',
+					'deposit.voided', 'cheque.voided', 'deposit.reposted', 'cheque.reposted')
+		)
+		SELECT CAST(log.sequence AS INTEGER) AS sequence, log.action, log.occurred_at,
+			COALESCE(actor.name, '') AS actor_name, log.actor_ip, COALESCE(log.payload, 'null') AS payload
+		FROM matched JOIN ll_audit_rows log ON log.id = matched.id AND log.company = {:company}
+		LEFT JOIN users actor ON actor.id = log.actor_id AND log.actor_collection = 'users'
+		ORDER BY log.sequence DESC`).Bind(dbx.Params{
+			"company": tenant.Company.Id, "record": header.Id, "public": strconv.FormatInt(id, 10), "number": id,
+		}).WithContext(e.Request.Context()).All(&response.Audit)
+		if err != nil {
+			return e.InternalServerError("Couldn't load the journal audit trail.", err)
+		}
+		for i := range response.Audit {
+			response.Audit[i].Payload = json.RawMessage(response.Audit[i].Data)
 		}
 		return nil
 	})

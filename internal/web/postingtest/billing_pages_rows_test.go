@@ -2192,7 +2192,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/bill-payments/batch", "/bill-payments/{id}/print", "/bill-payments/{id}/print-cheque", "/bill-payments/{id}/actions/{action}",
 		"/bills/duplicate", "/bills", "/bills/options", "/bills/{id}", "/bills/{id}/print", "/bills/{id}/actions/{action}",
 		"/bill-payment-applications", "/bill-payment-applications/{id}",
-		"/assets", "/assets/{id}", "/assets/depreciation-drafts", "/assets/{id}/actions/{action}",
+		"/assets", "/assets/source-prefill", "/assets/{id}", "/assets/depreciation-drafts", "/assets/{id}/actions/{action}",
 		"/assets/{id}/actions/depreciate", "/assets/{id}/actions/dispose",
 		"/asset-categories", "/asset-categories/{id}",
 		"/transfers", "/transfers/{id}", "/transfers/{id}/actions/{action}",

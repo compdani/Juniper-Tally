@@ -70,12 +70,13 @@ type InboxItem struct {
 
 // StageInput is one file staged from a manual upload or an inbound email.
 type StageInput struct {
-	Source      string
-	Filename    string
-	Mime        string
-	Data        []byte
-	SenderEmail string
-	ActorUserID string
+	AuditRequest audit.RequestDetails
+	Source       string
+	Filename     string
+	Mime         string
+	Data         []byte
+	SenderEmail  string
+	ActorUserID  string
 }
 
 // StagedItem is the persisted item with its attachment.
@@ -169,6 +170,7 @@ func (s *Service) StageInTx(tx core.App, companyID string, input StageInput) (*S
 		CompanyID:       companyID,
 		ActorCollection: "users",
 		ActorID:         input.ActorUserID,
+		RequestDetails:  input.AuditRequest,
 		Action:          "inbox_item.staged",
 		ResourceType:    "inbox_item",
 		ResourceID:      itemRec.Id,
@@ -431,6 +433,7 @@ func (s *Service) DismissInboxItem(tenant *access.AuthorizedTenant, publicID int
 		}
 		updated = inboxItemFromRecord(tx, rec)
 		return audit.Append(tx, audit.Event{
+			RequestDetails:  tenant.Principal.AuditRequest,
 			CompanyID:       tenant.Company.Id,
 			ActorCollection: tenant.Principal.Collection,
 			ActorID:         tenant.Principal.ActorID,
@@ -966,6 +969,7 @@ func (s *Service) finalizePromotion(tx core.App, tenant *access.AuthorizedTenant
 		}
 	}
 	return audit.Append(tx, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: tenant.Principal.Collection,
 		ActorID:         tenant.Principal.ActorID,

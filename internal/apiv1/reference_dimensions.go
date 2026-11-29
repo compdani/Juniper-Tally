@@ -297,6 +297,7 @@ func appendDimensionAudit(app core.App, tenant *access.AuthorizedTenant, action,
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	return audit.Append(app, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

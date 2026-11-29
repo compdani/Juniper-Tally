@@ -121,9 +121,17 @@ var (
 	ErrInvalidCompanyID    = errors.New("audit verify requires a non-empty company id")
 )
 
+// RequestDetails identifies the request that caused an accounting event.
+type RequestDetails struct {
+	ActorIP        string `json:"actor_ip,omitempty"`
+	ActorUserAgent string `json:"actor_user_agent,omitempty"`
+	APIKeyID       string `json:"api_key_id,omitempty"`
+}
+
 // Event describes one immutable accounting audit event to append inside an
 // active writable database transaction.
 type Event struct {
+	RequestDetails
 	CompanyID       string
 	ActorCollection string
 	ActorID         string
@@ -258,6 +266,7 @@ func Append(txApp core.App, event Event) error {
 	}
 
 	env := EnvelopeV1{
+		RequestDetails:  event.RequestDetails,
 		Version:         CurrentEnvelopeVersion,
 		CompanyID:       companyID,
 		Sequence:        nextSeq,
@@ -289,6 +298,9 @@ func Append(txApp core.App, event Event) error {
 	rec.Set("company", companyID)
 	rec.Set("actor_collection", actorCollection)
 	rec.Set("actor_id", actorID)
+	rec.Set("actor_ip", event.ActorIP)
+	rec.Set("actor_user_agent", event.ActorUserAgent)
+	rec.Set("api_key_id", event.APIKeyID)
 	rec.Set("action", action)
 	rec.Set("resource_type", resourceType)
 	rec.Set("resource_id", resourceID)
@@ -366,6 +378,9 @@ func Verify(app core.App, companyID string) (Report, error) {
 	}
 
 	type storedRow struct {
+		ActorIP         string         `db:"actor_ip"`
+		ActorUserAgent  string         `db:"actor_user_agent"`
+		APIKeyID        string         `db:"api_key_id"`
 		ID              string         `db:"id"`
 		OccurredAt      string         `db:"occurred_at"`
 		Company         string         `db:"company"`
@@ -390,6 +405,15 @@ func Verify(app core.App, companyID string) (Report, error) {
 		expectedPrevHash       = GenesisHash
 	)
 
+	// The legacy migration verifier also runs directly against the Phase 2 schema.
+	col, err := app.FindCollectionByNameOrId(CollectionAuditRows)
+	if err != nil {
+		return Report{}, err
+	}
+	requestColumns := "actor_ip, actor_user_agent, api_key_id"
+	if col.Fields.GetByName("actor_ip") == nil {
+		requestColumns = "'' AS actor_ip, '' AS actor_user_agent, '' AS api_key_id"
+	}
 	for {
 		querySQL := `
 			SELECT
@@ -398,6 +422,7 @@ func Verify(app core.App, companyID string) (Report, error) {
 				` + "`company`" + `,
 				` + "`actor_collection`" + `,
 				` + "`actor_id`" + `,
+				` + requestColumns + `,
 				` + "`action`" + `,
 				` + "`resource_type`" + `,
 				` + "`resource_id`" + `,
@@ -490,6 +515,18 @@ func Verify(app core.App, companyID string) (Report, error) {
 						Message:  fmt.Sprintf("invalid hash_input at sequence %d (row %s): %v", row.Sequence, row.ID, err),
 					})
 				} else {
+					for _, detail := range []struct{ field, column, hashed string }{
+						{"actor_ip", row.ActorIP, env.ActorIP},
+						{"actor_user_agent", row.ActorUserAgent, env.ActorUserAgent},
+						{"api_key_id", row.APIKeyID, env.APIKeyID},
+					} {
+						if detail.column != detail.hashed {
+							report.Issues = append(report.Issues, Issue{
+								Code: IssueFieldMismatch, RecordID: row.ID, Sequence: row.Sequence,
+								Field: detail.field, Message: detail.field + " drifted from hash_input",
+							})
+						}
+					}
 					verifyRowAgainstEnvelopeV1(&report, row.ID, row.Sequence, row.Company, row.EnvelopeVersion, row.PreviousHash, row.OccurredAt, row.ActorCollection, row.ActorID, row.Action, row.ResourceType, row.ResourceID, row.Payload, env)
 				}
 			}

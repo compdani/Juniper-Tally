@@ -228,7 +228,8 @@ func auditProposal(tx core.App, tenant *access.AuthorizedTenant, id, event, kind
 		collection = "company_api_keys"
 	}
 	return audit.Append(tx, audit.Event{
-		CompanyID: tenant.Company.Id, ActorCollection: collection, ActorID: tenant.Principal.ActorID,
+		RequestDetails: tenant.Principal.AuditRequest,
+		CompanyID:      tenant.Company.Id, ActorCollection: collection, ActorID: tenant.Principal.ActorID,
 		Action: event, ResourceType: "mcp_write_proposal", ResourceID: id, OccurredAt: now,
 		Payload: map[string]any{"tool": kind},
 	})

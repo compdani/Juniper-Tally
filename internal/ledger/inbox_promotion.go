@@ -141,9 +141,9 @@ func (s *Service) MatchInboxBankLine(ctx context.Context, actor *access.Principa
 		}
 		nowUTC := time.Now().UTC()
 		posted, err := postExpenseInTx(ctx, txApp, tenant, expRec, expensePostOptions{
-			nowUTC:                     nowUTC,
-			warnCheck:                  warnCheck,
-			writeJournalAuditAndOutbox: true,
+			nowUTC:             nowUTC,
+			warnCheck:          warnCheck,
+			writeJournalOutbox: true,
 		})
 		if err != nil {
 			return err

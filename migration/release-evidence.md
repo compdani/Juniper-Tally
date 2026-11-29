@@ -1562,3 +1562,7 @@ Each column without a field of its own name has a decision in `migration/lane-no
 ### Payroll forms and contacts created from a form (2026-11-29)
 
 The field tables and the review corrections are in `migration/lane-notes/leftovers-j.md`. A typed customer or vendor is always new, as in Laravel; only the payee picker reuses a name. Calculated pay runs keep the wage account, class and location they were calculated with. A void now reverses class, location and fund too. Auth change: creating a contact from a document needs a staff session, so API keys and AI apps can't.
+
+### Audit request details, draft audit rows, asset sources, stock movement details (2026-11-29)
+
+The sources, the review corrections and the differences that remain are in `migration/lane-notes/leftovers-k.md`. Rows written before this still verify, and older signed archives still restore. Auth change: saving a cheque can update the payee's address, after the person confirms it, only for staff who may edit that contact.

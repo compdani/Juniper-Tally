@@ -265,7 +265,8 @@ func (s *Service) revokeApp(e *core.RequestEvent) error {
 				}
 				audited[bound.Company] = true
 				if err := audit.Append(tx, audit.Event{
-					CompanyID: bound.Company, ActorCollection: actor.Collection, ActorID: actor.ActorID,
+					RequestDetails: actor.AuditRequest,
+					CompanyID:      bound.Company, ActorCollection: actor.Collection, ActorID: actor.ActorID,
 					ResourceType: "oauth_client", ResourceID: id, Action: "mcp.oauth_revoked", OccurredAt: time.Now().UTC(),
 					Payload: map[string]any{},
 				}); err != nil {

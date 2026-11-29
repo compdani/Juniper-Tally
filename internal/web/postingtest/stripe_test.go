@@ -695,6 +695,21 @@ func TestStripePaymentPostingOutcomes(t *testing.T) {
 				applications[later.Id] = tc.applied
 			}
 			f.assertPayment(t, tc.capture, tc.fee, applications)
+			updates := observedRouteAudits(t, f.app, f.company.Id, "customer_receipt.updated")
+			if tc.fee == 0 {
+				if len(updates) != 0 {
+					t.Fatalf("payment intent alone generated %d observer rows", len(updates))
+				}
+			} else {
+				if len(updates) != 1 {
+					t.Fatalf("receipt fee updates = %d", len(updates))
+				}
+				changes := updates[0].payload(t).Changes
+				if diff := changes["stripe_fee_cents"]; len(changes) != 1 || diff.From != float64(0) || diff.To != float64(tc.fee) {
+					t.Fatalf("receipt fee changes = %+v", changes)
+				}
+			}
+
 			f.assertInvoice(t, earlier, "paid", 6000)
 			f.assertInvoice(t, later, tc.wantStatus, tc.wantPaid)
 			if tc.name == "overpayment stays on account" {
@@ -782,11 +797,13 @@ func (f *stripeTestEnv) assertPayment(t *testing.T, amount, fee int64, applicati
 		{"Stripe Clearing", "Customer Receipt " + receipt.GetString("receipt_no"), amount, 0},
 		{"Accounts Receivable", "Customer Receipt " + receipt.GetString("receipt_no"), 0, amount},
 	}
+	postedJournals := 1
 	if fee > 0 {
-		stripeRows(t, f.app, "SELECT COUNT(*) FROM ll_audit_rows WHERE company = {:company} AND action = 'journal_entry.posted'", company, 1)
+		postedJournals++
 		want = append(want, line{"Merchant Processing Fees", "Stripe processing fee (pi_offline)", fee, 0},
 			line{"Stripe Clearing", "Stripe processing fee (pi_offline)", 0, fee})
 	}
+	stripeRows(t, f.app, "SELECT COUNT(*) FROM ll_audit_rows WHERE company = {:company} AND action = 'journal_entry.posted'", company, postedJournals)
 	if err != nil || fmt.Sprint(lines) != fmt.Sprint(want) {
 		t.Fatalf("accounting lines = %+v (%v), want %+v", lines, err, want)
 	}

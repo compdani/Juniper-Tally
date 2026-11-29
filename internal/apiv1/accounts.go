@@ -420,7 +420,8 @@ func saveCashFlowActivity(app core.App, tenant *access.AuthorizedTenant, account
 		return err
 	}
 	return audit.Append(app, audit.Event{
-		CompanyID: tenant.Company.Id, ActorCollection: string(access.ActorAPIKey), ActorID: tenant.Principal.ActorID,
+		RequestDetails: tenant.Principal.AuditRequest,
+		CompanyID:      tenant.Company.Id, ActorCollection: string(access.ActorAPIKey), ActorID: tenant.Principal.ActorID,
 		Action: "account.cash_flow_activity_updated", ResourceType: "account", ResourceID: rec.Id, OccurredAt: now.Time(),
 		Payload: map[string]any{"before": previous, "after": activity},
 	})
@@ -546,13 +547,12 @@ func softDeleteAccount(app core.App, tenant *access.AuthorizedTenant, rec *core.
 		return err
 	}
 	now := types.NowDateTime()
+	if err := ledger.WriteObservedDeletion(app, tenant, rec, "account"); err != nil {
+		return err
+	}
 	rec.Set("deleted_at", now)
 	if err := app.Save(rec); err != nil {
 		return err
 	}
-	return audit.Append(app, audit.Event{
-		CompanyID: tenant.Company.Id, ActorCollection: string(access.ActorAPIKey), ActorID: tenant.Principal.ActorID,
-		Action: "account.deleted", ResourceType: "account", ResourceID: rec.Id, OccurredAt: now.Time(),
-		Payload: map[string]any{"public_id": id},
-	})
+	return nil
 }

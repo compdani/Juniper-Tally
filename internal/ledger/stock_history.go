@@ -10,16 +10,18 @@ import (
 )
 
 type StockMovementView struct {
-	ID            int64  `json:"id"`
-	Date          string `json:"movement_date"`
-	Kind          string `json:"movement_type"`
-	SourceKind    string `json:"source_kind"`
-	SourceID      string `json:"source_id"`
-	Quantity      string `json:"qty_change"`
-	QuantityAfter string `json:"qty_after"`
-	UnitCost      int64  `json:"unit_cost_cents"`
-	Value         int64  `json:"value_cents"`
-	ValueAfter    int64  `json:"value_after_cents"`
+	ID             int64  `json:"id"`
+	Date           string `json:"movement_date"`
+	Kind           string `json:"movement_type"`
+	SourceKind     string `json:"source_kind"`
+	SourceID       string `json:"source_id"`
+	Notes          string `json:"notes"`
+	JournalEntryID int64  `json:"journal_entry_id,omitempty"`
+	Quantity       string `json:"qty_change"`
+	QuantityAfter  string `json:"qty_after"`
+	UnitCost       int64  `json:"unit_cost_cents"`
+	Value          int64  `json:"value_cents"`
+	ValueAfter     int64  `json:"value_after_cents"`
 }
 
 func (s *Service) StockHistory(ctx context.Context, actor *access.Principal, company string, itemID int64, from, through string) ([]StockMovementView, error) {
@@ -69,6 +71,7 @@ func (s *Service) StockHistory(ctx context.Context, actor *access.Principal, com
 			if day >= from {
 				result = append(result, StockMovementView{
 					ID: row.GetInt64("public_id"), Date: day, Kind: row.GetString("movement_type"),
+					Notes: row.GetString("notes"), JournalEntryID: companyStockJournalPublicID(tx, company, row.GetString("journal_entry")),
 					SourceKind: row.GetString("source_kind"), SourceID: row.GetString("source_id"),
 					Quantity: row.GetString("qty_change"), QuantityAfter: quantityAfter,
 					UnitCost: row.GetInt64("unit_cost_cents"), Value: value, ValueAfter: runningValue,
@@ -128,4 +131,16 @@ func valuationThrough(tx core.App, company, item, through string, moves []*core.
 		return 0, 0, nil, fmt.Errorf("%w: negative stock at %s", ErrInventoryConflict, through)
 	}
 	return value, quantity, layers, nil
+}
+
+func companyStockJournalPublicID(app core.App, company, journalID string) int64 {
+	if journalID == "" {
+		return 0
+	}
+	record, err := app.FindFirstRecordByFilter(CollectionJournalEntries, "id = {:id} && company = {:company}",
+		dbx.Params{"id": journalID, "company": company})
+	if err != nil {
+		return 0
+	}
+	return record.GetInt64("public_id")
 }

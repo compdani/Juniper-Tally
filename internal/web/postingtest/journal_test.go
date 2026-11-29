@@ -219,7 +219,7 @@ func TestJournalRoutesUseNativeAuthAndCommitPosting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !chain.OK || chain.CheckedRows != 5 || chain.FirstSequence != 1 || chain.LastSequence != 5 {
+	if !chain.OK || chain.CheckedRows != 7 || chain.FirstSequence != 1 || chain.LastSequence != 7 {
 		t.Fatalf("chart changes and journal posting did not form one audit chain: %+v", chain)
 	}
 	member.Set("active", false)

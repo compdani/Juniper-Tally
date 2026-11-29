@@ -1204,7 +1204,7 @@ onMounted(loadInitial)
               <tbody>
                 <tr v-for="line in detail.lines" :key="line.id" class="border-t border-border">
                   <td class="px-3 py-2">{{ accountLabel(line.account_id) }}</td>
-                  <td class="px-3 py-2">{{ line.memo }}</td>
+                  <td class="px-3 py-2">{{ line.memo }} <RouterLink v-if="line.debit_cents > 0 && accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'journal_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
                   <td class="px-3 py-2 text-right font-mono tabular-nums">
                     {{ line.debit_cents ? formatCents(line.debit_cents) : '—' }}
                   </td>
@@ -1228,6 +1228,21 @@ onMounted(loadInitial)
               </tfoot>
             </table>
           </div>
+
+          <section v-if="detail.audit_trail" class="mt-6 rounded-lg border border-border p-4">
+            <h3 class="text-lg font-semibold">Audit trail</h3>
+            <p v-if="detail.audit_trail.length === 0" class="mt-2 text-sm text-muted-foreground">No audit events recorded yet.</p>
+            <ol v-else class="mt-2 space-y-3">
+              <li v-for="event in detail.audit_trail" :key="event.sequence" class="border-l-2 border-border pl-3">
+                <p class="text-sm font-medium">#{{ event.sequence }} {{ event.action }} <time class="text-muted-foreground">{{ event.occurred_at }}</time></p>
+                <p class="text-sm text-muted-foreground">{{ event.actor || 'System' }}<template v-if="event.actor_ip"> · {{ event.actor_ip }}</template></p>
+                <details>
+                  <summary class="cursor-pointer text-sm">Payload</summary>
+                  <pre class="max-h-64 overflow-auto text-xs">{{ JSON.stringify(event.payload, null, 2) }}</pre>
+                </details>
+              </li>
+            </ol>
+          </section>
 
           <div class="mt-4 flex flex-wrap gap-2">
             <button

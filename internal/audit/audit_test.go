@@ -557,6 +557,14 @@ func TestVerifyMultiTenantTamperAndGapDetection(t *testing.T) {
 		wantField string
 	}{
 		{
+			name: "request IP column tampered",
+			mutateSQL: func(c string) string {
+				return fmt.Sprintf(`UPDATE ll_audit_rows SET actor_ip = '192.0.2.18' WHERE company = '%s' AND sequence = 2`, c)
+			},
+			wantCode:  audit.IssueFieldMismatch,
+			wantField: "actor_ip",
+		},
+		{
 			name: "payload column tampered",
 			mutateSQL: func(c string) string {
 				return fmt.Sprintf(`UPDATE ll_audit_rows SET payload = '{"tampered":true}' WHERE company = '%s' AND sequence = 2`, c)
@@ -991,7 +999,7 @@ func TestLedgerJournalLifecycleProducesVerifiableAuditChain(t *testing.T) {
 		t.Fatalf("void posted: %v", err)
 	}
 
-	// Verify legacy actions and payload fields are preserved and chained 1..5.
+	// Verify header and line events share one sequence with posting and void events.
 	rows, err := app.FindRecordsByFilter(
 		audit.CollectionAuditRows,
 		"company = {:c}",
@@ -1005,7 +1013,11 @@ func TestLedgerJournalLifecycleProducesVerifiableAuditChain(t *testing.T) {
 	}
 	wantActions := []string{
 		"journal_entry.created",
+		"journal_line.created",
+		"journal_line.created",
 		"journal_entry.updated",
+		"journal_line.created",
+		"journal_line.created",
 		"journal_entry.posted",
 		"journal_entry.posted", // void reversal entry
 		"journal_entry.voided",
@@ -1017,8 +1029,9 @@ func TestLedgerJournalLifecycleProducesVerifiableAuditChain(t *testing.T) {
 		if got := row.GetString("action"); got != wantActions[i] {
 			t.Fatalf("row %d action = %q, want %q", i+1, got, wantActions[i])
 		}
-		if got := row.GetString("resource_type"); got != "journal_entry" {
-			t.Fatalf("row %d resource_type = %q, want journal_entry", i+1, got)
+		wantType, _, _ := strings.Cut(wantActions[i], ".")
+		if got := row.GetString("resource_type"); got != wantType {
+			t.Fatalf("row %d resource_type = %q, want %q", i+1, got, wantType)
 		}
 		if got := row.GetString("actor_collection"); got != auth.CollectionUsers {
 			t.Fatalf("row %d actor_collection = %q, want %s", i+1, got, auth.CollectionUsers)
@@ -1039,7 +1052,7 @@ func TestLedgerJournalLifecycleProducesVerifiableAuditChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify ledger audit chain: %v", err)
 	}
-	if !report.OK || report.CheckedRows != 5 || report.FirstSequence != 1 || report.LastSequence != 5 {
+	if !report.OK || report.CheckedRows != int64(len(wantActions)) || report.FirstSequence != 1 || report.LastSequence != int64(len(wantActions)) {
 		t.Fatalf("ledger audit chain verify = %+v", report)
 	}
 }

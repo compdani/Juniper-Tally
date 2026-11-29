@@ -183,7 +183,13 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701958_payroll_tax_payment_attribution.go",
 		"1795701959_staff_two_factor_enrollment.go",
 		"1795702050_payroll_profile_amounts.go",
+		"1795702100_audit_request_details.go",
+		"1795702101_prune_report_section_accounts.go",
+		"1795702102_asset_source.go",
+		"1795702103_stock_movement_details.go",
 		"1795702150_payroll_wage_snapshot.go",
+		"1795702200_journal_audit_indexes.go",
+		"1795702201_combined_balance_sheet_sections.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -535,7 +541,13 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795702201_combined_balance_sheet_sections.go",
+		"1795702200_journal_audit_indexes.go",
 		"1795702150_payroll_wage_snapshot.go",
+		"1795702103_stock_movement_details.go",
+		"1795702102_asset_source.go",
+		"1795702101_prune_report_section_accounts.go",
+		"1795702100_audit_request_details.go",
 		"1795702050_payroll_profile_amounts.go",
 		"1795701959_staff_two_factor_enrollment.go",
 		"1795701958_payroll_tax_payment_attribution.go",

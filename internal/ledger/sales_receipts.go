@@ -486,7 +486,8 @@ func (s *Service) VoidSalesReceipt(ctx context.Context, actor *access.Principal,
 			return nil, err
 		}
 		return record, writeDocumentAuditRow(app, tenant, now, "sales_receipt.voided", salesReceiptSource, record.Id,
-			map[string]any{"sales_receipt_no": record.GetString("sales_receipt_no")})
+			map[string]any{
+				"journal_entry_id": lookupRecordPublicID(app, CollectionJournalEntries, record.GetString("journal_entry")), "sales_receipt_no": record.GetString("sales_receipt_no")})
 	})
 }
 
@@ -544,7 +545,7 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 	if err != nil {
 		return err
 	}
-	stock, err := saleStockJournalLines(app, book, company, date, salesReceiptSource, record.Id, lineRecords)
+	stock, err := saleStockJournalLines(app, book, company, date, salesReceiptSource, record.Id, "Sales receipt "+record.GetString("sales_receipt_no"), lineRecords)
 	if err != nil {
 		return err
 	}
@@ -566,6 +567,9 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 		if err != nil {
 			return err
 		}
+		if err := writeSubledgerJournalPosted(app, tenant, now, entry); err != nil {
+			return err
+		}
 		record.Set("journal_entry", entry.Id)
 		record.Set("posted_at", now)
 		record.Set("posted_by_user", tenant.Principal.ActorID)
@@ -573,6 +577,9 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 		details["journal_id"] = publicID
 	} else {
 		action = "sales_receipt.reposted"
+		if err := attachStockMovementJournal(app, company.Id, salesReceiptSource, record.Id, journal); err != nil {
+			return err
+		}
 		before, err := journalAuditSnapshot(app, company.Id, journal)
 		if err != nil {
 			return err

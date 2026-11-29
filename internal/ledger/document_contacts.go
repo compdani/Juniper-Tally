@@ -86,7 +86,7 @@ func createDocumentContactInTx(txApp core.App, tenant *access.AuthorizedTenant, 
 		return nil, fmt.Errorf("create %s: %w", role.label(), err)
 	}
 	if err := writeContactAuditRow(txApp, tenant.Company.Id, actor, time.Now().UTC(), auditActionContactCreated, rec.Id,
-		map[string]any{"contact": snapshotContact(rec)}); err != nil {
+		map[string]any{"contact": snapshotContact(rec), "attributes": AuditModelAttributes(rec)}); err != nil {
 		return nil, err
 	}
 	return rec, nil

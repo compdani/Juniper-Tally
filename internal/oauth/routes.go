@@ -284,7 +284,8 @@ func (s *Service) consent(e *core.RequestEvent) error {
 		}
 		response = map[string]string{"redirect": redirectWith(req, res.GetParameters())}
 		return audit.Append(tx, audit.Event{
-			CompanyID: tenant.Company.Id, ActorCollection: actor.Collection, ActorID: actor.ActorID,
+			RequestDetails: actor.AuditRequest,
+			CompanyID:      tenant.Company.Id, ActorCollection: actor.Collection, ActorID: actor.ActorID,
 			ResourceType: "oauth_client", ResourceID: client.Id, Action: "mcp.oauth_authorized", OccurredAt: time.Now().UTC(),
 			Payload: map[string]any{"scopes": []string{scope}},
 		})

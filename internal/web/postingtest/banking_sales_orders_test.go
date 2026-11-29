@@ -172,6 +172,10 @@ func TestStaffBankingAndSalesOrderDocuments(t *testing.T) {
 	if legacy.ChequeNo == "" || legacy.AmountCents != 1050 {
 		t.Fatalf("legacy cheque = %+v", legacy)
 	}
+	rows := observedRouteAudits(t, app, company.Id, "cheque.created")
+	if len(rows) != 2 || rows[1].payload(t).Attributes["amount_cents"] != float64(1050) {
+		t.Fatalf("legacy cheque creation audit = %+v", rows)
+	}
 	doJSON(http.MethodDelete, base+"/cheques/"+strconv.FormatInt(legacy.ID, 10), "", token, http.StatusNoContent)
 
 	// Deposit from an Undeposited Funds sales receipt, then edit and delete it.
@@ -251,8 +255,20 @@ func TestStaffBankingAndSalesOrderDocuments(t *testing.T) {
 		!strings.Contains(fulfilled.Body.String(), `"invoice_no":"INV-000001"`) {
 		t.Fatalf("fulfilled order = %s", fulfilled.Body)
 	}
+	createdInvoices := observedRouteAudits(t, app, company.Id, "invoice.created")
+	if len(createdInvoices) != 1 || createdInvoices[0].payload(t).Attributes["total_cents"] != float64(5000) ||
+		createdInvoices[0].payload(t).Attributes["sales_order_id"] == nil {
+		t.Fatalf("fulfilment invoice observer = %+v", createdInvoices)
+	}
 	cancelled := doJSON(http.MethodPost, base+"/sales-orders/"+strconv.FormatInt(order.ID, 10)+"/cancel", "", token, http.StatusOK)
 	if !strings.Contains(cancelled.Body.String(), `"status":"cancelled"`) {
 		t.Fatalf("cancelled order = %s", cancelled.Body)
+	}
+	orderChanges := observedRouteAudits(t, app, company.Id, "sales_order.updated")
+	if len(orderChanges) != 2 {
+		t.Fatalf("sales-order updates = %d, want 2", len(orderChanges))
+	}
+	if diff := orderChanges[1].payload(t).Changes["status"]; diff.From != "open" || diff.To != "cancelled" {
+		t.Fatalf("cancelled sales-order changes = %+v", diff)
 	}
 }

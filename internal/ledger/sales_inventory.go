@@ -9,8 +9,9 @@ import (
 )
 
 type saleStockLine struct {
-	item *core.Record
-	qty  int64
+	item   *core.Record
+	qty    int64
+	lineID string
 }
 
 func saleStockLines(app core.App, company string, lines []*core.Record) ([]saleStockLine, error) {
@@ -32,7 +33,7 @@ func saleStockLines(app core.App, company string, lines []*core.Record) ([]saleS
 			continue
 		}
 		if item.GetBool("track_inventory") {
-			stock = append(stock, saleStockLine{item, qty})
+			stock = append(stock, saleStockLine{item: item, qty: qty, lineID: line.Id})
 		}
 		if item.GetString("type") != "bundle" {
 			continue
@@ -60,14 +61,14 @@ func saleStockLines(app core.App, company string, lines []*core.Record) ([]saleS
 				return nil, err
 			}
 			if count > 0 {
-				stock = append(stock, saleStockLine{child, count})
+				stock = append(stock, saleStockLine{item: child, qty: count, lineID: line.Id})
 			}
 		}
 	}
 	return stock, nil
 }
 
-func saleStockJournalLines(app core.App, book *accountBook, company *core.Record, date DateOnly, kind, source string, lines []*core.Record) ([]subledgerJournalLine, error) {
+func saleStockJournalLines(app core.App, book *accountBook, company *core.Record, date DateOnly, kind, source, notes string, lines []*core.Record) ([]subledgerJournalLine, error) {
 	returning := kind == "credit_memo"
 	stock, err := saleStockLines(app, company.Id, lines)
 	if err != nil || len(stock) == 0 {
@@ -131,17 +132,18 @@ func saleStockJournalLines(app core.App, book *accountBook, company *core.Record
 			return nil, fmt.Errorf("%w: item %s has no active cost of goods sold account", ErrInvalidInventory, item.GetString("name"))
 		}
 		var value int64
+		details := stockMovementDetails{line: line.lineID, notes: notes}
 		if returning {
 			unit, err := saleReturnUnitCost(app, item)
 			if err != nil {
 				return nil, err
 			}
-			value, err = applyInboundStockForSource(app, company.Id, item, method, string(date), kind, source, line.qty, unit)
+			value, err = applyInboundStockForSource(app, company.Id, item, method, string(date), kind, source, line.qty, unit, details)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			value, err = applyOutboundStockForSource(app, company.Id, item, method, string(date), kind, source, line.qty)
+			value, err = applyOutboundStockForSource(app, company.Id, item, method, string(date), kind, source, line.qty, details)
 			if err != nil {
 				return nil, err
 			}
@@ -201,5 +203,5 @@ func reverseSaleStock(app core.App, company *core.Record, kind, source, date str
 	if err != nil {
 		return err
 	}
-	return reverseStockForSource(app, company.Id, method, kind, source, date)
+	return reverseStockForSource(app, company.Id, method, kind, source, date, "")
 }

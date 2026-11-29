@@ -267,6 +267,7 @@ func (s *Service) SaveFolder(tenant *access.AuthorizedTenant, existing *Folder, 
 		}
 		saved = folderFromRecord(tx, rec)
 		return audit.Append(tx, audit.Event{
+			RequestDetails:  tenant.Principal.AuditRequest,
 			CompanyID:       tenant.Company.Id,
 			ActorCollection: tenant.Principal.Collection,
 			ActorID:         tenant.Principal.ActorID,
@@ -526,6 +527,7 @@ func (s *Service) deleteFolderRecursive(tx core.App, tenant *access.AuthorizedTe
 		return err
 	}
 	return audit.Append(tx, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: tenant.Principal.Collection,
 		ActorID:         tenant.Principal.ActorID,

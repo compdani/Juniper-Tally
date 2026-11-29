@@ -185,7 +185,22 @@ export interface AssetSummary {
   updated: string
 }
 
+export type AssetSourceLineType = 'bill_line' | 'cheque_line' | 'journal_line'
+export type AssetSourceType = 'bill' | 'cheque' | 'journal_entry'
+
+export interface AssetSourcePrefill {
+  source_type: AssetSourceType
+  source_id: number
+  name: string
+  description: string
+  asset_account_id: number
+  acquired_date: string
+  cost_cents: number
+}
+
 export interface AssetResult {
+  source_type?: AssetSourceType
+  source_id?: number
   id: number
   record_id?: string
   asset_no: string
@@ -264,6 +279,8 @@ export interface DepreciationDraftListResponse {
 }
 
 export interface AssetWritePayload {
+  source_line_type?: AssetSourceLineType
+  source_line_id?: number
   asset_no?: string
   name: string
   description?: string
@@ -367,6 +384,7 @@ export interface ReportsApi {
   ): Promise<AccountRegisterResult>
   listAssets(slug: string, filter?: AssetListFilter): Promise<AssetListResponse>
   getAsset(slug: string, id: number): Promise<AssetResult>
+  getAssetSourcePrefill(slug: string, type: AssetSourceLineType, id: number): Promise<AssetSourcePrefill>
   createAsset(slug: string, payload: AssetWritePayload): Promise<AssetResult>
   updateAsset(slug: string, id: number, payload: AssetWritePayload, lease?: ActionLease): Promise<AssetResult>
   listAssetCategories(slug: string): Promise<AssetCategoryListResponse>
@@ -543,6 +561,11 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
 
     getAsset(slug, id) {
       return request<AssetResult>(documentPath(slug, 'assets', id))
+    },
+
+    getAssetSourcePrefill(slug, type, id) {
+      const query = new URLSearchParams({ source_type: type, source_id: String(id) })
+      return request<AssetSourcePrefill>(`${documentPath(slug, 'assets/source-prefill')}?${query}`)
     },
 
     createAsset(slug, payload) {

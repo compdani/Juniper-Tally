@@ -562,6 +562,9 @@ func postVendorCreditInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 	if err := txApp.Save(rec); err != nil {
 		return err
 	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return err
+	}
 	return writeDocumentAuditRow(txApp, tenant, nowUTC, "vendor_credit.posted", "vendor_credit", rec.Id, map[string]any{
 		"vendor_credit_no":   rec.GetString("vendor_credit_no"),
 		"vendor_credit_date": rec.GetString("vendor_credit_date"),

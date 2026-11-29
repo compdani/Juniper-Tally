@@ -1136,7 +1136,8 @@ func voidBillJournalInTx(
 		return nil, 0, fmt.Errorf("save bill void reversal journal entry: %w", err)
 	}
 
-	if _, err := createReversingLines(txApp, companyID, reversal, voidDate, true, origLines); err != nil {
+	reversalLines, err := createReversingLines(txApp, companyID, reversal, voidDate, true, origLines)
+	if err != nil {
 		return nil, 0, err
 	}
 
@@ -1151,6 +1152,13 @@ func voidBillJournalInTx(
 	}
 
 	if err := applyAccountBalances(txApp, balancePlan); err != nil {
+		return nil, 0, err
+	}
+	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, reversal.Id,
+		snapshotJournalEntry(reversal, reversalLines, accountsByID)); err != nil {
+		return nil, 0, err
+	}
+	if err := writeSubledgerJournalVoid(txApp, tenant, nowUTC, orig, reversal, origLines, accountsByID); err != nil {
 		return nil, 0, err
 	}
 	return reversal, reversalPubID, nil

@@ -981,6 +981,7 @@ func writeMigrationAuditRow(txApp core.App, tenant *access.AuthorizedTenant, now
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	err := audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

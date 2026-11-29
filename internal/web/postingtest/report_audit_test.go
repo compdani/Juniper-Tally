@@ -24,7 +24,8 @@ func TestStaffAuditReportOwnerGateAndFilters(t *testing.T) {
 			return err
 		}
 		return audit.Append(tx, audit.Event{
-			CompanyID: env.company.Id, ActorCollection: "users", ActorID: env.member.GetString("user"),
+			RequestDetails: audit.RequestDetails{ActorIP: "192.0.2.14"},
+			CompanyID:      env.company.Id, ActorCollection: "users", ActorID: env.member.GetString("user"),
 			Action: "contact.updated", ResourceType: "contact", ResourceID: "synthetic-contact", OccurredAt: date,
 			Payload: map[string]any{"change": "Oracle audit entry"},
 		})
@@ -61,6 +62,9 @@ func TestStaffAuditReportOwnerGateAndFilters(t *testing.T) {
 			var payload map[string]any
 			if err := json.Unmarshal([]byte(row["payload"].(string)), &payload); err != nil {
 				t.Fatal(err)
+			}
+			if row["ip"] != "192.0.2.14" {
+				t.Fatalf("accounting audit IP = %v", row["ip"])
 			}
 			projected["payload"], projected["sequence"] = payload, row["sequence"]
 		}

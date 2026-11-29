@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -19,6 +20,26 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	liability := a.bankRecAccount(a.company.Id, 2200, "2200", "Tax payable", "liability", "tax_payable", "credit", "")
 	expense := a.bankRecAccount(a.company.Id, 6500, "6500", "Adjustments", "expense", "expense", "debit", "")
 	agency := a.save("tax_agencies", map[string]any{"public_id": 1, "company": a.company.Id, "name": "Agency", "liability_account": liability.Id, "is_active": true})
+	recorded := func(action, actorID string, count int) []map[string]json.RawMessage {
+		t.Helper()
+		rows, err := a.app.FindRecordsByFilter("ll_audit_rows", "company = {:company} && action = {:action}",
+			"sequence", 0, 0, dbx.Params{"company": a.company.Id, "action": action})
+		if err != nil || len(rows) != count {
+			t.Fatalf("%s audit rows = %d, want %d: %v", action, len(rows), count, err)
+		}
+		payloads := make([]map[string]json.RawMessage, 0, count)
+		for _, row := range rows {
+			if row.GetString("actor_id") != actorID || row.GetString("api_key_id") != actorID {
+				t.Fatalf("%s audit actor = %s", action, row.GetString("actor_id"))
+			}
+			var payload map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(row.GetString("payload")), &payload); err != nil {
+				t.Fatal(err)
+			}
+			payloads = append(payloads, payload)
+		}
+		return payloads
+	}
 	manual := func(date string, amount int) int64 {
 		t.Helper()
 		resp := a.request(http.MethodPost, "/api/v1/journal-entries", journals.Plaintext, "",
@@ -45,12 +66,20 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	if created.Net != 750 || created.Status != "draft" || created.Lines == nil || len(*created.Lines) != 0 {
 		t.Fatalf("draft return = %+v, response=%s", created, createdResponse.Body)
 	}
+	if created := recorded("tax_return.created", returns.ID, 1)[0]; !strings.Contains(string(created["attributes"]), `"net_tax_cents":750`) {
+		t.Fatalf("return creation observer = %s", created["attributes"])
+	}
 	idPath := path + "/" + itoa(created.ID)
 	a.request(http.MethodGet, idPath, payments.Plaintext, "", "", http.StatusForbidden)
 	updated := readData[ledger.TaxFiling](t, a.request(http.MethodPatch, idPath, returns.Plaintext, "",
 		fmt.Sprintf(`{%s,"filing_reference":"May ref","adjustments":[{"kind":"other","account_id":6500,"amount_cents":25}]}`, base), http.StatusOK))
 	if updated.Net != 775 || updated.FilingReference == nil || *updated.FilingReference != "May ref" {
 		t.Fatalf("updated return = %+v", updated)
+	}
+	sameReturn := fmt.Sprintf(`{%s,"filing_reference":"May ref","adjustments":[{"kind":"other","account_id":6500,"amount_cents":25}]}`, base)
+	a.request(http.MethodPatch, idPath, returns.Plaintext, "", sameReturn, http.StatusOK)
+	if changes := recorded("tax_return.updated", returns.ID, 1)[0]["changes"]; !strings.Contains(string(changes), `"filing_reference":{"from":"","to":"May ref"}`) {
+		t.Fatalf("return update observer = %s", changes)
 	}
 	a.request(http.MethodGet, idPath, returns.Plaintext, "", "", http.StatusOK)
 	filtered := a.request(http.MethodGet, path+"?search=May&status=draft", returns.Plaintext, "", "", http.StatusOK)
@@ -69,6 +98,11 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	a.request(http.MethodPost, path+"/"+itoa(overlap.ID)+"/file", returns.Plaintext, "", "", http.StatusUnprocessableEntity)
 	a.request(http.MethodDelete, path+"/"+itoa(overlap.ID), returns.Plaintext, "", "", http.StatusNoContent)
 
+	if deleted := recorded("tax_return.deleted", returns.ID, 1)[0]; !strings.Contains(string(deleted["attributes"]), `"status":"prepared"`) {
+		t.Fatalf("return deletion observer = %s", deleted["attributes"])
+	}
+	recorded("tax_return.updated", returns.ID, 1)
+
 	payPath := "/api/v1/tax-return-payments"
 	body := fmt.Sprintf(`"payment_date":"2026-06-03","direction":"outgoing","bank_account_id":%d,"net_amount_cents":775,"interest_cents":20,"interest_account_id":%d`,
 		bank.GetInt("public_id"), expense.GetInt("public_id"))
@@ -79,6 +113,14 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	}
 	payID := payPath + "/" + itoa(payment.ID)
 	a.request(http.MethodPatch, payID, payments.Plaintext, "", "{"+body+"}", http.StatusOK)
+	if created := recorded("tax_return_payment.created", payments.ID, 1)[0]; !strings.Contains(string(created["attributes"]), `"total_cents":795`) {
+		t.Fatalf("tax payment creation observer = %s", created["attributes"])
+	}
+	recorded("tax_return_payment.updated", payments.ID, 0)
+	a.request(http.MethodPatch, payID, payments.Plaintext, "", "{"+body+`,"notes":"Reviewed"}`, http.StatusOK)
+	if changes := recorded("tax_return_payment.updated", payments.ID, 1)[0]["changes"]; string(changes) != `{"notes":{"from":"","to":"Reviewed"}}` {
+		t.Fatalf("tax payment update observer = %s", changes)
+	}
 	posted := readData[ledger.TaxPayment](t, a.request(http.MethodPost, payID+"/post", payments.Plaintext, "", "", http.StatusOK))
 	if posted.Status != "posted" || posted.JournalEntryID == nil {
 		t.Fatalf("posted payment = %+v", posted)
@@ -97,6 +139,14 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	reversed := readData[ledger.TaxPayment](t, a.request(http.MethodDelete, payID, payments.Plaintext, "", "", http.StatusOK))
 	if reversed.Status != "void" || reversed.VoidedAt == nil {
 		t.Fatalf("voided payment = %+v", reversed)
+	}
+	recorded("tax_return_payment.updated", payments.ID, 1)
+	recorded("tax_return_payment.deleted", payments.ID, 0)
+	secondDraft := readData[ledger.TaxPayment](t, a.request(http.MethodPost, payPath, payments.Plaintext, "",
+		fmt.Sprintf(`{%s,"tax_return_id":%d,"post":false}`, body, filed.ID), http.StatusCreated))
+	a.request(http.MethodDelete, payPath+"/"+itoa(secondDraft.ID), payments.Plaintext, "", "", http.StatusNoContent)
+	if deleted := recorded("tax_return_payment.deleted", payments.ID, 1)[0]; !strings.Contains(string(deleted["attributes"]), `"status":"draft"`) {
+		t.Fatalf("tax payment deletion observer = %s", deleted["attributes"])
 	}
 	credit := readData[ledger.TaxPayment](t, a.request(http.MethodPost, payPath, payments.Plaintext, "",
 		fmt.Sprintf(`{"tax_return_id":%d,"payment_date":"2026-06-03","direction":"incoming","bank_account_id":1010,"net_amount_cents":500}`, filed.ID), http.StatusCreated))

@@ -398,7 +398,7 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 		rec.Set("has_home_total_cents", false)
 		rec.Set("home_total_cents", int64(0))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDocument(txApp, tenant, rec, "bill"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: bill_no %q already exists", ErrDocumentConflict, billNo)
 			}
@@ -555,7 +555,7 @@ func postDraftBillInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, jeRec.Id, plan); err != nil {
 		return err
 	}
-	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
+	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan, jeRec.Id); err != nil {
 		return err
 	}
 
@@ -595,6 +595,9 @@ func postDraftBillInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 		auditPayload["fx_rate"] = plan.fxRate
 		auditPayload["home_total_cents"] = int64(plan.controlHome)
 		auditPayload["ap_account_id"] = int64(plan.apAccount.GetFloat("public_id"))
+	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return err
 	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill.posted", "bill", bill.Id, auditPayload); err != nil {
 		return err
@@ -746,6 +749,9 @@ func (s *Service) deleteDraftBill(ctx context.Context, actor *access.Principal, 
 			Bind(dbx.Params{"bill": bill.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete bill lines: %w", err)
 		}
+		if err := WriteObservedDeletion(txApp, tenant, bill, "bill"); err != nil {
+			return err
+		}
 		bill.Set("deleted_at", time.Now().UTC())
 		return txApp.Save(bill)
 	})
@@ -873,9 +879,9 @@ func (s *Service) postBillPayment(ctx context.Context, actor *access.Principal, 
 }
 
 type billPaymentPostOptions struct {
-	nowUTC                     time.Time
-	warnCheck                  warningCheckResult
-	writeJournalAuditAndOutbox bool
+	nowUTC             time.Time
+	warnCheck          warningCheckResult
+	writeJournalOutbox bool
 }
 
 type postedBillPaymentResult struct {
@@ -1043,7 +1049,7 @@ func saveBillPaymentInTx(txApp core.App, tenant *access.AuthorizedTenant, input 
 	if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
 		return nil, err
 	}
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDocument(txApp, tenant, rec, "bill_payment"); err != nil {
 		if isUniqueConstraintError(err) {
 			return nil, fmt.Errorf("%w: payment_no %q already exists", ErrDocumentConflict, payNo)
 		}
@@ -1383,12 +1389,12 @@ func postBillPaymentInTx(
 		return postedBillPaymentResult{}, err
 	}
 
-	if opts.writeJournalAuditAndOutbox {
-		postSnap := snapshotV1JournalEntry(jeRec, createdLines, accountsByID)
-		attachWarningAudit(postSnap, opts.warnCheck)
-		if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, jeRec.Id, postSnap); err != nil {
-			return postedBillPaymentResult{}, err
-		}
+	postSnap := snapshotV1JournalEntry(jeRec, createdLines, accountsByID)
+	attachWarningAudit(postSnap, opts.warnCheck)
+	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, jeRec.Id, postSnap); err != nil {
+		return postedBillPaymentResult{}, err
+	}
+	if opts.writeJournalOutbox {
 		outboxRes := Result{
 			EntryID:  jePubID,
 			EntryNo:  jeRec.GetString("entry_no"),
@@ -1444,6 +1450,9 @@ func (s *Service) DeleteDraftBillPayment(ctx context.Context, actor *access.Prin
 		if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionBillPaymentApplications + " WHERE bill_payment = {:pay}").
 			Bind(dbx.Params{"pay": rec.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete bill payment applications: %w", err)
+		}
+		if err := WriteObservedDeletion(txApp, tenant, rec, "bill_payment"); err != nil {
+			return err
 		}
 		rec.Set("deleted_at", time.Now().UTC())
 		return txApp.Save(rec)

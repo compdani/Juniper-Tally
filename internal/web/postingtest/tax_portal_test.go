@@ -168,6 +168,15 @@ func TestTaxHTTPRoutes(t *testing.T) {
 	if prepared.SalesTaxCents != 150 || prepared.InputTaxCents != 40 || prepared.NetTaxCents != 115 || prepared.Status != "prepared" {
 		t.Fatalf("prepared = %+v", prepared)
 	}
+	rows := observedRouteAudits(t, app, company.Id, "tax_return.created")
+	if len(rows) != 1 {
+		t.Fatalf("prepared return audit rows = %d", len(rows))
+	}
+	attributes := rows[0].payload(t).Attributes
+	if attributes["net_tax_cents"] != float64(115) || attributes["status"] != "prepared" || attributes["notes"] != "Q1" {
+		t.Fatalf("prepared return attributes = %+v", attributes)
+	}
+
 	var overlap ledger.TaxReturnResult
 	if err := json.Unmarshal(do(http.MethodPost, base+"/tax-returns", `{
 		"tax_agency_id":1,"period_start":"2026-03-01","period_end":"2026-03-31"

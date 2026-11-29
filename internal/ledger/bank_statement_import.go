@@ -2275,6 +2275,7 @@ func writeBankStatementAudit(
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	if err := audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

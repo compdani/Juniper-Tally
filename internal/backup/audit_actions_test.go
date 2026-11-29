@@ -16,6 +16,34 @@ import (
 // writeDocumentAuditRow action literal, or a new auditAction* constant, fails
 // TestEveryAuditActionAndPayloadKeyIsClassified until it is added here.
 var knownAuditActions = map[string]bool{
+	"bill.created":                            true,
+	"bill.deleted":                            true,
+	"bill.updated":                            true,
+	"bill_payment.created":                    true,
+	"bill_payment.deleted":                    true,
+	"bill_payment.updated":                    true,
+	"cheque.created":                          true,
+	"cheque.deleted":                          true,
+	"credit_memo.created":                     true,
+	"credit_memo.updated":                     true,
+	"customer_receipt.created":                true,
+	"customer_receipt.deleted":                true,
+	"customer_receipt.updated":                true,
+	"deposit.created":                         true,
+	"deposit.deleted":                         true,
+	"invoice.created":                         true,
+	"invoice.updated":                         true,
+	"journal_line.created":                    true,
+	"journal_line.updated":                    true,
+	"sales_order.created":                     true,
+	"sales_order.deleted":                     true,
+	"sales_order.updated":                     true,
+	"tax_return.created":                      true,
+	"tax_return.deleted":                      true,
+	"tax_return.updated":                      true,
+	"tax_return_payment.created":              true,
+	"tax_return_payment.deleted":              true,
+	"tax_return_payment.updated":              true,
 	"account.cash_flow_activity_updated":      true,
 	"account.created":                         true,
 	"account.deleted":                         true,
@@ -171,6 +199,8 @@ var knownAuditActions = map[string]bool{
 	"tax_return.voided":                       true,
 	"tax_return_payment.delete":               true,
 	"tax_return_payment.post":                 true,
+	"tax_return_payment.posted":               true,
+	"tax_return_payment.voided":               true,
 	"tax_return_payment.save":                 true,
 	"time_entry.approved":                     true,
 	"time_entry.created":                      true,
@@ -433,6 +463,16 @@ func scanAuditWriters(t *testing.T) (map[string]bool, map[string]bool) {
 						}
 					case "Payload":
 						collectLiteralKeys(kv.Value, keys)
+					}
+				}
+			case name == "saveObservedDocument", name == "saveObservedDraft", strings.HasSuffix(name, "WriteObservedDeletion"):
+				if len(call.Args) == 4 {
+					if resource := resolveAction(call.Args[3], nil); resource != "" {
+						if strings.HasSuffix(name, "WriteObservedDeletion") {
+							actions[resource+".deleted"] = true
+						} else {
+							actions[resource+".created"], actions[resource+".updated"] = true, true
+						}
 					}
 				}
 			case strings.HasSuffix(name, "writeDocumentAuditRow"), strings.HasSuffix(name, "writeBankReconciliationAudit"):

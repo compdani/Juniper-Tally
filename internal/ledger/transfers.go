@@ -204,6 +204,9 @@ func postTransferInTx(ctx context.Context, txApp core.App, tenant *access.Author
 	if err := txApp.Save(rec); err != nil {
 		return TransferResult{}, err
 	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return TransferResult{}, err
+	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.posted", "transfer", rec.Id, map[string]any{
 		"transfer_no":  rec.GetString("transfer_no"),
 		"journal_id":   jePubID,
@@ -245,7 +248,8 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.voided", "transfer", rec.Id, map[string]any{
-			"transfer_no": rec.GetString("transfer_no"),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+			"transfer_no":      rec.GetString("transfer_no"),
 		}); err != nil {
 			return err
 		}

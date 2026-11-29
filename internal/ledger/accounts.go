@@ -246,6 +246,7 @@ func (s *Service) saveAccountInTx(txApp core.App, actor *access.Principal, compa
 	}
 
 	before := snapshotAccount(txApp, rec)
+	original := rec.Original()
 	applyAccountMutation(rec, parent, norm, locked)
 	advanceAccountUpdated(rec)
 	if err := txApp.Save(rec); err != nil {
@@ -256,8 +257,9 @@ func (s *Service) saveAccountInTx(txApp core.App, actor *access.Principal, compa
 	}
 	after := snapshotAccount(txApp, rec)
 	if err := writeAccountAuditRow(txApp, tenant, nowUTC, auditActionAccountUpdated, rec.Id, map[string]any{
-		"before": before,
-		"after":  after,
+		"before":  before,
+		"after":   after,
+		"changes": AuditModelChanges(AuditModelAttributes(original), AuditModelAttributes(rec)),
 	}); err != nil {
 		return AccountResult{}, err
 	}
@@ -305,7 +307,8 @@ func createAccount(txApp core.App, tenant *access.AuthorizedTenant, norm normali
 		return AccountResult{}, fmt.Errorf("create account: %w", err)
 	}
 	if err := writeAccountAuditRow(txApp, tenant, nowUTC, auditActionAccountCreated, rec.Id, map[string]any{
-		"account": snapshotAccount(txApp, rec),
+		"account":    snapshotAccount(txApp, rec),
+		"attributes": AuditModelAttributes(rec),
 	}); err != nil {
 		return AccountResult{}, err
 	}
@@ -766,6 +769,7 @@ func writeAccountAuditRow(
 		payload = map[string]any{}
 	}
 	if err := audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

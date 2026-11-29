@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
 )
 
@@ -73,20 +74,21 @@ func (k ActorKind) PortalAudience() (auth.PortalAudience, bool) {
 // strictly from live PocketBase auth records; non-interactive principals (key,
 // integration, worker) are constructed only through validated helpers/interfaces.
 type Principal struct {
-	Kind        ActorKind
-	ActorID     string
-	Collection  string
-	Email       string
-	Name        string
-	SiteAdmin   bool
-	CompanyID   string
-	CompanySlug string
-	Role        auth.CompanyRole
-	Sections    []auth.Section
-	ContactRef  string
-	Scopes      []string
-	JobName     string
-	LeaseToken  string
+	AuditRequest audit.RequestDetails
+	Kind         ActorKind
+	ActorID      string
+	Collection   string
+	Email        string
+	Name         string
+	SiteAdmin    bool
+	CompanyID    string
+	CompanySlug  string
+	Role         auth.CompanyRole
+	Sections     []auth.Section
+	ContactRef   string
+	Scopes       []string
+	JobName      string
+	LeaseToken   string
 
 	// PasswordSessionCompanyID is set only for an employee-portal token issued
 	// by the password sign-in route. That session may open only this company;

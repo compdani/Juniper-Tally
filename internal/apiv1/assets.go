@@ -918,10 +918,17 @@ func projectAsset(app core.App, rec *core.Record) assetResource {
 	if notes := rec.GetString("notes"); notes != "" {
 		resource.Notes = &notes
 	}
-	if sourceType := rec.GetString("source_type"); sourceType != "" {
-		resource.SourceType = &sourceType
+	var sourceType string
+	switch rec.GetString("source_type") {
+	case "bill":
+		sourceType = `App\Models\Bill`
+	case "cheque":
+		sourceType = `App\Models\Cheque`
+	case "journal_entry":
+		sourceType = `App\Models\JournalEntry`
 	}
-	if sourceID := rec.GetInt64("source_id"); sourceID > 0 {
+	if sourceID := rec.GetInt64("source_id"); sourceType != "" && sourceID > 0 {
+		resource.SourceType = &sourceType
 		resource.SourceID = &sourceID
 	}
 	if created := rec.GetDateTime("created"); !created.IsZero() {
@@ -1018,6 +1025,7 @@ func appendAssetAudit(app core.App, tenant *access.AuthorizedTenant, action, res
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	return audit.Append(app, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

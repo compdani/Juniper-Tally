@@ -543,7 +543,8 @@ func TestQuickBooksLargeImportProductionScaleAndInterruptedRetry(t *testing.T) {
 
 	// Wait for real committed progress before ending the worker's lease. This is
 	// the same lease row the durable claim reads, not a test-only flag.
-	progressDeadline := time.Now().Add(90 * time.Second)
+	// Only bounds this wait: a race build on a busy machine needs several minutes.
+	progressDeadline := time.Now().Add(10 * time.Minute)
 	var committedBeforeKill int
 	for time.Now().Before(progressDeadline) {
 		record, findErr := env.app.FindRecordById(ledger.CollectionJobs, job.ID)

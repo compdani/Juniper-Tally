@@ -314,9 +314,9 @@ type resolvedExpenseLine struct {
 }
 
 type expensePostOptions struct {
-	nowUTC                     time.Time
-	warnCheck                  warningCheckResult
-	writeJournalAuditAndOutbox bool
+	nowUTC             time.Time
+	warnCheck          warningCheckResult
+	writeJournalOutbox bool
 }
 
 type expenseVoidOptions struct {
@@ -1309,12 +1309,12 @@ func postExpenseInTx(
 		return postedExpenseResult{}, err
 	}
 
-	if opts.writeJournalAuditAndOutbox {
-		postSnap := snapshotV1JournalEntry(jeRec, createdLines, accountsByID)
-		attachWarningAudit(postSnap, opts.warnCheck)
-		if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, jeRec.Id, postSnap); err != nil {
-			return postedExpenseResult{}, err
-		}
+	postSnap := snapshotV1JournalEntry(jeRec, createdLines, accountsByID)
+	attachWarningAudit(postSnap, opts.warnCheck)
+	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, jeRec.Id, postSnap); err != nil {
+		return postedExpenseResult{}, err
+	}
+	if opts.writeJournalOutbox {
 		outboxRes := Result{
 			EntryID:  jePubID,
 			EntryNo:  jeRec.GetString("entry_no"),

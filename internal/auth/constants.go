@@ -284,6 +284,7 @@ func EffectiveSections(role CompanyRole, custom []string) []Section {
 // auth boundary events.
 const (
 	EventLoginSucceeded             = "login_succeeded"
+	EventLoginFromNewDevice         = "login_from_new_device"
 	EventLoginFailed                = "login_failed"
 	EventTwoFactorChallenged        = "two_factor_challenged"
 	EventTwoFactorPassed            = "two_factor_passed"

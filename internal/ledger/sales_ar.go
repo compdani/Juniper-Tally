@@ -538,7 +538,7 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			}
 			rec.Set("ship_date", shipDate)
 		}
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDocument(txApp, tenant, rec, "invoice"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: invoice_no %q already exists", ErrDocumentConflict, invNo)
 			}
@@ -649,7 +649,7 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
-	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, "Invoice "+inv.GetString("invoice_no"), lineRecs)
 	if err != nil {
 		return err
 	}
@@ -686,6 +686,9 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		}
 	}
 
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return err
+	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", inv.Id, map[string]any{
 		"invoice_no":  inv.GetString("invoice_no"),
 		"total_cents": totalCents,
@@ -739,7 +742,8 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.voided", "invoice", inv.Id, map[string]any{
-			"invoice_no": inv.GetString("invoice_no"),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, inv.GetString("journal_entry")),
+			"invoice_no":       inv.GetString("invoice_no"),
 		}); err != nil {
 			return err
 		}
@@ -774,12 +778,10 @@ func (s *Service) DeleteDraftInvoice(ctx context.Context, actor *access.Principa
 			Bind(dbx.Params{"inv": inv.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete invoice lines: %w", err)
 		}
-		if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "invoice.deleted", "invoice", inv.Id, map[string]any{
-			"invoice_no": inv.GetString("invoice_no"),
-		}); err != nil {
+		if err := releaseInvoiceTime(txApp, tenant, inv, time.Now().UTC()); err != nil {
 			return err
 		}
-		if err := releaseInvoiceTime(txApp, tenant, inv, time.Now().UTC()); err != nil {
+		if err := WriteObservedDeletion(txApp, tenant, inv, "invoice"); err != nil {
 			return err
 		}
 		inv.Set("deleted_at", time.Now().UTC())
@@ -890,7 +892,7 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 			return fmt.Errorf("%w: customer_message must be at most 4000 characters", ErrInvalidDocument)
 		}
 		rec.Set("customer_message", message)
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDocument(txApp, tenant, rec, "credit_memo"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: credit_memo_no %q already exists", ErrDocumentConflict, cmNo)
 			}
@@ -990,7 +992,7 @@ func postDraftCreditMemoInTx(ctx context.Context, txApp core.App, tenant *access
 	if err != nil {
 		return err
 	}
-	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, "Credit memo "+cm.GetString("credit_memo_no"), lineRecs)
 	if err != nil {
 		return err
 	}
@@ -1009,6 +1011,9 @@ func postDraftCreditMemoInTx(ctx context.Context, txApp core.App, tenant *access
 		cm.Set("posted_by_user", tenant.Principal.ActorID)
 	}
 	if err := txApp.Save(cm); err != nil {
+		return err
+	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
 		return err
 	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "credit_memo.posted", "credit_memo", cm.Id, map[string]any{
@@ -1064,7 +1069,8 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "credit_memo.voided", "credit_memo", cm.Id, map[string]any{
-			"credit_memo_no": cm.GetString("credit_memo_no"),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, cm.GetString("journal_entry")),
+			"credit_memo_no":   cm.GetString("credit_memo_no"),
 		}); err != nil {
 			return err
 		}
@@ -1099,9 +1105,7 @@ func (s *Service) DeleteDraftCreditMemo(ctx context.Context, actor *access.Princ
 			Bind(dbx.Params{"cm": cm.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete credit memo lines: %w", err)
 		}
-		if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "credit_memo.deleted", "credit_memo", cm.Id, map[string]any{
-			"credit_memo_no": cm.GetString("credit_memo_no"),
-		}); err != nil {
+		if err := WriteObservedDeletion(txApp, tenant, cm, "credit_memo"); err != nil {
 			return err
 		}
 		cm.Set("deleted_at", time.Now().UTC())
@@ -1239,7 +1243,7 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 		if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
 			return err
 		}
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDocument(txApp, tenant, rec, "customer_receipt"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: receipt_no %q already exists", ErrDocumentConflict, recNo)
 			}
@@ -1295,6 +1299,9 @@ func (s *Service) DeleteDraftCustomerReceipt(ctx context.Context, actor *access.
 		if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionReceiptApplications + " WHERE customer_receipt = {:rec}").
 			Bind(dbx.Params{"rec": rec.Id}).WithContext(ctx).Execute(); err != nil {
 			return fmt.Errorf("delete receipt applications: %w", err)
+		}
+		if err := WriteObservedDeletion(txApp, tenant, rec, "customer_receipt"); err != nil {
+			return err
 		}
 		rec.Set("deleted_at", time.Now().UTC())
 		return txApp.Save(rec)
@@ -1403,6 +1410,9 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
+		if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.posted", "customer_receipt", rec.Id, map[string]any{
 			"receipt_no":   rec.GetString("receipt_no"),
 			"amount_cents": amount,
@@ -1501,7 +1511,8 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.voided", "customer_receipt", rec.Id, map[string]any{
-			"receipt_no": rec.GetString("receipt_no"),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+			"receipt_no":       rec.GetString("receipt_no"),
 		}); err != nil {
 			return err
 		}
@@ -1568,7 +1579,7 @@ func postSubledgerJournalWithSourceInTx(
 	hasSourcePublicID bool,
 	lines []subledgerJournalLine,
 	nowUTC time.Time,
-	numberOverride ...string,
+	reversalNumber ...string,
 ) (*core.Record, int64, []*core.Record, map[string]*core.Record, error) {
 	if len(lines) < 2 {
 		return nil, 0, nil, nil, fmt.Errorf("%w: sub-ledger posting requires at least 2 journal lines", ErrInvalidDocument)
@@ -1634,8 +1645,8 @@ func postSubledgerJournalWithSourceInTx(
 		return nil, 0, nil, nil, err
 	}
 	var entryNo string
-	if len(numberOverride) > 0 {
-		entryNo = numberOverride[0]
+	if len(reversalNumber) > 0 {
+		entryNo = reversalNumber[0]
 	} else {
 		entrySeq, err := NextSequence(txApp, JournalNumberScope(tenant.Company.Id))
 		if err != nil {
@@ -1664,6 +1675,15 @@ func postSubledgerJournalWithSourceInTx(
 	entry.Set("revision", 1)
 	if err := txApp.Save(entry); err != nil {
 		return nil, 0, nil, nil, fmt.Errorf("save sub-ledger journal entry: %w", err)
+	}
+	// Only a posting can own an unlinked stock movement. A void uses the same source ID.
+	if len(reversalNumber) == 0 {
+		switch sourceKind {
+		case "invoice", "credit_memo", salesReceiptSource, inventorySourceAdjustment:
+			if err := attachStockMovementJournal(txApp, tenant.Company.Id, sourceKind, sourceRecordID, entry.Id); err != nil {
+				return nil, 0, nil, nil, err
+			}
+		}
 	}
 	createdLines, err := createJournalLinesFromInput(txApp, tenant.Company.Id, entry, entryDate, true, vlines, accountsByPubID)
 	if err != nil {
@@ -1699,6 +1719,28 @@ func postSubledgerJournalWithSourceInTx(
 	return entry, pubID, createdLines, accsByRecID, nil
 }
 
+func writeSubledgerJournalPosted(txApp core.App, tenant *access.AuthorizedTenant, nowUTC time.Time, entry *core.Record) error {
+	if entry.GetString("company") != tenant.Company.Id {
+		return ErrJournalNotFound
+	}
+	lines, err := loadJournalLines(txApp, tenant.Company.Id, entry.Id)
+	if err != nil {
+		return err
+	}
+	accounts := loadAccountsForSnapshotBestEffort(txApp, tenant.Company.Id, lines)
+	return writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, entry.Id, snapshotJournalEntry(entry, lines, accounts))
+}
+
+func writeSubledgerJournalVoid(txApp core.App, tenant *access.AuthorizedTenant, nowUTC time.Time, original, reversal *core.Record,
+	originalLines []*core.Record, accounts map[string]*core.Record,
+) error {
+	return writeAuditRow(txApp, tenant, nowUTC, auditActionVoided, original.Id, map[string]any{
+		"original":          snapshotJournalEntry(original, originalLines, accounts),
+		"reversal_entry_id": reversal.GetInt64("public_id"), "reversal_record_id": reversal.Id,
+		"reversal_entry_no": reversal.GetString("entry_no"),
+	})
+}
+
 func voidSubledgerJournalInTx(
 	txApp core.App,
 	tenant *access.AuthorizedTenant,
@@ -1710,15 +1752,13 @@ func voidSubledgerJournalInTx(
 }
 
 func voidSubledgerJournalAtInTx(txApp core.App, tenant *access.AuthorizedTenant, origJournalID, memo string, nowUTC time.Time, voidDate DateOnly) (*core.Record, error) {
-	orig, err := txApp.FindRecordById(CollectionJournalEntries, origJournalID)
+	orig, err := txApp.FindFirstRecordByFilter(CollectionJournalEntries, "company = {:company} && id = {:id}",
+		dbx.Params{"company": tenant.Company.Id, "id": origJournalID})
 	if err != nil {
 		return nil, fmt.Errorf("load journal %s to void: %w", origJournalID, err)
 	}
-	if orig.GetString("company") != tenant.Company.Id {
-		return nil, ErrJournalNotFound
-	}
-	if orig.GetString("voided_at") != "" {
-		return orig, nil
+	if !orig.GetBool("is_posted") || orig.GetString("voided_at") != "" {
+		return nil, fmt.Errorf("%w: only a posted, unvoided journal can be reversed", ErrJournalConflict)
 	}
 	lineRecs, err := loadJournalLines(txApp, tenant.Company.Id, orig.Id)
 	if err != nil {
@@ -1760,7 +1800,7 @@ func voidSubledgerJournalAtInTx(txApp core.App, tenant *access.AuthorizedTenant,
 	if err != nil {
 		return nil, err
 	}
-	revEntry, _, _, _, err := postSubledgerJournalWithSourceInTx(
+	revEntry, _, reversalLines, reversalAccounts, err := postSubledgerJournalWithSourceInTx(
 		txApp,
 		tenant,
 		voidDate,
@@ -1781,9 +1821,19 @@ func voidSubledgerJournalAtInTx(txApp core.App, tenant *access.AuthorizedTenant,
 		return nil, err
 	}
 	orig.Set("voided_at", nowUTC)
+	if id := staffUserID(tenant.Principal); id != "" {
+		orig.Set("voided_by_user", id)
+	}
 	orig.Set("reversed_by_entry", revEntry.Id)
 	orig.Set("revision", orig.GetInt("revision")+1)
 	if err := txApp.Save(orig); err != nil {
+		return nil, err
+	}
+	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, revEntry.Id,
+		snapshotJournalEntry(revEntry, reversalLines, reversalAccounts)); err != nil {
+		return nil, err
+	}
+	if err := writeSubledgerJournalVoid(txApp, tenant, nowUTC, orig, revEntry, lineRecs, accounts); err != nil {
 		return nil, err
 	}
 	return revEntry, nil
@@ -2438,6 +2488,7 @@ func writeDocumentAuditRow(txApp core.App, tenant *access.AuthorizedTenant, nowU
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	return audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

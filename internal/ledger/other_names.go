@@ -123,7 +123,7 @@ func (s *Service) SaveOtherName(ctx context.Context, actor *access.Principal, co
 				return fmt.Errorf("create other name: %w", err)
 			}
 			if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactCreated, rec.Id, map[string]any{
-				"contact": snapshotContact(rec),
+				"contact": snapshotContact(rec), "attributes": AuditModelAttributes(rec),
 			}); err != nil {
 				return err
 			}
@@ -139,6 +139,7 @@ func (s *Service) SaveOtherName(ctx context.Context, actor *access.Principal, co
 				return fmt.Errorf("%w: stale other name update", ErrContactConflict)
 			}
 			before := snapshotContact(existing)
+			attributes := AuditModelAttributes(existing)
 			existing.Set("display_name", name)
 			existing.Set("notes", notes)
 			if input.Active != nil {
@@ -147,11 +148,13 @@ func (s *Service) SaveOtherName(ctx context.Context, actor *access.Principal, co
 			if err := txApp.Save(existing); err != nil {
 				return fmt.Errorf("update other name: %w", err)
 			}
-			if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactUpdated, existing.Id, map[string]any{
-				"before": before,
-				"after":  snapshotContact(existing),
-			}); err != nil {
-				return err
+			changes := AuditModelChanges(attributes, AuditModelAttributes(existing))
+			if len(changes) != 0 {
+				if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactUpdated, existing.Id, map[string]any{
+					"before": before, "after": snapshotContact(existing), "changes": changes,
+				}); err != nil {
+					return err
+				}
 			}
 			rec = existing
 		}
@@ -208,6 +211,7 @@ func (s *Service) ConvertOtherName(ctx context.Context, actor *access.Principal,
 			return fmt.Errorf("%w: only an other name can be converted", ErrContactNotFound)
 		}
 		before := snapshotContact(rec)
+		attributes := AuditModelAttributes(rec)
 		rec.Set(role, true)
 		rec.Set("is_other_name", false)
 		if err := txApp.Save(rec); err != nil {
@@ -217,6 +221,7 @@ func (s *Service) ConvertOtherName(ctx context.Context, actor *access.Principal,
 			"before":         before,
 			"after":          snapshotContact(rec),
 			"converted_role": role,
+			"changes":        AuditModelChanges(attributes, AuditModelAttributes(rec)),
 			"company":        tenant.Company.Id,
 		}); err != nil {
 			return err

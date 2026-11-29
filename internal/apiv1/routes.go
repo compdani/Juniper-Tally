@@ -101,6 +101,7 @@ func resourceRouteInSection(keys *Keys, limits *requestLimits, resource string, 
 			if err != nil {
 				return err
 			}
+			principal.SetAuditRequest(e)
 			options := access.CompanyAuthOptions{
 				AllowedAudiences: []access.ActorKind{access.ActorAPIKey},
 				RequiredScopes:   []string{scope},

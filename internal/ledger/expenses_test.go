@@ -310,8 +310,8 @@ func TestSaveAndPostExpensePrimitivesMultiLineOverridesAndGuards(t *testing.T) {
 		}
 
 		posted, err := postExpenseInTx(context.Background(), txApp, tenant, expRec, expensePostOptions{
-			nowUTC:                     time.Now().UTC(),
-			writeJournalAuditAndOutbox: true,
+			nowUTC:             time.Now().UTC(),
+			writeJournalOutbox: true,
 		})
 		if err != nil {
 			t.Fatalf("postExpenseInTx: %v", err)
@@ -399,8 +399,8 @@ func TestSaveAndPostExpensePrimitivesMultiLineOverridesAndGuards(t *testing.T) {
 			t.Fatalf("seed USD->CAD rate: %v", err)
 		}
 		fxPosted, err := postExpenseInTx(context.Background(), txApp, tenant, fxExp, expensePostOptions{
-			nowUTC:                     time.Now().UTC(),
-			writeJournalAuditAndOutbox: true,
+			nowUTC:             time.Now().UTC(),
+			writeJournalOutbox: true,
 		})
 		if err != nil {
 			t.Fatalf("post foreign expense with rate: %v", err)

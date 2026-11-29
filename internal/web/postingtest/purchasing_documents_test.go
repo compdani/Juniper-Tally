@@ -75,6 +75,11 @@ func TestStaffPurchaseOrderReceiveConvertAndReport(t *testing.T) {
 	if bill.Status != "draft" || bill.PurchaseOrderID != order.ID || bill.TotalCents != 40000 {
 		t.Fatalf("fulfillment bill = %s", resp.Body)
 	}
+	createdBills := observedRouteAudits(t, env.app, env.company.Id, "bill.created")
+	if len(createdBills) != 1 || createdBills[0].payload(t).Attributes["total_cents"] != float64(40000) ||
+		createdBills[0].payload(t).Attributes["purchase_order_id"] == nil {
+		t.Fatalf("purchase-order bill observer = %+v", createdBills)
+	}
 	env.doJSON(http.MethodPost, base+"/purchase-orders/"+strconv.FormatInt(order.ID, 10)+"/actions/receive",
 		`{"lines":[{"line_id":`+strconv.FormatInt(order.Lines[0].ID, 10)+`,"quantity":"7"}]}`,
 		env.ownerTok, http.StatusBadRequest)

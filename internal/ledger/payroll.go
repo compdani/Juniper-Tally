@@ -1223,6 +1223,9 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 		if err := applyPayrollAccruals(txApp, itemRecs, 1); err != nil {
 			return err
 		}
+		if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "pay_run.posted", "pay_run", runRec.Id, map[string]any{
 			"pay_run_no":  runRec.GetString("pay_run_no"),
 			"gross_cents": gross,
@@ -1306,7 +1309,8 @@ func (s *Service) VoidPayRun(ctx context.Context, actor *access.Principal, compa
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "pay_run.voided", "pay_run", runRec.Id, map[string]any{
-			"pay_run_no": runRec.GetString("pay_run_no"),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, runRec.GetString("journal_entry")),
+			"pay_run_no":       runRec.GetString("pay_run_no"),
 		}); err != nil {
 			return err
 		}

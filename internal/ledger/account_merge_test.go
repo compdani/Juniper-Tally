@@ -335,3 +335,28 @@ func TestMergeAccountsFollowsEveryReference(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeAccountsPrunesIncompatibleCashFlowMembership(t *testing.T) {
+	env := newAccountEnv(t)
+	service := ledger.NewService(env.app, env.access)
+	loser := env.insertAccount(t, env.company, 1, "1500", "Old property", "asset", "fixed_asset", "debit", false)
+	env.insertAccount(t, env.company, 2, "1501", "Property", "asset", "fixed_asset", "debit", false)
+	loser.Set("cash_flow_activity", "operating")
+	env.save(loser, "cash-flow override")
+	if _, err := env.app.DB().NewQuery(`INSERT INTO report_sections(id, company, statement, settings)
+		VALUES ('testsections001', {:company}, 'cash-flow',
+			'[{"name":"Operations","group_key":"operating","accounts":[1]},{"name":"Investments","group_key":"investing","accounts":[2]}]')`).
+		Bind(dbx.Params{"company": env.company.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.MergeAccounts(t.Context(), env.actor, env.company.Id, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	var settings string
+	if err := env.app.DB().NewQuery("SELECT settings FROM report_sections WHERE id = 'testsections001'").Row(&settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings != `[{"accounts":[],"group_key":"operating","name":"Operations"},{"accounts":[2],"group_key":"investing","name":"Investments"}]` {
+		t.Fatalf("merged section membership = %s", settings)
+	}
+}

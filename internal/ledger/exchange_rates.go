@@ -485,6 +485,7 @@ func setManualExchangeRateInTx(txApp core.App, tenant *access.AuthorizedTenant, 
 		actorCollection = string(tenant.Principal.Kind)
 	}
 	if auditErr := audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

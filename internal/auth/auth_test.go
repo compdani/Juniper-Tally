@@ -688,6 +688,9 @@ func TestStaffPasswordFirstMFAAndLifecycle(t *testing.T) {
 	}
 
 	// Login alert fires on sign-in from a new User-Agent (not on first login).
+	if old := env.latestSecurityEvent(auth.EventLoginFromNewDevice); old != nil {
+		t.Fatalf("unexpected new-device security event on first login: %s", old.Id)
+	}
 	env.mailer.Reset()
 	_ = env.signInStaff(staff.Email(), testStaffPass, map[string]string{
 		"User-Agent": "LineLedgerNewDevice/2.0",
@@ -695,6 +698,11 @@ func TestStaffPasswordFirstMFAAndLifecycle(t *testing.T) {
 	alertHTML := env.waitForMailContaining(staff.Email(), "new device", 3*time.Second)
 	if !strings.Contains(alertHTML, "LineLedgerNewDevice/2.0") {
 		t.Fatalf("login alert missing device info: %s", alertHTML)
+	}
+	newDevice := env.latestSecurityEvent(auth.EventLoginFromNewDevice)
+	if newDevice == nil || newDevice.GetString("user") != staff.Id ||
+		newDevice.GetString("user_agent") != "LineLedgerNewDevice/2.0" || newDevice.GetString("ip_address") == "" {
+		t.Fatalf("new-device security event missing attribution: %+v", newDevice)
 	}
 
 	// App-user auth-refresh is denied.

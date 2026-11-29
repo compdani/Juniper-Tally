@@ -479,6 +479,7 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	}
 
 	before := snapshotContact(rec)
+	original := rec.Original()
 	applyContactMutation(rec, norm)
 	advanceAccountUpdated(rec)
 	if err := txApp.Save(rec); err != nil {
@@ -488,8 +489,9 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 		return ContactResult{}, fmt.Errorf("update contact: %w", err)
 	}
 	if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactUpdated, rec.Id, map[string]any{
-		"before": before,
-		"after":  snapshotContact(rec),
+		"before":  before,
+		"after":   snapshotContact(rec),
+		"changes": AuditModelChanges(AuditModelAttributes(original), AuditModelAttributes(rec)),
 	}); err != nil {
 		return ContactResult{}, err
 	}
@@ -523,7 +525,7 @@ func createContact(
 		}
 		return ContactResult{}, fmt.Errorf("create contact: %w", err)
 	}
-	payload := map[string]any{"contact": snapshotContact(rec)}
+	payload := map[string]any{"contact": snapshotContact(rec), "attributes": AuditModelAttributes(rec)}
 	document, err := postContactOpeningBalance(txApp, tenant, rec, input)
 	if err != nil {
 		return ContactResult{}, err
@@ -1350,6 +1352,7 @@ func writeContactAuditRow(
 		payload = map[string]any{}
 	}
 	if err := audit.Append(txApp, audit.Event{
+		RequestDetails:  actor.AuditRequest,
 		CompanyID:       companyID,
 		ActorCollection: actorCollection,
 		ActorID:         actor.ActorID,

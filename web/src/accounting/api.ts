@@ -89,6 +89,14 @@ export interface JournalLine {
 
 export interface JournalDetail extends JournalSummary {
   lines: JournalLine[]
+  audit_trail?: {
+    sequence: number
+    action: string
+    occurred_at: string
+    actor: string
+    actor_ip?: string
+    payload: unknown
+  }[]
 }
 
 export interface ListMeta {

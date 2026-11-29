@@ -524,7 +524,8 @@ func (s *Service) quickBooksContactsInTx(
 	file quickbooks.ContactsFile,
 	commit bool,
 ) (QuickBooksContactsResult, error) {
-	if _, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions); err != nil {
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+	if err != nil {
 		return QuickBooksContactsResult{}, err
 	}
 	res := QuickBooksContactsResult{
@@ -569,7 +570,7 @@ func (s *Service) quickBooksContactsInTx(
 			} else {
 				existing.Set("is_vendor", true)
 			}
-			if err := txApp.Save(existing); err != nil {
+			if err := saveObservedDraft(txApp, tenant, existing, "contact"); err != nil {
 				return res, fmt.Errorf("merge contact %q: %w", name, err)
 			}
 			pubID, err := int64FromRecord(existing, "public_id")
@@ -591,7 +592,7 @@ func (s *Service) quickBooksContactsInTx(
 		rec := core.NewRecord(col)
 		fillContactRecord(rec, companyID, pubID, row, file.Role)
 		rec.Set("display_name", name)
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "contact"); err != nil {
 			return res, fmt.Errorf("create contact %q: %w", name, err)
 		}
 		res.Summary.Created++
@@ -1102,7 +1103,7 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 			}
 			if commit {
 				var err error
-				contact, err = createAutoCustomer(txApp, tenant.Company.Id, name)
+				contact, err = createAutoCustomer(txApp, tenant, name)
 				if err != nil {
 					return res, err
 				}
@@ -1166,18 +1167,14 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 		invoice.Set("invoice_no", plan.invoiceNo)
 		invoice.Set("invoice_date", string(plan.date))
 		invoice.Set("due_date", string(plan.due))
-		invoice.Set("status", "posted")
+		invoice.Set("status", "draft")
 		invoice.Set("subtotal_cents", plan.cents)
 		invoice.Set("tax_cents", int64(0))
 		invoice.Set("total_cents", plan.cents)
 		invoice.Set("amount_paid_cents", int64(0))
 		invoice.Set("memo", truncateReplayText(plan.memo, maxLongTextBytes))
 		invoice.Set("is_opening_balance", true)
-		invoice.Set("posted_at", nowUTC)
-		if staffID := staffUserID(tenant.Principal); staffID != "" {
-			invoice.Set("posted_by_user", staffID)
-		}
-		if err := txApp.Save(invoice); err != nil {
+		if err := saveObservedDraft(txApp, tenant, invoice, "invoice"); err != nil {
 			if conflict := documentConflict(err, "invoice_no"); conflict != nil {
 				return res, conflict
 			}
@@ -1193,9 +1190,19 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 		if err != nil {
 			return res, err
 		}
+		invoice.Set("status", "posted")
+		invoice.Set("posted_at", nowUTC)
+		if staffID := staffUserID(tenant.Principal); staffID != "" {
+			invoice.Set("posted_by_user", staffID)
+		}
 		invoice.Set("journal_entry", entry.Id)
 		if err := txApp.Save(invoice); err != nil {
 			return res, fmt.Errorf("link invoice journal: %w", err)
+		}
+		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", invoice.Id, map[string]any{
+			"invoice_no": invoice.GetString("invoice_no"), "journal_id": entry.GetInt64("public_id"), "total_cents": plan.cents,
+		}); err != nil {
+			return res, err
 		}
 		res.Summary.Created++
 		res.CreatedIDs = append(res.CreatedIDs, pubID)
@@ -1203,7 +1210,7 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 	return res, nil
 }
 
-func createAutoCustomer(txApp core.App, companyID, name string) (*core.Record, error) {
+func createAutoCustomer(txApp core.App, tenant *access.AuthorizedTenant, name string) (*core.Record, error) {
 	pubID, err := NextSequence(txApp, quickBooksContactSeqScope)
 	if err != nil {
 		return nil, err
@@ -1214,13 +1221,13 @@ func createAutoCustomer(txApp core.App, companyID, name string) (*core.Record, e
 	}
 	rec := core.NewRecord(col)
 	rec.Set("public_id", pubID)
-	rec.Set("company", companyID)
+	rec.Set("company", tenant.Company.Id)
 	rec.Set("display_name", name)
 	rec.Set("is_customer", true)
 	rec.Set("is_vendor", false)
 	rec.Set("is_employee", false)
 	rec.Set("is_active", true)
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, rec, "contact"); err != nil {
 		return nil, fmt.Errorf("auto-create customer %q: %w", name, err)
 	}
 	return rec, nil
@@ -1416,18 +1423,14 @@ func (s *Service) quickBooksOpenBillsInTx(
 		bill.Set("vendor_reference", plan.ref)
 		bill.Set("bill_date", string(plan.date))
 		bill.Set("due_date", string(plan.due))
-		bill.Set("status", "posted")
+		bill.Set("status", "draft")
 		bill.Set("subtotal_cents", plan.cents)
 		bill.Set("tax_cents", int64(0))
 		bill.Set("total_cents", plan.cents)
 		bill.Set("amount_paid_cents", int64(0))
 		bill.Set("memo", truncateReplayText(plan.memo, maxLongTextBytes))
 		bill.Set("is_opening_balance", true)
-		bill.Set("posted_at", nowUTC)
-		if staffID := staffUserID(tenant.Principal); staffID != "" {
-			bill.Set("posted_by_user", staffID)
-		}
-		if err := txApp.Save(bill); err != nil {
+		if err := saveObservedDraft(txApp, tenant, bill, "bill"); err != nil {
 			if conflict := documentConflict(err, "bill_no"); conflict != nil {
 				return res, conflict
 			}
@@ -1443,9 +1446,19 @@ func (s *Service) quickBooksOpenBillsInTx(
 		if err != nil {
 			return res, err
 		}
+		bill.Set("status", "posted")
+		bill.Set("posted_at", nowUTC)
+		if staffID := staffUserID(tenant.Principal); staffID != "" {
+			bill.Set("posted_by_user", staffID)
+		}
 		bill.Set("journal_entry", entry.Id)
 		if err := txApp.Save(bill); err != nil {
 			return res, fmt.Errorf("link bill journal: %w", err)
+		}
+		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill.posted", "bill", bill.Id, map[string]any{
+			"bill_no": bill.GetString("bill_no"), "journal_id": entry.GetInt64("public_id"), "total_cents": plan.cents,
+		}); err != nil {
+			return res, err
 		}
 		res.Summary.Created++
 		res.CreatedIDs = append(res.CreatedIDs, pubID)

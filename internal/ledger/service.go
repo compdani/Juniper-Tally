@@ -304,8 +304,14 @@ func (s *Service) handleCreateDraft(txApp core.App, tenant *access.AuthorizedTen
 	}
 
 	snap := snapshotJournalEntry(entry, createdLines, accountsByRecordID(accountsByPublicID))
+	snap["attributes"] = AuditModelAttributes(entry)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionCreated, entry.Id, snap); err != nil {
 		return Result{}, err
+	}
+	for _, line := range createdLines {
+		if err := writeObservedSave(txApp, tenant, line, nil, "journal_line", true); err != nil {
+			return Result{}, err
+		}
 	}
 
 	res := Result{
@@ -451,6 +457,7 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 
 	beforeSnap := snapshotJournalEntry(entry, existingLines, oldAccountsByID)
 
+	original := entry.Original()
 	newRevision := currentRevision + 1
 	entry.Set("entry_no", entryNo)
 	entry.Set("entry_date", string(newDate))
@@ -485,9 +492,22 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 		"before": beforeSnap,
 		"after":  afterSnap,
 	}
+	changes := AuditModelChanges(AuditModelAttributes(original), AuditModelAttributes(entry))
+	if len(changes) > 0 {
+		auditPayload["changes"] = changes
+	}
 	attachWarningAudit(auditPayload, warnCheck)
-	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionUpdated, entry.Id, auditPayload); err != nil {
-		return Result{}, err
+	if wasPosted || len(changes) > 0 {
+		if err := writeAuditRow(txApp, tenant, nowUTC, auditActionUpdated, entry.Id, auditPayload); err != nil {
+			return Result{}, err
+		}
+	}
+	if !wasPosted {
+		for _, line := range newLines {
+			if err := writeObservedSave(txApp, tenant, line, nil, "journal_line", true); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 
 	res := Result{
@@ -1999,6 +2019,7 @@ func writeAuditRow(
 	encodedPayload := boundAuditPayload(payload)
 
 	if err := audit.Append(txApp, audit.Event{
+		RequestDetails:  tenant.Principal.AuditRequest,
 		CompanyID:       tenant.Company.Id,
 		ActorCollection: actorCollection,
 		ActorID:         tenant.Principal.ActorID,

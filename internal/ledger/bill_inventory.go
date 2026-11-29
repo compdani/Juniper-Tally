@@ -18,6 +18,7 @@ func billStockReceiptsInTx(
 	bill *core.Record,
 	lineRecs []*core.Record,
 	plan billPostingPlan,
+	journalID string,
 ) error {
 	method, err := companyCostingMethod(company)
 	if err != nil {
@@ -58,6 +59,7 @@ func billStockReceiptsInTx(
 		}
 		if _, err := applyInboundStockForSource(
 			txApp, company.Id, item, method, bill.GetString("bill_date"), BillSourceKind, bill.Id, qty, unitCost,
+			stockMovementDetails{line: lr.Id, journal: journalID, notes: "Bill " + bill.GetString("bill_no")},
 		); err != nil {
 			return err
 		}
@@ -72,5 +74,5 @@ func reverseBillStockInTx(txApp core.App, company *core.Record, bill *core.Recor
 	if err != nil {
 		return err
 	}
-	return reverseStockForSource(txApp, company.Id, method, BillSourceKind, bill.Id, "")
+	return reverseStockForSource(txApp, company.Id, method, BillSourceKind, bill.Id, "", "")
 }

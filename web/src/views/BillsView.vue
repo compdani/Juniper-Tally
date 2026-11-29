@@ -1431,7 +1431,7 @@ onMounted(loadInitial)
           </tr></thead>
           <tbody>
             <tr v-for="line in billRecord.lines" :key="line.id" class="border-t border-border">
-              <td class="p-3">{{ line.description }}</td>
+              <td class="p-3">{{ line.description }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'bill_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
               <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
               <td class="p-3 text-right">{{ line.quantity }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>

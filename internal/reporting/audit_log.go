@@ -6,6 +6,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 )
@@ -15,7 +16,7 @@ import (
 // filtered by action/event and a free-text search, newest first, 50 per page.
 func AuditLog(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 	collection, date, kind, order, search := audit.CollectionAuditRows, "occurred_at", "action", "log.sequence DESC",
-		"(log.action LIKE {:search} OR log.resource_type LIKE {:search} OR log.hash_input LIKE {:search})"
+		"(log.action LIKE {:search} OR log.resource_type LIKE {:search} OR log.actor_ip LIKE {:search} OR log.hash_input LIKE {:search})"
 	security := p.View == "security"
 	if security {
 		collection, date, kind, order, search = "security_events", "recorded_at", "event", "log.recorded_at DESC, log.id DESC",
@@ -27,7 +28,7 @@ func AuditLog(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 	}
 	start, _ := time.ParseInLocation(time.DateOnly, p.Start, local)
 	end, _ := time.ParseInLocation(time.DateOnly, p.End, local)
-	const storageDate = "2006-01-02 15:04:05.000Z"
+	const storageDate = types.DefaultDateLayout
 	bind := dbx.Params{"company": tenant.Company.Id, "start": start.UTC().Format(storageDate), "end": end.AddDate(0, 0, 1).UTC().Format(storageDate)}
 	where := "log.company = {:company} AND log." + date + " >= {:start} AND log." + date + " < {:end}"
 	if p.Source != "" {
@@ -47,10 +48,10 @@ func AuditLog(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 		"log.resource_type, log.resource_id, log.actor_collection, log.actor_id, " +
 		"COALESCE(NULLIF(actor_user.name, ''), '') AS actor_name, " +
 		"COALESCE(NULLIF(actor_key.label, ''), '') AS key_label, COALESCE(NULLIF(actor_key.last_four, ''), '') AS key_last_four, " +
-		"log.payload"
+		"log.actor_ip AS ip_address, log.payload"
 	join := " FROM " + collection + " log" +
 		" LEFT JOIN users actor_user ON actor_user.id = log.actor_id AND log.actor_collection = 'users'" +
-		" LEFT JOIN company_api_keys actor_key ON actor_key.id = log.actor_id AND log.actor_collection = 'company_api_keys'"
+		" LEFT JOIN company_api_keys actor_key ON actor_key.id = COALESCE(NULLIF(log.api_key_id, ''), CASE WHEN log.actor_collection = 'company_api_keys' THEN log.actor_id END) AND actor_key.company = log.company"
 	if security {
 		fields = "log.recorded_at, log.event, 0 AS sequence, '' AS resource_type, '' AS resource_id, " +
 			"log.actor_collection, log.actor_id, COALESCE(NULLIF(actor_user.name, ''), '') AS actor_name, " +
@@ -87,7 +88,7 @@ func AuditLog(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 	table := newTable("accounting",
 		Column{"sequence", "#", Integer}, Column{"recorded_at", "Recorded", Text},
 		Column{"event", "Action", Text}, Column{"target", "Target", Text},
-		Column{"actor", "Actor", Text}, Column{"payload", "Payload", Text})
+		Column{"actor", "Actor", Text}, Column{"ip", "IP", Text}, Column{"payload", "Payload", Text})
 	if security {
 		table = newTable("security",
 			Column{"recorded_at", "Recorded", Text}, Column{"event", "Event", Text},
@@ -125,7 +126,7 @@ func AuditLog(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 		}
 		table.Rows = append(table.Rows, Row{Values: map[string]any{
 			"sequence": row.Seq, "recorded_at": row.Date, "event": row.Kind,
-			"target": target, "actor": actor, "payload": row.Data,
+			"target": target, "actor": actor, "ip": row.IP, "payload": row.Data,
 		}})
 	}
 	table.Totals = map[string]any{"count": total}

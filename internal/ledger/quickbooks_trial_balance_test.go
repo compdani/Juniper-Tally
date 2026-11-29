@@ -82,7 +82,9 @@ func TestQuickBooksTrialBalanceMatchesOpeningBalanceOracle(t *testing.T) {
 		t.Fatalf("integrity = %+v, err=%v", integrity, err)
 	}
 	auditReport, err := audit.Verify(env.app, env.company.Id)
-	if err != nil || !auditReport.OK || auditReport.CheckedRows != 1 {
+	// Seven lines include the equity plug. The draft header, its lines and
+	// the subsequent posting each contribute their own audit evidence.
+	if err != nil || !auditReport.OK || auditReport.CheckedRows != 9 {
 		t.Fatalf("audit = %+v, err=%v", auditReport, err)
 	}
 }

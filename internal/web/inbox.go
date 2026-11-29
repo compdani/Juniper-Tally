@@ -213,7 +213,7 @@ func readInboxUpload(e *core.RequestEvent, service *documents.Service) ([]docume
 			return nil, &documents.ValidationError{Field: "uploads", Message: "The file's contents do not match its type. Upload a PDF, PNG, JPG, WEBP or GIF file."}
 		}
 		inputs = append(inputs, documents.StageInput{
-			Source: "upload", Filename: filename, Data: data,
+			Source: "upload", Filename: filename, Data: data, AuditRequest: access.AuditRequestDetails(e),
 		})
 	}
 	return inputs, nil

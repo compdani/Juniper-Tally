@@ -18,7 +18,9 @@ import (
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
+	"github.com/compdani/lineledger/internal/audit"
 )
 
 type testEntry struct {
@@ -406,4 +408,115 @@ func TestBackupRequestsAreBounded(t *testing.T) {
 	check(t, ops.CancelRestore(f.app, last.ID, f.owner.Id))
 	_, err = stage(f.owner.Id)
 	check(t, err)
+}
+
+func TestAuditRequestDetailsRestoreWithLegacyRows(t *testing.T) {
+	f := richCompany(t)
+	check(t, f.app.RunInTransaction(func(tx core.App) error {
+		return audit.Append(tx, audit.Event{
+			CompanyID: f.company.Id, Action: "invoice.updated", ResourceType: "invoice",
+			ActorCollection: "key", ActorID: "fixturekey00001",
+			RequestDetails: audit.RequestDetails{ActorIP: "192.0.2.4", ActorUserAgent: "fixture agent", APIKeyID: "fixturekey00001"},
+			Payload:        map[string]any{"changes": map[string]any{"memo": map[string]any{"from": "", "to": "Updated"}}},
+		})
+	}))
+	bundle, keys := writeExport(t, f.app, f.company.Id)
+	idx, entries := readPackage(t, bundle)
+	signer, err := signingKey(f.app.DataDir())
+	check(t, err)
+	mixed := repackage(t, idx, alterTable(t, entries, "ll_audit_rows", func(_ int, r row) {
+		if r["action"] != "invoice.updated" {
+			delete(r, "actor_ip")
+			delete(r, "actor_user_agent")
+			delete(r, "api_key_id")
+		}
+	}), signer, nil, false)
+	restored, err := Restore(t.Context(), f.app, mixed, keys, f.owner.Id)
+	check(t, err)
+	row, err := f.app.FindFirstRecordByFilter("ll_audit_rows", "company = {:company} && action = 'invoice.updated'",
+		dbx.Params{"company": restored.ID})
+	check(t, err)
+	if row.GetString("actor_ip") != "192.0.2.4" || row.GetString("actor_user_agent") != "fixture agent" ||
+		row.GetString("api_key_id") != "fixturekey00001" || row.GetString("actor_id") != "" {
+		t.Fatalf("restored audit metadata = IP %q, UA %q, key %q, actor %q", row.GetString("actor_ip"),
+			row.GetString("actor_user_agent"), row.GetString("api_key_id"), row.GetString("actor_id"))
+	}
+	verified, err := audit.Verify(f.app, restored.ID)
+	check(t, err)
+	if !verified.OK || verified.CheckedRows < 2 {
+		t.Fatalf("restored chain = %+v", verified)
+	}
+}
+
+func TestRestoreArchiveWithoutLaneIAndKSchema(t *testing.T) {
+	fixture := richCompany(t)
+	bundle, keys := writeExport(t, fixture.app, fixture.company.Id)
+	index, entries := readPackage(t, bundle)
+	signer, err := signingKey(fixture.app.DataDir())
+	check(t, err)
+	omitted := map[string]string{
+		"assets":                       "source_type source_id",
+		"bills":                        "voided_at voided_by_user",
+		"cheques":                      "voided_at voided_by_user",
+		"companies":                    "warn_duplicate_bill_no auto_apply_customer_credits require_two_factor",
+		"credit_memos":                 "voided_at voided_by_user",
+		"customer_receipts":            "voided_at voided_by_user",
+		"deposits":                     "voided_at voided_by_user",
+		"employee_payroll_profiles":    "class location payroll_schedule wage_expense_account termination_date annual_salary_cents hourly_rate_cents default_hours_per_period",
+		"employee_time_off_policies":   "effective_date",
+		"invoices":                     "voided_at voided_by_user",
+		"journal_entry_template_lines": "tax_code",
+		"ll_audit_rows":                "actor_ip actor_user_agent api_key_id",
+		"memorized_report_groups":      "sort_order",
+		"memorized_reports":            "sort_order",
+		"pay_run_items":                "class location wage_expense_account pay_basis",
+		"pay_runs":                     "voided_by_user",
+		"payroll_cheques":              "posted_by_user voided_by_user",
+		"report_email_schedules":       "last_sent_at",
+		"stock_adjustments":            "voided_by_user",
+		"stock_movements":              "journal_entry notes source_line_id",
+		"tax_return_payments":          "posted_by_user voided_by_user",
+		"tax_returns":                  "voided_by_user",
+		"transfers":                    "voided_at voided_by_user",
+	}
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if entry.name == dataPath("invoice_payment_requests") {
+			entries = append(entries[:i], entries[i+1:]...)
+			i--
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(entry.name, "data/"), ".jsonl")
+		fields := strings.Fields(omitted[name])
+		if len(fields) == 0 {
+			continue
+		}
+		var data bytes.Buffer
+		check(t, entry.write(&data))
+		if data.Len() != 0 {
+			entries = alterTable(t, entries, name, func(_ int, record row) {
+				for _, field := range fields {
+					delete(record, field)
+				}
+			})
+		}
+	}
+	legacy := repackage(t, index, entries, signer, nil, false)
+	restored, err := Restore(t.Context(), fixture.app, legacy, keys, fixture.owner.Id)
+	check(t, err)
+	company, err := fixture.app.FindRecordById("companies", restored.ID)
+	check(t, err)
+	if !company.GetBool("warn_duplicate_bill_no") || company.GetBool("auto_apply_customer_credits") || company.GetBool("require_two_factor") {
+		t.Fatal("old company did not receive the migration defaults")
+	}
+	count, err := fixture.app.CountRecords("invoice_payment_requests", dbx.HashExp{"company": restored.ID})
+	check(t, err)
+	if count != 0 {
+		t.Fatalf("old archive produced %d payment requests", count)
+	}
+	verified, err := audit.Verify(fixture.app, restored.ID)
+	check(t, err)
+	if !verified.OK {
+		t.Fatalf("legacy archive produced an invalid audit chain: %+v", verified)
+	}
 }

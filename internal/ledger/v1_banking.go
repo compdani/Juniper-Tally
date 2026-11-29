@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/editlock"
 )
 
 const v1BankingMaxLines = 1000
@@ -87,17 +88,18 @@ type V1ChequeLineInput struct {
 
 // V1ChequeSaveInput creates or replaces a cheque. Post is honored on create.
 type V1ChequeSaveInput struct {
-	ChequeID       int64
-	Post           bool
-	BankAccountID  int64
-	ChequeNo       string
-	ChequeDate     string
-	PayeeContactID int64
-	NewPayeeName   string
-	PayeeName      string
-	Memo           string
-	Address        V1ChequeAddress
-	Lines          []V1ChequeLineInput
+	ChequeID              int64
+	Post                  bool
+	BankAccountID         int64
+	ChequeNo              string
+	ChequeDate            string
+	PayeeContactID        int64
+	NewPayeeName          string
+	PayeeName             string
+	Memo                  string
+	Address               V1ChequeAddress
+	PayeeAddressWriteBack map[string]string
+	Lines                 []V1ChequeLineInput
 }
 
 // V1BankingDeleteResult says whether DELETE voided a posted document or
@@ -192,7 +194,7 @@ func (s *Service) V1DeleteDeposit(ctx context.Context, actor *access.Principal, 
 			out.Voided = true
 			return nil
 		}
-		return deleteDraftBankDocument(txApp, tenant, rec, CollectionDepositLines, "deposit", "deposit.deleted", "deposit_no")
+		return deleteDraftBankDocument(txApp, tenant, rec, CollectionDepositLines, "deposit")
 	})
 	return out, err
 }
@@ -283,7 +285,7 @@ func (s *Service) V1DeleteCheque(ctx context.Context, actor *access.Principal, c
 			out.Voided = true
 			return nil
 		}
-		return deleteDraftBankDocument(txApp, tenant, rec, CollectionChequeLines, "cheque", "cheque.deleted", "cheque_no")
+		return deleteDraftBankDocument(txApp, tenant, rec, CollectionChequeLines, "cheque")
 	})
 	return out, err
 }
@@ -363,7 +365,13 @@ func (s *Service) v1SaveDepositInTx(ctx context.Context, txApp core.App, tenant 
 	rec.Set("deposit_date", string(depDate))
 	rec.Set("amount_cents", int64(total))
 	rec.Set("memo", strings.TrimSpace(input.Memo))
-	if err := txApp.Save(rec); err != nil {
+	var saveErr error
+	if wasPosted {
+		saveErr = txApp.Save(rec)
+	} else {
+		saveErr = saveObservedDraft(txApp, tenant, rec, "deposit")
+	}
+	if err := saveErr; err != nil {
 		if isUniqueConstraintError(err) {
 			return 0, &V1FieldErrors{Fields: map[string][]string{
 				"deposit_no": {"The deposit no has already been taken."},
@@ -388,22 +396,13 @@ func (s *Service) v1SaveDepositInTx(ctx context.Context, txApp core.App, tenant 
 			return 0, err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "deposit.reposted", "deposit", rec.Id, map[string]any{
-			"deposit_no": depNo, "amount_cents": int64(total), "deposit_date": string(depDate),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+			"deposit_no":       depNo, "amount_cents": int64(total), "deposit_date": string(depDate),
 		}); err != nil {
 			return 0, err
 		}
 	case created && input.Post:
 		if _, err := postDraftDepositInTx(ctx, txApp, tenant, rec); err != nil {
-			return 0, err
-		}
-	default:
-		action := "deposit.updated"
-		if created {
-			action = "deposit.saved"
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, action, "deposit", rec.Id, map[string]any{
-			"deposit_no": depNo, "amount_cents": int64(total), "status": rec.GetString("status"),
-		}); err != nil {
 			return 0, err
 		}
 	}
@@ -438,6 +437,27 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 	payee, err := optionalV1Contact(txApp, tenant.Company.Id, input.PayeeContactID, "payee_contact_id")
 	if err != nil {
 		return 0, err
+	}
+	if len(input.PayeeAddressWriteBack) != 0 {
+		if !tenant.Principal.IsStaff() {
+			return 0, access.ErrAudienceForbidden
+		}
+		if payee == nil || strings.TrimSpace(input.NewPayeeName) != "" {
+			return 0, fmt.Errorf("%w: select an existing payee to update their address", ErrInvalidDocument)
+		}
+		var permissionErr error
+		customer, vendor, employee := payee.GetBool("is_customer"), payee.GetBool("is_vendor"), payee.GetBool("is_employee")
+		if payee.GetBool("is_other_name") && !customer && !vendor && !employee {
+			_, permissionErr = s.authorizer.AuthorizeInTx(txApp, tenant.Principal, tenant.Company.Id, otherNameAuthOptions)
+		} else {
+			permissionErr = authorizeContactRoles(s.authorizer, txApp, tenant.Principal, tenant.Company.Id, customer, vendor, employee)
+		}
+		if permissionErr != nil {
+			return 0, permissionErr
+		}
+		if err := writeBackChequePayeeAddress(txApp, tenant, payee, input.PayeeAddressWriteBack); err != nil {
+			return 0, err
+		}
 	}
 	payeeName := strings.TrimSpace(input.PayeeName)
 	if payeeName == "" && payee != nil {
@@ -514,7 +534,13 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 		address.Present = false
 	}
 	applyChequePayeeAddress(rec, address, payee)
-	if err := txApp.Save(rec); err != nil {
+	var saveErr error
+	if wasPosted {
+		saveErr = txApp.Save(rec)
+	} else {
+		saveErr = saveObservedDraft(txApp, tenant, rec, "cheque")
+	}
+	if err := saveErr; err != nil {
 		return 0, err
 	}
 	if !created {
@@ -534,22 +560,13 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 			return 0, err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "cheque.reposted", "cheque", rec.Id, map[string]any{
-			"cheque_no": rec.GetString("cheque_no"), "amount_cents": int64(total),
+			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+			"cheque_no":        rec.GetString("cheque_no"), "amount_cents": int64(total),
 		}); err != nil {
 			return 0, err
 		}
 	case created && input.Post:
 		if _, err := postDraftChequeInTx(ctx, txApp, tenant, rec); err != nil {
-			return 0, err
-		}
-	default:
-		action := "cheque.updated"
-		if created {
-			action = "cheque.saved"
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, action, "cheque", rec.Id, map[string]any{
-			"cheque_no": rec.GetString("cheque_no"), "amount_cents": int64(total), "status": rec.GetString("status"),
-		}); err != nil {
 			return 0, err
 		}
 	}
@@ -1074,6 +1091,47 @@ func insertV1ChequeLines(txApp core.App, companyID, chequeID string, lines []sto
 	return nil
 }
 
+func writeBackChequePayeeAddress(txApp core.App, tenant *access.AuthorizedTenant, payee *core.Record, address map[string]string) error {
+	locks := editlock.New(nil, nil)
+	finish, err := locks.BeginStaffWrite(txApp, tenant.Principal.ActorID, tenant.Company.Id, editlock.ResourceContacts, payee.Id, "", "")
+	if editlock.IsLocked(err) {
+		// Another member's contact edit leaves the cheque's address independent.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, part := range []string{"line1", "line2", "city", "region", "postal_code", "country"} {
+		raw, supplied := address[part]
+		if !supplied {
+			continue
+		}
+		value := strings.TrimSpace(raw)
+		if part == "country" {
+			value = strings.ToUpper(value)
+			if value != "" && len(value) != 2 {
+				return fmt.Errorf("%w: payee country must be a two-letter code", ErrInvalidDocument)
+			}
+		}
+		field := "billing_" + part
+		if value != payee.GetString(field) {
+			payee.Set(field, value)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := SaveObservedModelUpdate(txApp, tenant, payee, "contact"); err != nil {
+		return err
+	}
+	if finish != nil {
+		return finish(txApp)
+	}
+	return nil
+}
+
 func applyChequePayeeAddress(rec *core.Record, address V1ChequeAddress, contact *core.Record) {
 	part := func(explicit, billing string) string {
 		if address.Present {
@@ -1115,13 +1173,11 @@ func deleteOwnedLines(txApp core.App, collection, parentField, companyID, parent
 	return nil
 }
 
-func deleteDraftBankDocument(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, lineCollection, parentField, action, numberField string) error {
+func deleteDraftBankDocument(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, lineCollection, parentField string) error {
 	if err := deleteOwnedLines(txApp, lineCollection, parentField, tenant.Company.Id, rec.Id); err != nil {
 		return err
 	}
-	if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), action, parentField, rec.Id, map[string]any{
-		numberField: rec.GetString(numberField),
-	}); err != nil {
+	if err := WriteObservedDeletion(txApp, tenant, rec, parentField); err != nil {
 		return err
 	}
 	return txApp.Delete(rec)
@@ -1170,6 +1226,9 @@ func postDraftDepositInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		rec.Set("posted_by_user", tenant.Principal.ActorID)
 	}
 	if err := txApp.Save(rec); err != nil {
+		return 0, err
+	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
 		return 0, err
 	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "deposit.posted", "deposit", rec.Id, map[string]any{
@@ -1226,6 +1285,9 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 		return 0, err
 	}
 	if err := releaseJournalReconciliation(ctx, txApp, tenant, jeRec.Id, nowUTC); err != nil {
+		return 0, err
+	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
 		return 0, err
 	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "cheque.posted", "cheque", rec.Id, map[string]any{
@@ -1327,7 +1389,8 @@ func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec 
 		return err
 	}
 	return writeDocumentAuditRow(txApp, tenant, nowUTC, "deposit.voided", "deposit", rec.Id, map[string]any{
-		"deposit_no": rec.GetString("deposit_no"),
+		"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+		"deposit_no":       rec.GetString("deposit_no"),
 	})
 }
 
@@ -1363,7 +1426,8 @@ func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 		return err
 	}
 	return writeDocumentAuditRow(txApp, tenant, nowUTC, "cheque.voided", "cheque", rec.Id, map[string]any{
-		"cheque_no": rec.GetString("cheque_no"),
+		"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+		"cheque_no":        rec.GetString("cheque_no"),
 	})
 }
 

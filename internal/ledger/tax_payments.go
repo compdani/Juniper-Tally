@@ -64,6 +64,9 @@ func (s *Service) SaveTaxPayment(ctx context.Context, actor *access.Principal, c
 			return false, err
 		}
 		if post {
+			if err := saveObservedDraft(tx, tenant, record, "tax_return_payment"); err != nil {
+				return false, err
+			}
 			return false, postTaxPayment(tx, tenant, record)
 		}
 		return false, nil
@@ -130,6 +133,7 @@ func (s *Service) mutateTaxPayment(ctx context.Context, actor *access.Principal,
 				return err
 			}
 		}
+		before, created := record.Fresh(), record.IsNew()
 		deleted, err := mutate(tx, tenant, record)
 		if err != nil {
 			return err
@@ -143,8 +147,21 @@ func (s *Service) mutateTaxPayment(ctx context.Context, actor *access.Principal,
 			}
 			result = ReadTaxPayment(tx, record)
 		}
-		return writeDocumentAuditRow(tx, tenant, time.Now().UTC(), "tax_return_payment."+action, "tax_return_payment",
-			record.Id, map[string]any{"payment_no": record.GetString("payment_no"), "status": record.GetString("status"), "total_cents": record.GetInt64("total_cents")})
+		if deleted {
+			return WriteObservedDeletion(tx, tenant, before, "tax_return_payment")
+		}
+		if action == "save" && record.GetString("status") == "draft" {
+			return writeObservedSave(tx, tenant, record, before, "tax_return_payment", created)
+		}
+		event := "tax_return_payment.posted"
+		if record.GetString("status") == "voided" {
+			event = "tax_return_payment.voided"
+		}
+		return writeDocumentAuditRow(tx, tenant, time.Now().UTC(), event, "tax_return_payment",
+			record.Id, map[string]any{
+				"payment_no": record.GetString("payment_no"), "status": record.GetString("status"),
+				"total_cents": record.GetInt64("total_cents"), "journal_entry_id": result.JournalEntryID,
+			})
 	})
 	return result, err
 }
@@ -326,6 +343,9 @@ func postTaxPayment(tx core.App, tenant *access.AuthorizedTenant, record *core.R
 	journal, _, _, _, err := postSubledgerJournalWithSourceInTx(tx, tenant, date, memo,
 		"tax_return_payment", record.Id, record.GetInt64("public_id"), true, lines, now)
 	if err != nil {
+		return err
+	}
+	if err := writeSubledgerJournalPosted(tx, tenant, now, journal); err != nil {
 		return err
 	}
 	record.Set("journal_entry", journal.Id)

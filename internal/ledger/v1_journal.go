@@ -329,8 +329,14 @@ func (s *Service) v1CreateInTx(txApp core.App, actor *access.Principal, companyI
 
 	acctByID := accountsByRecordID(accountsByPublicID)
 	createSnap := snapshotV1JournalEntry(entry, createdLines, acctByID)
+	createSnap["attributes"] = AuditModelAttributes(entry)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionCreated, entry.Id, createSnap); err != nil {
 		return Result{}, err
+	}
+	for _, line := range createdLines {
+		if err := writeObservedSave(txApp, tenant, line, nil, "journal_line", true); err != nil {
+			return Result{}, err
+		}
 	}
 
 	res := Result{
@@ -491,6 +497,7 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 
 	beforeSnap := snapshotV1JournalEntry(entry, existingLines, oldAccountsByID)
 	nowUTC := time.Now().UTC()
+	original := entry.Original()
 	newRevision := currentRevision + 1
 
 	entry.Set("entry_no", entryNo)
@@ -526,9 +533,22 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 		"before": beforeSnap,
 		"after":  afterSnap,
 	}
+	changes := AuditModelChanges(AuditModelAttributes(original), AuditModelAttributes(entry))
+	if len(changes) > 0 {
+		auditPayload["changes"] = changes
+	}
 	attachWarningAudit(auditPayload, warnCheck)
-	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionUpdated, entry.Id, auditPayload); err != nil {
-		return Result{}, err
+	if wasPosted || len(changes) > 0 {
+		if err := writeAuditRow(txApp, tenant, nowUTC, auditActionUpdated, entry.Id, auditPayload); err != nil {
+			return Result{}, err
+		}
+	}
+	if !wasPosted {
+		for _, line := range newLines {
+			if err := writeObservedSave(txApp, tenant, line, nil, "journal_line", true); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 
 	res := Result{
@@ -904,6 +924,7 @@ func (s *Service) v1DeleteOrVoidInTx(txApp core.App, actor *access.Principal, co
 			return V1JournalDeleteResult{}, fmt.Errorf("delete draft journal line: %w", err)
 		}
 		if err := audit.Append(txApp, audit.Event{
+			RequestDetails:  tenant.Principal.AuditRequest,
 			CompanyID:       tenant.Company.Id,
 			ActorCollection: actorCollection,
 			ActorID:         tenant.Principal.ActorID,
@@ -912,6 +933,7 @@ func (s *Service) v1DeleteOrVoidInTx(txApp core.App, actor *access.Principal, co
 			ResourceID:      lineID,
 			OccurredAt:      nowUTC,
 			Payload: map[string]any{
+				"attributes":   AuditModelAttributes(line),
 				"id":           linePublicID,
 				"record_id":    lineID,
 				"entry_id":     input.EntryID,
@@ -930,6 +952,7 @@ func (s *Service) v1DeleteOrVoidInTx(txApp core.App, actor *access.Principal, co
 		return V1JournalDeleteResult{}, fmt.Errorf("delete draft journal entry: %w", err)
 	}
 
+	entrySnap["attributes"] = AuditModelAttributes(entry)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionJournalDeleted, entryRecordID, entrySnap); err != nil {
 		return V1JournalDeleteResult{}, err
 	}

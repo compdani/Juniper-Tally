@@ -233,6 +233,7 @@ func uploadAttachmentRecords(e *core.RequestEvent, policy *access.Access) error 
 				return err
 			}
 			if err := audit.Append(txApp, audit.Event{
+				RequestDetails:  tenant.Principal.AuditRequest,
 				CompanyID:       tenant.Company.Id,
 				ActorCollection: tenant.Principal.Collection,
 				ActorID:         tenant.Principal.ActorID,
@@ -344,6 +345,7 @@ func deleteAttachmentRecord(e *core.RequestEvent, policy *access.Access) error {
 			return err
 		}
 		return audit.Append(txApp, audit.Event{
+			RequestDetails:  tenant.Principal.AuditRequest,
 			CompanyID:       tenant.Company.Id,
 			ActorCollection: tenant.Principal.Collection,
 			ActorID:         tenant.Principal.ActorID,

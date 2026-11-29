@@ -30,11 +30,10 @@ const (
 	taxReturnFiled    = "filed"
 	taxReturnVoided   = "voided"
 
-	auditActionTaxAgencyCreated  = "tax_agency.created"
-	auditActionTaxCodeCreated    = "tax_code.created"
-	auditActionTaxReturnPrepared = "tax_return.prepared"
-	auditActionTaxReturnFiled    = "tax_return.filed"
-	auditActionTaxReturnVoided   = "tax_return.voided"
+	auditActionTaxAgencyCreated = "tax_agency.created"
+	auditActionTaxCodeCreated   = "tax_code.created"
+	auditActionTaxReturnFiled   = "tax_return.filed"
+	auditActionTaxReturnVoided  = "tax_return.voided"
 
 	auditResourceTaxAgency = "tax_agency"
 	auditResourceTaxCode   = "tax_code"
@@ -440,22 +439,11 @@ func (s *Service) prepareTaxReturnInTx(txApp core.App, actor *access.Principal, 
 	rec.Set("adjustments_cents", input.AdjustmentsCents)
 	rec.Set("net_tax_cents", net)
 	rec.Set("notes", notes)
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, rec, auditResourceTaxReturn); err != nil {
 		if isUniqueConstraintError(err) && strings.Contains(strings.ToLower(err.Error()), "public_id") {
 			return TaxReturnResult{}, fmt.Errorf("%w: tax return id insert race: %w", errRetryableTxRace, err)
 		}
 		return TaxReturnResult{}, fmt.Errorf("save tax return: %w", err)
-	}
-	nowUTC := time.Now().UTC()
-	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, auditActionTaxReturnPrepared, auditResourceTaxReturn, rec.Id, map[string]any{
-		"id":            publicID,
-		"tax_agency_id": input.TaxAgencyID,
-		"period_start":  string(start),
-		"period_end":    string(end),
-		"net_tax_cents": net,
-		"status":        taxReturnPrepared,
-	}); err != nil {
-		return TaxReturnResult{}, err
 	}
 	return taxReturnResult(txApp, rec), nil
 }

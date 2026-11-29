@@ -55,12 +55,14 @@ type AssetInput struct {
 	DisposalNotes              string `json:"disposal_notes,omitempty"`
 	Notes                      string `json:"notes,omitempty"`
 	IsActive                   *bool  `json:"is_active,omitempty"`
-	SourceType                 string `json:"source_type,omitempty"`
-	SourceID                   int64  `json:"source_id,omitempty"`
+	SourceLineType             string `json:"source_line_type,omitempty"`
+	SourceLineID               int64  `json:"source_line_id,omitempty"`
 }
 
 // AssetResult is one fixed asset projection.
 type AssetResult struct {
+	SourceType                   string `json:"source_type,omitempty"`
+	SourceID                     int64  `json:"source_id,omitempty"`
 	ID                           int64  `json:"id"`
 	RecordID                     string `json:"record_id,omitempty"`
 	AssetCategoryID              int64  `json:"asset_category_id,omitempty"`
@@ -257,6 +259,17 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 			rec.Set("public_id", pubID)
 			rec.Set("company", tenant.Company.Id)
 			rec.Set("accumulated_depreciation_cents", 0)
+		}
+		if input.SourceLineType != "" || input.SourceLineID != 0 {
+			if input.ID != 0 || input.SourceLineID <= 0 {
+				return ErrInvalidDocument
+			}
+			source, err := ResolveAssetSource(ctx, txApp, tenant.Company.Id, input.SourceLineType, input.SourceLineID)
+			if err != nil {
+				return err
+			}
+			rec.Set("source_type", source.SourceType)
+			rec.Set("source_id", source.SourceID)
 		}
 		assetAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.AssetAccountID)
 		if err != nil || assetAcc == nil {
@@ -614,6 +627,8 @@ func projectAssetRecord(txApp core.App, rec *core.Record) AssetResult {
 	cost := int64(rec.GetFloat("cost_cents"))
 	accum := int64(rec.GetFloat("accumulated_depreciation_cents"))
 	return AssetResult{
+		SourceType:                   rec.GetString("source_type"),
+		SourceID:                     rec.GetInt64("source_id"),
 		ID:                           int64(rec.GetFloat("public_id")),
 		RecordID:                     rec.Id,
 		AssetCategoryID:              lookupRecordPublicID(txApp, CollectionAssetCategories, rec.GetString("asset_category")),

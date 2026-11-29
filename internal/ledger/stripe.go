@@ -155,7 +155,7 @@ func (s *Service) RecordStripePayment(ctx context.Context, actor *access.Princip
 		}
 		receipt.Set("stripe_payment_intent_id", payment.IntentID)
 		receipt.Set("stripe_fee_cents", payment.Fee)
-		if err := tx.Save(receipt); err != nil {
+		if err := saveObservedDraft(tx, tenant, receipt, "customer_receipt"); err != nil {
 			return err
 		}
 		result, err = commands.PostCustomerReceipt(ctx, actor, companyID, draft.ID)

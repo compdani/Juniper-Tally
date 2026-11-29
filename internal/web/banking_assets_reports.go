@@ -265,6 +265,22 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": rows})
 	})
+	r.GET(base+"/assets/source-prefill", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
+		if err != nil {
+			return err
+		}
+		query := e.Request.URL.Query()
+		id, err := positivePublicID(query.Get("source_id"))
+		if err != nil {
+			return e.NotFoundError("The requested source line wasn't found.", nil)
+		}
+		prefill, err := ledger.ResolveAssetSource(e.Request.Context(), e.App, tenant.Company.Id, query.Get("source_type"), id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, prefill)
+	})
 	r.GET(base+"/assets/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
 		if err != nil {

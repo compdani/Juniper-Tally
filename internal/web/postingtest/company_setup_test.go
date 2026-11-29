@@ -231,6 +231,21 @@ func TestUSCompanyCreationSeedsLaravelGoldenDefaults(t *testing.T) {
 	}
 
 	assertChartMatchesGolden(t, env.app, companyID, golden)
+	seeded, err := env.app.CountRecords("accounts", dbx.HashExp{"company": companyID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := observedRouteAudits(t, env.app, companyID, "account.created")
+	if int64(len(rows)) != seeded || seeded == 0 {
+		t.Fatalf("seeded %d accounts with %d audit rows", seeded, len(rows))
+	}
+	for _, row := range rows {
+		attributes := row.payload(t).Attributes
+		if row.ActorID != env.staff.Id || attributes["company_id"] != companyID || attributes["name"] == "" {
+			t.Fatalf("seeded account attribution = %+v, attributes = %+v", row, attributes)
+		}
+	}
+
 	assertLookupsMatchGolden(t, env.app, companyID, golden)
 	// The observer's setInventoryDefaults wiring: posting looks these up by
 	// company column, so a new company must point at its system inventory and

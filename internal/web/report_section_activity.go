@@ -64,7 +64,8 @@ func registerCashFlowActivityRoute(r *router.Router[*core.RequestEvent], policy 
 					return err
 				}
 				if err := audit.Append(tx, audit.Event{
-					CompanyID: tenant.Company.Id, ActorCollection: "users", ActorID: tenant.Principal.ActorID,
+					RequestDetails: tenant.Principal.AuditRequest,
+					CompanyID:      tenant.Company.Id, ActorCollection: "users", ActorID: tenant.Principal.ActorID,
 					Action: "account.cash_flow_activity_updated", ResourceType: "account", ResourceID: account.Id,
 					OccurredAt: time.Now().UTC(),
 					Payload:    map[string]any{"before": previous, "after": activity},
@@ -72,25 +73,7 @@ func registerCashFlowActivityRoute(r *router.Router[*core.RequestEvent], policy 
 					return err
 				}
 			}
-			sections, err := reporting.StatementSections(tx, tenant.Company.Id, "cash-flow")
-			if err != nil {
-				return err
-			}
-			changed := false
-			for i := range sections {
-				accounts := sections[i].Accounts[:0]
-				for _, id := range sections[i].Accounts {
-					if id == input.Account {
-						changed = true
-						continue
-					}
-					accounts = append(accounts, id)
-				}
-				sections[i].Accounts = accounts
-			}
-			if changed {
-				return reporting.SaveStatementSections(e.Request.Context(), tx, tenant.Company.Id, "cash-flow", sections)
-			}
+
 			return nil
 		})
 		if err != nil {

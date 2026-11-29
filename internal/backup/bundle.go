@@ -322,15 +322,95 @@ func (a *archive) lines(ctx context.Context, name string, fn func([]byte) error)
 	return nil
 }
 
+// Defaults for additive schema changes in signed V1 archives. Missing fields
+// without a known historical value remain errors.
+var legacyColumnDefaults = map[string]any{
+	"assets.source_id":                                   json.Number("0"),
+	"assets.source_type":                                 "",
+	"bills.voided_at":                                    "",
+	"bills.voided_by_user":                               "",
+	"cheques.voided_at":                                  "",
+	"cheques.voided_by_user":                             "",
+	"companies.auto_apply_customer_credits":              false,
+	"companies.require_two_factor":                       false,
+	"companies.warn_duplicate_bill_no":                   true,
+	"credit_memos.voided_at":                             "",
+	"credit_memos.voided_by_user":                        "",
+	"customer_receipts.voided_at":                        "",
+	"customer_receipts.voided_by_user":                   "",
+	"deposits.voided_at":                                 "",
+	"deposits.voided_by_user":                            "",
+	"employee_payroll_profiles.annual_salary_cents":      legacySalary,
+	"employee_payroll_profiles.class":                    "",
+	"employee_payroll_profiles.default_hours_per_period": "",
+	"employee_payroll_profiles.hourly_rate_cents":        legacyHourlyRate,
+	"employee_payroll_profiles.location":                 "",
+	"employee_payroll_profiles.payroll_schedule":         "",
+	"employee_payroll_profiles.termination_date":         "",
+	"employee_payroll_profiles.wage_expense_account":     "",
+	"employee_time_off_policies.effective_date":          "",
+	"invoices.voided_at":                                 "",
+	"invoices.voided_by_user":                            "",
+	"journal_entry_template_lines.tax_code":              "",
+	"ll_audit_rows.actor_ip":                             "",
+	"ll_audit_rows.actor_user_agent":                     "",
+	"ll_audit_rows.api_key_id":                           "",
+	"memorized_report_groups.sort_order":                 json.Number("0"),
+	"memorized_reports.sort_order":                       json.Number("0"),
+	"pay_run_items.class":                                "",
+	"pay_run_items.location":                             "",
+	"pay_run_items.pay_basis":                            "",
+	"pay_run_items.wage_expense_account":                 "",
+	"pay_runs.voided_by_user":                            "",
+	"payroll_cheques.posted_by_user":                     "",
+	"payroll_cheques.voided_by_user":                     "",
+	"report_email_schedules.last_sent_at":                "",
+	"stock_adjustments.voided_by_user":                   "",
+	"stock_movements.journal_entry":                      "",
+	"stock_movements.notes":                              "",
+	"stock_movements.source_line_id":                     "",
+	"tax_return_payments.posted_by_user":                 "",
+	"tax_return_payments.voided_by_user":                 "",
+	"tax_returns.voided_by_user":                         "",
+	"transfers.voided_at":                                "",
+	"transfers.voided_by_user":                           "",
+}
+
+func legacySalary(values row) any {
+	if values["pay_type"] == "salary" {
+		return values["rate_cents"]
+	}
+	return json.Number("0")
+}
+
+func legacyHourlyRate(values row) any {
+	if values["pay_type"] == "hourly" || values["pay_type"] == "commission" {
+		return values["rate_cents"]
+	}
+	return json.Number("0")
+}
+
 func (a *archive) rows(ctx context.Context, t table, fn func(row) error) error {
+	// Archives from before the milestones migration have no payment requests.
+	if t.name == "invoice_payment_requests" && a.files[dataPath(t.name)] == nil {
+		return nil
+	}
 	return a.lines(ctx, dataPath(t.name), func(raw []byte) error {
 		var values row
 		if err := decodeJSON(raw, &values); err != nil || values == nil {
 			return fmt.Errorf("invalid row JSON in %s", t.name)
 		}
-		fillLegacyPayrollColumns(t.name, values)
 		for _, col := range t.columns {
 			value, ok := values[col.name]
+			if !ok {
+				value, ok = legacyColumnDefaults[t.name+"."+col.name]
+				if derive, derived := value.(func(row) any); derived {
+					value = derive(values)
+				}
+				if ok {
+					values[col.name] = value
+				}
+			}
 			if !ok || !validValue(col, value) {
 				return fmt.Errorf("invalid or missing column %s.%s", t.name, col.name)
 			}
@@ -340,34 +420,6 @@ func (a *archive) rows(ctx context.Context, t table, fn func(row) error) error {
 		}
 		return fn(values)
 	})
-}
-
-// Fill only the optional payroll columns added to the signed bundle
-// format. Existing values still have to pass the current schema checks.
-func fillLegacyPayrollColumns(table string, values row) {
-	switch table {
-	case "pay_run_items":
-		for _, field := range []string{"class", "location", "wage_expense_account", "pay_basis"} {
-			if _, present := values[field]; !present {
-				values[field] = ""
-			}
-		}
-	case "employee_payroll_profiles":
-		if _, present := values["default_hours_per_period"]; !present {
-			values["default_hours_per_period"] = ""
-		}
-		for _, amount := range []struct{ field, basis string }{
-			{"annual_salary_cents", "salary"}, {"hourly_rate_cents", "hourly"},
-		} {
-			if _, present := values[amount.field]; present {
-				continue
-			}
-			values[amount.field] = json.Number("0")
-			if values["pay_type"] == amount.basis || amount.basis == "hourly" && values["pay_type"] == "commission" {
-				values[amount.field] = values["rate_cents"]
-			}
-		}
-	}
 }
 
 func validValue(col column, v any) bool {

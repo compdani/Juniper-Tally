@@ -400,7 +400,8 @@ func appendAudit(tx core.App, r row) error {
 		return errors.New("invalid audit event time")
 	}
 	return audit.Append(tx, audit.Event{
-		CompanyID: asString(r["company"]), ActorCollection: asString(r["actor_collection"]),
+		RequestDetails: audit.RequestDetails{ActorIP: asString(r["actor_ip"]), ActorUserAgent: asString(r["actor_user_agent"]), APIKeyID: asString(r["api_key_id"])},
+		CompanyID:      asString(r["company"]), ActorCollection: asString(r["actor_collection"]),
 		ActorID: asString(r["actor_id"]), Action: asString(r["action"]), ResourceType: asString(r["resource_type"]),
 		ResourceID: asString(r["resource_id"]), OccurredAt: occurred.Time(), Payload: r["payload"],
 	})

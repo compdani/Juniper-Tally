@@ -199,14 +199,17 @@ func (r *quickBooksDocumentReconstructor) buildInTx(
 		return false, nil
 	}
 
+	if err := writeObservedSave(txApp, tenant, docRec, nil, sourceKind, true); err != nil {
+		return false, err
+	}
 	entry.Set("source_kind", sourceKind)
 	entry.Set("source_public_id", docPubID)
 	entry.Set("has_source_public_id", true)
-	if err := txApp.Save(entry); err != nil {
+	if err := saveObservedDraft(txApp, tenant, entry, "journal_entry"); err != nil {
 		return false, fmt.Errorf("link journal entry to %s: %w", sourceKind, err)
 	}
 	docRec.Set("journal_entry", entry.Id)
-	if err := txApp.Save(docRec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, docRec, sourceKind); err != nil {
 		return false, fmt.Errorf("link %s to journal entry: %w", sourceKind, err)
 	}
 	return true, nil
@@ -214,11 +217,12 @@ func (r *quickBooksDocumentReconstructor) buildInTx(
 
 func (r *quickBooksDocumentReconstructor) resolveContact(
 	txApp core.App,
-	companyID string,
+	tenant *access.AuthorizedTenant,
 	name string,
 	role string,
 	create bool,
 ) (string, error) {
+	companyID := tenant.Company.Id
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", nil
@@ -282,7 +286,7 @@ func (r *quickBooksDocumentReconstructor) resolveContact(
 		rec.Set("is_vendor", role == "vendor")
 		rec.Set("is_employee", false)
 		rec.Set("is_active", true)
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "contact"); err != nil {
 			return "", fmt.Errorf("auto-create contact %q: %w", name, err)
 		}
 		r.contactCache[cacheKey] = rec.Id
@@ -298,7 +302,7 @@ func (r *quickBooksDocumentReconstructor) resolveContact(
 		changed = true
 	}
 	if changed {
-		if err := txApp.Save(existing); err != nil {
+		if err := saveObservedDraft(txApp, tenant, existing, "contact"); err != nil {
 			return "", fmt.Errorf("update contact role %q: %w", name, err)
 		}
 	}
@@ -338,7 +342,7 @@ func (r *quickBooksDocumentReconstructor) buildInvoice(
 	total := sumReconstructDebit(buckets.ar)
 	if contactID == "" {
 		var err error
-		contactID, err = r.resolveContact(txApp, tenant.Company.Id, block.Name, "customer", true)
+		contactID, err = r.resolveContact(txApp, tenant, block.Name, "customer", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -396,7 +400,7 @@ func (r *quickBooksDocumentReconstructor) buildCreditMemo(
 	total := sumReconstructCredit(buckets.ar)
 	if contactID == "" {
 		var err error
-		contactID, err = r.resolveContact(txApp, tenant.Company.Id, block.Name, "customer", true)
+		contactID, err = r.resolveContact(txApp, tenant, block.Name, "customer", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -450,7 +454,7 @@ func (r *quickBooksDocumentReconstructor) buildReceipt(
 	amount := sumReconstructCredit(buckets.ar)
 	if contactID == "" {
 		var err error
-		contactID, err = r.resolveContact(txApp, tenant.Company.Id, block.Name, "customer", true)
+		contactID, err = r.resolveContact(txApp, tenant, block.Name, "customer", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -508,7 +512,7 @@ func (r *quickBooksDocumentReconstructor) buildBill(
 	total := sumReconstructCredit(buckets.ap)
 	if contactID == "" {
 		var err error
-		contactID, err = r.resolveContact(txApp, tenant.Company.Id, block.Name, "vendor", true)
+		contactID, err = r.resolveContact(txApp, tenant, block.Name, "vendor", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -568,7 +572,7 @@ func (r *quickBooksDocumentReconstructor) buildBillPayment(
 	amount := sumReconstructDebit(buckets.ap)
 	if contactID == "" {
 		var err error
-		contactID, err = r.resolveContact(txApp, tenant.Company.Id, block.Name, "vendor", true)
+		contactID, err = r.resolveContact(txApp, tenant, block.Name, "vendor", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -661,7 +665,7 @@ func (r *quickBooksDocumentReconstructor) buildDeposit(
 		if err != nil {
 			return nil, 0, err
 		}
-		lineContactID, err := r.resolveContact(txApp, tenant.Company.Id, item.line.Name, "customer", true)
+		lineContactID, err := r.resolveContact(txApp, tenant, item.line.Name, "customer", true)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -705,7 +709,7 @@ func (r *quickBooksDocumentReconstructor) buildCheque(
 		return nil, 0, nil
 	}
 
-	payeeContactID, err := r.resolveContact(txApp, tenant.Company.Id, block.Name, "customer", false)
+	payeeContactID, err := r.resolveContact(txApp, tenant, block.Name, "customer", false)
 	if err != nil {
 		return nil, 0, err
 	}

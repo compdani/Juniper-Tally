@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -112,7 +113,7 @@ func ValidateCombinedSettings(ctx context.Context, app core.App, companies []*ac
 				return ledger.ErrInvalidDocument
 			}
 			for _, i := range section.Lines {
-				if i < 0 || i >= len(settings.Lines) || seen[i] || combinedBucket(report, settings.Lines[i]) != section.Bucket {
+				if i < 0 || i >= len(settings.Lines) || seen[i] || combinedSectionAnchor(report, settings.Lines[i]) != section.Bucket {
 					return ledger.ErrInvalidDocument
 				}
 				seen[i] = true
@@ -120,6 +121,42 @@ func ValidateCombinedSettings(ctx context.Context, app core.App, companies []*ac
 		}
 	}
 	return nil
+}
+
+// PruneRetypedCombinedLines removes memberships that became invalid when
+// an existing combined line was reclassified.
+func PruneRetypedCombinedLines(previous, next CombinedSettings) {
+	for report, sections := range next.Sections {
+		for index := range sections {
+			section := &sections[index]
+			section.Lines = slices.DeleteFunc(section.Lines, func(i int) bool {
+				if i < 0 || i >= len(previous.Lines) || i >= len(next.Lines) {
+					return false
+				}
+				before, after := previous.Lines[i], next.Lines[i]
+				// Lines have no id, so a moved or replaced row is not a retyped one.
+				if before.Name != after.Name {
+					return false
+				}
+				if before.Type == after.Type && before.Subtype == after.Subtype && before.Activity == after.Activity {
+					return false
+				}
+				return combinedSectionAnchor(report, before) == section.Bucket &&
+					combinedSectionAnchor(report, after) != section.Bucket
+			})
+		}
+	}
+}
+
+func combinedSectionAnchor(report string, line CombinedLine) string {
+	bucket := combinedBucket(report, line)
+	if report != "balance-sheet" || bucket == "" {
+		return bucket
+	}
+	if line.Subtype != "" {
+		return line.Subtype
+	}
+	return line.Type
 }
 
 func combinedBucket(report string, line CombinedLine) string {
@@ -249,6 +286,20 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 		table := newTable(bucket, columns...)
 		tableByKey[bucket] = &table
 	}
+	balanceAnchors := map[string][]string{}
+	if key == "balance-sheet" {
+		for _, line := range settings.Lines {
+			bucket := combinedBucket(key, line)
+			anchor := combinedSectionAnchor(key, line)
+			if anchor == "" || slices.Contains(balanceAnchors[bucket], anchor) {
+				continue
+			}
+			balanceAnchors[bucket] = append(balanceAnchors[bucket], anchor)
+			table := newTable(anchor, columns...)
+			table.Label = strings.ReplaceAll(anchor, "_", " ")
+			tableByKey[anchor] = &table
+		}
+	}
 	lineSections := map[int]string{}
 	for i, section := range settings.Sections[key] {
 		tableKey := fmt.Sprintf("%s_%d", section.Bucket, i+1)
@@ -318,7 +369,7 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 			cells["change"] = cells["total"].(ledger.Cents) - priorCells["total"].(ledger.Cents)
 			cells["prior_by_company"] = priorCells
 		}
-		table := tableByKey[bucket]
+		table := tableByKey[combinedSectionAnchor(key, line)]
 		if section := lineSections[i]; section != "" {
 			table = tableByKey[section]
 		}
@@ -335,20 +386,27 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 		}
 	}
 	for _, bucket := range buckets {
-		for i, section := range settings.Sections[key] {
-			if section.Bucket == bucket {
-				table := *tableByKey[fmt.Sprintf("%s_%d", bucket, i+1)]
+		anchors := []string{bucket}
+		if key == "balance-sheet" {
+			anchors = balanceAnchors[bucket]
+		}
+		for _, anchor := range anchors {
+			for i, section := range settings.Sections[key] {
+				if section.Bucket != anchor {
+					continue
+				}
+				table := *tableByKey[fmt.Sprintf("%s_%d", anchor, i+1)]
 				if err := combinedTableTotals(&table); err != nil {
 					return Result{}, err
 				}
 				result.Tables = append(result.Tables, table)
 			}
+			table := *tableByKey[anchor]
+			if err := combinedTableTotals(&table); err != nil {
+				return Result{}, err
+			}
+			result.Tables = append(result.Tables, table)
 		}
-		table := *tableByKey[bucket]
-		if err := combinedTableTotals(&table); err != nil {
-			return Result{}, err
-		}
-		result.Tables = append(result.Tables, table)
 	}
 	summary, err := combinedSummary(key, columns, buckets, metric, p.Prior != nil)
 	result.Tables = append(result.Tables, summary)

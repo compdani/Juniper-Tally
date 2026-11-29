@@ -340,6 +340,7 @@ func (s *Service) mutateTaxFiling(ctx context.Context, actor *access.Principal, 
 		if record.GetString("status") != expected {
 			return fmt.Errorf("%w: the tax return cannot be changed in its current status", ErrDocumentConflict)
 		}
+		before, created := record.Fresh(), record.IsNew()
 		if err := mutate(tx, tenant, record); err != nil {
 			return err
 		}
@@ -355,8 +356,17 @@ func (s *Service) mutateTaxFiling(ctx context.Context, actor *access.Principal, 
 				return err
 			}
 		}
-		return writeDocumentAuditRow(tx, tenant, time.Now().UTC(), "tax_return."+action, auditResourceTaxReturn, record.Id,
-			map[string]any{"tax_return_no": record.GetString("tax_return_no"), "status": record.GetString("status"), "net_cents": record.GetInt64("net_tax_cents")})
+		switch action {
+		case "save":
+			return writeObservedSave(tx, tenant, record, before, "tax_return", created)
+		case "delete":
+			return WriteObservedDeletion(tx, tenant, before, "tax_return")
+		}
+		payload := map[string]any{"tax_return_no": record.GetString("tax_return_no"), "status": record.GetString("status"), "net_cents": record.GetInt64("net_tax_cents")}
+		if action == "filed" {
+			payload["journal_entry_id"] = result.JournalEntryID
+		}
+		return writeDocumentAuditRow(tx, tenant, time.Now().UTC(), "tax_return."+action, auditResourceTaxReturn, record.Id, payload)
 	})
 	return result, err
 }

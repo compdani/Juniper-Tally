@@ -147,6 +147,9 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 			if err := app.Save(cheque); err != nil {
 				return err
 			}
+			if err := writeSubledgerJournalPosted(app, tenant, now, journal); err != nil {
+				return err
+			}
 			if err := writeDocumentAuditRow(app, tenant, now, "payroll_cheque.posted", "payroll_cheque", cheque.Id, map[string]any{
 				"cheque_no": number, "amount_cents": amount, "bank_account_id": bankID, "journal_id": publicID,
 			}); err != nil {
@@ -202,7 +205,8 @@ func (s *Service) VoidPayrollCheque(ctx context.Context, actor *access.Principal
 			}
 		}
 		return writeDocumentAuditRow(app, tenant, now, "payroll_cheque.voided", "payroll_cheque", cheque.Id, map[string]any{
-			"cheque_no": cheque.GetString("cheque_no"), "reversal_id": reversal.GetInt64("public_id"),
+			"journal_entry_id": lookupRecordPublicID(app, CollectionJournalEntries, cheque.GetString("journal_entry")),
+			"cheque_no":        cheque.GetString("cheque_no"), "reversal_id": reversal.GetInt64("public_id"),
 		})
 	})
 }

@@ -1180,6 +1180,9 @@ func (s *Service) postQuickBooksReplayTransactionInTx(
 		return 0, "", nil, nil, err
 	}
 
+	if err := writeImportedJournalDraftObservers(txApp, tenant, entry, createdLines); err != nil {
+		return 0, "", nil, nil, err
+	}
 	snap := snapshotJournalEntry(entry, createdLines, accountsByID)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, entry.Id, snap); err != nil {
 		return 0, "", nil, nil, err

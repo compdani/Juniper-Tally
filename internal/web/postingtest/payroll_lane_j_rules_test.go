@@ -85,6 +85,17 @@ func TestPayrollPickerCreatesDuplicateDocumentContactsAndRecurringTemplateDropsT
 		t.Fatalf("same typed vendor name created %d contacts", count)
 	}
 
+	rows := observedRouteAudits(t, env.app, env.company.Id, "contact.created")
+	if len(rows) != 2 {
+		t.Fatalf("document contact creations = %d", len(rows))
+	}
+	for _, row := range rows {
+		attributes := row.payload(t).Attributes
+		if attributes["display_name"] != "Repeat Vendor" || attributes["is_vendor"] != true || attributes["company_id"] != env.company.Id {
+			t.Fatalf("document contact attributes = %+v", attributes)
+		}
+	}
+
 	recurring := fmt.Sprintf(`{"contact_id":0,"new_contact_name":"Recurring Customer","name":"Monthly","memo":"","automation_mode":"draft","frequency":"monthly","day_anchor":"day_of_month","day_of_month":1,"start_date":"2026-05-01","end_type":"never","end_date":"","max_occurrences":0,"lines":[{"account_id":%d,"description":"Work","quantity":"1","unit_price_cents":1000}]}`,
 		env.income.GetInt("public_id"))
 	env.do(http.MethodPost, base+"/recurring-documents/invoice", recurring, env.customersTok, http.StatusCreated)

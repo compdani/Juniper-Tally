@@ -744,7 +744,7 @@ func (s *Service) SplitBankStatementLine(ctx context.Context, actor *access.Prin
 				return mapExpenseRecordError(err)
 			}
 			posted, err := postExpenseInTx(ctx, txApp, tenant, expenseRec, expensePostOptions{
-				nowUTC: nowUTC, writeJournalAuditAndOutbox: true,
+				nowUTC: nowUTC, writeJournalOutbox: true,
 			})
 			if err != nil {
 				return mapExpenseRecordError(err)

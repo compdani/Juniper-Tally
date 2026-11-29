@@ -139,6 +139,7 @@ const formPayeeCity = ref('')
 const formPayeeRegion = ref('')
 const formPayeePostalCode = ref('')
 const formPayeeCountry = ref('')
+const formUpdatePayeeAddress = ref(false)
 const formMemo = ref('')
 const formLines = ref<LineDraft[]>([blankLine()])
 const formError = ref('')
@@ -406,6 +407,7 @@ function resetForm(): void {
   formPayeeRegion.value = ''
   formPayeePostalCode.value = ''
   formPayeeCountry.value = ''
+  formUpdatePayeeAddress.value = false
   formMemo.value = ''
   formLines.value = [blankLine()]
   formError.value = ''
@@ -443,12 +445,14 @@ function populateForm(detail: ChequeDetail): void {
   formPayeeRegion.value = detail.payee_region ?? ''
   formPayeePostalCode.value = detail.payee_postal_code ?? ''
   formPayeeCountry.value = detail.payee_country ?? ''
+  formUpdatePayeeAddress.value = false
   formMemo.value = detail.memo
   formLines.value = detail.lines.length ? detail.lines.map(lineToDraft) : [blankLine()]
   formError.value = ''
 }
 
 function choosePayee(): void {
+  formUpdatePayeeAddress.value = false
   const contact = selectedPayee.value
   formPayeeName.value = contact?.display_name ?? ''
   if (!formMemo.value && contact?.account_no) formMemo.value = contact.account_no
@@ -590,6 +594,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
   }
   if (formPayeeContact.value) {
     payload.payee_contact_id = formPayeeContact.value
+    if (formUpdatePayeeAddress.value) payload.update_payee_address = true
   }
   if (post) {
     payload.post = true
@@ -804,6 +809,10 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <span>{{ t('chequesAddressCountry') }}</span>
               <input v-model="formPayeeCountry" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-country">
             </label>
+            <label v-if="formPayeeContact && !formNewPayee.trim()" class="flex items-center gap-2 text-sm sm:col-span-3">
+              <input v-model="formUpdatePayeeAddress" type="checkbox">
+              Save this address to the payee’s contact
+            </label>
           </fieldset>
 
           <div class="space-y-3">
@@ -964,7 +973,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <tbody class="divide-y divide-border">
             <tr v-for="line in current.lines" :key="line.id">
               <td class="px-4 py-2">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2">{{ line.description || '—' }}</td>
+              <td class="px-4 py-2">{{ line.description || '—' }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'cheque_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.tax_cents + line.secondary_tax_cents) }}</td>
               <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>

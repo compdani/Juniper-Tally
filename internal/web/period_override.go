@@ -121,7 +121,8 @@ func RegisterPeriodOverrideRoutes(r *router.Router[*core.RequestEvent], policy *
 				return err
 			}
 			return audit.Append(app, audit.Event{
-				CompanyID: company.Id, ActorCollection: auth.CollectionUsers, ActorID: user,
+				RequestDetails: access.AuditRequestDetails(e),
+				CompanyID:      company.Id, ActorCollection: auth.CollectionUsers, ActorID: user,
 				Action: "period.lock_overridden", ResourceType: "company", ResourceID: company.Id, OccurredAt: time.Now().UTC(),
 				Payload: map[string]any{"mode": mode, "lock_date": lockDate, "dates": []string{date},
 					"form": path, "action": method, "confirmation": confirmation},

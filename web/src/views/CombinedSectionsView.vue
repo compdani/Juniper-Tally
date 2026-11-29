@@ -42,8 +42,8 @@ const anchorLabels: Record<string, string> = {
   income: 'Income',
   cogs: 'Cost of Goods Sold',
   expense: 'Expenses',
-  assets: 'Assets',
-  liabilities: 'Liabilities',
+  asset: 'Assets',
+  liability: 'Liabilities',
   equity: 'Equity',
   operating: 'Operating Activities',
   investing: 'Investing Activities',
@@ -51,7 +51,11 @@ const anchorLabels: Record<string, string> = {
 }
 const anchorOrder: Record<string, string[]> = {
   'income-statement': ['income', 'cogs', 'expense'],
-  'balance-sheet': ['assets', 'liabilities', 'equity'],
+  'balance-sheet': [
+    'bank', 'accounts_receivable', 'undeposited_funds', 'inventory', 'current_asset', 'fixed_asset', 'other_asset', 'asset',
+    'accounts_payable', 'credit_card', 'tax_payable', 'current_liability', 'long_term_liability', 'other_liability', 'liability',
+    'equity', 'retained_earnings', 'unrestricted_net_assets', 'restricted_net_assets', 'endowment_net_assets',
+  ],
   'cash-flow': ['operating', 'investing', 'financing'],
 }
 
@@ -71,9 +75,7 @@ function lineBucket(line: CombinedLine): string {
     return ''
   }
   if (props.statement === 'balance-sheet') {
-    if (line.type === 'asset') return 'assets'
-    if (line.type === 'liability') return 'liabilities'
-    if (line.type === 'equity') return 'equity'
+    if (['asset', 'liability', 'equity'].includes(line.type)) return line.subtype || line.type
     return ''
   }
   if (line.subtype === 'bank' || line.type === 'income' || line.type === 'expense') return ''
@@ -91,7 +93,9 @@ function lineBucket(line: CombinedLine): string {
 const lineIndexes = computed(() => lines.value.map((line, index) => ({ line, index })))
 const anchors = computed(() => {
   const present = new Set(lineIndexes.value.map(({ line }) => lineBucket(line)).filter(Boolean))
-  return anchorOrder[props.statement].filter((anchor) => present.has(anchor))
+  for (const section of sections.value) present.add(section.bucket)
+  const order = anchorOrder[props.statement]
+  return [...order.filter((anchor) => present.has(anchor)), ...[...present].filter((anchor) => !order.includes(anchor))]
 })
 
 function sectionsFor(anchor: string): CombinedSection[] {
@@ -246,7 +250,7 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
     <template v-else>
       <section v-for="anchor in anchors" :key="anchor" class="mt-8" :data-testid="`combined-anchor-${anchor}`">
         <div class="flex flex-wrap items-end justify-between gap-3">
-          <h2 class="text-lg font-semibold">{{ anchorLabels[anchor] ?? anchor }}</h2>
+          <h2 class="text-lg font-semibold">{{ anchorLabels[anchor] ?? anchor.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) ?? anchor }}</h2>
           <form v-if="canEdit" class="flex items-end gap-2" :data-testid="`combined-section-form-${anchor}`" @submit.prevent="createSection(anchor)">
             <label class="grid gap-1 text-sm font-medium">
               New section

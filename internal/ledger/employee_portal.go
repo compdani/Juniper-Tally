@@ -196,8 +196,8 @@ func (s *Service) EmployeeInfo(ctx context.Context, actor *access.Principal, com
 }
 
 // UpdateOwnEmployeeInfo applies only the Contact address fields Laravel's
-// portal action allows. It records a security event with the changed field
-// names but never their values.
+// portal action allows. The accounting row contains the changes and the
+// security event carries only the changed field names.
 func (s *Service) UpdateOwnEmployeeInfo(ctx context.Context, actor *access.Principal, companyID string, input EmployeeInfoInput, ip, userAgent string) (EmployeeInfoResult, error) {
 	var out EmployeeInfoResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
@@ -246,7 +246,7 @@ func (s *Service) UpdateOwnEmployeeInfo(ctx context.Context, actor *access.Princ
 		}
 		// A staff member editing this contact holds the lease, which refuses the save.
 		if err := locks.GuardMachineWrite(txApp, tenant.Company.Id, editlock.ResourceContacts, contact.Id, func() error {
-			return txApp.Save(contact)
+			return saveObservedDraft(txApp, tenant, contact, "contact")
 		}); err != nil {
 			return err
 		}

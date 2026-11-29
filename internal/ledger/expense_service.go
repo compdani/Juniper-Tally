@@ -703,9 +703,9 @@ func (s *Service) PostExpense(
 
 		nowUTC := time.Now().UTC()
 		if _, err := postExpenseInTx(ctx, txApp, tenant, expRec, expensePostOptions{
-			nowUTC:                     nowUTC,
-			warnCheck:                  warnCheck,
-			writeJournalAuditAndOutbox: true,
+			nowUTC:             nowUTC,
+			warnCheck:          warnCheck,
+			writeJournalOutbox: true,
 		}); err != nil {
 			return err
 		}

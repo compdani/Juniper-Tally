@@ -117,10 +117,16 @@ func TestAssetsCRUDMatchesV1Shape(t *testing.T) {
 
 	stored := a.assetByPublicID(asset.ID)
 	stored.Set("status", "fully_depreciated")
+	stored.Set("source_type", "bill")
+	stored.Set("source_id", 117)
 	if err := a.app.Save(stored); err != nil {
 		t.Fatal(err)
 	}
 	fullyDepreciated := readData[assetResource](t, a.request(http.MethodGet, assetPath, reader.Plaintext, "", "", 200))
+	if fullyDepreciated.SourceType == nil || *fullyDepreciated.SourceType != `App\Models\Bill` ||
+		fullyDepreciated.SourceID == nil || *fullyDepreciated.SourceID != 117 {
+		t.Fatalf("asset source projection = %+v", fullyDepreciated)
+	}
 	if fullyDepreciated.Status == nil || *fullyDepreciated.Status != "in-service" {
 		t.Fatalf("fully depreciated asset projection = %+v", fullyDepreciated)
 	}

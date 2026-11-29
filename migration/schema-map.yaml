@@ -3,11 +3,11 @@ version: 1
 baseline: cac5fce077f8c0001ad62010844f95acdd2cbe89
 
 source_tables:
-  accounting_audit_logs: {disposition: phase1, target: ll_audit_rows, models: [AccountingAuditLog], note: "Extend the initial collection with the Phase 2 hash chain."}
+  accounting_audit_logs: {disposition: phase1, target: ll_audit_rows, models: [AccountingAuditLog], note: "Phase 2 hash chain, version-compatible request attribution, and journal lookup indexes (1795702200)."}
   accounts: {disposition: collection, target: accounts, models: [Account]}
   asset_categories: {disposition: collection, target: asset_categories, models: [AssetCategory]}
   asset_depreciation_entries: {disposition: collection, target: asset_depreciation_entries, models: [AssetDepreciationEntry]}
-  assets: {disposition: collection, target: assets, models: [Asset]}
+  assets: {disposition: collection, target: assets, models: [Asset], note: "Source type and public ID identify the originating bill, cheque, or journal entry."}
   attachments: {disposition: collection, target: attachments, models: [Attachment]}
   audit_chain_checkpoints: {disposition: collection, target: audit_chain_checkpoints, models: [AuditChainCheckpoint]}
   bank_import_profiles: {disposition: collection, target: bank_import_profiles, models: [BankImportProfile]}
@@ -127,11 +127,11 @@ source_tables:
   report_group_account_maps: {disposition: collection, target: report_group_account_maps, models: [ReportGroupAccountMap]}
   report_group_companies: {disposition: collection, target: report_group_companies, models: [ReportGroupCompany]}
   report_group_lines: {disposition: collection, target: report_group_lines, models: [ReportGroupLine]}
-  report_group_sections: {disposition: collection, target: report_group_sections, models: [ReportGroupSection]}
-  report_groups: {disposition: collection, target: report_groups, models: [ReportGroup]}
+  report_group_sections: {disposition: collection, target: report_group_sections, models: [ReportGroupSection], note: "Combined group settings discard section memberships that no longer match retyped lines."}
+  report_groups: {disposition: collection, target: report_groups, models: [ReportGroup], note: "Balance-sheet section anchors migrated to line subtype or type (1795702201)."}
   report_package_items: {disposition: collection, target: report_package_items, models: [ReportPackageItem]}
   report_packages: {disposition: collection, target: report_packages, models: [ReportPackage]}
-  report_sections: {disposition: collection, target: report_sections, models: [ReportSection]}
+  report_sections: {disposition: collection, target: report_sections, models: [ReportSection], note: "Section settings discard incompatible accounts in the same transaction as reclassification."}
   sales_order_lines: {disposition: collection, target: sales_order_lines, models: [SalesOrderLine]}
   sales_orders: {disposition: collection, target: sales_orders, models: [SalesOrder]}
   sales_receipt_lines: {disposition: collection, target: sales_receipt_lines, models: [SalesReceiptLine]}
@@ -142,7 +142,7 @@ source_tables:
   stock_adjustment_lines: {disposition: collection, target: stock_adjustment_lines, models: [StockAdjustmentLine]}
   stock_adjustments: {disposition: collection, target: stock_adjustments, models: [StockAdjustment]}
   stock_layers: {disposition: collection, target: stock_layers, models: [StockLayer]}
-  stock_movements: {disposition: collection, target: stock_movements, models: [StockMovement]}
+  stock_movements: {disposition: collection, target: stock_movements, models: [StockMovement], note: "Moves store journal and source line links and notes. FIFO layer consumption is stored in movement rows."}
   support_ticket_messages: {disposition: collection, target: support_ticket_messages, models: [SupportTicketMessage]}
   support_tickets: {disposition: collection, target: support_tickets, models: [SupportTicket]}
   tax_agencies: {disposition: collection, target: tax_agencies, models: [TaxAgency]}

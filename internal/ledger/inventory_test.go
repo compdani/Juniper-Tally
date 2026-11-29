@@ -221,6 +221,19 @@ func TestInventoryFIFOLayersVoidAndShortage(t *testing.T) {
 		t.Fatalf("outbound value = %+v", consumed.Lines[0])
 	}
 	outs := stockMovements(t, env.app, env.company.Id, "out")
+	if len(outs) != 2 || outs[0].GetString("stock_layer") == outs[1].GetString("stock_layer") ||
+		outs[0].GetString("source_line_id") == "" || outs[0].GetString("source_line_id") != outs[1].GetString("source_line_id") ||
+		outs[0].GetString("journal_entry") == "" || outs[0].GetString("journal_entry") != outs[1].GetString("journal_entry") {
+		t.Fatalf("FIFO consumption did not preserve layer identity, source line, and journal: %v", outs)
+	}
+	history, err := svc.StockHistory(ctx, env.actor, env.company.Id, item.ID, "", "2026-12-01")
+	if err != nil || len(history) != 4 || history[0].Notes != "opening layers" || history[0].JournalEntryID != posted.JournalEntryID ||
+		history[3].JournalEntryID != consumed.JournalEntryID {
+		t.Fatalf("stock history = %+v, %v", history, err)
+	}
+	if _, err := svc.StockHistory(ctx, env.otherActor, env.other.Id, item.ID, "", "2026-12-01"); !errors.Is(err, ledger.ErrItemNotFound) {
+		t.Fatalf("cross-company stock history err = %v", err)
+	}
 	if len(outs) != 2 || int64(outs[0].GetFloat("unit_cost_cents")) != 100 || outs[0].GetString("qty_change") != "-5" ||
 		int64(outs[1].GetFloat("unit_cost_cents")) != 300 || outs[1].GetString("qty_change") != "-1" {
 		t.Fatalf("fifo slices = %q @ %v, %q @ %v",
@@ -243,12 +256,61 @@ func TestInventoryFIFOLayersVoidAndShortage(t *testing.T) {
 		t.Fatalf("rejected void changed layers %s and %s", layers[0].GetString("qty_remaining"), layers[1].GetString("qty_remaining"))
 	}
 
+	// Exercise a reversal whose original journal still carries the internal
+	// source key. Older schemas only expose the source's public number.
+	journalCollection, err := env.app.FindCollectionByNameOrId(ledger.CollectionJournalEntries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if journalCollection.Fields.GetByName("source_id") == nil {
+		journalCollection.Fields.Add(&core.TextField{Name: "source_id"})
+		if err := env.app.Save(journalCollection); err != nil {
+			t.Fatal(err)
+		}
+	}
+	original, err := env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries, "company = {:company} && id = {:id}",
+		dbx.Params{"company": env.company.Id, "id": outs[0].GetString("journal_entry")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.Set("source_id", outs[0].GetString("source_id"))
+	if err := env.app.Save(original); err != nil {
+		t.Fatal(err)
+	}
+	// A legacy movement may have no link. The void must leave it unlinked
+	// and copy that absence to its reversal.
+	outs[1].Set("journal_entry", "")
+	if err := env.app.Save(outs[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.VoidStockAdjustment(ctx, env.otherActor, env.other.Id, outbound.ID); err == nil {
+		t.Fatal("foreign company voided the adjustment")
+	}
 	voided, err := svc.VoidStockAdjustment(ctx, env.actor, env.company.Id, outbound.ID)
 	if err != nil {
 		t.Fatalf("void outbound: %v", err)
 	}
 	if voided.Status != "voided" || voided.VoidedAt == "" {
 		t.Fatalf("voided outbound = %+v", voided)
+	}
+	reversals := stockMovements(t, env.app, env.company.Id, "void_reversal")
+	if len(reversals) != 2 {
+		t.Fatalf("expected two reversing FIFO slices, got %d", len(reversals))
+	}
+	journals := map[string]string{outs[0].Id: outs[0].GetString("journal_entry"), outs[1].Id: ""}
+	for _, reversal := range reversals {
+		journal, found := journals[reversal.GetString("reversal_of_movement")]
+		if !found || reversal.GetString("journal_entry") != journal ||
+			reversal.GetString("movement_date") != string(ledger.CompanyToday(env.company)) ||
+			reversal.GetString("notes") != "Void of adjustment "+outbound.AdjustmentNo ||
+			reversal.GetString("source_line_id") != outs[0].GetString("source_line_id") {
+			t.Fatalf("reversal lost source metadata: %v", reversal)
+		}
+	}
+	for _, movement := range stockMovements(t, env.app, env.company.Id, "out") {
+		if movement.GetString("journal_entry") != journals[movement.Id] {
+			t.Fatalf("void changed original movement journal: %v", movement)
+		}
 	}
 	layers = stockLayers(t, env.app, env.company.Id, itemRecordID(t, env.app, env.company.Id, item.ID))
 	if layers[0].GetString("qty_remaining") != "5" || layers[1].GetString("qty_remaining") != "5" {

@@ -86,23 +86,7 @@ func SaveStatementSections(ctx context.Context, app core.App, company, statement
 // "" for cash and profit-and-loss accounts, which are not their own activity
 // line and may not be reclassified.
 func DefaultCashFlowActivity(accountType, subtype string) string {
-	if subtype == "bank" || accountType == "income" || accountType == "expense" {
-		return ""
-	}
-	switch subtype {
-	case "fixed_asset", "other_asset":
-		return "investing"
-	case "long_term_liability", "other_liability", "equity", "retained_earnings",
-		"unrestricted_net_assets", "restricted_net_assets", "endowment_net_assets":
-		return "financing"
-	}
-	switch accountType {
-	case "asset", "liability":
-		return "operating"
-	case "equity":
-		return "financing"
-	}
-	return ""
+	return ledger.DefaultAccountCashFlowActivity(accountType, subtype)
 }
 
 // NormalizedCashFlowActivity validates a per-account override. It returns ""

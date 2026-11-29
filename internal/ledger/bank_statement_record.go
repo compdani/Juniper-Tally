@@ -728,13 +728,8 @@ func recordBankStatementLineInTx(
 	entry.Set("source_kind", BankStatementImportSourceKind)
 	entry.Set("source_public_id", importPubID)
 	entry.Set("has_source_public_id", true)
-	entry.Set("is_posted", true)
-	entry.Set("posted_at", nowUTC)
-	if staffID := staffUserID(tenant.Principal); staffID != "" {
-		entry.Set("posted_by_user", staffID)
-	}
 	entry.Set("revision", int64(1))
-	if err := txApp.Save(entry); err != nil {
+	if err := saveObservedDraft(txApp, tenant, entry, "journal_entry"); err != nil {
 		return BankStatementLineRecordResult{}, fmt.Errorf("save bank statement journal entry: %w", err)
 	}
 
@@ -759,7 +754,6 @@ func recordBankStatementLineInTx(
 		jl.Set("credit_cents", int64(sp.credit))
 		jl.Set("memo", lineMemo)
 		jl.Set("line_order", i)
-		jl.Set("is_posted", true)
 		jl.Set("entry_date", string(txnDate))
 		if sp.contactRecID != "" && hasContactColumn {
 			jl.Set("contact", sp.contactRecID)
@@ -770,7 +764,7 @@ func recordBankStatementLineInTx(
 			jl.Set("foreign_debit_cents", int64(sp.foreignDebit))
 			jl.Set("foreign_credit_cents", int64(sp.foreignCredit))
 		}
-		if err := txApp.Save(jl); err != nil {
+		if err := saveObservedDraft(txApp, tenant, jl, "journal_line"); err != nil {
 			return BankStatementLineRecordResult{}, fmt.Errorf("save bank statement journal line %d: %w", i, err)
 		}
 		createdLines = append(createdLines, jl)
@@ -779,6 +773,21 @@ func recordBankStatementLineInTx(
 			bankLinePubID = lineID
 		} else {
 			contraLinePubID = lineID
+		}
+	}
+
+	entry.Set("is_posted", true)
+	entry.Set("posted_at", nowUTC)
+	if staffID := staffUserID(tenant.Principal); staffID != "" {
+		entry.Set("posted_by_user", staffID)
+	}
+	if err := txApp.Save(entry); err != nil {
+		return BankStatementLineRecordResult{}, err
+	}
+	for _, line := range createdLines {
+		line.Set("is_posted", true)
+		if err := txApp.Save(line); err != nil {
+			return BankStatementLineRecordResult{}, err
 		}
 	}
 
@@ -1133,9 +1142,9 @@ func recordBankStatementLineBillPaymentInTx(
 	}
 
 	posted, err := postBillPaymentInTx(ctx, txApp, tenant, paymentRec, billPaymentPostOptions{
-		nowUTC:                     nowUTC,
-		warnCheck:                  warnCheck,
-		writeJournalAuditAndOutbox: true,
+		nowUTC:             nowUTC,
+		warnCheck:          warnCheck,
+		writeJournalOutbox: true,
 	})
 	if err != nil {
 		return BankStatementLineRecordResult{}, mapBillPaymentRecordError(err)
@@ -1389,9 +1398,9 @@ func recordBankStatementLineExpenseInTx(
 	}
 
 	posted, err := postExpenseInTx(ctx, txApp, tenant, expenseRec, expensePostOptions{
-		nowUTC:                     nowUTC,
-		warnCheck:                  warnCheck,
-		writeJournalAuditAndOutbox: true,
+		nowUTC:             nowUTC,
+		warnCheck:          warnCheck,
+		writeJournalOutbox: true,
 	})
 	if err != nil {
 		return BankStatementLineRecordResult{}, mapExpenseRecordError(err)

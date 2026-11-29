@@ -882,25 +882,26 @@ func loadStaffDepositLines(app core.App, companyID string, depositIDs []string) 
 }
 
 type staffChequePayload struct {
-	Post           *bool                    `json:"post,omitempty"`
-	BankAccountID  int64                    `json:"bank_account_id"`
-	ChequeNo       string                   `json:"cheque_no"`
-	ChequeDate     string                   `json:"cheque_date"`
-	PayeeContactID int64                    `json:"payee_contact_id,omitempty"`
-	NewPayeeName   string                   `json:"new_payee_name,omitempty"`
-	PayeeName      string                   `json:"payee_name"`
-	PayeeAddress   *staffChequeAddress      `json:"payee_address,omitempty"`
-	Memo           string                   `json:"memo"`
-	Lines          []staffChequeLinePayload `json:"lines"`
+	Post               *bool                    `json:"post,omitempty"`
+	BankAccountID      int64                    `json:"bank_account_id"`
+	ChequeNo           string                   `json:"cheque_no"`
+	ChequeDate         string                   `json:"cheque_date"`
+	PayeeContactID     int64                    `json:"payee_contact_id,omitempty"`
+	NewPayeeName       string                   `json:"new_payee_name,omitempty"`
+	PayeeName          string                   `json:"payee_name"`
+	PayeeAddress       *staffChequeAddress      `json:"payee_address,omitempty"`
+	UpdatePayeeAddress bool                     `json:"update_payee_address,omitempty"`
+	Memo               string                   `json:"memo"`
+	Lines              []staffChequeLinePayload `json:"lines"`
 }
 
 type staffChequeAddress struct {
-	Line1      string `json:"line1"`
-	Line2      string `json:"line2"`
-	City       string `json:"city"`
-	Region     string `json:"region"`
-	PostalCode string `json:"postal_code"`
-	Country    string `json:"country"`
+	Line1      *string `json:"line1"`
+	Line2      *string `json:"line2"`
+	City       *string `json:"city"`
+	Region     *string `json:"region"`
+	PostalCode *string `json:"postal_code"`
+	Country    *string `json:"country"`
 }
 
 type staffChequeLinePayload struct {
@@ -917,6 +918,13 @@ type staffChequeLinePayload struct {
 	ClassID                   int64  `json:"class_id,omitempty"`
 	LocationID                int64  `json:"location_id,omitempty"`
 	FundID                    int64  `json:"fund_id,omitempty"`
+}
+
+func valueOfAddressPart(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // decodeStaffCheque accepts both payload shapes used by the cheque screens.
@@ -942,12 +950,24 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 	if payload.PayeeAddress != nil {
 		input.Address = ledger.V1ChequeAddress{
 			Present:    true,
-			Line1:      payload.PayeeAddress.Line1,
-			Line2:      payload.PayeeAddress.Line2,
-			City:       payload.PayeeAddress.City,
-			Region:     payload.PayeeAddress.Region,
-			PostalCode: payload.PayeeAddress.PostalCode,
-			Country:    payload.PayeeAddress.Country,
+			Line1:      valueOfAddressPart(payload.PayeeAddress.Line1),
+			Line2:      valueOfAddressPart(payload.PayeeAddress.Line2),
+			City:       valueOfAddressPart(payload.PayeeAddress.City),
+			Region:     valueOfAddressPart(payload.PayeeAddress.Region),
+			PostalCode: valueOfAddressPart(payload.PayeeAddress.PostalCode),
+			Country:    valueOfAddressPart(payload.PayeeAddress.Country),
+		}
+		if payload.UpdatePayeeAddress {
+			input.PayeeAddressWriteBack = map[string]string{}
+			for field, value := range map[string]*string{
+				"line1": payload.PayeeAddress.Line1, "line2": payload.PayeeAddress.Line2,
+				"city": payload.PayeeAddress.City, "region": payload.PayeeAddress.Region,
+				"postal_code": payload.PayeeAddress.PostalCode, "country": payload.PayeeAddress.Country,
+			} {
+				if value != nil {
+					input.PayeeAddressWriteBack[field] = *value
+				}
+			}
 		}
 	}
 	legacy := ledger.ChequeInput{
@@ -996,6 +1016,10 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 			legacyShape = true
 		}
 		legacy.Lines = append(legacy.Lines, legacyLine)
+	}
+	if payload.UpdatePayeeAddress && (legacyShape || payload.PayeeContactID <= 0 || len(input.PayeeAddressWriteBack) == 0) {
+		return ledger.V1ChequeSaveInput{}, ledger.ChequeInput{}, false,
+			e.BadRequestError("Select an existing payee and supply the address to update.", nil)
 	}
 	return input, legacy, legacyShape, nil
 }

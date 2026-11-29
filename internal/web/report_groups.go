@@ -141,6 +141,13 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 						return err
 					}
 				}
+				if method == http.MethodPut {
+					previous, err := projectReportGroup(record)
+					if err != nil {
+						return err
+					}
+					reporting.PruneRetypedCombinedLines(previous.Settings, input.Settings)
+				}
 				if err := reporting.ValidateCombinedSettings(e.Request.Context(), tx, companies, input.Settings); err != nil {
 					return err
 				}

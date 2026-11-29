@@ -60,6 +60,19 @@ func TestStaffCanRecordCommittedBankStatementLineOnce(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("journal entry count = %d, err = %v", len(entries), err)
 	}
+	for action, count := range map[string]int{"journal_entry.created": 1, "journal_line.created": 2, "journal_entry.posted": 1} {
+		rows := observedRouteAudits(t, env.app, env.company.Id, action)
+		if len(rows) != count {
+			t.Fatalf("%s rows = %d, want %d", action, len(rows), count)
+		}
+		if strings.HasSuffix(action, ".created") {
+			for _, row := range rows {
+				if row.payload(t).Attributes["is_posted"] != false {
+					t.Fatalf("bank review creation was captured at the wrong stage: %s", row.JSON)
+				}
+			}
+		}
+	}
 }
 
 func TestBankingOnlyStaffCanPayBillFromCommittedStatement(t *testing.T) {

@@ -407,7 +407,7 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			}
 			rec.Set("ship_date", shipDate)
 		}
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "sales_order"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: order_no %q already exists", ErrDocumentConflict, orderNo)
 			}
@@ -461,7 +461,7 @@ func (s *Service) CancelSalesOrder(ctx context.Context, actor *access.Principal,
 			return fmt.Errorf("%w: a fully invoiced sales order cannot be cancelled", ErrDocumentConflict)
 		}
 		rec.Set("status", "cancelled")
-		if err := txApp.Save(rec); err != nil {
+		if err := saveObservedDraft(txApp, tenant, rec, "sales_order"); err != nil {
 			return err
 		}
 		out, err = loadSalesOrderResultInTx(txApp, tenant.Company.Id, rec)
@@ -494,6 +494,9 @@ func (s *Service) DeleteSalesOrder(ctx context.Context, actor *access.Principal,
 		}
 		if status == "partial" || status == "closed" {
 			return fmt.Errorf("%w: a sales order with invoices cannot be deleted; cancel it instead", ErrDocumentConflict)
+		}
+		if err := WriteObservedDeletion(txApp, tenant, rec, "sales_order"); err != nil {
+			return err
 		}
 		rec.Set("deleted_at", time.Now().UTC())
 		return txApp.Save(rec)
@@ -711,7 +714,7 @@ func createDraftInvoiceInTx(txApp core.App, tenant *access.AuthorizedTenant, con
 	rec.Set("is_opening_balance", false)
 	rec.Set("memo", order.GetString("memo"))
 	rec.Set("customer_po", "")
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, rec, "invoice"); err != nil {
 		return InvoiceResult{}, fmt.Errorf("save fulfillment invoice: %w", err)
 	}
 	saved, err := saveDocLinesInTx(txApp, tenant.Company.Id, CollectionInvoiceLines, "invoice", quickBooksInvoiceLineSeqScope, rec.Id, vlines)
@@ -721,7 +724,7 @@ func createDraftInvoiceInTx(txApp core.App, tenant *access.AuthorizedTenant, con
 	if len(saved) != len(lineLinks) {
 		return InvoiceResult{}, fmt.Errorf("%w: fulfillment line count mismatch", ErrInvalidDocument)
 	}
-	lineRecs, err := txApp.FindRecordsByFilter(CollectionInvoiceLines, "invoice = {:inv}", "line_order", 0, 0, dbx.Params{"inv": rec.Id})
+	lineRecs, err := txApp.FindRecordsByFilter(CollectionInvoiceLines, "company = {:company} && invoice = {:inv}", "line_order", 0, 0, dbx.Params{"company": tenant.Company.Id, "inv": rec.Id})
 	if err != nil {
 		return InvoiceResult{}, err
 	}

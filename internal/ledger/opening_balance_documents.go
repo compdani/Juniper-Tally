@@ -290,7 +290,12 @@ func createOpeningContactDocument(ctx context.Context, tx core.App, tenant *acce
 	doc.Set("memo", "Opening balance")
 	doc.Set("subtotal_cents", amount)
 	doc.Set("total_cents", amount)
-	if err := tx.Save(doc); err != nil {
+	if kind == openingCredit {
+		err = tx.Save(doc)
+	} else {
+		err = saveObservedDraft(tx, tenant, doc, kind.kind)
+	}
+	if err != nil {
 		return err
 	}
 	if err := createOpeningDocumentLine(tx, kind.lines, kind.lines+".public_id", kind.kind, company.Id, doc.Id, obe.Id, "Opening balance", amount); err != nil {

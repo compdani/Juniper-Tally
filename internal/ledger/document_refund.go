@@ -247,7 +247,7 @@ func createCardRefundInTx(
 	if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
 		return CustomerReceiptResult{}, err
 	}
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, rec, "customer_receipt"); err != nil {
 		if isUniqueConstraintError(err) {
 			return CustomerReceiptResult{}, fmt.Errorf("%w: receipt_no %q already exists", ErrDocumentConflict, recNo)
 		}
@@ -262,7 +262,7 @@ func createCardRefundInTx(
 		return CustomerReceiptResult{}, err
 	}
 	nowUTC := time.Now().UTC()
-	jeRec, _, err := postSubledgerJournalInTx(txApp, tenant, refundDate, "Customer Receipt "+recNo, "customer_receipt", rec.Id, jLines, nowUTC)
+	jeRec, journalPublicID, err := postSubledgerJournalInTx(txApp, tenant, refundDate, "Customer Receipt "+recNo, "customer_receipt", rec.Id, jLines, nowUTC)
 	if err != nil {
 		return CustomerReceiptResult{}, err
 	}
@@ -275,7 +275,11 @@ func createCardRefundInTx(
 	if err := txApp.Save(rec); err != nil {
 		return CustomerReceiptResult{}, err
 	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return CustomerReceiptResult{}, err
+	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.posted", "customer_receipt", rec.Id, map[string]any{
+		"journal_id":   journalPublicID,
 		"receipt_no":   recNo,
 		"amount_cents": -input.AmountCents,
 		"refund":       true,
@@ -343,7 +347,7 @@ func createRefundChequeInTx(
 	if fromInvoice != "" {
 		rec.Set("from_invoice", fromInvoice)
 	}
-	if err := txApp.Save(rec); err != nil {
+	if err := saveObservedDraft(txApp, tenant, rec, "cheque"); err != nil {
 		return 0, "", err
 	}
 	lineCol, err := txApp.FindCollectionByNameOrId(CollectionChequeLines)
@@ -408,7 +412,7 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, journalID, plan); err != nil {
 		return err
 	}
-	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
+	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan, journalID); err != nil {
 		return err
 	}
 	if plan.isForeign {
