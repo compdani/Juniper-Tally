@@ -44,7 +44,6 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
 - [x] Add a logout-all endpoint and require recent auth for privileged commands (item 12).
 - [ ] Configure production compromised-password screening and optional Turnstile (item 12).
-- [ ] Send real email through SMTP and run full browser journeys for sign-in, recovery, OTP, invitations and both portals (items 12, 15).
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
 - [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
@@ -53,7 +52,6 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Verify the operator proxy and network allowlist, managed encryption keys and protected attachment delivery (item 15).
 - [x] Mitigate the PocketBase v0.42.3 `tools/cron` shutdown race in the Go executable (review F-09).
 - [ ] **Platform gate:** obtain an upstream fix for F-09, upgrade, and verify (items 02, 16).
-- [ ] Run the clean-VM install as the Phase 1 readiness gate (item 16).
 
 ## 2. Ledger kernel and cross-cutting rules (items 20–26)
 
@@ -220,7 +218,6 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] Operator email alerts for failed jobs and the security monitor.
 - [x] **Stripe Connect:** owner onboarding and disconnect, signed webhooks with durable receipts, USD portal Checkout and ledger posting (`web.settings.stripe.*`, `web.stripe.*`, `web.portal.pay`).
 - [ ] The setup wizard does not ask for industry or chart, and Laravel's industry choice presets the modules.
-- [ ] Rehearse Stripe Connect in test mode (confirm the pinned API version, when the fee becomes available, and that a late event after deauthorization can still be read) and reconcile a hosted Checkout, its PaymentIntent, fee and recorded receipt (`fixtures.portal-customer`).
 - [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [ ] **Operator CLI:** tenant backup export/import/restore, audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
 - [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
@@ -229,8 +226,6 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 
 - [ ] Wire company creation into the wizard ("Start fresh" or "Import from QuickBooks").
 - [ ] Finish the remaining comparison cases and the production-scale and interrupted-retry fixture (`fixtures.large-qb-import`).
-- [ ] Browser-test both wizard modes: templates, resume, partial success and full history.
-- [ ] Rehearse once end to end on the real exports with the exact release image (`reconciliation.first_company_rehearsal`). Record elapsed time, peak disk and reconciliation.
 
 ## 15. Reference fixtures still to build (item 01)
 
@@ -263,6 +258,19 @@ Each needs a native replacement test or an approved retirement:
 - [ ] 30-minute load test at twice the expected peak, including an import, a scheduler tick and a backup. Require zero lost or duplicate writes, p95 ≤ 2 s for commands and ≤ 10 s for reports.
 - [ ] Independent acceptance from accounting, security (tenant matrix), integrations, support and operations.
 - [x] Runbooks: onboarding, credential recovery, rate and mail health, backup and restore, cheque printing, tenant export, provider reconnection and PocketBase upgrades. See [operator-runbooks.md](operator-runbooks.md); unfinished items are marked TODO.
+
+## After parity: rehearsals and live checks
+
+Decided 2026-11-28: every rehearsal and live check waits until the parity check is finished.
+
+- [ ] Send real email through SMTP and run full browser journeys for sign-in, recovery, OTP, invitations and both portals (items 12, 15).
+- [ ] Run the clean-VM install as the Phase 1 readiness gate (item 16).
+- [ ] Rehearse Stripe Connect in test mode (confirm the pinned API version, when the fee becomes available, and that a late event after deauthorization can still be read) and reconcile a hosted Checkout, its PaymentIntent, fee and recorded receipt (`fixtures.portal-customer`).
+- [ ] Browser-test both wizard modes: templates, resume, partial success and full history.
+- [ ] Rehearse once end to end on the real exports with the exact release image (`reconciliation.first_company_rehearsal`). Record elapsed time, peak disk and reconciliation.
+- [ ] Rehearse a live MCP client over OAuth.
+- [ ] First GitHub run of the CI shards and the vulnerability job (needs a push).
+- [ ] Click through every ported screen in a browser.
 
 ## 18. Release gates and sign-offs
 
