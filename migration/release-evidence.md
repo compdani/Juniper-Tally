@@ -1586,3 +1586,7 @@ The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corr
 ### Parity check 5 fixes: budgets, tax payments, list filters, PDFs (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-5.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-5.md`. The internal memo no longer reaches customers or vendors through a PDF or the portal API.
+
+### Parity check 6 fixes, part A (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-6.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-6a.md`. Access: Reports members can attach files to tax returns, and the attachment list shows each document's number or name, as in Laravel.

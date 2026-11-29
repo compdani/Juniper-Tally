@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 )
@@ -189,6 +190,30 @@ func TestBankingOnlyStaffCanRecordTaxedExpenseAndRespectFiledPeriod(t *testing.T
 	replay := recordMay()
 	if !replay.Replayed || replay.ExpenseID == nil || *replay.ExpenseID != *result.ExpenseID || replay.JournalEntryID != result.JournalEntryID {
 		t.Fatalf("expense replay = %+v", replay)
+	}
+	// The For Review body above is exactly what the Vue row now sends when the
+	// vendor's 13% purchase tax is prefilled: $113.00 gross -> $100.00 expense,
+	// $5.00 + $8.00 recoverable ITC, $113.00 bank. Match Laravel's cents.
+	entry, err := env.app.FindFirstRecordByData(ledger.CollectionJournalEntries, "public_id", result.JournalEntryID)
+	if err != nil {
+		t.Fatalf("load recorded journal entry: %v", err)
+	}
+	lines, err := env.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry}", "line_order", 10, 0,
+		dbx.Params{"company": env.company.Id, "entry": entry.Id})
+	if err != nil || len(lines) != 4 {
+		t.Fatalf("recorded journal lines = %d, err = %v", len(lines), err)
+	}
+	wantLineCents := []struct {
+		debit, credit int64
+	}{
+		{10000, 0}, {500, 0}, {800, 0}, {0, 11300},
+	}
+	for i, want := range wantLineCents {
+		if lines[i].GetInt64("debit_cents") != want.debit || lines[i].GetInt64("credit_cents") != want.credit {
+			t.Fatalf("journal line %d = %d/%d, want %d/%d",
+				i, lines[i].GetInt64("debit_cents"), lines[i].GetInt64("credit_cents"), want.debit, want.credit)
+		}
 	}
 
 	for agencyID, want := range map[int64]int64{601: 500, 602: 800} {

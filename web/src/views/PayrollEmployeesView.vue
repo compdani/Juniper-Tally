@@ -8,7 +8,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { useCompanyFeatures } from '@/companies/features'
-import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
@@ -148,11 +148,11 @@ const visibleEmployees = computed(() => {
 })
 
 async function loadList(): Promise<void> {
-  const [employeePage, profilePage] = await Promise.all([
-    directory.listContacts(slug.value, { role: 'employee', limit: 200 }),
+  const [employeeList, profilePage] = await Promise.all([
+    listAllContacts(directory, slug.value, { role: 'employee', active: true }),
     api.listEmployeeProfiles(slug.value),
   ])
-  employees.value = employeePage.items
+  employees.value = employeeList
   profiles.value = profilePage.items
 }
 

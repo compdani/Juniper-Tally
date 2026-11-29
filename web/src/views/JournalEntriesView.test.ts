@@ -14,6 +14,7 @@ import {
   type JournalWritePayload,
 } from '@/accounting/api'
 import { en } from '@/i18n/en'
+import type { ReferenceListsApi } from '@/reference/api'
 import JournalEntriesView from './JournalEntriesView.vue'
 
 afterEach(() => {
@@ -219,10 +220,22 @@ function makeFake() {
     })),
   }
 
-  return { api }
+  const references = {
+    get: vi.fn(async (_slug: string, kind: string) => ({
+      kind,
+      items:
+        kind === 'tax-codes'
+          ? [
+              { id: 40, code: 'HST', name: 'HST 13%', rate: '13', applies_to: 'both', is_active: true },
+              { id: 41, code: 'SALE', name: 'Sale only', rate: '5', applies_to: 'sale_only', is_active: true },
+            ]
+          : [],
+    })),
+  }
+  return { api, references: references as unknown as Pick<ReferenceListsApi, 'get'> }
 }
 
-async function mountView(api: AccountingApi) {
+async function mountView(api: AccountingApi, references?: ReturnType<typeof makeFake>['references']) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -232,6 +245,7 @@ async function mountView(api: AccountingApi) {
         component: JournalEntriesView,
       },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+      { path: '/:company/recurring-journal/create', name: 'recurring-journal-create', component: { template: '<div />' } },
     ],
   })
   await router.push('/acme/accounting/journal-entries')
@@ -239,7 +253,7 @@ async function mountView(api: AccountingApi) {
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(JournalEntriesView, {
-    props: { api },
+    props: { api, ...(references ? { references } : {}) },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -271,7 +285,7 @@ async function fillBalancedLines(wrapper: Awaited<ReturnType<typeof mountView>>[
 describe('JournalEntriesView', () => {
   it('lists entries with status badges and loads the selected detail lines', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     const rows = wrapper.findAll('[data-testid="journal-row"]')
     expect(rows).toHaveLength(2)
@@ -293,7 +307,7 @@ describe('JournalEntriesView', () => {
 
   it('pages to the next window and shows voided entries', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     expect(wrapper.findAll('[data-testid="journal-row"]')).toHaveLength(2)
     await wrapper.get('[data-testid="journal-next"]').trigger('click')
@@ -316,7 +330,7 @@ describe('JournalEntriesView', () => {
     vi.mocked(fake.api.listAllAccounts).mockResolvedValueOnce([account(1, '1000', 'Bank', 'asset'), account(2, '4000', 'Revenue', 'income'), {
         ...account(3, '1100', 'Receivables', 'asset'), subtype: 'accounts_receivable',
       }])
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await wrapper.get('[data-testid="new-journal"]').trigger('click')
     await wrapper.get('#journal-date').setValue('2026-02-10')
@@ -337,9 +351,34 @@ describe('JournalEntriesView', () => {
     }))
   })
 
+  it('fills a blank journal line tax from the account purchase default', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.listAllAccounts).mockResolvedValueOnce([
+      { ...account(1, '1000', 'Cash'), default_tax_code_id: 40 },
+      { ...account(2, '4000', 'Revenue', 'income'), default_tax_code_id: 41 },
+    ])
+    const { wrapper } = await mountView(fake.api, fake.references)
+
+    await wrapper.get('[data-testid="new-journal"]').trigger('click')
+    const selects = wrapper.findAll('[data-testid="journal-line-account"]')
+    await selects[0].setValue('1')
+    await flushPromises()
+    expect((wrapper.findAll('[data-testid="journal-line-tax"]')[0].element as HTMLSelectElement).value).toBe('40')
+
+    // A tax already chosen stays.
+    await selects[0].setValue('2')
+    await flushPromises()
+    expect((wrapper.findAll('[data-testid="journal-line-tax"]')[0].element as HTMLSelectElement).value).toBe('40')
+
+    // A sale-only account default is not offered as a purchase tax.
+    await selects[1].setValue('2')
+    await flushPromises()
+    expect((wrapper.findAll('[data-testid="journal-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+  })
+
   it('creates a balanced draft with exact integer cents and live totals', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await wrapper.get('[data-testid="new-journal"]').trigger('click')
     await wrapper.get('#journal-date').setValue('2026-02-10')
@@ -367,7 +406,7 @@ describe('JournalEntriesView', () => {
 
   it('blocks an unbalanced draft before sending it', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await wrapper.get('[data-testid="new-journal"]').trigger('click')
     const selects = wrapper.findAll('[data-testid="journal-line-account"]')
@@ -391,7 +430,7 @@ describe('JournalEntriesView', () => {
 
   it('retries a backdated save after confirming the warning', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
     vi.mocked(fake.api.createJournal).mockRejectedValueOnce(
       new AccountingApiError(409, 'Confirm the backdated journal warning before continuing.'),
     )
@@ -418,7 +457,7 @@ describe('JournalEntriesView', () => {
 
   it('edits a draft with its current revision', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await openEntry(wrapper, 10)
     await wrapper.get('[data-testid="edit-journal"]').trigger('click')
@@ -438,7 +477,7 @@ describe('JournalEntriesView', () => {
 
   it('posts a draft and then offers void and reverse', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await openEntry(wrapper, 10)
     await wrapper.get('[data-testid="post-journal"]').trigger('click')
@@ -453,7 +492,7 @@ describe('JournalEntriesView', () => {
 
   it('voids a posted entry only after confirmation', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await openEntry(wrapper, 11)
     await wrapper.get('[data-testid="void-journal"]').trigger('click')
@@ -470,7 +509,7 @@ describe('JournalEntriesView', () => {
 
   it('reverses a posted entry into a draft with today as the reversal date', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake.api)
+    const { wrapper } = await mountView(fake.api, fake.references)
 
     await openEntry(wrapper, 11)
     await wrapper.get('[data-testid="reverse-journal"]').trigger('click')

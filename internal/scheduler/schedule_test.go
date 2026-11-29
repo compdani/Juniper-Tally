@@ -170,7 +170,7 @@ func TestTwoClaimsAndExpiryFence(t *testing.T) {
 		t.Fatalf("row after stale complete = status %s token %s", still.GetString("status"), still.GetString("lease_token"))
 	}
 
-	status, lastError, body, runErr := runHeld(context.Background(), app, second, opts)
+	status, lastError, body, _, runErr := runHeld(context.Background(), app, second, opts)
 	if runErr != nil {
 		t.Fatalf("run held lease: %v", runErr)
 	}

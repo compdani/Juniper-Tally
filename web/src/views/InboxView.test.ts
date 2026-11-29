@@ -70,6 +70,51 @@ describe('InboxView', () => {
     expect(wrapper.get('[data-testid="inbox-review-link"]').attributes('href')).toBe('/acme/inbox/12')
   })
 
+  it('refreshes every three seconds while OCR is processing, then stops', async () => {
+    vi.useFakeTimers()
+    try {
+      const fake = makeFake()
+      fake.list
+        .mockResolvedValueOnce([item({ status: 'processing' })])
+        .mockResolvedValue([item({ status: 'needs_review' })])
+      const { wrapper } = await mountView(fake)
+      expect(wrapper.get('[data-testid="inbox-row"]').text()).toContain('Reading')
+      expect(wrapper.find('[data-testid="inbox-review-link"]').exists()).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(fake.list).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-testid="inbox-review-link"]').exists()).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(9000)
+      await flushPromises()
+      expect(fake.list).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not start refreshing again when a refresh finishes after leaving', async () => {
+    vi.useFakeTimers()
+    try {
+      const fake = makeFake()
+      let finish: (items: ReturnType<typeof item>[]) => void = () => undefined
+      fake.list.mockResolvedValueOnce([item({ status: 'processing' })]).mockImplementation(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      const { wrapper } = await mountView(fake)
+      await vi.advanceTimersByTimeAsync(3000)
+      wrapper.unmount()
+      finish([item({ status: 'processing' })])
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(fake.list).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('dismisses an item and removes it from the list', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

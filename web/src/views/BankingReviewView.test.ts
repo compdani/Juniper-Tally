@@ -73,13 +73,18 @@ function makeFake() {
     },
   ])
   const recordTransfer = vi.fn(async () => undefined)
-  const api = { list, setExcluded, transferPairs, recordTransfer } as unknown as BankingReviewApi
+  const split = vi.fn(async () => undefined)
+  const api = { list, setExcluded, transferPairs, recordTransfer, split } as unknown as BankingReviewApi
   const rules = {
     listOptions: vi.fn(async () => ({
       accounts: [
         { id: 10, code: '5000', name: 'Utilities', type: 'expense', subtype: 'expense', active: true },
       ],
       contacts: [{ id: 4, display_name: 'City Power', is_vendor: true, active: true }],
+      purchase_tax_codes: [
+        { id: 5, code: 'GST', name: 'GST 5%' },
+        { id: 6, code: 'HST', name: 'HST 13%' },
+      ],
     })),
     createFromStatementLine: vi.fn(async () => ({ id: 1 })),
   } as unknown as BankRulesApi
@@ -91,7 +96,7 @@ function makeFake() {
       account(2, '1010', 'Savings'),
     ]),
   }
-  return { api, rules, statement, accounts, list, setExcluded, recordLine, transferPairs, recordTransfer }
+  return { api, rules, statement, accounts, list, setExcluded, recordLine, transferPairs, recordTransfer, split }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>) {
@@ -120,6 +125,75 @@ describe('BankingReviewView', () => {
     await wrapper.get('[data-testid="add-line-51"]').trigger('click')
     await flushPromises()
     expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, { account_id: 10 })
+  })
+
+  it('prefills the row tax pickers from the suggestion and sends both codes', async () => {
+    const fake = makeFake()
+    fake.api.list = vi.fn(async () => [
+      line({
+        match_status: 'suggested',
+        match_reason: 'Vendor default: HST',
+        suggested_tax_code_id: 5,
+        suggested_secondary_tax_code_id: 6,
+      }),
+    ]) as unknown as BankingReviewApi['list']
+    const wrapper = await mountView(fake)
+
+    expect((wrapper.get('[data-testid="review-tax-primary-51"]').element as HTMLSelectElement).value).toBe('5')
+    expect((wrapper.get('[data-testid="review-tax-secondary-51"]').element as HTMLSelectElement).value).toBe('6')
+    expect(wrapper.get('[data-testid="review-reason-51"]').text()).toContain('Vendor default: HST')
+
+    await wrapper.get('[data-testid="review-category-51"]').setValue('10')
+    await wrapper.get('[data-testid="add-line-51"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, {
+      account_id: 10,
+      tax_code_id: 5,
+      secondary_tax_code_id: 6,
+    })
+  })
+
+  it('lets an outflow row pick a primary and then a different secondary tax', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake)
+    const primary = wrapper.get('[data-testid="review-tax-primary-51"]')
+    expect((primary.element as HTMLSelectElement).selectedIndex).toBe(0)
+
+    await primary.setValue('5')
+    const secondaryOptions = wrapper.findAll('[data-testid="review-tax-secondary-51"] option')
+    expect(secondaryOptions.map((option) => (option.element as HTMLOptionElement).value)).not.toContain('5')
+    await wrapper.get('[data-testid="review-tax-secondary-51"]').setValue('6')
+
+    await wrapper.get('[data-testid="review-category-51"]').setValue('10')
+    await wrapper.get('[data-testid="add-line-51"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, {
+      account_id: 10,
+      tax_code_id: 5,
+      secondary_tax_code_id: 6,
+    })
+  })
+
+  it('offers no tax picker on an inflow row', async () => {
+    const fake = makeFake()
+    fake.api.list = vi.fn(async () => [line({ amount_cents: 2500 })]) as unknown as BankingReviewApi['list']
+    const wrapper = await mountView(fake)
+    expect(wrapper.find('[data-testid="review-tax-primary-51"]').exists()).toBe(false)
+  })
+
+  it('sends both split-row tax codes with an outflow split', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake)
+    await wrapper.get('[data-testid="split-line-51"]').trigger('click')
+    await wrapper.get('[data-testid="review-split-account-0"]').setValue('10')
+    await wrapper.get('[data-testid="review-split-tax-0"]').setValue('5')
+    await wrapper.get('[data-testid="review-split-secondary-tax-0"]').setValue('6')
+    await wrapper.get('[data-testid="review-split-save"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.split).toHaveBeenCalledWith('acme', 51, null, [
+      { account_id: 10, amount_cents: 2500, tax_code_id: 5, secondary_tax_code_id: 6 },
+    ])
   })
 
   it('excludes a line and restores it from the excluded view', async () => {

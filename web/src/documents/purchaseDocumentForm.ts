@@ -60,6 +60,28 @@ export type PurchaseLineBuild =
   | { ok: true; line: DocumentLineInput }
   | { ok: false; error: PurchaseLineError }
 
+/**
+ * TaxCode::usableForPurchases(): active codes flagged purchase-only or both.
+ * Contact, item and account defaults may only select one of these.
+ */
+export function purchaseUsableTaxCodes<T extends PurchaseTaxCode>(codes: T[]): T[] {
+  return codes.filter(
+    (code) => code.is_active !== false && (code.applies_to === 'purchase_only' || code.applies_to === 'both'),
+  )
+}
+
+/**
+ * TaxCode::defaultForPurchases(): a stored default is used only while the code
+ * is still active and purchase-usable; otherwise the line stays blank.
+ */
+export function purchaseDefaultTaxCodeId(
+  codeId: number | null | undefined,
+  codes: PurchaseTaxCode[],
+): number | null {
+  if (!codeId) return null
+  return purchaseUsableTaxCodes(codes).some((code) => code.id === codeId) ? codeId : null
+}
+
 export function blankPurchaseLine(key: number): PurchaseLineForm {
   return {
     key,

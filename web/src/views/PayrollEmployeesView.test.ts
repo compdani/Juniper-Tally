@@ -166,7 +166,7 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
   } as unknown as PayrollApi
 
   const contacts = {
-    listContacts: vi.fn(async () => ({
+    listContacts: vi.fn(async (): Promise<{ items: ContactRecord[]; next_after: number | null }> => ({
       items: [contact(22, 'Ada Lovelace'), contact(23, 'Grace Hopper')],
       next_after: null,
     })),
@@ -239,6 +239,28 @@ describe('PayrollEmployeesView', () => {
     await wrapper.get('[data-testid="employee-search"]').setValue('grace')
     expect(wrapper.find('[data-testid="employee-row-22"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="employee-row-23"]').exists()).toBe(true)
+  })
+
+  it('loads active employee pages with a legal limit and follows the cursor', async () => {
+    const fake = makeFake()
+    fake.contacts.listContacts
+      .mockResolvedValueOnce({ items: [contact(22, 'Ada Lovelace')], next_after: 22 })
+      .mockResolvedValueOnce({ items: [contact(24, 'Katherine Johnson')], next_after: null })
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.contacts.listContacts).toHaveBeenNthCalledWith(1, 'acme', {
+      role: 'employee',
+      active: true,
+      limit: 100,
+    })
+    expect(fake.contacts.listContacts).toHaveBeenNthCalledWith(2, 'acme', {
+      role: 'employee',
+      active: true,
+      limit: 100,
+      after: 22,
+    })
+    expect(wrapper.find('[data-testid="employee-row-22"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="employee-row-24"]').text()).toContain('Katherine Johnson')
   })
 
   it('loads a profile and recurring items, saves a tax ID without displaying it', async () => {

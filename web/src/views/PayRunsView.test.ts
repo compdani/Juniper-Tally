@@ -392,6 +392,19 @@ describe('PayRunsView', () => {
     expect(wrapper.find('[data-testid="pay-run-detail"]').exists()).toBe(true)
   })
 
+  it('names an archived employee on an existing run but does not offer them on a new one', async () => {
+    const fake = makeFake()
+    const listed = [contact(22, 'Ada Lovelace'), { ...contact(23, 'Grace Hopper'), active: false }]
+    fake.contacts.listContacts.mockResolvedValue({ items: listed, next_after: null })
+    const base = payRun(9)
+    fake.getPayRun.mockResolvedValue({ ...base, items: base.items.map((line) => ({ ...line, contact_id: 23 })) })
+    const shown = await mountView(fake, '/acme/pay-runs/9')
+    expect(shown.wrapper.text()).toContain('Grace Hopper')
+    const create = await mountView(fake, '/acme/pay-runs/create')
+    expect(create.wrapper.text()).toContain('Ada Lovelace')
+    expect(create.wrapper.text()).not.toContain('Grace Hopper')
+  })
+
   it('adds a one-off earning to a selected employee line', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/pay-runs/create')

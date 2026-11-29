@@ -28,7 +28,7 @@ function account(id: number, code: string, name: string, type = 'expense'): Acco
   }
 }
 
-function vendor(id: number, name: string): ContactRecord {
+function vendor(id: number, name: string, defaults: Partial<ContactRecord> = {}): ContactRecord {
   return {
     id,
     display_name: name,
@@ -58,8 +58,16 @@ function vendor(id: number, name: string): ContactRecord {
     currency_code: '',
     created: '2026-01-01 00:00:00.000Z',
     updated: '2026-01-01 00:00:00.000Z',
+    ...defaults,
   }
 }
+
+const taxCodes = [
+  { id: 8, code: 'HST', name: 'HST 13%', rate: '13', applies_to: 'both', is_active: true },
+  { id: 9, code: 'SALE', name: 'Sale only', rate: '5', applies_to: 'sale_only', is_active: true },
+  { id: 11, code: 'USE', name: 'Use tax', rate: '2', applies_to: 'purchase_only', is_active: true },
+  { id: 10, code: 'OLD', name: 'Retired purchase tax', rate: '7', applies_to: 'purchase_only', is_active: false },
+]
 
 const order: PurchaseOrderResult = {
   id: 7,
@@ -165,13 +173,20 @@ function makeFake() {
     listVendorCredits,
     runVendorCreditAction,
     contacts: {
-      listContacts: vi.fn(async () => ({ items: [vendor(4, 'Acme Supply')], next_after: null })),
+      listContacts: vi.fn(async () => ({
+        items: [vendor(4, 'Acme Supply', { default_terms_id: 3, default_tax_code_id: 8 })],
+        next_after: null,
+      })),
     },
     accounts: {
       listAllAccounts: vi.fn(async () => [account(5, '5000', 'Supplies')]),
     },
     references: {
-      get: vi.fn(async () => ({ kind: 'tax-codes', items: [] })),
+      get: vi.fn(async (_slug: string, kind: string) => {
+        if (kind === 'tax-codes') return { kind, items: taxCodes }
+        if (kind === 'payment-terms') return { kind, items: [{ id: 3, name: 'Net 30', is_active: true }] }
+        return { kind, items: [] }
+      }),
     } as unknown as Pick<ReferenceListsApi, 'get'>,
   }
 }
@@ -261,7 +276,93 @@ describe('PurchaseOrdersView', () => {
   })
 })
 
+describe('PurchaseOrdersView vendor and account defaults', () => {
+  it('does not offer archived vendors', async () => {
+    const fake = makeFake()
+    const listed = await fake.contacts.listContacts()
+    const archived = { ...listed.items[0], id: 5, display_name: 'Archived Supply', active: false }
+    fake.contacts.listContacts.mockResolvedValue({ ...listed, items: [...listed.items, archived] })
+    for (const [mount, path, id] of [
+      [mountPurchase, '/acme/purchase-orders/create', 'purchase-order-vendor'],
+      [mountCredit, '/acme/vendor-credits/create', 'vendor-credit-vendor'],
+    ] as const) {
+      const { wrapper } = await mount(fake, path)
+      const options = wrapper.get(`[data-testid="${id}"]`).text()
+      expect(options).toContain('Acme Supply')
+      expect(options).not.toContain('Archived Supply')
+    }
+  })
+
+  it('applies vendor terms and default purchase tax to blank lines', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/create')
+    await wrapper.get('[data-testid="purchase-order-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="purchase-order-vendor"]').setValue('4')
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="purchase-order-terms"]').element as HTMLSelectElement).value).toBe('3')
+    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    expect(wrapper.get('[data-testid="purchase-order-tax"]').text()).toContain('13.00')
+  })
+
+  it('fills a blank line tax from the account default only when purchase-usable', async () => {
+    const fake = makeFake()
+    fake.accounts.listAllAccounts.mockImplementation(async () => [
+      { ...account(6, '5010', 'Office supplies'), default_tax_code_id: 8 },
+      { ...account(7, '5020', 'Sale-only default'), default_tax_code_id: 9 },
+      { ...account(9, '5040', 'Other default'), default_tax_code_id: 11 },
+      { ...account(8, '5030', 'Retired default'), default_tax_code_id: 10 },
+    ])
+    const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/create')
+
+    await wrapper.get('[data-testid="purchase-order-line-account"]').setValue('6')
+    await flushPromises()
+    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+
+    // A tax already chosen stays.
+    await wrapper.get('[data-testid="purchase-order-line-account"]').setValue('9')
+    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+
+    await wrapper.get('[data-testid="add-purchase-order-line"]').trigger('click')
+    const accountsSelect = wrapper.findAll('[data-testid="purchase-order-line-account"]')
+    await accountsSelect[1].setValue('7')
+    expect((wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+
+    await accountsSelect[1].setValue('8')
+    expect((wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+  })
+})
+
 describe('VendorCreditsView', () => {
+  it('fills a vendor credit line tax from the account only while it is blank', async () => {
+    const fake = makeFake()
+    fake.accounts.listAllAccounts.mockImplementation(async () => [
+      { ...account(6, '5010', 'Office supplies'), default_tax_code_id: 8 },
+      { ...account(7, '5020', 'Other default'), default_tax_code_id: 11 },
+      { ...account(8, '5030', 'Retired default'), default_tax_code_id: 10 },
+    ])
+    const { wrapper } = await mountCredit(fake, '/acme/vendor-credits/create')
+    const tax = () => (wrapper.get('[data-testid="vendor-credit-line-tax"]').element as HTMLSelectElement).value
+    const line = wrapper.get('[data-testid="vendor-credit-line-account"]')
+    await line.setValue('8')
+    expect(tax()).not.toBe('10')
+    await line.setValue('6')
+    expect(tax()).toBe('8')
+    await line.setValue('7')
+    expect(tax()).toBe('8')
+  })
+
+  it('applies the vendor default purchase tax to blank vendor-credit lines', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountCredit(fake, '/acme/vendor-credits/create')
+    await wrapper.get('[data-testid="vendor-credit-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="vendor-credit-vendor"]').setValue('4')
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="vendor-credit-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    expect(wrapper.get('[data-testid="vendor-credit-total"]').text()).toContain('113.00')
+  })
+
   it('lists vendor credits and posts a draft', async () => {
     const fake = makeFake()
     const { wrapper } = await mountCredit(fake, '/acme/vendor-credits')

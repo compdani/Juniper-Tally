@@ -2,9 +2,10 @@
 // UTC 04:00 company integrity check.
 //
 // It stores one locked ll_schedule_runs row per company and window. The row is
-// the dedupe key, the lease, and the visible outcome. This package does not
-// send mail, call providers, or write ll_jobs. Other Phase 4 schedules are not
-// registered and are never marked successful.
+// the dedupe key, the lease, and the visible outcome. An anomalous check queues
+// the LedgerIntegrityAlert email on the durable outbox (never inline), so the
+// 04:00 run reaches ops exactly like Laravel's scheduled command. Other Phase 4
+// schedules are not registered and are never marked successful.
 //
 // Startup: call Register from OnServe, after PocketBase has applied migrations
 // and before the serve hook returns. PocketBase starts app.Cron() later in
@@ -37,6 +38,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/maintenance"
 )
 
 const (
@@ -245,7 +247,7 @@ func Tick(ctx context.Context, app core.App, now time.Time, opts Options) (TickR
 		if opts.Now == nil {
 			finishAt = time.Now().UTC()
 		}
-		status, lastError, body, runErr := runHeld(ctx, app, held, opts)
+		status, lastError, body, alertLines, runErr := runHeld(ctx, app, held, opts)
 		if interrupted(runErr) {
 			return result, runErr
 		}
@@ -255,6 +257,17 @@ func Tick(ctx context.Context, app core.App, now time.Time, opts Options) (TickR
 				continue
 			}
 			return result, err
+		}
+		if status == StatusAnomaly {
+			recipients, alertErr := maintenance.QueueIntegrityAlert(ctx, app, held.CompanyID, window.On, alertLines, finishAt)
+			switch {
+			case alertErr != nil:
+				logAt(app, slog.LevelError, "company integrity alert not queued", "company", held.CompanyID, "window_on", held.WindowOn, "error_class", "alert")
+			case len(recipients) == 0:
+				logAt(app, slog.LevelWarn, "company integrity alert has no recipients", "company", held.CompanyID, "window_on", held.WindowOn)
+			default:
+				logAt(app, slog.LevelInfo, "company integrity alert queued", "company", held.CompanyID, "window_on", held.WindowOn)
+			}
 		}
 		switch status {
 		case StatusCompleted:
@@ -495,9 +508,9 @@ func claimNext(ctx context.Context, app core.App, now time.Time, opts Options, w
 	return held, claimed, nil
 }
 
-func runHeld(ctx context.Context, app core.App, held lease, opts Options) (status, lastError, body string, err error) {
+func runHeld(ctx context.Context, app core.App, held lease, opts Options) (status, lastError, body string, alertLines []string, err error) {
 	if err := ctx.Err(); err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
 	check := opts.checker
 	if check == nil {
@@ -506,22 +519,40 @@ func runHeld(ctx context.Context, app core.App, held lease, opts Options) (statu
 	result, err := check(ctx, app, held.CompanyID)
 	if err != nil {
 		if interrupted(err) {
-			return "", "", "", err
+			return "", "", "", nil, err
 		}
 		payload, marshalErr := json.Marshal(map[string]any{"outcome": StatusFailed})
 		if marshalErr != nil {
-			return "", "", "", marshalErr
+			return "", "", "", nil, marshalErr
 		}
-		return StatusFailed, publicFailure(err), string(payload), nil
+		return StatusFailed, publicFailure(err), string(payload), nil, nil
 	}
 	payload, err := json.Marshal(result.public())
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
 	if result.Anomaly {
-		return StatusAnomaly, "", string(payload), nil
+		return StatusAnomaly, "", string(payload), alertIssueLines(result), nil
 	}
-	return StatusCompleted, "", string(payload), nil
+	return StatusCompleted, "", string(payload), nil, nil
+}
+
+// alertIssueLines renders the same "code: message" lines the operator
+// integrity:check command prints, so the nightly email names the concrete
+// discrepancy rather than only an issue count.
+func alertIssueLines(result checkResult) []string {
+	lines := make([]string, 0)
+	if result.Ledger != nil {
+		for _, issue := range result.Ledger.Issues {
+			lines = append(lines, fmt.Sprintf("%s: %s", issue.Code, issue.Message))
+		}
+	}
+	if result.Audit != nil {
+		for _, issue := range result.Audit.Issues {
+			lines = append(lines, fmt.Sprintf("%s: %s", issue.Code, issue.Message))
+		}
+	}
+	return lines
 }
 
 func complete(ctx context.Context, app core.App, held lease, now time.Time, status, lastError, body string) error {

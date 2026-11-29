@@ -20,7 +20,7 @@ import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
-import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
   documentsApi,
   type DocumentsApi,
@@ -33,6 +33,7 @@ import {
   purchaseLineAmounts,
   purchaseLineFromResult,
   prunePurchaseOverrides,
+  purchaseDefaultTaxCodeId,
   type PurchaseLineForm,
 } from '@/documents/purchaseDocumentForm'
 import { referenceListsApi, type ReferenceListKind, type ReferenceListsApi } from '@/reference/api'
@@ -85,6 +86,7 @@ interface NamedRow {
   default_price_cents?: number
   default_tax_code_id?: number
   default_secondary_tax_code_id?: number
+  applies_to?: string
 }
 
 let nextLineKey = 0
@@ -183,6 +185,9 @@ const selectableAccounts = computed(() =>
     ),
 )
 
+// Archived vendors keep their names on existing documents but are not offered.
+const vendorChoices = computed(() => vendors.value.filter((vendor) => vendor.active !== false || vendor.id === formVendor.value))
+
 const contactName = computed(() => {
   const names = new Map(vendors.value.map((vendor) => [vendor.id, vendor.display_name]))
   return (id: number) => names.get(id) ?? `#${id}`
@@ -223,12 +228,12 @@ async function load(): Promise<void> {
   try {
     const [creditList, vendorList, accountList] = await Promise.all([
       api.listVendorCredits(slug.value, { q: search.value.trim() || undefined, status: statusFilter.value || undefined, page: listPage.value, per_page: 25 }),
-      directory.listContacts(slug.value, { role: 'vendor' }),
+      listAllContacts(directory, slug.value, { role: 'vendor' }),
       ledger.listAllAccounts(slug.value),
     ])
     credits.value = creditList.items
     listMeta.value = creditList.meta ?? null
-    vendors.value = vendorList.items
+    vendors.value = vendorList
     accounts.value = accountList
     await Promise.all([
       loadReference<NamedRow>('tax-codes', taxCodes),
@@ -283,6 +288,32 @@ function applyItem(line: LineDraft): void {
   line.tax_code_id = item.default_tax_code_id ?? line.tax_code_id
   line.secondary_tax_code_id = item.default_secondary_tax_code_id ?? line.secondary_tax_code_id
   line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+}
+
+// Mirrors Laravel's selectContact/applyContactDefaults: the vendor's default
+// purchase tax fills only lines whose tax code is still blank.
+function selectVendor(): void {
+  const vendor = vendors.value.find((row) => row.id === formVendor.value)
+  const defaultTax = purchaseDefaultTaxCodeId(vendor?.default_tax_code_id, taxCodes.value)
+  if (!defaultTax) return
+  for (const line of formLines.value) {
+    if (!line.tax_code_id) {
+      line.tax_code_id = defaultTax
+      line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+    }
+  }
+}
+
+// Mirrors Laravel's lineAccountChanged: a blank line tax follows the account's
+// active, purchase-usable default; an existing tax is never overwritten.
+function selectLineAccount(line: LineDraft): void {
+  if (!line.account_id || line.tax_code_id) return
+  const account = accounts.value.find((row) => row.id === line.account_id)
+  const defaultTax = purchaseDefaultTaxCodeId(account?.default_tax_code_id, taxCodes.value)
+  if (defaultTax) {
+    line.tax_code_id = defaultTax
+    line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+  }
 }
 
 function addLine(): void {
@@ -455,9 +486,10 @@ onMounted(() => {
             v-model.number="formVendor"
             data-testid="vendor-credit-vendor"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="selectVendor"
           >
             <option :value="null">{{ t('purchaseOrdersVendorPlaceholder') }}</option>
-            <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
+            <option v-for="vendor in vendorChoices" :key="vendor.id" :value="vendor.id">
               {{ vendor.display_name }}
             </option>
           </select>
@@ -538,6 +570,7 @@ onMounted(() => {
             data-testid="vendor-credit-line-account"
             class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
             :aria-label="t('documentLineAccount')"
+            @change="selectLineAccount(line)"
           >
             <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
             <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">

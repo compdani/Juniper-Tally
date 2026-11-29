@@ -57,6 +57,8 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
       { path: '/:company/sales/invoices/:id', name: 'sales-invoices-show', component: { template: '<div />' } },
       { path: '/:company/purchases/bills/:id', name: 'purchases-bills-show', component: { template: '<div />' } },
       { path: '/:company/inbox/:id', name: 'inbox-item', component: { template: '<div />' } },
+      { path: '/:company/accounting/assets/:id', name: 'accounting-assets-show', component: { template: '<div />' } },
+      { path: '/:company/tax-returns/:id', name: 'tax-returns-show', component: { template: '<div />' } },
       { path: '/:company/documents/attached', name: 'documents-attached', component: AttachmentIndexView },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
@@ -84,6 +86,29 @@ describe('AttachmentIndexView', () => {
     expect(row.text()).toContain('#77')
     expect(row.text()).toContain('Alice Owner')
     expect(row.text()).toContain('2 KB')
+  })
+
+  it('shows source document numbers and links assets and tax returns', async () => {
+    const fake = makeFake()
+    fake.attachmentIndex.mockResolvedValueOnce({
+      items: [
+        file({ document_label: 'INV-000042' }),
+        file({ id: 'att-2', document_type: 'asset', document_id: 7, document_label: 'A-0007' }),
+        file({ id: 'att-3', document_type: 'tax_return', document_id: 3 }),
+      ],
+      total: 3,
+      page: 1,
+      per_page: 25,
+    })
+    const { wrapper } = await mountView(fake)
+
+    const rows = wrapper.findAll('[data-testid="attachment-row"]')
+    expect(rows[0].text()).toContain('INV-000042')
+    expect(rows[0].get('a').attributes('href')).toBe('/acme/sales/invoices/77')
+    expect(rows[1].text()).toContain('A-0007')
+    expect(rows[1].get('a').attributes('href')).toBe('/acme/accounting/assets/7')
+    expect(rows[2].text()).toContain('#3')
+    expect(rows[2].get('a').attributes('href')).toBe('/acme/tax-returns/3')
   })
 
   it('saves a description and reloads the page', async () => {

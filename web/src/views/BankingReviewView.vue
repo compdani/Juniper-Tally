@@ -58,8 +58,11 @@ const selected = ref<number[]>([])
 const bulkCategory = ref<number | null>(null)
 const bulkContact = ref<number | null>(null)
 const taxCodes = ref<NonNullable<BankRuleOptions['purchase_tax_codes']>>([])
+// line id => up to two purchase tax codes, first = primary. Seeded from the
+// line's suggestion exactly like ManagesStatementLineTax::seedLineTax.
+const lineTax = ref<Record<number, number[]>>({})
 const splitLine = ref<BankStatementReviewLine | null>(null)
-const splitRows = ref<Array<{ account_id: number | null; amount: string; tax_code_id: number | null }>>([])
+const splitRows = ref<Array<{ account_id: number | null; amount: string; tax_code_id: number | null; secondary_tax_code_id: number | null }>>([])
 const payBillsLine = ref<BankStatementReviewLine | null>(null)
 const payBillsRows = ref<Array<{ bill_id: number; bill_no: string; balance_cents: number; apply: string }>>([])
 const payBillsTarget = ref(0)
@@ -125,11 +128,53 @@ async function load(): Promise<void> {
     categories.value = options.accounts
     contacts.value = options.contacts
     taxCodes.value = options.purchase_tax_codes ?? []
+    seedLineTaxes(reviewLines)
   } catch (err) {
     loadError.value = describe(err)
   } finally {
     loading.value = false
   }
+}
+
+function usableTaxIds(ids: Array<number | null | undefined>): number[] {
+  const usable = new Set(taxCodes.value.map((code) => code.id))
+  const kept: number[] = []
+  for (const id of ids) {
+    if (typeof id === 'number' && usable.has(id) && !kept.includes(id)) {
+      kept.push(id)
+    }
+  }
+  return kept.slice(0, 2)
+}
+
+function seedLineTaxes(rows: BankStatementReviewLine[]): void {
+  const next: Record<number, number[]> = {}
+  for (const row of rows) {
+    const ids = usableTaxIds([row.suggested_tax_code_id, row.suggested_secondary_tax_code_id])
+    if (ids.length) next[row.id] = ids
+  }
+  lineTax.value = next
+}
+
+function lineTaxIds(line: BankStatementReviewLine): [number | null, number | null] {
+  const ids = usableTaxIds(lineTax.value[line.id] ?? [])
+  return [ids[0] ?? null, ids[1] ?? null]
+}
+
+function setLineTax(line: BankStatementReviewLine, slot: 0 | 1, value: string): void {
+  const current = usableTaxIds(lineTax.value[line.id] ?? [])
+  if (slot === 0) {
+    current[0] = Number(value)
+  } else {
+    current[1] = Number(value)
+  }
+  const next = usableTaxIds(current)
+  lineTax.value = { ...lineTax.value, [line.id]: next }
+}
+
+function secondaryTaxOptions(line: BankStatementReviewLine) {
+  const [primary] = lineTaxIds(line)
+  return taxCodes.value.filter((code) => code.id !== primary)
 }
 
 async function add(line: BankStatementReviewLine): Promise<void> {
@@ -138,10 +183,13 @@ async function add(line: BankStatementReviewLine): Promise<void> {
     errorText.value = t('reviewNoCategory')
     return
   }
+  const [primaryTax, secondaryTax] = lineTaxIds(line)
   await perform(async () => {
     await statement.recordLine(slug.value, line.id, {
       account_id: selected.account as number,
       ...(selected.contact ? { contact_id: selected.contact } : {}),
+      ...(primaryTax ? { tax_code_id: primaryTax } : {}),
+      ...(secondaryTax ? { secondary_tax_code_id: secondaryTax } : {}),
     })
     statusText.value = t('reviewRecorded')
     await load()
@@ -222,11 +270,11 @@ async function bulkExcluded(excluded: boolean): Promise<void> {
 
 function openSplit(line: BankStatementReviewLine): void {
   splitLine.value = line
-  splitRows.value = [{ account_id: null, amount: centsToDecimal(Math.abs(line.amount_cents)), tax_code_id: null }]
+  splitRows.value = [{ account_id: null, amount: centsToDecimal(Math.abs(line.amount_cents)), tax_code_id: null, secondary_tax_code_id: null }]
 }
 
 function addSplitRow(): void {
-  splitRows.value = [...splitRows.value, { account_id: null, amount: '', tax_code_id: null }]
+  splitRows.value = [...splitRows.value, { account_id: null, amount: '', tax_code_id: null, secondary_tax_code_id: null }]
 }
 
 function removeSplitRow(index: number): void {
@@ -253,6 +301,7 @@ async function saveSplit(): Promise<void> {
       amount_cents: parseCents(row.amount),
       ...(line.suggested_contact_id ? { contact_id: line.suggested_contact_id } : {}),
       ...(row.tax_code_id ? { tax_code_id: row.tax_code_id } : {}),
+      ...(row.secondary_tax_code_id ? { secondary_tax_code_id: row.secondary_tax_code_id } : {}),
     }))
   if (rows.length === 0 || rows.some((row) => row.amount_cents <= 0)) {
     errorText.value = t('reviewSplitAmount')
@@ -378,8 +427,8 @@ onMounted(load)
 
     <section v-if="splitLine" class="mt-6 rounded-lg border border-border p-4" data-testid="review-split-panel">
       <h2 class="text-lg font-semibold">{{ t('reviewSplitTitle') }} · {{ splitLine.description }}</h2>
-      <div v-for="(row, index) in splitRows" :key="index" class="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">
-        <select v-model.number="row.account_id" class="rounded-md border border-border bg-card px-2 py-1">
+      <div v-for="(row, index) in splitRows" :key="index" class="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+        <select v-model.number="row.account_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-account-${index}`">
           <option :value="null">{{ t('reviewCategory') }}</option>
           <option v-for="category in usableCategories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
         </select>
@@ -387,6 +436,10 @@ onMounted(load)
         <select v-if="splitLine.amount_cents < 0" v-model.number="row.tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-tax-${index}`">
           <option :value="null">—</option>
           <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.name }}</option>
+        </select>
+        <select v-if="splitLine.amount_cents < 0" v-model.number="row.secondary_tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-secondary-tax-${index}`">
+          <option :value="null">—</option>
+          <option v-for="code in taxCodes.filter((entry) => entry.id !== row.tax_code_id)" :key="code.id" :value="code.id">{{ code.name }}</option>
         </select>
         <button type="button" class="text-sm underline" @click="removeSplitRow(index)">{{ t('reviewRemove') }}</button>
       </div>
@@ -465,6 +518,28 @@ onMounted(load)
                 <option :value="null">{{ t('reviewCategory') }}</option>
                 <option v-for="category in usableCategories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
               </select>
+              <div v-if="line.amount_cents < 0" class="mt-1 flex flex-col gap-1">
+                <select
+                  class="w-52 rounded-md border border-border bg-card px-2 py-1 text-xs"
+                  :data-testid="`review-tax-primary-${line.id}`"
+                  :value="lineTaxIds(line)[0] ?? ''"
+                  :aria-label="t('documentLineTax')"
+                  @change="setLineTax(line, 0, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">{{ t('reviewNoTax') }}</option>
+                  <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
+                </select>
+                <select
+                  class="w-52 rounded-md border border-border bg-card px-2 py-1 text-xs"
+                  :data-testid="`review-tax-secondary-${line.id}`"
+                  :value="lineTaxIds(line)[1] ?? ''"
+                  :aria-label="t('documentLineSecondTax')"
+                  @change="setLineTax(line, 1, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">{{ t('reviewNoTax') }}</option>
+                  <option v-for="code in secondaryTaxOptions(line)" :key="code.id" :value="code.id">{{ code.code }}</option>
+                </select>
+              </div>
             </td>
             <td class="px-3 py-2">
               <select v-model.number="draft(line).contact" class="w-44 rounded-md border border-border bg-card px-2 py-1">
@@ -475,6 +550,13 @@ onMounted(load)
             <td class="px-3 py-2">
               {{ statusLabel(line.match_status) }}
               <span v-if="line.covered_rule_name" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs" :data-testid="`review-rule-badge-${line.id}`">{{ t('reviewRuleCovered', { name: line.covered_rule_name }) }}</span>
+              <div
+                v-if="line.match_status === 'suggested' && line.match_reason"
+                class="mt-1 max-w-[16rem] text-xs text-muted-foreground"
+                :data-testid="`review-reason-${line.id}`"
+              >
+                {{ line.match_reason }}
+              </div>
             </td>
             <td class="px-3 py-2 text-right">
               <button v-if="line.match_status !== 'ignored'" type="button" class="text-sm underline" :data-testid="`add-line-${line.id}`" @click="add(line)">

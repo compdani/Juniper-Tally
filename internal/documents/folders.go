@@ -38,6 +38,7 @@ type Attachment struct {
 	RecordID         string `json:"record_id"`
 	DocumentType     string `json:"document_type"`
 	DocumentID       int64  `json:"document_id"`
+	DocumentLabel    string `json:"document_label,omitempty"`
 	OriginalFilename string `json:"original_filename"`
 	Description      string `json:"description"`
 	MimeType         string `json:"mime_type"`
@@ -663,11 +664,14 @@ func (s *Service) attachmentProjections(companyID string, records []*core.Record
 	items := make([]Attachment, 0, len(records))
 	for _, rec := range records {
 		mime := strings.ToLower(strings.TrimSpace(rec.GetString("mime_type")))
+		documentType := rec.GetString("attachable_type")
+		documentID := int64(rec.GetFloat("attachable_id"))
 		item := Attachment{
 			ID:               rec.Id,
 			RecordID:         rec.Id,
-			DocumentType:     rec.GetString("attachable_type"),
-			DocumentID:       int64(rec.GetFloat("attachable_id")),
+			DocumentType:     documentType,
+			DocumentID:       documentID,
+			DocumentLabel:    attachmentDocumentLabel(s.app, companyID, documentType, documentID),
 			OriginalFilename: rec.GetString("original_filename"),
 			Description:      rec.GetString("description"),
 			MimeType:         mime,
@@ -685,6 +689,41 @@ func (s *Service) attachmentProjections(companyID string, records []*core.Record
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// attachmentDocumentLabel mirrors Laravel's attached-index source() labels:
+// the invoice/bill/credit-memo/vendor-credit number or fixed-asset name, and
+// the record's display name for other sources. A missing or deleted source
+// falls back to the caller's "#public-id".
+func attachmentDocumentLabel(app core.App, companyID, documentType string, documentID int64) string {
+	collection, field := "", ""
+	switch documentType {
+	case "invoice":
+		collection, field = "invoices", "invoice_no"
+	case "bill":
+		collection, field = "bills", "bill_no"
+	case "credit_memo":
+		collection, field = "credit_memos", "credit_memo_no"
+	case "vendor_credit":
+		collection, field = "vendor_credits", "vendor_credit_no"
+	case "asset":
+		collection, field = "assets", "name"
+	case "contact":
+		collection, field = "contacts", "display_name"
+	default:
+		return ""
+	}
+	record, err := app.FindFirstRecordByFilter(collection,
+		"company = {:company} && public_id = {:id} && deleted_at = ''",
+		dbx.Params{"company": companyID, "id": documentID})
+	if err != nil || record == nil {
+		return ""
+	}
+	label := strings.TrimSpace(record.GetString(field))
+	if label == "" && documentType == "bill" {
+		label = strings.TrimSpace(record.GetString("vendor_reference"))
+	}
+	return label
 }
 
 func inlineMIME(mime string) bool {

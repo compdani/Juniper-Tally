@@ -85,9 +85,15 @@ function sourceTarget(file: FolderFile): { name: string; params: Record<string, 
     vendor_credit: 'vendor-credits-show',
     expense: 'expenses-show',
     inbox_item: 'inbox-item',
+    asset: 'accounting-assets-show',
+    tax_return: 'tax-returns-show',
   }
   const name = names[file.document_type]
   return name ? { name, params: { company: slug.value, id: String(file.document_id) } } : null
+}
+
+function sourceNumber(file: FolderFile): string {
+  return file.document_label?.trim() || `#${file.document_id}`
 }
 
 function sourceLabel(file: FolderFile): string {
@@ -184,9 +190,9 @@ onMounted(() => load(1))
                   :to="sourceTarget(file)!"
                   class="ml-1 font-mono underline"
                 >
-                  #{{ file.document_id }}
+                  {{ sourceNumber(file) }}
                 </RouterLink>
-                <span v-else class="ml-1 font-mono">#{{ file.document_id }}</span>
+                <span v-else class="ml-1 font-mono">{{ sourceNumber(file) }}</span>
               </td>
               <td class="px-4 py-2 text-muted-foreground">{{ file.uploaded_by_name || '—' }}</td>
               <td class="px-4 py-2 text-right whitespace-nowrap">{{ file.created.slice(0, 10) }}</td>

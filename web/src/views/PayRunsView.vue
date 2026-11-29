@@ -15,7 +15,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import Notice from '@/components/Notice.vue'
-import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
@@ -147,7 +147,7 @@ function statusClass(status: string): string {
 }
 
 function employeeName(contactId: number): string {
-  const found = employees.value.find((employee) => employee.id === contactId)
+  const found = directoryEmployees.value.find((employee) => employee.id === contactId)
   return found ? contactLabel(found) : `#${contactId}`
 }
 
@@ -158,6 +158,8 @@ function contactLabel(contact: ContactRecord): string {
 // --- shared loads -------------------------------------------------------
 
 const runs = ref<PayRunSummary[]>([])
+// Everyone keeps a name on existing runs; new lines offer only active employees.
+const directoryEmployees = ref<ContactRecord[]>([])
 const employees = ref<ContactRecord[]>([])
 const employeeProfiles = ref<Map<number, { pay_type: string; default_hours_per_period: string }>>(new Map())
 const earningTypes = ref<PayRunEarningType[]>([])
@@ -177,8 +179,8 @@ async function loadEmployees(): Promise<void> {
   if (employees.value.length) {
     return
   }
-  const page = await directory.listContacts(slug.value, { role: 'employee', limit: 200 })
-  employees.value = page.items
+  directoryEmployees.value = await listAllContacts(directory, slug.value, { role: 'employee' })
+  employees.value = directoryEmployees.value.filter((employee) => employee.active !== false)
 }
 
 async function loadEmployeeProfiles(): Promise<void> {

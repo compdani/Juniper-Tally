@@ -270,7 +270,9 @@ func listPayrollRecords(e *core.RequestEvent, policy *access.Access, collection,
 	if err != nil {
 		return err
 	}
-	records, err := e.App.FindRecordsByFilter(collection, "company = {:company}", "-public_id", 100, 0, dbx.Params{"company": tenant.Company.Id})
+	// Laravel loads every cheque for the run (pay-runs show has no pager), so
+	// return the whole list instead of silently stopping at the first 100.
+	records, err := e.App.FindRecordsByFilter(collection, "company = {:company}", "-public_id", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return e.InternalServerError("Couldn't load payroll records.", err)
 	}

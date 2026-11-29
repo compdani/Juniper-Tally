@@ -36,7 +36,8 @@ import {
   type ReferenceListsApi,
   type TaxCodeRow,
 } from '@/reference/api'
-import { contactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactRecord } from '@/contacts/api'
+import { purchaseDefaultTaxCodeId } from '@/documents/purchaseDocumentForm'
 import {
   journalTemplatesApi,
   type JournalTemplateDetail,
@@ -308,8 +309,7 @@ async function loadDimensions(): Promise<void> {
     taxCodeOptions.value = []
   }
   try {
-    const directory = await contactsApi.listContacts(slug.value, { active: true, limit: 100 })
-    contacts.value = directory.items
+    contacts.value = await listAllContacts(contactsApi, slug.value, { active: true })
   } catch {
     contacts.value = []
   }
@@ -465,6 +465,12 @@ function lineCurrency(line: LineDraft): string {
 }
 
 function chooseLineAccount(line: LineDraft): void {
+  // Mirrors Laravel's lineAccountChanged: a blank tax code follows the
+  // account's payment default, filtered to active purchase-usable codes.
+  if (line.account_id && !line.tax_code_id) {
+    const account = accounts.value.find((row) => row.id === line.account_id)
+    line.tax_code_id = purchaseDefaultTaxCodeId(account?.default_tax_code_id, taxCodeOptions.value)
+  }
   line.contact_id = null
   line.newContactName = ''
   const currency = lineCurrency(line)
@@ -1245,6 +1251,13 @@ onMounted(loadInitial)
           </section>
 
           <div class="mt-4 flex flex-wrap gap-2">
+            <RouterLink
+              :to="{ name: 'recurring-journal-create', params: { company: slug }, query: { from: String(detail.id) } }"
+              data-testid="memorize-journal"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            >
+              {{ t('journalMemorize') }}
+            </RouterLink>
             <button
               v-if="!detail.posted && !detail.voided"
               type="button"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -294,6 +295,67 @@ func TestParityRowsRecurringJournals(t *testing.T) {
 		e.do(http.MethodPost, base, `{"name":"Role","frequency":"monthly","day_anchor":"day_of_month","day_of_month":1,
 			"start_date":"2026-01-01","end_type":"never","lines":[{"account_id":1000,"debit_cents":1}]}`,
 			e.customersTok, http.StatusForbidden)
+	})
+
+	t.Run("web.recurring-journal.contact", func(t *testing.T) {
+		e.t = t
+		// An AR line needs its customer: stored on the schedule, echoed by the
+		// detail, and copied onto every generated draft.
+		body := `{"name":"AR accrual","frequency":"monthly","day_anchor":"day_of_month",
+			"day_of_month":1,"start_date":"2026-01-01","end_type":"never",
+			"lines":[{"account_id":1100,"debit_cents":10000,"contact_id":6001},{"account_id":4000,"credit_cents":10000}]}`
+		rec := e.do(http.MethodPost, base, body, e.accountingTok, http.StatusCreated)
+		var created struct {
+			ID    string `json:"id"`
+			Lines []struct {
+				AccountID int64 `json:"account_id"`
+				ContactID int64 `json:"contact_id"`
+			} `json:"lines"`
+		}
+		decodeInto(t, rec.Body.Bytes(), &created)
+		if len(created.Lines) != 2 || created.Lines[0].ContactID != 6001 || created.Lines[1].ContactID != 0 {
+			t.Fatalf("recurring line contacts = %+v", created.Lines)
+		}
+		var detail struct {
+			Lines []struct {
+				AccountID int64 `json:"account_id"`
+				ContactID int64 `json:"contact_id"`
+			} `json:"lines"`
+		}
+		e.json(http.MethodGet, base+"/"+created.ID, "", e.accountingTok, http.StatusOK, &detail)
+		if len(detail.Lines) != 2 || detail.Lines[0].ContactID != 6001 {
+			t.Fatalf("recurring detail contacts = %+v", detail.Lines)
+		}
+
+		e.do(http.MethodPost, base, `{"name":"Missing","frequency":"monthly","day_anchor":"day_of_month",
+			"day_of_month":1,"start_date":"2026-01-01","end_type":"never",
+			"lines":[{"account_id":1100,"debit_cents":10000},{"account_id":4000,"credit_cents":10000}]}`,
+			e.accountingTok, http.StatusUnprocessableEntity)
+		e.do(http.MethodPost, base, `{"name":"Wrong role","frequency":"monthly","day_anchor":"day_of_month",
+			"day_of_month":1,"start_date":"2026-01-01","end_type":"never",
+			"lines":[{"account_id":1100,"debit_cents":10000,"contact_id":6002},{"account_id":4000,"credit_cents":10000}]}`,
+			e.accountingTok, http.StatusUnprocessableEntity)
+		e.do(http.MethodPost, base, `{"name":"Other company","frequency":"monthly","day_anchor":"day_of_month",
+			"day_of_month":1,"start_date":"2026-01-01","end_type":"never",
+			"lines":[{"account_id":1100,"debit_cents":10000,"contact_id":6101},{"account_id":4000,"credit_cents":10000}]}`,
+			e.accountingTok, http.StatusUnprocessableEntity)
+
+		var generated struct {
+			Generated struct {
+				ID int64 `json:"id"`
+			} `json:"generated"`
+		}
+		e.json(http.MethodPost, base+"/"+created.ID+"/generate", "", e.accountingTok, http.StatusOK, &generated)
+		entry, err := e.app.FindFirstRecordByData("journal_entries", "public_id", generated.Generated.ID)
+		if err != nil {
+			t.Fatalf("load generated entry: %v", err)
+		}
+		lines, err := e.app.FindRecordsByFilter("journal_lines",
+			"company = {:company} && journal_entry = {:entry}", "line_order", 10, 0,
+			dbx.Params{"company": e.company.Id, "entry": entry.Id})
+		if err != nil || len(lines) != 2 || lines[0].GetString("contact") != e.customer.Id {
+			t.Fatalf("generated line contact = %v (len %d, err %v)", lines, len(lines), err)
+		}
 	})
 
 	t.Run("web.recurring-journal.index", func(t *testing.T) {

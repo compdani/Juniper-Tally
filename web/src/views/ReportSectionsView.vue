@@ -29,6 +29,8 @@ const busy = ref(false)
 const error = ref('')
 const status = ref('')
 const newNames = ref<Record<string, string>>({})
+const renamingIndex = ref<number | null>(null)
+const renameValue = ref('')
 
 const statementLabel = computed(() => {
   switch (props.statement) {
@@ -159,7 +161,68 @@ function createSection(anchor: string): void {
 
 function removeSection(index: number): void {
   sections.value.splice(index, 1)
+  renamingIndex.value = null
   status.value = 'Section removed; its accounts are unassigned until you save.'
+}
+
+// Mirrors ManagesReportSections::openEditSection/saveSection: the name is
+// required, at most 255 characters, and the group is fixed once created.
+function startRename(section: StatementSection): void {
+  renamingIndex.value = sections.value.indexOf(section)
+  renameValue.value = section.name
+  error.value = ''
+}
+
+function cancelRename(): void {
+  renamingIndex.value = null
+  renameValue.value = ''
+}
+
+function commitRename(section: StatementSection): void {
+  const name = renameValue.value.trim()
+  if (!name) {
+    error.value = 'Enter a section name.'
+    return
+  }
+  if (name.length > 255) {
+    error.value = 'Section names must be 255 characters or fewer.'
+    return
+  }
+  const duplicate = sectionsFor(section.group_key).some(
+    (candidate) => candidate !== section && candidate.name === name,
+  )
+  if (duplicate) {
+    error.value = 'This group already has a section with that name.'
+    return
+  }
+  section.name = name
+  renamingIndex.value = null
+  renameValue.value = ''
+  error.value = ''
+  status.value = 'Section renamed. Save to keep it.'
+}
+
+// Mirrors ManagesReportSections::moveSectionUp/moveSectionDown: swap with the
+// neighbouring section inside the same anchor group.
+function moveSection(section: StatementSection, direction: -1 | 1): void {
+  const siblings = sectionsFor(section.group_key)
+  const position = siblings.indexOf(section)
+  const neighbour = siblings[position + direction]
+  if (!neighbour) return
+  const from = sections.value.indexOf(section)
+  const to = sections.value.indexOf(neighbour)
+  const next = [...sections.value]
+  next[from] = neighbour
+  next[to] = section
+  sections.value = next
+  renamingIndex.value = null
+  status.value = 'Section order changed. Save to keep it.'
+}
+
+function canMove(section: StatementSection, direction: -1 | 1): boolean {
+  const siblings = sectionsFor(section.group_key)
+  const position = siblings.indexOf(section)
+  return position + direction >= 0 && position + direction < siblings.length
 }
 
 function moveAccount(account: AccountSummary, target: string): void {
@@ -277,11 +340,42 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
         </div>
 
         <div v-for="section in sectionsFor(anchor)" :key="sectionKey(section)" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`section-${anchor}-${section.name}`">
-          <div class="flex items-center justify-between">
-            <span class="font-medium">{{ section.name }}</span>
-            <button type="button" class="text-sm text-destructive hover:underline" :data-testid="`remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
-              Remove
-            </button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <form
+              v-if="renamingIndex === sections.indexOf(section)"
+              class="flex flex-1 flex-wrap items-end gap-2"
+              :data-testid="`rename-form-${section.name}`"
+              @submit.prevent="commitRename(section)"
+            >
+              <input
+                v-model="renameValue"
+                maxlength="255"
+                class="rounded-md border border-border bg-card px-3 py-1.5 text-sm"
+                :data-testid="`rename-input-${section.name}`"
+                aria-label="Section name"
+              />
+              <button type="submit" class="rounded-md border border-border bg-card px-3 py-1.5 text-sm" :data-testid="`rename-save-${section.name}`">
+                Save name
+              </button>
+              <button type="button" class="text-sm text-muted-foreground hover:underline" :data-testid="`rename-cancel-${section.name}`" @click="cancelRename">
+                Cancel
+              </button>
+            </form>
+            <span v-else class="font-medium">{{ section.name }}</span>
+            <div class="flex items-center gap-2">
+              <button type="button" class="rounded-md border border-border px-2 py-1 text-sm disabled:opacity-40" :disabled="!canMove(section, -1)" :data-testid="`move-section-up-${section.name}`" aria-label="Move section up" @click="moveSection(section, -1)">
+                ↑
+              </button>
+              <button type="button" class="rounded-md border border-border px-2 py-1 text-sm disabled:opacity-40" :disabled="!canMove(section, 1)" :data-testid="`move-section-down-${section.name}`" aria-label="Move section down" @click="moveSection(section, 1)">
+                ↓
+              </button>
+              <button v-if="renamingIndex !== sections.indexOf(section)" type="button" class="text-sm hover:underline" :data-testid="`edit-section-${section.name}`" @click="startRename(section)">
+                Edit
+              </button>
+              <button type="button" class="text-sm text-destructive hover:underline" :data-testid="`remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
+                Remove
+              </button>
+            </div>
           </div>
           <p v-if="accountOfSection(section).length === 0" class="mt-1 text-sm text-muted-foreground">No accounts yet; move one below.</p>
           <ul v-else class="mt-2 divide-y divide-border">

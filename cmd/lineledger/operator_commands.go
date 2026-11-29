@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -235,25 +234,10 @@ func fixIntegrityCaches(tx core.App, issues []ledger.IntegrityIssue) error {
 func queueVerificationAlert(app core.App, command *cobra.Command, subject string, issues map[string][]string) {
 	// Laravel's services.ledger_integrity.alert_email: the dedicated address,
 	// then the exchange-rate operator address, then active site admins.
-	recipient := strings.TrimSpace(envValue("LEDGER_INTEGRITY_ALERT_EMAIL"))
-	if recipient == "" {
-		recipient = strings.TrimSpace(envValue("EXCHANGE_RATE_HEALTH_ALERT_EMAIL"))
-	}
-	recipients := []string{}
-	if recipient != "" {
-		recipients = append(recipients, recipient)
-	} else {
-		admins, err := app.FindRecordsByFilter("users",
-			"site_admin = true && active = true && verified = true && disabled_at = ''", "created", 0, 0)
-		if err != nil {
-			fmt.Fprintf(command.OutOrStdout(), "Could not load site admins for the alert: %v\n", err)
-			return
-		}
-		for _, admin := range admins {
-			if email := strings.TrimSpace(admin.Email()); email != "" {
-				recipients = append(recipients, email)
-			}
-		}
+	recipients, recipientErr := maintenance.IntegrityAlertRecipients(app)
+	if recipientErr != nil {
+		fmt.Fprintf(command.OutOrStdout(), "Could not load site admins for the alert: %v\n", recipientErr)
+		return
 	}
 	if len(recipients) == 0 {
 		fmt.Fprintln(command.OutOrStdout(), "No alert email configured and no active site admin; skipping email.")
@@ -296,8 +280,4 @@ func maintenanceRecipientKey(email string) string {
 func maintenanceSubjectKey(subject string) string {
 	replacer := strings.NewReplacer(" ", "-", ":", "")
 	return replacer.Replace(strings.ToLower(subject))
-}
-
-func envValue(key string) string {
-	return os.Getenv(key)
 }

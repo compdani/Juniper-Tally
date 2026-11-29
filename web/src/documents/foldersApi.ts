@@ -32,6 +32,8 @@ export interface FolderFile {
   record_id: string
   document_type: string
   document_id: number
+  /** Source record number/name (invoice no, bill no, asset name…), when known. */
+  document_label?: string
   original_filename: string
   description: string
   mime_type: string

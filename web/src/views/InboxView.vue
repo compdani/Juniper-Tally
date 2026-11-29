@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
@@ -19,18 +19,51 @@ const statusText = ref('')
 const uploading = ref(false)
 const chosen = ref<File[]>([])
 const inputKey = ref(0)
+const POLL_INTERVAL_MS = 3000
+let closed = false
+let pollTimer: ReturnType<typeof setTimeout> | null = null
 
-async function load(): Promise<void> {
-  loading.value = true
-  errorText.value = ''
+// Laravel polls the inbox every three seconds while OCR is still running, so a
+// staged upload moves from Pending to Needs review without a manual reload.
+function needsPolling(): boolean {
+  return items.value.some((item) => item.status === 'pending' || item.status === 'processing')
+}
+
+function stopPolling(): void {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
+}
+
+function schedulePoll(): void {
+  stopPolling()
+  if (closed || !needsPolling()) return
+  pollTimer = setTimeout(() => {
+    pollTimer = null
+    void load(true)
+  }, POLL_INTERVAL_MS)
+}
+
+async function load(silent = false): Promise<void> {
+  if (!silent) loading.value = true
+  if (!silent) errorText.value = ''
   try {
     items.value = await api.list(slug.value)
   } catch (error) {
-    errorText.value = error instanceof InboxApiError ? error.message : t('inboxLoadError')
+    if (!silent) {
+      errorText.value = error instanceof InboxApiError ? error.message : t('inboxLoadError')
+    }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
+    schedulePoll()
   }
 }
+
+onUnmounted(() => {
+  closed = true
+  stopPolling()
+})
 
 function onFiles(event: Event): void {
   const target = event.target as HTMLInputElement

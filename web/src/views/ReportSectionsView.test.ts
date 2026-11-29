@@ -67,6 +67,10 @@ describe('ReportSectionsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
+    await wrapper.get('[data-testid="new-section-income"]').setValue('  ')
+    await wrapper.get('[data-testid="section-form-income"]').trigger('submit')
+    expect(wrapper.text()).toContain('Enter a section name')
+
     await wrapper.get('[data-testid="new-section-income"]').setValue('Trading')
     await wrapper.get('[data-testid="section-form-income"]').trigger('submit')
     expect(wrapper.text()).toContain('already has a section')
@@ -80,6 +84,48 @@ describe('ReportSectionsView', () => {
       { name: 'Trading', group_key: 'income', accounts: [3] },
       { name: 'Online sales', group_key: 'income', accounts: [] },
     ])
+  })
+
+  it('renames a section and reorders it within its anchor group', async () => {
+    const fake = makeFake([
+      { name: 'Current', group_key: 'income', accounts: [] },
+      { name: 'Payroll costs', group_key: 'income', accounts: [] },
+      { name: 'Long-term', group_key: 'income', accounts: [] },
+    ])
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="edit-section-Payroll costs"]').trigger('click')
+    await wrapper.get('[data-testid="rename-input-Payroll costs"]').setValue('Salaries')
+    await wrapper.get('[data-testid="rename-form-Payroll costs"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="section-income-Salaries"]').text()).toContain('Salaries')
+
+    await wrapper.get('[data-testid="move-section-up-Long-term"]').trigger('click')
+    await wrapper.get('[data-testid="sections-save"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.save).toHaveBeenLastCalledWith('acme', 'income-statement', [
+      { name: 'Current', group_key: 'income', accounts: [] },
+      { name: 'Long-term', group_key: 'income', accounts: [] },
+      { name: 'Salaries', group_key: 'income', accounts: [] },
+    ])
+  })
+
+  it('rejects a blank or duplicate renamed section name', async () => {
+    const fake = makeFake([
+      { name: 'Trading', group_key: 'income', accounts: [3] },
+      { name: 'Other', group_key: 'income', accounts: [] },
+    ])
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="edit-section-Other"]').trigger('click')
+    await wrapper.get('[data-testid="rename-input-Other"]').setValue('')
+    await wrapper.get('[data-testid="rename-form-Other"]').trigger('submit')
+    expect(wrapper.text()).toContain('Enter a section name')
+
+    await wrapper.get('[data-testid="rename-input-Other"]').setValue('Trading')
+    await wrapper.get('[data-testid="rename-form-Other"]').trigger('submit')
+    expect(wrapper.text()).toContain('already has a section with that name')
   })
 
   it('moves a cash-flow account to another activity and clears its section', async () => {

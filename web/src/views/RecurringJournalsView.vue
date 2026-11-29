@@ -12,6 +12,7 @@ import {
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
+import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
@@ -47,12 +48,16 @@ const props = defineProps<{
   accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
   templatesApi?: Pick<JournalTemplatesApi, 'list' | 'get'>
   locks?: EditLocksApi
+  journalApi?: Pick<AccountingApi, 'getJournal'>
+  contacts?: Pick<ContactsApi, 'listContacts'>
 }>()
 
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const templatesApi = props.templatesApi ?? journalTemplatesApi
 const references = props.references ?? referenceListsApi
+const journalApi = props.journalApi ?? accountingApi
+const directory = props.contacts ?? contactsApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -73,6 +78,16 @@ const lock = useServerEditLock({
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
+const contactOptions = ref<ContactRecord[]>([])
+
+async function loadContacts(): Promise<void> {
+  if (contactOptions.value.length) return
+  try {
+    contactOptions.value = await listAllContacts(directory, slug.value, { active: true })
+  } catch {
+    contactOptions.value = []
+  }
+}
 
 async function loadDimensions(): Promise<void> {
   try {
@@ -120,6 +135,7 @@ const statusText = ref('')
 interface LineState {
   key: number
   accountId: number
+  contactId: number | null
   debit: string
   credit: string
   memo: string
@@ -150,7 +166,7 @@ function todayDay(): number {
 }
 
 function emptyLine(): LineState {
-  return { key: lineKey++, accountId: 0, debit: '', credit: '', memo: '', classId: null, locationId: null, fundId: null }
+  return { key: lineKey++, accountId: 0, contactId: null, debit: '', credit: '', memo: '', classId: null, locationId: null, fundId: null }
 }
 
 function resetForm(): void {
@@ -182,6 +198,7 @@ function fillForm(record: RecurringJournal): void {
     ? record.lines.map((line) => ({
         key: lineKey++,
         accountId: line.account_id,
+        contactId: line.contact_id ?? null,
         debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
         credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
         memo: line.memo ?? '',
@@ -253,6 +270,20 @@ function endTypeLabel(endType: RecurrenceEndType): string {
     default:
       return t('recurrenceEndNever')
   }
+}
+
+function lineContactRole(line: LineState): 'customer' | 'vendor' | null {
+  const subtype = accounts.value.find((account) => account.id === line.accountId)?.subtype
+  if (subtype === 'accounts_receivable') return 'customer'
+  if (subtype === 'accounts_payable') return 'vendor'
+  return null
+}
+
+function lineContactOptions(line: LineState): ContactRecord[] {
+  const role = lineContactRole(line)
+  if (role === 'customer') return contactOptions.value.filter((contact) => contact.is_customer)
+  if (role === 'vendor') return contactOptions.value.filter((contact) => contact.is_vendor)
+  return []
 }
 
 function accountLabel(id: number): string {
@@ -380,6 +411,32 @@ async function loadDetail(id: string): Promise<void> {
   }
 }
 
+// Mirrors Laravel's memorize flow: the journal show page links here with
+// ?from=<entry>, and the template copies the entry's memo, lines and the
+// customer/vendor each AR/AP line carries.
+async function prefillFromJournal(entryId: number): Promise<void> {
+  try {
+    const entry = await journalApi.getJournal(slug.value, entryId)
+    form.name = entry.memo ? entry.memo.slice(0, 255) : ''
+    form.memo = entry.memo
+    form.lines = entry.lines.length
+      ? entry.lines.map((line) => ({
+          key: lineKey++,
+          accountId: line.account_id,
+          contactId: line.contact_id ?? null,
+          debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
+          credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
+          memo: line.memo ?? '',
+          classId: line.class_id ?? null,
+          locationId: line.location_id ?? null,
+          fundId: line.fund_id ?? null,
+        }))
+      : [emptyLine(), emptyLine()]
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
 async function copyTemplate(): Promise<void> {
   if (!form.templateId) return
   errorText.value = ''
@@ -391,6 +448,7 @@ async function copyTemplate(): Promise<void> {
       ? template.lines.map((line) => ({
           key: lineKey++,
           accountId: line.account_id,
+          contactId: null,
           debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
           memo: line.memo ?? '',
@@ -449,6 +507,9 @@ function validate(): string {
     if (debit > 0 || credit > 0) {
       amountLines += 1
       if (!line.accountId) return t('recurringJournalsLineAccountRequired')
+      if (lineContactRole(line) && !line.contactId) {
+        return t('recurringJournalsLineContactRequired')
+      }
     }
   }
   if (amountLines < 2) {
@@ -477,6 +538,7 @@ function buildPayload(extra: Partial<RecurringJournalInput> = {}): RecurringJour
       debit_cents: parseDecimalToCents(line.debit) ?? 0,
       credit_cents: parseDecimalToCents(line.credit) ?? 0,
       memo: line.memo.trim(),
+      ...(lineContactRole(line) && line.contactId ? { contact_id: line.contactId } : {}),
       ...(line.classId ? { class_id: line.classId } : {}),
       ...(line.locationId ? { location_id: line.locationId } : {}),
       ...(line.fundId ? { fund_id: line.fundId } : {}),
@@ -613,7 +675,11 @@ async function syncFromRoute(): Promise<void> {
     resetForm()
     detail.value = null
     loading.value = false
-    await Promise.all([loadAccounts(), loadTemplates()])
+    await Promise.all([loadAccounts(), loadTemplates(), loadContacts()])
+    const from = Number(route.query.from ?? 0)
+    if (Number.isSafeInteger(from) && from > 0) {
+      await prefillFromJournal(from)
+    }
     return
   }
   if (mode.value === 'edit' || mode.value === 'show') {
@@ -623,7 +689,7 @@ async function syncFromRoute(): Promise<void> {
       loading.value = false
       return
     }
-    await Promise.all([loadDetail(id), loadAccounts()])
+    await Promise.all([loadDetail(id), loadAccounts(), loadContacts()])
     return
   }
   detail.value = null
@@ -893,6 +959,18 @@ watch(
                     <option :value="0">{{ t('recurringJournalsSelectAccount') }}</option>
                     <option v-for="account in accounts" :key="account.id" :value="account.id">
                       {{ account.code }} — {{ account.name }}
+                    </option>
+                  </select>
+                  <select
+                    v-if="lineContactRole(line)"
+                    v-model.number="line.contactId"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1"
+                    :data-testid="`recurring-journal-contact-${index}`"
+                    :aria-label="t('journalLineContact')"
+                  >
+                    <option :value="null">{{ t('journalLineContactNone') }}</option>
+                    <option v-for="contact in lineContactOptions(line)" :key="contact.id" :value="contact.id">
+                      {{ contact.display_name }}
                     </option>
                   </select>
                 </td>

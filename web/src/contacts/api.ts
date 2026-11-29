@@ -316,5 +316,41 @@ function errorMessage(payload: unknown, status: number): string {
   return `Contacts request failed (${status}).`
 }
 
+/**
+ * Walks the contact cursor until `next_after` is empty. The server refuses a
+ * `limit` above 100, so every list or picker that needs the whole directory
+ * must request legal pages and follow the cursor instead of asking for one
+ * oversized page. Laravel's page lists use 25-row windows; pickers load all.
+ */
+export async function listAllContacts(
+  api: Pick<ContactsApi, 'listContacts'>,
+  slug: string,
+  options: Omit<ListContactsOptions, 'limit' | 'after'> = {},
+  maxPages = 200,
+): Promise<ContactRecord[]> {
+  const items: ContactRecord[] = []
+  const seen = new Set<number>()
+  let after: number | undefined
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await api.listContacts(slug, {
+      ...options,
+      limit: 100,
+      ...(after === undefined ? {} : { after }),
+    })
+    for (const contact of result.items) {
+      if (!seen.has(contact.id)) {
+        seen.add(contact.id)
+        items.push(contact)
+      }
+    }
+    const next = result.next_after
+    if (next === null || next === undefined || next === after) {
+      break
+    }
+    after = next
+  }
+  return items
+}
+
 /** Default client bound to the same-origin staff session. */
 export const contactsApi: ContactsApi = createContactsApi()

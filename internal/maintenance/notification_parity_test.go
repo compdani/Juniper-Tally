@@ -54,7 +54,7 @@ var notificationParity = []notificationParityRow{
 	{
 		Laravel: "LedgerIntegrityAlert", Subject: "LineLedger: ledger integrity check failed",
 		Recipients: "ledger integrity address, FX address, site-admin fallback", Link: "", LaravelRetry: "inline",
-		GoFile:   "cmd/lineledger/operator_commands.go",
+		GoFile:   "internal/maintenance/integrity_alert.go",
 		GoSource: []string{`"LineLedger: ledger integrity check failed"`, `LEDGER_INTEGRITY_ALERT_EMAIL`, `MaxAttempts: 1`},
 	},
 	{
