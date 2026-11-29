@@ -10,7 +10,10 @@ import type { EditLocksApi } from '@/editlock/api'
 import { en } from '@/i18n/en'
 import InvoicesView from './InvoicesView.vue'
 
-afterEach(() => { vi.clearAllMocks() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
 
 function invoice(overrides: Partial<InvoiceSummary> = {}): InvoiceSummary {
   return {
@@ -40,6 +43,7 @@ function options(): SalesDocumentOptions {
   return {
     today: todayDateString(),
     next_invoice_number: 'INV-000010',
+    email_default_message: 'Please find your invoice attached.',
     company_currency_code: 'USD',
     customers: [{ id: 9, display_name: 'Acme Customer', active: true, default_terms_id: 5 }],
     accounts: [{ id: 3, code: '4000', name: 'Revenue', type: 'income', subtype: 'income', active: true }],
@@ -301,6 +305,9 @@ describe('InvoicesView', () => {
     try {
       const { wrapper } = await mountView(fake, '/acme/sales/invoices/2')
       await wrapper.get('[data-testid="send-invoice-email"]').trigger('click')
+      expect((wrapper.get('[data-testid="send-invoice-message"]').element as HTMLTextAreaElement).value).toBe(
+        'Please find your invoice attached.',
+      )
       await wrapper.get('[data-testid="send-invoice-to"]').setValue('buyer@client.test')
       await wrapper.get('[data-testid="send-invoice-cc"]').setValue('cc@client.test')
       await wrapper.get('[data-testid="send-invoice-bcc"]').setValue('bcc@client.test')
@@ -333,4 +340,20 @@ describe('InvoicesView', () => {
 
     expect(wrapper.text()).toContain('Someone else changed this invoice.')
   })
+  it('hides class, location and sales-rep fields when the module switches are off', async () => {
+    const fake = makeFake()
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({
+        features: { features_classes: false, features_locations: false, features_employees: false },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ))
+    const { wrapper } = await mountView(fake, '/modules-off/sales/invoices/create')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="invoice-line-class"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="invoice-line-location"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Sales rep')
+  })
+
 })

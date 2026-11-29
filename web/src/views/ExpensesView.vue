@@ -6,6 +6,7 @@ import { formatCents } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -55,6 +56,8 @@ const router = useRouter()
 
 const me = computed(() => cachedMe('staff'))
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const mode = computed(() => {
   switch (route.name) {
@@ -1263,7 +1266,7 @@ onBeforeUnmount(() => {
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineDescription') }}</th>
               <th class="px-2 py-2 text-right font-medium">{{ t('expensesAmount') }}</th>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineTax') }}</th>
-              <th class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
               <th class="px-2 py-2 text-right font-medium">{{ t('documentTotal') }}</th>
               <th class="px-2 py-2"></th>
             </tr>
@@ -1335,13 +1338,13 @@ onBeforeUnmount(() => {
               <td class="px-2 py-2 text-right align-top font-mono" data-testid="line-total">
                 {{ money(previews[index]?.totalCents) }}
               </td>
-                            <td class="px-2 py-2 align-top">
+                            <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 align-top">
                 <div class="grid gap-1">
-                  <select v-model.number="line.classId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
+                  <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
-                  <select v-model.number="line.locationId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
+                  <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>

@@ -43,6 +43,10 @@ type DocumentPDF struct {
 	totalCents                                                        int64
 	footer, paymentInstructions                                       string
 	accent                                                            string
+	legalName, phone, email, website, taxNumber                       string
+	showCompanyName, showLegalName, showCompanyAddress                bool
+	showCompanyPhone, showCompanyEmail, showCompanyWebsite            bool
+	showTaxNumber                                                     bool
 	showItem, showQuantity, showUnit, showServiceDate, showTax        bool
 }
 
@@ -54,6 +58,13 @@ type documentPDFSettings struct {
 	InvoiceLayout     string `json:"invoice_layout"`
 	InvoiceSettings   struct {
 		ShowLogo            *bool               `json:"show_logo"`
+		ShowCompanyName     *bool               `json:"show_company_name"`
+		ShowLegalName       *bool               `json:"show_legal_name"`
+		ShowCompanyAddress  *bool               `json:"show_company_address"`
+		ShowCompanyPhone    *bool               `json:"show_company_phone"`
+		ShowCompanyEmail    *bool               `json:"show_company_email"`
+		ShowCompanyWebsite  *bool               `json:"show_company_website"`
+		ShowTaxNumber       *bool               `json:"show_tax_number"`
 		ShowItem            *bool               `json:"show_item_column"`
 		ShowQuantity        *bool               `json:"show_qty_column"`
 		ShowUnit            *bool               `json:"show_unit_column"`
@@ -80,7 +91,14 @@ func NewDocumentPDF(company *core.Record, title, number string) DocumentPDF {
 		CompanyAddress: documentAddressLines(settings.AddressLine1, settings.AddressLine2, settings.AddressCity,
 			company.GetString("address_region"), settings.AddressPostalCode, company.GetString("address_country")),
 		footer: view.Footer, showItem: defaultDocumentOption(view.ShowItem), showQuantity: defaultDocumentOption(view.ShowQuantity),
-		showUnit: defaultDocumentOption(view.ShowUnit), showServiceDate: view.ShowServiceDate, showTax: defaultDocumentOption(view.ShowTax),
+		showUnit: defaultDocumentOption(view.ShowUnit), showServiceDate: view.ShowServiceDate, showTax: view.ShowTax != nil && *view.ShowTax,
+		legalName: company.GetString("legal_name"), phone: company.GetString("phone"), email: company.GetString("email"),
+		website: company.GetString("website"), taxNumber: company.GetString("tax_number"),
+		showCompanyName: defaultDocumentOption(view.ShowCompanyName), showLegalName: view.ShowLegalName != nil && *view.ShowLegalName,
+		showCompanyAddress: defaultDocumentOption(view.ShowCompanyAddress), showCompanyPhone: defaultDocumentOption(view.ShowCompanyPhone),
+		showCompanyEmail:   view.ShowCompanyEmail != nil && *view.ShowCompanyEmail,
+		showCompanyWebsite: view.ShowCompanyWebsite != nil && *view.ShowCompanyWebsite,
+		showTaxNumber:      defaultDocumentOption(view.ShowTaxNumber),
 	}
 	if title == "Invoice" {
 		doc.layout = settings.InvoiceLayout
@@ -305,10 +323,32 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	pdf.MultiCell(width, titleHeight, strings.TrimSpace(doc.Title+" "+doc.Number), "", "L", false)
 	pdf.SetTextColor(28, 40, 54)
 	pdf.SetFont("Go", "B", 11)
-	pdf.MultiCell(width, 5, doc.Company, "", "L", false)
+	if doc.showCompanyName {
+		pdf.MultiCell(width, 5, doc.Company, "", "L", false)
+	}
 	pdf.SetFont("Go", "", 9)
-	for _, line := range doc.CompanyAddress {
-		pdf.MultiCell(width, 4, line, "", "L", false)
+	if doc.showLegalName && strings.TrimSpace(doc.legalName) != "" {
+		pdf.MultiCell(width, 4, doc.legalName, "", "L", false)
+	}
+	if doc.showCompanyAddress {
+		for _, line := range doc.CompanyAddress {
+			pdf.MultiCell(width, 4, line, "", "L", false)
+		}
+	}
+	for _, contact := range []struct {
+		show  bool
+		value string
+	}{
+		{doc.showCompanyPhone, doc.phone},
+		{doc.showCompanyEmail, doc.email},
+		{doc.showCompanyWebsite, doc.website},
+	} {
+		if contact.show && strings.TrimSpace(contact.value) != "" {
+			pdf.MultiCell(width, 4, contact.value, "", "L", false)
+		}
+	}
+	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
+		pdf.MultiCell(width, 4, "Tax No. "+doc.taxNumber, "", "L", false)
 	}
 	pdf.Ln(5)
 	if doc.Date != "" {

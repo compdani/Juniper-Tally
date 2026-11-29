@@ -28,13 +28,14 @@ import {
 } from '@/portal/api'
 import PortalDashboard from '@/portal/PortalDashboard.vue'
 import PortalInvoiceView from '@/portal/PortalInvoiceView.vue'
+import PortalPay from '@/portal/PortalPay.vue'
 import PortalStatementView from '@/portal/PortalStatementView.vue'
 
 const props = defineProps<{
   audience: PortalAudience
   login: boolean
   /** Customer portal screen mounted by the router; unused for employees. */
-  screen?: 'dashboard' | 'invoice' | 'statement'
+  screen?: 'dashboard' | 'invoice' | 'statement' | 'pay'
   api?: PortalApi
 }>()
 
@@ -423,6 +424,7 @@ onBeforeUnmount(() => {
           :slug="slug"
           :api="props.api"
         />
+        <PortalPay v-else-if="audience === 'customer' && screen === 'pay'" :key="slug" :slug="slug" :api="props.api" />
         <PortalStatementView
           v-else-if="audience === 'customer' && screen === 'statement'"
           :slug="slug"

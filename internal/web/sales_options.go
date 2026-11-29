@@ -12,6 +12,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/salesmail"
 )
 
 type salesOption struct {
@@ -78,6 +79,7 @@ type salesFormStyleOption struct {
 type salesOptions struct {
 	Today                string                         `json:"today"`
 	ShowTemplate         bool                           `json:"show_template"`
+	EmailDefaultMessage  string                         `json:"email_default_message"`
 	DefaultFormStyleID   int64                          `json:"default_form_style_id,omitempty"`
 	FormStyles           []salesFormStyleOption         `json:"form_styles"`
 	InvoiceTemplates     []ledger.InvoiceTemplateResult `json:"invoice_templates"`
@@ -154,6 +156,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 	switch screen {
 	case "invoices":
+		options.EmailDefaultMessage = salesmail.InvoiceSettings(tenant.Company).DefaultMessage()
 		next, err := ledger.PeekSequence(app, "company:"+tenant.Company.Id+":invoice_no")
 		if err != nil {
 			return options, err

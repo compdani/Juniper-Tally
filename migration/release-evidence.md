@@ -1138,13 +1138,77 @@ Tests: `internal/web/postingtest/workspace_test.go` covers unauthenticated acces
 
 Staff with Customers access use `GET /api/lineledger/companies/{slug}/contacts/{id}/portal` for status, `POST .../portal/invite` to enroll and email the invitation, and `DELETE .../portal` to revoke. `internal/web/portal_staff.go` sends mail through PocketBase's `MailClient`, logs and skips when SMTP is off, and reports that in the response. The invitation points at `/pay/{slug}/login`; the port is OTP-only, so no magic-link token is stored. `POST .../invoices/{id}/actions/send-portal` and `POST .../customers/{id}/statement/email` validate recipients and dates, prepare an eligible customer's portal enrollment (the OTP equivalent of Laravel minting a magic link), attach the PDF, set Reply-To from the invoice settings, and link the portal invoice or statement. The Vue contacts screen opens `PortalStaffPanel` with status, invite/revoke and statement email; the invoice row opens an email panel with To, CC and message.
 
-The Vue router adds `/pay/{company}/invoices/{invoice}` and `/pay/{company}/statement`; `PortalView` keeps the native OTP sign-in and mounts `PortalDashboard`, `PortalInvoiceView` and `PortalStatementView`. The dashboard shows the open total due, open invoices with PDFs, an all-invoices filter for paid invoices, and a link to the statement. The invoice page shows lines, totals, balance, payment instructions and the PDF; the statement page edits Start and End and downloads the PDF. All strings are English. The portal reports `payments_enabled=false`, and the components render no Pay now action; card processing stays the separate Stripe Connect task and the `web.portal.pay` manifest row is `blocked`.
+The Vue router adds `/pay/{company}/invoices/{invoice}` and `/pay/{company}/statement`; `PortalView` keeps the native OTP sign-in and mounts `PortalDashboard`, `PortalInvoiceView` and `PortalStatementView`. The dashboard shows the open total due, open invoices with PDFs, an all-invoices filter for paid invoices, and a link to the statement. The invoice page shows lines, totals, balance, payment instructions and the PDF; the statement page edits Start and End and downloads the PDF. All strings are English. The Stripe Connect evidence below covers eligibility and the Pay now action.
 
 Tests: `TestPortalCustomerDataPDFsAndIsolation` mirrors `tests/Feature/Portal/PortalAccessTest.php`, `PortalTenantIsolationTest.php` and `PortalAuthTest.php`; it covers anonymous `401`, staff-token `403`, a second contact and second company `404`, draft and void hiding, the `reconciled_cents` balance, invoice detail isolation, invoice and statement PDF text (`INV-OPEN`, the balance, line descriptions, opening and closing balances, `CM-1`, `REC-1`), statement defaults and date validation, contact deactivation and link revocation. `TestPortalStaffEnrollmentInvitationAndDocumentEmail` mirrors `tests/Feature/Portal/PortalAuthTest.php` and `tests/Feature/Portal/InvoiceSendTest.php`; it covers status, ineligible and cross-company contacts, the invitation mail, automatic enrollment when a document is emailed, the invoice and statement mail links and attachments, and immediate revocation. The OTP-only sign-in proof remains `TestPortalOTPOnlyAndCollectionSeparation` in `internal/pbproof/auth_test.go`. Vue tests are `PortalDashboard.test.ts`, `PortalInvoiceView.test.ts`, `PortalStatementView.test.ts`, `PortalStaffPanel.test.ts`, `staffApi.test.ts`, the updated `portal/api.test.ts`, `PortalSelfService.test.ts` (employee pay stubs and sign-out), `routes.test.ts` and `InvoicesView.test.ts`.
 
 Verification: `go build ./...`, `go vet ./...` and `gofmt -l` over the new Go files passed. `go test ./... -count=1 -timeout=30m` passed every package, including `internal/ledger` (689.498s), `internal/apiv1` (397.429s), `internal/web/postingtest` (370.786s), `internal/auth` (99.194s) and `migrations` (19.174s). In `web/`, `npm test` passed 91 files / 485 tests, `npm run typecheck` and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=11, implemented=255, in_progress=170, planned=201, retired=39; release_blockers=626; unique_keys=676; planned_tests=676; fixtures=19`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`).
 
-Not matched: the invoice page has no payment schedule because the port has no payment-request collection. Magic-link token consumption is replaced by native email OTP, so invitation and document emails point at the portal sign-in page rather than signing the customer in on the first click. The statement email panel sends the activity statement only; the API also accepts the open-invoice style, and the invoice panel exposes To and CC but not BCC even though the API accepts it. No Stripe or card processing exists, so `web.portal.pay` stays blocked and every Pay now action is omitted. There is no browser journey through a real SMTP relay.
+Not matched: the invoice page has no payment schedule because the port has no payment-request collection. Magic-link token consumption is replaced by native email OTP, so invitation and document emails point at the portal sign-in page rather than signing the customer in on the first click. The statement email panel sends the activity statement only; the API also accepts the open-invoice style, and the invoice panel exposes To and CC but not BCC even though the API accepts it. There is no browser journey through a real SMTP relay.
+
+
+**Stripe Connect.** Connect and Disconnect require the Settings section and
+the company owner role. The staff panel follows the Go company-settings
+owner gate. The Connect action at
+`/{company}/settings/stripe/connect` issues a hashed, short-lived state
+bound to the authenticated owner and company. The browser GET at
+`/stripe/connect/callback` moves the response into a fragment so assets
+load without the code in their referrers. The SPA exchanges it via an
+authenticated POST. The server consumes the state before the exchange,
+rechecks ownership and creates Stripe Clearing, Merchant Processing Fees and
+Card (Stripe). Disconnect clears the local account and pending states. A
+provider permission error during checkout pauses payments and durably queues
+a notice to the current owner. Provider deauthorization removes the current
+link and a stale event cannot clear a newer link.
+
+The portal lists Pay now for customers with an eligible USD balance when
+Stripe is configured. The server scopes checkout to the signed-in portal
+contact and derives an amount from that contact's open invoices. PocketBase
+uses Stripe-hosted Checkout in English, preserving the app CSP. Repeat
+submissions for the same invoice balances reuse the same Stripe idempotency
+key. The local Checkout Session ID commits before the response supplies the
+hosted URL.
+
+`POST /stripe/webhook` limits request bodies to 1 MiB, verifies the original
+bytes with the Connect endpoint secret and a five-minute timestamp tolerance,
+then commits a unique event receipt and its job together. The receipt keeps
+the fields needed for settlement and an original-body hash. The job rechecks
+the account, server-issued Checkout Session and Stripe PaymentIntent. It
+atomically posts the gross receipt (debit Stripe Clearing, credit AR), applies
+up to the currently open USD balance oldest due date first, and leaves any
+remainder on account. The fee has a separate debit to Merchant Processing
+Fees and credit to Stripe Clearing. A job interrupted before or after posting
+can retry without another receipt for the same PaymentIntent. Locked dates
+defer settlement. The receipt email uses the durable outbox. Invoice and
+receipt refund forms display the Stripe Dashboard instruction for Stripe
+source payments and record the ledger refund through the existing workflow.
+
+Server proof uses [Stripe route and posting tests](../internal/web/postingtest/stripe_test.go),
+[provider contract tests](../internal/stripe/client_test.go) and
+[local SMTP tests](../internal/maintenance/stripe_test.go). Five temporary
+Go overlays independently removed webhook signature verification, OAuth user
+binding, webhook account/company lookup restrictions, portal contact
+scoping and the processing enqueue. The corresponding server tests failed
+with the checks removed. Unsigned webhook requests received 200, the other
+owner completed the OAuth state, the foreign account triggered Stripe
+lookups, another contact's invoice raised the charge from 10,000 to 105,000
+cents, and the acknowledged event lacked a queued job. The manifest marks
+the routes implemented.
+
+The full Go suite, vet, formatting check, fresh-volume startup, Vue tests,
+typecheck and production build passed. Both parity checkers passed. The
+Stripe API client, maintenance mail and HTTP posting tests used local fakes.
+Race checks passed for Stripe, maintenance, access, web, HTTP posting and
+ledger. The full ledger race suite took 18m54s with a 40-minute timeout after
+the default ten-minute run timed out during the bank-statement migration
+rollback. The isolated rollback and the rest of the ledger suite also
+passed separately.
+
+Stripe test-mode OAuth, browser Checkout, provider delivery and
+reconciliation against Stripe's reported fee and receipt linkage still need
+a configured test platform and connected account. The server tests also
+simulate payment events arriving after deauthorization. Applying one still
+depends on Stripe permitting the connected-account session and intent reads.
 
 Dashboard, search, navigation and reminders verification: `go build ./...`, `go vet ./...` and `gofmt -l` over the touched Go files were clean. `go test ./... -count=1 -timeout=25m` passed every package, including `internal/ledger` (673.768s), `internal/apiv1` (383.692s), `internal/web/postingtest` (357.868s), `internal/auth` (95.300s) and `migrations` (26.863s). In `web/`, `npm test` passed 91 files / 485 tests, and `npm run typecheck` and `npm run build` passed. `python3 migration/check_parity_manifest.py` passed (`blocked=11, implemented=255, in_progress=170, planned=201, retired=39`) and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`).
 
@@ -1211,3 +1275,27 @@ Verification for the form styles, templates, fields and email work: `go build ./
 - Automated invoice email named the company's first member as the person who enrolled the customer. It now names nobody, still sends when another contact has the same email, and is cancelled for a suspended company or deleted contact.
 - Contact merge left estimates, orders, sales receipts, expenses, purchase orders, vendor credits, payroll, sales reps, bank rules and recurring templates on the deleted contact. `TestContactMergeCoversEveryContactRelation` now enumerates the schema. Two members, two payroll profiles, or two lines of one pay run refuse to merge.
 - Member renewal dates, inactive levels, the suggested recognition amount, the restricted-gift memo and form dates now follow Laravel.
+
+### Invoice settings, company module switches and setup-wizard modules (2026-11-28)
+
+**Invoice settings.** Migration `1795700750` does not touch invoice storage; Laravel's `invoice_settings` collection stays in `companies.settings.invoice_settings`. `internal/companies/invoice_settings.go` and `internal/web/invoice_settings.go` mount `GET`/`PUT /api/lineledger/companies/{slug}/invoice-settings`. GET uses the Settings-section gate of Laravel's `settings.invoices` page; PUT uses `Gate::authorize('update', company)` (Owner/Admin through `company:update`) and takes the existing `companies` staff edit lease in the same transaction. The projection returns Laravel's `InvoiceSetting::defaults()` values merged over the stored keys plus the active income accounts. The save merges only the supplied keys into `invoice_settings`, with explicit `null` clearing the default sales account, and writes the company tax number. Concurrent saves are serialized in-process and stay inside a PocketBase transaction; `accounting_basis`, `mcp`, `reminders` and unknown top-level or invoice keys survive. The default sales account must be an active, non-deleted income account of the same company. `internal/reporting/document_pdf.go` now honours the header toggles (`show_company_name`, `show_legal_name`, `show_company_address`, `show_company_phone`, `show_company_email`, `show_company_website`, `show_tax_number`) and prints the Tax No. line; the line columns, footer and payment instructions already used the stored keys. The invoice send dialog now pre-fills `email_default_message` (or Laravel's fallback sentence) through `email_default_message` in the invoice options payload, which `internal/salesmail` already uses. `internal/ledger/sales_line_tax.go` codes a line with no account from the live default sales account, matching the invoice and sales-receipt forms.
+
+**Module switches.** Migration `1795700750` adds Laravel's eleven remaining `companies.features_*` booleans. New companies created through the API get the Laravel migration defaults (employees, inventory, fixed assets, estimates, sales orders, purchase orders, recurring invoices, recurring bills and budgets on; classes, locations, membership and fundraising off). The setup wizard sends its own choices, with Laravel's General-industry defaults (all offered modules off). Existing companies are backfilled with every switch on so nothing they could use before this migration disappears; the backfill leaves stored class and location line tags untouched. `internal/web/workspace.go` gates the navigation exactly as Laravel's `SidebarNavCatalog` does (employees, inventory, fixed assets, estimates, sales orders, purchase orders, recurring invoices and bills, budgets). `internal/reporting/catalog.go` continues to gate inventory and purchase-order reports. `GET /api/lineledger/companies/{slug}/features` is the read-only switch source for the Vue presentation gates. `SettingsListsView` hides the class, location, asset-category and membership-level entries; the invoice, bill, cheque, deposit, credit memo, estimate, expense, invoice-template, journal, journal-template, purchase-order, recurring-document, recurring-journal, sales-order, sales-receipt and vendor-credit forms hide class/location fields; invoice and credit-memo sales-rep fields hide with Employees. Nothing is blocked server-side when a switch is off, matching Laravel: pages, APIs and existing tags remain reachable. The setup wizard now has an organization/modules step: organization type (US list, no charity), contribution method for non-profits and the twelve Laravel wizard module choices.
+
+**Reimbursement Pay.** The reimbursement options payload now carries `can_pay`, true only when the member holds the Vendors section and that section is enabled. The Vue detail screen hides Pay employee and its form when false; the payment route still refuses, unchanged.
+
+**Contact portal link.** Deliberately not moved on contact merge. Laravel repoints `portal_login_links`, which are single-use hashed magic-link tokens. The port's `portal_contact_links` is a durable company/email → contact-ref grant; repointing the loser's link would give the loser's email address durable access to the survivor's invoices and statements. A conditional move only when the loser's email is already the survivor's email was considered, but the merge already unions the survivor's email and there is no Laravel equivalent to compare against, so the link row is left on the soft-deleted loser and access is refused through the live contact lookup.
+
+Tests: `TestInvoiceSettingsDefaultsMergeValidationAndLease`, `TestInvoiceSettingsConcurrentSavesKeepEveryKey`, `TestCompanyModuleSwitchesGateNavigation`, `TestCompanyModuleSwitchesGateReportCatalog`, `TestCompanyModuleSwitchOffKeepsStoredDimensionTags`, `TestCompanyCreationWizardOrganizationAndModules`, `TestCompanyModuleFeatureMigrationBackfillsExistingCompanies`, `TestInvoiceLineUsesConfiguredDefaultSalesAccount`, the extended `TestEmployeeReimbursementRoutesLifecycleAndSection` and `TestInvoiceDetailApplicationsAndRefund`, and the extended `TestCompanySetupOptionsAreUSOnly`. Vue coverage: `InvoiceSettingsView.test.ts` (4), `CompanySettingsView.test.ts` (module fieldset), `CompanySetupView.test.ts` (organization/contribution/modules), `SettingsListsView.test.ts` (tab gates), `InvoicesView.test.ts` (field gates and default send message) and `ReimbursementsView.test.ts` (hidden Pay).
+
+Not matched or uncertain: the invoice settings screen does not expose `show_template` as a checkbox because Laravel's screen does not either; the value is stored, returned and honoured by the invoice template picker. The US company-settings organization-type picker still lists Charity inherited from the earlier port even though Laravel hides it outside Canada; it is not offered by the new wizard. The company-settings Features section now hides the Employees/Inventory/Fundraising switches when the site operator disables that section, matching Laravel. The PDF does not print a legal name when the company has none and does not carry Laravel's separate document-locale header. The Laravel wizard also asks industry and chart selection; those remain unported.
+
+Verification: `gofmt -l cmd internal migrations` is empty, `go vet ./...` exited 0, and `go test ./... -count=1 -timeout=40m` exited 0 for every package, including `cmd/lineledger`, `internal/web/postingtest` and `migrations`. `go test ./cmd/lineledger -run TestServeStartsOnAFreshVolume` exited 0. In `web/`, `npm test` passed 100 files / 535 tests, and `npm run typecheck` and `npm run build` exited 0. `python3 migration/check_parity_manifest.py` passed with `Rows: blocked=3, implemented=343, in_progress=168, planned=123, retired=39; release_blockers=626; unique_keys=676; planned_tests=676; fixtures=19`, and `python3 migration/check_schema_map.py` passed (`158 tables, 144 models, 63 mapped posting columns`). The first full Go run saw one failure in the concurrent agent's Stripe posting test; after that agent's next save the test passed alone and the final full run was clean.
+
+### Review of the Stripe and settings round (2026-11-28)
+
+- The invoice settings screen saved a tax number, and offered switches for legal name, phone, email and website, but none of the five fields existed, so the number was discarded. Migration `1795700749` adds them, company settings edits them, and `TestCompanyDetailsSaveAndPrint` checks that each saves, prints and hides.
+- The Tax column printed for companies that never saved invoice settings although Laravel and the screen say off. It now follows Laravel. Charity is no longer offered for US companies.
+- A Stripe event for a suspended company was stored without a job and could never be replayed, and a payment was dropped if its Stripe account had since been linked to another company. The server-issued checkout now names the tenant first.
+- A payment whose fee Stripe had not published yet was recorded without its fee journal, as in Laravel. It now waits up to six attempts and then records the payment without a fee. The API version is pinned.
+- Added tests for copied metadata, invoices outside the checkout, reconnection during session creation and a state spent by a failed exchange; each check's removal fails a test.

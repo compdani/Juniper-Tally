@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
@@ -58,6 +59,8 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
@@ -718,6 +721,7 @@ onMounted(loadInitial)
         >
           <div class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
             <select
+              v-if="companyFeatures.enabled('features_classes')"
               v-model.number="line.class_id"
               data-testid="bill-line-class"
               class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
@@ -729,6 +733,7 @@ onMounted(loadInitial)
               </option>
             </select>
             <select
+              v-if="companyFeatures.enabled('features_locations')"
               v-model.number="line.location_id"
               data-testid="bill-line-location"
               class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"

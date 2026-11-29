@@ -28,11 +28,11 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Run `govulncheck ./cmd/lineledger` in CI (the `vulnerabilities` job of `migration-parity.yml`). Not yet run on GitHub.
 - [x] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF, together with `ship_date`, `ship_via`, `fob` and `tracking_no`. An edit that omits the message preserves it, so a message set through MCP is not erased.
 - [x] Review each MCP read tool's query for company scope and soft deletes. `internal/web/postingtest/neighbour_test.go` copies a company's books into a second company and requires identical MCP and report answers; `foreign_records_test.go` gives an empty company another company's ids. `list-invoices` labels foreign amounts as home currency, as Laravel does.
-- [ ] Company settings still lack the other module switches of `companies.edit` (inventory, estimates, orders, classes, locations, budgets and so on), and the setup wizard does not ask for modules. Membership, fundraising, the contribution method, funds and the organization type are on the settings screen.
-- [ ] Build the invoice settings screen (`web.settings.invoices`). `show_template`, the email sender and the default message are read but have no editor.
+- [x] Company settings expose every remaining module switch of `companies.edit` (employees, inventory, fixed assets, estimates, sales orders, purchase orders, recurring invoices and bills, classes, locations, budgets), and the setup wizard asks for the organization type, contribution method and Laravel's twelve module choices. Existing companies are backfilled with every switch on so nothing they could use disappears; new API companies use the migration defaults. Navigation, reports, settings lists and the optional class/location/employee form fields follow the switches, while server routes and stored tags stay intact (Laravel only hides UI).
+- [x] Invoice settings screen (`web.settings.invoices`) at the Laravel URL with the Settings-section read gate, owner/admin save gate and company edit lease. Every screen field is editable, `show_template` is stored and honoured, the email sender and default message feed the send dialog and `internal/salesmail`, payment instructions reach the portal, and the default sales account must be a live same-company income account. Saves merge `companies.settings.invoice_settings` without dropping other keys and are serialized under concurrent writes.
 - [ ] The airy invoice layout is a spacing variant, not a port of Laravel's separate design, and automated invoice email is plain text with the PDF.
-- [ ] After a contact merge, the merged contact's portal link is not moved. The survivor is enrolled on its next send.
-- [ ] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
+- [x] After a contact merge, the merged contact's portal link is deliberately not moved, because it is lasting access for the old address. The survivor is enrolled on its next send.
+- [x] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
 - [x] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
 - [x] Bring the parity manifest up to date. Mark rows already backed by tests as `in_progress` or `implemented` with `tests.link`. The gaps known at that pass included the Vue invoices, bills, payroll, inventory, assets, tax, contacts and QuickBooks wizard routes, plus the staff APIs in `internal/web/*.go`; later tiers closed most of them and each row now carries its own status.
 - [x] Refresh the "Implementation status" table in the migration plan. Rows 30–39 and 50–56 don't reflect Phase 3–4 progress.
@@ -204,7 +204,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 
 ## 12. Portals, public pages and completion (item 40)
 
-- [x] Customer portal: invoices, statements and PDFs (`web.portal.*` 9, `export.statement-portal-pdf`, `export.document-portal-invoice-pdf`). Online card payments stay blocked on the separate Stripe Connect task; the portal omits every Pay now action until `payments_enabled` is true.
+- [x] Customer portal: invoices, statements and PDFs (`web.portal.*` 9, `export.statement-portal-pdf`, `export.document-portal-invoice-pdf`). Pay now is available for eligible USD balances when `payments_enabled` is true.
 - [ ] 36 public docs and manual pages, the welcome and home pages, and the CSP report endpoint (`web.docs.*`, `web.welcome`, `web.csp-report`).
 - [x] Public docs render tables, figures and callouts from the Blade source. An authenticated `/` sends a single-company member to that dashboard and a multi-company member to the picker; Laravel's session current-company choice is not in `/me` yet, so the home row stays `in_progress`. `/welcome` still waits on company setup.
 - [ ] Bilingual notification copy and support tickets.
@@ -218,7 +218,9 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] **Durable jobs and outbox framework:** lock `ll_jobs`, `ll_job_runs`, `ll_outbox` and `ll_ingress_events` and add dedupe, fenced leases, attempts, delivery receipts and missed-window catch-up.
 - [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
 - [ ] Operator email alerts for failed jobs and the security monitor.
-- [ ] **Stripe Connect:** onboarding, webhooks with durable receipts, and payment application (`web.stripe.*`; `fixtures.portal-customer`).
+- [x] **Stripe Connect:** owner onboarding and disconnect, signed webhooks with durable receipts, USD portal Checkout and ledger posting (`web.settings.stripe.*`, `web.stripe.*`, `web.portal.pay`).
+- [ ] The setup wizard does not ask for industry or chart, and Laravel's industry choice presets the modules.
+- [ ] Rehearse Stripe Connect in test mode (confirm the pinned API version, when the fee becomes available, and that a late event after deauthorization can still be read) and reconcile a hosted Checkout, its PaymentIntent, fee and recorded receipt (`fixtures.portal-customer`).
 - [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [ ] **Operator CLI:** tenant backup export/import/restore, audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
 - [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).

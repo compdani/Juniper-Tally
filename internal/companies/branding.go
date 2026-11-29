@@ -85,7 +85,7 @@ func (s *Service) UpdateBranding(ctx context.Context, actor *access.Principal, s
 				return err
 			}
 		}
-		settings = companySettingsView(company)
+		settings = companySettingsView(txApp, company)
 		return nil
 	})
 	return settings, err
@@ -141,7 +141,7 @@ func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principa
 				return err
 			}
 		}
-		settings = companySettingsView(company)
+		settings = companySettingsView(txApp, company)
 		return nil
 	})
 	return settings, err
@@ -183,7 +183,7 @@ func (s *Service) DeleteBrandingLogo(ctx context.Context, actor *access.Principa
 				return err
 			}
 		}
-		settings = companySettingsView(company)
+		settings = companySettingsView(txApp, company)
 		return nil
 	})
 	return settings, err

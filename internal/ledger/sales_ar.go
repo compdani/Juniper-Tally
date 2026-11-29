@@ -265,6 +265,7 @@ type CustomerReceiptResult struct {
 	ReceiptDate         string                    `json:"receipt_date"`
 	DepositToAccountID  int64                     `json:"deposit_to_account_id"`
 	PaymentMethodID     int64                     `json:"payment_method_id,omitempty"`
+	StripeSource        bool                      `json:"stripe_source,omitempty"`
 	Reference           string                    `json:"reference"`
 	AmountCents         Cents                     `json:"amount_cents"`
 	RefundedCents       Cents                     `json:"refunded_cents"`
@@ -1044,6 +1045,10 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 			return fmt.Errorf("%w: deposit_to_account %d not found", ErrInvalidDocument, input.DepositToAccountID)
 		}
 
+		// A staff receipt may keep a saved clearing or import account.
+		// New selections use the same bank/Undeposited Funds rule as v1.
+		depositSubtype := depositAcc.GetString("subtype")
+		restrictedDeposit := actor.IsStaff() && depositSubtype != "bank" && depositSubtype != "undeposited_funds"
 		var rec *core.Record
 		var previousInvoiceIDs []string
 		recNo := strings.TrimSpace(input.ReceiptNo)
@@ -1054,6 +1059,9 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 			}
 			if isRecordSoftDeleted(rec) {
 				return ErrDocumentNotFound
+			}
+			if restrictedDeposit && rec.GetString("deposit_to_account") != depositAcc.Id {
+				return fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
 			}
 			switch rec.GetString("status") {
 			case "voided":
@@ -1077,6 +1085,9 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 				return fmt.Errorf("clear receipt applications: %w", err)
 			}
 		} else {
+			if restrictedDeposit {
+				return fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
+			}
 			col, err := txApp.FindCollectionByNameOrId(CollectionCustomerReceipts)
 			if err != nil {
 				return err
@@ -2391,6 +2402,7 @@ func loadCustomerReceiptResultInTx(txApp core.App, companyID string, rec *core.R
 		ReceiptDate:         rec.GetString("receipt_date"),
 		DepositToAccountID:  depPubID,
 		PaymentMethodID:     lookupRecordPublicID(txApp, "payment_methods", rec.GetString("payment_method")),
+		StripeSource:        rec.GetString("stripe_payment_intent_id") != "",
 		Reference:           rec.GetString("reference"),
 		AmountCents:         Cents(int64(rec.GetFloat("amount_cents"))),
 		RefundedCents:       Cents(refunded),

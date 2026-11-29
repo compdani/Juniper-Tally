@@ -64,6 +64,7 @@ async function mountDashboard(api: PortalApi) {
     history: createMemoryHistory(),
     routes: [
       { path: '/pay/:company', name: 'customer-home', component: { template: '<div />' } },
+      { path: '/pay/:company/pay', name: 'customer-pay', component: { template: '<div />' } },
       { path: '/pay/:company/invoices/:invoice', name: 'customer-invoice', component: { template: '<div />' } },
       { path: '/pay/:company/statement', name: 'customer-statement', component: { template: '<div />' } },
     ],
@@ -82,6 +83,13 @@ async function mountDashboard(api: PortalApi) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('portal dashboard', () => {
+  it('links to Pay now for a connected account with a USD balance', async () => {
+    const fake = makeApi({ ...listResponse(), payments_enabled: true, payable_cents: 7000 })
+    const wrapper = await mountDashboard(fake.api)
+
+    expect(wrapper.get('[data-testid="portal-pay-now"]').attributes('href')).toBe('/pay/acme/pay')
+  })
+
   it('greets the customer and shows the total due with open invoices', async () => {
     const fake = makeApi()
     const wrapper = await mountDashboard(fake.api)

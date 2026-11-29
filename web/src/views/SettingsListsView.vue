@@ -7,6 +7,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
 import { inventoryApi, type InventoryApi } from '@/inventory/api'
@@ -56,6 +57,7 @@ const router = useRouter()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const companyFeatures = useCompanyFeatures(slug)
 
 const tabs: { kind: ReferenceListKind; labelKey: string }[] = [
   { kind: 'payment-terms', labelKey: 'listsPaymentTerms' },
@@ -87,6 +89,15 @@ function initialKind(): ReferenceListKind {
     ? (requested as ReferenceListKind)
     : 'payment-terms'
 }
+
+const visibleTabs = computed(() =>
+  tabs.filter((tab) => {
+    if (tab.kind === 'classifications') return companyFeatures.enabled('features_classes')
+    if (tab.kind === 'locations') return companyFeatures.enabled('features_locations')
+    if (tab.kind === 'asset-categories') return companyFeatures.enabled('features_fixed_assets')
+    return true
+  }),
+)
 
 const active = ref<ReferenceListKind>(initialKind())
 const rows = ref<Row[]>([])
@@ -508,13 +519,18 @@ watch(
     if (typeof tab !== 'string' || tab === active.value) {
       return
     }
-    if (tabs.some((entry) => entry.kind === tab)) {
+    if (visibleTabs.value.some((entry) => entry.kind === tab)) {
       void select(tab as ReferenceListKind)
     }
   },
 )
 
 onMounted(async () => {
+  void companyFeatures.load().then(async () => {
+    if (!visibleTabs.value.some((tab) => tab.kind === active.value)) {
+      await select(visibleTabs.value[0]?.kind ?? 'payment-terms')
+    }
+  })
   await load()
   await loadAccounts()
 })
@@ -539,6 +555,7 @@ onMounted(async () => {
         {{ t('listsNew') }}
       </button>
       <a
+        v-if="companyFeatures.enabled('features_membership')"
         :href="`/${slug}/settings/lists/membership-levels`"
         class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium"
         data-testid="membership-levels-link"
@@ -572,7 +589,7 @@ onMounted(async () => {
 
     <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="list-tabs">
       <button
-        v-for="tab in tabs"
+        v-for="tab in visibleTabs"
         :key="tab.kind"
         type="button"
         role="tab"

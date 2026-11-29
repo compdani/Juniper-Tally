@@ -21,7 +21,10 @@ import (
 	"github.com/compdani/lineledger/internal/reporting"
 )
 
-const invoiceDefaultMessage = "Please find your invoice attached. You can view and pay it online using the button below."
+// DefaultInvoiceMessage is Laravel's fallback intro for an invoice email.
+const DefaultInvoiceMessage = "Please find your invoice attached. You can view and pay it online using the button below."
+
+const invoiceDefaultMessage = DefaultInvoiceMessage
 
 var (
 	// ErrRecipientMissing means the composed message has no primary recipient.

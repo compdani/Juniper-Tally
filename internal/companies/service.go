@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/mail"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,16 +67,31 @@ func New(app core.App, authorizer *access.Access) *Service {
 
 // CreateInput is the company creation command body.
 type CreateInput struct {
-	Name                 string `json:"name"`
-	Country              string `json:"country,omitempty"`
-	Region               string `json:"region,omitempty"`
-	CurrencyCode         string `json:"currency_code,omitempty"`
-	FiscalYearStartMonth *int   `json:"fiscal_year_start_month,omitempty"`
-	Timezone             string `json:"timezone,omitempty"`
-	AccountingBasis      string `json:"accounting_basis,omitempty"`
-	StartMode            string `json:"start_mode,omitempty"`
-	ImportMode           string `json:"import_mode,omitempty"`
-	StartDate            string `json:"start_date,omitempty"`
+	Name                      string  `json:"name"`
+	Country                   string  `json:"country,omitempty"`
+	Region                    string  `json:"region,omitempty"`
+	CurrencyCode              string  `json:"currency_code,omitempty"`
+	FiscalYearStartMonth      *int    `json:"fiscal_year_start_month,omitempty"`
+	Timezone                  string  `json:"timezone,omitempty"`
+	AccountingBasis           string  `json:"accounting_basis,omitempty"`
+	StartMode                 string  `json:"start_mode,omitempty"`
+	ImportMode                string  `json:"import_mode,omitempty"`
+	StartDate                 string  `json:"start_date,omitempty"`
+	OrganizationType          *string `json:"organization_type,omitempty"`
+	ContributionMethod        *string `json:"contribution_method,omitempty"`
+	FeaturesEmployees         *bool   `json:"features_employees,omitempty"`
+	FeaturesInventory         *bool   `json:"features_inventory,omitempty"`
+	FeaturesFixedAssets       *bool   `json:"features_fixed_assets,omitempty"`
+	FeaturesEstimates         *bool   `json:"features_estimates,omitempty"`
+	FeaturesSalesOrders       *bool   `json:"features_sales_orders,omitempty"`
+	FeaturesPurchaseOrders    *bool   `json:"features_purchase_orders,omitempty"`
+	FeaturesRecurringInvoices *bool   `json:"features_recurring_invoices,omitempty"`
+	FeaturesRecurringBills    *bool   `json:"features_recurring_bills,omitempty"`
+	FeaturesClasses           *bool   `json:"features_classes,omitempty"`
+	FeaturesLocations         *bool   `json:"features_locations,omitempty"`
+	FeaturesBudgets           *bool   `json:"features_budgets,omitempty"`
+	FeaturesMembership        *bool   `json:"features_membership,omitempty"`
+	FeaturesFundraising       *bool   `json:"features_fundraising,omitempty"`
 }
 
 // CompanyView is the compact company projection returned to the setup screens.
@@ -102,35 +119,70 @@ type CreatedCompany struct {
 // Settings is the company settings screen projection.
 type Settings struct {
 	CompanyView
-	LockDate            string `json:"lock_date"`
-	WarnDate            string `json:"warn_date"`
-	AgenticWrites       bool   `json:"agentic_writes"`
-	OrganizationType    string `json:"organization_type"`
-	ContributionMethod  string `json:"contribution_method"`
-	FeaturesMembership  bool   `json:"features_membership"`
-	FeaturesFundraising bool   `json:"features_fundraising"`
-	FeaturesFunds       bool   `json:"features_funds"`
-	MCPWritesAvailable  bool   `json:"mcp_writes_available"`
+	LockDate                  string          `json:"lock_date"`
+	WarnDate                  string          `json:"warn_date"`
+	AgenticWrites             bool            `json:"agentic_writes"`
+	OrganizationType          string          `json:"organization_type"`
+	ContributionMethod        string          `json:"contribution_method"`
+	FeaturesEmployees         bool            `json:"features_employees"`
+	FeaturesInventory         bool            `json:"features_inventory"`
+	FeaturesFixedAssets       bool            `json:"features_fixed_assets"`
+	FeaturesEstimates         bool            `json:"features_estimates"`
+	FeaturesSalesOrders       bool            `json:"features_sales_orders"`
+	FeaturesPurchaseOrders    bool            `json:"features_purchase_orders"`
+	FeaturesRecurringInvoices bool            `json:"features_recurring_invoices"`
+	FeaturesRecurringBills    bool            `json:"features_recurring_bills"`
+	FeaturesClasses           bool            `json:"features_classes"`
+	FeaturesLocations         bool            `json:"features_locations"`
+	FeaturesBudgets           bool            `json:"features_budgets"`
+	FeaturesMembership        bool            `json:"features_membership"`
+	FeaturesFundraising       bool            `json:"features_fundraising"`
+	FeaturesFunds             bool            `json:"features_funds"`
+	MCPWritesAvailable        bool            `json:"mcp_writes_available"`
+	LegalName                 string          `json:"legal_name"`
+	Phone                     string          `json:"phone"`
+	Email                     string          `json:"email"`
+	Website                   string          `json:"website"`
+	AddressLine1              string          `json:"address_line1"`
+	AddressCity               string          `json:"address_city"`
+	Sections                  map[string]bool `json:"sections"`
 	BrandingFields
 }
 
 // UpdateInput is a settings save. Omitted fields keep their stored value.
 type UpdateInput struct {
-	Name                 *string `json:"name"`
-	Region               *string `json:"region"`
-	CurrencyCode         *string `json:"currency_code"`
-	FiscalYearStartMonth *int    `json:"fiscal_year_start_month"`
-	Timezone             *string `json:"timezone"`
-	AccountingBasis      *string `json:"accounting_basis"`
-	LockDate             *string `json:"lock_date"`
-	WarnDate             *string `json:"warn_date"`
-	AgenticWrites        *bool   `json:"agentic_writes"`
-	OrganizationType     *string `json:"organization_type"`
-	ContributionMethod   *string `json:"contribution_method"`
-	FeaturesMembership   *bool   `json:"features_membership"`
-	FeaturesFundraising  *bool   `json:"features_fundraising"`
-	FeaturesFunds        *bool   `json:"features_funds"`
-	ExpectedUpdated      string  `json:"expected_updated"`
+	Name                      *string `json:"name"`
+	Region                    *string `json:"region"`
+	CurrencyCode              *string `json:"currency_code"`
+	FiscalYearStartMonth      *int    `json:"fiscal_year_start_month"`
+	Timezone                  *string `json:"timezone"`
+	AccountingBasis           *string `json:"accounting_basis"`
+	LockDate                  *string `json:"lock_date"`
+	WarnDate                  *string `json:"warn_date"`
+	AgenticWrites             *bool   `json:"agentic_writes"`
+	OrganizationType          *string `json:"organization_type"`
+	ContributionMethod        *string `json:"contribution_method"`
+	FeaturesEmployees         *bool   `json:"features_employees"`
+	FeaturesInventory         *bool   `json:"features_inventory"`
+	FeaturesFixedAssets       *bool   `json:"features_fixed_assets"`
+	FeaturesEstimates         *bool   `json:"features_estimates"`
+	FeaturesSalesOrders       *bool   `json:"features_sales_orders"`
+	FeaturesPurchaseOrders    *bool   `json:"features_purchase_orders"`
+	FeaturesRecurringInvoices *bool   `json:"features_recurring_invoices"`
+	FeaturesRecurringBills    *bool   `json:"features_recurring_bills"`
+	FeaturesClasses           *bool   `json:"features_classes"`
+	FeaturesLocations         *bool   `json:"features_locations"`
+	FeaturesBudgets           *bool   `json:"features_budgets"`
+	FeaturesMembership        *bool   `json:"features_membership"`
+	FeaturesFundraising       *bool   `json:"features_fundraising"`
+	FeaturesFunds             *bool   `json:"features_funds"`
+	LegalName                 *string `json:"legal_name"`
+	Phone                     *string `json:"phone"`
+	Email                     *string `json:"email"`
+	Website                   *string `json:"website"`
+	AddressLine1              *string `json:"address_line1"`
+	AddressCity               *string `json:"address_city"`
+	ExpectedUpdated           string  `json:"expected_updated"`
 }
 
 // LeaseHook lets the staff adapter take and release the company edit lease in
@@ -146,15 +198,18 @@ var companySettingsAuthOptions = access.CompanyAuthOptions{
 }
 
 type normalizedCreate struct {
-	Name         string
-	Region       string
-	CurrencyCode string
-	FiscalMonth  int
-	Timezone     string
-	Basis        string
-	StartMode    string
-	ImportMode   string
-	StartDate    string
+	Name               string
+	Region             string
+	CurrencyCode       string
+	FiscalMonth        int
+	Timezone           string
+	Basis              string
+	StartMode          string
+	ImportMode         string
+	StartDate          string
+	OrganizationType   string
+	ContributionMethod string
+	Features           map[string]bool
 }
 
 // Create creates a US company, makes the creator owner, and seeds the Laravel
@@ -316,7 +371,53 @@ func normalizeCreate(input CreateInput) (normalizedCreate, *ValidationError) {
 	if len(validation.Fields) > 0 {
 		return normalizedCreate{}, validation
 	}
+
+	out.OrganizationType = strings.TrimSpace(strings.ToLower(pointerString(input.OrganizationType)))
+	if out.OrganizationType != "" && !slices.Contains(usOrganizationTypes, out.OrganizationType) {
+		validation.add("organization_type", "Choose a listed organization type.")
+	}
+	contributionMethod := strings.TrimSpace(strings.ToLower(pointerString(input.ContributionMethod)))
+	if contributionMethod != "" && contributionMethod != "deferral" && contributionMethod != "restricted_fund" {
+		validation.add("contribution_method", "The contribution method is invalid for this company.")
+	}
+	if isNonprofitOrganizationType(out.OrganizationType) {
+		if contributionMethod == "" {
+			contributionMethod = "deferral"
+		}
+		out.ContributionMethod = contributionMethod
+	}
+
+	out.Features = DefaultModuleFeatures()
+	for key, value := range map[string]*bool{
+		FeatureEmployees:         input.FeaturesEmployees,
+		FeatureInventory:         input.FeaturesInventory,
+		FeatureFixedAssets:       input.FeaturesFixedAssets,
+		FeatureEstimates:         input.FeaturesEstimates,
+		FeatureSalesOrders:       input.FeaturesSalesOrders,
+		FeaturePurchaseOrders:    input.FeaturesPurchaseOrders,
+		FeatureRecurringInvoices: input.FeaturesRecurringInvoices,
+		FeatureRecurringBills:    input.FeaturesRecurringBills,
+		FeatureClasses:           input.FeaturesClasses,
+		FeatureLocations:         input.FeaturesLocations,
+		FeatureBudgets:           input.FeaturesBudgets,
+		FeatureMembership:        input.FeaturesMembership,
+		FeatureFundraising:       input.FeaturesFundraising,
+	} {
+		if value != nil {
+			out.Features[key] = *value
+		}
+	}
+	if len(validation.Fields) > 0 {
+		return normalizedCreate{}, validation
+	}
 	return out, nil
+}
+
+func pointerString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Record, error) {
@@ -349,6 +450,16 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 	record.Set("currency_code", norm.CurrencyCode)
 	record.Set("fiscal_year_start_month", norm.FiscalMonth)
 	record.Set("timezone", norm.Timezone)
+	record.Set("organization_type", norm.OrganizationType)
+	if norm.ContributionMethod != "" {
+		record.Set("contribution_method", norm.ContributionMethod)
+	}
+	applyDefaultModuleFeatures(record)
+	for key, value := range norm.Features {
+		if record.Collection().Fields.GetByName(key) != nil {
+			record.Set(key, value)
+		}
+	}
 	record.Set("setup_completed_at", time.Now().UTC())
 	record.Set("settings", settings)
 	if err := txApp.Save(record); err != nil {
@@ -604,7 +715,7 @@ func (s *Service) GetSettings(ctx context.Context, actor *access.Principal, slug
 		if err != nil {
 			return err
 		}
-		settings = companySettingsView(tenant.Company)
+		settings = companySettingsView(txApp, tenant.Company)
 		return nil
 	})
 	return settings, err
@@ -648,7 +759,7 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 				return err
 			}
 		}
-		settings = companySettingsView(updated)
+		settings = companySettingsView(txApp, updated)
 		return nil
 	})
 	return settings, err
@@ -778,11 +889,58 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 		mcp["agentic_writes"] = *input.AgenticWrites
 		settings["mcp"] = mcp
 	}
+	if err := applyDetails(company, settings, input); err != nil {
+		return nil, err
+	}
 	company.Set("settings", settings)
 	if err := applyModules(txApp, company, input); err != nil {
 		return nil, err
 	}
 	return company, nil
+}
+
+// applyDetails saves the contact details of companies.edit, which print at the
+// top of every document. The street and city live in settings, where the
+// document renderer reads them.
+func applyDetails(company *core.Record, settings map[string]any, input UpdateInput) error {
+	validation := &ValidationError{Fields: map[string][]string{}}
+	for _, field := range []struct {
+		name   string
+		value  *string
+		limit  int
+		nested bool
+	}{
+		{"legal_name", input.LegalName, 255, false}, {"phone", input.Phone, 50, false}, {"email", input.Email, 255, false},
+		{"website", input.Website, 255, false}, {"address_line1", input.AddressLine1, 255, true}, {"address_city", input.AddressCity, 255, true},
+	} {
+		if field.value == nil {
+			continue
+		}
+		value := strings.TrimSpace(*field.value)
+		if len([]rune(value)) > field.limit {
+			validation.add(field.name, fmt.Sprintf("This field must not be greater than %d characters.", field.limit))
+			continue
+		}
+		if field.name == "email" && value != "" {
+			if parsed, err := mail.ParseAddress(value); err != nil || parsed.Address != value {
+				validation.add("email", "Enter a valid email address.")
+			}
+		}
+		if field.name == "website" && value != "" {
+			if parsed, err := url.Parse(value); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+				validation.add("website", "Enter a valid URL.")
+			}
+		}
+		if field.nested {
+			settings[field.name] = value
+		} else {
+			company.Set(field.name, value)
+		}
+	}
+	if len(validation.Fields) > 0 {
+		return validation
+	}
+	return nil
 }
 
 // applyModules saves the module switches of Laravel's companies.edit page. The
@@ -794,7 +952,7 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 		switch {
 		case company.GetString("organization_type") != "":
 			validation.add("organization_type", "The organization type is set once and cannot be changed.")
-		case !slices.Contains([]string{"sole_proprietorship", "partnership", "corporation", "club", "non_profit", "charity", "other"}, *input.OrganizationType):
+		case !slices.Contains(usOrganizationTypes, *input.OrganizationType):
 			validation.add("organization_type", "Choose a listed organization type.")
 		}
 	}
@@ -816,7 +974,22 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 	if input.ContributionMethod != nil {
 		company.Set("contribution_method", *input.ContributionMethod)
 	}
-	for field, value := range map[string]*bool{"features_membership": input.FeaturesMembership, "features_fundraising": input.FeaturesFundraising, "features_funds": input.FeaturesFunds} {
+	for field, value := range map[string]*bool{
+		FeatureEmployees:         input.FeaturesEmployees,
+		FeatureInventory:         input.FeaturesInventory,
+		FeatureFixedAssets:       input.FeaturesFixedAssets,
+		FeatureEstimates:         input.FeaturesEstimates,
+		FeatureSalesOrders:       input.FeaturesSalesOrders,
+		FeaturePurchaseOrders:    input.FeaturesPurchaseOrders,
+		FeatureRecurringInvoices: input.FeaturesRecurringInvoices,
+		FeatureRecurringBills:    input.FeaturesRecurringBills,
+		FeatureClasses:           input.FeaturesClasses,
+		FeatureLocations:         input.FeaturesLocations,
+		FeatureBudgets:           input.FeaturesBudgets,
+		FeatureMembership:        input.FeaturesMembership,
+		FeatureFundraising:       input.FeaturesFundraising,
+		FeatureFunds:             input.FeaturesFunds,
+	} {
 		if value != nil {
 			company.Set(field, *value)
 		}
@@ -842,20 +1015,43 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 	return txApp.Save(fund)
 }
 
-func companySettingsView(company *core.Record) Settings {
+func companySettingsView(app core.App, company *core.Record) Settings {
 	view := companyView(company)
+	sections := map[string]bool{}
+	for _, section := range []auth.Section{auth.SectionEmployees, auth.SectionInventory, auth.SectionFundraising} {
+		enabled, err := access.SectionEnabled(app, company, section)
+		sections[string(section)] = err == nil && enabled
+	}
 	return Settings{
-		CompanyView:         view,
-		LockDate:            strings.TrimSpace(company.GetString("lock_date")),
-		WarnDate:            strings.TrimSpace(company.GetString("warn_date")),
-		BrandingFields:      brandingFields(company),
-		AgenticWrites:       CompanyMCPWritesEnabled(company),
-		OrganizationType:    company.GetString("organization_type"),
-		ContributionMethod:  company.GetString("contribution_method"),
-		FeaturesMembership:  company.GetBool("features_membership"),
-		FeaturesFundraising: company.GetBool("features_fundraising"),
-		FeaturesFunds:       company.GetBool("features_funds"),
-		MCPWritesAvailable:  MCPWritesOperatorEnabled(),
+		Sections:                  sections,
+		LegalName:                 company.GetString("legal_name"),
+		Phone:                     company.GetString("phone"),
+		Email:                     company.GetString("email"),
+		Website:                   company.GetString("website"),
+		AddressLine1:              stringSetting(invoiceSettingsDocument(company), "address_line1"),
+		AddressCity:               stringSetting(invoiceSettingsDocument(company), "address_city"),
+		CompanyView:               view,
+		LockDate:                  strings.TrimSpace(company.GetString("lock_date")),
+		WarnDate:                  strings.TrimSpace(company.GetString("warn_date")),
+		BrandingFields:            brandingFields(company),
+		AgenticWrites:             CompanyMCPWritesEnabled(company),
+		OrganizationType:          company.GetString("organization_type"),
+		ContributionMethod:        company.GetString("contribution_method"),
+		FeaturesEmployees:         company.GetBool(FeatureEmployees),
+		FeaturesInventory:         company.GetBool(FeatureInventory),
+		FeaturesFixedAssets:       company.GetBool(FeatureFixedAssets),
+		FeaturesEstimates:         company.GetBool(FeatureEstimates),
+		FeaturesSalesOrders:       company.GetBool(FeatureSalesOrders),
+		FeaturesPurchaseOrders:    company.GetBool(FeaturePurchaseOrders),
+		FeaturesRecurringInvoices: company.GetBool(FeatureRecurringInvoices),
+		FeaturesRecurringBills:    company.GetBool(FeatureRecurringBills),
+		FeaturesClasses:           company.GetBool(FeatureClasses),
+		FeaturesLocations:         company.GetBool(FeatureLocations),
+		FeaturesBudgets:           company.GetBool(FeatureBudgets),
+		FeaturesMembership:        company.GetBool(FeatureMembership),
+		FeaturesFundraising:       company.GetBool(FeatureFundraising),
+		FeaturesFunds:             company.GetBool(FeatureFunds),
+		MCPWritesAvailable:        MCPWritesOperatorEnabled(),
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/stripe"
 )
 
 const (
@@ -26,7 +27,11 @@ const (
 
 // RegisterTaxAndPortalRoutes mounts staff sales tax routes plus the
 // customer and employee portal self-service projections.
-func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service, payments ...*stripe.Service) {
+	var paymentService *stripe.Service
+	if len(payments) > 0 {
+		paymentService = payments[0]
+	}
 	r.GET(taxAgenciesPath, func(e *core.RequestEvent) error {
 		return listTaxAgencies(e, policy)
 	})
@@ -51,7 +56,7 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 	r.POST(taxReturnsPath+"/{id}/actions/void", func(e *core.RequestEvent) error {
 		return voidTaxReturn(e, policy, service)
 	})
-	registerPortalRoutes(r, policy)
+	registerPortalRoutes(r, policy, paymentService)
 	r.GET(portalEmployeePayStubsPath, func(e *core.RequestEvent) error {
 		return portalEmployeePayStubs(e, policy)
 	})

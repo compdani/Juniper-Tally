@@ -102,8 +102,12 @@ watch(() => [props.slug, invoiceID.value], load)
             :filename="`invoice-${invoice.invoice_no}.pdf`"
             testid="portal-invoice-pdf"
           />
-          <!-- Pay now is omitted until a payment integration reports payments_enabled. -->
-          <span v-if="invoice.payments_enabled && invoice.balance_cents > 0" class="hidden" data-testid="portal-invoice-pay" />
+          <RouterLink
+            v-if="invoice.payments_enabled && invoice.open"
+            :to="{ name: 'customer-pay', params: { company: slug } }"
+            class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+            data-testid="portal-invoice-pay"
+          >Pay now</RouterLink>
         </div>
       </div>
 

@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
@@ -63,6 +64,8 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const routeID = computed(() => {
@@ -854,14 +857,14 @@ async function deleteEstimate(): Promise<void> {
                 <span>{{ t('estimatesLineDiscount') }}</span>
                 <input v-model="line.discount_pct" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-discount' : undefined" />
               </label>
-              <label class="block text-xs">
+              <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                 <span>{{ t('documentLineClass') }}</span>
                 <select v-model.number="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-class' : undefined">
                   <option :value="null">{{ t('documentLineNone') }}</option>
                   <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                 </select>
               </label>
-              <label class="block text-xs">
+              <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
                 <span>{{ t('documentLineLocation') }}</span>
                 <select v-model.number="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-location' : undefined">
                   <option :value="null">{{ t('documentLineNone') }}</option>

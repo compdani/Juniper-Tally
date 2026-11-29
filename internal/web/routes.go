@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -37,7 +39,7 @@ func RegisterHealthRoutes(r *router.Router[*core.RequestEvent], liveness, readin
 // RegisterSPA mounts the strict SPA handler as the router's GET catch-all. It
 // must be called after the application has confirmed that built assets exist.
 // Native PocketBase routes remain more specific and therefore still win.
-func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS) error {
+func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS, stripeConnect ...func(*core.RequestEvent) error) error {
 	handler, err := NewSPAHandler(fsys)
 	if err != nil {
 		return err
@@ -47,7 +49,36 @@ func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS) error {
 		return errors.New("web: an SPA catch-all route is already registered")
 	}
 
-	r.GET("/{path...}", apis.WrapStdHandler(handler)).
+	// Move the OAuth response into a navigation fragment before loading
+	// assets, so the code and state cannot appear in subsequent referrers.
+	r.GET(stripeCallbackPath, apis.WrapStdHandler(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.RawQuery != "" {
+			query := req.URL.Query()
+			fragment := url.Values{"state": {query.Get("state")}}
+			if query.Get("error") != "" {
+				fragment.Set("error", "cancelled")
+			} else {
+				fragment.Set("code", query.Get("code"))
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			http.Redirect(w, req, stripeCallbackPath+"#"+fragment.Encode(), http.StatusSeeOther)
+			return
+		}
+		handler.ServeHTTP(w, req)
+	}))).Unbind(apis.DefaultActivityLoggerMiddlewareId)
+	r.GET("/{path...}", func(e *core.RequestEvent) error {
+		// A top-level wildcard slug pattern conflicts with PocketBase's
+		// /_/ asset route in ServeMux. Dispatch this legacy URL inside the
+		// existing fallback, after native routes have already matched.
+		slug, rest, _ := strings.Cut(strings.TrimPrefix(e.Request.URL.Path, "/"), "/")
+		if len(stripeConnect) != 0 && slug != "" && !isAPIPath(slug) && !isOperatorPath(slug) && rest == "settings/stripe/connect" {
+			e.Request.SetPathValue("slug", slug)
+			return stripeConnect[0](e)
+		}
+		handler.ServeHTTP(e.Response, e.Request)
+		return nil
+	}).
 		Bind(apis.SkipSuccessActivityLog())
 
 	return nil

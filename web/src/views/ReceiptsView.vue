@@ -479,6 +479,9 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Deposit to
             <select v-model.number="deposit" data-testid="receipt-account" required :class="field">
               <option :value="null" disabled>Select an account</option>
+              <option v-if="receipt && !options.deposit_accounts.some(row => row.id === receipt?.deposit_to_account_id)" :value="receipt.deposit_to_account_id">
+                {{ receipt.deposit_account_name || 'Saved deposit account' }}
+              </option>
               <option v-for="row in options.deposit_accounts" :key="row.id" :value="row.id">{{ row.code }} · {{ row.name }}</option>
             </select>
           </label>
@@ -602,6 +605,9 @@ async function submitRefund(): Promise<void> {
 
       <form v-if="refunding && options" data-testid="refund-form" class="space-y-3 rounded-lg border border-border p-4" @submit.prevent="submitRefund">
         <h2 class="font-semibold">Refund to client</h2>
+        <p v-if="receipt.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">
+          This payment came through Stripe. Issue the refund in your Stripe Dashboard as well as recording it here.
+        </p>
         <Notice v-if="refundError" kind="error" :message="refundError" />
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="text-sm">Method

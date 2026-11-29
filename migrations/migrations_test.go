@@ -140,6 +140,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700601_invoice_templates.go",
 		"1795700602_invoice_shipping_fields.go",
 		"1795700650_fundraising_membership.go",
+		"1795700700_stripe_connect.go",
+		"1795700749_company_contact_details.go",
+		"1795700750_company_module_features.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -357,6 +360,18 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		}
 	}
 
+	// Migration 1795700750 adds Laravel's module feature switches.
+	for _, name := range []string{
+		"features_employees", "features_inventory", "features_fixed_assets",
+		"features_estimates", "features_sales_orders", "features_purchase_orders",
+		"features_recurring_invoices", "features_recurring_bills", "features_classes",
+		"features_locations", "features_budgets",
+	} {
+		if _, ok := companiesCol.Fields.GetByName(name).(*core.BoolField); !ok {
+			t.Fatalf("companies.%s must be a BoolField, got %#v", name, companiesCol.Fields.GetByName(name))
+		}
+	}
+
 	// Verify company_members roles and sections match Laravel enums.
 	membersCol, err := app.FindCollectionByNameOrId("company_members")
 	if err != nil {
@@ -442,6 +457,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700750_company_module_features.go",
+		"1795700749_company_contact_details.go",
+		"1795700700_stripe_connect.go",
 		"1795700650_fundraising_membership.go",
 		"1795700602_invoice_shipping_fields.go",
 		"1795700601_invoice_templates.go",
@@ -527,6 +545,25 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 			t.Fatalf("%s should be deleted after rollback", name)
 		}
 	}
+	for _, name := range []string{"ll_stripe_oauth_states", "ll_stripe_checkouts"} {
+		if _, err := app.FindCollectionByNameOrId(name); err == nil {
+			t.Fatalf("%s should be deleted after reverting 1795700700", name)
+		}
+	}
+	for collection, fields := range map[string][]string{
+		"companies":         {"stripe_account_id", "stripe_connected_at", "stripe_disconnected_at"},
+		"customer_receipts": {"stripe_payment_intent_id", "stripe_fee_cents"},
+	} {
+		restored, err := app.FindCollectionByNameOrId(collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range fields {
+			if restored.Fields.GetByName(field) != nil {
+				t.Fatalf("%s.%s should be removed after reverting 1795700700", collection, field)
+			}
+		}
+	}
 	companiesAfterBrandingDown, err := app.FindCollectionByNameOrId("companies")
 	if err != nil {
 		t.Fatal(err)
@@ -534,6 +571,17 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	for _, name := range []string{"brand_name", "brand_initials", "brand_text_color", "brand_background_color", "document_logo_max_height", "logo", "document_logo"} {
 		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
 			t.Fatalf("companies.%s should be removed after reverting 1795700212", name)
+		}
+	}
+	for _, name := range []string{
+		"features_employees", "features_inventory", "features_fixed_assets",
+		"features_estimates", "features_sales_orders", "features_purchase_orders",
+		"features_recurring_invoices", "features_recurring_bills", "features_classes",
+		"features_locations", "features_budgets",
+		"legal_name", "tax_number", "phone", "email", "website",
+	} {
+		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
+			t.Fatalf("companies.%s should be removed after reverting 1795700750", name)
 		}
 	}
 

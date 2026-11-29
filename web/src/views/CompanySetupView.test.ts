@@ -42,12 +42,33 @@ const options: CompanySetupOptions = {
     { value: 'accrual', label: 'Accrual basis' },
     { value: 'cash', label: 'Cash basis' },
   ],
+  organization_types: [
+    {
+      value: 'sole_proprietorship',
+      label: 'Sole proprietorship',
+      description: 'An unincorporated business with one owner.',
+      help: '',
+    },
+    {
+      value: 'non_profit',
+      label: 'Non-profit',
+      description: 'A not-for-profit organization.',
+      help: '',
+    },
+  ],
+  modules: [
+    { key: 'features_estimates', label: 'Estimates', description: 'Estimates.', default: false },
+    { key: 'features_budgets', label: 'Budgets', description: 'Budgets.', default: false },
+  ],
   defaults: {
     country: 'US',
     currency_code: 'USD',
     fiscal_year_start_month: 1,
     accounting_basis: 'accrual',
     timezone: 'America/New_York',
+    organization_type: 'sole_proprietorship',
+    contribution_method: 'deferral',
+    features: { features_estimates: false, features_budgets: false },
   },
 }
 
@@ -130,9 +151,12 @@ describe('CompanySetupView', () => {
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     expect(wrapper.get('[data-testid="setup-step-two"]')).toBeTruthy()
 
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-three"]')).toBeTruthy()
+
     await wrapper.get('[data-testid="start-date"]').setValue('2026-01-01')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
-    expect(wrapper.get('[data-testid="setup-step-three"]').text()).toContain('Washington')
+    expect(wrapper.get('[data-testid="setup-step-four"]').text()).toContain('Washington')
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -146,6 +170,9 @@ describe('CompanySetupView', () => {
       accounting_basis: 'accrual',
       start_mode: 'fresh',
       start_date: '2026-01-01',
+      organization_type: 'sole_proprietorship',
+      features_estimates: false,
+      features_budgets: false,
     })
     expect(router.currentRoute.value.fullPath).toBe('/cedar-ridge-trading/dashboard')
   })
@@ -161,6 +188,7 @@ describe('CompanySetupView', () => {
 
     await wrapper.get('[data-testid="company-name"]').setValue('Import Ready Co')
     await wrapper.get('[data-testid="company-region"]').setValue('CA')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="start-mode-import"]').setValue(true)
     await wrapper.get('[data-testid="import-mode-history"]').setValue(true)
@@ -180,8 +208,33 @@ describe('CompanySetupView', () => {
     )
   })
 
-  it('requires a name and state before continuing', async () => {
+  it('collects the organization type, contribution method and module choices', async () => {
     staff([])
+    const fake = makeApi()
+    const { wrapper } = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="company-name"]').setValue('Cedar Community')
+    await wrapper.get('[data-testid="company-region"]').setValue('WA')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="wizard-organization-type"]').setValue('non_profit')
+    await wrapper.get('[data-testid="wizard-contribution-method"]').setValue('restricted_fund')
+    await wrapper.get('[data-testid="wizard-features-estimates"]').setValue(true)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createCompany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organization_type: 'non_profit',
+        contribution_method: 'restricted_fund',
+        features_estimates: true,
+        features_budgets: false,
+      }),
+    )
+  })
+
+  it('requires a name and state before continuing', async () => {    staff([])
     const fake = makeApi()
     const { wrapper } = await mountView(fake.api)
 

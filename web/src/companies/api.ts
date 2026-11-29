@@ -45,6 +45,23 @@ export interface SetupDefaults {
   fiscal_year_start_month: number
   accounting_basis: AccountingBasis
   timezone: string
+  organization_type: string
+  contribution_method: string
+  features: Record<string, boolean>
+}
+
+export interface OrganizationTypeOption {
+  value: string
+  label: string
+  description: string
+  help: string
+}
+
+export interface ModuleOption {
+  key: string
+  label: string
+  description: string
+  default: boolean
 }
 
 export interface CompanySetupOptions {
@@ -56,6 +73,9 @@ export interface CompanySetupOptions {
   timezones: TimezoneOption[]
   region_timezones: Record<string, string>
   accounting_bases: SelectOption[]
+  organization_types: OrganizationTypeOption[]
+  modules: ModuleOption[]
+  sections?: Record<string, boolean>
   defaults: SetupDefaults
 }
 
@@ -84,10 +104,28 @@ export interface CompanySettings extends CompanyView {
   agentic_writes?: boolean
   organization_type?: string
   contribution_method?: string
+  features_employees?: boolean
+  features_inventory?: boolean
+  features_fixed_assets?: boolean
+  features_estimates?: boolean
+  features_sales_orders?: boolean
+  features_purchase_orders?: boolean
+  features_recurring_invoices?: boolean
+  features_recurring_bills?: boolean
+  features_classes?: boolean
+  features_locations?: boolean
+  features_budgets?: boolean
   features_membership?: boolean
   features_fundraising?: boolean
   features_funds?: boolean
   mcp_writes_available?: boolean
+  legal_name?: string
+  phone?: string
+  email?: string
+  website?: string
+  address_line1?: string
+  address_city?: string
+  sections?: Record<string, boolean>
   brand_name?: string
   brand_initials?: string
   brand_text_color?: string
@@ -107,6 +145,21 @@ export interface CreateCompanyPayload {
   start_mode?: StartMode
   import_mode?: ImportMode
   start_date?: string
+  organization_type?: string
+  contribution_method?: string
+  features_employees?: boolean
+  features_inventory?: boolean
+  features_fixed_assets?: boolean
+  features_estimates?: boolean
+  features_sales_orders?: boolean
+  features_purchase_orders?: boolean
+  features_recurring_invoices?: boolean
+  features_recurring_bills?: boolean
+  features_classes?: boolean
+  features_locations?: boolean
+  features_budgets?: boolean
+  features_membership?: boolean
+  features_fundraising?: boolean
 }
 
 export interface UpdateCompanySettingsPayload {
@@ -121,9 +174,26 @@ export interface UpdateCompanySettingsPayload {
   agentic_writes?: boolean
   organization_type?: string
   contribution_method?: string
+  features_employees?: boolean
+  features_inventory?: boolean
+  features_fixed_assets?: boolean
+  features_estimates?: boolean
+  features_sales_orders?: boolean
+  features_purchase_orders?: boolean
+  features_recurring_invoices?: boolean
+  features_recurring_bills?: boolean
+  features_classes?: boolean
+  features_locations?: boolean
+  features_budgets?: boolean
   features_membership?: boolean
   features_fundraising?: boolean
   features_funds?: boolean
+  legal_name?: string
+  phone?: string
+  email?: string
+  website?: string
+  address_line1?: string
+  address_city?: string
   expected_updated: string
 }
 

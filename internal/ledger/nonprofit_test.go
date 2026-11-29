@@ -205,7 +205,7 @@ func TestDonationSavePostRestrictedAndVoid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reversal.GetString("entry_date") != time.Now().UTC().Format(time.DateOnly) {
+	if reversal.GetString("entry_date") != string(ledger.CompanyToday(e.company)) {
 		t.Fatalf("reversal date = %q, want the company's current date", reversal.GetString("entry_date"))
 	}
 

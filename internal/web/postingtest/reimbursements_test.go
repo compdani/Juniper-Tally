@@ -120,8 +120,13 @@ func TestEmployeeReimbursementRoutesLifecycleAndSection(t *testing.T) {
 	options := env.doJSON(http.MethodGet, base+"/options", "", employeesTok, http.StatusOK)
 	if !strings.Contains(options.Body.String(), `"REIM-000001"`) ||
 		!strings.Contains(options.Body.String(), `"Dana Employee"`) ||
-		!strings.Contains(options.Body.String(), `"Travel"`) {
+		!strings.Contains(options.Body.String(), `"Travel"`) ||
+		!strings.Contains(options.Body.String(), `"can_pay":false`) {
 		t.Fatalf("unexpected options: %s", options.Body)
+	}
+	ownerOptions := env.doJSON(http.MethodGet, base+"/options", "", owner, http.StatusOK)
+	if !strings.Contains(ownerOptions.Body.String(), `"can_pay":true`) {
+		t.Fatalf("owner options should allow payment: %s", ownerOptions.Body)
 	}
 	env.doJSON(http.MethodGet, base+"/options", "", vendorsTok, http.StatusForbidden)
 

@@ -44,6 +44,10 @@ func newCompanyTestEnv(t *testing.T) *companyTestEnv {
 		t.Fatal(err)
 	}
 	web.RegisterCompanyRoutes(router, policy, companies.New(app, policy))
+	web.RegisterCompanyFeatureRoutes(router, policy)
+	web.RegisterInvoiceSettingsRoutes(router, policy, companies.New(app, policy))
+	web.RegisterWorkspaceRoutes(router, policy)
+	web.RegisterReportingRoutes(router, policy)
 	web.RegisterInvitationRoutes(router, policy)
 	journals := ledger.NewService(app, policy)
 	web.RegisterAccountRoutes(router, policy, journals)
@@ -509,6 +513,31 @@ func TestCompanySetupOptionsAreUSOnly(t *testing.T) {
 	}
 	if !foundWA {
 		t.Fatal("setup options are missing Washington")
+	}
+	orgTypes, ok := options["organization_types"].([]any)
+	if !ok || len(orgTypes) != 6 {
+		t.Fatalf("organization types = %#v", options["organization_types"])
+	}
+	for _, raw := range orgTypes {
+		if raw.(map[string]any)["value"] == "charity" {
+			t.Fatal("setup options must not offer the Canada-only charity type")
+		}
+	}
+	modules, ok := options["modules"].([]any)
+	if !ok || len(modules) != 12 {
+		t.Fatalf("setup modules = %#v", options["modules"])
+	}
+	features, ok := defaults["features"].(map[string]any)
+	if !ok || len(features) != 12 {
+		t.Fatalf("setup default features = %#v", defaults["features"])
+	}
+	for key, value := range features {
+		if value != false {
+			t.Fatalf("wizard default %s = %#v, want false", key, value)
+		}
+	}
+	if defaults["organization_type"] != "sole_proprietorship" || defaults["contribution_method"] != "deferral" {
+		t.Fatalf("setup organization defaults = %#v", defaults)
 	}
 }
 

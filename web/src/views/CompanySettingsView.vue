@@ -6,6 +6,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import StripeSettings from '@/stripe/StripeSettings.vue'
 import {
   companyApi,
   CompanyApiError,
@@ -27,6 +28,7 @@ import {
   type CompanySection,
 } from '@/companies/admin'
 import { editLocks, type EditLocksApi } from '@/editlock/api'
+import { clearCompanyFeaturesCache } from '@/companies/features'
 import { useServerEditLock } from '@/editlock/useEditLock'
 
 type Tab = 'general' | 'members' | 'invitations' | 'branding'
@@ -73,6 +75,9 @@ const editSections = ref<CompanySection[]>([])
 const confirmingRemoval = ref('')
 const logoPreviews = reactive<Record<BrandingLogoKind, string>>({ logo: '', document_logo: '' })
 
+const detailKeys = ['legal_name', 'phone', 'email', 'website', 'address_line1', 'address_city'] as const
+const detailLabels = { legal_name: 'Legal name', phone: 'Phone', email: 'Email', website: 'Website', address_line1: 'Street address', address_city: 'City' }
+
 const form = reactive({
   name: '',
   region: '',
@@ -82,9 +87,21 @@ const form = reactive({
   basis: 'accrual' as AccountingBasis,
   lockDate: '',
   warnDate: '',
+  details: { legal_name: '', phone: '', email: '', website: '', address_line1: '', address_city: '' },
   agenticWrites: false,
   organizationType: '',
   contributionMethod: '',
+  employees: false,
+  inventory: false,
+  fixedAssets: false,
+  estimates: false,
+  salesOrders: false,
+  purchaseOrders: false,
+  recurringInvoices: false,
+  recurringBills: false,
+  classes: false,
+  locations: false,
+  budgets: false,
   membership: false,
   fundraising: false,
   funds: false,
@@ -170,9 +187,21 @@ function applySettings(next: CompanySettings): void {
   form.basis = next.accounting_basis
   form.lockDate = next.lock_date
   form.warnDate = next.warn_date
+  for (const key of detailKeys) form.details[key] = next[key] ?? ''
   form.agenticWrites = next.agentic_writes ?? false
   form.organizationType = next.organization_type ?? ''
   form.contributionMethod = next.contribution_method ?? ''
+  form.employees = next.features_employees ?? false
+  form.inventory = next.features_inventory ?? false
+  form.fixedAssets = next.features_fixed_assets ?? false
+  form.estimates = next.features_estimates ?? false
+  form.salesOrders = next.features_sales_orders ?? false
+  form.purchaseOrders = next.features_purchase_orders ?? false
+  form.recurringInvoices = next.features_recurring_invoices ?? false
+  form.recurringBills = next.features_recurring_bills ?? false
+  form.classes = next.features_classes ?? false
+  form.locations = next.features_locations ?? false
+  form.budgets = next.features_budgets ?? false
   form.membership = next.features_membership ?? false
   form.fundraising = next.features_fundraising ?? false
   form.funds = next.features_funds ?? false
@@ -276,9 +305,21 @@ async function save(): Promise<void> {
         accounting_basis: form.basis,
         lock_date: form.lockDate,
         warn_date: form.warnDate,
+        ...Object.fromEntries(detailKeys.filter((key) => form.details[key] !== (settings.value?.[key] ?? '')).map((key) => [key, form.details[key]])),
         ...(form.agenticWrites !== (settings.value.agentic_writes ?? false) ? { agentic_writes: form.agenticWrites } : {}),
         ...(form.organizationType !== (settings.value.organization_type ?? '') ? { organization_type: form.organizationType } : {}),
         ...(form.contributionMethod !== (settings.value.contribution_method ?? '') ? { contribution_method: form.contributionMethod } : {}),
+        ...(form.employees !== (settings.value.features_employees ?? false) ? { features_employees: form.employees } : {}),
+        ...(form.inventory !== (settings.value.features_inventory ?? false) ? { features_inventory: form.inventory } : {}),
+        ...(form.fixedAssets !== (settings.value.features_fixed_assets ?? false) ? { features_fixed_assets: form.fixedAssets } : {}),
+        ...(form.estimates !== (settings.value.features_estimates ?? false) ? { features_estimates: form.estimates } : {}),
+        ...(form.salesOrders !== (settings.value.features_sales_orders ?? false) ? { features_sales_orders: form.salesOrders } : {}),
+        ...(form.purchaseOrders !== (settings.value.features_purchase_orders ?? false) ? { features_purchase_orders: form.purchaseOrders } : {}),
+        ...(form.recurringInvoices !== (settings.value.features_recurring_invoices ?? false) ? { features_recurring_invoices: form.recurringInvoices } : {}),
+        ...(form.recurringBills !== (settings.value.features_recurring_bills ?? false) ? { features_recurring_bills: form.recurringBills } : {}),
+        ...(form.classes !== (settings.value.features_classes ?? false) ? { features_classes: form.classes } : {}),
+        ...(form.locations !== (settings.value.features_locations ?? false) ? { features_locations: form.locations } : {}),
+        ...(form.budgets !== (settings.value.features_budgets ?? false) ? { features_budgets: form.budgets } : {}),
         ...(form.membership !== (settings.value.features_membership ?? false) ? { features_membership: form.membership } : {}),
         ...(form.fundraising !== (settings.value.features_fundraising ?? false) ? { features_fundraising: form.fundraising } : {}),
         ...(form.funds !== (settings.value.features_funds ?? false) ? { features_funds: form.funds } : {}),
@@ -287,6 +328,7 @@ async function save(): Promise<void> {
       lock.credentials.value,
     )
     applySettings(saved)
+    clearCompanyFeaturesCache()
     statusText.value = t('companySettingsSaved')
     if (saved.slug !== slug.value) {
       await router.replace({
@@ -569,6 +611,13 @@ onMounted(() => {
       <p class="mt-2 text-sm text-muted-foreground">
         {{ t('companySettingsIntro', { company: company?.name ?? slug }) }}
       </p>
+      <RouterLink
+        :to="{ name: 'settings-invoices', params: { company: slug } }"
+        class="mt-2 inline-block text-sm underline"
+        data-testid="invoice-settings-link"
+      >
+        {{ t('invoiceSettingsTitle') }}
+      </RouterLink>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
@@ -675,6 +724,17 @@ onMounted(() => {
           </div>
         </fieldset>
 
+        <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <legend class="px-1 font-medium">Company details</legend>
+          <p class="text-muted-foreground">Invoice settings choose which of these print on your documents.</p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <label v-for="key in detailKeys" :key="key" class="block">{{ detailLabels[key] }}
+              <input v-model="form.details[key]" :data-testid="'settings-' + key" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+              <span v-if="errorFor(key)" class="mt-1 block text-destructive">{{ errorFor(key) }}</span>
+            </label>
+          </div>
+        </fieldset>
+
         <fieldset class="space-y-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
           <legend class="px-1 font-medium">Organization and modules</legend>
           <label class="block">Organization type
@@ -686,16 +746,51 @@ onMounted(() => {
               <option value="corporation">Corporation</option>
               <option value="club">Club / Association</option>
               <option value="non_profit">Non-profit</option>
-              <option value="charity">Charity</option>
+              <option v-if="settings.organization_type === 'charity'" value="charity">Charity</option>
               <option value="other">Other / None</option>
             </select>
           </label>
           <p class="text-muted-foreground">The organization type is set once and cannot be changed.</p>
           <span v-if="errorFor('organization_type')" class="block text-destructive">{{ errorFor('organization_type') }}</span>
+          <p class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Features</p>
+          <p class="text-muted-foreground">Turn modules on or off. Disabled modules are hidden from the navigation.</p>
+          <label v-if="settings.sections?.employees !== false" class="flex items-center gap-2">
+            <input v-model="form.employees" data-testid="settings-features-employees" type="checkbox" /> Employees — Track employees and reimbursements.
+          </label>
+          <label v-if="settings.sections?.inventory !== false" class="flex items-center gap-2">
+            <input v-model="form.inventory" data-testid="settings-features-inventory" type="checkbox" /> Inventory — Track stock on hand and inventory adjustments.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.fixedAssets" data-testid="settings-features-fixed-assets" type="checkbox" /> Fixed assets — Track capital assets and depreciation.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.estimates" data-testid="settings-features-estimates" type="checkbox" /> Estimates — Send customer estimates and convert them to invoices.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.salesOrders" data-testid="settings-features-sales-orders" type="checkbox" /> Sales orders — Track customer sales orders and fulfil them with invoices.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.purchaseOrders" data-testid="settings-features-purchase-orders" type="checkbox" /> Purchase orders — Track vendor purchase orders and receive them with bills.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.recurringInvoices" data-testid="settings-features-recurring-invoices" type="checkbox" /> Recurring invoices — Schedule recurring customer invoices.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.recurringBills" data-testid="settings-features-recurring-bills" type="checkbox" /> Recurring bills — Schedule recurring vendor bills.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.classes" data-testid="settings-features-classes" type="checkbox" /> Classes — Tag transaction lines with a class to slice reports by segment.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.locations" data-testid="settings-features-locations" type="checkbox" /> Locations — Tag transaction lines with a location to slice reports by site.
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.budgets" data-testid="settings-features-budgets" type="checkbox" /> Budgets — Plan account-level budgets and compare them against actuals.
+          </label>
           <label class="flex items-center gap-2">
             <input v-model="form.membership" data-testid="settings-features-membership" type="checkbox" /> Membership
           </label>
-          <label class="flex items-center gap-2">
+          <label v-if="settings.sections?.fundraising !== false" class="flex items-center gap-2">
             <input v-model="form.fundraising" data-testid="settings-features-fundraising" type="checkbox" /> Donations &amp; grants
           </label>
           <template v-if="['club', 'non_profit', 'charity'].includes(settings.organization_type ?? '')">
@@ -745,6 +840,8 @@ onMounted(() => {
           </button>
         </div>
       </form>
+
+      <StripeSettings v-if="tab === 'general' && company?.role === 'owner'" :slug="slug" />
 
       <section v-if="tab === 'members'" class="mt-6 space-y-4" data-testid="members-tab">
         <Notice v-if="adminError" kind="error" :message="adminError" />

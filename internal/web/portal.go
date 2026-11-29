@@ -17,16 +17,12 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
+	"github.com/compdani/lineledger/internal/stripe"
 )
 
 const (
 	portalCustomerInvoicesPath  = APIPrefix + "/portal/customer/{slug}/invoices"
 	portalCustomerStatementPath = APIPrefix + "/portal/customer/{slug}/statement"
-
-	// portalPaymentsEnabled reports whether a card-payment integration is
-	// available to the portal. Stripe Connect is a separate task, so the portal
-	// never renders a Pay now action until an integration explicitly enables it.
-	portalPaymentsEnabled = false
 )
 
 // portalInvoiceStatuses are the invoice states a customer may see. Drafts and
@@ -47,11 +43,13 @@ type portalCustomerView struct {
 }
 
 type portalInvoiceList struct {
-	Customer        portalCustomerView   `json:"customer"`
-	Company         portalCompanyView    `json:"company"`
-	Items           []portalInvoiceEntry `json:"items"`
-	TotalDueCents   int64                `json:"total_due_cents"`
-	PaymentsEnabled bool                 `json:"payments_enabled"`
+	Customer            portalCustomerView   `json:"customer"`
+	Company             portalCompanyView    `json:"company"`
+	Items               []portalInvoiceEntry `json:"items"`
+	TotalDueCents       int64                `json:"total_due_cents"`
+	PayableCents        int64                `json:"payable_cents"`
+	PaymentInstructions string               `json:"payment_instructions"`
+	PaymentsEnabled     bool                 `json:"payments_enabled"`
 }
 
 type portalInvoiceEntry struct {
@@ -113,12 +111,12 @@ type portalStatementRow struct {
 // registerPortalRoutes mounts the customer payment portal data API, its PDF
 // downloads, and the staff enrollment helpers. It assumes the employee portal
 // routes are registered separately by RegisterTaxAndPortalRoutes.
-func registerPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+func registerPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, payments *stripe.Service) {
 	r.GET(portalCustomerInvoicesPath, func(e *core.RequestEvent) error {
-		return portalCustomerInvoices(e, policy)
+		return portalCustomerInvoices(e, policy, payments)
 	})
 	r.GET(portalCustomerInvoicesPath+"/{id}", func(e *core.RequestEvent) error {
-		return portalCustomerInvoice(e, policy)
+		return portalCustomerInvoice(e, policy, payments)
 	})
 	r.GET(portalCustomerInvoicesPath+"/{id}/pdf", func(e *core.RequestEvent) error {
 		return portalCustomerInvoicePDF(e, policy)
@@ -129,7 +127,7 @@ func registerPortalRoutes(r *router.Router[*core.RequestEvent], policy *access.A
 	r.GET(portalCustomerStatementPath+"/pdf", func(e *core.RequestEvent) error {
 		return portalCustomerStatementPDF(e, policy)
 	})
-	registerPortalStaffRoutes(r, policy)
+	registerPortalStaffRoutes(r, policy, payments)
 }
 
 // portalCustomerContext authorizes the customer portal and resolves the
@@ -195,7 +193,7 @@ func portalInvoiceProjection(record *core.Record, company *core.Record) portalIn
 	}
 }
 
-func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access) error {
+func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access, payments *stripe.Service) error {
 	tenant, contact, err := portalCustomerContext(e, policy)
 	if err != nil {
 		return err
@@ -212,7 +210,7 @@ func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access) error {
 		return e.InternalServerError("Couldn't load invoices.", err)
 	}
 	items := make([]portalInvoiceEntry, 0, len(records))
-	var totalDue int64
+	var totalDue, payable int64
 	for _, record := range records {
 		entry := portalInvoiceProjection(record, tenant.Company)
 		if !slicesContains(portalInvoiceStatuses, entry.Status) {
@@ -220,19 +218,24 @@ func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access) error {
 		}
 		if entry.Open {
 			totalDue += entry.BalanceCents
+			if entry.CurrencyCode == "USD" {
+				payable += entry.BalanceCents
+			}
 		}
 		items = append(items, entry)
 	}
 	return e.JSON(http.StatusOK, portalInvoiceList{
-		Customer:        portalCustomerProjection(contact),
-		Company:         portalCompanyProjection(tenant.Company),
-		Items:           items,
-		TotalDueCents:   totalDue,
-		PaymentsEnabled: portalPaymentsEnabled,
+		Customer:            portalCustomerProjection(contact),
+		Company:             portalCompanyProjection(tenant.Company),
+		Items:               items,
+		TotalDueCents:       totalDue,
+		PaymentsEnabled:     payments.PaymentsEnabled(e.App, tenant.Company),
+		PayableCents:        payable,
+		PaymentInstructions: portalPaymentInstructions(tenant.Company),
 	})
 }
 
-func portalCustomerInvoice(e *core.RequestEvent, policy *access.Access) error {
+func portalCustomerInvoice(e *core.RequestEvent, policy *access.Access, payments *stripe.Service) error {
 	tenant, contact, err := portalCustomerContext(e, policy)
 	if err != nil {
 		return err
@@ -256,12 +259,13 @@ func portalCustomerInvoice(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load the invoice lines.", err)
 	}
+	entry := portalInvoiceProjection(record, tenant.Company)
 	detail := portalInvoiceDetail{
-		portalInvoiceEntry:  portalInvoiceProjection(record, tenant.Company),
+		portalInvoiceEntry:  entry,
 		CustomerPO:          record.GetString("customer_po"),
 		Lines:               make([]portalInvoiceLine, 0, len(lines)),
 		PaymentInstructions: portalPaymentInstructions(tenant.Company),
-		PaymentsEnabled:     portalPaymentsEnabled,
+		PaymentsEnabled:     payments.PaymentsEnabled(e.App, tenant.Company) && entry.CurrencyCode == "USD",
 	}
 	for _, line := range lines {
 		detail.Lines = append(detail.Lines, portalInvoiceLine{

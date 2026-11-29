@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { clearCompanyFeaturesCache } from '@/companies/features'
 import { en } from '@/i18n/en'
 import {
   ReferenceListsApiError,
@@ -12,6 +13,9 @@ import {
 import SettingsListsView from './SettingsListsView.vue'
 
 afterEach(() => {
+  clearCompanyFeaturesCache()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
@@ -173,6 +177,27 @@ describe('SettingsListsView', () => {
       days: 30,
       is_active: true,
     })
+  })
+
+
+  it('hides the class, location and asset-category tabs when their switches are off', async () => {
+    const fake = makeFake()
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({
+        features: {
+          features_classes: false,
+          features_locations: false,
+          features_fixed_assets: false,
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ))
+    const { wrapper } = await mountView(fake)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="list-tab-classifications"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="list-tab-locations"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="list-tab-asset-categories"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="list-tab-payment-terms"]').exists()).toBe(true)
   })
 
   it('acquires a lease before editing and sends it with the save', async () => {

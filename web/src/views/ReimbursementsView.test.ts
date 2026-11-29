@@ -71,7 +71,7 @@ function makeFake() {
     listReimbursements, getReimbursement, getReimbursementOptions, createReimbursement,
     updateReimbursement, runReimbursementAction, payReimbursement, deleteReimbursement,
   } as unknown as DocumentsApi
-  return { api, listReimbursements, getReimbursement, createReimbursement, updateReimbursement, runReimbursementAction, payReimbursement, deleteReimbursement }
+  return { api, listReimbursements, getReimbursement, getReimbursementOptions, createReimbursement, updateReimbursement, runReimbursementAction, payReimbursement, deleteReimbursement }
 }
 
 function locks(acquired = true) {
@@ -137,6 +137,15 @@ describe('ReimbursementsView', () => {
         account_id: 6, description: 'Mileage', quantity: '1', unit_price_cents: 10000, tax_code_id: 9, line_tax_cents: 0,
       })],
     }))
+  })
+
+  it('hides Pay employee when the member cannot reach Vendors', async () => {
+    const fake = makeFake()
+    fake.getReimbursementOptions.mockResolvedValueOnce({ ...options(), can_pay: false })
+    const { wrapper } = await mountView(fake, '/acme/reimbursements/8', locks(true))
+
+    expect(wrapper.text()).toContain('Dana Employee')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Pay employee')).toBe(false)
   })
 
   it('posts a draft and pays a partial amount with the edit lease', async () => {

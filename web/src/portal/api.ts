@@ -61,6 +61,8 @@ export interface PortalInvoiceListResponse {
   company: PortalCompany
   items: PortalInvoice[]
   total_due_cents: number
+  payable_cents?: number
+  payment_instructions?: string
   payments_enabled: boolean
 }
 

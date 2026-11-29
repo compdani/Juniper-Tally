@@ -116,6 +116,7 @@
 				request>headers>Referer delete
 				request>headers>X-Api-Key delete
 				request>headers>X-Auth-Token delete
+				request>headers>Stripe-Signature delete
 				request>uri query {
 					replace token REDACTED
 					replace otpId REDACTED
@@ -125,6 +126,9 @@
 					replace secret REDACTED
 					replace access_token REDACTED
 					replace refresh_token REDACTED
+					replace code REDACTED
+					replace state REDACTED
+					replace error_description REDACTED
 				}
 			}
 		}

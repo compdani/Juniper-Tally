@@ -14,6 +14,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 )
@@ -555,42 +556,57 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 	if workspace.can(auth.SectionCustomers) {
 		salesItems := []navigationItem{
 			{Key: "sales.customers", Label: "Customers", Path: "/" + slug + "/contacts"},
-			{Key: "sales.estimates", Label: "Estimates", Path: "/" + slug + "/estimates"},
-			{Key: "sales.sales_orders", Label: "Sales orders", Path: "/" + slug + "/sales-orders"},
-			{Key: "sales.invoices", Label: "Invoices", Path: "/" + slug + "/sales/invoices"},
-			{Key: "sales.sales_receipts", Label: "Sales receipts", Path: "/" + slug + "/sales-receipts"},
-			{Key: "sales.credit_memos", Label: "Credit memos", Path: "/" + slug + "/sales/credit-memos"},
-			{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"},
-			{Key: "sales.recurring_invoices", Label: "Recurring", Path: "/" + slug + "/recurring?type=invoice"},
-			{Key: "sales.reminders", Label: "Payment reminders", Path: "/" + slug + "/reminders"},
 		}
-		if workspace.feature("features_membership") {
+		if workspace.feature(companies.FeatureEstimates) {
+			salesItems = append(salesItems, navigationItem{Key: "sales.estimates", Label: "Estimates", Path: "/" + slug + "/estimates"})
+		}
+		if workspace.feature(companies.FeatureSalesOrders) {
+			salesItems = append(salesItems, navigationItem{Key: "sales.sales_orders", Label: "Sales orders", Path: "/" + slug + "/sales-orders"})
+		}
+		salesItems = append(salesItems,
+			navigationItem{Key: "sales.invoices", Label: "Invoices", Path: "/" + slug + "/sales/invoices"},
+			navigationItem{Key: "sales.sales_receipts", Label: "Sales receipts", Path: "/" + slug + "/sales-receipts"},
+			navigationItem{Key: "sales.credit_memos", Label: "Credit memos", Path: "/" + slug + "/sales/credit-memos"},
+			navigationItem{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"},
+		)
+		if workspace.feature(companies.FeatureRecurringInvoices) {
+			salesItems = append(salesItems, navigationItem{Key: "sales.recurring_invoices", Label: "Recurring", Path: "/" + slug + "/recurring?type=invoice"})
+		}
+		salesItems = append(salesItems, navigationItem{Key: "sales.reminders", Label: "Payment reminders", Path: "/" + slug + "/reminders"})
+		if workspace.feature(companies.FeatureMembership) {
 			salesItems = append(salesItems, navigationItem{Key: "sales.members", Label: "Members", Path: "/" + slug + "/members"})
 		}
 		groups = append(groups, navigationGroup{Key: "customers", Label: "Sales", Items: salesItems})
 	}
-	if workspace.feature("features_fundraising") && workspace.can(auth.SectionFundraising) {
+	if workspace.feature(companies.FeatureFundraising) && workspace.can(auth.SectionFundraising) {
 		groups = append(groups, navigationGroup{Key: "fundraising", Label: "Fundraising", Items: []navigationItem{
 			{Key: "fundraising.donations", Label: "Donations", Path: "/" + slug + "/donations"},
 			{Key: "fundraising.grants", Label: "Grants", Path: "/" + slug + "/grants"},
 		}})
 	}
 	if workspace.can(auth.SectionVendors) {
-		groups = append(groups, navigationGroup{Key: "vendors", Label: "Purchases", Items: []navigationItem{
+		purchaseItems := []navigationItem{
 			{Key: "purchases.vendors", Label: "Vendors", Path: "/" + slug + "/contacts"},
-			{Key: "purchases.purchase_orders", Label: "Purchase orders", Path: "/" + slug + "/purchase-orders"},
-			{Key: "purchases.bills", Label: "Bills", Path: "/" + slug + "/purchases/bills"},
-			{Key: "purchases.vendor_credits", Label: "Vendor credits", Path: "/" + slug + "/vendor-credits"},
-			{Key: "purchases.expenses", Label: "Expenses", Path: "/" + slug + "/expenses"},
-			{Key: "purchases.recurring_bills", Label: "Recurring", Path: "/" + slug + "/recurring?type=bill"},
-		}})
+		}
+		if workspace.feature(companies.FeaturePurchaseOrders) {
+			purchaseItems = append(purchaseItems, navigationItem{Key: "purchases.purchase_orders", Label: "Purchase orders", Path: "/" + slug + "/purchase-orders"})
+		}
+		purchaseItems = append(purchaseItems,
+			navigationItem{Key: "purchases.bills", Label: "Bills", Path: "/" + slug + "/purchases/bills"},
+			navigationItem{Key: "purchases.vendor_credits", Label: "Vendor credits", Path: "/" + slug + "/vendor-credits"},
+			navigationItem{Key: "purchases.expenses", Label: "Expenses", Path: "/" + slug + "/expenses"},
+		)
+		if workspace.feature(companies.FeatureRecurringBills) {
+			purchaseItems = append(purchaseItems, navigationItem{Key: "purchases.recurring_bills", Label: "Recurring", Path: "/" + slug + "/recurring?type=bill"})
+		}
+		groups = append(groups, navigationGroup{Key: "vendors", Label: "Purchases", Items: purchaseItems})
 	}
-	if workspace.can(auth.SectionInventory) {
+	if workspace.feature(companies.FeatureInventory) && workspace.can(auth.SectionInventory) {
 		groups = append(groups, navigationGroup{Key: "inventory", Label: "Inventory", Items: []navigationItem{
 			{Key: "inventory.stock_on_hand", Label: "Stock on hand", Path: "/" + slug + "/inventory"},
 		}})
 	}
-	if workspace.can(auth.SectionEmployees) {
+	if workspace.feature(companies.FeatureEmployees) && workspace.can(auth.SectionEmployees) {
 		groups = append(groups, navigationGroup{Key: "employees", Label: "Employees", Items: []navigationItem{
 			{Key: "employees.employees", Label: "Employees", Path: "/" + slug + "/payroll/employees"},
 			{Key: "employees.reimbursements", Label: "Reimbursements", Path: "/" + slug + "/reimbursements"},
@@ -605,23 +621,31 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 		}})
 	}
 	if workspace.can(auth.SectionAccounting) {
-		groups = append(groups, navigationGroup{Key: "accounting", Label: "Accounting", Items: []navigationItem{
+		accountingItems := []navigationItem{
 			{Key: "accounting.chart_of_accounts", Label: "Chart of Accounts", Path: "/" + slug + "/accounting/accounts"},
 			{Key: "accounting.journal", Label: "Journal", Path: "/" + slug + "/accounting/journal-entries"},
 			{Key: "accounting.journal_templates", Label: "Journal templates", Path: "/" + slug + "/journal-entry-templates"},
 			{Key: "accounting.recurring_entries", Label: "Recurring entries", Path: "/" + slug + "/recurring-journal"},
-			{Key: "accounting.fixed_assets", Label: "Fixed assets", Path: "/" + slug + "/accounting/assets"},
-		}})
+		}
+		if workspace.feature(companies.FeatureFixedAssets) {
+			accountingItems = append(accountingItems, navigationItem{Key: "accounting.fixed_assets", Label: "Fixed assets", Path: "/" + slug + "/accounting/assets"})
+		}
+		groups = append(groups, navigationGroup{Key: "accounting", Label: "Accounting", Items: accountingItems})
 	}
 	if workspace.can(auth.SectionReports) {
-		groups = append(groups, navigationGroup{Key: "reports", Label: "Reports", Items: []navigationItem{
+		reportItems := []navigationItem{
 			{Key: "reports.all_reports", Label: "All Reports", Path: "/" + slug + "/reports"},
-			{Key: "reports.budgets", Label: "Budgets", Path: "/" + slug + "/budgets"},
-			{Key: "reports.memorized", Label: "Memorized", Path: "/" + slug + "/reports/memorized"},
-			{Key: "reports.aging", Label: "Aging", Path: "/" + slug + "/reports/aging"},
-			{Key: "reports.statements", Label: "Financial statements", Path: "/" + slug + "/reports/financial-statements"},
-			{Key: "reports.trial_balance", Label: "Trial balance", Path: "/" + slug + "/reports/trial-balance"},
-		}})
+		}
+		if workspace.feature(companies.FeatureBudgets) {
+			reportItems = append(reportItems, navigationItem{Key: "reports.budgets", Label: "Budgets", Path: "/" + slug + "/budgets"})
+		}
+		reportItems = append(reportItems,
+			navigationItem{Key: "reports.memorized", Label: "Memorized", Path: "/" + slug + "/reports/memorized"},
+			navigationItem{Key: "reports.aging", Label: "Aging", Path: "/" + slug + "/reports/aging"},
+			navigationItem{Key: "reports.statements", Label: "Financial statements", Path: "/" + slug + "/reports/financial-statements"},
+			navigationItem{Key: "reports.trial_balance", Label: "Trial balance", Path: "/" + slug + "/reports/trial-balance"},
+		)
+		groups = append(groups, navigationGroup{Key: "reports", Label: "Reports", Items: reportItems})
 	}
 	return e.JSON(http.StatusOK, navigationResponse{Groups: groups})
 }

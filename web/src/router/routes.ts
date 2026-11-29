@@ -13,6 +13,7 @@ import DepositsView from '@/views/DepositsView.vue'
 import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
 import ExpensesView from '@/views/ExpensesView.vue'
 import FixedAssetsView from '@/views/FixedAssetsView.vue'
+import InvoiceSettingsView from '@/views/InvoiceSettingsView.vue'
 import CompanyPickerView from '@/views/CompanyPickerView.vue'
 import CompanySettingsView from '@/views/CompanySettingsView.vue'
 import CompanySetupView from '@/views/CompanySetupView.vue'
@@ -196,6 +197,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'settings-currencies',
     component: CurrencySettingsView,
     meta: { audience: 'staff', title: 'currenciesTitle' },
+  },
+  {
+    path: '/:company/settings/invoices',
+    name: 'settings-invoices',
+    component: InvoiceSettingsView,
+    meta: { audience: 'staff', title: 'invoiceSettingsTitle' },
   },
   {
     path: '/:company/settings/lists',
@@ -987,6 +994,18 @@ export const routes: RouteRecordRaw[] = [
     name: 'report-viewer',
     component: ReportViewer,
     meta: { audience: 'staff', title: 'reportsTitle' },
+  },
+  {
+    path: '/stripe/connect/callback',
+    name: 'stripe-connect-callback',
+    component: () => import('@/stripe/StripeCallback.vue'),
+  },
+  {
+    path: '/pay/:company/pay',
+    name: 'customer-pay',
+    component: PortalView,
+    props: { audience: 'customer', login: false, screen: 'pay' },
+    meta: { portal: 'customer', title: 'customerPortal' },
   },
   {
     path: '/pay/:company/login',

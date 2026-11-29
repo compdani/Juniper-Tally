@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, parseDecimalToCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -26,6 +27,8 @@ const documents = props.documents ?? documentsApi
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => String(route.params.company ?? ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const mode = computed<'list' | 'create' | 'edit'>(() => {
   if (route.name === 'invoice-templates-create') return 'create'
   if (route.name === 'invoice-templates-edit') return 'edit'
@@ -375,13 +378,13 @@ onMounted(loadOptions)
               <option v-for="code in options?.tax_codes ?? []" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
             </select>
           </label>
-          <label class="text-sm">Class
+          <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
             <select v-model.number="line.classId" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options?.classes ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
-          <label class="text-sm">Location
+          <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
             <select v-model.number="line.locationId" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options?.locations ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>

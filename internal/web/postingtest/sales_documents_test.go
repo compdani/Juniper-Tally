@@ -57,7 +57,8 @@ func TestInvoiceDetailApplicationsAndRefund(t *testing.T) {
 
 	options := env.doJSON(http.MethodGet, base+"/invoices/options", "", owner, http.StatusOK)
 	if !strings.Contains(options.Body.String(), `"next_invoice_number":"INV-000001"`) ||
-		!strings.Contains(options.Body.String(), `"Net 30"`) {
+		!strings.Contains(options.Body.String(), `"Net 30"`) ||
+		!strings.Contains(options.Body.String(), `"email_default_message":"Please find your invoice attached. You can view and pay it online using the button below."`) {
 		t.Fatalf("invoice options = %s", options.Body)
 	}
 	env.doJSON(http.MethodGet, base+"/invoices/options", "", vendorsTok, http.StatusForbidden)

@@ -213,7 +213,11 @@ func TestEstimateLineDiscountAndTruncation(t *testing.T) {
 func TestEstimateExpiryAndEditLock(t *testing.T) {
 	e := newEstimateTestEnv(t)
 	ctx := context.Background()
-	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	today, err := time.Parse(time.DateOnly, string(ledger.CompanyToday(e.company)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yesterday := today.AddDate(0, 0, -1).Format(time.DateOnly)
 	estimate, err := e.svc.SaveEstimate(ctx, e.actor, e.company.Id, ledger.EstimateInput{
 		ContactID: e.customer.ID, EstimateDate: "2026-05-01", ExpiresOn: yesterday,
 		Lines: []ledger.EstimateLineInput{{AccountID: e.income, Description: "Quote", Quantity: "1", UnitPriceCents: 1000}},

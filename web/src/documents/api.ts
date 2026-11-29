@@ -143,6 +143,7 @@ export interface InvoiceOverpaymentRow {
   payment_method: string
   payment_method_id: number
   deposit_to_account_id: number
+  stripe_source?: boolean
   reference: string
   amount_cents: number
   applied_cents: number
@@ -300,6 +301,7 @@ export interface CustomerReceiptResult {
   receipt_date: string
   deposit_to_account_id: number
   payment_method_id?: number
+  stripe_source?: boolean
   reference: string
   amount_cents: number
   refunded_cents?: number
@@ -346,6 +348,7 @@ export interface SalesDocumentOptions {
   next_invoice_number?: string
   next_credit_memo_number?: string
   next_receipt_number?: string
+  email_default_message?: string
   company_currency_code: string
   customers: {
     id: number
@@ -509,6 +512,7 @@ export interface ReimbursementOptions {
   today: string
   next_number: string
   company_currency_code: string
+  can_pay?: boolean
   employees: { id: number; name: string }[]
   expense_accounts: ReimbursementAccountOption[]
   payment_accounts: ReimbursementAccountOption[]

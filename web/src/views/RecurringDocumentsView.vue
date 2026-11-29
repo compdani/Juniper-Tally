@@ -14,6 +14,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -58,6 +59,8 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -1133,7 +1136,7 @@ watch(
                 <th class="px-2 py-2 text-left font-medium">
                   {{ t('recurringDocumentsSecondaryTax') }}
                 </th>
-                <th class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
+                <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsAmount') }}</th>
                 <th class="px-2 py-2"></th>
               </tr>
@@ -1221,13 +1224,13 @@ watch(
                     </option>
                   </select>
                 </td>
-                <td class="px-2 py-2">
+                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2">
                   <div class="grid gap-1">
-                    <select v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-class-${index}`">
+                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-class-${index}`">
                       <option :value="0">{{ t('documentLineNone') }}</option>
                       <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
-                    <select v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-location-${index}`">
+                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-location-${index}`">
                       <option :value="0">{{ t('documentLineNone') }}</option>
                       <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>

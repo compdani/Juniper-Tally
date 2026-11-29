@@ -21,6 +21,7 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/salesmail"
+	"github.com/compdani/lineledger/internal/stripe"
 )
 
 const (
@@ -53,12 +54,12 @@ type portalStatementSendInput struct {
 	Type  string `json:"type"`
 }
 
-func registerPortalStaffRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+func registerPortalStaffRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, payments *stripe.Service) {
 	r.GET(staffPortalPath, func(e *core.RequestEvent) error {
-		return viewContactPortal(e, policy)
+		return viewContactPortal(e, policy, payments)
 	})
 	r.POST(staffPortalPath+"/invite", func(e *core.RequestEvent) error {
-		return inviteContactPortal(e, policy)
+		return inviteContactPortal(e, policy, payments)
 	})
 	r.DELETE(staffPortalPath, func(e *core.RequestEvent) error {
 		return revokeContactPortal(e, policy)
@@ -71,15 +72,15 @@ func registerPortalStaffRoutes(r *router.Router[*core.RequestEvent], policy *acc
 	})
 }
 
-func viewContactPortal(e *core.RequestEvent, policy *access.Access) error {
+func viewContactPortal(e *core.RequestEvent, policy *access.Access, payments *stripe.Service) error {
 	tenant, contact, err := staffPortalContactContext(e, policy)
 	if err != nil {
 		return err
 	}
-	return e.JSON(http.StatusOK, portalContactStatus(e.App, tenant.Company, contact))
+	return e.JSON(http.StatusOK, portalContactStatus(e.App, tenant.Company, contact, payments))
 }
 
-func inviteContactPortal(e *core.RequestEvent, policy *access.Access) error {
+func inviteContactPortal(e *core.RequestEvent, policy *access.Access, payments *stripe.Service) error {
 	tenant, contact, err := staffPortalContactContext(e, policy)
 	if err != nil {
 		return err
@@ -110,7 +111,7 @@ func inviteContactPortal(e *core.RequestEvent, policy *access.Access) error {
 		Sent            bool   `json:"sent"`
 		Email           string `json:"email"`
 		PaymentsEnabled bool   `json:"payments_enabled"`
-	}{Status: result.Link.GetString("status"), Sent: sent, Email: contact.GetString("email"), PaymentsEnabled: portalPaymentsEnabled})
+	}{Status: result.Link.GetString("status"), Sent: sent, Email: contact.GetString("email"), PaymentsEnabled: payments.PaymentsEnabled(e.App, tenant.Company)})
 }
 
 func revokeContactPortal(e *core.RequestEvent, policy *access.Access) error {
@@ -153,14 +154,14 @@ func staffPortalContactContext(e *core.RequestEvent, policy *access.Access) (*ac
 	return tenant, contact, nil
 }
 
-func portalContactStatus(app core.App, company, contact *core.Record) portalStaffStatus {
+func portalContactStatus(app core.App, company, contact *core.Record, payments *stripe.Service) portalStaffStatus {
 	status := portalStaffStatus{
 		Audience:        string(auth.AudienceCustomer),
 		Eligible:        portalStaffEligible(contact),
 		Email:           contact.GetString("email"),
 		DisplayName:     contact.GetString("display_name"),
 		Status:          "none",
-		PaymentsEnabled: portalPaymentsEnabled,
+		PaymentsEnabled: payments.PaymentsEnabled(app, company),
 	}
 	links, err := app.FindRecordsByFilter(
 		auth.CollectionPortalContactLinks,

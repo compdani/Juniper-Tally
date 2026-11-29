@@ -215,6 +215,7 @@ func contactReferenceColumns() []contactReferenceColumn {
 		{"credit_memos", "contact"},
 		{"credit_memos", "sales_rep"},
 		{"customer_receipts", "contact"},
+		{"ll_stripe_checkouts", "contact"},
 		{"sales_receipts", "contact"},
 		{"deposit_lines", "contact"},
 		{"donations", "contact"},

@@ -147,6 +147,32 @@ Supplying both `LINELEDGER_SMTP_PASSWORD_FILE` and
 `LINELEDGER_SMTP_PASSWORD` is rejected. A secret file must be regular and must
 not be group- or world-writable (Docker/Kubernetes `0444` mounts are accepted).
 
+### Stripe Connect
+
+Set `STRIPE_CLIENT_ID`, `STRIPE_SECRET` and `STRIPE_WEBHOOK_SECRET` in the
+PocketBase `serve` process environment. For Compose, inject them through a
+private deployment override or the deployment secret manager. All three are
+required to offer portal payments. Hosted Checkout uses the platform's secret
+key server-side and uses the company's connected account for the charge.
+`STRIPE_KEY` is for the Laravel Payment Element.
+
+Register `https://<canonical-origin>/stripe/connect/callback` as the OAuth
+redirect URI and `https://<canonical-origin>/stripe/webhook` as a **connected
+accounts** webhook. Subscribe to `payment_intent.succeeded`,
+`checkout.session.completed`, `checkout.session.async_payment_succeeded` and
+`account.application.deauthorized`. Use the signing secret for that endpoint.
+The platform key and Connect client ID must be in the same Stripe mode. The
+PocketBase App URL set during operator bootstrap supplies the origin for OAuth
+and customer return links.
+
+Use the owner-only Online payments panel in company settings to connect or
+reconnect. A USD customer with open USD invoices can then pay in the portal.
+In test mode, compare the connected account's paid Checkout Session, succeeded
+PaymentIntent, settlement fee, posted customer receipt and two ledger entries.
+Use the existing maintenance worker and SMTP transport for receipts and owner
+notices. Refunds recorded in the ledger also require issuing the refund from
+the connected account's Stripe Dashboard.
+
 ## 4. Caddy canonical origin and operator boundary
 
 Copy `Caddyfile`, then replace:

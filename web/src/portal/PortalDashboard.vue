@@ -96,12 +96,12 @@ watch(() => props.slug, load)
             <span class="text-base font-normal text-muted-foreground">{{ state.company.currency_code }}</span>
           </p>
         </div>
-        <!--
-          Pay now renders only when a card-payment integration reports itself
-          enabled. Stripe Connect is a separate task, so portalPaymentsEnabled is
-          false today and no payment control is shown.
-        -->
-        <span v-if="state.payments_enabled && state.total_due_cents > 0" class="hidden" data-testid="portal-pay-now" />
+        <RouterLink
+          v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0"
+          :to="{ name: 'customer-pay', params: { company: slug } }"
+          class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+          data-testid="portal-pay-now"
+        >Pay now</RouterLink>
       </div>
 
       <div class="flex items-center justify-between gap-3">

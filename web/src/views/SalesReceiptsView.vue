@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -20,6 +21,8 @@ const api = props.api ?? documentsApi
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => String(route.params.company ?? ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const params = computed(() => ({ company: slug.value }))
 const mode = computed(() => String(route.name))
 const editing = computed(() => mode.value === 'sales-receipts-edit')
@@ -369,10 +372,10 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
             <label class="text-sm">Quantity<input v-model="line.quantity" inputmode="decimal" :class="field"></label>
             <label class="text-sm">Unit price<input v-model="line.unit_price" inputmode="decimal" :class="field"></label>
             <label class="text-sm">Discount %<input v-model="line.discount" inputmode="decimal" :class="field" @input="line.fixedDiscount = 0"></label>
-            <label class="text-sm">Class<select v-model.number="line.class_id" :class="field">
+            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class<select v-model.number="line.class_id" :class="field">
               <option :value="null">None</option><option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select></label>
-            <label class="text-sm">Location<select v-model.number="line.location_id" :class="field">
+            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location<select v-model.number="line.location_id" :class="field">
               <option :value="null">None</option><option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select></label>
             <label class="text-sm">Fund<select v-model.number="line.fund_id" :class="field">

@@ -8,6 +8,7 @@ import {
   parseDecimalToCents,
 } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -31,6 +32,8 @@ const api = props.api ?? documentsApi
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => String(route.params.company ?? ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const params = computed(() => ({ company: slug.value }))
 const mode = computed(() => String(route.name))
 const editing = computed(() => mode.value === 'credit-memos-edit')
@@ -491,7 +494,7 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Date
             <input v-model="date" type="date" required :class="field">
           </label>
-          <label class="space-y-1 text-sm">Sales rep
+          <label v-if="companyFeatures.enabled('features_employees')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -543,13 +546,13 @@ async function submitRefund(): Promise<void> {
             <label class="text-sm">Tax amount (uncoded)
               <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Class
+            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
               <select v-model.number="line.class_id" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </label>
-            <label class="text-sm">Location
+            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
               <select v-model.number="line.location_id" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>

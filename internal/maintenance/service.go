@@ -12,6 +12,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/reporting"
+	"github.com/compdani/lineledger/internal/stripe"
 )
 
 const (
@@ -23,6 +24,7 @@ const (
 )
 
 type Settings struct {
+	Stripe                 *stripe.Service
 	RateProvider           RateProvider
 	FXMaxAgeHours          int
 	FXAlertEmail           string
@@ -91,6 +93,9 @@ func (s *Service) Bind() error {
 		return e.Next()
 	})
 	return jobs.Bind(s.app, 2,
+		jobs.Handler{Queue: jobs.Job, Kind: stripe.ApplyKind, Run: s.applyStripeEvent},
+		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.BrokenMailKind, Run: s.sendStripeBroken},
+		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.ReceiptMailKind, Run: s.sendStripeReceipt},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RatesFetchKind, Run: s.fetchRates},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RecurringKind, Run: s.fanOutRecurring},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RecurringCompanyKind, Run: s.recurringForCompany},

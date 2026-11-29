@@ -40,6 +40,7 @@ import {
   type SalesOrdersApi,
 } from '@/salesOrders/api'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 
@@ -62,6 +63,8 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => String(route.params.company ?? ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const routeID = computed(() => {
   const parsed = Number.parseInt(String(route.params.id ?? ''), 10)
   return Number.isFinite(parsed) ? parsed : 0
@@ -820,14 +823,14 @@ async function deleteOrder(): Promise<void> {
                     <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                 </label>
-                <label class="block text-xs">
+                <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                   <span>{{ t('documentLineClass') }}</span>
                   <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
-                <label class="block text-xs">
+                <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
                   <span>{{ t('documentLineLocation') }}</span>
                   <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>

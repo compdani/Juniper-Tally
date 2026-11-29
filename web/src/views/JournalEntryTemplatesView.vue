@@ -6,6 +6,7 @@ import { accountingApi, type AccountingApi, type AccountSummary } from '@/accoun
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import {
   referenceListsApi,
@@ -37,6 +38,8 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -389,7 +392,7 @@ onMounted(async () => {
                 <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesDebit') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesCredit') }}</th>
                 <th class="px-3 py-2 text-left font-medium">{{ t('journalTemplatesMemo') }}</th>
-                <th class="px-3 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
+                <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-3 py-2"></th>
               </tr>
             </thead>
@@ -435,13 +438,13 @@ onMounted(async () => {
                     :data-testid="`journal-template-memo-${index}`"
                   />
                 </td>
-                <td class="px-3 py-2">
+                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2">
                   <div class="grid gap-1">
-                    <select v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
+                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
                       <option :value="null">{{ t('documentLineNone') }}</option>
                       <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
-                    <select v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
+                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
                       <option :value="null">{{ t('documentLineNone') }}</option>
                       <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>

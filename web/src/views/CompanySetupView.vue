@@ -45,6 +45,9 @@ const form = reactive({
   startMode: 'fresh' as StartMode,
   importMode: 'opening_balance' as ImportMode,
   startDate: todayDateString(),
+  organizationType: 'sole_proprietorship',
+  contributionMethod: 'deferral',
+  features: {} as Record<string, boolean>,
 })
 
 const timezoneTouched = ref(false)
@@ -70,9 +73,26 @@ function monthLabel(month: number): string {
   return options.value?.fiscal_year_start_months.find((item) => Number(item.value) === month)?.label ?? String(month)
 }
 
+const nonprofit = computed(() => ['club', 'non_profit'].includes(form.organizationType))
+const visibleModules = computed(() =>
+  (options.value?.modules ?? []).filter((module) => {
+    if (module.key === 'features_employees') return options.value?.sections?.employees !== false
+    if (module.key === 'features_inventory') return options.value?.sections?.inventory !== false
+    if (module.key === 'features_fundraising') return options.value?.sections?.fundraising !== false
+    return true
+  }),
+)
+const organizationTypeLabel = computed(() => {
+  const option = options.value?.organization_types.find((item) => item.value === form.organizationType)
+  return option?.label ?? form.organizationType
+})
 const reviewLines = computed(() => [
   { label: t('companySetupReviewName'), value: form.name.trim() },
   { label: t('companySetupReviewState'), value: regionName(form.region) },
+  { label: t('companySetupReviewOrganizationType'), value: organizationTypeLabel.value },
+  ...(nonprofit.value
+    ? [{ label: t('companySetupReviewContributionMethod'), value: form.contributionMethod === 'restricted_fund' ? t('companySetupContributionRestrictedFund') : t('companySetupContributionDeferral') }]
+    : []),
   { label: t('companySetupReviewCurrency'), value: currencyLabel(form.currencyCode) },
   { label: t('companySetupReviewFiscal'), value: monthLabel(form.fiscalMonth) },
   { label: t('companySetupReviewTimezone'), value: form.timezone },
@@ -97,6 +117,11 @@ async function loadOptions(): Promise<void> {
     form.fiscalMonth = options.value.defaults.fiscal_year_start_month
     form.basis = options.value.defaults.accounting_basis
     form.timezone = options.value.defaults.timezone
+    form.organizationType = options.value.defaults.organization_type
+    form.contributionMethod = options.value.defaults.contribution_method
+    form.features = Object.fromEntries(
+      (options.value.modules ?? []).map((module) => [module.key, options.value?.defaults.features?.[module.key] ?? module.default]),
+    )
   } catch {
     loadError.value = t('companySetupLoadFailed')
   } finally {
@@ -128,11 +153,17 @@ function validateStepOne(): boolean {
   return true
 }
 
+function onOrganizationTypeChange(): void {
+  if (!nonprofit.value) {
+    form.contributionMethod = 'deferral'
+  }
+}
+
 function next(): void {
   if (step.value === 1 && !validateStepOne()) {
     return
   }
-  if (step.value < 3) {
+  if (step.value < 4) {
     step.value += 1
   }
 }
@@ -164,6 +195,9 @@ async function submit(): Promise<void> {
       ...(form.startMode === 'fresh'
         ? { start_date: form.startDate }
         : { import_mode: form.importMode }),
+      organization_type: form.organizationType,
+      ...(nonprofit.value ? { contribution_method: form.contributionMethod } : {}),
+      ...form.features,
     })
     await router.push(created.next)
   } catch (err) {
@@ -179,8 +213,10 @@ async function submit(): Promise<void> {
         err.fields.accounting_basis
       ) {
         step.value = 1
-      } else if (err.fields.start_date || err.fields.import_mode || err.fields.start_mode) {
+      } else if (err.fields.organization_type || err.fields.contribution_method) {
         step.value = 2
+      } else if (err.fields.start_date || err.fields.import_mode || err.fields.start_mode) {
+        step.value = 3
       }
     } else if (err instanceof CompanyApiError && err.status === 409) {
       errorText.value = t('companySetupSlugConflict')
@@ -212,12 +248,12 @@ onMounted(async () => {
 
       <ol v-if="options" class="mt-6 flex flex-wrap gap-3 text-sm" data-testid="setup-steps">
         <li
-          v-for="item in 3"
+          v-for="item in 4"
           :key="item"
           class="rounded-full border px-3 py-1"
           :class="step === item ? 'border-primary text-primary' : 'border-border text-muted-foreground'"
         >
-          {{ item }}. {{ item === 1 ? t('companySetupStepOrganization') : item === 2 ? t('companySetupStepStart') : t('companySetupStepReview') }}
+          {{ item }}. {{ item === 1 ? t('companySetupStepOrganization') : item === 2 ? t('companySetupStepModules') : item === 3 ? t('companySetupStepStart') : t('companySetupStepReview') }}
         </li>
       </ol>
 
@@ -283,7 +319,49 @@ onMounted(async () => {
           </label>
         </section>
 
-        <section v-if="step === 2" class="space-y-4" data-testid="setup-step-two">
+        <section v-if="step === 2" class="space-y-5" data-testid="setup-step-two">
+          <h2 class="text-lg font-medium">{{ t('companySetupModulesTitle') }}</h2>
+          <p class="text-sm text-muted-foreground">{{ t('companySetupModulesIntro') }}</p>
+
+          <label class="block text-sm">
+            {{ t('companySetupOrganizationType') }}
+            <select
+              v-model="form.organizationType"
+              data-testid="wizard-organization-type"
+              class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2"
+              @change="onOrganizationTypeChange"
+            >
+              <option v-for="option in options.organization_types" :key="option.value" :value="option.value">
+                {{ option.label }} — {{ option.description }}
+              </option>
+            </select>
+            <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupOrganizationTypeHint') }}</span>
+            <span v-if="errorFor('organization_type')" class="mt-1 block text-sm text-destructive">{{ errorFor('organization_type') }}</span>
+          </label>
+
+          <label v-if="nonprofit" class="block text-sm">
+            {{ t('companySetupContributionMethod') }}
+            <select v-model="form.contributionMethod" data-testid="wizard-contribution-method" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+              <option value="deferral">{{ t('companySetupContributionDeferral') }}</option>
+              <option value="restricted_fund">{{ t('companySetupContributionRestrictedFund') }}</option>
+            </select>
+            <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupContributionMethodHint') }}</span>
+            <span v-if="errorFor('contribution_method')" class="mt-1 block text-sm text-destructive">{{ errorFor('contribution_method') }}</span>
+          </label>
+
+          <fieldset class="space-y-3" data-testid="wizard-features">
+            <legend class="text-sm font-medium">{{ t('companySetupModulesLegend') }}</legend>
+            <label v-for="module in visibleModules" :key="module.key" class="flex items-start gap-2 text-sm">
+              <input v-model="form.features[module.key]" :data-testid="'wizard-' + module.key.replaceAll('_', '-')" type="checkbox" class="mt-1" />
+              <span>
+                <span class="font-medium">{{ module.label }}</span>
+                <span class="block text-muted-foreground">{{ module.description }}</span>
+              </span>
+            </label>
+          </fieldset>
+        </section>
+
+        <section v-if="step === 3" class="space-y-4" data-testid="setup-step-three">
           <fieldset class="space-y-3">
             <legend class="text-sm font-medium">{{ t('companySetupHowToStart') }}</legend>
             <label class="flex items-start gap-2 text-sm">
@@ -328,7 +406,7 @@ onMounted(async () => {
           </fieldset>
         </section>
 
-        <section v-if="step === 3" class="space-y-3" data-testid="setup-step-three">
+        <section v-if="step === 4" class="space-y-3" data-testid="setup-step-four">
           <h2 class="text-lg font-medium">{{ t('companySetupReviewTitle') }}</h2>
           <dl class="divide-y divide-border rounded-lg border border-border bg-card">
             <div v-for="line in reviewLines" :key="line.label" class="flex items-start justify-between gap-4 px-4 py-2.5 text-sm">
@@ -344,7 +422,7 @@ onMounted(async () => {
             {{ t('companySetupBack') }}
           </button>
           <button
-            v-if="step < 3"
+            v-if="step < 4"
             type="button"
             class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
             data-testid="setup-next"

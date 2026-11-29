@@ -60,6 +60,7 @@ async function mountInvoice(api: PortalApi, id = '41') {
     history: createMemoryHistory(),
     routes: [
       { path: '/pay/:company', name: 'customer-home', component: { template: '<div />' } },
+      { path: '/pay/:company/pay', name: 'customer-pay', component: { template: '<div />' } },
       { path: '/pay/:company/invoices/:invoice', name: 'customer-invoice', component: { template: '<div />' } },
     ],
   })
@@ -77,6 +78,13 @@ async function mountInvoice(api: PortalApi, id = '41') {
 afterEach(() => vi.restoreAllMocks())
 
 describe('portal invoice detail', () => {
+  it('links an eligible open invoice to the portal pay page', async () => {
+    const fake = makeApi({ ...DETAIL, payments_enabled: true })
+    const wrapper = await mountInvoice(fake.api)
+
+    expect(wrapper.get('[data-testid="portal-invoice-pay"]').attributes('href')).toBe('/pay/acme/pay')
+  })
+
   it('renders the invoice header, lines, totals and balance', async () => {
     const fake = makeApi()
     const wrapper = await mountInvoice(fake.api)

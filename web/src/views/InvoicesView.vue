@@ -8,6 +8,7 @@ import {
   parseDecimalToCents,
 } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -32,6 +33,8 @@ const api = props.api ?? documentsApi
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => String(route.params.company ?? ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const params = computed(() => ({ company: slug.value }))
 const mode = computed(() => String(route.name))
 const editing = computed(() => mode.value === 'sales-invoices-edit')
@@ -443,7 +446,7 @@ function openSend(): void {
   sendTo.value = ''
   sendCc.value = ''
   sendBcc.value = ''
-  sendMessage.value = ''
+  sendMessage.value = options.value?.email_default_message ?? ''
   sendCcSelf.value = false
 }
 
@@ -792,7 +795,7 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Due date
             <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" required :class="field">
           </label>
-          <label class="space-y-1 text-sm">Sales rep
+          <label v-if="companyFeatures.enabled('features_employees')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -872,13 +875,13 @@ async function submitRefund(): Promise<void> {
             <label class="text-sm">Markup %
               <input v-model="line.markup_pct" data-testid="invoice-line-markup-pct" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Class
+            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
               <select v-model.number="line.class_id" data-testid="invoice-line-class" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </label>
-            <label class="text-sm">Location
+            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
               <select v-model.number="line.location_id" data-testid="invoice-line-location" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -1039,6 +1042,9 @@ async function submitRefund(): Promise<void> {
 
       <form v-if="refunding && options" data-testid="refund-form" class="space-y-3 rounded-lg border border-border p-4" @submit.prevent="submitRefund">
         <h2 class="font-semibold">Refund to client</h2>
+        <p v-if="invoice.overpayments?.find(payment => payment.receipt_id === refundSource)?.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">
+          This payment came through Stripe. Issue the refund in your Stripe Dashboard as well as recording it here.
+        </p>
         <Notice v-if="refundError" kind="error" :message="refundError" />
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="text-sm">From payment

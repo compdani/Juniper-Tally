@@ -752,6 +752,7 @@ type invoiceOverpaymentRow struct {
 	Method             string          `json:"payment_method"`
 	PaymentMethodID    int64           `json:"payment_method_id"`
 	DepositToAccountID int64           `json:"deposit_to_account_id"`
+	StripeSource       bool            `json:"stripe_source,omitempty"`
 	Reference          string          `json:"reference"`
 	AmountCents        int64           `json:"amount_cents"`
 	AppliedCents       int64           `json:"applied_cents"`
@@ -802,7 +803,7 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		       cr.receipt_no, cr.receipt_date, COALESCE(pm.name, '') AS method,
 		       COALESCE(cr.reference, '') AS reference, ra.amount_cents
 		FROM ` + ledger.CollectionReceiptApplications + ` ra
-		INNER JOIN ` + ledger.CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt
+		INNER JOIN ` + ledger.CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt AND cr.company = ra.company
 		LEFT JOIN payment_methods pm ON pm.id = cr.payment_method AND pm.company = cr.company
 		WHERE ra.company = {:company} AND ra.invoice = {:invoice}
 		  AND cr.status = 'posted' AND (cr.deleted_at = '' OR cr.deleted_at IS NULL)
@@ -825,6 +826,7 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		Method             string `db:"method"`
 		PaymentMethodID    int64  `db:"payment_method_id"`
 		DepositToAccountID int64  `db:"deposit_to_account_id"`
+		StripeSource       bool   `db:"stripe_source"`
 		Reference          string `db:"reference"`
 		AmountCents        int64  `db:"amount_cents"`
 		AppliedCents       int64  `db:"applied_cents"`
@@ -835,7 +837,7 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		SELECT cr.id AS record_id, cr.public_id AS receipt_id, cr.receipt_no, cr.receipt_date,
 		       COALESCE(pm.name, '') AS method, COALESCE(pm.public_id, 0) AS payment_method_id,
 		       COALESCE(dep.public_id, 0) AS deposit_to_account_id,
-		       COALESCE(cr.reference, '') AS reference, cr.amount_cents,
+		       COALESCE(cr.reference, '') AS reference, cr.amount_cents, cr.stripe_payment_intent_id != '' AS stripe_source,
 		       COALESCE((SELECT SUM(ra.amount_cents) FROM ` + ledger.CollectionReceiptApplications + ` ra
 		                 WHERE ra.customer_receipt = cr.id AND ra.company = cr.company), 0) AS applied_cents
 		FROM ` + ledger.CollectionCustomerReceipts + ` cr
@@ -867,7 +869,7 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		detail.Overpayments = append(detail.Overpayments, invoiceOverpaymentRow{
 			ReceiptID: row.ReceiptID, ReceiptNo: row.ReceiptNo, ReceiptDate: row.ReceiptDate,
 			Method: row.Method, PaymentMethodID: row.PaymentMethodID, DepositToAccountID: row.DepositToAccountID,
-			Reference: row.Reference, AmountCents: row.AmountCents, AppliedCents: row.AppliedCents,
+			StripeSource: row.StripeSource, Reference: row.Reference, AmountCents: row.AmountCents, AppliedCents: row.AppliedCents,
 			RefundedCents: refunded, RemainingCents: remaining, Refunds: refunds,
 		})
 	}

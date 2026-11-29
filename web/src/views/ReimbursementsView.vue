@@ -546,7 +546,7 @@ async function submitPay(): Promise<void> {
       <p v-if="reimbursement.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ reimbursement.memo }}</p>
 
       <div class="flex flex-wrap gap-2">
-        <button v-if="(reimbursement.status === 'posted' || reimbursement.status === 'partial') && balanceOf(reimbursement) > 0"
+        <button v-if="options?.can_pay !== false && (reimbursement.status === 'posted' || reimbursement.status === 'partial') && balanceOf(reimbursement) > 0"
           type="button" :class="primary" :disabled="busy" @click="openPay">Pay employee</button>
         <button v-if="reimbursement.status === 'draft'" type="button" :class="button" :disabled="busy" @click="act('post')">Post</button>
         <button v-if="reimbursement.status !== 'voided' && reimbursement.status !== 'draft'" type="button" :class="button"

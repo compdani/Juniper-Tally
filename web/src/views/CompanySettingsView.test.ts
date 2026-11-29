@@ -52,12 +52,24 @@ const options: CompanySetupOptions = {
     { value: 'accrual', label: 'Accrual basis' },
     { value: 'cash', label: 'Cash basis' },
   ],
+  organization_types: [
+    {
+      value: 'sole_proprietorship',
+      label: 'Sole proprietorship',
+      description: 'An unincorporated business with one owner.',
+      help: '',
+    },
+  ],
+  modules: [],
   defaults: {
     country: 'US',
     currency_code: 'USD',
     fiscal_year_start_month: 1,
     accounting_basis: 'accrual',
     timezone: 'America/New_York',
+    organization_type: 'sole_proprietorship',
+    contribution_method: 'deferral',
+    features: {},
   },
 }
 
@@ -249,6 +261,7 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/settings/company', name: 'settings-company', component: CompanySettingsView },
+      { path: '/:company/settings/invoices', name: 'settings-invoices', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
@@ -345,6 +358,39 @@ describe('CompanySettingsView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('The warning date must be on or after the lock date.')
+  })
+
+
+  it('hides module switches whose section the site operator disabled', async () => {
+    const fake = makeApi(settings({ sections: { employees: false, inventory: true, fundraising: false } }))
+    const { wrapper } = await mountView(fake.api, makeLocks().locks)
+
+    expect(wrapper.find('[data-testid="settings-features-employees"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="settings-features-inventory"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-features-fundraising"]').exists()).toBe(false)
+  })
+
+  it('saves the module switches from the Features fieldset', async () => {
+    const fake = makeApi(settings({ features_employees: false, features_classes: false }))
+    const { wrapper } = await mountView(fake.api, makeLocks().locks)
+
+    await wrapper.get('[data-testid="settings-features-employees"]').setValue(true)
+    await wrapper.get('[data-testid="settings-features-inventory"]').setValue(true)
+    await wrapper.get('[data-testid="settings-features-classes"]').setValue(true)
+    await wrapper.get('[data-testid="settings-features-budgets"]').setValue(true)
+    await wrapper.get('[data-testid="company-settings-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.updateSettings).toHaveBeenCalledWith(
+      'acme',
+      expect.objectContaining({
+        features_employees: true,
+        features_inventory: true,
+        features_classes: true,
+        features_budgets: true,
+      }),
+      { token: 'lease-token', version: 'lease-version' },
+    )
   })
 })
 

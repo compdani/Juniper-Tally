@@ -498,6 +498,8 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("asset_depreciation_entries", "Asset depreciation journal links stay server-controlled."),
 		lockedBasePolicy(CollectionJobs, "Durable background jobs and worker leases stay server-controlled."),
 		lockedBasePolicy("ll_job_runs", "Durable attempt history stays server-controlled."),
+		lockedBasePolicy("ll_stripe_oauth_states", "Stripe OAuth state is used only by the authenticated Connect callback."),
+		lockedBasePolicy("ll_stripe_checkouts", "Stripe checkout snapshots and tenant bindings are server-managed."),
 		lockedBasePolicy("ll_ingress_events", "Verified ingress receipts stay server-controlled."),
 		lockedBasePolicy(CollectionStockLayers, "FIFO inventory cost layers stay server-controlled."),
 		lockedBasePolicy(CollectionStockMovements, "Inventory stock movements stay server-controlled."),

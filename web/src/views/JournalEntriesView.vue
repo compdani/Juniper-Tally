@@ -22,6 +22,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
@@ -46,6 +47,8 @@ const { t } = useI18n()
 const route = useRoute()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -735,11 +738,11 @@ onMounted(loadInitial)
           data-testid="journal-line"
         >
           <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
-            <select v-model.number="line.class_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
+            <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
               <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
               <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select>
-            <select v-model.number="line.location_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
+            <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.location_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
               <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
               <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select>

@@ -62,6 +62,10 @@ func newReportTest(t *testing.T) reportTest {
 		"name": "Report fixture", "slug": "report-fixture", "active": true, "address_country": "US",
 		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
 		"setup_completed_at": time.Now().UTC(),
+		"features_employees": true, "features_inventory": true, "features_fixed_assets": true,
+		"features_estimates": true, "features_sales_orders": true, "features_purchase_orders": true,
+		"features_recurring_invoices": true, "features_recurring_bills": true,
+		"features_classes": true, "features_locations": true, "features_budgets": true,
 	})
 	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
 		"name": "Report Owner", "email": "report-owner@example.test", "password": "Example!12345",

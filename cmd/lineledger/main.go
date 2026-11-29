@@ -23,6 +23,7 @@ import (
 	"github.com/compdani/lineledger/internal/mcp"
 	"github.com/compdani/lineledger/internal/ops"
 	"github.com/compdani/lineledger/internal/scheduler"
+	"github.com/compdani/lineledger/internal/stripe"
 	"github.com/compdani/lineledger/internal/web"
 	"github.com/compdani/lineledger/internal/webassets"
 	"github.com/compdani/lineledger/migrations"
@@ -51,7 +52,9 @@ func run() error {
 	ops.RegisterOperatorCLI(app)
 	maintenance.RegisterCLI(app)
 
+	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
+		Stripe:                 payments,
 		RateProvider:           maintenance.Frankfurter{BaseURL: os.Getenv("FRANKFURTER_BASE_URL")},
 		FXMaxAgeHours:          positiveEnvInt("EXCHANGE_RATE_HEALTH_MAX_AGE_HOURS"),
 		FXAlertEmail:           os.Getenv("EXCHANGE_RATE_HEALTH_ALERT_EMAIL"),
@@ -115,6 +118,8 @@ func run() error {
 		web.RegisterGlobalSearchRoute(se.Router, policy)
 		web.RegisterReminderRoutes(se.Router, policy)
 		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))
+		web.RegisterCompanyFeatureRoutes(se.Router, policy)
+		web.RegisterInvoiceSettingsRoutes(se.Router, policy, companies.New(se.App, policy))
 		web.RegisterInvitationRoutes(se.Router, policy)
 		web.RegisterProtectedFileRoutes(se.Router, policy)
 		web.RegisterAttachmentRoutes(se.Router, policy)
@@ -153,7 +158,8 @@ func run() error {
 		web.RegisterBankStatementLineOpenBillRoutes(se.Router, policy, journals)
 		web.RegisterBankRuleRoutes(se.Router, policy, journals)
 		web.RegisterPayrollRoutes(se.Router, policy, journals)
-		web.RegisterTaxAndPortalRoutes(se.Router, policy, journals)
+		web.RegisterTaxAndPortalRoutes(se.Router, policy, journals, payments)
+		stripeConnect := web.RegisterStripeRoutes(se.Router, policy, payments)
 		web.RegisterTrialBalanceRoute(se.Router, policy, journals)
 		web.RegisterReportingRoutes(se.Router, policy)
 		web.RegisterQuickBooksTemplates(se.Router, policy)
@@ -172,7 +178,7 @@ func run() error {
 				"No built web assets found; serving APIs only.",
 				"webDir", webDir,
 			)
-		} else if err := web.RegisterSPA(se.Router, assets); err != nil {
+		} else if err := web.RegisterSPA(se.Router, assets, stripeConnect); err != nil {
 			return fmt.Errorf("register SPA routes: %w", err)
 		}
 

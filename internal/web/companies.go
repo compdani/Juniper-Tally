@@ -9,6 +9,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/editlock"
 )
@@ -39,7 +40,16 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if _, err := policy.AuthorizeStaffOnboarding(e.App, actor); err != nil {
 			return access.ToAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, companies.Options())
+		options := companies.Options()
+		options.Sections = map[string]bool{}
+		for _, section := range []auth.Section{auth.SectionEmployees, auth.SectionInventory, auth.SectionFundraising} {
+			enabled, err := access.SectionEnabled(e.App, nil, section)
+			if err != nil {
+				return e.InternalServerError("Couldn't load the setup options.", err)
+			}
+			options.Sections[string(section)] = enabled
+		}
+		return e.JSON(http.StatusOK, options)
 	})
 
 	r.POST(companyCollectionPath, func(e *core.RequestEvent) error {

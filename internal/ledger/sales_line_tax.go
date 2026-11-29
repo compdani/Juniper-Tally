@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
@@ -29,6 +30,10 @@ func prepareSalesLines(txApp core.App, companyID string, inputs []DocumentLineIn
 	prepared := make([]DocumentLineInput, len(inputs))
 	copy(prepared, inputs)
 	extras := make([]salesLineExtra, len(inputs))
+	defaultSalesAccount := int64(0)
+	if !creditMemo {
+		defaultSalesAccount = invoiceDefaultSalesAccountID(txApp, companyID)
+	}
 	for i := range prepared {
 		ln := &prepared[i]
 		extra := &extras[i]
@@ -66,6 +71,9 @@ func prepareSalesLines(txApp core.App, companyID string, inputs []DocumentLineIn
 				ln.TaxCodeID = primary
 				ln.SecondaryTaxCodeID = secondary
 			}
+		}
+		if ln.AccountID == 0 && defaultSalesAccount != 0 {
+			ln.AccountID = defaultSalesAccount
 		}
 		if ln.TaxCodeID != 0 && ln.TaxCodeID == ln.SecondaryTaxCodeID {
 			return nil, nil, fmt.Errorf("%w: a line cannot use the same tax code twice", ErrInvalidDocument)
@@ -324,4 +332,34 @@ func signedSalesTaxLeg(account *core.Record, cents int64, creditMemo, agency boo
 		leg.debit = mag
 	}
 	return leg
+}
+
+// invoiceDefaultSalesAccountID reads companies.settings.invoice_settings and
+// returns the account public id when it is still a live income account of the
+// same company. Laravel's invoice and sales-receipt forms code any line left
+// without an account from this setting.
+func invoiceDefaultSalesAccountID(txApp core.App, companyID string) int64 {
+	company, err := txApp.FindRecordById("companies", companyID)
+	if err != nil {
+		return 0
+	}
+	var document struct {
+		InvoiceSettings struct {
+			DefaultSalesAccountID float64 `json:"default_sales_account_id"`
+		} `json:"invoice_settings"`
+	}
+	if err := company.UnmarshalJSONField("settings", &document); err != nil {
+		return 0
+	}
+	id := int64(document.InvoiceSettings.DefaultSalesAccountID)
+	if id <= 0 {
+		return 0
+	}
+	account, err := txApp.FindFirstRecordByFilter("accounts",
+		"company = {:company} && public_id = {:id} && type = 'income' && is_active = true && deleted_at = ''",
+		dbx.Params{"company": companyID, "id": id})
+	if err != nil || account.Id == "" {
+		return 0
+	}
+	return id
 }

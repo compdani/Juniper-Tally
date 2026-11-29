@@ -66,6 +66,16 @@ func RegisterReimbursementRoutes(r *router.Router[*core.RequestEvent], policy *a
 		if err != nil {
 			return e.InternalServerError("Couldn't load reimbursement options.", err)
 		}
+		// Paying a reimbursement is a bill payment, which Laravel gates on the
+		// Vendors section. Entering the reimbursement only needs Employees, so
+		// the screen hides Pay when the two permissions differ.
+		if tenant.Principal.CanAccessSection(auth.SectionVendors) {
+			enabled, err := access.SectionEnabled(e.App, tenant.Company, auth.SectionVendors)
+			if err != nil {
+				return e.InternalServerError("Couldn't load reimbursement options.", err)
+			}
+			options.CanPay = enabled
+		}
 		return e.JSON(http.StatusOK, options)
 	})
 
@@ -302,6 +312,7 @@ type reimbursementOptions struct {
 	Today           string                       `json:"today"`
 	NextNumber      string                       `json:"next_number"`
 	CompanyCurrency string                       `json:"company_currency_code"`
+	CanPay          bool                         `json:"can_pay"`
 	Employees       []reimbursementOption        `json:"employees"`
 	ExpenseAccounts []reimbursementAccountOption `json:"expense_accounts"`
 	PaymentAccounts []reimbursementAccountOption `json:"payment_accounts"`

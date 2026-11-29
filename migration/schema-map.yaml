@@ -27,7 +27,7 @@ source_tables:
   cheque_lines: {disposition: collection, target: cheque_lines, models: [ChequeLine]}
   cheques: {disposition: collection, target: cheques, models: [Cheque]}
   classifications: {disposition: collection, target: classifications, models: [Classification]}
-  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document."}
+  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document (invoice settings live under invoice_settings); 1795700700 adds the Stripe Connect account and timestamps; 1795700750 adds Laravel's module feature switches and backfills existing companies on."}
   company_api_keys: {disposition: collection, target: company_api_keys, models: [CompanyApiKey]}
   company_backups: {disposition: collection, target: company_backups, models: [CompanyBackup]}
   company_currencies: {disposition: collection, target: company_currencies, models: [CompanyCurrency]}
@@ -38,7 +38,7 @@ source_tables:
   credit_memo_lines: {disposition: collection, target: credit_memo_lines, models: [CreditMemoLine]}
   credit_memos: {disposition: collection, target: credit_memos, models: [CreditMemo]}
   currency_revaluations: {disposition: collection, target: currency_revaluations, models: [CurrencyRevaluation]}
-  customer_receipts: {disposition: collection, target: customer_receipts, models: [CustomerReceipt]}
+  customer_receipts: {disposition: collection, target: customer_receipts, models: [CustomerReceipt], note: "1795700700 adds Stripe intent idempotency and the reported fee in cents."}
   daily_insights: {disposition: collection, target: daily_insights, models: [DailyInsight]}
   data_migration_runs: {disposition: collection, target: data_migration_runs, models: [DataMigrationRun]}
   deposit_lines: {disposition: collection, target: deposit_lines, models: [DepositLine]}
@@ -161,6 +161,27 @@ source_tables:
   vendor_credit_lines: {disposition: collection, target: vendor_credit_lines, models: [VendorCreditLine]}
   vendor_credits: {disposition: collection, target: vendor_credits, models: [VendorCredit]}
   workers_comp_settings: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [WorkersCompSetting]}
+
+stripe_connect:
+  native_migration: 1795700700_stripe_connect.go
+  native_api_rules: locked
+  fields:
+    companies: [stripe_account_id, stripe_connected_at, stripe_disconnected_at]
+    customer_receipts: [stripe_payment_intent_id, stripe_fee_cents]
+  unique_nonempty:
+    companies: stripe_account_id
+    customer_receipts: stripe_payment_intent_id
+    ll_stripe_checkouts: stripe_session_id
+  collections:
+    ll_stripe_oauth_states:
+      fields: [company, user, state_hash, consumed, expires_at]
+      unique: [state_hash]
+    ll_stripe_checkouts:
+      fields: [company, contact, stripe_account_id, stripe_session_id, snapshot_hash, currency_code, amount_cents, invoice_ids, expires_at]
+      lookup: [company, contact, snapshot_hash, expires_at]
+  durable_ingress: ll_ingress_events
+  durable_processing: ll_jobs
+  mail_delivery: ll_outbox
 
 posting:
   status: native_foundations

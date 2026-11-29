@@ -123,9 +123,16 @@ the portal sign-in page; no magic-link token is minted. Sending an invoice
 (`POST .../invoices/{id}/actions/send-portal`) or statement
 (`POST .../customers/{id}/statement/email`) prepares the eligible customer's
 portal identity, emails the portal deep link and attaches the PDF. Callback
-recipients and messages are validated. The portal reports
-`payments_enabled: false`; no Stripe or card control exists, so every Pay now
-action is omitted until the separate Stripe Connect task enables it.
+recipients and messages are validated.
+
+The portal enables Pay now for a configured Stripe connection and an eligible
+USD balance. The authenticated `POST /pay/{slug}/pay` derives the amount from
+the customer's invoices and opens hosted Checkout. Owners can Connect or
+Disconnect in company settings. The browser OAuth callback returns at
+`/stripe/connect/callback` and completes using its staff bearer session.
+`POST /stripe/webhook` verifies a signed body and commits an ingress record
+and job before responding. The worker checks the connected account, Checkout
+Session and PaymentIntent before posting.
 
 ### Reserved PocketBase namespaces
 
