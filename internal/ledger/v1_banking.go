@@ -70,15 +70,17 @@ type V1ChequeAddress struct {
 // V1ChequeLineInput is one v1 cheque expense line. Tax is computed from the
 // tax codes; Accounts Receivable and Payable lines drop tax.
 type V1ChequeLineInput struct {
-	AccountID          int64
-	ContactID          int64
-	Description        string
-	AmountCents        Cents
-	TaxCodeID          int64
-	SecondaryTaxCodeID int64
-	ClassID            int64
-	LocationID         int64
-	FundID             int64
+	AccountID                 int64
+	ContactID                 int64
+	Description               string
+	AmountCents               Cents
+	TaxCodeID                 int64
+	TaxOverrideCents          *Cents
+	SecondaryTaxCodeID        int64
+	SecondaryTaxOverrideCents *Cents
+	ClassID                   int64
+	LocationID                int64
+	FundID                    int64
 }
 
 // V1ChequeSaveInput creates or replaces a cheque. Post is honored on create.
@@ -662,17 +664,19 @@ func resolveV1DepositLines(txApp core.App, companyID string, inputs []V1DepositL
 }
 
 type storedChequeLine struct {
-	account     *core.Record
-	contact     *core.Record
-	tax         *core.Record
-	secondary   *core.Record
-	description string
-	amount      Cents
-	taxCents    Cents
-	secondaryTx Cents
-	class       string
-	location    string
-	fund        string
+	account           *core.Record
+	contact           *core.Record
+	tax               *core.Record
+	secondary         *core.Record
+	description       string
+	amount            Cents
+	taxCents          Cents
+	secondaryTx       Cents
+	taxOverride       *Cents
+	secondaryOverride *Cents
+	class             string
+	location          string
+	fund              string
 }
 
 func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLineInput, requireContacts bool) ([]storedChequeLine, Cents, error) {
@@ -727,9 +731,21 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 			if err != nil {
 				return nil, 0, err
 			}
+			if taxCode != nil && ln.TaxOverrideCents != nil {
+				if *ln.TaxOverrideCents < 0 || int64(*ln.TaxOverrideCents) > MaxSafeCents {
+					return nil, 0, fmt.Errorf("%w: cheque tax override is out of range", ErrInvalidDocument)
+				}
+				taxCents = *ln.TaxOverrideCents
+			}
 			secondaryCents, err = chequeTaxFor(ln.AmountCents, secondary)
 			if err != nil {
 				return nil, 0, err
+			}
+			if secondary != nil && ln.SecondaryTaxOverrideCents != nil {
+				if *ln.SecondaryTaxOverrideCents < 0 || int64(*ln.SecondaryTaxOverrideCents) > MaxSafeCents {
+					return nil, 0, fmt.Errorf("%w: cheque secondary tax override is out of range", ErrInvalidDocument)
+				}
+				secondaryCents = *ln.SecondaryTaxOverrideCents
 			}
 		}
 		lineTotal, err := ln.AmountCents.Add(taxCents)
@@ -752,6 +768,7 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 			account: acc, contact: contact, tax: taxCode, secondary: secondary,
 			description: strings.TrimSpace(ln.Description), amount: ln.AmountCents,
 			taxCents: taxCents, secondaryTx: secondaryCents,
+			taxOverride: ln.TaxOverrideCents, secondaryOverride: ln.SecondaryTaxOverrideCents,
 			class: class, location: location, fund: fund,
 		})
 	}
@@ -986,6 +1003,14 @@ func insertV1ChequeLines(txApp core.App, companyID, chequeID string, lines []sto
 		rec.Set("amount_cents", int64(ln.amount))
 		rec.Set("tax_cents", int64(ln.taxCents))
 		rec.Set("secondary_tax_cents", int64(ln.secondaryTx))
+		if ln.tax != nil && ln.taxOverride != nil {
+			rec.Set("has_tax_override", true)
+			rec.Set("tax_override_cents", int64(*ln.taxOverride))
+		}
+		if ln.secondary != nil && ln.secondaryOverride != nil {
+			rec.Set("has_secondary_tax_override", true)
+			rec.Set("secondary_tax_override_cents", int64(*ln.secondaryOverride))
+		}
 		for _, dimension := range []struct {
 			field string
 			value string

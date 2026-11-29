@@ -52,6 +52,7 @@ func RegisterBankReconciliationRoutes(r *router.Router[*core.RequestEvent], poli
 	r.POST(bankReconciliationsPath+"/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		return runBankReconciliationActionRoute(e, policy, service)
 	})
+	registerBankReconciliationExportRoutes(r, policy)
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +207,7 @@ func getBankReconciliationWorkspace(e *core.RequestEvent, policy *access.Access)
 		return err
 	}
 
+	remembered := false
 	var requestedAccountID int64
 	if raw := strings.TrimSpace(e.Request.URL.Query().Get("account_id")); raw != "" {
 		parsed, parseErr := positivePublicID(raw)
@@ -213,6 +215,9 @@ func getBankReconciliationWorkspace(e *core.RequestEvent, policy *access.Access)
 			return e.BadRequestError("Use a valid bank or credit-card account ID.", nil)
 		}
 		requestedAccountID = parsed
+	} else {
+		remembered = true
+		requestedAccountID = readLastBankAccount(e.App, tenant.Principal.ActorID, tenant.Company.Id)
 	}
 
 	var workspace BankReconciliationWorkspace
@@ -222,6 +227,10 @@ func getBankReconciliationWorkspace(e *core.RequestEvent, policy *access.Access)
 			return access.ToAPIError(e, authErr)
 		}
 		ws, buildErr := buildBankRecWorkspace(e.Request.Context(), txApp, txTenant.Company, requestedAccountID)
+		if remembered && errors.Is(buildErr, ledger.ErrAccountNotFound) {
+			// The remembered account was retired; open the page without it.
+			ws, buildErr = buildBankRecWorkspace(e.Request.Context(), txApp, txTenant.Company, 0)
+		}
 		if buildErr != nil {
 			if errors.Is(buildErr, ledger.ErrAccountNotFound) {
 				return e.NotFoundError("The requested bank or credit-card account wasn't found.", nil)
@@ -233,6 +242,11 @@ func getBankReconciliationWorkspace(e *core.RequestEvent, policy *access.Access)
 	})
 	if err != nil {
 		return err
+	}
+	if requestedAccountID > 0 && !remembered {
+		if err := saveLastBankAccount(e.App, tenant.Principal.ActorID, tenant.Company.Id, requestedAccountID); err != nil {
+			e.App.Logger().Warn("remember bank account", "error", err)
+		}
 	}
 	return e.JSON(http.StatusOK, workspace)
 }

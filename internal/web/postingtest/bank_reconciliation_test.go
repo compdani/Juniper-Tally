@@ -13,6 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
@@ -27,6 +28,7 @@ type bankRecTestEnv struct {
 	policy   *access.Access
 	service  *ledger.Service
 	mux      http.Handler
+	router   *router.Router[*core.RequestEvent]
 	company  *core.Record
 	owner    *core.Record
 	ownerTok string
@@ -58,9 +60,13 @@ func newBankRecTestEnv(t *testing.T) *bankRecTestEnv {
 	web.RegisterExpenseOptionRoutes(router, policy, service)
 	web.RegisterSubledgerDocumentRoutes(router, policy, service)
 	web.RegisterBillPaymentPageRoutes(router, policy, service)
+	web.RegisterReimbursementRoutes(router, policy, service)
+	web.RegisterPurchaseOrderRoutes(router, policy, service)
+	web.RegisterVendorCreditRoutes(router, policy, service)
 	web.RegisterBankingAssetsReportsRoutes(router, policy, service)
 	web.RegisterBankingReviewRoutes(router, policy, service)
 	web.RegisterTaxAndPortalRoutes(router, policy, service)
+	web.RegisterReportingRoutes(router, policy)
 	web.RegisterPayrollRoutes(router, policy, service)
 	mux, err := router.BuildMux()
 	if err != nil {
@@ -73,6 +79,7 @@ func newBankRecTestEnv(t *testing.T) *bankRecTestEnv {
 		policy:  policy,
 		service: service,
 		mux:     mux,
+		router:  router,
 	}
 
 	env.company = env.saveRecord("companies", map[string]any{

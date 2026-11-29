@@ -23,6 +23,9 @@ func ContactStatement(ctx context.Context, app core.App, tenant *access.Authoriz
 	if err != nil {
 		return nil, err
 	}
+	if p.View == "open-invoices" {
+		return contactOpenInvoicesStatement(ctx, app, tenant, p, contact)
+	}
 	if p.Kind != "ar" && p.Kind != "ap" {
 		p.Kind = "ar"
 		if contact.GetBool("is_vendor") && !contact.GetBool("is_customer") {

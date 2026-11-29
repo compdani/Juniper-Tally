@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -20,7 +21,7 @@ import (
 // difference, voiding, and the filed return's payments.
 func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.GET(taxReturnsPath+"/options", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -44,6 +45,12 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 		if err != nil {
 			return e.InternalServerError("Couldn't load accounts.", err)
 		}
+		payableIDs := map[int64]bool{}
+		for _, agency := range agencies {
+			if id := lookupPublicID(e.App, ledger.CollectionAccounts, agency.GetString("liability_account")); id > 0 {
+				payableIDs[id] = true
+			}
+		}
 		accountItems := make([]map[string]any, 0, len(accounts))
 		for _, account := range accounts {
 			if !isHomeCurrencyAccount(tenant.Company, account.GetString("currency_code")) {
@@ -56,6 +63,47 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 				"type":    account.GetString("type"),
 				"subtype": account.GetString("subtype"),
 			})
+		}
+		// Adjustment accounts mirror Laravel's adjustmentAccountOptions(): the
+		// chosen agency's payable account first, labelled "(no ledger entry)",
+		// then every other account bar control and other agencies' payables.
+		var selectedPayableID int64
+		if raw := strings.TrimSpace(e.Request.URL.Query().Get("tax_agency_id")); raw != "" {
+			agencyPublicID, parseErr := positivePublicID(raw)
+			if parseErr != nil {
+				return e.BadRequestError("Choose a valid tax agency.", nil)
+			}
+			for _, agency := range agencies {
+				if agency.GetInt64("public_id") == agencyPublicID {
+					selectedPayableID = lookupPublicID(e.App, ledger.CollectionAccounts, agency.GetString("liability_account"))
+					break
+				}
+			}
+			if selectedPayableID == 0 {
+				return e.BadRequestError("Choose a valid tax agency.", nil)
+			}
+		}
+		adjustmentItems := make([]map[string]any, 0, len(accountItems)+1)
+		var selectedPayable map[string]any
+		for _, item := range accountItems {
+			id := item["id"].(int64)
+			if id == selectedPayableID {
+				copy := map[string]any{}
+				for k, v := range item {
+					copy[k] = v
+				}
+				copy["name"] = item["name"].(string) + " (no ledger entry)"
+				copy["no_ledger_entry"] = true
+				selectedPayable = copy
+				continue
+			}
+			if payableIDs[id] {
+				continue
+			}
+			adjustmentItems = append(adjustmentItems, item)
+		}
+		if selectedPayable != nil {
+			adjustmentItems = append([]map[string]any{selectedPayable}, adjustmentItems...)
 		}
 		bankAccounts, err := e.App.FindRecordsByFilter(ledger.CollectionAccounts,
 			"company = {:company} && deleted_at = '' && is_active = true && subtype = 'bank'",
@@ -85,17 +133,48 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 				"is_cheque": method.GetBool("is_cheque"),
 			})
 		}
+		nextReturnNo, err := ledger.PeekSequence(e.App, "company:"+tenant.Company.Id+":tax_return_no")
+		if err != nil {
+			return e.InternalServerError("Couldn't allocate the next tax return number.", err)
+		}
+		nextPaymentNo, err := ledger.PeekSequence(e.App, "company:"+tenant.Company.Id+":tax_return_payment_no")
+		if err != nil {
+			return e.InternalServerError("Couldn't allocate the next tax payment number.", err)
+		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"agencies":        agencyItems,
-			"accounts":        accountItems,
-			"bank_accounts":   bankItems,
-			"payment_methods": methodItems,
-			"next_return_no":  nextDocumentNumber(e.App, tenant.Company.Id, ledger.CollectionTaxReturns, "tax_return_no", "TR"),
+			"agencies":            agencyItems,
+			"accounts":            accountItems,
+			"adjustment_accounts": adjustmentItems,
+			"bank_accounts":       bankItems,
+			"payment_methods":     methodItems,
+			"next_return_no":      fmt.Sprintf("TR-%06d", nextReturnNo),
+			"next_payment_no":     fmt.Sprintf("TRP-%06d", nextPaymentNo),
 		})
 	})
 
+	r.POST(taxReturnsPath+"/drafts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
+		if err != nil {
+			return err
+		}
+		var input ledger.FilingInput
+		if err := decodeStrictJSON(e, &input); err != nil {
+			return err
+		}
+		result, err := service.SaveTaxFiling(e.Request.Context(), tenant.Principal, tenant.Company.Id, 0, input)
+		if err != nil {
+			return taxFilingAPIError(e, err)
+		}
+		if record, err := e.App.FindFirstRecordByFilter(ledger.CollectionTaxReturns,
+			"company = {:company} && public_id = {:id}",
+			dbx.Params{"company": tenant.Company.Id, "id": result.ID}); err == nil {
+			result.RecordID = record.Id
+		}
+		return e.JSON(http.StatusCreated, result)
+	})
+
 	r.POST(taxReturnsPath+"/preview", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -111,7 +190,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 	})
 
 	r.GET(taxReturnsPath+"/{id}", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -151,7 +230,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 	})
 
 	r.PUT(taxReturnsPath+"/{id}", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -195,7 +274,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 	})
 
 	r.POST(taxReturnsPath+"/{id}/actions/post", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -245,7 +324,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 		return saveTaxReturnPayment(e, policy, service, false)
 	})
 	r.GET(taxReturnsPath+"/{id}/payments/{payment}", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -272,7 +351,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 		return e.JSON(http.StatusOK, ledger.ReadTaxPayment(e.App, record))
 	})
 	r.POST(taxReturnsPath+"/{id}/payments/{payment}/actions/post", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -295,14 +374,34 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			dbx.Params{"company": tenant.Company.Id, "id": paymentID, "parent": parent.Id}); err != nil {
 			return e.NotFoundError("The requested tax payment wasn't found.", nil)
 		}
-		result, err := service.PostTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, paymentID)
+		var result ledger.TaxPayment
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			record, err := tx.FindFirstRecordByFilter(ledger.CollectionTaxReturnPayments,
+				"company = {:company} && public_id = {:id} && tax_return = {:parent} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": paymentID, "parent": parent.Id})
+			if err != nil {
+				return ledger.ErrDocumentNotFound
+			}
+			finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceTaxReturnPayments, record.Id)
+			if err != nil {
+				return err
+			}
+			result, err = ledger.NewService(tx, policy).PostTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, paymentID)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				return finish(tx)
+			}
+			return nil
+		})
 		if err != nil {
 			return taxFilingAPIError(e, err)
 		}
 		return e.JSON(http.StatusOK, result)
 	})
 	r.DELETE(taxReturnsPath+"/{id}/payments/{payment}", func(e *core.RequestEvent) error {
-		tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 		if err != nil {
 			return err
 		}
@@ -325,7 +424,29 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			dbx.Params{"company": tenant.Company.Id, "id": paymentID, "parent": parent.Id}); err != nil {
 			return e.NotFoundError("The requested tax payment wasn't found.", nil)
 		}
-		result, err := service.DeleteTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, paymentID)
+		var result ledger.TaxPayment
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			record, err := tx.FindFirstRecordByFilter(ledger.CollectionTaxReturnPayments,
+				"company = {:company} && public_id = {:id} && tax_return = {:parent} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": paymentID, "parent": parent.Id})
+			if err != nil {
+				return ledger.ErrDocumentNotFound
+			}
+			finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceTaxReturnPayments, record.Id)
+			if err != nil {
+				return err
+			}
+			result, err = ledger.NewService(tx, policy).DeleteTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, paymentID)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				if err := finish(tx); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return taxFilingAPIError(e, err)
 		}
@@ -337,7 +458,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 }
 
 func saveTaxReturnPayment(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 	if err != nil {
 		return err
 	}
@@ -372,7 +493,31 @@ func saveTaxReturnPayment(e *core.RequestEvent, policy *access.Access, service *
 	}
 	input.TaxReturnID = parentID
 	post := create && (input.Post == nil || *input.Post)
-	result, err := service.SaveTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input.TaxPaymentInput, post)
+	var result ledger.TaxPayment
+	if create {
+		result, err = service.SaveTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, 0, input.TaxPaymentInput, post)
+	} else {
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			record, findErr := tx.FindFirstRecordByFilter(ledger.CollectionTaxReturnPayments,
+				"company = {:company} && public_id = {:id} && tax_return = {:parent} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": id, "parent": parent.Id})
+			if findErr != nil {
+				return ledger.ErrDocumentNotFound
+			}
+			finish, leaseErr := beginStaffActionLease(e, tx, tenant, editlock.ResourceTaxReturnPayments, record.Id)
+			if leaseErr != nil {
+				return leaseErr
+			}
+			result, leaseErr = ledger.NewService(tx, policy).SaveTaxPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input.TaxPaymentInput, false)
+			if leaseErr != nil {
+				return leaseErr
+			}
+			if finish != nil {
+				return finish(tx)
+			}
+			return nil
+		})
+	}
 	if err != nil {
 		return taxFilingAPIError(e, err)
 	}

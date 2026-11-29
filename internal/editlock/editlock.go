@@ -121,6 +121,12 @@ const (
 	// EditLockables; time entries and time-off requests are not lockable.
 	ResourcePayrollSchedules = "payroll_schedules"
 	ResourceTimeOffPolicies  = "time_off_policies"
+	// ResourceBankStatementImports is the For Review write lease. Every review
+	// action (record, split, bulk, exclude, transfer pairing) takes the import
+	// that owns the line.
+	ResourceBankStatementImports = "bank_statement_imports"
+	// ResourceTaxReturnPayments is the tax payment save/post/void lease.
+	ResourceTaxReturnPayments = "tax_return_payments"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -188,6 +194,8 @@ func SupportedResources() []string {
 		ResourceMembershipLevels,
 		ResourcePayrollSchedules,
 		ResourceTimeOffPolicies,
+		ResourceBankStatementImports,
+		ResourceTaxReturnPayments,
 	}
 }
 
@@ -205,7 +213,8 @@ func Supports(resource string) bool {
 		ResourceClassifications, ResourceLocations, ResourceFunds,
 		ResourceFormStyles, ResourceInvoiceTemplates,
 		ResourceDonations, ResourceGrants, ResourceMembers, ResourceMembershipLevels,
-		ResourcePayrollSchedules, ResourceTimeOffPolicies:
+		ResourcePayrollSchedules, ResourceTimeOffPolicies,
+		ResourceBankStatementImports, ResourceTaxReturnPayments:
 		return true
 	default:
 		return false
@@ -298,6 +307,10 @@ func Noun(resource string) string {
 		return "payroll schedule"
 	case ResourceTimeOffPolicies:
 		return "time-off policy"
+	case ResourceBankStatementImports:
+		return "statement import"
+	case ResourceTaxReturnPayments:
+		return "tax payment"
 	default:
 		return "record"
 	}
@@ -382,7 +395,7 @@ func RequiredStaffSection(resource string) (auth.Section, bool) {
 // payments use vendors. Transfers use banking.
 func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 	switch resource {
-	case ResourceAccounts, ResourceJournalEntries, ResourceAssets, ResourceJournalTemplates, ResourceTaxReturns:
+	case ResourceAccounts, ResourceJournalEntries, ResourceAssets, ResourceJournalTemplates:
 		return []auth.Section{auth.SectionAccounting}, true
 	case ResourceExpenses:
 		return []auth.Section{auth.SectionVendors}, true
@@ -416,6 +429,10 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionLists}, true
 	case ResourcePayrollSchedules, ResourceTimeOffPolicies:
 		return []auth.Section{auth.SectionPayroll}, true
+	case ResourceBankStatementImports:
+		return []auth.Section{auth.SectionBanking}, true
+	case ResourceTaxReturns, ResourceTaxReturnPayments:
+		return []auth.Section{auth.SectionReports}, true
 	case ResourceCompanies:
 		return []auth.Section{auth.SectionSettings}, true
 	case ResourceBudgets:

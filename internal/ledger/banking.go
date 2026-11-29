@@ -566,10 +566,25 @@ func (s *Service) PostCheque(ctx context.Context, actor *access.Principal, compa
 	return out, nil
 }
 
-// VoidCheque voids a posted cheque by posting a reversing journal entry.
+// VoidCheque voids a posted cheque on the company's current date.
 func (s *Service) VoidCheque(ctx context.Context, actor *access.Principal, companyID string, chequePublicID int64) (ChequeResult, error) {
+	return s.VoidChequeOn(ctx, actor, companyID, chequePublicID, "")
+}
+
+// VoidChequeOn voids a posted cheque. VoidDate, when supplied, is the reversal
+// entry date (Laravel ChequePoster::void($cheque, $voidDate)); a blank date uses
+// the company's current local date.
+func (s *Service) VoidChequeOn(ctx context.Context, actor *access.Principal, companyID string, chequePublicID int64, voidDate string) (ChequeResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return ChequeResult{}, access.ErrInvalidActor
+	}
+	voidDay := DateOnly("")
+	if strings.TrimSpace(voidDate) != "" {
+		parsed, parseErr := ParseDateOnly(strings.TrimSpace(voidDate))
+		if parseErr != nil {
+			return ChequeResult{}, fmt.Errorf("%w: invalid void date", ErrInvalidDate)
+		}
+		voidDay = parsed
 	}
 	var out ChequeResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
@@ -590,8 +605,11 @@ func (s *Service) VoidCheque(ctx context.Context, actor *access.Principal, compa
 			}
 		}
 		nowUTC := time.Now().UTC()
+		if voidDay == "" {
+			voidDay = companyToday(tenant.Company, nowUTC)
+		}
 		if jeID := rec.GetString("journal_entry"); jeID != "" {
-			if _, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void cheque "+rec.GetString("cheque_no"), nowUTC); err != nil {
+			if _, err := voidSubledgerJournalAtInTx(txApp, tenant, jeID, "Void cheque "+rec.GetString("cheque_no"), nowUTC, voidDay); err != nil {
 				return err
 			}
 		}

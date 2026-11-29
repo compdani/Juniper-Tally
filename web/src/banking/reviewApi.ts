@@ -6,6 +6,22 @@ export interface BankStatementReviewLine extends BankStatementLine {
   account_name: string
   account_code: string
   currency_code?: string
+  covered_rule_id?: number
+  covered_rule_name?: string
+}
+
+export interface BankStatementSplitRow {
+  account_id: number
+  contact_id?: number
+  amount_cents: number
+  description?: string
+  tax_code_id?: number
+  secondary_tax_code_id?: number
+}
+
+export interface BankStatementBillAllocation {
+  bill_id: number
+  amount_cents: number
 }
 
 export interface BankStatementTransferPair {
@@ -25,6 +41,14 @@ export interface BankingReviewApi {
   setExcluded(slug: string, lineId: number, excluded: boolean): Promise<void>
   transferPairs(slug: string): Promise<BankStatementTransferPair[]>
   recordTransfer(slug: string, outId: number, inId: number): Promise<void>
+  split(slug: string, lineId: number, contactId: number | null, rows: BankStatementSplitRow[]): Promise<void>
+  bulkCategorize(slug: string, lineIds: number[], accountId: number, contactId: number | null): Promise<number>
+  bulkExcluded(slug: string, lineIds: number[], excluded: boolean): Promise<number>
+  setBillSuggestion(
+    slug: string,
+    lineId: number,
+    suggestion: { billId?: number; allocations?: BankStatementBillAllocation[] },
+  ): Promise<void>
 }
 
 export function createBankingReviewApi(options: { fetchImpl?: typeof fetch; token?: () => string | null; baseUrl?: string } = {}): BankingReviewApi {
@@ -79,6 +103,38 @@ export function createBankingReviewApi(options: { fetchImpl?: typeof fetch; toke
       await request(`${root(slug)}/bank-statement-review/transfer-pairs`, {
         method: 'POST',
         body: JSON.stringify({ out_id: outId, in_id: inId }),
+      })
+    },
+    async split(slug, lineId, contactId, rows) {
+      await request(`${root(slug)}/bank-statement-lines/${encodeURIComponent(String(lineId))}/split`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(contactId ? { contact_id: contactId } : {}),
+          splits: rows,
+        }),
+      })
+    },
+    async bulkCategorize(slug, lineIds, accountId, contactId) {
+      const result = await request<{ count: number }>(
+        `${root(slug)}/bank-statement-lines/actions/bulk-categorize`,
+        { method: 'POST', body: JSON.stringify({ line_ids: lineIds, account_id: accountId, ...(contactId ? { contact_id: contactId } : {}) }) },
+      )
+      return result.count ?? 0
+    },
+    async bulkExcluded(slug, lineIds, excluded) {
+      const result = await request<{ count: number }>(
+        `${root(slug)}/bank-statement-lines/actions/bulk-excluded`,
+        { method: 'POST', body: JSON.stringify({ line_ids: lineIds, excluded }) },
+      )
+      return result.count ?? 0
+    },
+    async setBillSuggestion(slug, lineId, suggestion) {
+      await request(`${root(slug)}/bank-statement-lines/${encodeURIComponent(String(lineId))}/bill-suggestion`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...(suggestion.billId ? { bill_id: suggestion.billId } : {}),
+          ...(suggestion.allocations ? { bill_allocations: suggestion.allocations } : {}),
+        }),
       })
     },
   }

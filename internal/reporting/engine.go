@@ -380,6 +380,7 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 		}
 	case "reports.contact-statement":
 		p.Kind = get("kind")
+		p.View = get("type")
 	case "reports.membership-roster":
 		p.ActiveOnly = get("active") != "0" && get("active") != "false"
 	case "reports.ar-aging", "reports.ap-aging":

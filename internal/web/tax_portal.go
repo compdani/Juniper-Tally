@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -59,7 +60,7 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 }
 
 func createTaxAgency(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -78,7 +79,7 @@ func createTaxAgency(e *core.RequestEvent, policy *access.Access, service *ledge
 }
 
 func createTaxCode(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -97,7 +98,7 @@ func createTaxCode(e *core.RequestEvent, policy *access.Access, service *ledger.
 }
 
 func prepareTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func prepareTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledg
 }
 
 func fileTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 	if err != nil {
 		return err
 	}
@@ -141,7 +142,7 @@ func fileTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.
 }
 
 func voidTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 	if err != nil {
 		return err
 	}
@@ -195,7 +196,7 @@ func voidTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.
 }
 
 func listTaxAgencies(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxListsOrReports(e, policy)
 	if err != nil {
 		return err
 	}
@@ -228,7 +229,7 @@ func listTaxAgencies(e *core.RequestEvent, policy *access.Access) error {
 }
 
 func listTaxCodes(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxListsOrReports(e, policy)
 	if err != nil {
 		return err
 	}
@@ -263,17 +264,50 @@ func listTaxCodes(e *core.RequestEvent, policy *access.Access) error {
 }
 
 func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeTaxSection(e, policy, auth.SectionAccounting)
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
 	if err != nil {
 		return err
 	}
+	query := e.Request.URL.Query()
+	filter := "company = {:company} && deleted_at = ''"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
+		if status == "draft" {
+			filter += " && status = 'prepared'"
+		} else {
+			filter += " && status = {:status}"
+			params["status"] = status
+		}
+	}
+	if search := strings.TrimSpace(query.Get("q")); search != "" {
+		filter += " && (tax_return_no ~ {:search}"
+		params["search"] = search
+		agencies, _ := e.App.FindRecordsByFilter(ledger.CollectionTaxAgencies,
+			"company = {:company} && name ~ {:search}", "public_id", 200, 0,
+			dbx.Params{"company": tenant.Company.Id, "search": search})
+		for i, agency := range agencies {
+			key := fmt.Sprintf("qagency%d", i)
+			filter += " || tax_agency = {:" + key + "}"
+			params[key] = agency.Id
+		}
+		filter += ")"
+	}
+	page := parseListPage(query)
+	sort := parseListSort(query, map[string]string{
+		"tax_return_no": "tax_return_no", "period_end": "period_end", "status": "status",
+		"net_cents": "net_tax_cents", "agency": "tax_agency.name",
+	}, "period_end", "desc")
+	total, err := countRecordsByFilter(e.App, ledger.CollectionTaxReturns, filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count tax returns.", err)
+	}
 	records, err := e.App.FindRecordsByFilter(
 		ledger.CollectionTaxReturns,
-		"company = {:company} && deleted_at = ''",
-		"public_id",
-		200,
-		0,
-		dbx.Params{"company": tenant.Company.Id},
+		filter,
+		sort+",-public_id",
+		page.Limit,
+		page.Offset,
+		params,
 	)
 	if err != nil {
 		return e.InternalServerError("Couldn't load tax returns.", err)
@@ -302,9 +336,7 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 			Updated:          rec.GetDateTime("updated").String(),
 		})
 	}
-	return e.JSON(http.StatusOK, struct {
-		Items []ledger.TaxReturnResult `json:"items"`
-	}{items})
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func authorizeTaxSection(e *core.RequestEvent, policy *access.Access, section auth.Section) (*access.AuthorizedTenant, error) {
@@ -313,6 +345,35 @@ func authorizeTaxSection(e *core.RequestEvent, policy *access.Access, section au
 		return nil, e.InternalServerError("Tax routes are not configured.", nil)
 	}
 	return authorizeSectionRoute(e, policy, section)
+}
+
+// authorizeTaxListsOrReports lets the tax-return screen and the settings lists
+// share the read-only agency/code projections. Laravel reads agencies from the
+// Reports page without requiring the Lists section; writes still need Lists.
+func authorizeTaxListsOrReports(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	if policy == nil {
+		return nil, e.InternalServerError("Tax routes are not configured.", nil)
+	}
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{auth.SectionLists},
+	})
+	if err == nil {
+		return tenant, nil
+	}
+	tenant, fallbackErr := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{auth.SectionReports},
+	})
+	if fallbackErr != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	return tenant, nil
 }
 
 func authorizeTaxRead(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {

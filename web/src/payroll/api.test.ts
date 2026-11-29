@@ -313,7 +313,7 @@ describe('tax API client', () => {
       notes: 'Q1',
     })
     expect(created.id).toBe(15)
-    expect(calls[1].url).toBe(`${BASE}/tax-returns`)
+    expect(calls[1].url).toBe(`${BASE}/tax-returns/drafts`)
     expect(calls[1].method).toBe('POST')
     expect(JSON.parse(String(calls[1].body))).toEqual({
       tax_agency_id: 3,

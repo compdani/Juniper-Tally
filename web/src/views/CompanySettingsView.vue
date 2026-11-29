@@ -90,6 +90,8 @@ const form = reactive({
   basis: 'accrual' as AccountingBasis,
   lockDate: '',
   warnDate: '',
+  chequeOffsetX: null as number | null,
+  chequeOffsetY: null as number | null,
   details: { legal_name: '', phone: '', email: '', website: '', address_line1: '', address_city: '' },
   agenticWrites: false,
   organizationType: '',
@@ -278,6 +280,8 @@ function applySettings(next: CompanySettings): void {
   form.basis = next.accounting_basis
   form.lockDate = next.lock_date
   form.warnDate = next.warn_date
+  form.chequeOffsetX = next.cheque_offset_x ?? null
+  form.chequeOffsetY = next.cheque_offset_y ?? null
   for (const key of detailKeys) form.details[key] = next[key] ?? ''
   form.agenticWrites = next.agentic_writes ?? false
   form.organizationType = next.organization_type ?? ''
@@ -414,6 +418,8 @@ async function save(): Promise<void> {
         accounting_basis: form.basis,
         lock_date: form.lockDate,
         warn_date: form.warnDate,
+        ...(form.chequeOffsetX !== (settings.value?.cheque_offset_x ?? null) ? { cheque_offset_x: form.chequeOffsetX } : {}),
+        ...(form.chequeOffsetY !== (settings.value?.cheque_offset_y ?? null) ? { cheque_offset_y: form.chequeOffsetY } : {}),
         ...Object.fromEntries(detailKeys.filter((key) => form.details[key] !== (settings.value?.[key] ?? '')).map((key) => [key, form.details[key]])),
         ...(form.agenticWrites !== (settings.value.agentic_writes ?? false) ? { agentic_writes: form.agenticWrites } : {}),
         ...(form.organizationType !== (settings.value.organization_type ?? '') ? { organization_type: form.organizationType } : {}),
@@ -857,6 +863,18 @@ onMounted(() => {
         <fieldset class="space-y-3 rounded-lg border border-border bg-card px-4 py-3">
           <legend class="px-1 text-sm font-medium">{{ t('companySettingsLockDates') }}</legend>
           <p class="text-xs text-muted-foreground">{{ t('companySettingsLockDatesHint') }}</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm">
+              {{ t('companySettingsChequeOffsetX') }}
+              <input v-model.number="form.chequeOffsetX" data-testid="settings-cheque-offset-x" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="number" step="0.5" min="-999" max="999" />
+              <span v-if="errorFor('cheque_offset_x')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_x') }}</span>
+            </label>
+            <label class="block text-sm">
+              {{ t('companySettingsChequeOffsetY') }}
+              <input v-model.number="form.chequeOffsetY" data-testid="settings-cheque-offset-y" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="number" step="0.5" min="-999" max="999" />
+              <span v-if="errorFor('cheque_offset_y')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_y') }}</span>
+            </label>
+          </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               {{ t('companySettingsLockDate') }}

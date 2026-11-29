@@ -1,3 +1,4 @@
+import { listAll } from '@/listAll'
 import { clientFor } from '@/auth/clients'
 
 /**
@@ -306,8 +307,12 @@ export interface TaxReturnListResponse {
 
 export interface TaxReturnWritePayload {
   tax_agency_id: number
+  tax_return_no?: string
   period_start: string
   period_end: string
+  filing_reference?: string
+  excluded_journal_line_ids?: number[]
+  adjustments?: TaxFilingAdjustment[]
   adjustments_cents?: number
   notes?: string
 }
@@ -327,6 +332,7 @@ export interface TaxFilingLine {
   bucket: string
   amount_cents: number
   is_reversal: boolean
+  excluded?: boolean
 }
 
 export interface TaxFilingAdjustment {
@@ -393,9 +399,18 @@ export interface TaxReturnDetail {
 export interface TaxReturnOptions {
   agencies: { id: number; name: string; payable_account_id: number }[]
   accounts: { id: number; code: string; name: string; type: string; subtype: string }[]
+  adjustment_accounts?: {
+    id: number
+    code: string
+    name: string
+    type: string
+    subtype: string
+    no_ledger_entry?: boolean
+  }[]
   bank_accounts: { id: number; code: string; name: string; label: string }[]
   payment_methods: { id: number; name: string; is_cheque: boolean }[]
   next_return_no: string
+  next_payment_no?: string
 }
 
 export interface TaxFilingInput {
@@ -730,9 +745,9 @@ export interface PayrollApi {
   createTaxCode(slug: string, payload: TaxCodeWritePayload): Promise<TaxCodeResult>
   listTaxReturns(slug: string): Promise<TaxReturnListResponse>
   getTaxReturn(slug: string, id: number): Promise<TaxReturnDetail>
-  taxReturnOptions(slug: string): Promise<TaxReturnOptions>
+  taxReturnOptions(slug: string, taxAgencyId?: number): Promise<TaxReturnOptions>
   previewTaxReturn(slug: string, payload: TaxFilingInput): Promise<TaxFiling>
-  createTaxReturn(slug: string, payload: TaxReturnWritePayload): Promise<TaxReturnSummary>
+  createTaxReturn(slug: string, payload: TaxReturnWritePayload): Promise<TaxFiling>
   saveTaxReturn(slug: string, id: number, payload: TaxFilingInput, lease?: EditLockCredentials): Promise<TaxFiling>
   fileTaxReturn(
     slug: string,
@@ -1111,15 +1126,16 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
     },
 
     listTaxReturns(slug) {
-      return request<TaxReturnListResponse>(documentPath(slug, 'tax-returns'))
+      return listAll<TaxReturnListResponse>(request, documentPath(slug, 'tax-returns'))
     },
 
     getTaxReturn(slug, id) {
       return request<TaxReturnDetail>(documentPath(slug, 'tax-returns', id))
     },
 
-    taxReturnOptions(slug) {
-      return request<TaxReturnOptions>(`${documentPath(slug, 'tax-returns')}/options`)
+    taxReturnOptions(slug, taxAgencyId) {
+      const query = taxAgencyId ? `?tax_agency_id=${encodeURIComponent(String(taxAgencyId))}` : ''
+      return request<TaxReturnOptions>(`${documentPath(slug, 'tax-returns')}/options${query}`)
     },
 
     previewTaxReturn(slug, payload) {
@@ -1188,7 +1204,7 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
     },
 
     createTaxReturn(slug, payload) {
-      return json<TaxReturnSummary>(documentPath(slug, 'tax-returns'), 'POST', payload)
+      return json<TaxFiling>(`${documentPath(slug, 'tax-returns')}/drafts`, 'POST', payload)
     },
 
     fileTaxReturn(slug, id, payload) {

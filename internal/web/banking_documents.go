@@ -239,7 +239,17 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 					_, err := s.PostCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 					return err
 				case "void":
-					_, err := s.VoidCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+					voidDate := ""
+					if e.Request.ContentLength > 0 {
+						var body struct {
+							VoidDate string `json:"void_date"`
+						}
+						if err := decodeStrictJSON(e, &body); err != nil {
+							return err
+						}
+						voidDate = body.VoidDate
+					}
+					_, err := s.VoidChequeOn(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, voidDate)
 					return err
 				default:
 					return errBankingAction
@@ -363,18 +373,20 @@ type staffChequeSummary struct {
 }
 
 type staffChequeLine struct {
-	ID                 int64  `json:"id"`
-	AccountID          int64  `json:"account_id"`
-	ContactID          int64  `json:"contact_id,omitempty"`
-	Description        string `json:"description"`
-	AmountCents        int64  `json:"amount_cents"`
-	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
-	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
-	TaxCents           int64  `json:"tax_cents"`
-	SecondaryTaxCents  int64  `json:"secondary_tax_cents"`
-	ClassID            int64  `json:"class_id,omitempty"`
-	LocationID         int64  `json:"location_id,omitempty"`
-	FundID             int64  `json:"fund_id,omitempty"`
+	ID                        int64  `json:"id"`
+	AccountID                 int64  `json:"account_id"`
+	ContactID                 int64  `json:"contact_id,omitempty"`
+	Description               string `json:"description"`
+	AmountCents               int64  `json:"amount_cents"`
+	TaxCodeID                 int64  `json:"tax_code_id,omitempty"`
+	TaxOverrideCents          *int64 `json:"tax_override_cents,omitempty"`
+	SecondaryTaxCodeID        int64  `json:"secondary_tax_code_id,omitempty"`
+	SecondaryTaxOverrideCents *int64 `json:"secondary_tax_override_cents,omitempty"`
+	TaxCents                  int64  `json:"tax_cents"`
+	SecondaryTaxCents         int64  `json:"secondary_tax_cents"`
+	ClassID                   int64  `json:"class_id,omitempty"`
+	LocationID                int64  `json:"location_id,omitempty"`
+	FundID                    int64  `json:"fund_id,omitempty"`
 }
 
 type staffChequeDetail struct {
@@ -593,19 +605,21 @@ func loadStaffCheque(app core.App, companyID string, id int64) (staffChequeDetai
 }
 
 type staffChequeLineRow struct {
-	ID                 int64  `db:"id"`
-	ChequeRecordID     string `db:"cheque_record_id"`
-	AccountID          int64  `db:"account_id"`
-	ContactID          int64  `db:"contact_id"`
-	Description        string `db:"description"`
-	AmountCents        int64  `db:"amount_cents"`
-	TaxCodeID          int64  `db:"tax_code_id"`
-	SecondaryTaxCodeID int64  `db:"secondary_tax_code_id"`
-	TaxCents           int64  `db:"tax_cents"`
-	SecondaryTaxCents  int64  `db:"secondary_tax_cents"`
-	ClassID            int64  `db:"class_id"`
-	LocationID         int64  `db:"location_id"`
-	FundID             int64  `db:"fund_id"`
+	ID                        int64  `db:"id"`
+	ChequeRecordID            string `db:"cheque_record_id"`
+	AccountID                 int64  `db:"account_id"`
+	ContactID                 int64  `db:"contact_id"`
+	Description               string `db:"description"`
+	AmountCents               int64  `db:"amount_cents"`
+	TaxCodeID                 int64  `db:"tax_code_id"`
+	TaxOverrideCents          *int64 `db:"tax_override_cents"`
+	SecondaryTaxCodeID        int64  `db:"secondary_tax_code_id"`
+	SecondaryTaxOverrideCents *int64 `db:"secondary_tax_override_cents"`
+	TaxCents                  int64  `db:"tax_cents"`
+	SecondaryTaxCents         int64  `db:"secondary_tax_cents"`
+	ClassID                   int64  `db:"class_id"`
+	LocationID                int64  `db:"location_id"`
+	FundID                    int64  `db:"fund_id"`
 }
 
 func loadStaffChequeLines(app core.App, companyID string, chequeIDs []string) (map[string][]staffChequeLine, error) {
@@ -629,7 +643,9 @@ func loadStaffChequeLines(app core.App, companyID string, chequeIDs []string) (m
 		       COALESCE(l.description, '') AS description,
 		       l.amount_cents,
 		       COALESCE(tc.public_id, 0) AS tax_code_id,
+		       CASE WHEN l.has_tax_override = 1 THEN l.tax_override_cents END AS tax_override_cents,
 		       COALESCE(stc.public_id, 0) AS secondary_tax_code_id,
+		       CASE WHEN l.has_secondary_tax_override = 1 THEN l.secondary_tax_override_cents END AS secondary_tax_override_cents,
 		       l.tax_cents,
 		       l.secondary_tax_cents,
 		       COALESCE(cl.public_id, 0) AS class_id,
@@ -653,7 +669,8 @@ func loadStaffChequeLines(app core.App, companyID string, chequeIDs []string) (m
 	for _, row := range rows {
 		grouped[row.ChequeRecordID] = append(grouped[row.ChequeRecordID], staffChequeLine{
 			ID: row.ID, AccountID: row.AccountID, ContactID: row.ContactID, Description: row.Description,
-			AmountCents: row.AmountCents, TaxCodeID: row.TaxCodeID, SecondaryTaxCodeID: row.SecondaryTaxCodeID,
+			AmountCents: row.AmountCents, TaxCodeID: row.TaxCodeID, TaxOverrideCents: row.TaxOverrideCents,
+			SecondaryTaxCodeID: row.SecondaryTaxCodeID, SecondaryTaxOverrideCents: row.SecondaryTaxOverrideCents,
 			TaxCents: row.TaxCents, SecondaryTaxCents: row.SecondaryTaxCents,
 			ClassID: row.ClassID, LocationID: row.LocationID, FundID: row.FundID,
 		})
@@ -767,16 +784,18 @@ type staffChequePayload struct {
 }
 
 type staffChequeLinePayload struct {
-	AccountID          int64  `json:"account_id"`
-	ContactID          int64  `json:"contact_id,omitempty"`
-	Description        string `json:"description"`
-	AmountCents        int64  `json:"amount_cents"`
-	TaxCents           *int64 `json:"tax_cents,omitempty"`
-	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
-	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
-	ClassID            int64  `json:"class_id,omitempty"`
-	LocationID         int64  `json:"location_id,omitempty"`
-	FundID             int64  `json:"fund_id,omitempty"`
+	AccountID                 int64  `json:"account_id"`
+	ContactID                 int64  `json:"contact_id,omitempty"`
+	Description               string `json:"description"`
+	AmountCents               int64  `json:"amount_cents"`
+	TaxCents                  *int64 `json:"tax_cents,omitempty"`
+	TaxCodeID                 int64  `json:"tax_code_id,omitempty"`
+	TaxOverrideCents          *int64 `json:"tax_override_cents,omitempty"`
+	SecondaryTaxCodeID        int64  `json:"secondary_tax_code_id,omitempty"`
+	SecondaryTaxOverrideCents *int64 `json:"secondary_tax_override_cents,omitempty"`
+	ClassID                   int64  `json:"class_id,omitempty"`
+	LocationID                int64  `json:"location_id,omitempty"`
+	FundID                    int64  `json:"fund_id,omitempty"`
 }
 
 // decodeStaffCheque accepts both payload shapes used by the cheque screens.
@@ -808,16 +827,27 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 	}
 	legacyShape := strings.TrimSpace(payload.ChequeNo) == ""
 	for _, line := range payload.Lines {
+		var taxOverride, secondaryOverride *ledger.Cents
+		if line.TaxOverrideCents != nil {
+			value := ledger.Cents(*line.TaxOverrideCents)
+			taxOverride = &value
+		}
+		if line.SecondaryTaxOverrideCents != nil {
+			value := ledger.Cents(*line.SecondaryTaxOverrideCents)
+			secondaryOverride = &value
+		}
 		input.Lines = append(input.Lines, ledger.V1ChequeLineInput{
-			AccountID:          line.AccountID,
-			ContactID:          line.ContactID,
-			Description:        line.Description,
-			AmountCents:        ledger.Cents(line.AmountCents),
-			TaxCodeID:          line.TaxCodeID,
-			SecondaryTaxCodeID: line.SecondaryTaxCodeID,
-			ClassID:            line.ClassID,
-			LocationID:         line.LocationID,
-			FundID:             line.FundID,
+			AccountID:                 line.AccountID,
+			ContactID:                 line.ContactID,
+			Description:               line.Description,
+			AmountCents:               ledger.Cents(line.AmountCents),
+			TaxCodeID:                 line.TaxCodeID,
+			TaxOverrideCents:          taxOverride,
+			SecondaryTaxCodeID:        line.SecondaryTaxCodeID,
+			SecondaryTaxOverrideCents: secondaryOverride,
+			ClassID:                   line.ClassID,
+			LocationID:                line.LocationID,
+			FundID:                    line.FundID,
 		})
 		legacyLine := ledger.BankingLineInput{
 			AccountID:   line.AccountID,

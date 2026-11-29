@@ -1,3 +1,4 @@
+import { listAll } from '@/listAll'
 import { clientFor } from '@/auth/clients'
 import type { CatalogSalesItem } from '@/documents/salesLineDefaults'
 
@@ -1109,7 +1110,7 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       if (filters.q) query.set('q', filters.q)
       if (filters.status) query.set('status', filters.status)
       const path = documentPath(slug, 'invoices')
-      return request<InvoiceListResponse>(query.size ? `${path}?${query}` : path)
+      return listAll<InvoiceListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
     getInvoice(slug, id) {
@@ -1148,7 +1149,7 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       if (filters.q) query.set('q', filters.q)
       if (filters.status) query.set('status', filters.status)
       const path = documentPath(slug, 'credit-memos')
-      return request<CreditMemoListResponse>(query.size ? `${path}?${query}` : path)
+      return listAll<CreditMemoListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
     getCreditMemo(slug, id) {
@@ -1259,7 +1260,7 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
     },
 
     listBills(slug) {
-      return request<BillListResponse>(documentPath(slug, 'bills'))
+      return listAll<BillListResponse>(request, documentPath(slug, 'bills'))
     },
 
     getBill(slug, id) {
@@ -1333,7 +1334,8 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       if (filters?.status) query.set('status', filters.status)
       if (filters?.contact_id) query.set('contact_id', String(filters.contact_id))
       const suffix = query.toString()
-      return request<BillPaymentListResponse>(
+      return listAll<BillPaymentListResponse>(
+        request,
         `${documentPath(slug, 'bill-payments')}${suffix ? `?${suffix}` : ''}`,
       )
     },

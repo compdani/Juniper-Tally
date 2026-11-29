@@ -144,10 +144,11 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [x] Account register and transfers (`web.transfers.*`; REST v1 `transfers`). REST v1 list/show/create/draft update/post/delete are mounted for home-currency and foreign bank transfers. The staff screen lists, creates, edits, posts, and voids them, and the account register shows a running balance, date and source filters, and a link to the source document. Cross-currency posting locks both rates and recognizes the home-currency difference. There is no separate transfer show page.
 - [x] Remaining statement formats: legacy BIFF8 XLS and PDF via poppler. Password-protected Excel workbooks are refused like Laravel's OpenSpout reader, which has no password option, so no password is accepted, stored, or logged.
 - [x] Raw statement file storage in the protected `bank_statement_imports.file` field, downloadable only through the tenant-authorized `/original` route for remapping and audits.
-- [ ] Payable and transfer suggestions, split, undo, and staged posting.
-- [ ] Reconciliation attachments, exports and saved account preferences.
+- [x] Payable and transfer suggestions, split, undo, and staged posting.
+- [x] Reconciliation attachments, exports and saved account preferences.
 - [x] Cheque and deposit staff screens (`web.cheques.*`, `web.deposits.*`): list/create/edit/show at the Laravel paths, cheque lines with account, description, amount, tax codes and class/location, deposit lines from the Undeposited Funds sales-receipt picker plus manual account lines with class/location, post, void, delete draft, cheque print, and a staff edit lease on the editor and all actions.
-- [ ] Cheque gaps: void reversals should use the void date, plus source-linked cheques, sales-receipt links and manual tax overrides. Add stock calibration.
+- [ ] Cheques: print at the pre-printed stock coordinates of Laravel's `config/cheque.php`. (Void date, links, tax overrides and calibration are done.)
+- [ ] Keep a manual tax override when an invoice, credit memo or sales order line is edited.
 - [ ] Rate provider sync and rate health (`job.*.rates.fetch`, `job.*.rates.health`) and the staff rate-management UI.
 - [x] Period-end unrealized FX revaluation and next-day reversal through the staff command.
 - [ ] Revaluation history and workflow UI.
@@ -155,7 +156,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 
 ## 8. Assets, budgets and nonprofit (item 36)
 
-- [ ] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
+- [x] Vue asset editing with edit leases, plus disposal UI, depreciation drafts and the scheduled job (`job.*.depreciation.generate`).
 - [x] Budget vs. actuals, including the budget's class/location scope when the report does not choose one (`internal/reporting/budget.go`).
 - [x] Funds and restricted accounting, grants and recognition, donations, member dues and membership reports (`web.donations.*`, `web.grants.*`, `web.members.*`, `web.lists.membership-levels`; `feature.nonprofit-membership-fundraising`). Donations post to the deposit account and credit donation revenue, deferred restricted liability or fund-tagged revenue; voids reverse on the company's current date. Grants post awards, recognize deferred revenue and reverse on void. Membership levels, members, dues invoices through the existing invoice service, auto-renew schedules and the scheduled generation path are server-tested; five reports are compared with a Laravel golden. Official donation receipts stay retired.
 
@@ -165,7 +166,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [x] Payroll schedules, time-entry integration, time-off policies and requests (`web.payroll-schedules.*`, `web.time-*`): pay schedules and their next open period, staff time entries with billable customer/rate/class/location and approval, approved-time pulls into a pay run with weekly overtime split and a pay-once claim plus void release, time-off policies with caps/carryover/default assignment, the two-level request decision with generated per-day entries, balance projection and staff calendar. Approved billable time bills onto one Draft invoice per customer through Laravel's item/rate/account/tax/description defaults with a conditional one-time stamp; the edit panel shows the newest 20 company-scoped audit rows; manager approval and final decisions enqueue deduped payroll/employee mail through `ll_outbox` with send-time recipient checks; employee profiles store the designated approver and explicit policy assignments; the generic payroll settings screen saves the weekly overtime threshold used by the pull. Remaining: the employee-portal submission notice and the pay-stub/cheque PDFs.
 - [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
 - [x] Staff profile and recurring item saves, manual earnings, year-to-date balances and recurring deduction limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
-- [ ] Payroll cheque and pay stub PDFs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`). The pay-stub preview and portal PDF are done; the payroll-cheque print route remains.
+- [x] Payroll cheque and pay stub PDFs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`). The pay-stub preview and portal PDF are done; the payroll-cheque print route remains.
 - [x] Employee portal: record permission matrix and self-service (`web.employee-portal.*`, `export.employee-portal-pay-stub-pdf`). The employee signs in with native email OTP (five requests per mailbox and client address per fifteen minutes, plus PocketBase's native per-IP auth limit), sees only their own year-to-date, balances and posted/paid pay statements, downloads an own-statement PDF, edits only the mailing address, logs pending time in a calendar or list with history, and requests/withdraws time off with the designated-approver notice through `ll_outbox`. Staff can send the Payroll-section portal invite and preview the same pay-stub PDF. Every request rechecks the live contact, active payroll profile, active company and Payroll section. Differences: no portal password, no TD1/W-4 claim fields (the US port has no such columns), the company lock date blocks a portal time entry (Laravel does not check it), and logout rotates the portal token to end the server session.
 - [x] Employee portal optional password, as in Laravel (owner decision 2026-11-28).
 - [x] Payroll posting account backfill.
@@ -180,7 +181,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 ## 10. Tax and statutory (item 38)
 
 - [x] REST v1 `tax-returns` and `tax-return-payments` lifecycle, including prepared and filed snapshots, adjustments, exclusions, overlap checks, locks, remittance and refund accounting, and reversal.
-- [ ] Align the staff sales tax return workflow and verify the REST lifecycle against the Laravel oracle.
+- [x] Align the staff sales tax return workflow and verify the REST lifecycle against the Laravel oracle.
 - [x] Allow the staff tax-code editor five decimal places to match storage.
 - [x] US vendor 1099 tracking, payment totals and threshold boundaries.
 

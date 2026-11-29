@@ -175,6 +175,8 @@ export interface CompanySettings extends CompanyView {
   website?: string
   address_line1?: string
   address_city?: string
+  cheque_offset_x?: number | null
+  cheque_offset_y?: number | null
   sections?: Record<string, boolean>
   brand_name?: string
   brand_initials?: string
@@ -252,6 +254,8 @@ export interface UpdateCompanySettingsPayload {
   website?: string
   address_line1?: string
   address_city?: string
+  cheque_offset_x?: number | null
+  cheque_offset_y?: number | null
   expected_updated: string
 }
 

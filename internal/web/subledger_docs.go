@@ -635,19 +635,58 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		filter += " && (status = 'posted' || status = 'partial')"
 	}
 	numberField := "invoice_no"
-	if collection == ledger.CollectionCreditMemos {
+	switch collection {
+	case ledger.CollectionBills:
+		numberField = "bill_no"
+	case ledger.CollectionCreditMemos:
 		numberField = "credit_memo_no"
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
-		filter += " && (" + numberField + " ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+		filter += " && (" + numberField + " ~ {:search} || memo ~ {:search}"
 		params["search"] = search
+		for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
+			key := fmt.Sprintf("qcontact%d", i)
+			filter += " || contact = {:" + key + "}"
+			params[key] = contactID
+		}
+		filter += ")"
+	}
+	page := parseListPage(query)
+	sort := "-public_id"
+	switch collection {
+	case ledger.CollectionAssets:
+		sort = parseListSort(query, map[string]string{
+			"asset_no": "asset_no", "name": "name", "acquired_date": "acquired_date",
+			"cost_cents": "cost_cents", "status": "status",
+		}, "asset_no", "asc")
+	case ledger.CollectionBills:
+		sort = parseListSort(query, map[string]string{
+			"bill_no": "bill_no", "bill_date": "bill_date", "due_date": "due_date",
+			"total_cents": "total_cents", "status": "status", "contact": "contact.display_name",
+		}, "bill_date", "desc")
+	case ledger.CollectionInvoices:
+		sort = parseListSort(query, map[string]string{
+			"invoice_no": "invoice_no", "invoice_date": "invoice_date", "due_date": "due_date",
+			"total_cents": "total_cents", "status": "status", "contact": "contact.display_name",
+		}, "invoice_date", "desc")
+	case ledger.CollectionCreditMemos:
+		sort = parseListSort(query, map[string]string{
+			"credit_memo_no": "credit_memo_no", "credit_memo_date": "credit_memo_date",
+			"total_cents": "total_cents", "status": "status", "contact": "contact.display_name",
+		}, "credit_memo_date", "desc")
+	default:
+		sort = parseListSort(query, map[string]string{"public_id": "public_id"}, "public_id", "desc")
+	}
+	total, err := countRecordsByFilter(e.App, collection, filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count documents.", err)
 	}
 	records, err := e.App.FindRecordsByFilter(
 		collection,
 		filter,
-		"-public_id",
-		100,
-		0,
+		sort+",-public_id",
+		page.Limit,
+		page.Offset,
 		params,
 	)
 	if err != nil {
@@ -675,7 +714,7 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		}
 		items = append(items, row)
 	}
-	response := map[string]any{"items": items}
+	response := map[string]any{"items": items, "meta": paginationMeta(page, total)}
 	if collection == ledger.CollectionBills {
 		home := strings.ToUpper(strings.TrimSpace(tenant.Company.GetString("currency_code")))
 		if home == "" {

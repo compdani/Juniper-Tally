@@ -154,6 +154,8 @@ type Settings struct {
 	Website                   string          `json:"website"`
 	AddressLine1              string          `json:"address_line1"`
 	AddressCity               string          `json:"address_city"`
+	ChequeOffsetX             *float64        `json:"cheque_offset_x"`
+	ChequeOffsetY             *float64        `json:"cheque_offset_y"`
 	Sections                  map[string]bool `json:"sections"`
 	BrandingFields
 }
@@ -192,7 +194,11 @@ type UpdateInput struct {
 	Website                   *string `json:"website"`
 	AddressLine1              *string `json:"address_line1"`
 	AddressCity               *string `json:"address_city"`
-	ExpectedUpdated           string  `json:"expected_updated"`
+
+	ChequeOffsetX *float64 `json:"cheque_offset_x"`
+	ChequeOffsetY *float64 `json:"cheque_offset_y"`
+
+	ExpectedUpdated string `json:"expected_updated"`
 }
 
 // LeaseHook lets the staff adapter take and release the company edit lease in
@@ -1105,6 +1111,19 @@ func applyDetails(company *core.Record, settings map[string]any, input UpdateInp
 			company.Set(field.name, value)
 		}
 	}
+	for _, offset := range []struct {
+		name  string
+		value *float64
+	}{{"cheque_offset_x", input.ChequeOffsetX}, {"cheque_offset_y", input.ChequeOffsetY}} {
+		if offset.value == nil {
+			continue
+		}
+		if *offset.value < -999 || *offset.value > 999 {
+			validation.add(offset.name, "The offset must be between -999 and 999.")
+			continue
+		}
+		company.Set(offset.name, *offset.value)
+	}
 	if len(validation.Fields) > 0 {
 		return validation
 	}
@@ -1199,6 +1218,8 @@ func companySettingsView(app core.App, company *core.Record) Settings {
 		Website:                   company.GetString("website"),
 		AddressLine1:              stringSetting(invoiceSettingsDocument(company), "address_line1"),
 		AddressCity:               stringSetting(invoiceSettingsDocument(company), "address_city"),
+		ChequeOffsetX:             optionalFloat(company, "cheque_offset_x"),
+		ChequeOffsetY:             optionalFloat(company, "cheque_offset_y"),
 		CompanyView:               view,
 		LockDate:                  strings.TrimSpace(company.GetString("lock_date")),
 		WarnDate:                  strings.TrimSpace(company.GetString("warn_date")),
@@ -1233,4 +1254,12 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(text, "unique constraint") ||
 		strings.Contains(text, "unique constraint failed") ||
 		strings.Contains(text, "duplicate")
+}
+
+func optionalFloat(record *core.Record, field string) *float64 {
+	if record == nil || record.Collection() == nil || record.Collection().Fields.GetByName(field) == nil {
+		return nil
+	}
+	value := record.GetFloat(field)
+	return &value
 }

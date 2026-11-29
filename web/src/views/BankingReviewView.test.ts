@@ -125,8 +125,7 @@ describe('BankingReviewView', () => {
   it('excludes a line and restores it from the excluded view', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)
-    const buttons = wrapper.findAll('button').filter((button) => button.text() === 'Exclude')
-    await buttons[0].trigger('click')
+    await wrapper.get('[data-testid="exclude-line-51"]').trigger('click')
     await flushPromises()
     expect(fake.setExcluded).toHaveBeenCalledWith('acme', 51, true)
     expect(fake.list).toHaveBeenLastCalledWith('acme', { showExcluded: false })

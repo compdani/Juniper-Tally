@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -47,10 +46,25 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 			params["contact"] = contactRec.Id
 		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (payment_no ~ {:search} || reference ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+			filter += " && (payment_no ~ {:search} || reference ~ {:search} || memo ~ {:search}"
 			params["search"] = search
+			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
+				key := fmt.Sprintf("qcontact%d", i)
+				filter += " || contact = {:" + key + "}"
+				params[key] = contactID
+			}
+			filter += ")"
 		}
-		records, err := e.App.FindRecordsByFilter(ledger.CollectionBillPayments, filter, "-payment_date,-public_id", 100, 0, params)
+		page := parseListPage(query)
+		sort := parseListSort(query, map[string]string{
+			"payment_no": "payment_no", "payment_date": "payment_date", "status": "status",
+			"amount": "amount_cents", "payee": "contact.display_name", "reference": "reference",
+		}, "payment_date", "desc")
+		total, err := countRecordsByFilter(e.App, ledger.CollectionBillPayments, filter, params)
+		if err != nil {
+			return e.InternalServerError("Couldn't count bill payments.", err)
+		}
+		records, err := e.App.FindRecordsByFilter(ledger.CollectionBillPayments, filter, sort+",-public_id", page.Limit, page.Offset, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't load bill payments.", err)
 		}
@@ -62,7 +76,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 			}
 			items = append(items, row)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})
 
 	r.GET(payments+"/options", func(e *core.RequestEvent) error {
@@ -124,6 +138,15 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 				"updated":   method.GetString("updated"),
 			})
 		}
+		if rawContact := strings.TrimSpace(query.Get("contact_id")); rawContact != "" {
+			contactID, parseErr := positivePublicID(rawContact)
+			if parseErr != nil {
+				return e.BadRequestError("Choose a valid payee.", nil)
+			}
+			if _, findErr := findContactByPublicID(e.App, tenant.Company.Id, contactID); findErr != nil {
+				return e.NotFoundError("The requested payee wasn't found.", nil)
+			}
+		}
 		bills, err := openBillsForPaymentPage(e.App, tenant.Company.Id, role, query.Get("contact_id"))
 		if err != nil {
 			return e.InternalServerError("Couldn't load open bills.", err)
@@ -132,13 +155,17 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 		if home == "" {
 			home = "USD"
 		}
+		nextPayment, err := ledger.PeekSequence(e.App, "company:"+tenant.Company.Id+":bill_payment_no")
+		if err != nil {
+			return e.InternalServerError("Couldn't allocate the next payment number.", err)
+		}
 		return e.JSON(http.StatusOK, map[string]any{
 			"contacts":           contactItems,
 			"accounts":           accountItems,
 			"payment_methods":    methodItems,
 			"open_bills":         bills,
 			"home_currency_code": home,
-			"next_payment_no":    nextDocumentNumber(e.App, tenant.Company.Id, ledger.CollectionBillPayments, "payment_no", "PAY"),
+			"next_payment_no":    fmt.Sprintf("PAY-%06d", nextPayment),
 		})
 	})
 
@@ -390,20 +417,28 @@ func openBillsForPaymentPage(app core.App, companyID, role, contactRaw string) (
 }
 
 func nextDocumentNumber(app core.App, companyID, collection, field, prefix string) string {
-	var last string
-	err := app.DB().NewQuery("SELECT COALESCE(MAX(" + field + "), '') FROM " + collection + " WHERE company = {:company}").
-		Bind(dbx.Params{"company": companyID}).Row(&last)
+	// Suggestions come from the shared allocator, never a text MAX scan. The
+	// save still allocates the authoritative number inside its transaction.
+	scope := ""
+	switch {
+	case collection == ledger.CollectionBillPayments && field == "payment_no":
+		scope = "bill_payment_no"
+	case collection == ledger.CollectionAssets && field == "asset_no":
+		scope = "asset_no"
+	case collection == ledger.CollectionTaxReturns && field == "tax_return_no":
+		scope = "tax_return_no"
+	case collection == ledger.CollectionTaxReturnPayments && field == "payment_no":
+		scope = "tax_return_payment_no"
+	case collection == ledger.CollectionCheques && field == "cheque_no":
+		scope = "cheque_no"
+	default:
+		return ""
+	}
+	next, err := ledger.PeekSequence(app, "company:"+companyID+":"+scope)
 	if err != nil {
 		return ""
 	}
-	var max int64
-	for _, part := range strings.Split(last, "-") {
-		number, err := strconv.ParseInt(part, 10, 64)
-		if err == nil && number > max {
-			max = number
-		}
-	}
-	return fmt.Sprintf("%s-%06d", prefix, max+1)
+	return fmt.Sprintf("%s-%06d", prefix, next)
 }
 
 func lookupPublicID(app core.App, collection, recordID string) int64 {
@@ -415,4 +450,20 @@ func lookupPublicID(app core.App, collection, recordID string) int64 {
 		return 0
 	}
 	return record.GetInt64("public_id")
+}
+
+// relatedContactRecordIDs resolves a name search to company contact record IDs
+// so list filters can avoid a relation join in the CountRecords query.
+func relatedContactRecordIDs(app core.App, companyID, search string) []string {
+	contacts, err := app.FindRecordsByFilter(ledger.CollectionContacts,
+		"company = {:company} && deleted_at = '' && display_name ~ {:search}",
+		"public_id", 200, 0, dbx.Params{"company": companyID, "search": search})
+	if err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(contacts))
+	for _, contact := range contacts {
+		ids = append(ids, contact.Id)
+	}
+	return ids
 }

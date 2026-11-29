@@ -48,6 +48,7 @@ type DocumentPDF struct {
 	showCompanyPhone, showCompanyEmail, showCompanyWebsite            bool
 	showTaxNumber                                                     bool
 	showItem, showQuantity, showUnit, showServiceDate, showTax        bool
+	ChequeOffsetX, ChequeOffsetY                                      float64
 }
 
 type documentPDFSettings struct {
@@ -90,6 +91,7 @@ func NewDocumentPDF(company *core.Record, title, number string) DocumentPDF {
 		Company: company.GetString("name"), Currency: company.GetString("currency_code"), Title: title, Number: number,
 		CompanyAddress: documentAddressLines(settings.AddressLine1, settings.AddressLine2, settings.AddressCity,
 			company.GetString("address_region"), settings.AddressPostalCode, company.GetString("address_country")),
+		ChequeOffsetX: company.GetFloat("cheque_offset_x"), ChequeOffsetY: company.GetFloat("cheque_offset_y"),
 		footer: view.Footer, showItem: defaultDocumentOption(view.ShowItem), showQuantity: defaultDocumentOption(view.ShowQuantity),
 		showUnit: defaultDocumentOption(view.ShowUnit), showServiceDate: view.ShowServiceDate, showTax: view.ShowTax != nil && *view.ShowTax,
 		legalName: company.GetString("legal_name"), phone: company.GetString("phone"), email: company.GetString("email"),
@@ -543,6 +545,12 @@ func chequeWords(cents int64) string {
 }
 
 func printChequeVoucher(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64) {
+	// Company calibration is in points; the page is in millimetres. The margin
+	// moves every field sideways and the vertical offset moves all three parts.
+	const pointsToMM = 25.4 / 72
+	left, down := 12+doc.ChequeOffsetX*pointsToMM, doc.ChequeOffsetY*pointsToMM
+	pdf.SetLeftMargin(left)
+	pdf.SetXY(left, pdf.GetY()+down)
 	total := doc.totals[len(doc.totals)-1].value
 	pdf.SetFont("Go", "B", 13)
 	pdf.CellFormat(width*.7, 7, doc.Company, "", 0, "L", false, 0, "")
@@ -568,13 +576,13 @@ func printChequeVoucher(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float
 	}
 	pdf.CellFormat(0, 5, "Authorized signature ___________________", "", 1, "R", false, 0, "")
 	for i := 1; i <= 2; i++ {
-		top := 12 + (pageHeight-24)*float64(i)/3
+		top := 12 + down + (pageHeight-24)*float64(i)/3
 		if pdf.GetY() > top+1 {
 			pdf.AddPage()
-			top = 12
+			top = 12 + down
 		}
 		pdf.SetY(top)
-		pdf.Line(12, top, 12+width, top)
+		pdf.Line(left, top, left+width, top)
 		pdf.SetFont("Go", "B", 10)
 		pdf.CellFormat(width, 7, "Cheque "+doc.Number+"   "+doc.Date+"   "+doc.Recipient, "", 1, "", false, 0, "")
 		printDocumentTable(pdf, width, pageHeight-12, doc)

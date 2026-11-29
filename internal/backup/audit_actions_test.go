@@ -47,6 +47,7 @@ var knownAuditActions = map[string]bool{
 	"bank_statement_import.remapped":          true,
 	"bank_statement_import.staged":            true,
 	"bank_statement_line.recorded":            true,
+	"bank_statement_line.split":               true,
 	"bill.posted":                             true,
 	"bill.reconciled":                         true,
 	"bill.reposted":                           true,

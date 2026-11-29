@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -177,6 +178,9 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 			strings.TrimSpace(e.Request.URL.Query().Get("source")),
 		)
 		if err != nil {
+			if errors.Is(err, ledger.ErrAccountNotFound) || errors.Is(err, ledger.ErrDocumentNotFound) {
+				return e.NotFoundError("The requested account wasn't found.", nil)
+			}
 			return documentAPIError(e, err)
 		}
 		return e.JSON(http.StatusOK, reg)
@@ -419,13 +423,29 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	query := e.Request.URL.Query()
+	filter := "company = {:company}"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if search := strings.TrimSpace(query.Get("q")); search != "" {
+		filter += " && (transfer_no ~ {:search} || memo ~ {:search})"
+		params["search"] = search
+	}
+	page := parseListPage(query)
+	sort := parseListSort(query, map[string]string{
+		"transfer_no": "transfer_no", "transfer_date": "transfer_date",
+		"from_amount_cents": "from_amount_cents", "status": "status",
+	}, "transfer_date", "desc")
+	total, err := countRecordsByFilter(e.App, ledger.CollectionTransfers, filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count transfers.", err)
+	}
 	records, err := e.App.FindRecordsByFilter(
 		ledger.CollectionTransfers,
-		"company = {:company}",
-		"-public_id",
-		100,
-		0,
-		dbx.Params{"company": tenant.Company.Id},
+		filter,
+		sort+",-public_id",
+		page.Limit,
+		page.Offset,
+		params,
 	)
 	if err != nil {
 		return e.InternalServerError("Couldn't load transfers.", err)
@@ -449,7 +469,7 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 			"updated":           rec.GetString("updated"),
 		})
 	}
-	return e.JSON(http.StatusOK, map[string]any{"items": items})
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func accountPublicID(app core.App, companyID, recordID string) int64 {

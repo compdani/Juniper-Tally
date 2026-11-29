@@ -13,6 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/bankstatement"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -129,8 +130,39 @@ func RegisterBankStatementImportRoutes(r *router.Router[*core.RequestEvent], pol
 		}
 		input.StatementLineID = id
 		input.IdempotencyKey = e.Request.Header.Get("Idempotency-Key")
-		result, err := service.RecordBankStatementLine(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
-		return bankStatementResponse(e, http.StatusOK, result, err)
+		var result ledger.BankStatementLineRecordResult
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			line, loadErr := tx.FindFirstRecordByFilter(ledger.CollectionBankStatementLines,
+				"company = {:company} && public_id = {:id}",
+				dbxParams("company", tenant.Company.Id, "id", id))
+			if loadErr != nil {
+				return ledger.ErrBankStatementLineNotFound
+			}
+			finish, leaseErr := beginStaffActionLease(e, tx, tenant, editlock.ResourceBankStatementImports, line.GetString("bank_statement_import"))
+			if leaseErr != nil {
+				return leaseErr
+			}
+			result, leaseErr = ledger.NewService(tx, policy).RecordBankStatementLine(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			if leaseErr != nil {
+				return leaseErr
+			}
+			if finish != nil {
+				return finish(tx)
+			}
+			return nil
+		})
+		if err != nil {
+			var locked *editlock.Locked
+			var lost *editlock.Lost
+			if errors.As(err, &locked) {
+				return writeStaffLocked(e, locked)
+			}
+			if errors.As(err, &lost) {
+				return e.JSON(http.StatusConflict, map[string]any{"message": lost.Error(), "state": lost.State})
+			}
+			return bankStatementResponse(e, http.StatusOK, nil, err)
+		}
+		return bankStatementResponse(e, http.StatusOK, result, nil)
 	}))
 }
 
@@ -245,6 +277,8 @@ func bankStatementResponse(e *core.RequestEvent, status int, data any, err error
 		return e.Error(http.StatusUnprocessableEntity, "This PDF contains more text than the statement importer can process.", nil)
 	case errors.Is(err, ledger.ErrMissingExchangeRate), errors.Is(err, ledger.ErrInvalidExchangeRate):
 		return e.Error(http.StatusUnprocessableEntity, "No usable exchange rate is on file for this currency and date.", nil)
+	case errors.Is(err, ledger.ErrInvalidDocument), errors.Is(err, ledger.ErrDocumentConflict):
+		return e.BadRequestError(err.Error(), nil)
 	case errors.As(err, &csvErr), errors.Is(err, ledger.ErrInvalidBankStatementImport), errors.Is(err, ledger.ErrInvalidCommand),
 		errors.Is(err, ledger.ErrInvalidBankReconciliation), errors.Is(err, ledger.ErrAmountRange),
 		errors.Is(err, bankstatement.ErrMappingRequired), errors.Is(err, bankstatement.ErrBinaryContent),

@@ -1,3 +1,4 @@
+import { listAll } from '@/listAll'
 import { clientFor } from '@/auth/clients'
 
 /**
@@ -470,7 +471,7 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
     },
 
     listTransfers(slug) {
-      return request<TransferListResponse>(documentPath(slug, 'transfers'))
+      return listAll<TransferListResponse>(request, documentPath(slug, 'transfers'))
     },
 
     getTransfer(slug, id) {
@@ -504,7 +505,7 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
     },
 
     listAssets(slug) {
-      return request<AssetListResponse>(documentPath(slug, 'assets'))
+      return listAll<AssetListResponse>(request, documentPath(slug, 'assets'))
     },
 
     getAsset(slug, id) {

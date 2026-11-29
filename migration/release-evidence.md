@@ -1513,3 +1513,7 @@ Details are in the lane's file under `migration/lane-notes/`. The review changed
 ### MCP and OAuth row by row, backup references (2026-11-29)
 
 Details, Laravel differences and the review corrections are in `migration/lane-notes/mcp-backup.md`. Restoring recalculated the basis of every calculated pay run, so a stale run became postable; restored saved reports could not be read; and credentials nested in unclassified JSON were not refused. All three are fixed, with tests that fail without the fix. For the owner: `package.passport-device` (Laravel never enables the device grant).
+
+### Bills, banking and tax, second part (2026-11-29)
+
+Details, remaining differences and the review corrections are in `migration/lane-notes/bills-assets-banking.md`. Tax return pages need Reports, and tax agency and code lists need Lists, as in Laravel. Open: the pre-printed cheque coordinates and keeping a manual tax override on invoice, credit memo and sales order lines.

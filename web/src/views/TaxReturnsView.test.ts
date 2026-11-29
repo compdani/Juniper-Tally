@@ -297,15 +297,14 @@ describe('TaxReturnsView', () => {
     )
     expect(fake.createTaxReturn).toHaveBeenCalledWith('acme', {
       tax_agency_id: 3,
+      tax_return_no: 'TR-000017',
       period_start: '2026-01-01',
       period_end: '2026-03-31',
+      filing_reference: '',
       notes: '',
+      excluded_journal_line_ids: [],
+      adjustments: [],
     })
-    expect(fake.saveTaxReturn).toHaveBeenCalledWith(
-      'acme',
-      17,
-      expect.objectContaining({ tax_return_no: 'TR-000017' }),
-    )
     expect(router.currentRoute.value.name).toBe('tax-returns-show')
   })
 

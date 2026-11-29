@@ -63,7 +63,19 @@ var taxWriteAuthOptions = access.CompanyAuthOptions{
 		access.ActorIntegration,
 		access.ActorWorker,
 	},
-	AllSections: []auth.Section{auth.SectionAccounting},
+	AllSections: []auth.Section{auth.SectionReports},
+}
+
+// taxListWriteAuthOptions gates the settings-list screens that own tax
+// agencies and tax codes, matching Laravel's Section::forRouteName('lists.*').
+var taxListWriteAuthOptions = access.CompanyAuthOptions{
+	AllowedAudiences: []access.ActorKind{
+		access.ActorStaff,
+		access.ActorAPIKey,
+		access.ActorIntegration,
+		access.ActorWorker,
+	},
+	AllSections: []auth.Section{auth.SectionLists},
 }
 
 // TaxAgencyInput creates one company tax agency.
@@ -244,7 +256,7 @@ func (s *Service) runTaxTx(ctx context.Context, label string, fn func(txApp core
 }
 
 func (s *Service) saveTaxAgencyInTx(txApp core.App, actor *access.Principal, companyID string, input TaxAgencyInput) (TaxAgencyResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, taxWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, taxListWriteAuthOptions)
 	if err != nil {
 		return TaxAgencyResult{}, err
 	}
@@ -303,7 +315,7 @@ func (s *Service) saveTaxAgencyInTx(txApp core.App, actor *access.Principal, com
 }
 
 func (s *Service) saveTaxCodeInTx(txApp core.App, actor *access.Principal, companyID string, input TaxCodeInput) (TaxCodeResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, taxWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, taxListWriteAuthOptions)
 	if err != nil {
 		return TaxCodeResult{}, err
 	}

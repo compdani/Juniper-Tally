@@ -121,6 +121,12 @@ const agencyName = computed(() => {
 })
 
 const activeAccounts = computed(() => accounts.value.filter((account) => account.active))
+const adjustmentAccounts = computed(
+  () => options.value?.adjustment_accounts ?? options.value?.accounts ?? [],
+)
+const expenseAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'expense'),
+)
 const liabilityAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.type === 'liability'),
 )
@@ -209,6 +215,7 @@ async function loadDetail(id: number): Promise<void> {
   if (isPaymentForm.value) {
     const bank = optionList.bank_accounts[0]?.id ?? 0
     paymentForm.value = {
+      payment_no: optionList.next_payment_no,
       payment_date: todayDateString(),
       direction: 'outgoing',
       bank_account_id: bank,
@@ -275,7 +282,9 @@ function fillForm(filing: TaxFiling): void {
   formReference.value = filing.filing_reference ?? ''
   formNotes.value = filing.notes ?? ''
   formAdjustments.value = (filing.adjustments ?? []).map((row) => ({ ...row }))
-  formExcluded.value = []
+  formExcluded.value = (filing.lines ?? [])
+    .filter((line) => line.excluded)
+    .map((line) => line.journal_line_id)
   formPreview.value = filing
   formError.value = ''
   acceptDifference.value = false
@@ -368,18 +377,11 @@ async function saveDraft(): Promise<void> {
       })
       return
     }
-    const preview = await api.previewTaxReturn(slug.value, filingPayload())
-    const created = await api.createTaxReturn(slug.value, {
-      tax_agency_id: preview.tax_agency_id,
-      period_start: preview.period_start,
-      period_end: preview.period_end,
-      notes: formNotes.value.trim(),
-    })
-    const saved = await api.saveTaxReturn(slug.value, created.id, filingPayload())
+    const created = await api.createTaxReturn(slug.value, filingPayload())
     statusText.value = t('taxSaved')
     await router.push({
       name: 'tax-returns-show',
-      params: { company: slug.value, id: String(saved.id) },
+      params: { company: slug.value, id: String(created.id) },
     })
   })
 }
@@ -388,14 +390,7 @@ async function fileReturn(): Promise<void> {
   await perform(async () => {
     let current = detail.value?.return
     if (!current) {
-      const preview = await api.previewTaxReturn(slug.value, filingPayload())
-      const created = await api.createTaxReturn(slug.value, {
-        tax_agency_id: preview.tax_agency_id,
-        period_start: preview.period_start,
-        period_end: preview.period_end,
-        notes: formNotes.value.trim(),
-      })
-      current = await api.saveTaxReturn(slug.value, created.id, filingPayload())
+      current = await api.createTaxReturn(slug.value, filingPayload())
     }
     const claimed = await lock.begin(slug.value, 'tax_returns', recordID(current))
     if (!claimed) return
@@ -557,6 +552,15 @@ function resetAgencyForms(): void {
   agencyLiability.value = activeAccounts.value.filter((row) => row.type === 'liability')[0]?.id ?? null
   codeAgency.value = agencies.value[0]?.id ?? null
 }
+
+watch(formAgency, async (agency) => {
+  if (!isForm.value || !agency) return
+  try {
+    options.value = await api.taxReturnOptions(slug.value, agency)
+  } catch {
+    // Keep the existing options; the form still works with the unfiltered list.
+  }
+})
 
 watch(
   () => route.fullPath,
@@ -832,7 +836,7 @@ onMounted(loadInitial)
               </td>
               <td class="px-3 py-2">
                 <select v-model.number="adjustment.account_id" class="w-full rounded-md border border-border bg-card px-2 py-1">
-                  <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+                  <option v-for="account in adjustmentAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                 </select>
               </td>
               <td class="px-3 py-2">
@@ -937,9 +941,15 @@ onMounted(loadInitial)
           <label class="text-sm font-medium">{{ t('billPaymentsDate') }}<input v-model="paymentForm.payment_date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
           <label class="text-sm font-medium">{{ t('taxPaymentDirection') }}<select v-model="paymentForm.direction" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"><option value="outgoing">{{ t('taxPaymentOutgoing') }}</option><option value="incoming">{{ t('taxPaymentIncoming') }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentBank') }}<select v-model.number="paymentForm.bank_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"><option v-for="account in options?.bank_accounts ?? []" :key="account.id" :value="account.id">{{ account.label }}</option></select></label>
+          <label class="text-sm font-medium">{{ t('taxPaymentNumber') }}<input v-model="paymentForm.payment_no" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" data-testid="tax-payment-number" /></label>
+          <label class="text-sm font-medium">{{ t('taxPaymentMethod') }}<select v-model.number="paymentForm.payment_method_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="tax-payment-method"><option :value="undefined">—</option><option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">{{ method.name }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentAmount') }}<input :value="paymentForm.net_amount_cents ? centsToDecimalString(paymentForm.net_amount_cents) : ''" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.net_amount_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
           <label class="text-sm font-medium">{{ t('taxPaymentInterest') }}<input :value="paymentForm.interest_cents ? centsToDecimalString(paymentForm.interest_cents) : ''" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.interest_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+          <label v-if="(paymentForm.interest_cents ?? 0) > 0" class="text-sm font-medium">{{ t('taxPaymentInterestAccount') }}<select v-model.number="paymentForm.interest_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"><option v-for="account in expenseAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentPenalty') }}<input :value="paymentForm.penalty_cents ? centsToDecimalString(paymentForm.penalty_cents) : ''" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.penalty_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+          <label v-if="(paymentForm.penalty_cents ?? 0) > 0" class="text-sm font-medium">{{ t('taxPaymentPenaltyAccount') }}<select v-model.number="paymentForm.penalty_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"><option v-for="account in expenseAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
+          <label class="text-sm font-medium">{{ t('taxPaymentCommission') }}<input :value="paymentForm.commission_cents ? centsToDecimalString(paymentForm.commission_cents) : ''" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.commission_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+          <label v-if="(paymentForm.commission_cents ?? 0) > 0" class="text-sm font-medium">{{ t('taxPaymentCommissionAccount') }}<select v-model.number="paymentForm.commission_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"><option v-for="account in expenseAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
           <label class="text-sm font-medium sm:col-span-2">{{ t('taxPaymentReference') }}<input v-model="paymentForm.reference" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
           <label class="text-sm font-medium sm:col-span-2">{{ t('taxPaymentNotes') }}<input v-model="paymentForm.notes" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
         </div>

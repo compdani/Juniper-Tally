@@ -45,6 +45,9 @@ type FilingLine struct {
 	SourceID    *int64 `json:"source_id" db:"source_id"`
 	DocLabel    string `json:"doc_label" db:"-"`
 	IsReversal  bool   `json:"is_reversal" db:"is_reversal"`
+	// Excluded marks an on-return line the filer unchecked. Excluded lines are
+	// listed with the draft (so they can be restored) but do not affect totals.
+	Excluded bool `json:"excluded,omitempty" db:"-"`
 }
 
 type TaxFiling struct {
@@ -79,7 +82,7 @@ func (e *TaxFilingDifference) Error() string {
 
 var taxFilingAuth = access.CompanyAuthOptions{
 	AllowedAudiences: []access.ActorKind{access.ActorStaff, access.ActorAPIKey},
-	AllSections:      []auth.Section{auth.SectionAccounting},
+	AllSections:      []auth.Section{auth.SectionReports},
 	RequiredScopes:   []string{"tax-returns:write"},
 }
 
@@ -125,8 +128,36 @@ func (s *Service) SaveTaxFiling(ctx context.Context, actor *access.Principal, co
 		if input.Excluded != nil {
 			record.Set("excluded_journal_lines", *input.Excluded)
 		}
-		_, _, err = calculateFiling(ctx, tx, tenant, record)
-		return err
+		if _, _, err = calculateFiling(ctx, tx, tenant, record); err != nil {
+			return err
+		}
+		// Only keep exclusions that name a line currently on the return, so a
+		// changed period or agency never leaves orphaned IDs behind.
+		if input.Excluded != nil {
+			var snapshot []FilingLine
+			if err := readFilingJSON(record, "return_line_snapshot", &snapshot); err != nil {
+				return err
+			}
+			visible := make(map[int64]bool, len(snapshot))
+			for _, line := range snapshot {
+				visible[line.ID] = true
+			}
+			kept := make([]int64, 0, len(*input.Excluded))
+			seen := map[int64]bool{}
+			for _, id := range *input.Excluded {
+				if visible[id] && !seen[id] {
+					seen[id] = true
+					kept = append(kept, id)
+				}
+			}
+			snapshot = nil
+			record.Set("excluded_journal_lines", kept)
+			// Recalculate so the stored totals agree with the cleaned list.
+			if _, _, err = calculateFiling(ctx, tx, tenant, record); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -368,6 +399,15 @@ func ReadTaxFiling(tx core.App, record *core.Record, detail bool) (TaxFiling, er
 			if err := readFilingJSON(record, "return_line_snapshot", &lines); err != nil {
 				return out, err
 			}
+			// A filed snapshot is exactly the included lines. The draft form's
+			// preview keeps excluded rows flagged so they can be restored.
+			included := lines[:0]
+			for _, line := range lines {
+				if !line.Excluded {
+					included = append(included, line)
+				}
+			}
+			lines = included
 		}
 		if err := readFilingJSON(record, "return_adjustments", &adjustments); err != nil {
 			return out, err
@@ -453,6 +493,14 @@ func calculateFiling(ctx context.Context, tx core.App, tenant *access.Authorized
 			if err := add("excluded_cents", effect); err != nil {
 				return nil, nil, err
 			}
+			// Keep the excluded line in the snapshot, flagged, so an edited
+			// draft lists every line in the period (Laravel TaxReturnFigures
+			// returnLines includes excluded rows and the form unchecks them).
+			line := row.FilingLine
+			line.Bucket, line.AmountCents, line.DocLabel = bucket, value, line.EntryNo
+			line.LineID = line.ID
+			line.Excluded = true
+			snapshot = append(snapshot, line)
 			continue
 		}
 		if err := add(key, effect); err != nil {
