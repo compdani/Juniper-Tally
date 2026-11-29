@@ -210,7 +210,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] Export coverage for pending reports and the remaining PDF types (`export.report-*`, payroll and portal documents).
 - [x] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
 - [ ] Inbox category suggestions: normalized descriptions and merchant keys, as in Laravel.
-- [ ] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
+- [x] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
 
 ## 12. Portals, public pages and completion (item 40)
 
@@ -218,7 +218,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] 36 public docs and manual pages, the welcome and home pages, and the CSP report endpoint (`web.docs.*`, `web.welcome`, `web.csp-report`).
 - [x] Public docs render tables, figures and callouts from the Blade source. An authenticated `/` sends a single-company member to that dashboard and a multi-company member to the picker; Laravel's session current-company choice is not in `/me` yet, so the home row stays `in_progress`. `/welcome` still waits on company setup.
 - [ ] Bilingual notification copy and support tickets.
-- [ ] Three legacy redirects (`redirects.*`).
+- [x] Three legacy redirects (`redirects.*`).
 - [ ] Every first-party route has a replacement, a redirect or an approved retirement.
 
 ## 13. API, MCP, jobs and integrations (Phase 4, items 50–56)

@@ -1612,3 +1612,65 @@ func TestStaffLegalAcceptanceRequiresDisplayedVersionsAndIsIdempotent(t *testing
 		t.Fatalf("first staff acceptance changed another account's requirements: %d", got)
 	}
 }
+
+// TestEveryStaffSectionRequiresCurrentLegalAcceptance enumerates every staff
+// section plus the onboarding and company settings routes through the same
+// authorization function each of those handlers calls. A pending or stale
+// acceptance must fail closed for all of them; only the acceptance endpoint
+// itself is exempt.
+func TestEveryStaffSectionRequiresCurrentLegalAcceptance(t *testing.T) {
+	env := newTestEnv(t)
+	company := env.createCompany("Legal Gate Co", "legal-gate-co", true, true)
+	user := env.createStaff("Legal Gate", "legal-gate@example.test", "en", true, true, false)
+	env.createMembership(company.Id, user.Id, auth.RoleOwner, auth.AllSections(), true)
+	principal, err := env.access.ResolvePrincipal(env.app, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := func(label string, err error) {
+		t.Helper()
+		if !errors.Is(err, access.ErrLegalAcceptanceRequired) {
+			t.Fatalf("%s: error = %v, want ErrLegalAcceptanceRequired", label, err)
+		}
+	}
+	for _, section := range auth.AllSections() {
+		_, err := env.access.AuthorizeSection(env.app, principal, company.GetString("slug"), section)
+		gate("section "+string(section), err)
+	}
+	_, err = env.access.AuthorizeCompanyBySlug(env.app, principal, company.GetString("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	})
+	gate("company route", err)
+	_, err = env.access.AuthorizeStaffOnboarding(env.app, principal)
+	gate("onboarding route", err)
+	_, err = env.access.AuthorizeSiteAdmin(env.app, principal)
+	if err == nil {
+		t.Fatal("site admin route admitted a non-admin")
+	}
+
+	// One of two current documents is not enough: a stale version keeps the gate.
+	env.acceptLegal(user.Id, "terms", access.DefaultLegalTermsVersion)
+	_, err = env.access.AuthorizeCompanyBySlug(env.app, principal, company.GetString("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	})
+	gate("partial acceptance", err)
+	env.acceptLegal(user.Id, "privacy", "2000-01-01")
+	_, err = env.access.AuthorizeCompanyBySlug(env.app, principal, company.GetString("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	})
+	gate("stale acceptance", err)
+
+	documents := make([]map[string]string, 0, len(env.access.Options().RequiredLegalDocs))
+	for _, document := range env.access.Options().RequiredLegalDocs {
+		documents = append(documents, map[string]string{"key": document.Key, "version": document.Version})
+	}
+	res := env.do(http.MethodPost, "/api/lineledger/legal/accept", map[string]any{
+		"accepted": true, "documents": documents,
+	}, env.mintToken(user))
+	expectStatus(t, res, http.StatusNoContent, "accept all current documents")
+	if _, err := env.access.AuthorizeCompanyBySlug(env.app, principal, company.GetString("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+	}); err != nil {
+		t.Fatalf("current acceptance did not clear the gate: %v", err)
+	}
+}

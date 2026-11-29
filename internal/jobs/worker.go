@@ -21,6 +21,8 @@ type Handler struct {
 	Run    func(context.Context, *Lease) error
 }
 
+const boundKey = "llDurableWorkerBound"
+
 // Bind starts a fixed-size worker pool after serve initialization and joins it
 // before PocketBase closes the database. Handlers must honor cancellation.
 func Bind(app core.App, concurrency int, handlers ...Handler) error {
@@ -35,6 +37,12 @@ func Bind(app core.App, concurrency int, handlers ...Handler) error {
 		}
 		registered[key] = true
 	}
+	// A second pool would replace the first one's start hook, and everything the
+	// first one runs would silently stop.
+	if app.Store().Has(boundKey) {
+		return errors.New("the durable worker is already bound; add handlers to the existing one")
+	}
+	app.Store().Set(boundKey, true)
 	handlers = append([]Handler(nil), handlers...)
 
 	var mu sync.Mutex

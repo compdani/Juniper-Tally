@@ -211,3 +211,16 @@ func TestDueWindowsAndBoundWorker(t *testing.T) {
 		t.Fatalf("finished job = %#v, calls = %d, error = %v", rec, calls.Load(), err)
 	}
 }
+
+// The start hook has one id, so a second pool would replace the first and
+// everything it runs would stop.
+func TestOnlyOneWorkerPoolPerApp(t *testing.T) {
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	run := func(context.Context, *Lease) error { return nil }
+	if err := Bind(app, 1, Handler{Queue: Job, Kind: "first", Run: run}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Bind(app, 1, Handler{Queue: Job, Kind: "second", Run: run}); err == nil {
+		t.Fatal("a second worker pool was bound")
+	}
+}

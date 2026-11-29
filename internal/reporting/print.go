@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"strings"
+	"time"
 
 	"codeberg.org/go-pdf/fpdf"
 	"golang.org/x/image/font/gofont/gobold"
@@ -73,8 +74,18 @@ type ReportPackage struct {
 }
 
 func PrintPDF(out io.Writer, company string, report Result) error {
+	return PrintPDFAt(out, company, report, time.Time{})
+}
+
+// PrintPDFAt is PrintPDF with fixed PDF creation and modification times, for
+// verification artifacts that must come out the same on every run.
+func PrintPDFAt(out io.Writer, company string, report Result, created time.Time) error {
 	pdf, width := newReportPDF(company)
 	pdf.SetTitle(Label(report.Key), true)
+	if !created.IsZero() {
+		pdf.SetCreationDate(created)
+		pdf.SetModificationDate(created)
+	}
 	pdf.SetHeaderFunc(reportHeader(pdf, width, company, report))
 	pdf.AddPage()
 	if err := renderReportTables(pdf, width, report); err != nil {

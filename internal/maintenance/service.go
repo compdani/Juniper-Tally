@@ -132,7 +132,12 @@ func (s *Service) Bind(additional ...jobs.Handler) error {
 }
 
 func (s *Service) RegisterRoutes(r *router.Router[*core.RequestEvent]) {
+	fxLimiter := newMinuteLimiter(60)
 	r.GET("/health/fx", func(e *core.RequestEvent) error {
+		if !fxLimiter.allow(e.RealIP(), time.Now()) {
+			throttleResponse(e.Response)
+			return nil
+		}
 		e.Response.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(e.Request.Context(), 2*time.Second)
 		defer cancel()

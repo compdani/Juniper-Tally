@@ -42,6 +42,8 @@ import InventoryView from '@/views/InventoryView.vue'
 import JournalEntriesView from '@/views/JournalEntriesView.vue'
 import JournalEntryTemplatesView from '@/views/JournalEntryTemplatesView.vue'
 import InvitationAcceptView from '@/views/InvitationAcceptView.vue'
+import InsightsView from '@/views/InsightsView.vue'
+import VerificationView from '@/views/VerificationView.vue'
 import LegalAcceptanceView from '@/views/LegalAcceptanceView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import PayrollEmployeesView from '@/views/PayrollEmployeesView.vue'
@@ -128,6 +130,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'invitation-accept',
     component: InvitationAcceptView,
     meta: { title: 'invitationTitle' },
+  },
+  {
+    path: '/verification',
+    name: 'verification',
+    component: VerificationView,
+    meta: { title: 'verificationTitle' },
   },
   {
     path: '/legal/accept',
@@ -344,6 +352,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'inbox-item',
     component: () => import('@/views/InboxItemView.vue'),
     meta: { audience: 'staff', title: 'inboxReviewHeading' },
+  },
+  {
+    path: '/:company/insights',
+    name: 'insights',
+    component: InsightsView,
+    meta: { audience: 'staff', title: 'insightsTitle' },
   },
   {
     path: '/:company/dashboard',

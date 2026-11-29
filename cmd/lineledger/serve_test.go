@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/compdani/lineledger/internal/pbtest"
 )
 
 const runMainEnv = "LINELEDGER_TEST_RUN_MAIN"
@@ -18,7 +20,9 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	pbtest.Cleanup()
+	os.Exit(code)
 }
 
 // Package tests mount a few route groups each, so a pattern that only conflicts
@@ -84,6 +88,10 @@ func TestServeStartsOnAFreshVolume(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/lineledger/health/ready", http.StatusOK},
 		{http.MethodGet, "/acme/dashboard", http.StatusOK},
+		{http.MethodGet, "/verification", http.StatusOK},
+		{http.MethodGet, "/verification/download/test-1", http.StatusNotFound},
+		{http.MethodGet, "/up", http.StatusOK},
+		{http.MethodGet, "/health/fx", http.StatusOK},
 		{http.MethodGet, "/oauth/consent", http.StatusOK},
 		{http.MethodGet, "/api/v1/invoices", http.StatusUnauthorized},
 		// The default app URL is not this host, so MCP and OAuth refuse it.

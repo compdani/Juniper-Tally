@@ -30,6 +30,16 @@ const (
 // authenticate; future auth middleware must not be bound globally at the router
 // root.
 func RegisterHealthRoutes(r *router.Router[*core.RequestEvent], liveness, readiness http.Handler) {
+	// Laravel's framework health route (bootstrap/app.php health: '/up') answers
+	// 200 with no dependencies. Keep it beside the richer probes so existing
+	// load balancers and deploy scripts keep working.
+	r.GET("/up", func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		e.Response.Header().Set("Cache-Control", "no-store")
+		e.Response.WriteHeader(http.StatusOK)
+		_, err := e.Response.Write([]byte("OK"))
+		return err
+	}).Bind(apis.SkipSuccessActivityLog())
 	r.GET(LivenessPath, apis.WrapStdHandler(liveness)).
 		Bind(apis.SkipSuccessActivityLog())
 	r.GET(ReadinessPath, apis.WrapStdHandler(readiness)).

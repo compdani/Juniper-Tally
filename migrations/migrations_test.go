@@ -154,6 +154,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701102_inbound_email.go",
 		"1795701200_admin_support.go",
 		"1795701250_employee_portal_password.go",
+		"1795701400_daily_insights.go",
+		"1795701401_recurring_soft_deletes.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -291,6 +293,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"portal_contact_links",
 		"company_invitations",
 		"legal_acceptances",
+		"daily_insights",
 		"security_events",
 		"ll_audit_rows",
 		"mcp_write_proposals",
@@ -495,6 +498,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795701401_recurring_soft_deletes.go",
+		"1795701400_daily_insights.go",
 		"1795701250_employee_portal_password.go",
 		"1795701200_admin_support.go",
 		"1795701102_inbound_email.go",

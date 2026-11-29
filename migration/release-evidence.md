@@ -1486,3 +1486,15 @@ Details are in `migration/lane-notes/reports.md`. The management package PDF and
 - `reports:send-scheduled --sync` sent before it recorded anything, so the server running at the same time could send the same email. It queues and advances in one transaction, claims each email before sending, and leaves one it could not send for the server to retry.
 - The list of contents ran off the page, and its page numbers shifted, when it needed a second page.
 - The cover logo used its pixel height as millimetres.
+
+### Insights, proof, legal acceptance and operator commands (2026-11-29)
+
+Details are in `migration/lane-notes/insights-proof-commands.md`. The review changed these points:
+
+- The insight worker was bound as a second pool. The start hook has one id, so it replaced the first pool, and every other background job would have stopped. There is one pool, and binding another is an error (`TestOnlyOneWorkerPoolPerApp`).
+- Insight figures left out voided entries but counted their reversals, so a voided sale showed as negative revenue.
+- The AI switch and the dashboard preference saved a stale company or user row and could undo another change, such as an account being disabled.
+- `integrity:check --fix` wrote balances computed before its transaction and could overwrite a posting made in between.
+- `audit:verify` and `integrity:check` have Laravel's names. A command run again on the same day works again instead of doing nothing.
+- Open: the insight card on the dashboard, the durable QuickBooks replay job, and the rest of `integrity:check --fix`.
+- For the owner: passkeys (`package.passkeys`), and five commands that only repair data written by older Laravel versions (`backup:repair-encrypted-columns`, `banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `currency:backfill-reversal-memos`, `migration:backfill-contact-links`).

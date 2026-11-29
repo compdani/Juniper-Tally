@@ -14,7 +14,6 @@ import (
 )
 
 func TestTenantBackupCLICommands(t *testing.T) {
-	defer pbtest.Cleanup()
 	dir := pbtest.Dir(t)
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: dir})
 	if err := app.Bootstrap(); err != nil {

@@ -21,11 +21,13 @@ import (
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/documents"
 	"github.com/compdani/lineledger/internal/editlock"
+	"github.com/compdani/lineledger/internal/insights"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
 	"github.com/compdani/lineledger/internal/mcp"
 	"github.com/compdani/lineledger/internal/ops"
+	"github.com/compdani/lineledger/internal/proof"
 	"github.com/compdani/lineledger/internal/scheduler"
 	"github.com/compdani/lineledger/internal/stripe"
 	"github.com/compdani/lineledger/internal/web"
@@ -60,7 +62,6 @@ func run() error {
 	backupOperations := backup.NewOperations(app, policy, backupTrust)
 	registerBackupCLI(app, backupOperations, backupTrust)
 	admin.RegisterCLI(app)
-	registerDepreciationCLI(app, journals)
 
 	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
@@ -82,9 +83,15 @@ func run() error {
 		Mailer:         maintenanceService,
 	})
 	maintenanceService.ExtraHandlers = adminService.Hooks()
-	if err := maintenanceService.Bind(backupOperations.Handlers()...); err != nil {
+	insightService := insights.New(app)
+	if err := maintenanceService.Bind(append(backupOperations.Handlers(), insightService.Handlers()...)...); err != nil {
 		return err
 	}
+	maintenance.RegisterOperatorCommands(app, maintenanceService)
+	insights.RegisterCLI(app)
+	proof.RegisterCLI(app)
+	registerOperatorVerificationCommands(app)
+	app.RootCmd.AddCommand(newUpgradeCommand(app))
 
 	var webDir string
 	app.RootCmd.PersistentFlags().StringVar(
@@ -124,6 +131,9 @@ func run() error {
 		if err := scheduler.Register(se.App); err != nil {
 			return fmt.Errorf("register durable schedules: %w", err)
 		}
+		if err := insights.RegisterSchedule(se.App); err != nil {
+			return fmt.Errorf("register insight schedule: %w", err)
+		}
 		if err := mcp.RegisterPrune(se.App); err != nil {
 			return fmt.Errorf("register MCP cleanup: %w", err)
 		}
@@ -156,6 +166,8 @@ func run() error {
 				web.DataVersionCheck(se.App, migrations.IdentityDataVersion))...),
 		)
 		web.RegisterCSPReportRoutes(se.Router)
+		insights.RegisterRoutes(se.Router, policy, insightService)
+		proof.RegisterRoutes(se.Router, policy)
 		maintenanceService.RegisterRoutes(se.Router)
 		admin.RegisterRoutes(se.Router, adminService)
 		web.RegisterJournalRoutes(se.Router, policy, journals)

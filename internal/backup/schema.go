@@ -143,6 +143,7 @@ var documentFields = map[string]bool{
 	"report_packages.settings":                        true,
 	"report_sections.settings":                        true,
 	"report_email_schedules.recipients":               true,
+	"daily_insights.facts":                            true,
 }
 
 var scalarReferences = map[string]string{

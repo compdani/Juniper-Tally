@@ -414,3 +414,32 @@ describe('canonical routes', () => {
     }
   })
 })
+
+  it('sends every staff route to legal review until the current documents are accepted', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
+        outstandingLegal: [{ key: 'terms', version: '2026-07-28', url: 'https://lineledger.ca/terms' }],
+      },
+    }))
+    try {
+      const guarded = routes
+        .filter((route) => route.meta?.audience === 'staff' && route.name !== 'legal-accept' && !route.redirect)
+        .map((route) => route.path.replace(/:company/g, 'acme').replace(/:[A-Za-z]+/g, '1'))
+      expect(guarded.length).toBeGreaterThan(30)
+      for (const path of guarded) {
+        const router = createAppRouter(createMemoryHistory())
+        const canonical = router.resolve(path).fullPath
+        await router.push(path)
+        expect(router.currentRoute.value.name, path).toBe('legal-accept')
+        expect(router.currentRoute.value.query.from, path).toBe(canonical)
+      }
+    } finally {
+      fetchMock.restore()
+    }
+  })

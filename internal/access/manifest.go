@@ -472,6 +472,7 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("report_packages", "Management report packages are private to the company member."),
 		lockedBasePolicy("report_groups", "Combined report groups require authorization in every company."),
 		lockedBasePolicy("report_sections", "Company report layout settings stay server-controlled."),
+		lockedBasePolicy("daily_insights", "Daily insight copy and aggregate facts are generated server-side and read through the authorized staff route."),
 		lockedBasePolicy(CollectionJournalEntryTemplates, "Journal entry templates stay server-controlled."),
 		lockedBasePolicy(CollectionJournalTemplateLines, "Journal entry template lines stay server-controlled."),
 		lockedBasePolicy(CollectionItemCategories, "Item categories stay locked until explicit read projections are added."),
