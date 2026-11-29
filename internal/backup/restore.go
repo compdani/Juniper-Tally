@@ -242,7 +242,7 @@ func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *
 		return nil, err
 	}
 	m := &remapper{oldCompany: a.manifest.Company, importer: importer, users: users,
-		ids: map[string]map[string]string{}, public: map[string]map[string]int64{}, allIDs: map[string]string{}, recordPublic: map[string]int64{}, skippedMembers: map[string]bool{}}
+		ids: map[string]map[string]string{}, public: map[string]map[string]int64{}, recordPublic: map[string]int64{}, skippedMembers: map[string]bool{}}
 	for _, name := range slices.Sorted(maps.Keys(tables)) {
 		t := tables[name]
 		ids, public := map[string]string{}, map[string]int64{}
@@ -262,11 +262,6 @@ func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *
 				if user := users[asString(r["user"])]; user == "" || user == importer {
 					m.skippedMembers[id] = true
 				}
-			}
-			if _, ambiguous := m.allIDs[old]; ambiguous {
-				m.allIDs[old] = ""
-			} else {
-				m.allIDs[old] = id
 			}
 			if n, exists := r["public_id"]; exists {
 				raw := numberString(n)

@@ -1,7 +1,9 @@
 package ledger
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -39,8 +41,36 @@ type payrollYTDBasis struct {
 	RecurringHistory  string `db:"recurring_history"`
 }
 
+// fingerprint identifies the history a run was calculated from. It leaves out
+// account numbers and stored JSON formatting, which a backup restore changes,
+// so a restored run stays current or stale exactly as it was in the source.
 func (y payrollYTDBasis) fingerprint() string {
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, y.PayrollYTDAmounts, y.RecurringHistory)))
+	history := []byte(y.RecurringHistory)
+	decoder := json.NewDecoder(bytes.NewReader(history))
+	decoder.UseNumber()
+	var rows any
+	if decoder.Decode(&rows) == nil {
+		dropAccountIDs(rows)
+		if encoded, err := json.Marshal(rows); err == nil {
+			history = encoded
+		}
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, y.PayrollYTDAmounts, string(history))))
+}
+
+func dropAccountIDs(value any) {
+	switch typed := value.(type) {
+	case map[string]any:
+		delete(typed, "expense_account_id")
+		delete(typed, "liability_account_id")
+		for _, child := range typed {
+			dropAccountIDs(child)
+		}
+	case []any:
+		for _, child := range typed {
+			dropAccountIDs(child)
+		}
+	}
 }
 
 // payrollYTD counts all posted runs in the year, including backdated corrections,
@@ -57,8 +87,10 @@ func payrollYTD(app core.App, run, profile *core.Record) (payrollYTDBasis, error
 			COALESCE(SUM(i.net_pay_cents), 0) AS net_pay_cents,
 			COALESCE(SUM(i.employer_contributions_cents), 0) AS employer_contributions_cents,
 			COALESCE(SUM(r.status = 'calculated'), 0) AS earlier_calculated,
-			COALESCE(GROUP_CONCAT(i.recurring_deductions || '/' || i.recurring_contributions, char(10)
-				ORDER BY r.pay_date, r.public_id), '') AS recurring_history
+			json_group_array(json_array(
+				json(CASE WHEN json_valid(i.recurring_deductions) THEN i.recurring_deductions ELSE 'null' END),
+				json(CASE WHEN json_valid(i.recurring_contributions) THEN i.recurring_contributions ELSE 'null' END))
+				ORDER BY r.pay_date, r.public_id) AS recurring_history
 		FROM pay_run_items i
 		JOIN pay_runs r ON r.id = i.pay_run AND r.company = i.company
 		WHERE ` + payrollYTDRunFilter).Bind(payrollYTDParams(run, profile)).One(&y)

@@ -224,7 +224,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 ## 13. API, MCP, jobs and integrations (Phase 4, items 50–56)
 
 - [ ] **REST v1:** finish the remaining 33 operations listed in sections 4–10. Then run the black-box response comparison against Laravel and replace the shared section gate with a gate per API-key ability (`fixtures.api-v1`).
-- [ ] **MCP:** both servers on API-key and OAuth transports (Fosite with PKCE), 20 read tools, 5 propose/confirm write tools, 7 resources and 4 prompts. Writes need both operator and company opt-in (`mcp.*`; `fixtures.mcp`; `package.passport-oauth`, `package.passport-device`, `package.mcp-transport-paths`).
+- [x] **MCP:** both servers on API-key and OAuth transports (Fosite with PKCE), 20 read tools, 5 propose/confirm write tools, 7 resources and 4 prompts. Writes need both operator and company opt-in (`mcp.*`; `fixtures.mcp`; `package.passport-oauth`, `package.passport-device`, `package.mcp-transport-paths`).
 - [x] **Durable jobs and outbox framework:** lock `ll_jobs`, `ll_job_runs`, `ll_outbox` and `ll_ingress_events` and add dedupe, fenced leases, attempts, delivery receipts and missed-window catch-up.
 - [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
 - [x] Operator email alerts for failed jobs and the security monitor.
@@ -232,7 +232,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] The setup wizard asks for industry, presets Laravel's recommended modules, offers the standard/copy/minimal chart and review, and collects the sales-tax choice.
 - [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [x] **Tenant bundle commands and screens:** owner backup and download, verified staff restore from the picker and setup wizard, fenced export and restore jobs, and the daily expiration job. Downloads recheck the company, permissions, and both expiry dates. See the tenant bundle section in [release evidence](../migration/release-evidence.md).
-- [ ] **Tenant restore coverage:** signed PocketBase bundles round-trip the exercised ledger, subledgers, payroll profiles, settings, and files. Historical JSON references and ledger shapes beyond the tested fixture remain open. Restore refuses Laravel ZIPs before import.
+- [x] **Tenant restore coverage:** signed PocketBase bundles round-trip a company that uses every feature, and it can continue working after the restore. Restore refuses Laravel ZIPs before import.
 - [ ] **Operator CLI:** audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
 - [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
 
@@ -260,7 +260,7 @@ Each needs a native replacement test or an approved retirement:
 - [ ] `package.fortify-auth`: native PocketBase auth (mostly done; record the proof).
 - [ ] `package.passkeys`: replace or retire with an approved decision.
 - [ ] `package.livewire-flux`: retired once every screen is in Vue.
-- [ ] `package.passport-oauth` and `package.passport-device`: MCP OAuth.
+- [x] `package.passport-oauth`. (`package.passport-device`: the owner decides whether to retire it.)
 - [ ] `package.mcp-transport-paths` and `package.redirects-health`.
 
 ## 17. Deployment and operations (Phase 6, items 70–73)

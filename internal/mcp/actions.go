@@ -187,7 +187,7 @@ func randBytes() []byte {
 	return value[:]
 }
 
-func (s server) writeTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, error) {
+func (s server) authenticatedTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, error) {
 	authenticate, ok := ctx.Value(authenticateKey{}).(authenticateFunc)
 	if !ok {
 		return nil, "", access.ErrUnauthenticated
@@ -195,6 +195,14 @@ func (s server) writeTenant(ctx context.Context, app core.App) (*access.Authoriz
 	tenant, credential, err := authenticate(app)
 	if err != nil || credential == "" {
 		return nil, "", access.ErrUnauthenticated
+	}
+	return tenant, credential, nil
+}
+
+func (s server) writeTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, error) {
+	tenant, credential, err := s.authenticatedTenant(ctx, app)
+	if err != nil {
+		return nil, "", err
 	}
 	if !companies.MCPWritesOperatorEnabled() {
 		return nil, "", &actionError{"Agentic writes are disabled on this server. An operator must enable them (MCP_WRITE_ENABLED)."}
@@ -229,7 +237,7 @@ func auditProposal(tx core.App, tenant *access.AuthorizedTenant, id, event, kind
 func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedTenant, args arguments) (string, error) {
 	var out string
 	err := app.RunInTransaction(func(tx core.App) error {
-		tenant, credential, err := s.writeTenant(ctx, tx)
+		tenant, credential, err := s.authenticatedTenant(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -247,6 +255,12 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		if subtle.ConstantTimeCompare([]byte(digest(canonical)), []byte(rec.GetString("payload_hash"))) != 1 {
 			return errProposalMissing
 		}
+		// Repeating a confirmed token is always a clean no-op, before expiry,
+		// opt-in and ability checks, exactly like Laravel's ConfirmProposalTool.
+		if result := rec.GetString("result"); result != "" {
+			out = result
+			return nil
+		}
 		var payload proposalPayload
 		if json.Unmarshal([]byte(canonical), &payload) != nil {
 			return errProposalMissing
@@ -256,12 +270,14 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 			return errProposalMissing
 		}
 		spec := actions[index]
+		if !companies.MCPWritesOperatorEnabled() {
+			return &actionError{"Agentic writes are disabled on this server. An operator must enable them (MCP_WRITE_ENABLED)."}
+		}
+		if !companies.CompanyMCPWritesEnabled(tenant.Company) {
+			return &actionError{"This organization has not enabled agentic writes. Turn them on in the LineLedger settings first."}
+		}
 		if !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 			return &actionError{"This credential does not have permission to confirm this write."}
-		}
-		if result := rec.GetString("result"); result != "" {
-			out = result
-			return nil
 		}
 		now := time.Now().UTC()
 		if !rec.GetDateTime("expires_at").Time().After(now) {

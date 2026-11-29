@@ -106,6 +106,15 @@ func TestProposalsGateCredentialAndReplay(t *testing.T) {
 	if second.IsError || second.Content[0].Text != first.Content[0].Text || actionCount(t, f, "journal_entries") != 1 {
 		t.Fatalf("replayed proposal changed state or result: %+v", second)
 	}
+	// A confirmed token stays a clean no-op after the write flags are turned off.
+	t.Setenv("MCP_WRITE_ENABLED", "false")
+	setCompanyWrites(t, f, false)
+	replay := confirm(key, token)
+	if replay.IsError || replay.Content[0].Text != first.Content[0].Text || actionCount(t, f, "journal_entries") != 1 {
+		t.Fatalf("replay after opt-out was not a no-op: %+v", replay)
+	}
+	t.Setenv("MCP_WRITE_ENABLED", "true")
+	setCompanyWrites(t, f, true)
 	for _, event := range []string{"mcp.proposal_created", "mcp.proposal_confirmed"} {
 		rows, err := f.app.FindRecordsByFilter("ll_audit_rows", "action = {:event} && resource_id = {:id}", "", 0, 0,
 			dbx.Params{"event": event, "id": stored.Id})

@@ -19,7 +19,7 @@ var resourceTables = map[string]string{
 	"bill": "bills", "bill_payment": "bill_payments", "budget": "budgets",
 	"cheque": "cheques", "class": "classifications", "classification": "classifications",
 	"company": "companies", "company_currency": "company_currencies", "contact": "contacts",
-	"credit_memo": "credit_memos", "customer_receipt": "customer_receipts",
+	"credit_memo": "credit_memos", "currency_revaluation": "currency_revaluations", "customer_receipt": "customer_receipts",
 	"data_migration_run": "data_migration_runs", "deposit": "deposits", "document_folder": "document_folders", "inbox_item": "inbox_items", "donation": "donations",
 	"employee_payroll_profile": "employee_payroll_profiles", "estimate": "estimates",
 	"exchange_rate": "exchange_rates", "expense": "expenses", "form_style": "form_styles",
@@ -41,47 +41,16 @@ var resourceTables = map[string]string{
 	"transfer": "transfers", "vendor_credit": "vendor_credits",
 }
 
-var publicKeyTables = map[string]string{
-	"account": "accounts", "terms": "payment_terms", "default_terms": "payment_terms", "entry": "journal_entries",
-	"journal": "journal_entries", "reversal": "journal_entries", "original_entry": "journal_entries",
-	"reversal_journal_entry": "journal_entries", "reversal_record": "journal_entries", "original_record": "journal_entries",
-	"source_import": "bank_statement_imports", "marked_journal_line": "journal_lines", "confirmed_line": "journal_lines",
-	"bank_journal_line": "journal_lines", "contra_journal_line": "journal_lines", "before": "journal_lines", "after": "journal_lines",
-	"refunded_receipt": "customer_receipts", "payee_contact": "contacts", "agency": "tax_agencies",
-	"run": "data_migration_runs", "tier": "reminder_tiers", "account_record": "accounts",
-	"customer": "contacts", "vendor": "contacts", "employee": "contacts",
-	"line": "journal_lines", "marked_line": "journal_lines", "excluded_journal_line": "journal_lines",
-	"reconciliation": "bank_reconciliations", "secondary_tax_code": "tax_codes",
-	"service_charge_entry": "journal_entries", "interest_earned_entry": "journal_entries",
-	"service_charge_reversal": "journal_entries", "interest_earned_reversal": "journal_entries",
-	"adjustment_journal_entry": "journal_entries", "reversal_entry": "journal_entries",
-	"purchase_tax_code": "tax_codes", "sales_tax_code": "tax_codes", "policy": "time_off_policies",
-	"payroll_profile": "employee_payroll_profiles", "profile": "employee_payroll_profiles",
-}
-
 type remapper struct {
 	oldCompany   string
 	newCompany   string
 	importer     string
 	ids          map[string]map[string]string
 	public       map[string]map[string]int64
-	allIDs       map[string]string
 	recordPublic map[string]int64
 	users        map[string]string
 	// skippedMembers are new IDs of memberships that are not restored.
 	skippedMembers map[string]bool
-}
-
-func (m *remapper) restoredMember(id string) bool {
-	if id == "" || m.skippedMembers[id] {
-		return false
-	}
-	for _, restored := range m.ids["company_members"] {
-		if restored == id {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *remapper) record(target, old string, required bool) (string, error) {
@@ -121,16 +90,8 @@ func numberString(v any) string {
 	return asString(v)
 }
 
-func positiveNumber(v any) bool {
-	_, ok := v.(json.Number)
-	return ok && numberString(v) != ""
-}
-
 func (m *remapper) historicalID(target, old string) string {
 	if id := m.ids[target][old]; id != "" {
-		return id
-	}
-	if id := m.allIDs[old]; target == "" && id != "" {
 		return id
 	}
 	raw := sha256.Sum256([]byte(m.newCompany + "\x00" + target + "\x00" + old))
@@ -164,19 +125,9 @@ func (m *remapper) changeRow(t table, r row) error {
 			r[f.name] = id
 		}
 		if f.kind == "json" {
-			context := t.name + "." + f.name
-			target := ""
-			switch context {
-			case "bank_reconciliations.marked_line_ids", "tax_returns.excluded_journal_lines":
-				target = "journal_lines"
-			case "tax_returns.return_line_snapshot":
-				target = "journal_lines"
-			case "ll_audit_rows.payload":
-				target = resourceTables[asString(r["resource_type"])]
-			}
-			v, err := m.jsonValue(r[f.name], target, context, context == "ll_audit_rows.payload" || context == "data_migration_runs.step_results")
+			v, err := m.jsonField(t.name, f.name, asString(r["resource_type"]), r[f.name])
 			if err != nil {
-				return fmt.Errorf("%s: %w", context, err)
+				return fmt.Errorf("%s.%s: %w", t.name, f.name, err)
 			}
 			r[f.name] = v
 		}
@@ -187,9 +138,10 @@ func (m *remapper) changeRow(t table, r row) error {
 	switch t.name {
 	case "journal_entries":
 		if r["has_source_public_id"] == true {
-			id, err := m.publicID(resourceTables[asString(r["source_kind"])], r["source_public_id"])
+			target := resourceTables[asString(r["source_kind"])]
+			id, err := m.publicID(target, r["source_public_id"])
 			if err != nil {
-				return err
+				return fmt.Errorf("source kind %q: %w", r["source_kind"], err)
 			}
 			r["source_public_id"] = id
 		}
@@ -259,8 +211,9 @@ func (m *remapper) changeRow(t table, r row) error {
 		viewers := []any{}
 		if list, ok := r["viewer_members"].([]any); ok {
 			for _, id := range list {
-				if id := asString(id); m.restoredMember(id) {
-					viewers = append(viewers, id)
+				old := asString(id)
+				if newID := m.ids["company_members"][old]; newID != "" && !m.skippedMembers[newID] {
+					viewers = append(viewers, newID)
 				}
 			}
 		}
@@ -290,131 +243,521 @@ func (m *remapper) changeRow(t table, r row) error {
 	return nil
 }
 
-func (m *remapper) jsonValue(value any, target, field string, historical bool) (any, error) {
-	switch v := value.(type) {
+// jsonField remaps only references that the writing code puts under a known
+// key. Values, object keys, memos and user codes are never compared with the
+// record-ID map, so free text cannot be changed even when it looks like an ID.
+func (m *remapper) jsonField(table, field, resourceType string, value any) (any, error) {
+	if err := refuseSecretJSON(value); err != nil {
+		return nil, err
+	}
+	switch table + "." + field {
+	case "ll_audit_rows.payload":
+		return m.walk(value, auditPayloadRule(resourceTables[resourceType]))
+	case "companies.settings":
+		return m.walk(value, settingsRule())
+	case "document_folders.viewer_members":
+		// Membership and viewer ids are handled on the decoded row, where a
+		// dropped membership can be removed.
+		return value, nil
+	case "inbox_items.extracted":
+		return m.walk(value, inboxRule())
+	case "bank_reconciliations.marked_line_ids", "tax_returns.excluded_journal_lines":
+		return m.publicArray(value, "journal_lines")
+	case "tax_returns.return_adjustments":
+		return m.walk(value, arrayOf(taxAdjustmentRule()))
+	case "tax_returns.return_line_snapshot":
+		return m.walk(value, arrayOf(taxLineRule()))
+	case "tax_returns.return_reconciliation":
+		return value, nil
+	case "pay_run_items.manual_earnings", "pay_run_items.recurring_earnings",
+		"pay_run_items.recurring_deductions", "pay_run_items.recurring_contributions":
+		return m.walk(value, arrayOf(payrollAmountRule()))
+	case "pay_run_items.accrual_takes":
+		return value, nil
+	case "recurring_documents.template":
+		return m.walk(value, documentTemplateRule())
+	case "recurring_journal_entries.template":
+		return m.walk(value, journalTemplateRule())
+	case "memorized_reports.settings":
+		return m.walk(value, reportSettingsRule())
+	case "report_packages.settings":
+		return m.walk(value, reportPackageRule())
+	case "report_sections.settings":
+		return m.walk(value, arrayOf(reportSettingsRule()))
+	case "bank_statement_lines.suggested_bill_allocations":
+		return m.walk(value, arrayOf(billAllocationRule()))
+	case "employee_recurring_items.data":
+		return m.walk(value, payrollRecurringRule())
+	case "data_migration_runs.step_results":
+		// Pending work is installation-local; the results themselves are opaque.
+		return stripJSONKey(value, "job_id"), nil
+	case "currency_revaluations.rate_snapshot", "bank_import_profiles.mapping", "bank_statement_imports.mapping",
+		"bank_statement_imports.parse_meta", "bank_statement_lines.raw", "report_email_schedules.recipients":
+		// These objects are source text, column mappings, or email addresses.
+		return value, nil
+	case "daily_insights.facts":
+		// Detector amounts and labels only.
+		return value, nil
+	default:
+		return nil, fmt.Errorf("unclassified JSON field %s.%s", table, field)
+	}
+}
+
+// refuseSecretJSON rejects credential-shaped keys at any depth, including
+// inside values that hold no references.
+func refuseSecretJSON(value any) error {
+	switch typed := value.(type) {
 	case map[string]any:
-		result := make(map[string]any, len(v))
-		for key, child := range v {
+		for key, child := range typed {
 			if secretJSONKey(key) {
-				return nil, fmt.Errorf("backup JSON contains a credential field")
+				return fmt.Errorf("backup JSON contains a credential field")
 			}
-			next := jsonTarget(key, target, field, v)
-			if field == "data_migration_runs.step_results" && key == "job_id" {
-				continue
+			if err := refuseSecretJSON(child); err != nil {
+				return err
 			}
-			mapped, err := m.jsonValue(child, next, field, historical)
-			if err != nil {
-				return nil, err
-			}
-			newKey := key
-			if id := m.allIDs[key]; id != "" {
-				newKey = id
-			}
-			result[newKey] = mapped
 		}
-		return result, nil
 	case []any:
-		for i, child := range v {
-			mapped, err := m.jsonValue(child, target, field, historical)
-			if err != nil {
-				return nil, err
+		for _, child := range typed {
+			if err := refuseSecretJSON(child); err != nil {
+				return err
 			}
-			v[i] = mapped
 		}
-	case string:
-		if target != "" {
-			if id := m.ids[target][v]; id != "" {
+	}
+	return nil
+}
+
+func (m *remapper) publicArray(value any, target string) (any, error) {
+	list, ok := value.([]any)
+	if !ok {
+		if value == nil {
+			return value, nil
+		}
+		return nil, fmt.Errorf("expected an array of %s references", target)
+	}
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		mapped, err := m.reference(item, refPublic, target, true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, mapped)
+	}
+	return out, nil
+}
+
+type refKind int
+
+const (
+	refLiteral refKind = iota
+	refPublic
+	refRecord
+)
+
+// reference maps one value that the caller has already proved names a table.
+func (m *remapper) reference(value any, kind refKind, target string, historical bool) (any, error) {
+	switch kind {
+	case refLiteral:
+		return value, nil
+	case refRecord:
+		text := asString(value)
+		if text == "" {
+			return value, nil
+		}
+		if target == "users" {
+			if id := m.users[text]; id != "" {
 				return id, nil
 			}
-		} else if id := m.allIDs[v]; id != "" {
+			return m.importer, nil
+		}
+		if !validID(text) {
+			return nil, fmt.Errorf("invalid %s record reference", target)
+		}
+		if mapped := m.ids[target][text]; mapped != "" {
+			return mapped, nil
+		}
+		if historical {
+			return m.historicalID(target, text), nil
+		}
+		return nil, fmt.Errorf("unresolved %s reference in backup", target)
+	case refPublic:
+		var raw string
+		switch typed := value.(type) {
+		case json.Number:
+			raw = numberString(typed)
+		case int64:
+			if typed > 0 {
+				raw = strconv.FormatInt(typed, 10)
+			}
+		case int:
+			if typed > 0 {
+				raw = strconv.Itoa(typed)
+			}
+		case float64:
+			if typed > 0 && typed == float64(int64(typed)) {
+				raw = strconv.FormatInt(int64(typed), 10)
+			}
+		case string:
+			text := strings.TrimSpace(typed)
+			if id, err := strconv.ParseInt(text, 10, 64); err == nil && id > 0 {
+				raw = text
+			} else if validID(text) {
+				return nil, fmt.Errorf("invalid %s public reference", target)
+			} else {
+				return value, nil
+			}
+		default:
+			return value, nil
+		}
+		if raw == "" {
+			return value, nil
+		}
+		if id := m.public[target][raw]; id > 0 {
+			if _, text := value.(string); text {
+				// Report settings are query strings; they stay text.
+				return strconv.FormatInt(id, 10), nil
+			}
 			return id, nil
 		}
-		if id := m.users[v]; id != "" {
-			return id, nil
+		if historical {
+			if _, text := value.(string); text {
+				return "0", nil
+			}
+			// A deleted source row has no counterpart. Zero is safer than
+			// leaving the old number where it could name another table's row.
+			return int64(0), nil
 		}
-		if target != "" && validID(v) && historical {
-			return m.historicalID(target, v), nil
-		}
-		if target != "" && m.public[target][v] > 0 {
-			return strconv.FormatInt(m.public[target][v], 10), nil
-		}
-	case json.Number:
-		if id := m.public[target][numberString(v)]; id > 0 {
-			return id, nil
-		}
-		if !historical && target != "" && positiveNumber(v) {
-			return nil, fmt.Errorf("unresolved %s JSON reference", target)
-		}
+		return nil, fmt.Errorf("unresolved %s public ID in backup", target)
 	}
 	return value, nil
 }
 
-func jsonTarget(key, context, field string, obj map[string]any) string {
-	if strings.HasPrefix(field, "memorized_reports.") || strings.HasPrefix(field, "report_packages.") || field == "report_sections.settings" {
-		switch key {
-		case "account", "accounts":
-			return "accounts"
-		case "contact", "rep":
-			return "contacts"
-		case "agency":
-			return "tax_agencies"
-		case "item", "class", "location", "fund", "budget":
-			return resourceTables[key]
-		}
-	}
-	switch key {
-	case "lines":
-		switch context {
-		case "invoices":
-			return "invoice_lines"
-		case "bills":
-			return "bill_lines"
-		case "journal_entries":
-			return "journal_lines"
-		case "stock_adjustments":
-			return "stock_adjustment_lines"
-		case "deposits":
-			return "deposit_lines"
-		case "cheques":
-			return "cheque_lines"
-		case "sales_receipts":
-			return "sales_receipt_lines"
-		case "vendor_credits":
-			return "vendor_credit_lines"
-		}
-		return context
-	case "id", "public_id", "record_id", "before", "after":
-		return context
-	case "source_id", "source_public_id", "document_id":
-		for _, kind := range []string{"source_kind", "source_type", "document_type", "document_kind", "type"} {
-			if table := resourceTables[asString(obj[kind])]; table != "" {
-				return table
-			}
-		}
-	}
-	switch key {
-	case "parent_id", "target_id":
-		return context
-	case "profile_id":
-		if context == "bank_statement_imports" {
-			return "bank_import_profiles"
-		}
-	case "source_id", "document_id":
-		return context
-	}
+// --- JSON rules ------------------------------------------------------------
 
-	stem := strings.TrimSuffix(strings.TrimSuffix(key, "_ids"), "_id")
-	if stem == key {
-		return ""
+// jsonRule describes one JSON position. Only positions that carry a reference
+// get a table; every other position is left exactly as stored.
+type jsonRule struct {
+	kind    refKind
+	table   string
+	fields  map[string]*jsonRule
+	item    *jsonRule
+	open    bool
+	resolve func(map[string]any) *jsonRule
+}
+
+func refPublicRule(table string) *jsonRule { return &jsonRule{kind: refPublic, table: table} }
+func refRecordRule(table string) *jsonRule { return &jsonRule{kind: refRecord, table: table} }
+func literalRule() *jsonRule               { return &jsonRule{} }
+func openObjectRule(fields map[string]*jsonRule) *jsonRule {
+	return &jsonRule{fields: fields, open: true}
+}
+func objectRule(fields map[string]*jsonRule) *jsonRule { return &jsonRule{fields: fields} }
+func arrayOf(item *jsonRule) *jsonRule                 { return &jsonRule{item: item} }
+func listOrValue(table string) *jsonRule {
+	return &jsonRule{kind: refPublic, table: table, item: refPublicRule(table)}
+}
+
+func auditFieldRules(resource string) map[string]*jsonRule {
+	rules := map[string]*jsonRule{
+		"id":                   literalRule(),
+		"public_id":            literalRule(),
+		"record_id":            literalRule(),
+		"account_id":           refPublicRule("accounts"),
+		"bank_account_id":      refPublicRule("accounts"),
+		"liability_account_id": refPublicRule("accounts"),
+		"expense_account_id":   refPublicRule("accounts"),
+		"settlement_account":   refPublicRule("accounts"),
+		"account_record_id":    refRecordRule("accounts"),
+		"contact_id":           refPublicRule("contacts"),
+		"payee_contact_id":     refPublicRule("contacts"),
+		"funder_contact_id":    refPublicRule("contacts"),
+		"contact_record_id":    refRecordRule("contacts"),
+		"tax_code_id":          refPublicRule("tax_codes"),
+		"tax_code_record_id":   refRecordRule("tax_codes"),
+		"tax_agency_id":        refPublicRule("tax_agencies"),
+		"item_id":              refPublicRule("items"),
+		"payment_method_id":    refPublicRule("payment_methods"),
+		"class_id":             refPublicRule("classifications"),
+		"location_id":          refPublicRule("locations"),
+		"fund_id":              refPublicRule("funds"),
+		"journal_id":           refPublicRule("journal_entries"),
+		"journal_entry":        refRecordRule("journal_entries"),
+		"journal_entry_id":     refPublicRule("journal_entries"),
+		"entry_id":             refPublicRule("journal_entries"),
+		"reversal_id":          refPublicRule("journal_entries"),
+		"reversal_entry_id":    refPublicRule("journal_entries"),
+		"reversal_record_id":   refRecordRule("journal_entries"),
+		"journal_line_id":      refPublicRule("journal_lines"),
+		"line_id":              refPublicRule("journal_lines"),
+		"bill_id":              refPublicRule("bills"),
+		"invoice_id":           refPublicRule("invoices"),
+		"grant_id":             refPublicRule("grants"),
+		"credit_memo_id":       refPublicRule("credit_memos"),
+		"bill_payment_id":      refPublicRule("bill_payments"),
+		"expense_id":           refPublicRule("expenses"),
+		"source_import_id":     refPublicRule("bank_statement_imports"),
+		"before_ids":           arrayOf(refPublicRule("journal_lines")),
+		"after_ids":            arrayOf(refPublicRule("journal_lines")),
+		"marked_line_ids":      arrayOf(refPublicRule("journal_lines")),
+		"journal_before":       journalSnapshot(),
+		"journal_after":        journalSnapshot(),
+		"original":             journalSnapshot(),
+		"lines":                &jsonRule{kind: refLiteral, item: journalLineRule()},
+		"attributes":           openObjectRule(nil),
+		"changes":              openObjectRule(nil),
+		"rate_snapshot":        openObjectRule(nil),
+		"reconciliation":       openObjectRule(nil),
+		"crossed_dates":        arrayOf(literalRule()),
+		"warnings_confirmed":   literalRule(),
+		"warn_date":            literalRule(),
+		"source_id":            {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
+		"document_id":          {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
+		"promoted_document_id": {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
 	}
-	if table := publicKeyTables[stem]; table != "" {
-		return table
+	if resource != "" {
+		rules["id"] = refPublicRule(resource)
+		rules["public_id"] = refPublicRule(resource)
+		rules["record_id"] = refRecordRule(resource)
 	}
-	if strings.HasSuffix(stem, "_account") {
-		return "accounts"
+	return rules
+}
+
+func auditPayloadRule(resource string) *jsonRule {
+	return &jsonRule{fields: auditFieldRules(resource), open: true}
+}
+
+func dynamicRef(obj map[string]any) *jsonRule {
+	target := referenceTable(obj, "source_type", "source_kind", "document_type", "document_kind", "promoted_type", "type")
+	if target == "" {
+		return literalRule()
 	}
-	if strings.HasSuffix(stem, "_tax_code") {
-		return "tax_codes"
+	return refPublicRule(target)
+}
+
+func journalSnapshot() *jsonRule {
+	return &jsonRule{fields: map[string]*jsonRule{
+		"entry": &jsonRule{fields: map[string]*jsonRule{
+			"id":                refPublicRule("journal_entries"),
+			"record_id":         refRecordRule("journal_entries"),
+			"reversed_by_entry": refRecordRule("journal_entries"),
+			"reverses_entry":    refRecordRule("journal_entries"),
+			"posted_by_user":    refRecordRule("users"),
+			"voided_by_user":    refRecordRule("users"),
+			"entry_no":          literalRule(),
+			"memo":              literalRule(),
+		}, open: true},
+		"lines": arrayOf(journalLineRule()),
+	}, open: true}
+}
+
+func journalLineRule() *jsonRule {
+	return &jsonRule{fields: map[string]*jsonRule{
+		"id":                 refPublicRule("journal_lines"),
+		"record_id":          refRecordRule("journal_lines"),
+		"account_id":         refPublicRule("accounts"),
+		"account_record_id":  refRecordRule("accounts"),
+		"contact_record_id":  refRecordRule("contacts"),
+		"tax_code_record_id": refRecordRule("tax_codes"),
+		"memo":               literalRule(),
+	}, open: true}
+}
+
+func settingsRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"invoice_settings": openObjectRule(map[string]*jsonRule{
+			"default_sales_account_id": refPublicRule("accounts"),
+		}),
+	})
+}
+
+func inboxRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"suggested_account_id": refPublicRule("accounts"),
+		"taxes": arrayOf(openObjectRule(map[string]*jsonRule{
+			"tax_code_id": refPublicRule("tax_codes"),
+		})),
+	})
+}
+
+func taxAdjustmentRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"account_id": refPublicRule("accounts"),
+	})
+}
+
+func taxLineRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"id":               refPublicRule("journal_lines"),
+		"journal_entry_id": refPublicRule("journal_entries"),
+		"journal_line_id":  refPublicRule("journal_lines"),
+		"source_id":        &jsonRule{resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
+	})
+}
+
+func payrollAmountRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"expense_account_id":   refPublicRule("accounts"),
+		"liability_account_id": refPublicRule("accounts"),
+	})
+}
+
+func documentTemplateRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"contact_id": refPublicRule("contacts"),
+		"lines":      arrayOf(documentLineRule()),
+	})
+}
+
+func documentLineRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"account_id":            refPublicRule("accounts"),
+		"item_id":               refPublicRule("items"),
+		"tax_code_id":           refPublicRule("tax_codes"),
+		"secondary_tax_code_id": refPublicRule("tax_codes"),
+		"class_id":              refPublicRule("classifications"),
+		"location_id":           refPublicRule("locations"),
+		"fund_id":               refPublicRule("funds"),
+	})
+}
+
+func journalTemplateRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"lines": arrayOf(openObjectRule(map[string]*jsonRule{
+			"account_id":  refPublicRule("accounts"),
+			"contact_id":  refPublicRule("contacts"),
+			"tax_code_id": refPublicRule("tax_codes"),
+			"class_id":    refPublicRule("classifications"),
+			"location_id": refPublicRule("locations"),
+			"fund_id":     refPublicRule("funds"),
+		})),
+	})
+}
+
+func reportSettingsRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"account":   listOrValue("accounts"),
+		"accounts":  listOrValue("accounts"),
+		"contact":   listOrValue("contacts"),
+		"rep":       listOrValue("contacts"),
+		"agency":    listOrValue("tax_agencies"),
+		"item":      listOrValue("items"),
+		"items":     listOrValue("items"),
+		"class":     listOrValue("classifications"),
+		"classes":   listOrValue("classifications"),
+		"location":  listOrValue("locations"),
+		"locations": listOrValue("locations"),
+		"fund":      listOrValue("funds"),
+		"funds":     listOrValue("funds"),
+		"budget":    listOrValue("budgets"),
+		"budgetId":  listOrValue("budgets"),
+		"budgets":   listOrValue("budgets"),
+	})
+}
+
+func reportPackageRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"items": arrayOf(openObjectRule(map[string]*jsonRule{"query": reportQueryRule()})),
+	})
+}
+
+func reportQueryRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"account":   listOrValue("accounts"),
+		"accounts":  listOrValue("accounts"),
+		"contact":   listOrValue("contacts"),
+		"rep":       listOrValue("contacts"),
+		"agency":    listOrValue("tax_agencies"),
+		"item":      listOrValue("items"),
+		"items":     listOrValue("items"),
+		"class":     listOrValue("classifications"),
+		"classes":   listOrValue("classifications"),
+		"location":  listOrValue("locations"),
+		"locations": listOrValue("locations"),
+		"fund":      listOrValue("funds"),
+		"funds":     listOrValue("funds"),
+		"budget":    listOrValue("budgets"),
+		"budgetId":  listOrValue("budgets"),
+		"budgets":   listOrValue("budgets"),
+	})
+}
+
+func billAllocationRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{"bill_id": refPublicRule("bills")})
+}
+
+func payrollRecurringRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"expense_account_id":   refPublicRule("accounts"),
+		"liability_account_id": refPublicRule("accounts"),
+	})
+}
+
+func (m *remapper) walk(value any, rule *jsonRule) (any, error) {
+	if rule == nil {
+		return value, nil
 	}
-	return resourceTables[stem]
+	switch typed := value.(type) {
+	case map[string]any:
+		if rule.fields == nil {
+			return value, nil
+		}
+		for key, child := range typed {
+			childRule, ok := rule.fields[key]
+			if !ok {
+				if rule.open {
+					continue
+				}
+				return nil, fmt.Errorf("unclassified JSON reference key %q", key)
+			}
+			if childRule != nil && childRule.resolve != nil {
+				childRule = childRule.resolve(typed)
+			}
+			mapped, err := m.walk(child, childRule)
+			if err != nil {
+				return nil, err
+			}
+			typed[key] = mapped
+		}
+		return typed, nil
+	case []any:
+		if rule.item == nil {
+			return value, nil
+		}
+		for i, child := range typed {
+			mapped, err := m.walk(child, rule.item)
+			if err != nil {
+				return nil, err
+			}
+			typed[i] = mapped
+		}
+		return typed, nil
+	default:
+		return m.reference(value, rule.kind, rule.table, true)
+	}
+}
+
+func referenceTable(object map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if table := resourceTables[asString(object[key])]; table != "" {
+			return table
+		}
+	}
+	return ""
+}
+
+func stripJSONKey(value any, key string) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		for name, child := range typed {
+			if name == key {
+				delete(typed, name)
+				continue
+			}
+			typed[name] = stripJSONKey(child, key)
+		}
+	case []any:
+		for i, child := range typed {
+			typed[i] = stripJSONKey(child, key)
+		}
+	}
+	return value
 }

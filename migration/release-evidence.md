@@ -1509,3 +1509,7 @@ Details are in the lane's file under `migration/lane-notes/`. The review changed
 - The public API accepted the staff page's `payable_account_name`. It does not.
 - The compromised-password check applies to staff and portal passwords.
 - Left for the next round: separate customer, vendor and employee pages, opening balance on create, period override, account merge, statement columns, the second invoice layout, and the other items in the lane notes.
+
+### MCP and OAuth row by row, backup references (2026-11-29)
+
+Details, Laravel differences and the review corrections are in `migration/lane-notes/mcp-backup.md`. Restoring recalculated the basis of every calculated pay run, so a stale run became postable; restored saved reports could not be read; and credentials nested in unclassified JSON were not refused. All three are fixed, with tests that fail without the fix. For the owner: `package.passport-device` (Laravel never enables the device grant).

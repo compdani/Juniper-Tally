@@ -48,6 +48,10 @@ func (s *Service) provider(app core.App) (fosite.OAuth2Provider, oauth2.CoreStra
 	if err != nil || len(secret) != 32 {
 		return nil, nil, fosite.ErrServerError
 	}
+	// Laravel Passport issues a ten-minute code and fifteen-day access token
+	// (AppServiceProvider). This port keeps the shorter five-minute code and
+	// fifteen-minute access token: matching Passport's longer windows would
+	// weaken an existing safeguard. Refresh stays at Passport's thirty days.
 	config := &fosite.Config{
 		GlobalSecret: secret, EnforcePKCE: true,
 		AuthorizeCodeLifespan: 5 * time.Minute, AccessTokenLifespan: 15 * time.Minute, RefreshTokenLifespan: 30 * 24 * time.Hour,
