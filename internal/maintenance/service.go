@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/stripe"
 )
@@ -111,6 +112,8 @@ func (s *Service) Bind() error {
 		jobs.Handler{Queue: jobs.Outbox, Kind: OperatorMailKind, Run: s.sendAlert},
 		jobs.Handler{Queue: jobs.Outbox, Kind: ReminderEmailKind, Run: s.sendReminder},
 		jobs.Handler{Queue: jobs.Outbox, Kind: InvoiceEmailKind, Run: s.sendRecurringInvoice},
+		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffAwaitingOutboxKind, Run: s.sendTimeOffAwaitingConfirmation},
+		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffDecidedOutboxKind, Run: s.sendTimeOffDecided},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
 		jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},

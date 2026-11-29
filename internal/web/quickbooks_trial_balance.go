@@ -77,6 +77,8 @@ func RegisterQuickBooksTrialBalance(r *router.Router[*core.RequestEvent], policy
 			switch {
 			case errors.Is(err, ledger.ErrInvalidCommand), errors.Is(err, ledger.ErrAmountRange):
 				return e.BadRequestError(err.Error(), nil)
+			case errors.Is(err, ledger.ErrDocumentConflict):
+				return e.Error(http.StatusConflict, err.Error(), nil)
 			case errors.Is(err, ledger.ErrPeriodLocked):
 				return e.Error(http.StatusLocked, "The selected conversion period is locked.", nil)
 			default:

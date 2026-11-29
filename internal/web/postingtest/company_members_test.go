@@ -24,6 +24,7 @@ import (
 // tests/Feature/Companies/MemberSectionAccessTest.php.
 func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Cedar Ridge Trading","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
@@ -140,6 +141,7 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 
 	// A second company cannot address this invitation.
 	otherOwner, otherOwnerToken := env.addCompanyStaff(t, otherCompany.Id, "Other Owner", "other.owner@example.test", auth.RoleOwner, nil)
+	recordCompanyStepUp(t, env.app, otherOwnerToken)
 	env.doJSONTokenStatus(t, http.MethodDelete, "/api/lineledger/companies/other-works/invitations/"+invitationID, "", otherOwnerToken,
 		env.companyLeaseFor(t, otherOwner.Id, otherCompany.Id), http.StatusNotFound)
 	env.doJSONTokenStatus(t, http.MethodDelete, base+"/invitations/"+invitationID, "", env.token, lease, http.StatusNoContent)

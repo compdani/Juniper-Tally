@@ -1169,6 +1169,11 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 }
 
 func repostDepositInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	if rec.GetBool("is_opening_balance") {
+		if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+			return err
+		}
+	}
 	depDate, err := ParseDateOnly(rec.GetString("deposit_date"))
 	if err != nil {
 		return fmt.Errorf("%w: invalid deposit_date", ErrInvalidDocument)
@@ -1194,6 +1199,11 @@ func repostDepositInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 }
 
 func repostChequeInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	if rec.GetBool("is_opening_balance") {
+		if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+			return err
+		}
+	}
 	chqDate, err := ParseDateOnly(rec.GetString("cheque_date"))
 	if err != nil {
 		return fmt.Errorf("%w: invalid cheque_date", ErrInvalidDocument)
@@ -1224,6 +1234,11 @@ func repostChequeInTx(ctx context.Context, txApp core.App, tenant *access.Author
 }
 
 func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	if rec.GetBool("is_opening_balance") {
+		if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+			return err
+		}
+	}
 	nowUTC := time.Now().UTC()
 	if jeID := rec.GetString("journal_entry"); jeID != "" {
 		originalLines, err := loadJournalLines(txApp, tenant.Company.Id, jeID)
@@ -1248,6 +1263,11 @@ func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec 
 }
 
 func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	if rec.GetBool("is_opening_balance") {
+		if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+			return err
+		}
+	}
 	if err := ensureSavedChequeTaxOpen(txApp, tenant.Company.Id, rec); err != nil {
 		return err
 	}

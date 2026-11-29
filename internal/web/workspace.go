@@ -642,6 +642,9 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		if workspace.feature(companies.FeatureFixedAssets) {
 			accountingItems = append(accountingItems, navigationItem{Key: "accounting.fixed_assets", Label: "Fixed assets", Path: "/" + slug + "/accounting/assets"})
 		}
+		if workspace.tenant.Principal.Role == auth.RoleOwner {
+			accountingItems = append(accountingItems, navigationItem{Key: "accounting.opening_balances", Label: "Opening balances", Path: "/" + slug + "/opening-balances"})
+		}
 		groups = append(groups, navigationGroup{Key: "accounting", Label: "Accounting", Items: accountingItems})
 	}
 	if workspace.can(auth.SectionReports) {

@@ -335,6 +335,11 @@ func (s *Service) VoidDeposit(ctx context.Context, actor *access.Principal, comp
 		if rec.GetString("status") != "posted" {
 			return fmt.Errorf("%w: deposit %d cannot be voided in status %q", ErrDocumentConflict, depositPublicID, rec.GetString("status"))
 		}
+		if rec.GetBool("is_opening_balance") {
+			if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+				return err
+			}
+		}
 		nowUTC := time.Now().UTC()
 		if jeID := rec.GetString("journal_entry"); jeID != "" {
 			if _, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void deposit "+rec.GetString("deposit_no"), nowUTC); err != nil {
@@ -578,6 +583,11 @@ func (s *Service) VoidCheque(ctx context.Context, actor *access.Principal, compa
 		}
 		if rec.GetString("status") != "posted" {
 			return fmt.Errorf("%w: cheque %d cannot be voided in status %q", ErrDocumentConflict, chequePublicID, rec.GetString("status"))
+		}
+		if rec.GetBool("is_opening_balance") {
+			if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
+				return err
+			}
 		}
 		nowUTC := time.Now().UTC()
 		if jeID := rec.GetString("journal_entry"); jeID != "" {

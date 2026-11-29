@@ -13,6 +13,7 @@ import (
 // The details that invoice settings show or hide must be stored and printed.
 func TestCompanyDetailsSaveAndPrint(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies", `{"name":"Detail Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	base := "/api/lineledger/companies/" + created["slug"].(string)
 	updated := created["updated"].(string)

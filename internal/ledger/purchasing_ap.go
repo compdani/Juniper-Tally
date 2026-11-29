@@ -473,99 +473,7 @@ func (s *Service) postBill(ctx context.Context, actor *access.Principal, company
 		if bill.GetString("status") != "draft" {
 			return fmt.Errorf("%w: bill %d is already %s", ErrDocumentConflict, billPublicID, bill.GetString("status"))
 		}
-		billDate, err := ParseDateOnly(bill.GetString("bill_date"))
-		if err != nil {
-			return fmt.Errorf("%w: invalid bill_date", ErrInvalidDocument)
-		}
-		if err := enforceCompanyLockDate(tenant.Company, billDate); err != nil {
-			return err
-		}
-
-		book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
-		if err != nil {
-			return err
-		}
-		lineRecs, err := txApp.FindRecordsByFilter(
-			CollectionBillLines,
-			"company = {:company} && bill = {:bill}",
-			"line_order,public_id",
-			1000,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "bill": bill.Id},
-		)
-		if err != nil {
-			return err
-		}
-		if len(lineRecs) == 0 {
-			return fmt.Errorf("%w: bill has no lines", ErrInvalidDocument)
-		}
-
-		plan, err := buildBillPostingPlanInTx(txApp, tenant.Company, book, bill, billDate, lineRecs)
-		if err != nil {
-			return err
-		}
-
-		nowUTC := time.Now().UTC()
-		jeRec, jePubID, _, _, err := postSubledgerJournalWithSourceInTx(
-			txApp,
-			tenant,
-			billDate,
-			"Bill "+bill.GetString("bill_no"),
-			BillSourceKind,
-			bill.Id,
-			billPublicID,
-			true,
-			plan.jLines,
-			nowUTC,
-		)
-		if err != nil {
-			return err
-		}
-		if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, jeRec.Id, plan); err != nil {
-			return err
-		}
-		if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
-			return err
-		}
-
-		bill.Set("subtotal_cents", int64(plan.subtotalForeign))
-		bill.Set("tax_cents", int64(plan.taxForeign))
-		bill.Set("total_cents", int64(plan.totalForeign))
-		if plan.isForeign {
-			bill.Set("currency_code", plan.currencyCode)
-			bill.Set("fx_rate", plan.fxRate)
-			bill.Set("has_home_total_cents", true)
-			bill.Set("home_total_cents", int64(plan.controlHome))
-		} else {
-			bill.Set("currency_code", "")
-			bill.Set("fx_rate", "")
-			bill.Set("has_home_total_cents", false)
-			bill.Set("home_total_cents", int64(0))
-		}
-		bill.Set("status", "posted")
-		bill.Set("journal_entry", jeRec.Id)
-		bill.Set("posted_at", nowUTC)
-		if staffID := staffUserID(tenant.Principal); staffID != "" {
-			bill.Set("posted_by_user", staffID)
-		}
-		if err := txApp.Save(bill); err != nil {
-			return err
-		}
-
-		auditPayload := map[string]any{
-			"bill_no":     bill.GetString("bill_no"),
-			"bill_date":   string(billDate),
-			"bill_type":   normalizedBillType(bill.GetString("bill_type")),
-			"total_cents": int64(plan.totalForeign),
-			"journal_id":  jePubID,
-		}
-		if plan.isForeign {
-			auditPayload["currency_code"] = plan.currencyCode
-			auditPayload["fx_rate"] = plan.fxRate
-			auditPayload["home_total_cents"] = int64(plan.controlHome)
-			auditPayload["ap_account_id"] = int64(plan.apAccount.GetFloat("public_id"))
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill.posted", "bill", bill.Id, auditPayload); err != nil {
+		if err := postDraftBillInTx(ctx, txApp, tenant, bill); err != nil {
 			return err
 		}
 		out, err = loadBillResultInTx(txApp, tenant.Company.Id, bill)
@@ -575,6 +483,105 @@ func (s *Service) postBill(ctx context.Context, actor *access.Principal, company
 		return BillResult{}, txErr
 	}
 	return out, nil
+}
+
+func postDraftBillInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, bill *core.Record) error {
+	billDate, err := ParseDateOnly(bill.GetString("bill_date"))
+	if err != nil {
+		return fmt.Errorf("%w: invalid bill_date", ErrInvalidDocument)
+	}
+	if err := enforceCompanyLockDate(tenant.Company, billDate); err != nil {
+		return err
+	}
+
+	book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
+	if err != nil {
+		return err
+	}
+	lineRecs, err := txApp.FindRecordsByFilter(
+		CollectionBillLines,
+		"company = {:company} && bill = {:bill}",
+		"line_order,public_id",
+		1000,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "bill": bill.Id},
+	)
+	if err != nil {
+		return err
+	}
+	if len(lineRecs) == 0 {
+		return fmt.Errorf("%w: bill has no lines", ErrInvalidDocument)
+	}
+
+	plan, err := buildBillPostingPlanInTx(txApp, tenant.Company, book, bill, billDate, lineRecs)
+	if err != nil {
+		return err
+	}
+
+	nowUTC := time.Now().UTC()
+	jeRec, jePubID, _, _, err := postSubledgerJournalWithSourceInTx(
+		txApp,
+		tenant,
+		billDate,
+		"Bill "+bill.GetString("bill_no"),
+		BillSourceKind,
+		bill.Id,
+		bill.GetInt64("public_id"),
+		true,
+		plan.jLines,
+		nowUTC,
+	)
+	if err != nil {
+		return err
+	}
+	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, jeRec.Id, plan); err != nil {
+		return err
+	}
+	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan); err != nil {
+		return err
+	}
+
+	bill.Set("subtotal_cents", int64(plan.subtotalForeign))
+	bill.Set("tax_cents", int64(plan.taxForeign))
+	bill.Set("total_cents", int64(plan.totalForeign))
+	if plan.isForeign {
+		bill.Set("currency_code", plan.currencyCode)
+		bill.Set("fx_rate", plan.fxRate)
+		bill.Set("has_home_total_cents", true)
+		bill.Set("home_total_cents", int64(plan.controlHome))
+	} else {
+		bill.Set("currency_code", "")
+		bill.Set("fx_rate", "")
+		bill.Set("has_home_total_cents", false)
+		bill.Set("home_total_cents", int64(0))
+	}
+	bill.Set("status", "posted")
+	bill.Set("journal_entry", jeRec.Id)
+	bill.Set("posted_at", nowUTC)
+	if staffID := staffUserID(tenant.Principal); staffID != "" {
+		bill.Set("posted_by_user", staffID)
+	}
+	if err := txApp.Save(bill); err != nil {
+		return err
+	}
+
+	auditPayload := map[string]any{
+		"bill_no":     bill.GetString("bill_no"),
+		"bill_date":   string(billDate),
+		"bill_type":   normalizedBillType(bill.GetString("bill_type")),
+		"total_cents": int64(plan.totalForeign),
+		"journal_id":  jePubID,
+	}
+	if plan.isForeign {
+		auditPayload["currency_code"] = plan.currencyCode
+		auditPayload["fx_rate"] = plan.fxRate
+		auditPayload["home_total_cents"] = int64(plan.controlHome)
+		auditPayload["ap_account_id"] = int64(plan.apAccount.GetFloat("public_id"))
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill.posted", "bill", bill.Id, auditPayload); err != nil {
+		return err
+	}
+	return nil
 }
 
 // VoidBill voids an unpaid posted bill by posting an exact reversing journal

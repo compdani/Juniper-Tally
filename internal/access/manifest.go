@@ -50,6 +50,8 @@ const (
 	CollectionVendorCredits           = "vendor_credits"
 	CollectionVendorCreditLines       = "vendor_credit_lines"
 	CollectionTransfers               = "transfers"
+	CollectionOpeningBalanceStates    = "opening_balance_states"
+	CollectionOpeningBalanceRows      = "opening_balance_rows"
 	CollectionDeposits                = "deposits"
 	CollectionDepositLines            = "deposit_lines"
 	CollectionCheques                 = "cheques"
@@ -490,6 +492,8 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy(CollectionVendorCredits, "Vendor credits stay server-controlled."),
 		lockedBasePolicy(CollectionVendorCreditLines, "Vendor credit lines stay server-controlled."),
 		lockedBasePolicy(CollectionTransfers, "Account transfers stay server-controlled."),
+		lockedBasePolicy(CollectionOpeningBalanceStates, "Opening balance workflow state stays server-controlled."),
+		lockedBasePolicy(CollectionOpeningBalanceRows, "Opening balance targets stay server-controlled."),
 		lockedBasePolicy(CollectionDeposits, "Bank deposits stay server-controlled."),
 		lockedBasePolicy(CollectionDepositLines, "Deposit lines stay server-controlled."),
 		lockedBasePolicy(CollectionCheques, "Cheques stay server-controlled."),

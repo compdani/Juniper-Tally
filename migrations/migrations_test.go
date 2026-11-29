@@ -146,6 +146,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700840_personal_settings_company_profile.go",
 		"1795700850_payroll_schedules_time_entries.go",
 		"1795700851_time_off_requests.go",
+		"1795700900_opening_balances.go",
+		"1795700950_payroll_profile_settings.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -172,6 +174,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		{"invoice_templates", []string{"public_id", "company", "name", "is_active", "deleted_at"}},
 		{"invoice_template_lines", []string{"public_id", "company", "invoice_template", "account", "description", "quantity", "unit_price_cents", "tax_code", "class", "location", "line_order"}},
 		{"invoices", []string{"form_style", "customer_message", "ship_date", "ship_via", "fob", "tracking_no"}},
+		{"companies", []string{"payroll_overtime_weekly_threshold_hours", "portal_team_calendar", "payroll_contact_name", "payroll_contact_email", "payroll_contact_phone", "payroll_work_location"}},
+		{"employee_payroll_profiles", []string{"approver"}},
 	} {
 		collection, err := app.FindCollectionByNameOrId(check.collection)
 		if err != nil {
@@ -460,6 +464,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700950_payroll_profile_settings.go",
+		"1795700900_opening_balances.go",
 		"1795700851_time_off_requests.go",
 		"1795700850_payroll_schedules_time_entries.go",
 		"1795700840_personal_settings_company_profile.go",
@@ -609,6 +615,41 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatal(err)
 	} else if companiesAfterPayrollDown.Fields.GetByName("payroll_overtime_weekly_threshold_hours") != nil {
 		t.Fatal("companies.payroll_overtime_weekly_threshold_hours should be removed after reverting 1795700850")
+	}
+	if companiesAfterProfileSettingsDown, err := app.FindCollectionByNameOrId("companies"); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, name := range []string{
+			"portal_team_calendar", "payroll_contact_name", "payroll_contact_email",
+			"payroll_contact_phone", "payroll_work_location",
+		} {
+			if companiesAfterProfileSettingsDown.Fields.GetByName(name) != nil {
+				t.Fatalf("companies.%s should be removed after reverting 1795700950", name)
+			}
+		}
+	}
+	if profilesAfterSettingsDown, err := app.FindCollectionByNameOrId("employee_payroll_profiles"); err == nil {
+		if profilesAfterSettingsDown.Fields.GetByName("approver") != nil {
+			t.Fatal("employee_payroll_profiles.approver should be removed after reverting 1795700950")
+		}
+	}
+
+	for _, name := range []string{"opening_balance_rows", "opening_balance_states"} {
+		if _, err := app.FindCollectionByNameOrId(name); err == nil {
+			t.Fatalf("%s should be deleted after reverting 1795700900", name)
+		}
+	}
+	for collection, field := range map[string]string{
+		"credit_memos": "is_opening_balance", "deposits": "is_opening_balance",
+		"cheques": "is_opening_balance", "journal_entries": "opening_balance_state",
+	} {
+		record, err := app.FindCollectionByNameOrId(collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.Fields.GetByName(field) != nil {
+			t.Fatalf("%s.%s should be removed after reverting 1795700900", collection, field)
+		}
 	}
 
 	// Verify reverting migration 0011 drops tax and payroll collections.

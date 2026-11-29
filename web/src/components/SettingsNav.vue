@@ -43,6 +43,13 @@ const companySlug = () => (typeof route.params.company === 'string' ? route.para
       >
         {{ t('invoiceSettingsTitle') }}
       </RouterLink>
+      <RouterLink
+        :to="{ name: 'settings-payroll', params: { company: companySlug() } }"
+        class="underline-offset-2 hover:underline"
+        :class="route.name === 'settings-payroll' ? 'font-semibold text-primary' : 'text-muted-foreground'"
+      >
+        {{ t('payrollSettingsTitle') }}
+      </RouterLink>
     </template>
   </nav>
 </template>

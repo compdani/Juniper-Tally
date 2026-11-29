@@ -310,6 +310,13 @@ type validatedDocLine struct {
 
 // SaveInvoice creates or updates a draft invoice and its lines in one transaction.
 func (s *Service) SaveInvoice(ctx context.Context, actor *access.Principal, companyID string, input InvoiceInput) (InvoiceResult, error) {
+	return s.saveInvoiceWithOptions(ctx, actor, companyID, input, salesARAuthOptions)
+}
+
+// saveInvoiceWithOptions is the shared invoice write. The time-entry bill
+// action calls it with the Payroll write gate because Laravel's time-entry
+// page requires Payroll, not Customers, to create the draft.
+func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Principal, companyID string, input InvoiceInput, options access.CompanyAuthOptions) (InvoiceResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return InvoiceResult{}, access.ErrInvalidActor
 	}
@@ -333,7 +340,7 @@ func (s *Service) SaveInvoice(ctx context.Context, actor *access.Principal, comp
 
 	var out InvoiceResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, salesARAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, options)
 		if err != nil {
 			return err
 		}
@@ -538,75 +545,9 @@ func (s *Service) PostInvoice(ctx context.Context, actor *access.Principal, comp
 		if inv.GetString("status") != "draft" {
 			return fmt.Errorf("%w: invoice %d is already %s", ErrDocumentConflict, invoicePublicID, inv.GetString("status"))
 		}
-		invDate, err := ParseDateOnly(inv.GetString("invoice_date"))
-		if err != nil {
-			return fmt.Errorf("%w: corrupt invoice_date", ErrInvalidDocument)
-		}
-		if err := enforceCompanyLockDate(tenant.Company, invDate); err != nil {
+		if err := postDraftInvoiceInTx(ctx, txApp, tenant, inv); err != nil {
 			return err
 		}
-
-		book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
-		if err != nil {
-			return err
-		}
-		lineRecs, err := txApp.FindRecordsByFilter(
-			CollectionInvoiceLines,
-			"company = {:company} && invoice = {:inv}",
-			"line_order,public_id",
-			1000,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "inv": inv.Id},
-		)
-		if err != nil {
-			return err
-		}
-		if len(lineRecs) == 0 {
-			return fmt.Errorf("%w: invoice has no lines", ErrInvalidDocument)
-		}
-		if err := ensureTaxCodeRecordsOpen(txApp, tenant.Company.Id, documentTaxCodeIDs(lineRecs), string(invDate)); err != nil {
-			return err
-		}
-
-		jLines, err := invoiceJournalLines(txApp, book, inv, lineRecs)
-		if err != nil {
-			return err
-		}
-		jLines, err = convertSalesPosting(txApp, tenant.Company, book, inv, invDate, jLines, 0)
-		if err != nil {
-			return err
-		}
-		stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
-		if err != nil {
-			return err
-		}
-		jLines = append(jLines, stockLines...)
-		totalCents := inv.GetInt64("total_cents")
-
-		nowUTC := time.Now().UTC()
-		jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, invDate, "Invoice "+inv.GetString("invoice_no"), "invoice", inv.Id, jLines, nowUTC)
-		if err != nil {
-			return err
-		}
-
-		inv.Set("status", "posted")
-		inv.Set("journal_entry", jeRec.Id)
-		inv.Set("posted_at", nowUTC)
-		if tenant.Principal.Kind == access.ActorStaff {
-			inv.Set("posted_by_user", tenant.Principal.ActorID)
-		}
-		if err := txApp.Save(inv); err != nil {
-			return fmt.Errorf("mark invoice posted: %w", err)
-		}
-
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", inv.Id, map[string]any{
-			"invoice_no":  inv.GetString("invoice_no"),
-			"total_cents": totalCents,
-			"journal_id":  jePubID,
-		}); err != nil {
-			return err
-		}
-
 		out, err = loadInvoiceResultInTx(txApp, tenant.Company.Id, inv)
 		return err
 	})
@@ -614,6 +555,79 @@ func (s *Service) PostInvoice(ctx context.Context, actor *access.Principal, comp
 		return InvoiceResult{}, txErr
 	}
 	return out, nil
+}
+
+func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, inv *core.Record) error {
+	invDate, err := ParseDateOnly(inv.GetString("invoice_date"))
+	if err != nil {
+		return fmt.Errorf("%w: corrupt invoice_date", ErrInvalidDocument)
+	}
+	if err := enforceCompanyLockDate(tenant.Company, invDate); err != nil {
+		return err
+	}
+
+	book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
+	if err != nil {
+		return err
+	}
+	lineRecs, err := txApp.FindRecordsByFilter(
+		CollectionInvoiceLines,
+		"company = {:company} && invoice = {:inv}",
+		"line_order,public_id",
+		1000,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "inv": inv.Id},
+	)
+	if err != nil {
+		return err
+	}
+	if len(lineRecs) == 0 {
+		return fmt.Errorf("%w: invoice has no lines", ErrInvalidDocument)
+	}
+	if err := ensureTaxCodeRecordsOpen(txApp, tenant.Company.Id, documentTaxCodeIDs(lineRecs), string(invDate)); err != nil {
+		return err
+	}
+
+	jLines, err := invoiceJournalLines(txApp, book, inv, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines, err = convertSalesPosting(txApp, tenant.Company, book, inv, invDate, jLines, 0)
+	if err != nil {
+		return err
+	}
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines = append(jLines, stockLines...)
+	totalCents := inv.GetInt64("total_cents")
+
+	nowUTC := time.Now().UTC()
+	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, invDate, "Invoice "+inv.GetString("invoice_no"), "invoice", inv.Id, jLines, nowUTC)
+	if err != nil {
+		return err
+	}
+
+	inv.Set("status", "posted")
+	inv.Set("journal_entry", jeRec.Id)
+	inv.Set("posted_at", nowUTC)
+	if tenant.Principal.Kind == access.ActorStaff {
+		inv.Set("posted_by_user", tenant.Principal.ActorID)
+	}
+	if err := txApp.Save(inv); err != nil {
+		return fmt.Errorf("mark invoice posted: %w", err)
+	}
+
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", inv.Id, map[string]any{
+		"invoice_no":  inv.GetString("invoice_no"),
+		"total_cents": totalCents,
+		"journal_id":  jePubID,
+	}); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // VoidInvoice voids a posted invoice with no applied payments by posting a reversing journal entry.
@@ -847,62 +861,7 @@ func (s *Service) PostCreditMemo(ctx context.Context, actor *access.Principal, c
 		if cm.GetString("status") != "draft" {
 			return fmt.Errorf("%w: credit memo %d is already %s", ErrDocumentConflict, cmPublicID, cm.GetString("status"))
 		}
-		cmDate, err := ParseDateOnly(cm.GetString("credit_memo_date"))
-		if err != nil {
-			return fmt.Errorf("%w: invalid credit_memo_date", ErrInvalidDocument)
-		}
-		if err := enforceCompanyLockDate(tenant.Company, cmDate); err != nil {
-			return err
-		}
-		book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
-		if err != nil {
-			return err
-		}
-		lineRecs, err := txApp.FindRecordsByFilter(
-			CollectionCreditMemoLines,
-			"company = {:company} && credit_memo = {:cm}",
-			"line_order,public_id",
-			1000,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "cm": cm.Id},
-		)
-		if err != nil {
-			return err
-		}
-		jLines, err := creditMemoJournalLines(txApp, book, cm, lineRecs)
-		if err != nil {
-			return err
-		}
-		jLines, err = convertSalesPosting(txApp, tenant.Company, book, cm, cmDate, jLines, len(jLines)-1)
-		if err != nil {
-			return err
-		}
-		stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
-		if err != nil {
-			return err
-		}
-		jLines = append(jLines, stockLines...)
-		totalCents := cm.GetInt64("total_cents")
-
-		nowUTC := time.Now().UTC()
-		jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), "credit_memo", cm.Id, jLines, nowUTC)
-		if err != nil {
-			return err
-		}
-		cm.Set("status", "posted")
-		cm.Set("journal_entry", jeRec.Id)
-		cm.Set("posted_at", nowUTC)
-		if tenant.Principal.Kind == access.ActorStaff {
-			cm.Set("posted_by_user", tenant.Principal.ActorID)
-		}
-		if err := txApp.Save(cm); err != nil {
-			return err
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "credit_memo.posted", "credit_memo", cm.Id, map[string]any{
-			"credit_memo_no": cm.GetString("credit_memo_no"),
-			"total_cents":    totalCents,
-			"journal_id":     jePubID,
-		}); err != nil {
+		if err := postDraftCreditMemoInTx(ctx, txApp, tenant, cm); err != nil {
 			return err
 		}
 		out, err = loadCreditMemoResultInTx(txApp, tenant.Company.Id, cm)
@@ -912,6 +871,68 @@ func (s *Service) PostCreditMemo(ctx context.Context, actor *access.Principal, c
 		return CreditMemoResult{}, txErr
 	}
 	return out, nil
+}
+
+func postDraftCreditMemoInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, cm *core.Record) error {
+	cmDate, err := ParseDateOnly(cm.GetString("credit_memo_date"))
+	if err != nil {
+		return fmt.Errorf("%w: invalid credit_memo_date", ErrInvalidDocument)
+	}
+	if err := enforceCompanyLockDate(tenant.Company, cmDate); err != nil {
+		return err
+	}
+	book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
+	if err != nil {
+		return err
+	}
+	lineRecs, err := txApp.FindRecordsByFilter(
+		CollectionCreditMemoLines,
+		"company = {:company} && credit_memo = {:cm}",
+		"line_order,public_id",
+		1000,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "cm": cm.Id},
+	)
+	if err != nil {
+		return err
+	}
+	jLines, err := creditMemoJournalLines(txApp, book, cm, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines, err = convertSalesPosting(txApp, tenant.Company, book, cm, cmDate, jLines, len(jLines)-1)
+	if err != nil {
+		return err
+	}
+	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, lineRecs)
+	if err != nil {
+		return err
+	}
+	jLines = append(jLines, stockLines...)
+	totalCents := cm.GetInt64("total_cents")
+
+	nowUTC := time.Now().UTC()
+	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), "credit_memo", cm.Id, jLines, nowUTC)
+	if err != nil {
+		return err
+	}
+	cm.Set("status", "posted")
+	cm.Set("journal_entry", jeRec.Id)
+	cm.Set("posted_at", nowUTC)
+	if tenant.Principal.Kind == access.ActorStaff {
+		cm.Set("posted_by_user", tenant.Principal.ActorID)
+	}
+	if err := txApp.Save(cm); err != nil {
+		return err
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "credit_memo.posted", "credit_memo", cm.Id, map[string]any{
+		"credit_memo_no": cm.GetString("credit_memo_no"),
+		"total_cents":    totalCents,
+		"journal_id":     jePubID,
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // VoidCreditMemo voids a posted credit memo by posting its reversing journal entry.
@@ -1590,6 +1611,10 @@ func voidSubledgerJournalInTx(
 	memo string,
 	nowUTC time.Time,
 ) (*core.Record, error) {
+	return voidSubledgerJournalAtInTx(txApp, tenant, origJournalID, memo, nowUTC, companyToday(tenant.Company, nowUTC))
+}
+
+func voidSubledgerJournalAtInTx(txApp core.App, tenant *access.AuthorizedTenant, origJournalID, memo string, nowUTC time.Time, voidDate DateOnly) (*core.Record, error) {
 	orig, err := txApp.FindRecordById(CollectionJournalEntries, origJournalID)
 	if err != nil {
 		return nil, fmt.Errorf("load journal %s to void: %w", origJournalID, err)
@@ -1607,12 +1632,13 @@ func voidSubledgerJournalInTx(
 	if err := ensureLinesNotReconciled(txApp, tenant.Company.Id, lineRecs); err != nil {
 		return nil, err
 	}
+	accounts, err := loadExistingLineAccountsByRecordID(txApp, tenant.Company.Id, lineRecs, false)
+	if err != nil {
+		return nil, err
+	}
 	revLines := make([]subledgerJournalLine, 0, len(lineRecs))
 	for _, lr := range lineRecs {
-		acc, err := txApp.FindRecordById(CollectionAccounts, lr.GetString("account"))
-		if err != nil {
-			return nil, err
-		}
+		acc := accounts[lr.GetString("account")]
 		revLines = append(revLines, subledgerJournalLine{
 			account:   acc,
 			debit:     int64(lr.GetFloat("credit_cents")),
@@ -1626,10 +1652,9 @@ func voidSubledgerJournalInTx(
 			},
 		})
 	}
-	// Laravel's JournalPoster::void dates the reversal on the company's current
-	// date and checks that date (not the original) against the lock date, so a
-	// document from a closed period can still be voided in the open one.
-	voidDate := companyToday(tenant.Company, nowUTC)
+	// The lock applies to the effective reversal date. Normal document voids
+	// pass company-local today; opening balances pass their conversion date
+	// while that period is open.
 	if err := enforceCompanyLockDate(tenant.Company, voidDate); err != nil {
 		return nil, err
 	}

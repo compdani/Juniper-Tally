@@ -89,6 +89,9 @@ func listCompanyMembers(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
+	}
 	members, err := companyMemberViews(e.App, tenant.Company)
 	if err != nil {
 		return e.InternalServerError("Couldn't load company members.", err)
@@ -101,6 +104,12 @@ func updateCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
 		return access.ToAPIError(e, err)
+	}
+	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	var input struct {
 		Role     string   `json:"role"`
@@ -151,6 +160,12 @@ func removeCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
+	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
+	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
 		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
 		if err != nil {
@@ -180,6 +195,9 @@ func listCompanyInvitations(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
+	}
 	invitations, err := companyInvitationViews(e.App, tenant.Company.Id)
 	if err != nil {
 		return e.InternalServerError("Couldn't load invitations.", err)
@@ -192,6 +210,12 @@ func createCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
 		return access.ToAPIError(e, err)
+	}
+	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	var input struct {
 		Email    string   `json:"email"`
@@ -257,6 +281,12 @@ func resendCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
+	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
+	}
 	var created *auth.CreatedInvitation
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
 		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
@@ -295,6 +325,12 @@ func revokeCompanyInvitation(e *core.RequestEvent, policy *access.Access) error 
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
 		return access.ToAPIError(e, err)
+	}
+	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
 		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))

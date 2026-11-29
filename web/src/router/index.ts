@@ -12,6 +12,7 @@ const COMPANY_ROUTES = new Set([
   'staff-home',
   'contacts',
   'quickbooks-import',
+  ...['', 'trial-balance', 'receivables', 'payables', 'cheques', 'deposits'].map((step) => `opening-balances-${step}`),
   'banking',
   'banking-register',
   'banking-transfers',

@@ -622,6 +622,8 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 		}
 	}
 	record.Set("setup_completed_at", time.Now().UTC())
+	record.Set("payroll_standard_annual_hours", 2080)
+	record.Set("portal_team_calendar", true)
 	record.Set("settings", settings)
 	if err := txApp.Save(record); err != nil {
 		return nil, fmt.Errorf("save company: %w", err)

@@ -14,6 +14,7 @@ import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
 import ExpensesView from '@/views/ExpensesView.vue'
 import FixedAssetsView from '@/views/FixedAssetsView.vue'
 import InvoiceSettingsView from '@/views/InvoiceSettingsView.vue'
+import PayrollSettingsView from '@/views/PayrollSettingsView.vue'
 import CompanyPickerView from '@/views/CompanyPickerView.vue'
 import CompanySettingsView from '@/views/CompanySettingsView.vue'
 import CompanySetupView from '@/views/CompanySetupView.vue'
@@ -53,6 +54,7 @@ import RegisterView from '@/views/RegisterView.vue'
 import RemindersView from '@/views/RemindersView.vue'
 import PortalView from '@/views/PortalView.vue'
 import ProfileView from '@/views/ProfileView.vue'
+import OpeningBalancesView from '@/views/OpeningBalancesView.vue'
 import QuickBooksImportView from '@/views/QuickBooksImportView.vue'
 import ReceiptsView from '@/views/ReceiptsView.vue'
 import RecurringDocumentsView from '@/views/RecurringDocumentsView.vue'
@@ -246,6 +248,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'invoiceSettingsTitle' },
   },
   {
+    path: '/:company/settings/payroll',
+    name: 'settings-payroll',
+    component: PayrollSettingsView,
+    meta: { audience: 'staff', title: 'payrollSettingsTitle' },
+  },
+  {
     path: '/:company/settings/lists',
     name: 'settings-lists',
     component: SettingsListsView,
@@ -294,6 +302,12 @@ export const routes: RouteRecordRaw[] = [
     component: ContactsView,
     meta: { audience: 'staff', title: 'contactsTitle' },
   },
+  ...['', 'trial-balance', 'receivables', 'payables', 'cheques', 'deposits'].map((step): RouteRecordRaw => ({
+    path: `/:company/opening-balances${step ? '/' + step : ''}`,
+    name: `opening-balances-${step}`,
+    component: OpeningBalancesView,
+    meta: { audience: 'staff', title: 'openingBalancesTitle' },
+  })),
   {
     path: '/:company/import-from-quickbooks',
     name: 'quickbooks-import',

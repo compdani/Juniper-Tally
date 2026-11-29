@@ -47,6 +47,22 @@ export interface EmployeePayrollProfileWritePayload {
   banked_overtime_enabled?: boolean
   banked_overtime_agreement_date?: string
   banked_overtime_multiplier_bp?: number | null
+  /** Company member who approves this employee's time-off requests first. */
+  approver_user_id?: string
+  /** Active explicit assignments; omitted keeps the stored set. */
+  time_off_policies?: TimeOffPolicyAssignmentInput[]
+}
+
+export interface TimeOffPolicyAssignmentInput {
+  time_off_policy_id: number
+  opening_balance: string
+}
+
+export interface TimeOffPolicyAssignment {
+  time_off_policy_id: number
+  name: string
+  unit: 'hours' | 'dollars' | (string & {})
+  opening_balance: string
 }
 
 /** Employee profile projection with tax ID presence only. */
@@ -59,6 +75,8 @@ export interface EmployeePayrollProfileResult {
   vacation_rate_bps: number
   has_tax_id: boolean
   active: boolean
+  approver_user_id?: string
+  time_off_policies?: TimeOffPolicyAssignment[]
 }
 
 /** Read projection of one employee profile. */
@@ -71,7 +89,42 @@ export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResu
   banked_overtime_enabled: boolean
   banked_overtime_agreement_date: string
   banked_overtime_multiplier_bp?: number | null
+  approver_user_id: string
+  time_off_policies: TimeOffPolicyAssignment[]
 }
+
+export interface PayrollProfileOption {
+  user_id: string
+  name: string
+  email: string
+}
+
+export interface PayrollProfileOptions {
+  members: PayrollProfileOption[]
+  time_off_policies: TimeOffPolicy[]
+}
+
+export interface TimeEntryHistoryItem {
+  sequence: number
+  action: string
+  label: string
+  actor: string
+  recorded_at: string
+  payload: {
+    from?: string
+    to?: string
+    changes?: Record<string, { from?: unknown; to?: unknown }>
+    attributes?: Record<string, unknown>
+  }
+}
+
+export interface BilledTimeInvoice {
+  id: number
+  status: string
+  contact_id: number
+  total_cents: number
+}
+
 
 export interface PayrollProfileListResponse {
   items: EmployeePayrollProfileDetail[]
@@ -516,6 +569,9 @@ export interface PayrollApi {
   nextPayPeriod(slug: string, id: number): Promise<NextPayPeriod>
   listTimeEntries(slug: string, filters?: TimeEntryFilters): Promise<TimeEntryListResponse>
   saveTimeEntry(slug: string, payload: TimeEntryWritePayload): Promise<TimeEntry>
+  billTimeEntries(slug: string, customerId: number): Promise<BilledTimeInvoice>
+  timeEntryHistory(slug: string, id: number): Promise<{ items: TimeEntryHistoryItem[] }>
+  payrollProfileOptions(slug: string): Promise<PayrollProfileOptions>
   setTimeEntryStatus(
     slug: string,
     ids: number[],
@@ -756,6 +812,22 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
 
     saveTimeEntry(slug, payload) {
       return json<TimeEntry>(`${companyBase(slug)}/payroll/time-entries`, 'POST', payload)
+    },
+
+    billTimeEntries(slug, customerId) {
+      return json<BilledTimeInvoice>(`${companyBase(slug)}/payroll/time-entries/bill`, 'POST', {
+        customer_id: customerId,
+      })
+    },
+
+    timeEntryHistory(slug, id) {
+      return request<{ items: TimeEntryHistoryItem[] }>(
+        `${companyBase(slug)}/payroll/time-entries/${encodeURIComponent(String(id))}/history`,
+      )
+    },
+
+    payrollProfileOptions(slug) {
+      return request<PayrollProfileOptions>(`${companyBase(slug)}/payroll/profile-options`)
     },
 
     setTimeEntryStatus(slug, ids, status) {

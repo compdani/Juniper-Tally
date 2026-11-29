@@ -155,6 +155,40 @@ func registerPayrollTimeRoutes(r *router.Router[*core.RequestEvent], policy *acc
 		return e.JSON(http.StatusOK, map[string]any{"changed": changed})
 	})
 
+	r.POST(base+"/time-entries/bill", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		var input struct {
+			CustomerID int64 `json:"customer_id"`
+		}
+		if err := decodeStrictJSON(e, &input); err != nil {
+			return err
+		}
+		invoice, err := service.CreateInvoiceFromTimeEntries(e.Request.Context(), tenant.Principal, tenant.Company.Id, input.CustomerID)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusCreated, invoice)
+	})
+
+	r.GET(base+"/time-entries/{id}/history", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested time entry wasn't found.", nil)
+		}
+		history, err := service.ListTimeEntryHistory(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": history})
+	})
+
 	r.GET(base+"/time-off-policies", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
 		if err != nil {

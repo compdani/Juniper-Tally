@@ -163,6 +163,7 @@ func run() error {
 		stripeConnect := web.RegisterStripeRoutes(se.Router, policy, payments)
 		web.RegisterTrialBalanceRoute(se.Router, policy, journals)
 		web.RegisterReportingRoutes(se.Router, policy)
+		web.RegisterOpeningBalanceRoutes(se.Router, policy, journals)
 		web.RegisterQuickBooksTemplates(se.Router, policy)
 		web.RegisterQuickBooksChart(se.Router, policy, journals)
 		web.RegisterQuickBooksControlAccounts(se.Router, policy, journals)

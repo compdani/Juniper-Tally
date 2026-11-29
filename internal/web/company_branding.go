@@ -39,11 +39,14 @@ func registerCompanyBrandingRoutes(r *router.Router[*core.RequestEvent], policy 
 
 func getCompanyBranding(e *core.RequestEvent, policy *access.Access, service *companies.Service) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	actor, err := policy.AuthenticateRequest(e.App, e)
+	tenant, err := authorizeCompanyAdmin(e, policy)
 	if err != nil {
-		return access.ToAPIError(e, err)
+		return err
 	}
-	settings, err := service.GetSettings(e.Request.Context(), actor, e.Request.PathValue("slug"))
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
+	}
+	settings, err := service.GetSettings(e.Request.Context(), tenant.Principal, e.Request.PathValue("slug"))
 	if err != nil {
 		return companyError(e, err)
 	}
@@ -55,9 +58,12 @@ func getCompanyBranding(e *core.RequestEvent, policy *access.Access, service *co
 
 func updateCompanyBranding(e *core.RequestEvent, policy *access.Access, service *companies.Service) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	actor, err := policy.AuthenticateRequest(e.App, e)
+	tenant, err := authorizeCompanyAdmin(e, policy)
 	if err != nil {
-		return access.ToAPIError(e, err)
+		return err
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	var input companies.UpdateBrandingInput
 	if err := decodeStrictJSON(e, &input); err != nil {
@@ -66,7 +72,7 @@ func updateCompanyBranding(e *core.RequestEvent, policy *access.Access, service 
 	lease := func(tx core.App, tenant *access.AuthorizedTenant, company *core.Record) (func(core.App) error, error) {
 		return beginStaffActionLease(e, tx, tenant, editlock.ResourceCompanies, company.Id)
 	}
-	settings, err := service.UpdateBranding(e.Request.Context(), actor, e.Request.PathValue("slug"), input, lease)
+	settings, err := service.UpdateBranding(e.Request.Context(), tenant.Principal, e.Request.PathValue("slug"), input, lease)
 	if err != nil {
 		return brandingError(e, err)
 	}
@@ -79,9 +85,12 @@ func uploadCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 	if kind != companies.BrandingLogo && kind != companies.BrandingDocumentLogo {
 		return e.NotFoundError("The requested logo wasn't found.", nil)
 	}
-	actor, err := policy.AuthenticateRequest(e.App, e)
+	tenant, err := authorizeCompanyAdmin(e, policy)
 	if err != nil {
-		return access.ToAPIError(e, err)
+		return err
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, companies.MaxBrandingLogoBytes+(1<<20))
 	if err := e.Request.ParseMultipartForm(companies.MaxBrandingLogoBytes + (1 << 20)); err != nil {
@@ -103,7 +112,7 @@ func uploadCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 	lease := func(tx core.App, tenant *access.AuthorizedTenant, company *core.Record) (func(core.App) error, error) {
 		return beginStaffActionLease(e, tx, tenant, editlock.ResourceCompanies, company.Id)
 	}
-	settings, err := service.UploadBrandingLogo(e.Request.Context(), actor, e.Request.PathValue("slug"), kind,
+	settings, err := service.UploadBrandingLogo(e.Request.Context(), tenant.Principal, e.Request.PathValue("slug"), kind,
 		header.Filename, mimeType, data, lease)
 	if err != nil {
 		return brandingError(e, err)
@@ -117,14 +126,17 @@ func deleteCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 	if kind != companies.BrandingLogo && kind != companies.BrandingDocumentLogo {
 		return e.NotFoundError("The requested logo wasn't found.", nil)
 	}
-	actor, err := policy.AuthenticateRequest(e.App, e)
+	tenant, err := authorizeCompanyAdmin(e, policy)
 	if err != nil {
-		return access.ToAPIError(e, err)
+		return err
+	}
+	if err := requireCompanyTwoFactor(e); err != nil {
+		return companyStepUpError(e, err)
 	}
 	lease := func(tx core.App, tenant *access.AuthorizedTenant, company *core.Record) (func(core.App) error, error) {
 		return beginStaffActionLease(e, tx, tenant, editlock.ResourceCompanies, company.Id)
 	}
-	settings, err := service.DeleteBrandingLogo(e.Request.Context(), actor, e.Request.PathValue("slug"), kind, lease)
+	settings, err := service.DeleteBrandingLogo(e.Request.Context(), tenant.Principal, e.Request.PathValue("slug"), kind, lease)
 	if err != nil {
 		return brandingError(e, err)
 	}

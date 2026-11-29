@@ -1147,6 +1147,9 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 	}
 	nowUTC := time.Now().UTC()
 	for _, plan := range plans {
+		if err := guardQuickBooksOpeningContact(txApp, tenant.Company.Id, plan.contact, true); err != nil {
+			return QuickBooksOpenInvoicesResult{}, err
+		}
 		pubID, err := NextSequence(txApp, quickBooksInvoiceSeqScope)
 		if err != nil {
 			return QuickBooksOpenInvoicesResult{}, err
@@ -1392,6 +1395,9 @@ func (s *Service) quickBooksOpenBillsInTx(
 	}
 	nowUTC := time.Now().UTC()
 	for _, plan := range plans {
+		if err := guardQuickBooksOpeningContact(txApp, tenant.Company.Id, plan.contact, false); err != nil {
+			return QuickBooksOpenBillsResult{}, err
+		}
 		pubID, err := NextSequence(txApp, quickBooksBillSeqScope)
 		if err != nil {
 			return QuickBooksOpenBillsResult{}, err
@@ -1543,7 +1549,7 @@ func (s *Service) runQuickBooksInventoryOpening(
 	var result QuickBooksInventoryOpeningResult
 	err = s.runQuickBooksSubledger(ctx, "inventory opening", func(txApp core.App) error {
 		var runErr error
-		result, runErr = s.quickBooksInventoryOpeningInTx(ctx, txApp, actor, companyID, parsedDate, file, commit)
+		result, runErr = s.quickBooksInventoryOpeningInTx(ctx, txApp, actor, companyID, parsedDate, file, commit, false)
 		return runErr
 	})
 	return finishSubledgerAbort(result, err, func(res *QuickBooksInventoryOpeningResult) {
@@ -1568,6 +1574,7 @@ func (s *Service) quickBooksInventoryOpeningInTx(
 	conversionDate DateOnly,
 	file quickbooks.InventoryOpeningFile,
 	commit bool,
+	manual bool,
 ) (QuickBooksInventoryOpeningResult, error) {
 	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
 	if err != nil {
@@ -1593,6 +1600,14 @@ func (s *Service) quickBooksInventoryOpeningInTx(
 	if companyInventory == nil {
 		res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: 0, Message: msgMissingInventoryAsset})
 		return res, nil
+	}
+	otherOrigin := manualOpeningInventoryNotes
+	if manual {
+		otherOrigin = openingInventoryNotes
+	}
+	existing, err := previouslyImportedOpeningStock(txApp, companyID, otherOrigin)
+	if err != nil {
+		return res, err
 	}
 	accepted := make([]plannedInventoryLine, 0, len(file.Rows))
 	for i, row := range file.Rows {
@@ -1623,6 +1638,10 @@ func (s *Service) quickBooksInventoryOpeningInTx(
 				Row:     rowNum,
 				Message: fmt.Sprintf("Item SKU '%s' not found. Import items before inventory opening balances.", sku),
 			})
+			continue
+		}
+		if existing[item.Id] {
+			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "This SKU already has an opening inventory posting from the other import workflow."})
 			continue
 		}
 		if !item.GetBool("track_inventory") {
@@ -1657,6 +1676,14 @@ func (s *Service) quickBooksInventoryOpeningInTx(
 	}
 	if _, err := checkPeriodDates(tenant.Company, []DateOnly{conversionDate}, true); err != nil {
 		return QuickBooksInventoryOpeningResult{}, err
+	}
+	if manual {
+		id, err := postManualOpeningStock(txApp, tenant, conversionDate, obe, accepted)
+		if err != nil {
+			return res, err
+		}
+		res.CreatedIDs = append(res.CreatedIDs, id)
+		return res, nil
 	}
 	nowUTC := time.Now().UTC()
 	adjNoSeq, err := NextSequence(txApp, "stock_adjustments.no:"+tenant.Company.Id)

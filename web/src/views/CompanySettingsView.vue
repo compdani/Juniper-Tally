@@ -164,6 +164,93 @@ function errorFor(field: string): string {
   return fieldErrors.value[field]?.[0] ?? ''
 }
 
+function isStepUpRequired(err: unknown): boolean {
+  if (!(err instanceof CompanyApiError) || err.status !== 403) return false
+  const payload = err.payload as { code?: unknown } | null
+  return payload?.code === 'recent_auth_required'
+}
+
+const draftKey = (): string => `lineledger:company-settings-draft:${slug.value}`
+
+interface CompanySettingsDraft {
+  form: typeof form
+  brandForm: typeof brandForm
+  inviteForm: typeof inviteForm
+  tab: Tab
+  editingMemberId: string
+  editRole: CompanyRole
+  editSections: CompanySection[]
+  deleteName: string
+  // Input is only restored over the settings it was typed against.
+  updated: string
+  savedAt: number
+}
+
+function persistDraft(): void {
+  if (!slug.value) return
+  try {
+    const draft: CompanySettingsDraft = {
+      form: JSON.parse(JSON.stringify(form)) as typeof form,
+      brandForm: JSON.parse(JSON.stringify(brandForm)) as typeof brandForm,
+      inviteForm: JSON.parse(JSON.stringify(inviteForm)) as typeof inviteForm,
+      tab: tab.value,
+      editingMemberId: editingMemberId.value,
+      editRole: editRole.value,
+      editSections: [...editSections.value],
+      deleteName: deleteName.value,
+      updated: settings.value?.updated ?? '',
+      savedAt: Date.now(),
+    }
+    sessionStorage.setItem(draftKey(), JSON.stringify(draft))
+  } catch {
+    // Storage can be unavailable (private mode); the step-up still proceeds.
+  }
+}
+
+function readDraft(): Partial<CompanySettingsDraft> | null {
+  if (!slug.value) return null
+  let raw = ''
+  try {
+    raw = sessionStorage.getItem(draftKey()) || ''
+  } catch {
+    return null
+  }
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as Partial<CompanySettingsDraft>
+  } catch {
+    return null
+  }
+}
+
+function applyDraft(draft: Partial<CompanySettingsDraft> | null): boolean {
+  if (!draft) return false
+  if (draft.form) Object.assign(form, draft.form)
+  if (draft.brandForm) Object.assign(brandForm, draft.brandForm)
+  if (draft.inviteForm) Object.assign(inviteForm, draft.inviteForm)
+  if (typeof draft.editingMemberId === 'string') editingMemberId.value = draft.editingMemberId
+  if (draft.editRole) editRole.value = draft.editRole
+  if (Array.isArray(draft.editSections)) editSections.value = [...draft.editSections]
+  if (typeof draft.deleteName === 'string') deleteName.value = draft.deleteName
+  return true
+}
+
+function clearDraft(): void {
+  try {
+    sessionStorage.removeItem(draftKey())
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+function redirectToStepUp(preserve = true): void {
+  if (preserve) persistDraft()
+  void router.replace({ name: 'two-factor-reconfirm', query: { from: route.fullPath } })
+  statusText.value = ''
+  errorText.value = ''
+  adminError.value = ''
+}
+
 function adminErrorFor(field: string): string {
   return adminFieldErrors.value[field]?.[0] ?? ''
 }
@@ -247,9 +334,22 @@ async function load(): Promise<void> {
       options.value = await api.setupOptions()
     }
     applySettings(await api.getSettings(slug.value))
+    const draft = readDraft()
+    if (draft?.tab && (TAB_NAMES as string[]).includes(draft.tab)) tab.value = draft.tab
     await lock.begin(slug.value, 'companies', settings.value?.id ?? '')
     await loadTab(tab.value)
+    const fresh = draft?.updated === settings.value?.updated && Date.now() - (draft?.savedAt ?? 0) < 30 * 60 * 1000
+    clearDraft()
+    if (draft && !fresh) {
+      errorText.value = t('companySettingsDraftStale')
+    } else if (applyDraft(draft)) {
+      statusText.value = t('companySettingsDraftRestored')
+    }
   } catch (err) {
+    if (isStepUpRequired(err)) {
+      redirectToStepUp(false)
+      return
+    }
     settings.value = null
     await lock.release()
     loadError.value = err instanceof CompanyApiError ? t('companySettingsLoadFailed') : t('unexpected')
@@ -278,6 +378,10 @@ async function loadTab(next: Tab): Promise<void> {
       settings.value.updated = result.updated
     }
   } catch (err) {
+    if (isStepUpRequired(err)) {
+      redirectToStepUp()
+      return
+    }
     adminError.value = err instanceof CompanyApiError ? err.message : t('unexpected')
   } finally {
     adminLoading.value = false
@@ -331,6 +435,7 @@ async function save(): Promise<void> {
       lock.credentials.value,
     )
     applySettings(saved)
+    clearDraft()
     clearCompanyFeaturesCache()
     statusText.value = t('companySettingsSaved')
     if (saved.slug !== slug.value) {
@@ -341,7 +446,8 @@ async function save(): Promise<void> {
       })
     }
   } catch (err) {
-    handleCompanyError(err)
+    if (isStepUpRequired(err)) redirectToStepUp()
+    else handleCompanyError(err)
   } finally {
     busy.value = false
   }
@@ -374,6 +480,10 @@ async function takeOver(): Promise<void> {
 
 function handleAdminError(err: unknown, fallback: string): void {
   adminFieldErrors.value = {}
+  if (isStepUpRequired(err)) {
+    redirectToStepUp()
+    return
+  }
   if (err instanceof CompanyApiError) {
     adminError.value = err.status === 422 ? t('companySettingsInvalid') : err.message
     if (err.status === 422) {
@@ -484,6 +594,7 @@ async function createInvitation(): Promise<void> {
     inviteForm.email = ''
     inviteForm.role = 'accountant'
     inviteForm.sections = []
+    clearDraft()
     adminStatus.value = created.email_sent ? t('invitationsSent') : t('invitationsNotEmailed')
     await refreshInvitations()
   } catch (err) {
@@ -562,6 +673,7 @@ async function saveBranding(): Promise<void> {
       lock.credentials.value,
     )
     applyBranding(result.branding, result.updated)
+    clearDraft()
     adminStatus.value = t('brandingSaved')
   } catch (err) {
     handleAdminError(err, t('brandingSaveFailed'))
@@ -613,7 +725,7 @@ async function deleteCompany(): Promise<void> {
     if (err instanceof CompanyApiError && err.status === 422) {
       deleteError.value = Object.values(err.fields)[0]?.[0] ?? t('settingsDeleteCompanyMismatch')
     } else if (err instanceof CompanyApiError && err.status === 403) {
-      await router.push({ name: 'two-factor-reconfirm', query: { from: route.fullPath } })
+      redirectToStepUp()
     } else {
       deleteError.value = t('settingsCompanyDeleteFailed')
     }
@@ -635,7 +747,8 @@ onMounted(() => {
         {{ t('companySettingsIntro', { company: company?.name ?? slug }) }}
       </p>
       <RouterLink
-        :to="{ name: 'settings-invoices', params: { company: settings?.slug ?? slug } }"
+        v-if="settings"
+        :to="{ name: 'settings-invoices', params: { company: settings.slug } }"
         class="mt-2 inline-block text-sm underline"
         data-testid="invoice-settings-link"
       >

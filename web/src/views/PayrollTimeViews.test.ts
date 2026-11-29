@@ -24,6 +24,7 @@ async function routerFor(bookmark: string) {
     routes: [
       { path: '/:company/payroll-schedules', name: 'payroll-schedules', component: { template: '<div />' } },
       { path: '/:company/time-entries', name: 'time-entries', component: { template: '<div />' } },
+      { path: '/:company/sales/invoices/:id/edit', name: 'sales-invoices-edit', component: { template: '<div />' } },
       { path: '/:company/time-off-policies', name: 'time-off-policies', component: { template: '<div />' } },
       { path: '/:company/time-off-requests', name: 'time-off-requests', component: { template: '<div />' } },
       { path: '/:company/payroll/staff-calendar', name: 'payroll-staff-calendar', component: { template: '<div />' } },
@@ -196,6 +197,85 @@ describe('payroll time views', () => {
     )
     expect(wrapper.get('[data-testid="time-entry-row"]').text()).toContain('Ada Employee')
     expect(wrapper.get('[data-testid="time-entry-row"]').text()).toContain('7.50')
+  })
+
+  it('shows an entry history and bills approved time into a draft invoice', async () => {
+    const listTimeEntries = vi.fn(async () => ({
+      items: [
+        {
+          id: 9,
+          contact_id: 22,
+          date_worked: '2025-06-02',
+          hours: '7.50',
+          pay_code: 'regular',
+          pay_code_label: 'Regular pay',
+          description: 'Client work',
+          billable: true,
+          customer_id: 31,
+          item_id: 44,
+          billable_rate_cents: 12500,
+          class_id: null,
+          location_id: null,
+          status: 'approved',
+          pay_run_id: null,
+          invoice_id: null,
+          time_off_request_id: null,
+        },
+      ],
+    }))
+    const timeEntryHistory = vi.fn(async () => ({
+      items: [
+        {
+          sequence: 2,
+          action: 'time_entry.updated',
+          label: 'Updated',
+          actor: 'Payroll Pat',
+          recorded_at: '2025-06-03 09:15',
+          payload: { changes: { description: { from: 'Old', to: 'Client work' } } },
+        },
+        {
+          sequence: 1,
+          action: 'time_entry.created',
+          label: 'Created',
+          actor: 'Payroll Pat',
+          recorded_at: '2025-06-02 08:00',
+          payload: { attributes: { hours: 7.5 } },
+        },
+      ],
+    }))
+    const billTimeEntries = vi.fn(async () => ({ id: 77, status: 'draft', contact_id: 31, total_cents: 93750 }))
+    const api = {
+      listTimeEntries,
+      timeEntryPayCodes: vi.fn(async () => ({ options: { regular: 'Regular pay' } })),
+      timeEntryOptions: vi.fn(async () => ({
+        employees: [employee],
+        customers: [{ id: 31, name: 'Bill Me Co' }],
+        items: [{ id: 44, name: 'Consulting' }],
+        classes: [],
+        locations: [],
+      })),
+      timeEntryHistory,
+      billTimeEntries,
+    } as never
+    const router = await routerFor('/acme/time-entries')
+    const wrapper = mount(TimeEntriesView, { props: { api }, global: { plugins: [router, i18n()] } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="time-entry-edit"]').trigger('click')
+    await flushPromises()
+    expect(timeEntryHistory).toHaveBeenCalledWith('acme', 9)
+    expect(wrapper.get('[data-testid="time-entry-history"]').text()).toContain('Payroll Pat')
+    expect(wrapper.get('[data-testid="time-entry-history"]').text()).toContain('Updated')
+    expect(wrapper.get('[data-testid="time-entry-history"]').text()).toContain('description: Old → Client work')
+
+    await wrapper.get('[data-testid="time-entry-customer-filter"]').setValue('31')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="bill-time-entries"]').text()).toContain('1')
+    await wrapper.get('[data-testid="bill-time-entries"]').trigger('click')
+    await flushPromises()
+    expect(billTimeEntries).toHaveBeenCalledWith('acme', 31)
+    expect(router.currentRoute.value.name).toBe('sales-invoices-edit')
+    expect(router.currentRoute.value.params.id).toBe('77')
   })
 
   it('saves a time-off policy with cap and carryover and reloads them', async () => {

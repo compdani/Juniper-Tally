@@ -371,6 +371,28 @@ describe('tax API client', () => {
     expect(networkError).toBeInstanceOf(PayrollApiError)
     expect((networkError as PayrollApiError).status).toBe(0)
   })
+
+  it('bills time, reads its history and loads the payroll profile pickers', async () => {
+    const { api, calls } = client((call) => {
+      if (call.url.endsWith('/time-entries/bill')) {
+        return jsonResponse({ id: 77, status: 'draft', contact_id: 31, total_cents: 93750 })
+      }
+      if (call.url.endsWith('/time-entries/9/history')) {
+        return jsonResponse({ items: [{ sequence: 1, action: 'time_entry.created', label: 'Created', actor: 'Pat', recorded_at: '2026-06-02 08:00', payload: {} }] })
+      }
+      return jsonResponse({ members: [{ user_id: 'u1', name: 'Pat', email: 'pat@example.test' }], time_off_policies: [] })
+    })
+    const invoice = await api.billTimeEntries('acme', 31)
+    expect(invoice.id).toBe(77)
+    expect(calls[0]).toMatchObject({ url: `${BASE}/payroll/time-entries/bill`, method: 'POST' })
+    expect(JSON.parse(String(calls[0].body))).toEqual({ customer_id: 31 })
+    const history = await api.timeEntryHistory('acme', 9)
+    expect(history.items[0].label).toBe('Created')
+    expect(calls[1].url).toBe(`${BASE}/payroll/time-entries/9/history`)
+    const options = await api.payrollProfileOptions('acme')
+    expect(options.members[0].user_id).toBe('u1')
+    expect(calls[2].url).toBe(`${BASE}/payroll/profile-options`)
+  })
 })
 
 describe('payroll and tax constants', () => {

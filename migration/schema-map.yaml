@@ -25,9 +25,9 @@ source_tables:
   cache_locks: {disposition: retire, target: null, note: "Retire Laravel cache locks. Use transactions and use-case-specific leases."}
   cca_pools: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [CcaPool]}
   cheque_lines: {disposition: collection, target: cheque_lines, models: [ChequeLine]}
-  cheques: {disposition: collection, target: cheques, models: [Cheque]}
+  cheques: {disposition: collection, target: cheques, models: [Cheque], note: "1795700900 adds the opening-balance flag."}
   classifications: {disposition: collection, target: classifications, models: [Classification]}
-  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document (invoice settings live under invoice_settings); 1795700700 adds the Stripe Connect account and timestamps; 1795700750 adds Laravel's module feature switches and backfills existing companies on; 1795700840 adds the wizard's industry. The users collection gains the current company pointer and the appearance preferences in the same migration."}
+  companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document (invoice settings live under invoice_settings); 1795700700 adds the Stripe Connect account and timestamps; 1795700750 adds Laravel's module feature switches and backfills existing companies on; 1795700840 adds the wizard's industry; 1795700850 adds the weekly overtime threshold; 1795700950 adds the generic payroll contact, work location and employee-portal team-calendar settings. The users collection gains the current company pointer and the appearance preferences in the same migration."}
   company_api_keys: {disposition: collection, target: company_api_keys, models: [CompanyApiKey]}
   company_backups: {disposition: collection, target: company_backups, models: [CompanyBackup]}
   company_currencies: {disposition: collection, target: company_currencies, models: [CompanyCurrency]}
@@ -36,19 +36,19 @@ source_tables:
   company_restores: {disposition: collection, target: company_restores, models: [CompanyRestore]}
   contacts: {disposition: collection, target: contacts, models: [Contact]}
   credit_memo_lines: {disposition: collection, target: credit_memo_lines, models: [CreditMemoLine]}
-  credit_memos: {disposition: collection, target: credit_memos, models: [CreditMemo]}
+  credit_memos: {disposition: collection, target: credit_memos, models: [CreditMemo], note: "1795700900 adds the opening-balance flag."}
   currency_revaluations: {disposition: collection, target: currency_revaluations, models: [CurrencyRevaluation]}
   customer_receipts: {disposition: collection, target: customer_receipts, models: [CustomerReceipt], note: "1795700700 adds Stripe intent idempotency and the reported fee in cents."}
   daily_insights: {disposition: collection, target: daily_insights, models: [DailyInsight]}
   data_migration_runs: {disposition: collection, target: data_migration_runs, models: [DataMigrationRun]}
   deposit_lines: {disposition: collection, target: deposit_lines, models: [DepositLine]}
-  deposits: {disposition: collection, target: deposits, models: [Deposit]}
+  deposits: {disposition: collection, target: deposits, models: [Deposit], note: "1795700900 adds the opening-balance flag."}
   document_folders: {disposition: collection, target: document_folders, models: [DocumentFolder]}
   donation_receipts: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [DonationReceipt]}
   donations: {disposition: collection, target: donations, models: [Donation]}
   edit_locks: {disposition: collection, target: edit_locks, models: [EditLock]}
   employee_accrual_balances: {disposition: collection, target: employee_accrual_balances, models: [EmployeeAccrualBalance]}
-  employee_payroll_profiles: {disposition: collection, target: employee_payroll_profiles, models: [EmployeePayrollProfile]}
+  employee_payroll_profiles: {disposition: collection, target: employee_payroll_profiles, models: [EmployeePayrollProfile], note: "1795700950 adds the designated time-off approver relation (approver_user_id in Laravel)."}
   employee_recurring_items: {disposition: collection, target: employee_recurring_items, models: [EmployeeRecurringItem]}
   employee_time_off_policies: {disposition: collection, target: employee_time_off_policies, models: [EmployeeTimeOffPolicy]}
   estimate_lines: {disposition: collection, target: estimate_lines, models: [EstimateLine]}
@@ -75,7 +75,7 @@ source_tables:
   items: {disposition: collection, target: items, models: [Item]}
   job_batches: {disposition: replacement, target: ll_jobs, note: "Store durable run coordination with the job lifecycle."}
   jobs: {disposition: replacement, target: ll_jobs, note: "Use leased durable jobs."}
-  journal_entries: {disposition: collection, target: journal_entries, models: [JournalEntry]}
+  journal_entries: {disposition: collection, target: journal_entries, models: [JournalEntry], note: "1795700900 links manual opening journals to their workspace state."}
   journal_entry_template_lines: {disposition: collection, target: journal_entry_template_lines, models: [JournalEntryTemplateLine]}
   journal_entry_templates: {disposition: collection, target: journal_entry_templates, models: [JournalEntryTemplate]}
   journal_lines: {disposition: collection, target: journal_lines, models: [JournalLine]}
@@ -94,8 +94,8 @@ source_tables:
   oauth_clients: {disposition: replacement, target: ll_oauth_clients, note: "Implement compatible MCP client registration."}
   oauth_device_codes: {disposition: retire, target: null, note: "Retire Passport device flow. Retain the MCP OAuth replacement."}
   oauth_refresh_tokens: {disposition: replacement, target: ll_oauth_refresh_tokens, note: "Use rotating Fosite refresh tokens."}
-  opening_balance_rows: {disposition: collection, target: opening_balance_rows, models: [OpeningBalanceRow]}
-  opening_balance_states: {disposition: collection, target: opening_balance_states, models: [OpeningBalanceState]}
+  opening_balance_rows: {disposition: collection, target: opening_balance_rows, models: [OpeningBalanceRow], note: "1795700900 creates the server-controlled trial balance targets, unique per state and account."}
+  opening_balance_states: {disposition: collection, target: opening_balance_states, models: [OpeningBalanceState], note: "1795700900 creates the locked workspace state, unique per company, with its maintained journal relation."}
   partners: {disposition: collection, target: partners, models: [Partner]}
   passkeys: {disposition: retire, target: null, note: "Retire this credential path under the native PocketBase auth decision."}
   password_reset_tokens: {disposition: native, target: users, note: "Use native PocketBase reset and token-key rotation."}

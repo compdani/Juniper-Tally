@@ -16,7 +16,26 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/jobs"
 )
+
+const (
+	// TimeOffAwaitingOutboxKind notifies payroll users that step one accepted
+	// an absence and step two is theirs. TimeOffDecidedOutboxKind notifies the
+	// employee of the final decision.
+	TimeOffAwaitingOutboxKind = "payroll.time_off_awaiting_confirmation"
+	TimeOffDecidedOutboxKind  = "payroll.time_off_decided"
+)
+
+// TimeOffNoticePayload identifies the request a queued notice was built for.
+// UserID is set only for the staff-wide awaiting confirmation notice, so each
+// recipient is rechecked independently at send time.
+type TimeOffNoticePayload struct {
+	RequestID string `json:"request_id"`
+	UserID    string `json:"user_id,omitempty"`
+	Status    string `json:"status,omitempty"`
+}
 
 const (
 	auditActionTimeOffRequestSubmitted       = "time_off_request.submitted"
@@ -44,6 +63,49 @@ type TimeOffRequestInput struct {
 	EndDate         string `json:"end_date"`
 	HoursPerDay     string `json:"hours_per_day"`
 	Note            string `json:"note"`
+}
+
+// enqueueTimeOffAwaitingConfirmation queues one durable mail per payroll user,
+// inside the decision transaction, deduped per request and recipient.
+func enqueueTimeOffAwaitingConfirmation(txApp core.App, tenant *access.AuthorizedTenant, request *core.Record) error {
+	memberships, err := txApp.FindRecordsByFilter(auth.CollectionCompanyMembers,
+		"company = {:company} && active = true && revoked_at = ''", "", 0, 0,
+		dbx.Params{"company": tenant.Company.Id})
+	if err != nil {
+		return err
+	}
+	for _, membership := range memberships {
+		if !auth.CanAccessSection(membership, auth.SectionPayroll) {
+			continue
+		}
+		user, err := txApp.FindRecordById(auth.CollectionUsers, membership.GetString("user"))
+		if err != nil || !auth.IsStaffEligible(user) {
+			continue
+		}
+		if _, err := jobs.Enqueue(txApp, jobs.Outbox, jobs.Intent{
+			CompanyID: tenant.Company.Id,
+			Kind:      TimeOffAwaitingOutboxKind,
+			// A request approved again after an edit notifies again.
+			DedupeKey: "time-off-awaiting:" + request.Id + ":" + request.GetDateTime("manager_decided_at").String() + ":" + user.Id,
+			Payload:   TimeOffNoticePayload{RequestID: request.Id, UserID: user.Id},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// enqueueTimeOffDecided queues the employee's final-decision mail inside the
+// decision transaction.
+func enqueueTimeOffDecided(txApp core.App, tenant *access.AuthorizedTenant, request *core.Record) error {
+	_, err := jobs.Enqueue(txApp, jobs.Outbox, jobs.Intent{
+		CompanyID: tenant.Company.Id,
+		Kind:      TimeOffDecidedOutboxKind,
+		// An approval and its later cancellation are separate messages.
+		DedupeKey: "time-off-decided:" + request.Id + ":" + request.GetString("status"),
+		Payload:   TimeOffNoticePayload{RequestID: request.Id, Status: request.GetString("status")},
+	})
+	return err
 }
 
 // TimeOffRequestResult is one stored request with display names.
@@ -234,6 +296,9 @@ func (s *Service) DecideTimeOffRequest(ctx context.Context, actor *access.Princi
 			}); err != nil {
 				return err
 			}
+			if err := enqueueTimeOffAwaitingConfirmation(txApp, tenant, rec); err != nil {
+				return err
+			}
 		case "approve":
 			status := rec.GetString("status")
 			if status != timeOffRequestStatusPending && status != timeOffRequestStatusManagerApproved {
@@ -278,6 +343,9 @@ func (s *Service) DecideTimeOffRequest(ctx context.Context, actor *access.Princi
 			}); err != nil {
 				return err
 			}
+			if err := enqueueTimeOffDecided(txApp, tenant, rec); err != nil {
+				return err
+			}
 		case "deny":
 			status := rec.GetString("status")
 			if status != timeOffRequestStatusPending && status != timeOffRequestStatusManagerApproved {
@@ -293,6 +361,9 @@ func (s *Service) DecideTimeOffRequest(ctx context.Context, actor *access.Princi
 			if err := writeDocumentAuditRow(txApp, tenant, nowUTC, auditActionTimeOffRequestDenied, auditResourceTimeOffRequest, rec.Id, map[string]any{
 				"attributes": timeOffRequestAuditSnapshot(txApp, tenant.Company.Id, rec),
 			}); err != nil {
+				return err
+			}
+			if err := enqueueTimeOffDecided(txApp, tenant, rec); err != nil {
 				return err
 			}
 		case "cancel":
@@ -320,6 +391,9 @@ func (s *Service) DecideTimeOffRequest(ctx context.Context, actor *access.Princi
 				"attributes":      timeOffRequestAuditSnapshot(txApp, tenant.Company.Id, rec),
 				"removed_entries": removed,
 			}); err != nil {
+				return err
+			}
+			if err := enqueueTimeOffDecided(txApp, tenant, rec); err != nil {
 				return err
 			}
 		default:

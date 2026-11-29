@@ -2,11 +2,16 @@ package ledger_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -416,6 +421,141 @@ func TestConcurrentTimeOffApprovalsGenerateEachDayOnce(t *testing.T) {
 	if err != nil || len(final) != 1 || final[0].Status != "approved" {
 		t.Fatalf("final request = %+v, %v", final, err)
 	}
+}
+
+func TestTimeOffDecisionsQueueDedupedOutboxNotices(t *testing.T) {
+	env, svc := payrollTimeService(t)
+	ctx := context.Background()
+	employee := payrollTestEmployee(t, env, svc, "Notified Nia")
+	policy := payrollTestPolicy(t, env, svc, "personal_hours", "Personal", "personal")
+	_ = policy
+	extra := env.createStaff("payroll.notify@example.test")
+	env.acceptLegal(extra)
+	env.addMembership(env.company, extra, auth.RoleCustom, []auth.Section{auth.SectionPayroll})
+	inactive := env.createStaff("payroll.inactive@example.test")
+	env.acceptLegal(inactive)
+	env.addMembership(env.company, inactive, auth.RoleCustom, []auth.Section{auth.SectionPayroll})
+	inactive.Set("active", false)
+	env.save(inactive, "inactive payroll user")
+	noPayroll := env.createStaff("payroll.none@example.test")
+	env.acceptLegal(noPayroll)
+	env.addMembership(env.company, noPayroll, auth.RoleCustom, []auth.Section{auth.SectionCustomers})
+
+	newRequest := func() ledger.TimeOffRequestResult {
+		request, err := svc.SaveTimeOffRequest(ctx, env.actor, env.company.Id, ledger.TimeOffRequestInput{
+			ContactID: employee.ID, TimeOffPolicyID: policy.ID,
+			StartDate: "2025-07-07", EndDate: "2025-07-08", HoursPerDay: "8",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	awaiting := func() []ledger.TimeOffNoticePayload {
+		return timeOffNoticeRows(t, env.app, env.company.Id, ledger.TimeOffAwaitingOutboxKind)
+	}
+	decided := func() []ledger.TimeOffNoticePayload {
+		return timeOffNoticeRows(t, env.app, env.company.Id, ledger.TimeOffDecidedOutboxKind)
+	}
+
+	first := newRequest()
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, first.ID, "manager-approve", "OK", false); err != nil {
+		t.Fatal(err)
+	}
+	rows := awaiting()
+	if len(rows) != 2 {
+		t.Fatalf("awaiting notices = %d (%+v), want owner and the active payroll member only", len(rows), rows)
+	}
+	for _, row := range rows {
+		if row.RequestID == "" || row.UserID == "" || row.UserID == inactive.Id || row.UserID == noPayroll.Id {
+			t.Fatalf("awaiting recipient = %+v", row)
+		}
+	}
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, first.ID, "approve", "Approved", false); err != nil {
+		t.Fatal(err)
+	}
+	if rows := decided(); len(rows) != 1 || rows[0].RequestID == "" {
+		t.Fatalf("decided notices = %+v", rows)
+	}
+	// Approving again is refused and queues nothing.
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, first.ID, "approve", "", false); err == nil || len(decided()) != 1 {
+		t.Fatalf("second approval = %v, notices %+v", err, decided())
+	}
+
+	second := newRequest()
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, second.ID, "manager-approve", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, second.ID, "deny", "No coverage", false); err != nil {
+		t.Fatal(err)
+	}
+	if rows := awaiting(); len(rows) != 4 {
+		t.Fatalf("awaiting notices after deny = %d", len(rows))
+	}
+	if rows := decided(); len(rows) != 2 {
+		t.Fatalf("decided notices after deny = %d", len(rows))
+	}
+
+	third := newRequest()
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, third.ID, "cancel", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if rows := decided(); len(rows) != 3 {
+		t.Fatalf("decided notices after cancel = %d", len(rows))
+	}
+
+	// Withdrawing an approved request tells the employee again, and a request
+	// approved again after an edit tells payroll again.
+	if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, first.ID, "cancel", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if rows := decided(); len(rows) != 4 || rows[0].Status == "" {
+		t.Fatalf("notices after cancelling an approved request = %+v", rows)
+	}
+	fourth := newRequest()
+	before := len(awaiting())
+	for _, hours := range []string{"8", "4"} {
+		if _, err := svc.SaveTimeOffRequest(ctx, env.actor, env.company.Id, ledger.TimeOffRequestInput{
+			ID: fourth.ID, ContactID: employee.ID, TimeOffPolicyID: policy.ID, StartDate: "2025-07-07", EndDate: "2025-07-08", HoursPerDay: hours}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.DecideTimeOffRequest(ctx, env.actor, env.company.Id, fourth.ID, "manager-approve", "", false); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if rows := awaiting(); len(rows) != before+4 {
+		t.Fatalf("awaiting notices after a second approval = %d, want %d", len(rows), before+4)
+	}
+}
+
+func timeOffNoticeRows(t *testing.T, app core.App, companyID, kind string) []ledger.TimeOffNoticePayload {
+	t.Helper()
+	records, err := app.FindRecordsByFilter(string(jobs.Outbox),
+		"company = {:company} && kind = {:kind}", "dedupe_key", 0, 0,
+		dbx.Params{"company": companyID, "kind": kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]ledger.TimeOffNoticePayload, 0, len(records))
+	for _, record := range records {
+		var payload ledger.TimeOffNoticePayload
+		if err := json.Unmarshal([]byte(record.GetString("payload")), &payload); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, payload)
+	}
+	return out
+}
+
+func recordIDForPublicID(t *testing.T, env *accountEnv, collection string, publicID int64) string {
+	t.Helper()
+	record, err := env.app.FindFirstRecordByFilter(collection,
+		"company = {:company} && public_id = {:id}", dbx.Params{"company": env.company.Id, "id": publicID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record.Id
 }
 
 func TestTimeOffApprovalSkipsDaysWithExistingEntries(t *testing.T) {

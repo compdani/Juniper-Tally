@@ -27,6 +27,7 @@ import CompanySettingsView from './CompanySettingsView.vue'
 
 afterEach(() => {
   clearRememberedMe()
+  sessionStorage.clear()
   vi.clearAllMocks()
 })
 
@@ -277,6 +278,7 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
       { path: '/:company/settings/invoices', name: 'settings-invoices', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
       { path: '/settings/companies', name: 'settings-companies', component: { template: '<div />' } },
+      { path: '/two-factor-confirm', name: 'two-factor-reconfirm', component: { template: '<div />' } },
     ],
   })
   await router.push(path)
@@ -284,7 +286,7 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(CompanySettingsView, {
     props: { api, locks, ...(admin ? { admin } : {}) },
-    global: { plugins: [router, i18n] },
+    global: { plugins: [router, i18n], stubs: { SettingsNav: true } },
   })
   await flushPromises()
   return { wrapper, router }
@@ -525,5 +527,83 @@ describe('CompanySettingsView administration tabs', () => {
     expect((wrapper.get('[data-testid="branding-preview"]').element as HTMLElement).style.backgroundColor).toBe(
       '#18181b',
     )
+  })
+
+  it('sends a settings read without a fresh step-up to the confirmation page with the same tab', async () => {
+    const fake = makeApi()
+    fake.getSettings.mockRejectedValueOnce(
+      new CompanyApiError(403, 'Confirm your identity to continue.', { code: 'recent_auth_required' }),
+    )
+    const { router, wrapper } = await mountView(fake.api, makeLocks().locks, '/acme/settings/company?tab=members')
+    expect(router.currentRoute.value.name).toBe('two-factor-reconfirm')
+    expect(router.currentRoute.value.query.from).toBe('/acme/settings/company?tab=members')
+    wrapper.unmount()
+  })
+
+  it('keeps unsaved input through an expired step-up and restores it on return', async () => {
+    const first = makeApi()
+    first.updateSettings.mockRejectedValueOnce(
+      new CompanyApiError(403, 'Confirm your identity to continue.', { code: 'recent_auth_required' }),
+    )
+    const firstMount = await mountView(first.api, makeLocks().locks)
+    await firstMount.wrapper.get('[data-testid="settings-name"]').setValue('Unsaved Holdings')
+    await firstMount.wrapper.get('[data-testid="company-settings-form"]').trigger('submit')
+    await flushPromises()
+    expect(firstMount.router.currentRoute.value.name).toBe('two-factor-reconfirm')
+    expect(firstMount.router.currentRoute.value.query.from).toBe('/acme/settings/company')
+    firstMount.wrapper.unmount()
+
+    const second = makeApi()
+    const { wrapper } = await mountView(second.api, makeLocks().locks)
+    expect((wrapper.get('[data-testid="settings-name"]').element as HTMLInputElement).value).toBe('Unsaved Holdings')
+    expect(wrapper.text()).toContain('Your unsaved changes were restored')
+  })
+
+  it('does not restore input over settings that changed since', async () => {
+    const first = makeApi()
+    first.updateSettings.mockRejectedValueOnce(new CompanyApiError(403, 'Confirm.', { code: 'recent_auth_required' }))
+    const firstMount = await mountView(first.api, makeLocks().locks)
+    await firstMount.wrapper.get('[data-testid="settings-name"]').setValue('Stale Holdings')
+    await firstMount.wrapper.get('[data-testid="company-settings-form"]').trigger('submit')
+    await flushPromises()
+    firstMount.wrapper.unmount()
+
+    const second = makeApi()
+    const stored = await second.api.getSettings('acme')
+    second.getSettings.mockResolvedValueOnce({ ...stored, updated: 'changed-elsewhere' })
+    const { wrapper } = await mountView(second.api, makeLocks().locks)
+    expect((wrapper.get('[data-testid="settings-name"]').element as HTMLInputElement).value).not.toBe('Stale Holdings')
+    expect(wrapper.text()).toContain('were not restored')
+    expect(sessionStorage.getItem('lineledger:company-settings-draft:acme')).toBeNull()
+  })
+
+  it('keeps the branding tab draft through an expired step-up', async () => {
+    const first = makeAdmin()
+    first.updateBranding.mockRejectedValueOnce(
+      new CompanyApiError(403, 'Confirm your identity to continue.', { code: 'recent_auth_required' }),
+    )
+    const firstMount = await mountView(
+      makeApi().api,
+      makeLocks().locks,
+      '/acme/settings/company?tab=branding',
+      first.api,
+    )
+    await firstMount.wrapper.get('[data-testid="branding-name"]').setValue('Draft Brand')
+    await firstMount.wrapper.get('[data-testid="branding-form"]').trigger('submit')
+    await flushPromises()
+    expect(firstMount.router.currentRoute.value.name).toBe('two-factor-reconfirm')
+    expect(firstMount.router.currentRoute.value.query.from).toBe('/acme/settings/company?tab=branding')
+    firstMount.wrapper.unmount()
+
+    const second = makeAdmin()
+    const { wrapper, router } = await mountView(
+      makeApi().api,
+      makeLocks().locks,
+      '/acme/settings/company?tab=branding',
+      second.api,
+    )
+    expect(router.currentRoute.value.query.tab).toBe('branding')
+    expect((wrapper.get('[data-testid="branding-name"]').element as HTMLInputElement).value).toBe('Draft Brand')
+    expect(wrapper.text()).toContain('Your unsaved changes were restored')
   })
 })

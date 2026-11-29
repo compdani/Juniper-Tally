@@ -2,8 +2,11 @@ package ledger
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,37 +41,58 @@ var payrollReadOptions = access.CompanyAuthOptions{
 }
 
 // EmployeePayrollProfileInput creates or updates an employee's payroll profile.
-// The tax ID is encrypted with AES-256-GCM before storage.
+// The tax ID is encrypted with AES-256-GCM before storage. The approver and
+// time-off assignment pointers are only applied when present, so a caller that
+// does not know about them never clears a value set elsewhere.
 type EmployeePayrollProfileInput struct {
-	ContactID                   int64              `json:"contact_id"`
-	PayFrequency                string             `json:"pay_frequency"`
-	PayType                     string             `json:"pay_type"`
-	RateCents                   Cents              `json:"rate_cents"`
-	VacationRateBps             int                `json:"vacation_rate_bps"`
-	TaxID                       *string            `json:"tax_id,omitempty"`
-	Active                      bool               `json:"active"`
-	AccrueVacation              bool               `json:"accrue_vacation"`
-	DateOfBirth                 string             `json:"date_of_birth,omitempty"`
-	OpeningBalancesAsOf         string             `json:"opening_balances_as_of,omitempty"`
-	OpeningYTD                  *PayrollYTDAmounts `json:"opening_ytd,omitempty"`
-	HireDate                    string             `json:"hire_date"`
-	EmployeeReference           string             `json:"employee_id"`
-	JobTitle                    string             `json:"job_title"`
-	BankedOvertimeEnabled       bool               `json:"banked_overtime_enabled"`
-	BankedOvertimeAgreementDate string             `json:"banked_overtime_agreement_date"`
-	BankedOvertimeMultiplierBP  *int64             `json:"banked_overtime_multiplier_bp"`
+	ContactID                   int64                           `json:"contact_id"`
+	PayFrequency                string                          `json:"pay_frequency"`
+	PayType                     string                          `json:"pay_type"`
+	RateCents                   Cents                           `json:"rate_cents"`
+	VacationRateBps             int                             `json:"vacation_rate_bps"`
+	TaxID                       *string                         `json:"tax_id,omitempty"`
+	Active                      bool                            `json:"active"`
+	AccrueVacation              bool                            `json:"accrue_vacation"`
+	DateOfBirth                 string                          `json:"date_of_birth,omitempty"`
+	OpeningBalancesAsOf         string                          `json:"opening_balances_as_of,omitempty"`
+	OpeningYTD                  *PayrollYTDAmounts              `json:"opening_ytd,omitempty"`
+	HireDate                    string                          `json:"hire_date"`
+	EmployeeReference           string                          `json:"employee_id"`
+	JobTitle                    string                          `json:"job_title"`
+	BankedOvertimeEnabled       bool                            `json:"banked_overtime_enabled"`
+	BankedOvertimeAgreementDate string                          `json:"banked_overtime_agreement_date"`
+	BankedOvertimeMultiplierBP  *int64                          `json:"banked_overtime_multiplier_bp"`
+	ApproverUserID              *string                         `json:"approver_user_id,omitempty"`
+	TimeOffPolicies             *[]TimeOffPolicyAssignmentInput `json:"time_off_policies,omitempty"`
+}
+
+// TimeOffPolicyAssignmentInput assigns one time-off policy to an employee and
+// seeds its opening balance in the policy's own unit (hours or dollars).
+type TimeOffPolicyAssignmentInput struct {
+	TimeOffPolicyID int64  `json:"time_off_policy_id"`
+	OpeningBalance  string `json:"opening_balance"`
+}
+
+// TimeOffPolicyAssignmentResult is one active policy assignment on a profile.
+type TimeOffPolicyAssignmentResult struct {
+	TimeOffPolicyID int64  `json:"time_off_policy_id"`
+	Name            string `json:"name"`
+	Unit            string `json:"unit"`
+	OpeningBalance  string `json:"opening_balance"`
 }
 
 // EmployeePayrollProfileResult reports whether a tax ID is stored.
 type EmployeePayrollProfileResult struct {
-	ID              int64  `json:"id"`
-	ContactID       int64  `json:"contact_id"`
-	PayFrequency    string `json:"pay_frequency"`
-	PayType         string `json:"pay_type"`
-	RateCents       Cents  `json:"rate_cents"`
-	VacationRateBps int    `json:"vacation_rate_bps"`
-	HasTaxID        bool   `json:"has_tax_id"`
-	Active          bool   `json:"active"`
+	ID              int64                           `json:"id"`
+	ContactID       int64                           `json:"contact_id"`
+	PayFrequency    string                          `json:"pay_frequency"`
+	PayType         string                          `json:"pay_type"`
+	RateCents       Cents                           `json:"rate_cents"`
+	VacationRateBps int                             `json:"vacation_rate_bps"`
+	HasTaxID        bool                            `json:"has_tax_id"`
+	Active          bool                            `json:"active"`
+	ApproverUserID  string                          `json:"approver_user_id,omitempty"`
+	TimeOffPolicies []TimeOffPolicyAssignmentResult `json:"time_off_policies,omitempty"`
 }
 
 // PayRunLineInput optionally specifies hours or override earnings for one employee.
@@ -169,6 +193,21 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 	if input.BankedOvertimeMultiplierBP != nil && (*input.BankedOvertimeMultiplierBP <= 0 || *input.BankedOvertimeMultiplierBP > 100000) {
 		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid banked overtime multiplier", ErrInvalidDocument)
 	}
+	if input.ApproverUserID != nil {
+		if value := strings.TrimSpace(*input.ApproverUserID); value != "" && len(value) > 32 {
+			return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid approver", ErrInvalidDocument)
+		}
+	}
+	if input.TimeOffPolicies != nil {
+		for _, row := range *input.TimeOffPolicies {
+			if row.TimeOffPolicyID <= 0 {
+				continue
+			}
+			if _, err := parseNonNegativeDecimal(strings.TrimSpace(row.OpeningBalance)); err != nil {
+				return EmployeePayrollProfileResult{}, fmt.Errorf("%w: opening balance must be zero or greater", ErrInvalidDocument)
+			}
+		}
+	}
 
 	if input.OpeningYTD != nil {
 		if input.OpeningBalancesAsOf == "" {
@@ -236,6 +275,18 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 			multiplier = strconv.FormatInt(*input.BankedOvertimeMultiplierBP, 10)
 		}
 		rec.Set("banked_overtime_multiplier_bp", multiplier)
+		if input.ApproverUserID != nil {
+			approver := strings.TrimSpace(*input.ApproverUserID)
+			if approver != "" {
+				membership, err := txApp.FindFirstRecordByFilter(auth.CollectionCompanyMembers,
+					"company = {:company} && user = {:user} && active = true && revoked_at = ''",
+					dbx.Params{"company": tenant.Company.Id, "user": approver})
+				if err != nil || membership == nil {
+					return fmt.Errorf("%w: the approver must be a member of this company", ErrInvalidDocument)
+				}
+			}
+			rec.Set("approver", approver)
+		}
 		if input.OpeningYTD != nil {
 			rec.Set("opening_balances_as_of", input.OpeningBalancesAsOf)
 			for _, field := range payrollOpeningFields(input.OpeningYTD) {
@@ -259,6 +310,11 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
+		if input.TimeOffPolicies != nil {
+			if err := syncEmployeeTimeOffPolicies(txApp, tenant.Company.Id, rec, *input.TimeOffPolicies); err != nil {
+				return err
+			}
+		}
 		if isNewProfile {
 			defaults, err := txApp.FindRecordsByFilter(timeOffPoliciesCollection,
 				"company = {:company} && is_active = true && is_default = true", "", 0, 0,
@@ -271,6 +327,14 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 					return err
 				}
 			}
+		}
+		assignments, err := employeeTimeOffPolicyAssignments(txApp, tenant.Company.Id, rec.Id)
+		if err != nil {
+			return err
+		}
+		approverID := ""
+		if approver := rec.GetString("approver"); approver != "" {
+			approverID = approver
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "payroll_profile.saved", "employee_payroll_profile", rec.Id, map[string]any{
 			"contact_id":    input.ContactID,
@@ -287,6 +351,8 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 			VacationRateBps: rec.GetInt("vacation_rate_bps"),
 			HasTaxID:        rec.GetString("tax_id_encrypted") != "",
 			Active:          rec.GetBool("is_active"),
+			ApproverUserID:  approverID,
+			TimeOffPolicies: assignments,
 		}
 		return nil
 	})
@@ -294,6 +360,169 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 		return EmployeePayrollProfileResult{}, txErr
 	}
 	return out, nil
+}
+
+// syncEmployeeTimeOffPolicies reconciles one employee's explicit policy
+// assignments. Removed assignments are deactivated, never deleted, so their
+// opening balance stays applied; re-adding later resumes from a zero delta.
+func syncEmployeeTimeOffPolicies(txApp core.App, companyID string, profile *core.Record, rows []TimeOffPolicyAssignmentInput) error {
+	keep := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.TimeOffPolicyID <= 0 {
+			continue
+		}
+		policy, err := findCompanyRecordByPublicID(txApp, timeOffPoliciesCollection, companyID, row.TimeOffPolicyID)
+		if errors.Is(err, ErrDocumentNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		opening, err := parseNonNegativeDecimal(strings.TrimSpace(row.OpeningBalance))
+		if err != nil {
+			return fmt.Errorf("%w: opening balance must be zero or greater", ErrInvalidDocument)
+		}
+		openingUnits := int64(math.Round(opening * 100))
+		if policy.GetString("unit") == "dollars" {
+			openingHours, openingCents := int64(0), openingUnits
+			if err := applyEmployeeOpeningBalance(txApp, companyID, profile, policy, openingHours, openingCents); err != nil {
+				return err
+			}
+		} else {
+			openingHours, openingCents := openingUnits, int64(0)
+			if err := applyEmployeeOpeningBalance(txApp, companyID, profile, policy, openingHours, openingCents); err != nil {
+				return err
+			}
+		}
+
+		assignment, err := txApp.FindFirstRecordByFilter(employeeTimeOffPoliciesCollection,
+			"company = {:company} && profile = {:profile} && policy = {:policy}",
+			dbx.Params{"company": companyID, "profile": profile.Id, "policy": policy.Id})
+		if errors.Is(err, sql.ErrNoRows) {
+			col, err := txApp.FindCollectionByNameOrId(employeeTimeOffPoliciesCollection)
+			if err != nil {
+				return err
+			}
+			assignment = core.NewRecord(col)
+			assignment.Set("company", companyID)
+			assignment.Set("profile", profile.Id)
+			assignment.Set("policy", policy.Id)
+		} else if err != nil {
+			return err
+		}
+		assignment.Set("opening_balance_hundredths", openingUnits)
+		assignment.Set("is_active", true)
+		if err := txApp.Save(assignment); err != nil {
+			return err
+		}
+		keep = append(keep, assignment.Id)
+	}
+
+	assignments, err := txApp.FindRecordsByFilter(employeeTimeOffPoliciesCollection,
+		"company = {:company} && profile = {:profile}", "", 0, 0,
+		dbx.Params{"company": companyID, "profile": profile.Id})
+	if err != nil {
+		return err
+	}
+	for _, assignment := range assignments {
+		if slices.Contains(keep, assignment.Id) || !assignment.GetBool("is_active") {
+			continue
+		}
+		assignment.Set("is_active", false)
+		if err := txApp.Save(assignment); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyEmployeeOpeningBalance lands an assignment's opening on the matching
+// side of the employee's running balance row. An untouched side takes the
+// opening outright; an edited opening moves the balance by the difference so
+// accrued and used history is never clobbered.
+func applyEmployeeOpeningBalance(txApp core.App, companyID string, profile, policy *core.Record, openingHours, openingCents int64) error {
+	previous, err := txApp.FindFirstRecordByFilter(employeeTimeOffPoliciesCollection,
+		"company = {:company} && profile = {:profile} && policy = {:policy}",
+		dbx.Params{"company": companyID, "profile": profile.Id, "policy": policy.Id})
+	previousOpening := int64(0)
+	if err == nil && previous != nil {
+		previousOpening = previous.GetInt64("opening_balance_hundredths")
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	balance, err := txApp.FindFirstRecordByFilter("employee_accrual_balances",
+		"company = {:company} && profile = {:profile} && code = {:code}",
+		dbx.Params{"company": companyID, "profile": profile.Id, "code": policy.GetString("code")})
+	if errors.Is(err, sql.ErrNoRows) {
+		col, err := txApp.FindCollectionByNameOrId("employee_accrual_balances")
+		if err != nil {
+			return err
+		}
+		balance = core.NewRecord(col)
+		balance.Set("company", companyID)
+		balance.Set("profile", profile.Id)
+		balance.Set("code", policy.GetString("code"))
+	} else if err != nil {
+		return err
+	}
+	balance.Set("name", policy.GetString("name"))
+
+	unit := "hundredths"
+	opening := openingHours
+	if policy.GetString("unit") == "dollars" {
+		unit = "cents"
+		opening = openingCents
+	}
+	amountField, accruedField, usedField := "balance_"+unit, "accrued_ytd_"+unit, "used_ytd_"+unit
+	current := balance.GetInt64(amountField)
+	untouched := current == 0 && balance.GetInt64(accruedField) == 0 && balance.GetInt64(usedField) == 0
+	switch {
+	case untouched && opening > 0:
+		balance.Set(amountField, opening)
+	case !untouched && opening != previousOpening:
+		balance.Set(amountField, current+(opening-previousOpening))
+	default:
+		return nil
+	}
+	return txApp.Save(balance)
+}
+
+// employeeTimeOffPolicyAssignments lists the active assignments shown on the
+// employee profile, in the policy unit.
+func employeeTimeOffPolicyAssignments(txApp core.App, companyID, profileID string) ([]TimeOffPolicyAssignmentResult, error) {
+	var rows []struct {
+		PublicID int64  `db:"public_id"`
+		Name     string `db:"name"`
+		Unit     string `db:"unit"`
+		Opening  int64  `db:"opening"`
+	}
+	err := txApp.DB().NewQuery(`
+		SELECT p.public_id, p.name, p.unit, a.opening_balance_hundredths AS opening
+		FROM employee_time_off_policies a
+		JOIN time_off_policies p ON p.id = a.policy AND p.company = a.company
+		WHERE a.company = {:company} AND a.profile = {:profile} AND a.is_active = 1
+		ORDER BY p.name, p.public_id
+	`).Bind(dbx.Params{"company": companyID, "profile": profileID}).All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TimeOffPolicyAssignmentResult, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, TimeOffPolicyAssignmentResult{
+			TimeOffPolicyID: row.PublicID,
+			Name:            row.Name,
+			Unit:            row.Unit,
+			OpeningBalance:  strconv.FormatFloat(float64(row.Opening)/100, 'f', -1, 64),
+		})
+	}
+	return out, nil
+}
+
+// EmployeeTimeOffPolicyAssignments exposes the active assignment projection to
+// the staff profile read.
+func EmployeeTimeOffPolicyAssignments(app core.App, companyID, profileID string) ([]TimeOffPolicyAssignmentResult, error) {
+	return employeeTimeOffPolicyAssignments(app, companyID, profileID)
 }
 
 // CreateAndCalculatePayRun calculates earnings, deductions and take-home pay.

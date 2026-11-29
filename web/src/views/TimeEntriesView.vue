@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { parseDecimalToCents, todayDateString } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -11,6 +11,7 @@ import {
   payrollApi,
   type PayrollApi,
   type TimeEntry,
+  type TimeEntryHistoryItem,
   type TimeEntryOptions,
 } from '@/payroll/api'
 
@@ -18,6 +19,7 @@ const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
@@ -32,6 +34,8 @@ const errorText = ref('')
 const statusText = ref('')
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
+const history = ref<TimeEntryHistoryItem[]>([])
+const historyLoading = ref(false)
 const filters = reactive({ status: '', employee: '', customer: '', payCode: '' })
 
 const form = reactive({
@@ -49,6 +53,12 @@ const form = reactive({
 
 function describe(err: unknown): string {
   return err instanceof Error && err.message ? err.message : t('payrollUnexpectedError')
+}
+
+function historyValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'boolean') return value ? t('yes') : t('no')
+  return String(value)
 }
 
 async function perform(fn: () => Promise<void>): Promise<void> {
@@ -99,6 +109,18 @@ const selectable = computed(() =>
   filtered.value.filter((entry) => entry.status === 'pending' && !entry.pay_run_id && !entry.invoice_id),
 )
 
+const billableForCustomer = computed(() => {
+  if (!filters.customer) return 0
+  const customerID = Number(filters.customer)
+  return entries.value.filter(
+    (entry) =>
+      entry.customer_id === customerID &&
+      entry.billable &&
+      entry.status === 'approved' &&
+      entry.invoice_id === null,
+  ).length
+})
+
 const allSelected = computed(
   () => selectable.value.length > 0 && selectable.value.every((entry) => selected.value.includes(entry.id)),
 )
@@ -124,6 +146,7 @@ function customerName(id: number | null): string {
 
 function resetForm(): void {
   editingId.value = null
+  history.value = []
   form.contact_id = ''
   form.date_worked = todayDateString()
   form.hours = '8'
@@ -143,6 +166,7 @@ function openCreate(): void {
 
 function openEdit(entry: TimeEntry): void {
   editingId.value = entry.id
+  history.value = []
   form.contact_id = String(entry.contact_id)
   form.date_worked = entry.date_worked
   form.hours = entry.hours
@@ -154,6 +178,29 @@ function openEdit(entry: TimeEntry): void {
   form.rate = entry.billable_rate_cents === null ? '' : (entry.billable_rate_cents / 100).toFixed(2)
   form.class_id = entry.class_id ? String(entry.class_id) : ''
   showForm.value = true
+  historyLoading.value = true
+  void api.timeEntryHistory(slug.value, entry.id)
+    .then((result) => {
+      if (editingId.value === entry.id) history.value = result.items
+    })
+    .catch(() => {
+      if (editingId.value === entry.id) history.value = []
+    })
+    .finally(() => {
+      historyLoading.value = false
+    })
+}
+
+async function createInvoice(): Promise<void> {
+  if (!filters.customer) return
+  await perform(async () => {
+    const invoice = await api.billTimeEntries(slug.value, Number(filters.customer))
+    statusText.value = t('timeEntryInvoiceCreated')
+    await router.push({
+      name: 'sales-invoices-edit',
+      params: { company: slug.value, id: String(invoice.id) },
+    })
+  })
 }
 
 async function save(): Promise<void> {
@@ -237,7 +284,7 @@ void load()
         <option value="">{{ t('timeOffAllEmployees') }}</option>
         <option v-for="employee in options.employees" :key="employee.id" :value="String(employee.id)">{{ employee.name }}</option>
       </select>
-      <select v-model="filters.customer" class="rounded-md border border-border bg-background px-3 py-2">
+      <select v-model="filters.customer" data-testid="time-entry-customer-filter" class="rounded-md border border-border bg-background px-3 py-2">
         <option value="">{{ t('timeEntryAllCustomers') }}</option>
         <option v-for="customer in options.customers" :key="customer.id" :value="String(customer.id)">{{ customer.name }}</option>
       </select>
@@ -245,6 +292,15 @@ void load()
         <option value="">{{ t('timeEntryAllPayTypes') }}</option>
         <option v-for="(label, code) in payCodes" :key="code" :value="code">{{ label }}</option>
       </select>
+      <button
+        v-if="billableForCustomer > 0"
+        type="button"
+        class="rounded-md bg-primary px-4 py-2 text-primary-foreground"
+        data-testid="bill-time-entries"
+        @click="createInvoice"
+      >
+        {{ t('timeEntryCreateInvoice', { count: billableForCustomer }) }}
+      </button>
       <button v-if="selected.length" type="button" class="rounded-md bg-primary px-4 py-2 text-primary-foreground" data-testid="approve-selected" @click="approveSelected">
         {{ t('timeEntryApproveSelected', { count: selected.length }) }}
       </button>
@@ -310,6 +366,24 @@ void load()
           <input v-model="form.rate" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
         </label>
       </div>
+      <div v-if="editingId" class="mt-6 border-t border-border pt-4" data-testid="time-entry-history">
+        <h3 class="text-sm font-semibold">{{ t('timeEntryHistory') }}</h3>
+        <p v-if="historyLoading" class="mt-2 text-xs text-muted-foreground">{{ t('payrollLoading') }}</p>
+        <p v-else-if="history.length === 0" class="mt-2 text-xs text-muted-foreground">{{ t('timeEntryHistoryEmpty') }}</p>
+        <ul v-else class="mt-2 max-h-48 space-y-2 overflow-y-auto text-xs">
+          <li v-for="row in history" :key="row.sequence" data-testid="time-entry-history-row">
+            <span class="text-muted-foreground">{{ row.recorded_at }}</span>
+            <span class="ml-1 font-medium">{{ row.actor }}</span>
+            <span class="ml-1">{{ row.label }}</span>
+            <span v-if="row.payload.from !== undefined && row.payload.to !== undefined" class="ml-1 text-muted-foreground">
+              {{ t('timeEntryHistoryStatus') }}: {{ row.payload.from }} → {{ row.payload.to }}
+            </span>
+            <div v-for="(change, field) in row.payload.changes" :key="field" class="ml-4 text-muted-foreground">
+              {{ field }}: {{ historyValue(change?.from) }} → {{ historyValue(change?.to) }}
+            </div>
+          </li>
+        </ul>
+      </div>
       <div class="mt-4 flex gap-2">
         <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy" data-testid="time-entry-save" @click="save">
           {{ t('save') }}
@@ -341,7 +415,10 @@ void load()
             <td class="px-3 py-2">
               <input v-if="entry.status === 'pending' && !entry.pay_run_id && !entry.invoice_id" type="checkbox" :checked="selected.includes(entry.id)" data-testid="select-entry" @change="toggle(entry)" />
             </td>
-            <td class="px-3 py-2 whitespace-nowrap">{{ entry.date_worked }}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+              {{ entry.date_worked }}
+              <span v-if="entry.description" :title="entry.description" data-testid="time-entry-note" class="ml-1 text-muted-foreground">✎</span>
+            </td>
             <td class="px-3 py-2">{{ employeeName(entry.contact_id) }}</td>
             <td class="px-3 py-2 text-right font-mono">{{ entry.hours }}</td>
             <td class="px-3 py-2">{{ entry.pay_code_label }}</td>

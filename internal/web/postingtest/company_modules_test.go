@@ -276,6 +276,7 @@ func TestInvoiceSettingsConcurrentSavesKeepEveryKey(t *testing.T) {
 
 func TestCompanyModuleSwitchesGateNavigation(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Module Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	slug := created["slug"].(string)
@@ -349,6 +350,7 @@ func TestCompanyModuleSwitchesGateNavigation(t *testing.T) {
 
 func TestCompanyModuleSwitchesGateReportCatalog(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Report Modules Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	slug := created["slug"].(string)
@@ -387,6 +389,7 @@ func TestCompanyModuleSwitchesGateReportCatalog(t *testing.T) {
 
 func TestCompanyModuleSwitchOffKeepsStoredDimensionTags(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Tagged Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	companyID := created["id"].(string)
@@ -430,6 +433,7 @@ func TestCompanyModuleSwitchOffKeepsStoredDimensionTags(t *testing.T) {
 
 func TestCompanyCreationWizardOrganizationAndModules(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies", `{
 		"name":"Wizard Non Profit","region":"WA","start_mode":"fresh",
 		"organization_type":"non_profit","contribution_method":"restricted_fund",

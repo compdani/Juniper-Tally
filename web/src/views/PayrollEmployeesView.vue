@@ -16,6 +16,7 @@ import {
   type EmployeePayrollProfileWritePayload,
   type PayFrequency,
   type PayrollApi,
+  type PayrollProfileOptions,
   type PayrollRecurringItem,
 } from '@/payroll/api'
 
@@ -164,6 +165,15 @@ const profileActive = ref(true)
 const profileTaxId = ref('')
 const hasSavedTaxId = ref(false)
 const formError = ref('')
+const profileOptions = ref<PayrollProfileOptions>({ members: [], time_off_policies: [] })
+const profileApprover = ref('')
+
+interface PolicyAssignmentRow {
+  time_off_policy_id: string
+  opening_balance: string
+}
+
+const policyRows = ref<PolicyAssignmentRow[]>([])
 
 interface RecurringRow {
   kind: 'earning' | 'deduction' | 'contribution'
@@ -199,6 +209,8 @@ function resetProfileForm(): void {
   profileTaxId.value = ''
   hasSavedTaxId.value = false
   formError.value = ''
+  profileApprover.value = ''
+  policyRows.value = []
   recurringRows.value = []
   preservedAccruals.value = []
 }
@@ -221,6 +233,11 @@ function fillProfile(profile: EmployeePayrollProfileDetail): void {
   profileActive.value = profile.active
   hasSavedTaxId.value = profile.has_tax_id
   profileTaxId.value = ''
+  profileApprover.value = profile.approver_user_id || ''
+  policyRows.value = (profile.time_off_policies ?? []).map((assignment) => ({
+    time_off_policy_id: String(assignment.time_off_policy_id),
+    opening_balance: assignment.opening_balance,
+  }))
 }
 
 function centsToInput(cents: number): string {
@@ -242,7 +259,7 @@ function fillRecurring(items: PayrollRecurringItem[]): void {
 
 async function loadSetup(): Promise<void> {
   resetProfileForm()
-  const [employee, profileResult] = await Promise.all([
+  const [employee, profileResult, options] = await Promise.all([
     directory.getContact(slug.value, setupContactId.value),
     api.getEmployeeProfile(slug.value, setupContactId.value).catch((err: unknown) => {
       if (err instanceof PayrollApiError && err.status === 404) {
@@ -250,7 +267,9 @@ async function loadSetup(): Promise<void> {
       }
       throw err
     }),
+    api.payrollProfileOptions(slug.value),
   ])
+  profileOptions.value = options
   contact.value = employee
   if (profileResult) {
     fillProfile(profileResult)
@@ -346,6 +365,19 @@ function recurringPayload(): PayrollRecurringItem[] | null {
   return items
 }
 
+function addPolicyRow(): void {
+  policyRows.value.push({ time_off_policy_id: '', opening_balance: '' })
+}
+
+function removePolicyRow(index: number): void {
+  policyRows.value.splice(index, 1)
+}
+
+function policyUnit(policyID: string): string {
+  const policy = profileOptions.value.time_off_policies.find((item) => String(item.id) === policyID)
+  return policy?.unit === 'dollars' ? t('payrollPolicyUnitDollars') : t('payrollPolicyUnitHours')
+}
+
 function saveProfile(): void {
   formError.value = ''
   if (!contact.value) {
@@ -370,6 +402,23 @@ function saveProfile(): void {
     if (value.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
       formError.value = t('payrollRequiredDates')
       return
+    }
+  }
+  for (const [index, row] of policyRows.value.entries()) {
+    if (!row.time_off_policy_id && row.opening_balance.trim()) {
+      formError.value = t('payrollRequiredPolicy', { line: index + 1 })
+      return
+    }
+    if (row.opening_balance.trim() && parseDecimalToCents(row.opening_balance) === null) {
+      formError.value = t('payrollRequiredOpeningBalance', { line: index + 1 })
+      return
+    }
+    if (row.opening_balance.trim()) {
+      const cents = parseDecimalToCents(row.opening_balance)
+      if (cents === null || cents < 0) {
+        formError.value = t('payrollRequiredOpeningBalance', { line: index + 1 })
+        return
+      }
     }
   }
 
@@ -398,7 +447,13 @@ function saveProfile(): void {
     banked_overtime_enabled: profileBankedOvertimeEnabled.value,
     banked_overtime_agreement_date: profileBankedOvertimeAgreementDate.value.trim(),
     banked_overtime_multiplier_bp: profileBankedOvertimeMultiplierBp.value,
-
+    approver_user_id: profileApprover.value,
+    time_off_policies: policyRows.value
+      .filter((row) => row.time_off_policy_id)
+      .map((row) => ({
+        time_off_policy_id: Number(row.time_off_policy_id),
+        opening_balance: row.opening_balance.trim() || '0',
+      })),
   }
 
   void perform(async () => {
@@ -684,6 +739,78 @@ function rateFor(contactId: number): string {
               {{ t('payrollActive') }}
             </label>
           </div>
+
+          <h3 class="mt-8 text-lg font-semibold">{{ t('payrollTimeOffHeading') }}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollTimeOffIntro') }}</p>
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label class="text-sm font-medium" for="profile-approver">{{ t('payrollTimeOffApprover') }}</label>
+              <select
+                id="profile-approver"
+                v-model="profileApprover"
+                data-testid="profile-approver"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option value="">{{ t('payrollTimeOffApproverAny') }}</option>
+                <option v-for="member in profileOptions.members" :key="member.user_id" :value="member.user_id">
+                  {{ member.name }}
+                </option>
+              </select>
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('payrollTimeOffApproverHint') }}</p>
+            </div>
+          </div>
+
+          <div class="mt-4 space-y-2">
+            <div
+              v-for="(row, index) in policyRows"
+              :key="index"
+              class="flex flex-wrap items-end gap-3"
+              :data-testid="`policy-row-${index}`"
+            >
+              <div>
+                <label class="text-sm" :for="`policy-select-${index}`">{{ t('payrollPolicy') }}</label>
+                <select
+                  :id="`policy-select-${index}`"
+                  v-model="row.time_off_policy_id"
+                  :data-testid="`policy-select-${index}`"
+                  class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
+                >
+                  <option value="">{{ t('payrollPolicySelect') }}</option>
+                  <option v-for="policy in profileOptions.time_off_policies" :key="policy.id" :value="String(policy.id)">
+                    {{ policy.name }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm" :for="`policy-opening-${index}`">{{ t('payrollPolicyOpening') }}</label>
+                <input
+                  :id="`policy-opening-${index}`"
+                  v-model="row.opening_balance"
+                  :data-testid="`policy-opening-${index}`"
+                  class="mt-1 w-36 rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  inputmode="decimal"
+                />
+                <p class="mt-1 text-xs text-muted-foreground">{{ policyUnit(row.time_off_policy_id) }}</p>
+              </div>
+              <button
+                type="button"
+                :data-testid="`remove-policy-${index}`"
+                class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+                @click="removePolicyRow(index)"
+              >
+                {{ t('payrollRemoveItem') }}
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="add-policy"
+            class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium disabled:opacity-60"
+            :disabled="profileOptions.time_off_policies.length === 0"
+            @click="addPolicyRow"
+          >
+            {{ t('payrollPolicyAdd') }}
+          </button>
 
           <h3 class="mt-8 text-lg font-semibold">{{ t('payrollRecurringHeading') }}</h3>
           <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollRecurringIntro') }}</p>

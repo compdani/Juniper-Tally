@@ -309,6 +309,7 @@ func TestCompanySlugRulesReservedNamesAndDuplicates(t *testing.T) {
 
 func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Cedar Ridge Trading","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	slug := created["slug"].(string)
@@ -387,6 +388,7 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 // set once, and funds need a company that is already a non-profit.
 func TestCompanySettingsTurnModulesOn(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies", `{"name":"Harbour Club","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	path := "/api/lineledger/companies/" + created["slug"].(string) + "/settings"
 	updated := created["updated"].(string)
@@ -420,6 +422,7 @@ func TestCompanySettingsTurnModulesOn(t *testing.T) {
 
 func TestCompanySettingsWriteRespectsEditLease(t *testing.T) {
 	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
 	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
 		`{"name":"Lease Guard Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
 	companyID := created["id"].(string)

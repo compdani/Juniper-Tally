@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
@@ -34,6 +33,7 @@ const (
 func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *companies.Service) {
 	registerCompanyMemberRoutes(r, policy, service)
 	registerCompanyBrandingRoutes(r, policy, service)
+	RegisterPayrollSettingsRoutes(r, policy, service)
 
 	r.GET(companySetupPath, func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
@@ -118,12 +118,13 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if err != nil {
 			return access.ToAPIError(e, err)
 		}
-		// Laravel keeps the danger zone behind the two-factor step-up.
-		if _, err := auth.RequireTwoFactorConfirmed(e.App, bearerToken(e), time.Now().UTC()); err != nil {
-			if errors.Is(err, auth.ErrTwoFactorRequired) {
-				return e.JSON(http.StatusForbidden, map[string]any{"message": "Confirm your identity to continue.", "code": "recent_auth_required"})
-			}
+		// Membership and role first: a non-member learns nothing from the step-up.
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
 			return access.ToAPIError(e, err)
+		}
+		// Laravel keeps the danger zone behind the two-factor step-up.
+		if err := requireCompanyTwoFactor(e); err != nil {
+			return companyStepUpError(e, err)
 		}
 		var body struct {
 			Name string `json:"name"`
@@ -160,6 +161,12 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if err != nil {
 			return access.ToAPIError(e, err)
 		}
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
+			return access.ToAPIError(e, err)
+		}
+		if err := requireCompanyTwoFactor(e); err != nil {
+			return companyStepUpError(e, err)
+		}
 		settings, err := service.GetSettings(e.Request.Context(), actor, e.Request.PathValue("slug"))
 		if err != nil {
 			return companyError(e, err)
@@ -172,6 +179,12 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		actor, err := policy.AuthenticateRequest(e.App, e)
 		if err != nil {
 			return access.ToAPIError(e, err)
+		}
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
+			return access.ToAPIError(e, err)
+		}
+		if err := requireCompanyTwoFactor(e); err != nil {
+			return companyStepUpError(e, err)
 		}
 		var input companies.UpdateInput
 		if err := decodeStrictJSON(e, &input); err != nil {

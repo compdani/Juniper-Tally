@@ -67,6 +67,8 @@ function profile(overrides: Partial<EmployeePayrollProfileDetail> = {}): Employe
     banked_overtime_enabled: false,
     banked_overtime_agreement_date: '',
     banked_overtime_multiplier_bp: null,
+    approver_user_id: '',
+    time_off_policies: [],
     ...overrides,
   }
 }
@@ -112,6 +114,12 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
     active: true,
   }))
   const savePayrollRecurringItems = vi.fn(async () => undefined)
+  const payrollProfileOptions = vi.fn(async () => ({
+    members: [{ user_id: 'user-1', name: 'Payroll Pat', email: 'pat@example.test' }],
+    time_off_policies: [
+      { id: 5, record_id: 'policyrecord0001', name: 'Vacation', code: 'vacation_hours', category: 'vacation', unit: 'hours', accrual_method: 'manual', rate_hours: '0.00', rate_bp: 0, annual_cap_hours: null, annual_cap_cents: null, carryover_max_hours: null, carryover_max_cents: null, paid: true, is_default: false, is_active: true },
+    ],
+  }))
 
   const api = {
     listEmployeeProfiles,
@@ -119,6 +127,7 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
     listPayrollRecurringItems,
     saveEmployeePayrollProfile,
     savePayrollRecurringItems,
+    payrollProfileOptions,
     listPayRuns: vi.fn(),
     getPayRun: vi.fn(),
     createPayRun: vi.fn(),
@@ -165,6 +174,7 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
     listPayrollRecurringItems,
     saveEmployeePayrollProfile,
     savePayrollRecurringItems,
+    payrollProfileOptions,
   }
 }
 
@@ -302,5 +312,42 @@ describe('PayrollEmployeesView', () => {
         percent_bp: 250,
       }),
     ])
+  })
+
+  it('saves the designated approver and explicit policy assignments with their opening balances', async () => {
+    const fake = makeFake()
+    fake.getEmployeeProfile.mockResolvedValueOnce(
+      profile({
+        approver_user_id: 'user-1',
+        time_off_policies: [
+          { time_off_policy_id: 5, name: 'Vacation', unit: 'hours', opening_balance: '12.5' },
+        ],
+      }),
+    )
+    const { wrapper } = await mountView(fake, '/acme/payroll/employees/22/setup')
+    expect(fake.payrollProfileOptions).toHaveBeenCalledWith('acme')
+    expect((wrapper.get('[data-testid="profile-approver"]').element as HTMLSelectElement).value).toBe('user-1')
+    expect((wrapper.get('[data-testid="policy-select-0"]').element as HTMLSelectElement).value).toBe('5')
+    expect((wrapper.get('[data-testid="policy-opening-0"]').element as HTMLInputElement).value).toBe('12.5')
+
+    await wrapper.get('[data-testid="profile-approver"]').setValue('')
+    await wrapper.get('[data-testid="policy-opening-0"]').setValue('15')
+    await wrapper.get('[data-testid="add-policy"]').trigger('click')
+    await wrapper.get('[data-testid="policy-select-1"]').setValue('5')
+    await wrapper.get('[data-testid="policy-opening-1"]').setValue('2.25')
+    await wrapper.get('[data-testid="profile-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.saveEmployeePayrollProfile).toHaveBeenCalledWith(
+      'acme',
+      expect.objectContaining({
+        approver_user_id: '',
+        time_off_policies: [
+          { time_off_policy_id: 5, opening_balance: '15' },
+          { time_off_policy_id: 5, opening_balance: '2.25' },
+        ],
+      }),
+    )
   })
 })

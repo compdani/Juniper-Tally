@@ -339,6 +339,10 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 		return res, nil
 	}
 
+	if err := guardQuickBooksManualTargets(txApp, tenant.Company.Id); err != nil {
+		return QuickBooksTrialBalanceResult{}, err
+	}
+
 	if _, err := checkPeriodDates(tenant.Company, []DateOnly{conversionDate}, true); err != nil {
 		return QuickBooksTrialBalanceResult{}, err
 	}
@@ -383,22 +387,34 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 		})
 	}
 
-	if err := ensureBalanced(validatedLines); err != nil {
+	entry, err := postOpeningTrialBalanceInTx(txApp, tenant, conversionDate, openingTrialBalanceEntryMemo, "", validatedLines, accountsByPublicID)
+	if err != nil {
 		return QuickBooksTrialBalanceResult{}, err
+	}
+	res.CreatedIDs = append(res.CreatedIDs, entry.GetInt64("public_id"))
+	return res, nil
+}
+
+func postOpeningTrialBalanceInTx(txApp core.App, tenant *access.AuthorizedTenant, conversionDate DateOnly, memo, openingStateID string, validatedLines []validatedLine, accountsByPublicID map[int64]*core.Record) (*core.Record, error) {
+	if err := enforceCompanyLockDate(tenant.Company, conversionDate); err != nil {
+		return nil, err
+	}
+	if err := ensureBalanced(validatedLines); err != nil {
+		return nil, err
 	}
 
 	entryNo, err := nextJournalEntryNo(txApp, tenant.Company.Id)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 	entryPublicID, err := NextSequence(txApp, SequenceScopePublicJournalEntries)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 
 	entriesCol, err := txApp.FindCollectionByNameOrId(CollectionJournalEntries)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, fmt.Errorf("load %s collection: %w", CollectionJournalEntries, err)
+		return nil, fmt.Errorf("load %s collection: %w", CollectionJournalEntries, err)
 	}
 	nowUTC := time.Now().UTC()
 
@@ -407,8 +423,9 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 	entry.Set("company", tenant.Company.Id)
 	entry.Set("entry_no", entryNo)
 	entry.Set("entry_date", string(conversionDate))
-	entry.Set("memo", openingTrialBalanceEntryMemo)
+	entry.Set("memo", memo)
 	entry.Set("source_kind", openingTrialBalanceSourceKind)
+	entry.Set("opening_balance_state", openingStateID)
 	entry.Set("is_posted", true)
 	entry.Set("posted_at", nowUTC)
 	if staffID := staffUserID(tenant.Principal); staffID != "" {
@@ -417,32 +434,32 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 	entry.Set("revision", int64(1))
 	if err := txApp.Save(entry); err != nil {
 		if isUniqueConstraintError(err) {
-			return QuickBooksTrialBalanceResult{}, fmt.Errorf("%w: %v", errRetryableTxRace, err)
+			return nil, fmt.Errorf("%w: %v", errRetryableTxRace, err)
 		}
-		return QuickBooksTrialBalanceResult{}, fmt.Errorf("save opening trial balance entry: %w", err)
+		return nil, fmt.Errorf("save opening trial balance entry: %w", err)
 	}
 
 	createdLines, err := createJournalLinesFromInput(txApp, tenant.Company.Id, entry, conversionDate, true, validatedLines, accountsByPublicID)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 
 	accountsByID := accountsByRecordID(accountsByPublicID)
 	deltas, err := computeDeltaFromStoredLines(createdLines, false)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 	balancePlan, err := preflightAccountBalances(accountsByID, deltas)
 	if err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 	if err := applyAccountBalances(txApp, balancePlan); err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 
 	snap := snapshotJournalEntry(entry, createdLines, accountsByID)
 	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionPosted, entry.Id, snap); err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 	postRes := Result{
 		EntryID:  entryPublicID,
@@ -452,11 +469,10 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 	}
 	dedupeKey := fmt.Sprintf("%s:%s:%d:r1", auditActionPosted, tenant.Company.Id, entryPublicID)
 	if err := writeOutboxRow(txApp, tenant, nowUTC, auditActionPosted, dedupeKey, entry, postRes, conversionDate); err != nil {
-		return QuickBooksTrialBalanceResult{}, err
+		return nil, err
 	}
 
-	res.CreatedIDs = append(res.CreatedIDs, entryPublicID)
-	return res, nil
+	return entry, nil
 }
 
 func findOpeningBalanceEquityAccount(txApp core.App, companyID string) (*core.Record, error) {
