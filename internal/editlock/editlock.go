@@ -416,9 +416,7 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 	case ResourceRecurringJournals:
 		return []auth.Section{auth.SectionAccounting}, true
 	case ResourceRecurringDocuments:
-		// Invoice schedules open from customers and bill schedules from
-		// vendors. recurringDocumentSectionPermitted narrows the record's
-		// document_kind to one of these.
+		// Either section opens both kinds, as on Laravel's shared page.
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors}, true
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
 		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems, ResourceItemCategories,

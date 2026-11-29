@@ -2297,6 +2297,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/bank-reconciliations", "/bank-reconciliations/{id}", "/bank-reconciliations/{id}/details",
 		"/bank-reconciliations/{id}/marked-lines", "/bank-reconciliations/{id}/actions/{action}",
 		"/bank-reconciliations/{id}/export/{format}",
+		"/bank-reconciliations/statement-metadata",
 		"/banking/last-account",
 		"/bank-rules", "/bank-rules/{id}", "/bank-rules/options", "/bank-rules/from-statement-line",
 		"/tax-returns", "/tax-returns/drafts", "/tax-returns/options", "/tax-returns/preview",

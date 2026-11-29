@@ -152,7 +152,54 @@ export interface RecurringListResponse<T> {
   meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
+export interface RecurringDocumentItemOption {
+  id: number
+  name: string
+  sku: string
+  description: string
+  income_account_id: number
+  expense_account_id: number
+  default_price_cents: number
+  default_tax_code_id: number
+  default_secondary_tax_code_id: number
+  is_active: boolean
+}
+
+export interface RecurringDocumentOptions {
+  kind: RecurringDocumentKind
+  contacts: Array<{
+    id: number
+    display_name: string
+    is_customer: boolean
+    is_vendor: boolean
+  }>
+  accounts: Array<{
+    id: number
+    code: string
+    name: string
+    type: string
+    subtype: string
+    default_tax_code_id: number
+    is_active: boolean
+  }>
+  items: RecurringDocumentItemOption[]
+  tax_codes: Array<{
+    id: number
+    code: string
+    name: string
+    rate: string
+    applies_to: string
+    is_recoverable: boolean
+    is_active: boolean
+  }>
+  payment_terms: Array<{ id: number; name: string; days: number; is_active: boolean }>
+  classifications: Array<{ id: number; name: string; is_active: boolean }>
+  locations: Array<{ id: number; name: string; is_active: boolean }>
+  funds: Array<{ id: number; name: string; is_active: boolean }>
+}
+
 export interface RecurringApi {
+  documentOptions(slug: string, kind: RecurringDocumentKind): Promise<RecurringDocumentOptions>
   listJournals(slug: string, page?: number): Promise<RecurringListResponse<RecurringJournal>>
   getJournal(slug: string, id: string): Promise<RecurringJournal>
   createJournal(slug: string, input: RecurringJournalInput): Promise<RecurringJournal>
@@ -327,6 +374,11 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     },
     listDocuments(slug, kind) {
       return request(documents(slug, kind))
+    },
+    documentOptions(slug, kind) {
+      return request(
+        `${companyBase(slug)}/recurring-documents/options?kind=${encodeURIComponent(kind)}`,
+      )
     },
     listAllDocuments(slug, filter = {}) {
       const query = new URLSearchParams()

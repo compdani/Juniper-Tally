@@ -156,6 +156,15 @@ export interface BankReconciliationDetailsPayload {
   interest_earned?: BankReconciliationAdjustmentPayload
 }
 
+export interface BankReconciliationStatementMetadata {
+  filename: string
+  read: boolean
+  ending_balance_cents: number | null
+  statement_date: string | null
+  begin_date: string | null
+  currency: string | null
+}
+
 export interface BankReconciliationDeleteResult {
   id: number
   was_completed: boolean
@@ -167,6 +176,12 @@ export interface BankReconciliationApi {
   getWorkspace(slug: string, accountId?: number | null): Promise<BankReconciliationWorkspace>
   getDetail(slug: string, id: number): Promise<BankReconciliationDetail>
   begin(slug: string, payload: BankReconciliationBeginPayload): Promise<BankReconciliationSession>
+  beginWithStatement(
+    slug: string,
+    payload: BankReconciliationBeginPayload,
+    file: File,
+  ): Promise<BankReconciliationSession>
+  statementMetadata(slug: string, file: File): Promise<BankReconciliationStatementMetadata>
   updateDetails(
     slug: string,
     id: number,
@@ -276,6 +291,25 @@ export function createBankReconciliationApi(
 
     begin(slug, payload) {
       return json<BankReconciliationSession>(reconciliationsBase(slug), 'POST', payload)
+    },
+
+    beginWithStatement(slug, payload, file) {
+      const body = new FormData()
+      body.append('payload', JSON.stringify(payload))
+      body.append('file', file)
+      return request<BankReconciliationSession>(reconciliationsBase(slug), {
+        method: 'POST',
+        body,
+      })
+    },
+
+    statementMetadata(slug, file) {
+      const body = new FormData()
+      body.append('file', file)
+      return request<BankReconciliationStatementMetadata>(
+        `${reconciliationsBase(slug)}/statement-metadata`,
+        { method: 'POST', body },
+      )
     },
 
     updateDetails(slug, id, payload) {

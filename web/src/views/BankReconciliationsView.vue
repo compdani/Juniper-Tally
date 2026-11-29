@@ -72,6 +72,11 @@ const serviceChargeAccountId = ref<number | null>(null)
 const interestAmount = ref('')
 const interestDate = ref('')
 const interestAccountId = ref<number | null>(null)
+const statementFile = ref<File | null>(null)
+const statementFileName = ref('')
+const statementReading = ref(false)
+const statementNotice = ref('')
+const statementNoticeKind = ref<'success' | 'warning'>('success')
 
 // Confirmation states
 const pendingCancel = ref(false)
@@ -189,6 +194,10 @@ function applyDefaultsToForm(): void {
   interestAmount.value = ''
   interestDate.value = statementDate.value
   interestAccountId.value = defaults?.interest_earned_account_id ?? null
+  statementFile.value = null
+  statementFileName.value = ''
+  statementReading.value = false
+  statementNotice.value = ''
   formError.value = ''
 }
 
@@ -303,6 +312,50 @@ function openEditForm(): void {
   formMode.value = 'edit'
 }
 
+const statementExtensions = ['pdf', 'ofx', 'qfx', 'qbo']
+
+async function onStatementSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  statementNotice.value = ''
+  if (!file) {
+    statementFile.value = null
+    statementFileName.value = ''
+    return
+  }
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  if (!statementExtensions.includes(extension)) {
+    statementFile.value = null
+    statementFileName.value = ''
+    statementNoticeKind.value = 'warning'
+    statementNotice.value = t('reconcileStatementUnsupported')
+    input.value = ''
+    return
+  }
+
+  statementFile.value = file
+  statementFileName.value = file.name
+  statementReading.value = true
+  try {
+    const metadata = await api.statementMetadata(slug.value, file)
+    if (endingBalance.value.trim() === '' && metadata.ending_balance_cents !== null) {
+      endingBalance.value = centsToDecimalString(metadata.ending_balance_cents)
+    }
+    if (metadata.statement_date) {
+      statementDate.value = metadata.statement_date
+    }
+    statementNoticeKind.value = metadata.read ? 'success' : 'warning'
+    statementNotice.value = metadata.read
+      ? t('reconcileStatementFilled')
+      : t('reconcileStatementUnreadable')
+  } catch {
+    statementNoticeKind.value = 'warning'
+    statementNotice.value = t('reconcileStatementUnreadable')
+  } finally {
+    statementReading.value = false
+  }
+}
+
 function closeForm(): void {
   formMode.value = 'none'
   formError.value = ''
@@ -384,13 +437,16 @@ async function submitBegin(): Promise<void> {
   }
 
   await perform(async () => {
-    const session = await api.begin(slug.value, {
+    const payload = {
       account_id: accId,
       statement_date: dateStr,
       ending_balance_cents: endCents,
       ...(serviceCharge ? { service_charge: serviceCharge } : {}),
       ...(interestEarned ? { interest_earned: interestEarned } : {}),
-    })
+    }
+    const session = statementFile.value
+      ? await api.beginWithStatement(slug.value, payload, statementFile.value)
+      : await api.begin(slug.value, payload)
     if (workspace.value) {
       workspace.value = { ...workspace.value, current: session }
     }
@@ -1044,6 +1100,39 @@ onMounted(() => {
 
           <Notice v-if="formError" kind="error" :message="formError" />
 
+          <div class="rounded-lg border border-dashed border-border bg-muted/40 p-3">
+            <label class="text-sm font-medium" for="begin-statement-file">
+              {{ t('reconcileStatementDrop') }}
+            </label>
+            <input
+              id="begin-statement-file"
+              data-testid="statement-autofill-input"
+              type="file"
+              accept=".pdf,.ofx,.qfx,.qbo"
+              class="mt-1 w-full text-sm"
+              @change="onStatementSelected"
+            />
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('reconcileStatementDropHint') }}</p>
+            <p v-if="statementReading" class="mt-1 text-sm text-muted-foreground">
+              {{ t('reconcileStatementReading') }}
+            </p>
+            <p
+              v-else-if="statementFileName && statementNotice"
+              class="mt-1 text-sm"
+              :class="statementNoticeKind === 'success' ? 'text-positive' : 'text-destructive'"
+              data-testid="statement-autofill-notice"
+            >
+              {{ statementFileName }} — {{ statementNotice }}
+            </p>
+            <p
+              v-else-if="statementNotice"
+              class="mt-1 text-sm text-destructive"
+              data-testid="statement-autofill-notice"
+            >
+              {{ statementNotice }}
+            </p>
+          </div>
+
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="text-sm font-medium" for="begin-statement-date">
@@ -1286,6 +1375,13 @@ onMounted(() => {
                 })
           "
           data-testid="missing-account-amount-notice"
+        />
+
+        <AttachmentsPanel
+          :slug="slug"
+          document-type="bank_reconciliation"
+          :document-id="current.id"
+          data-testid="in-progress-attachments"
         />
 
         <div

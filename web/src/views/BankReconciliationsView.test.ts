@@ -227,6 +227,15 @@ function makeFakeApi(workspace: BankReconciliationWorkspace = makeWorkspace()) {
     getWorkspace,
     getDetail,
     begin,
+    beginWithStatement: vi.fn(async () => makeSession()),
+    statementMetadata: vi.fn(async () => ({
+      filename: 'statement.pdf',
+      read: true,
+      ending_balance_cents: 40000,
+      statement_date: '2026-02-28',
+      begin_date: '2026-02-01',
+      currency: 'CAD',
+    })),
     updateDetails,
     replaceMarkedLines,
     toggleMark,
@@ -239,6 +248,15 @@ function makeFakeApi(workspace: BankReconciliationWorkspace = makeWorkspace()) {
     getWorkspace,
     getDetail,
     begin,
+    beginWithStatement: vi.fn(async () => makeSession()),
+    statementMetadata: vi.fn(async () => ({
+      filename: 'statement.pdf',
+      read: true,
+      ending_balance_cents: 40000,
+      statement_date: '2026-02-28',
+      begin_date: '2026-02-01',
+      currency: 'CAD',
+    })),
     updateDetails,
     replaceMarkedLines,
     toggleMark,
@@ -314,6 +332,48 @@ describe('BankReconciliationsView', () => {
     await wrapper.get('[data-testid="detail-back"]').trigger('click')
     await flushPromises()
     expect(fake.getWorkspace).toHaveBeenLastCalledWith('acme', 10)
+  })
+
+  it('reads a dropped statement, keeps typed values, and posts the file with Begin', async () => {
+    const fake = makeFakeApi()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="open-begin-reconciliation"]').trigger('click')
+    // A value the user already typed must survive the auto-fill.
+    await wrapper.get('[data-testid="ending-balance-input"]').setValue('999.00')
+
+    const file = new File(['OFXHEADER:100\n<OFX>'], 'statement.ofx', {
+      type: 'application/x-ofx',
+    })
+    const input = wrapper.get('[data-testid="statement-autofill-input"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(fake.api.statementMetadata).toHaveBeenCalledWith('acme', file)
+    expect((wrapper.get('[data-testid="ending-balance-input"]').element as HTMLInputElement).value).toBe('999.00')
+    expect((wrapper.get('[data-testid="statement-date-input"]').element as HTMLInputElement).value).toBe('2026-02-28')
+    expect(wrapper.get('[data-testid="statement-autofill-notice"]').text()).toContain('Filled from your statement')
+
+    // A blank ending balance is filled from the statement.
+    await wrapper.get('[data-testid="ending-balance-input"]').setValue('')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    expect((wrapper.get('[data-testid="ending-balance-input"]').element as HTMLInputElement).value).toBe('400.00')
+
+    await wrapper.get('[data-testid="begin-reconciliation-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.api.beginWithStatement).toHaveBeenCalledWith(
+      'acme',
+      {
+        account_id: 10,
+        statement_date: '2026-02-28',
+        ending_balance_cents: 40000,
+      },
+      file,
+    )
   })
 
   it('switches accounts and reloads the workspace', async () => {

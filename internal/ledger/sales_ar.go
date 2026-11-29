@@ -572,12 +572,19 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 // PostInvoice posts a draft invoice, creating its balanced AR journal entry
 // (DR Accounts Receivable, CR line income accounts, CR Tax Payable if taxed).
 func (s *Service) PostInvoice(ctx context.Context, actor *access.Principal, companyID string, invoicePublicID int64) (InvoiceResult, error) {
+	return s.postInvoiceWithOptions(ctx, actor, companyID, invoicePublicID, salesARAuthOptions)
+}
+
+// postInvoiceWithOptions is PostInvoice with a caller-supplied section scope.
+// Recurring generation uses it because Laravel's shared recurring page is open
+// to Customers OR Vendors, while ordinary invoice routes stay Customers-only.
+func (s *Service) postInvoiceWithOptions(ctx context.Context, actor *access.Principal, companyID string, invoicePublicID int64, authOptions access.CompanyAuthOptions) (InvoiceResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return InvoiceResult{}, access.ErrInvalidActor
 	}
 	var out InvoiceResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, salesARAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}

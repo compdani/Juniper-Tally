@@ -307,6 +307,18 @@ describe('CompanySettingsView', () => {
     expect(router.currentRoute.value.name).toBe('settings-companies')
   })
 
+  it('shows the settings read-only without taking the lease', async () => {
+    const fake = makeApi()
+    const current = await fake.api.getSettings('acme')
+    fake.getSettings.mockResolvedValue({ ...current, can_write: false })
+    const lockFake = makeLocks()
+    const { wrapper } = await mountView(fake.api, lockFake.locks)
+    expect(lockFake.acquire).not.toHaveBeenCalled()
+    expect((wrapper.get('[data-testid="settings-save"]').element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('[data-testid="company-settings-form"]').trigger('submit')
+    expect(fake.updateSettings).not.toHaveBeenCalled()
+  })
+
   it('loads, takes the company lease, and saves with the expected version', async () => {
     const fake = makeApi()
     const lockFake = makeLocks()

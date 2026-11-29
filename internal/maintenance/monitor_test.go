@@ -112,7 +112,7 @@ func TestFailedJobAlertFallsBackAndRechecksAtSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	job.Set("status", "failed")
-	job.Set("terminal_at", now.Add(-time.Minute))
+	job.Set("terminal_at", now)
 	job.Set("last_error", "provider secret")
 	if err := app.Save(job); err != nil {
 		t.Fatal(err)

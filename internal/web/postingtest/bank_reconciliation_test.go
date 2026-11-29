@@ -54,6 +54,7 @@ func newBankRecTestEnv(t *testing.T) *bankRecTestEnv {
 	}
 	service := ledger.NewService(app, policy)
 	web.RegisterPeriodOverrideRoutes(router, policy)
+	web.RegisterAttachmentRoutes(router, policy)
 	web.RegisterBankReconciliationRoutes(router, policy, service)
 	web.RegisterBankStatementImportRoutes(router, policy, service)
 	web.RegisterBankRuleRoutes(router, policy, service)

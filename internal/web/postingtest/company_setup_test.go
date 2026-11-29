@@ -1,7 +1,9 @@
 package postingtest
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,10 +23,12 @@ import (
 )
 
 type companyTestEnv struct {
-	app   core.App
-	mux   http.Handler
-	staff *core.Record
-	token string
+	app     core.App
+	mux     http.Handler
+	staff   *core.Record
+	token   string
+	policy  *access.Access
+	service *companies.Service
 }
 
 func newCompanyTestEnv(t *testing.T) *companyTestEnv {
@@ -70,7 +74,7 @@ func newCompanyTestEnv(t *testing.T) *companyTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &companyTestEnv{app: app, mux: mux, staff: staff, token: token}
+	return &companyTestEnv{app: app, mux: mux, staff: staff, token: token, policy: policy, service: companies.New(app, policy)}
 }
 
 func (env *companyTestEnv) doJSON(t *testing.T, method, path, body string, want int) map[string]any {
@@ -418,7 +422,9 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 		t.Fatalf("warn date validation = %#v", badWarn)
 	}
 
-	// An admin (settings section, not owner) cannot read or write the settings.
+	// An admin (settings section, not owner) may view and update the general
+	// settings (Laravel's CompanyPolicy grants company:update to Admin), but
+	// may not manage members: only Owner holds member:update.
 	admin := saveJournalRouteRecord(t, env.app, "users", map[string]any{
 		"name": "Company Admin", "email": "company-admin@example.test", "password": "Example!12345",
 		"verified": true, "active": true,
@@ -426,16 +432,162 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 	saveJournalRouteRecord(t, env.app, "company_members", map[string]any{
 		"company": created["id"].(string), "user": admin.Id, "role": string(auth.RoleAdmin), "active": true,
 	})
+	for _, doc := range access.DefaultOptions().RequiredLegalDocs {
+		saveJournalRouteRecord(t, env.app, "legal_acceptances", map[string]any{
+			"user": admin.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
 	adminToken, err := admin.NewAuthToken()
 	if err != nil {
 		t.Fatal(err)
 	}
+	recordCompanyStepUp(t, env.app, adminToken)
 	req := httptest.NewRequest(http.MethodGet, "/api/lineledger/companies/cedar-ridge-holdings/settings", nil)
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	res := httptest.NewRecorder()
 	env.mux.ServeHTTP(res, req)
-	if res.Code != http.StatusForbidden {
+	if res.Code != http.StatusOK {
 		t.Fatalf("admin settings read status = %d: %s", res.Code, res.Body)
+	}
+	var adminSettings map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &adminSettings); err != nil {
+		t.Fatal(err)
+	}
+	adminUpdated, _ := adminSettings["updated"].(string)
+	req = httptest.NewRequest(http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/settings",
+		strings.NewReader(`{"features_inventory":true,"expected_updated":"`+adminUpdated+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("admin settings write status = %d: %s", res.Code, res.Body)
+	}
+	// The AI-write switch stays Owner-only, in both directions, through the
+	// route and the service.
+	setWrites := func(enabled bool) {
+		t.Helper()
+		record, err := env.app.FindRecordById("companies", created["id"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored := map[string]any{}
+		_ = record.UnmarshalJSONField("settings", &stored)
+		stored["mcp"] = map[string]any{"agentic_writes": enabled}
+		record.Set("settings", stored)
+		if err := env.app.Save(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adminPrincipal, err := env.policy.ResolvePrincipal(env.app, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerPrincipal, err := env.policy.ResolvePrincipal(env.app, env.staff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range []bool{false, true} {
+		setWrites(stored)
+		flipped := !stored
+		if _, err := env.service.UpdateSettings(context.Background(), adminPrincipal, "cedar-ridge-holdings",
+			companies.UpdateInput{AgenticWrites: &flipped}, nil); !errors.Is(err, access.ErrPermissionDenied) {
+			t.Fatalf("admin AI switch %t -> %t error = %v, want permission denied", stored, flipped, err)
+		}
+		if _, err := env.service.UpdateSettings(context.Background(), adminPrincipal, "cedar-ridge-holdings",
+			companies.UpdateInput{AgenticWrites: &stored}, nil); errors.Is(err, access.ErrPermissionDenied) {
+			t.Fatalf("admin resending the stored AI switch was refused")
+		}
+	}
+	off := false
+	current, err := env.service.GetSettings(context.Background(), ownerPrincipal, "cedar-ridge-holdings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.UpdateSettings(context.Background(), ownerPrincipal, "cedar-ridge-holdings",
+		companies.UpdateInput{AgenticWrites: &off, ExpectedUpdated: current.Updated}, nil); err != nil {
+		t.Fatalf("owner AI switch off: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/settings", strings.NewReader(`{"agentic_writes":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("admin AI switch status = %d: %s", res.Code, res.Body)
+	}
+	// An admin can invite, but never an owner.
+	req = httptest.NewRequest(http.MethodPost, "/api/lineledger/companies/cedar-ridge-holdings/invitations",
+		strings.NewReader(`{"email":"new-owner@example.test","role":"owner"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code < 400 {
+		t.Fatalf("admin invited an owner: %d: %s", res.Code, res.Body)
+	}
+	// Member management stays Owner-only.
+	req = httptest.NewRequest(http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/members/"+admin.Id,
+		strings.NewReader(`{"role":"accountant"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("admin member update status = %d: %s", res.Code, res.Body)
+	}
+
+	// A custom member with Settings may view the page but not save it; the
+	// read-only flag is part of the payload so the Vue hides its controls.
+	custom := saveJournalRouteRecord(t, env.app, "users", map[string]any{
+		"name": "Custom Settings", "email": "custom-settings@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, env.app, "company_members", map[string]any{
+		"company": created["id"].(string), "user": custom.Id, "role": string(auth.RoleCustom),
+		"sections": []string{string(auth.SectionSettings)}, "active": true,
+	})
+	for _, doc := range access.DefaultOptions().RequiredLegalDocs {
+		saveJournalRouteRecord(t, env.app, "legal_acceptances", map[string]any{
+			"user": custom.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	customToken, err := custom.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordCompanyStepUp(t, env.app, customToken)
+	req = httptest.NewRequest(http.MethodGet, "/api/lineledger/companies/cedar-ridge-holdings/settings", nil)
+	req.Header.Set("Authorization", "Bearer "+customToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("custom settings read status = %d: %s", res.Code, res.Body)
+	}
+	var customSettings map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &customSettings); err != nil || customSettings["can_write"] != false {
+		t.Fatalf("custom settings can_write = %#v", customSettings["can_write"])
+	}
+	// The service layer enforces company:update even if a handler forgets it.
+	customPrincipal, err := env.policy.ResolvePrincipal(env.app, custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	customName := "Custom Edit"
+	if _, err := env.service.UpdateSettings(context.Background(), customPrincipal, "cedar-ridge-holdings",
+		companies.UpdateInput{Name: &customName}, nil); !errors.Is(err, access.ErrPermissionDenied) {
+		t.Fatalf("custom service settings write error = %v, want permission denied", err)
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/settings",
+		strings.NewReader(`{"name":"Custom Edit"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+customToken)
+	res = httptest.NewRecorder()
+	env.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("custom settings write status = %d: %s", res.Code, res.Body)
 	}
 }
 

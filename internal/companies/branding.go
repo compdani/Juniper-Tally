@@ -13,6 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 )
 
 // Branding logo kinds. "logo" is the workspace mark; "document_logo" is the
@@ -62,7 +63,7 @@ func (s *Service) UpdateBranding(ctx context.Context, actor *access.Principal, s
 	}
 	var settings Settings
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsWriteAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -86,6 +87,7 @@ func (s *Service) UpdateBranding(ctx context.Context, actor *access.Principal, s
 			}
 		}
 		settings = companySettingsView(txApp, company)
+		settings.CanWrite = tenant.Principal.HasPermission(auth.PermUpdateCompany)
 		return nil
 	})
 	return settings, err
@@ -116,7 +118,7 @@ func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principa
 
 	var settings Settings
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsWriteAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -142,6 +144,7 @@ func (s *Service) UploadBrandingLogo(ctx context.Context, actor *access.Principa
 			}
 		}
 		settings = companySettingsView(txApp, company)
+		settings.CanWrite = tenant.Principal.HasPermission(auth.PermUpdateCompany)
 		return nil
 	})
 	return settings, err
@@ -162,7 +165,7 @@ func (s *Service) DeleteBrandingLogo(ctx context.Context, actor *access.Principa
 	}
 	var settings Settings
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsWriteAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -184,6 +187,7 @@ func (s *Service) DeleteBrandingLogo(ctx context.Context, actor *access.Principa
 			}
 		}
 		settings = companySettingsView(txApp, company)
+		settings.CanWrite = tenant.Principal.HasPermission(auth.PermUpdateCompany)
 		return nil
 	})
 	return settings, err

@@ -182,6 +182,7 @@ export interface CompanySettings extends CompanyView {
   cheque_offset_x?: number | null
   cheque_offset_y?: number | null
   sections?: Record<string, boolean>
+  can_write?: boolean
   brand_name?: string
   brand_initials?: string
   brand_text_color?: string

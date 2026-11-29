@@ -49,10 +49,26 @@ type recurringDocumentView struct {
 	Updated     string `json:"updated"`
 }
 
+// recurringDocumentSections are the two sections that reach Laravel's shared
+// recurring page. Section::forRouteName maps recurring.* to both, and
+// EnsureSectionAccess grants the page when the member can reach either; the
+// form itself then lets that member create an invoice or a bill schedule.
+var recurringDocumentSections = []auth.Section{auth.SectionCustomers, auth.SectionVendors}
+
+func recurringDocumentAuthOptions() access.CompanyAuthOptions {
+	return access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AnySection:       recurringDocumentSections,
+	}
+}
+
 func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
 	const listPath = APIPrefix + "/companies/{slug}/recurring-documents"
 	r.GET(listPath, func(e *core.RequestEvent) error {
 		return listRecurringDocuments(e, policy)
+	})
+	r.GET(listPath+"/options", func(e *core.RequestEvent) error {
+		return recurringDocumentOptions(e, policy)
 	})
 	const path = APIPrefix + "/companies/{slug}/recurring-documents/{kind}"
 	r.GET(path, func(e *core.RequestEvent) error {
@@ -118,7 +134,7 @@ func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 // schedules in one list, active first and then next run date, with an optional
 // type filter and 25-row pages. Hidden documents never appear.
 func listRecurringDocuments(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeAnySectionRoute(e, policy, auth.SectionCustomers, auth.SectionVendors)
+	tenant, err := authorizeRecurringDocumentTenant(e, policy)
 	if err != nil {
 		return err
 	}
@@ -162,11 +178,189 @@ func authorizeRecurringDocument(e *core.RequestEvent, policy *access.Access) (*a
 	default:
 		return nil, "", "", e.NotFoundError("The requested recurring document type wasn't found.", nil)
 	}
-	tenant, err := authorizeSectionRoute(e, policy, section)
+	tenant, err := authorizeRecurringDocumentTenant(e, policy)
 	if err != nil {
 		return nil, "", "", err
 	}
 	return tenant, kind, section, nil
+}
+
+// authorizeRecurringDocumentTenant mirrors Laravel's route pair: access is
+// granted by Customers OR Vendors, but both sections must be enabled
+// platform-wide because EnsureSectionEnabled aborts unless every section
+// mapped to recurring.* is on.
+func authorizeRecurringDocumentTenant(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+	tenant, err := authorizeAnySectionRoute(e, policy, recurringDocumentSections...)
+	if err != nil {
+		return nil, err
+	}
+	for _, section := range recurringDocumentSections {
+		enabled, err := access.SectionEnabled(e.App, tenant.Company, section)
+		if err != nil {
+			return nil, e.InternalServerError("Couldn't check whether recurring documents are available.", err)
+		}
+		if !enabled {
+			return nil, e.NotFoundError("The requested route wasn't found.", nil)
+		}
+	}
+	return tenant, nil
+}
+
+// recurringDocumentOptions returns the same server-side option queries
+// Laravel's recurring form runs: contacts in either role, every account, item,
+// tax code, payment term, classification, location and fund in the company.
+// The page is open to Customers OR Vendors, and its Livewire component queries
+// these models directly, so a one-section member can fill either schedule.
+func recurringDocumentOptions(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeRecurringDocumentTenant(e, policy)
+	if err != nil {
+		return err
+	}
+	kind := strings.TrimSpace(e.Request.URL.Query().Get("kind"))
+	if kind == "" {
+		kind = "invoice"
+	}
+	if kind != "invoice" && kind != "bill" {
+		return e.BadRequestError("Choose invoice or bill schedules.", nil)
+	}
+	company := tenant.Company.Id
+
+	type contactOption struct {
+		ID          int64  `db:"id" json:"id"`
+		DisplayName string `db:"display_name" json:"display_name"`
+		IsCustomer  bool   `db:"is_customer" json:"is_customer"`
+		IsVendor    bool   `db:"is_vendor" json:"is_vendor"`
+	}
+	type accountOption struct {
+		ID               int64  `db:"id" json:"id"`
+		Code             string `db:"code" json:"code"`
+		Name             string `db:"name" json:"name"`
+		Type             string `db:"type" json:"type"`
+		Subtype          string `db:"subtype" json:"subtype"`
+		DefaultTaxCodeID int64  `db:"default_tax_code_id" json:"default_tax_code_id"`
+		IsActive         bool   `db:"is_active" json:"is_active"`
+	}
+	type itemOption struct {
+		ID                      int64  `db:"id" json:"id"`
+		Name                    string `db:"name" json:"name"`
+		SKU                     string `db:"sku" json:"sku"`
+		Description             string `db:"description" json:"description"`
+		IncomeAccountID         int64  `db:"income_account_id" json:"income_account_id"`
+		ExpenseAccountID        int64  `db:"expense_account_id" json:"expense_account_id"`
+		DefaultPriceCents       int64  `db:"default_price_cents" json:"default_price_cents"`
+		DefaultTaxCodeID        int64  `db:"default_tax_code_id" json:"default_tax_code_id"`
+		DefaultSecondaryTaxCode int64  `db:"default_secondary_tax_code_id" json:"default_secondary_tax_code_id"`
+		IsActive                bool   `db:"is_active" json:"is_active"`
+	}
+	type taxCodeOption struct {
+		ID            int64  `db:"id" json:"id"`
+		Code          string `db:"code" json:"code"`
+		Name          string `db:"name" json:"name"`
+		Rate          string `db:"rate" json:"rate"`
+		AppliesTo     string `db:"applies_to" json:"applies_to"`
+		IsRecoverable bool   `db:"is_recoverable" json:"is_recoverable"`
+		IsActive      bool   `db:"is_active" json:"is_active"`
+	}
+	type termOption struct {
+		ID       int64  `db:"id" json:"id"`
+		Name     string `db:"name" json:"name"`
+		Days     int64  `db:"days" json:"days"`
+		IsActive bool   `db:"is_active" json:"is_active"`
+	}
+	type namedOption struct {
+		ID       int64  `db:"id" json:"id"`
+		Name     string `db:"name" json:"name"`
+		IsActive bool   `db:"is_active" json:"is_active"`
+	}
+
+	query := func(target any, sql string) error {
+		return e.App.DB().NewQuery(sql).Bind(dbx.Params{"company": company, "kind": kind}).
+			WithContext(e.Request.Context()).All(target)
+	}
+
+	var contacts []contactOption
+	if err := query(&contacts, `
+		SELECT public_id AS id, display_name, COALESCE(is_customer, 0) AS is_customer, COALESCE(is_vendor, 0) AS is_vendor
+		FROM contacts
+		WHERE company = {:company} AND deleted_at = '' AND is_active = 1
+		  AND (is_customer = 1 OR is_vendor = 1)
+		ORDER BY display_name COLLATE NOCASE ASC, public_id ASC`); err != nil {
+		return e.InternalServerError("Couldn't load contact options.", err)
+	}
+	var accounts []accountOption
+	if err := query(&accounts, `
+		SELECT public_id AS id, code, name, type, subtype, COALESCE(is_active, 0) AS is_active,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = accounts.default_tax_code), 0) AS default_tax_code_id
+		FROM accounts
+		WHERE company = {:company} AND deleted_at = ''
+		ORDER BY code ASC, public_id ASC`); err != nil {
+		return e.InternalServerError("Couldn't load account options.", err)
+	}
+	var items []itemOption
+	if err := query(&items, `
+		SELECT public_id AS id, name, COALESCE(sku, '') AS sku, COALESCE(description, '') AS description, default_price_cents,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = items.income_account), 0) AS income_account_id,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = items.expense_account), 0) AS expense_account_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = items.default_tax_code), 0) AS default_tax_code_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = items.default_secondary_tax_code), 0) AS default_secondary_tax_code_id,
+		       is_active
+		FROM items
+		WHERE company = {:company} AND deleted_at = '' AND is_active = 1
+		ORDER BY name COLLATE NOCASE ASC, public_id ASC`); err != nil {
+		return e.InternalServerError("Couldn't load item options.", err)
+	}
+	var taxCodes []taxCodeOption
+	if err := query(&taxCodes, `
+		SELECT public_id AS id, code, name, rate, COALESCE(applies_to, 'both') AS applies_to, is_recoverable, is_active
+		FROM tax_codes
+		WHERE company = {:company}
+		ORDER BY code ASC, public_id ASC`); err != nil {
+		return e.InternalServerError("Couldn't load tax code options.", err)
+	}
+	var terms []termOption
+	if err := query(&terms, `
+		SELECT public_id AS id, name, days, COALESCE(is_active, 0) AS is_active
+		FROM payment_terms
+		WHERE company = {:company} AND is_active = 1
+		ORDER BY days ASC, public_id ASC`); err != nil {
+		return e.InternalServerError("Couldn't load payment terms.", err)
+	}
+	loadNamed := func(table, message string) ([]namedOption, error) {
+		var rows []namedOption
+		if err := query(&rows, `
+			SELECT public_id AS id, name, COALESCE(is_active, 0) AS is_active
+			FROM `+table+`
+			WHERE company = {:company}
+			ORDER BY name COLLATE NOCASE ASC, public_id ASC`); err != nil {
+			return nil, e.InternalServerError(message, err)
+		}
+		return rows, nil
+	}
+	classes, err := loadNamed("classifications", "Couldn't load class options.")
+	if err != nil {
+		return err
+	}
+	locations, err := loadNamed("locations", "Couldn't load location options.")
+	if err != nil {
+		return err
+	}
+	funds, err := loadNamed("funds", "Couldn't load fund options.")
+	if err != nil {
+		return err
+	}
+
+	e.Response.Header().Set("Cache-Control", "no-store")
+	return e.JSON(http.StatusOK, map[string]any{
+		"kind":            kind,
+		"contacts":        contacts,
+		"accounts":        accounts,
+		"items":           items,
+		"tax_codes":       taxCodes,
+		"payment_terms":   terms,
+		"classifications": classes,
+		"locations":       locations,
+		"funds":           funds,
+	})
 }
 
 func recurringDocumentError(e *core.RequestEvent, err error) error {
@@ -212,7 +406,7 @@ func recurringDocumentProjection(app core.App, row *core.Record) (recurringDocum
 }
 
 func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method string) error {
-	tenant, kind, section, err := authorizeRecurringDocument(e, policy)
+	tenant, kind, _, err := authorizeRecurringDocument(e, policy)
 	if err != nil {
 		return err
 	}
@@ -225,7 +419,7 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 	company := tenant.Company.Id
 	var view recurringDocumentView
 	err = e.App.RunInTransaction(func(tx core.App) error {
-		if _, err := policy.AuthorizeSection(tx, tenant.Principal, tenant.Company.GetString("slug"), section); err != nil {
+		if _, err := policy.AuthorizeInTx(tx, tenant.Principal, tenant.Company.Id, recurringDocumentAuthOptions()); err != nil {
 			return err
 		}
 		var row *core.Record
@@ -364,14 +558,14 @@ func listRecurringDocumentGenerated(e *core.RequestEvent, policy *access.Access)
 }
 
 func generateRecurringDocumentNow(e *core.RequestEvent, policy *access.Access) error {
-	tenant, _, section, err := authorizeRecurringDocument(e, policy)
+	tenant, _, _, err := authorizeRecurringDocument(e, policy)
 	if err != nil {
 		return err
 	}
 	var generated maintenance.GeneratedRecurring
 	var item recurringDocumentView
 	err = e.App.RunInTransaction(func(tx core.App) error {
-		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), section); err != nil {
+		if _, err := policy.AuthorizeInTx(tx, tenant.Principal, tenant.Company.Id, recurringDocumentAuthOptions()); err != nil {
 			return err
 		}
 		row, finish, err := recurringDocumentRecord(e, tx, tenant)
@@ -402,13 +596,13 @@ func generateRecurringDocumentNow(e *core.RequestEvent, policy *access.Access) e
 }
 
 func setRecurringDocumentActive(e *core.RequestEvent, policy *access.Access, active bool) error {
-	tenant, _, section, err := authorizeRecurringDocument(e, policy)
+	tenant, _, _, err := authorizeRecurringDocument(e, policy)
 	if err != nil {
 		return err
 	}
 	var item recurringDocumentView
 	err = e.App.RunInTransaction(func(tx core.App) error {
-		if _, err := policy.AuthorizeSection(tx, tenant.Principal, e.Request.PathValue("slug"), section); err != nil {
+		if _, err := policy.AuthorizeInTx(tx, tenant.Principal, tenant.Company.Id, recurringDocumentAuthOptions()); err != nil {
 			return err
 		}
 		row, finish, err := recurringDocumentRecord(e, tx, tenant)

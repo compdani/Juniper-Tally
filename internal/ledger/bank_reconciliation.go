@@ -527,6 +527,22 @@ type resolvedAdjustment struct {
 	account *core.Record
 }
 
+// BeginBankReconciliationInTx opens the reconciliation in the caller's
+// transaction so the staff handler can attach the dropped statement in the
+// same commit. The caller must have authorized the tenant first; the service
+// re-authorizes against txApp anyway.
+func (s *Service) BeginBankReconciliationInTx(
+	txApp core.App,
+	actor *access.Principal,
+	companyID string,
+	input BankReconciliationBeginInput,
+) (BankReconciliationResult, error) {
+	if s == nil || txApp == nil || s.authorizer == nil {
+		return BankReconciliationResult{}, access.ErrInvalidActor
+	}
+	return s.beginBankReconciliationInTx(txApp, actor, companyID, input)
+}
+
 func (s *Service) beginBankReconciliationInTx(
 	txApp core.App,
 	actor *access.Principal,

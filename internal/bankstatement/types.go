@@ -1,6 +1,7 @@
 package bankstatement
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -464,6 +465,9 @@ type ParseOptions struct {
 	Mapping      *ColumnMapping
 	HomeCurrency string
 	Limits       Limits
+	// Context bounds long-running work such as the pdftotext process. A nil
+	// context behaves like context.Background().
+	Context context.Context
 }
 
 // StatementMetadata holds statement-level header facts extracted by

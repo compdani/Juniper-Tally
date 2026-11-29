@@ -75,12 +75,36 @@ const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
 const documents = ref<RecurringDocument[]>([])
 const detail = ref<RecurringDocument | null>(null)
 const generated = ref<RecurringGeneratedDocument[]>([])
-const accounts = ref<AccountSummary[]>([])
-const contacts = ref<ContactRecord[]>([])
+type AccountChoice = Pick<
+  AccountSummary,
+  'id' | 'code' | 'name' | 'type' | 'subtype' | 'active' | 'default_tax_code_id'
+>
+type ContactChoice = Pick<ContactRecord, 'id' | 'display_name' | 'is_customer' | 'is_vendor'>
+type ItemChoice = Pick<
+  ItemResult,
+  | 'id'
+  | 'name'
+  | 'sku'
+  | 'description'
+  | 'income_account_id'
+  | 'expense_account_id'
+  | 'default_price_cents'
+  | 'default_tax_code_id'
+  | 'default_secondary_tax_code_id'
+>
+type TaxCodeChoice = Pick<
+  TaxCodeRow,
+  'id' | 'code' | 'name' | 'rate' | 'applies_to' | 'is_active' | 'is_recoverable'
+>
+type TermChoice = Pick<PaymentTermRow, 'id' | 'name' | 'days' | 'is_active'>
+
+const accounts = ref<AccountChoice[]>([])
+const contacts = ref<ContactChoice[]>([])
 const loadedRoles = new Set<string>()
-const items = ref<ItemResult[]>([])
-const taxCodes = ref<TaxCodeRow[]>([])
-const terms = ref<PaymentTermRow[]>([])
+const items = ref<ItemChoice[]>([])
+const taxCodes = ref<TaxCodeChoice[]>([])
+const terms = ref<TermChoice[]>([])
+let optionsLoadedFor = ''
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -396,6 +420,60 @@ const totals = computed(() => {
   return { subtotal, tax, total: subtotal + tax }
 })
 
+async function loadDocumentOptions(targetKind: RecurringDocumentKind = kind.value): Promise<boolean> {
+  if (!api.documentOptions || optionsLoadedFor === targetKind) {
+    return optionsLoadedFor === targetKind
+  }
+  try {
+    const options = await api.documentOptions(slug.value, targetKind)
+    accounts.value = options.accounts.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      type: row.type,
+      subtype: row.subtype,
+      default_tax_code_id: row.default_tax_code_id,
+      active: row.is_active,
+    }))
+    items.value = options.items.map((row) => ({
+      id: row.id,
+      name: row.name,
+      sku: row.sku,
+      description: row.description,
+      income_account_id: row.income_account_id,
+      expense_account_id: row.expense_account_id,
+      default_price_cents: row.default_price_cents,
+      default_tax_code_id: row.default_tax_code_id,
+      default_secondary_tax_code_id: row.default_secondary_tax_code_id,
+    }))
+    taxCodes.value = options.tax_codes.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      rate: row.rate,
+      applies_to: row.applies_to as TaxCodeChoice['applies_to'],
+      is_active: row.is_active,
+      is_recoverable: row.is_recoverable,
+    }))
+    terms.value = options.payment_terms
+    contacts.value = options.contacts.map((row) => ({
+      id: row.id,
+      display_name: row.display_name,
+      is_customer: row.is_customer,
+      is_vendor: row.is_vendor,
+    }))
+    classOptions.value = options.classifications
+    locationOptions.value = options.locations
+    fundOptions.value = options.funds
+    loadedRoles.add('customer')
+    loadedRoles.add('vendor')
+    optionsLoadedFor = targetKind
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function loadAccounts(): Promise<void> {
   if (accounts.value.length) return
   try {
@@ -475,7 +553,9 @@ async function loadList(): Promise<void> {
     const response = await api.listAllDocuments(slug.value, { type: filter.value, page: listPage.value })
     documents.value = response.items
     listMeta.value = response.meta ?? null
-    await Promise.all([loadAccounts(), loadContacts('customer'), loadContacts('vendor')])
+    if (!(await loadDocumentOptions())) {
+      await Promise.all([loadAccounts(), loadContacts('customer'), loadContacts('vendor')])
+    }
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -531,12 +611,14 @@ async function loadDetail(id: string): Promise<void> {
     } else {
       generated.value = []
     }
-    await Promise.all([
-      loadAccounts(),
-      loadItems(),
-      loadReference(),
-      loadContacts(record.document_type === 'bill' ? 'vendor' : 'customer'),
-    ])
+    if (!(await loadDocumentOptions(record.document_type))) {
+      await Promise.all([
+        loadAccounts(),
+        loadItems(),
+        loadReference(),
+        loadContacts(record.document_type === 'bill' ? 'vendor' : 'customer'),
+      ])
+    }
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -820,12 +902,14 @@ async function syncFromRoute(): Promise<void> {
     resetForm()
     detail.value = null
     loading.value = false
-    await Promise.all([
-      loadAccounts(),
-      loadItems(),
-      loadReference(),
-      loadContacts(kind.value === 'bill' ? 'vendor' : 'customer'),
-    ])
+    if (!(await loadDocumentOptions())) {
+      await Promise.all([
+        loadAccounts(),
+        loadItems(),
+        loadReference(),
+        loadContacts(kind.value === 'bill' ? 'vendor' : 'customer'),
+      ])
+    }
     return
   }
   if (mode.value === 'edit' || mode.value === 'show') {

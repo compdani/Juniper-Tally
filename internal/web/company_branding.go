@@ -39,7 +39,7 @@ func registerCompanyBrandingRoutes(r *router.Router[*core.RequestEvent], policy 
 
 func getCompanyBranding(e *core.RequestEvent, policy *access.Access, service *companies.Service) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsReadAuthOptions)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func getCompanyBranding(e *core.RequestEvent, policy *access.Access, service *co
 
 func updateCompanyBranding(e *core.RequestEvent, policy *access.Access, service *companies.Service) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsWriteAuthOptions)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func uploadCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 	if kind != companies.BrandingLogo && kind != companies.BrandingDocumentLogo {
 		return e.NotFoundError("The requested logo wasn't found.", nil)
 	}
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsWriteAuthOptions)
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func deleteCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 	if kind != companies.BrandingLogo && kind != companies.BrandingDocumentLogo {
 		return e.NotFoundError("The requested logo wasn't found.", nil)
 	}
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsWriteAuthOptions)
 	if err != nil {
 		return err
 	}

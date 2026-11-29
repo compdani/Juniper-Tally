@@ -36,6 +36,14 @@ export const bankReconciliationMessages = {
     reconcileActionViewDetail: 'View',
 
     reconcileBeginHeading: 'Begin reconciliation',
+    reconcileStatementDrop: 'Drop your statement to auto-fill',
+    reconcileStatementDropHint:
+      'PDF or OFX/QFX — reads the ending balance and date. Both stay editable.',
+    reconcileStatementReading: 'Reading statement…',
+    reconcileStatementFilled: 'Filled from your statement — please verify the values.',
+    reconcileStatementUnreadable:
+      "Couldn't read the balance automatically — enter it manually.",
+    reconcileStatementUnsupported: 'Drop a PDF or OFX/QFX statement to auto-fill.',
     reconcileBeginIntro:
       'Enter the ending balance from your bank statement, plus any service charges or interest earned.',
     reconcileEditHeading: 'Edit reconciliation details',

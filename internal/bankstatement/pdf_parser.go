@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +20,12 @@ const (
 	// DefaultMaxPDFTextBytes bounds extracted text before structuring. A
 	// 20 MiB statement PDF cannot legitimately expand beyond this.
 	DefaultMaxPDFTextBytes int64 = 16 << 20
+
+	// DefaultMaxPDFPages bounds the pages pdftotext renders. A hostile PDF
+	// with a million empty pages would otherwise spend the whole process
+	// timeout before extraction fails; 200 pages is far beyond a bank
+	// statement and keeps the reconciliation metadata call responsive.
+	DefaultMaxPDFPages = 200
 )
 
 // PDFTextExtractor turns a statement PDF into its plain-text layer. The
@@ -37,6 +44,7 @@ type PdftotextExtractor struct {
 	Binary         string
 	Timeout        time.Duration
 	MaxOutputBytes int64
+	MaxPages       int
 }
 
 // Available reports whether a pdftotext executable can be resolved.
@@ -89,11 +97,16 @@ func (x PdftotextExtractor) Extract(ctx context.Context, path string) (string, e
 	if maxOutput <= 0 {
 		maxOutput = DefaultMaxPDFTextBytes
 	}
+	maxPages := x.MaxPages
+	if maxPages <= 0 {
+		maxPages = DefaultMaxPDFPages
+	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, binary, "-layout", "-nopgbrk", path, "-")
+	cmd := exec.CommandContext(runCtx, binary, "-layout", "-nopgbrk",
+		"-l", strconv.Itoa(maxPages), path, "-")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrPDFUnreadable, err)
@@ -178,7 +191,7 @@ func (p PDFParser) Sniff(r io.Reader, format Format) (StatementProbe, error) {
 	if !looksLikePDF(raw) {
 		return StatementProbe{}, ErrMalformedPDF
 	}
-	if _, err := p.extractText(raw); err != nil {
+	if _, err := p.extractText(context.Background(), raw); err != nil {
 		return StatementProbe{}, err
 	}
 	return StatementProbe{Format: format, NeedsMapping: false}, nil
@@ -205,7 +218,7 @@ func (p PDFParser) Parse(r io.Reader, format Format, opts ParseOptions) (ParsedS
 		return ParsedStatement{}, ErrMalformedPDF
 	}
 
-	text, err := p.extractText(raw)
+	text, err := p.extractText(opts.Context, raw)
 	if err != nil {
 		return ParsedStatement{}, err
 	}
@@ -233,7 +246,7 @@ func (p PDFParser) Parse(r io.Reader, format Format, opts ParseOptions) (ParsedS
 	return statement, nil
 }
 
-func (p PDFParser) extractText(raw []byte) (string, error) {
+func (p PDFParser) extractText(ctx context.Context, raw []byte) (string, error) {
 	extractor := p.Extractor
 	if extractor == nil {
 		extractor = PdftotextExtractor{}
@@ -252,7 +265,10 @@ func (p PDFParser) extractText(raw []byte) (string, error) {
 		return "", fmt.Errorf("%w: close scratch PDF: %v", ErrPDFUnreadable, err)
 	}
 
-	return extractor.Extract(context.Background(), name)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return extractor.Extract(ctx, name)
 }
 
 func looksLikePDF(raw []byte) bool {

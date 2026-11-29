@@ -119,7 +119,7 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return access.ToAPIError(e, err)
 		}
 		// Membership and role first: a non-member learns nothing from the step-up.
-		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyOwnerAuthOptions); err != nil {
 			return access.ToAPIError(e, err)
 		}
 		// Laravel keeps the danger zone behind the two-factor step-up.
@@ -161,7 +161,7 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if err != nil {
 			return access.ToAPIError(e, err)
 		}
-		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companySettingsReadAuthOptions); err != nil {
 			return access.ToAPIError(e, err)
 		}
 		if err := requireCompanyTwoFactor(e); err != nil {
@@ -180,7 +180,7 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if err != nil {
 			return access.ToAPIError(e, err)
 		}
-		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions); err != nil {
+		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companySettingsWriteAuthOptions); err != nil {
 			return access.ToAPIError(e, err)
 		}
 		if err := requireCompanyTwoFactor(e); err != nil {

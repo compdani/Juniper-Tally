@@ -25,15 +25,47 @@ const (
 	companyInvitationPath  = companyInvitationsPath + "/{id}"
 )
 
-// companyAdminAuthOptions mirrors the owner-only company settings gate. Laravel
-// gates company update, member update/removal and invitation management through
-// CompanyPolicy; only Owner holds member:update, member:remove and
-// company:update, so the members and invitation tabs share the settings gate.
-var companyAdminAuthOptions = access.CompanyAuthOptions{
-	AllowedAudiences: []access.ActorKind{access.ActorStaff},
-	MinRole:          auth.RoleOwner,
-	AllSections:      []auth.Section{auth.SectionSettings},
-}
+// The company settings page is one route in Laravel, but its buttons are gated
+// by different CompanyPolicy abilities. Settings members may view it; Owner and
+// Admin hold company:update; only Owner holds member:update/remove; Owner and
+// Admin hold invitation:create/cancel; only Owner holds company:delete.
+var (
+	companySettingsReadAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AllSections:      []auth.Section{auth.SectionSettings},
+	}
+	companySettingsWriteAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermUpdateCompany,
+	}
+	companyMemberWriteAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermUpdateMember,
+	}
+	companyMemberRemoveAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermRemoveMember,
+	}
+	companyInvitationCreateAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermCreateInvitation,
+	}
+	companyInvitationCancelAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermCancelInvitation,
+	}
+	companyOwnerAuthOptions = access.CompanyAuthOptions{
+		AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+		MinRole:            auth.RoleOwner,
+		AllSections:        []auth.Section{auth.SectionSettings},
+		RequiredPermission: auth.PermDeleteCompany,
+	}
+)
 
 type memberView struct {
 	UserID          string   `json:"user_id"`
@@ -85,7 +117,7 @@ func registerCompanyMemberRoutes(r *router.Router[*core.RequestEvent], policy *a
 
 func listCompanyMembers(e *core.RequestEvent, policy *access.Access) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsReadAuthOptions)
 	if err != nil {
 		return err
 	}
@@ -105,7 +137,7 @@ func updateCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+	if _, err := authorizeCompanyTx(e.App, policy, actor, e.Request.PathValue("slug"), companyMemberWriteAuthOptions); err != nil {
 		return access.ToAPIError(e, err)
 	}
 	if err := requireCompanyTwoFactor(e); err != nil {
@@ -124,7 +156,7 @@ func updateCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 	}
 	var change *auth.MemberChange
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
+		tenant, err := authorizeCompanyTx(txApp, policy, actor, e.Request.PathValue("slug"), companyMemberWriteAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -160,14 +192,14 @@ func removeCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+	if _, err := authorizeCompanyTx(e.App, policy, actor, e.Request.PathValue("slug"), companyMemberRemoveAuthOptions); err != nil {
 		return access.ToAPIError(e, err)
 	}
 	if err := requireCompanyTwoFactor(e); err != nil {
 		return companyStepUpError(e, err)
 	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
+		tenant, err := authorizeCompanyTx(txApp, policy, actor, e.Request.PathValue("slug"), companyMemberRemoveAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -191,7 +223,7 @@ func removeCompanyMember(e *core.RequestEvent, policy *access.Access, service *c
 
 func listCompanyInvitations(e *core.RequestEvent, policy *access.Access) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	tenant, err := authorizeCompanyAdmin(e, policy)
+	tenant, err := authorizeCompany(e, policy, companySettingsReadAuthOptions)
 	if err != nil {
 		return err
 	}
@@ -211,7 +243,7 @@ func createCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+	if _, err := authorizeCompanyTx(e.App, policy, actor, e.Request.PathValue("slug"), companyInvitationCreateAuthOptions); err != nil {
 		return access.ToAPIError(e, err)
 	}
 	if err := requireCompanyTwoFactor(e); err != nil {
@@ -236,7 +268,7 @@ func createCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 
 	var created *auth.CreatedInvitation
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
+		tenant, err := authorizeCompanyTx(txApp, policy, actor, e.Request.PathValue("slug"), companyInvitationCreateAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -281,7 +313,7 @@ func resendCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+	if _, err := authorizeCompanyTx(e.App, policy, actor, e.Request.PathValue("slug"), companyInvitationCreateAuthOptions); err != nil {
 		return access.ToAPIError(e, err)
 	}
 	if err := requireCompanyTwoFactor(e); err != nil {
@@ -289,7 +321,7 @@ func resendCompanyInvitation(e *core.RequestEvent, policy *access.Access, servic
 	}
 	var created *auth.CreatedInvitation
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
+		tenant, err := authorizeCompanyTx(txApp, policy, actor, e.Request.PathValue("slug"), companyInvitationCreateAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -326,14 +358,14 @@ func revokeCompanyInvitation(e *core.RequestEvent, policy *access.Access) error 
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if _, err := authorizeCompanyAdminTx(e.App, policy, actor, e.Request.PathValue("slug")); err != nil {
+	if _, err := authorizeCompanyTx(e.App, policy, actor, e.Request.PathValue("slug"), companyInvitationCancelAuthOptions); err != nil {
 		return access.ToAPIError(e, err)
 	}
 	if err := requireCompanyTwoFactor(e); err != nil {
 		return companyStepUpError(e, err)
 	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		tenant, err := authorizeCompanyAdminTx(txApp, policy, actor, e.Request.PathValue("slug"))
+		tenant, err := authorizeCompanyTx(txApp, policy, actor, e.Request.PathValue("slug"), companyInvitationCancelAuthOptions)
 		if err != nil {
 			return err
 		}
@@ -359,20 +391,20 @@ func revokeCompanyInvitation(e *core.RequestEvent, policy *access.Access) error 
 	return e.NoContent(http.StatusNoContent)
 }
 
-func authorizeCompanyAdmin(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+func authorizeCompany(e *core.RequestEvent, policy *access.Access, options access.CompanyAuthOptions) (*access.AuthorizedTenant, error) {
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
 		return nil, access.ToAPIError(e, err)
 	}
-	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), companyAdminAuthOptions)
+	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), options)
 	if err != nil {
 		return nil, access.ToAPIError(e, err)
 	}
 	return tenant, nil
 }
 
-func authorizeCompanyAdminTx(app core.App, policy *access.Access, actor *access.Principal, slug string) (*access.AuthorizedTenant, error) {
-	return policy.AuthorizeCompanyBySlug(app, actor, slug, companyAdminAuthOptions)
+func authorizeCompanyTx(app core.App, policy *access.Access, actor *access.Principal, slug string, options access.CompanyAuthOptions) (*access.AuthorizedTenant, error) {
+	return policy.AuthorizeCompanyBySlug(app, actor, slug, options)
 }
 
 func companyMemberViews(app core.App, company *core.Record) ([]memberView, error) {

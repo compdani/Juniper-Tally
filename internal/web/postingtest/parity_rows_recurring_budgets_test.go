@@ -33,7 +33,6 @@ func TestParityRowsRecurringDocuments(t *testing.T) {
 		e.do(http.MethodPost, base, `{"frequency":"monthly","day_anchor":"last_day","start_date":"2026-09-02",
 			"end_type":"never","automation_mode":"draft","contact_id":6001,"lines":[]}`,
 			e.customersTok, http.StatusUnprocessableEntity)
-		e.do(http.MethodPost, base, input(6001, 200), e.vendorsTok, http.StatusForbidden)
 	})
 
 	t.Run("web.recurring.index", func(t *testing.T) {
@@ -86,7 +85,7 @@ func TestParityRowsRecurringDocuments(t *testing.T) {
 			t.Fatalf("recurring page past end = %+v", list)
 		}
 		e.do(http.MethodGet, e.base("other-parity")+"/recurring-documents", "", e.customersTok, http.StatusNotFound)
-		e.do(http.MethodGet, base, "", e.vendorsTok, http.StatusForbidden)
+		e.do(http.MethodGet, base, "", e.vendorsTok, http.StatusOK)
 	})
 
 	t.Run("web.recurring.edit", func(t *testing.T) {
@@ -103,7 +102,7 @@ func TestParityRowsRecurringDocuments(t *testing.T) {
 		}
 		e.do(http.MethodPut, e.base("other-parity")+fmt.Sprintf("/recurring-documents/invoice/%s", id),
 			input(6101, 500), e.ownerTok, http.StatusNotFound)
-		e.do(http.MethodPut, fmt.Sprintf("%s/%s", base, id), input(6001, 500), e.vendorsTok, http.StatusForbidden)
+		e.do(http.MethodPut, fmt.Sprintf("%s/%s", base, id), input(6001, 500), e.vendorsTok, http.StatusOK)
 	})
 
 	t.Run("web.recurring.show", func(t *testing.T) {
@@ -134,7 +133,7 @@ func TestParityRowsRecurringDocuments(t *testing.T) {
 			t.Fatalf("paused recurring = %+v", paused)
 		}
 		e.do(http.MethodGet, e.base("other-parity")+fmt.Sprintf("/recurring-documents/invoice/%s", id), "", e.ownerTok, http.StatusNotFound)
-		e.do(http.MethodGet, fmt.Sprintf("%s/%s", base, id), "", e.vendorsTok, http.StatusForbidden)
+		e.do(http.MethodGet, fmt.Sprintf("%s/%s", base, id), "", e.vendorsTok, http.StatusOK)
 	})
 }
 

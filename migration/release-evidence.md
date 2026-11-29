@@ -1578,3 +1578,7 @@ The check is `migration/lane-notes/parity-check-3.md`; each fix, its test and th
 ### Parity check 2A fixes: accounts, checks, assets, bank memos (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-2a.md`. Auth change: the bank register needs Banking instead of Accounting, and other account types need both; check number suggestions need Banking; asset archive, restore, delete and attachments need Accounting.
+
+### Parity check 2B fixes: route permissions, recurring documents, statement files (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-2b.md`. Auth change, approved by the user: admins can change company settings and manage invitations, Settings members can read the settings, Customers or Vendors can manage both kinds of recurring document, Other names needs Lists. Members, company deletion and the AI-write switch stay owner-only.

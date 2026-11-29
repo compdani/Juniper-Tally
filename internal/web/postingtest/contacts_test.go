@@ -333,6 +333,28 @@ func TestContactHTTPRoutes(t *testing.T) {
 	decodeOtherName(t, do(http.MethodPost, otherNames+"/"+jsonID(duplicate.ID)+"/actions/convert", `{"role":"is_customer"}`, token, http.StatusOK))
 	do(http.MethodPut, otherNames+"/"+jsonID(duplicate.ID), `{"display_name":"Nope","active":true}`, token, http.StatusNotFound)
 
+	// Lists, not Settings, owns the Other names list (Laravel route name
+	// lists.other-names); a Settings-only member is refused.
+	settingsUser := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Settings Only", "email": "settings-only-other-names@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": settingsUser.Id, "role": string(auth.RoleCustom),
+		"sections": []string{string(auth.SectionSettings)}, "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": settingsUser.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	settingsToken, err := settingsUser.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(http.MethodGet, otherNames, "", settingsToken, http.StatusForbidden)
+
 	member.Set("active", false)
 	if err := app.Save(member); err != nil {
 		t.Fatal(err)

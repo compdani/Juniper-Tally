@@ -162,6 +162,9 @@ type Settings struct {
 	ChequeOffsetX             *float64        `json:"cheque_offset_x"`
 	ChequeOffsetY             *float64        `json:"cheque_offset_y"`
 	Sections                  map[string]bool `json:"sections"`
+	// CanWrite mirrors Gate::authorize('update', company): Owner and Admin
+	// hold company:update; a custom Settings member views the page read-only.
+	CanWrite bool `json:"can_write"`
 	BrandingFields
 }
 
@@ -214,12 +217,21 @@ type UpdateInput struct {
 // the same transaction as the write. It is nil for non-staff callers.
 type LeaseHook func(txApp core.App, tenant *access.AuthorizedTenant, company *core.Record) (func(core.App) error, error)
 
-// companySettingsAuthOptions is the owner settings gate. Laravel gates
-// companies.edit with EnsureCompanyMembership:owner.
-var companySettingsAuthOptions = access.CompanyAuthOptions{
+// companySettingsReadAuthOptions mirrors the companies.edit page route:
+// EnsureCompanyMembership plus the Settings section. Any staff member who can
+// reach Settings may view it (Laravel renders "View :name" for a member who
+// cannot update); the page never requires the Owner role.
+var companySettingsReadAuthOptions = access.CompanyAuthOptions{
 	AllowedAudiences: []access.ActorKind{access.ActorStaff},
-	MinRole:          auth.RoleOwner,
 	AllSections:      []auth.Section{auth.SectionSettings},
+}
+
+// companySettingsWriteAuthOptions mirrors Gate::authorize('update', company):
+// Owner and Admin hold company:update. A custom Settings member reads only.
+var companySettingsWriteAuthOptions = access.CompanyAuthOptions{
+	AllowedAudiences:   []access.ActorKind{access.ActorStaff},
+	AllSections:        []auth.Section{auth.SectionSettings},
+	RequiredPermission: auth.PermUpdateCompany,
 }
 
 type normalizedCreate struct {
@@ -942,17 +954,18 @@ func (s *Service) GetSettings(ctx context.Context, actor *access.Principal, slug
 	}
 	var settings Settings
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsReadAuthOptions)
 		if err != nil {
 			return err
 		}
 		settings = companySettingsView(txApp, tenant.Company)
+		settings.CanWrite = tenant.Principal.HasPermission(auth.PermUpdateCompany)
 		return nil
 	})
 	return settings, err
 }
 
-// UpdateSettings saves the owner-visible company settings. The lease hook, when
+// UpdateSettings saves the company settings allowed by company:update. The lease hook, when
 // present, is checked before the write and finished after it in the same
 // transaction.
 func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, slug string, input UpdateInput, lease LeaseHook) (Settings, error) {
@@ -966,11 +979,17 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 	}
 	var settings Settings
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsAuthOptions)
+		tenant, err := s.authorizer.AuthorizeCompanyBySlug(txApp, actor, slug, companySettingsWriteAuthOptions)
 		if err != nil {
 			return err
 		}
 		company := tenant.Company
+		// Laravel lets an admin flip this. Here letting AI apps write to the
+		// books stays the owner's choice (decided 2026-11-29).
+		if input.AgenticWrites != nil && *input.AgenticWrites != CompanyMCPWritesEnabled(company) &&
+			tenant.Principal.Role != auth.RoleOwner {
+			return access.ErrPermissionDenied
+		}
 		var finish func(core.App) error
 		if lease != nil {
 			finish, err = lease(txApp, tenant, company)
@@ -1017,6 +1036,7 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 			}
 		}
 		settings = companySettingsView(txApp, updated)
+		settings.CanWrite = tenant.Principal.HasPermission(auth.PermUpdateCompany)
 		return nil
 	})
 	return settings, err

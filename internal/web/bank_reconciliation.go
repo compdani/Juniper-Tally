@@ -52,6 +52,7 @@ func RegisterBankReconciliationRoutes(r *router.Router[*core.RequestEvent], poli
 	r.POST(bankReconciliationsPath+"/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		return runBankReconciliationActionRoute(e, policy, service)
 	})
+	registerBankReconciliationStatementRoutes(r, policy)
 	registerBankReconciliationExportRoutes(r, policy)
 }
 
@@ -289,10 +290,33 @@ func beginBankReconciliationRoute(e *core.RequestEvent, policy *access.Access, s
 		return err
 	}
 	var input ledger.BankReconciliationBeginInput
-	if err := decodeStrictJSON(e, &input); err != nil {
+	var statement *bankRecStatementFile
+	if strings.HasPrefix(strings.ToLower(e.Request.Header.Get("Content-Type")), "multipart/form-data") {
+		input, statement, err = beginBankReconciliationMultipart(e)
+		if err != nil {
+			return err
+		}
+	} else if err := decodeStrictJSON(e, &input); err != nil {
 		return err
 	}
-	res, err := service.BeginBankReconciliation(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	var res ledger.BankReconciliationResult
+	if statement == nil {
+		res, err = service.BeginBankReconciliation(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	} else {
+		var cleanup func()
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			var txErr error
+			res, txErr = service.BeginBankReconciliationInTx(tx, tenant.Principal, tenant.Company.Id, input)
+			if txErr != nil {
+				return txErr
+			}
+			cleanup, txErr = storeBankRecStatementInTx(tx, tenant, res.ID, statement)
+			return txErr
+		})
+		if err != nil && cleanup != nil {
+			cleanup()
+		}
+	}
 	if err != nil {
 		return bankRecAPIError(e, err)
 	}

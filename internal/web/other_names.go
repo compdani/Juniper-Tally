@@ -15,9 +15,10 @@ import (
 
 const otherNamesPath = APIPrefix + "/companies/{slug}/other-names"
 
-// RegisterOtherNameRoutes exposes Settings -> Lists -> Other names. The list
-// belongs to the Lists section; converting to a directory role additionally
-// requires the destination section.
+// RegisterOtherNameRoutes exposes Settings -> Lists -> Other names. Laravel's
+// route name is lists.other-names, so Section::forRouteName maps it to Lists
+// only; the Settings section that hosts the navigation item grants nothing.
+// Converting to a directory role additionally requires the destination section.
 func RegisterOtherNameRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.GET(otherNamesPath, func(e *core.RequestEvent) error {
 		return listOtherNames(e, policy, service)
@@ -42,18 +43,11 @@ func otherNameTenant(e *core.RequestEvent, policy *access.Access) (*access.Autho
 	if err != nil {
 		return nil, access.ToAPIError(e, err)
 	}
-	var denied error
-	for _, section := range []auth.Section{auth.SectionLists, auth.SectionSettings} {
-		tenant, authErr := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), section)
-		if authErr == nil {
-			return tenant, nil
-		}
-		denied = authErr
+	tenant, err := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), auth.SectionLists)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
 	}
-	if denied == nil {
-		denied = access.ErrSectionForbidden
-	}
-	return nil, access.ToAPIError(e, denied)
+	return tenant, nil
 }
 
 func listOtherNames(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {

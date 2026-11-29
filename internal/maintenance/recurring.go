@@ -459,7 +459,7 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 	on := date.Format(time.DateOnly)
 	tenant := &access.AuthorizedTenant{Company: company, Principal: actor}
 	if template.GetString("document_kind") == "invoice" {
-		invoice, err := svc.SaveInvoice(ctx, actor, actor.CompanyID, ledger.InvoiceInput{
+		invoice, err := svc.SaveRecurringInvoice(ctx, actor, actor.CompanyID, ledger.InvoiceInput{
 			ContactID: input.ContactID, InvoiceDate: on, TermsID: terms, Memo: input.Memo, Lines: input.Lines,
 		})
 		if err != nil {
@@ -473,7 +473,7 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 		}
 		result := occurrence{id: invoice.ID, period: on}
 		if template.GetString("automation_mode") != "draft" {
-			posted, err := svc.PostInvoice(ctx, actor, actor.CompanyID, invoice.ID)
+			posted, err := svc.PostRecurringInvoice(ctx, actor, actor.CompanyID, invoice.ID)
 			if err != nil && !errors.Is(err, ledger.ErrPeriodLocked) {
 				return occurrence{}, err
 			}
@@ -481,7 +481,7 @@ func generateRecurringDocument(ctx context.Context, tx core.App, svc *ledger.Ser
 		}
 		return result, nil
 	}
-	bill, err := svc.SaveBill(ctx, actor, actor.CompanyID, ledger.BillInput{
+	bill, err := svc.SaveRecurringBill(ctx, actor, actor.CompanyID, ledger.BillInput{
 		ContactID: input.ContactID, BillType: input.BillType, VendorReference: input.VendorReference,
 		BillDate: on, TermsID: terms, Memo: input.Memo, Lines: input.Lines,
 	})

@@ -131,7 +131,8 @@ const inviteForm = reactive({
   sections: [] as CompanySection[],
 })
 
-const canWrite = computed(() => !lock.blocked.value)
+const canWrite = computed(() => !lock.blocked.value && settings.value?.can_write !== false)
+const canManageMembers = computed(() => company.value?.role === 'owner')
 
 watch(
   () => route.query.tab,
@@ -350,7 +351,8 @@ async function load(): Promise<void> {
     applySettings(await api.getSettings(slug.value))
     const draft = readDraft()
     if (draft?.tab && (TAB_NAMES as string[]).includes(draft.tab)) tab.value = draft.tab
-    await lock.begin(slug.value, 'companies', settings.value?.id ?? '')
+    // A read-only member must not hold the lease an editor needs.
+    if (settings.value?.can_write !== false) await lock.begin(slug.value, 'companies', settings.value?.id ?? '')
     await loadTab(tab.value)
     const fresh = draft?.updated === settings.value?.updated && Date.now() - (draft?.savedAt ?? 0) < 30 * 60 * 1000
     clearDraft()
@@ -403,7 +405,7 @@ async function loadTab(next: Tab): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  if (!settings.value || lock.blocked.value) {
+  if (!settings.value || !canWrite.value) {
     return
   }
   errorText.value = ''
@@ -1019,7 +1021,7 @@ onMounted(() => {
         <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">
           <legend class="px-1 font-medium">AI assistant writes</legend>
           <label class="flex items-center gap-2">
-            <input v-model="form.agenticWrites" type="checkbox" :disabled="!settings.mcp_writes_available && !form.agenticWrites" />
+            <input v-model="form.agenticWrites" type="checkbox" :disabled="company?.role !== 'owner' || (!settings.mcp_writes_available && !form.agenticWrites)" />
             Allow AI assistants to propose and confirm ledger entries
           </label>
           <p v-if="!settings.mcp_writes_available" class="mt-2 text-muted-foreground">The site operator has disabled assistant writes.</p>
@@ -1041,7 +1043,7 @@ onMounted(() => {
             type="submit"
             class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
             data-testid="settings-save"
-            :disabled="busy || lock.blocked.value"
+            :disabled="busy || !canWrite"
           >
             {{ busy ? t('companySettingsSaving') : t('companySettingsSave') }}
           </button>
@@ -1083,7 +1085,7 @@ onMounted(() => {
               <p class="text-sm">{{ t('membersRole') }}: {{ roleLabel(member.role) }}</p>
               <p class="text-xs text-muted-foreground">{{ t('membersSections') }}: {{ memberSections(member) || '—' }}</p>
             </div>
-            <div v-if="!member.is_owner && canWrite" class="flex gap-2">
+            <div v-if="!member.is_owner && canManageMembers" class="flex gap-2">
               <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" :data-testid="'edit-member-' + member.user_id" @click="startEditMember(member)">
                 {{ t('membersEdit') }}
               </button>
