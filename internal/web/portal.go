@@ -66,7 +66,6 @@ type portalInvoiceEntry struct {
 	BalanceCents    int64  `json:"balance_cents"`
 	CurrencyCode    string `json:"currency_code"`
 	Open            bool   `json:"open"`
-	Memo            string `json:"memo"`
 }
 
 type portalInvoiceLine struct {
@@ -191,7 +190,6 @@ func portalInvoiceProjection(record *core.Record, company *core.Record) portalIn
 		BalanceCents:    balance,
 		CurrencyCode:    currency,
 		Open:            (status == "posted" || status == "partial") && balance > 0,
-		Memo:            record.GetString("memo"),
 	}
 }
 

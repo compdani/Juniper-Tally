@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 func budgetAccount(t *testing.T, env reportTest, publicID int64, code, name, kind string) string {
@@ -304,4 +306,76 @@ func TestStaffBudgetVsActualAppliesScopeAndEditLease(t *testing.T) {
 	}, http.StatusLocked, nil)
 	env.request(t, http.MethodDelete, fmt.Sprintf("/companies/report-fixture/budgets/%d", budget.ID), nil, http.StatusLocked, nil)
 
+}
+
+// TestBudgetsOptionsUseCompanyFiscalAnchor proves the form's month anchor and
+// default fiscal year come from the company record, not the browser: the start
+// month is fiscal_year_start_month and the default year rolls back before that
+// month, exactly like Laravel's currentFiscalYear().
+func TestBudgetsOptionsUseCompanyFiscalAnchor(t *testing.T) {
+	env := newReportTest(t)
+	company, err := env.app.FindRecordById("companies", env.company.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company.Set("fiscal_year_start_month", 7)
+	company.Set("timezone", "America/Chicago")
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	var options struct {
+		StartMonth        int    `json:"fiscal_year_start_month"`
+		Today             string `json:"today"`
+		DefaultFiscalYear int    `json:"default_fiscal_year"`
+	}
+	env.request(t, http.MethodGet, "/companies/report-fixture/budgets/options", nil, http.StatusOK, &options)
+	today := string(ledger.CompanyToday(company))
+	if options.StartMonth != 7 || options.Today != today {
+		t.Fatalf("budget options = %+v, company today %s", options, today)
+	}
+	parsed, err := time.Parse(time.DateOnly, today)
+	if err != nil {
+		t.Fatalf("company today %q: %v", today, err)
+	}
+	wantYear := parsed.Year()
+	if int(parsed.Month()) < 7 {
+		wantYear--
+	}
+	if options.DefaultFiscalYear != wantYear {
+		t.Fatalf("default fiscal year = %d, want %d for %s with a July start", options.DefaultFiscalYear, wantYear, today)
+	}
+	// The printed/exported grid uses the same July anchor: month_1 is July.
+	budgetAccount(t, env, 1, "4000", "Sales", "income")
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	env.request(t, http.MethodPost, "/companies/report-fixture/budgets", map[string]any{
+		"name": "FY2025 plan", "fiscal_year": 2025,
+		"lines": []map[string]any{{"account": 1, "months": budgetMonths(100000)}},
+	}, http.StatusCreated, &created)
+	var report reporting.Result
+	if err := json.Unmarshal(env.get(t, fmt.Sprintf(
+		"/budget-overview?start=2025-07-01&end=2026-06-30&budget=%d", created.ID), http.StatusOK), &report); err != nil {
+		t.Fatal(err)
+	}
+	labels := make([]string, 0, 12)
+	for _, column := range report.Tables[0].Columns {
+		if strings.HasPrefix(column.Key, "month_") {
+			labels = append(labels, column.Label)
+		}
+	}
+	if strings.Join(labels, ",") != "Jul,Aug,Sep,Oct,Nov,Dec,Jan,Feb,Mar,Apr,May,Jun" {
+		t.Fatalf("budget report month labels = %v", labels)
+	}
+	// Another company's budget options are not reachable through this member.
+	saveJournalRouteRecord(t, env.app, "companies", map[string]any{
+		"name": "Other Parity", "slug": "other-parity", "active": true, "address_country": "US",
+		"currency_code": "USD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	env.request(t, http.MethodGet, "/companies/other-parity/budgets/options", nil, http.StatusNotFound, nil)
+	// Budgets belong to Reports.
+	e := newParityEnv(t)
+	e.do(http.MethodGet, e.base("parity-co")+"/budgets/options", "", e.accountingTok, http.StatusForbidden)
+	e.do(http.MethodGet, e.base("parity-co")+"/budgets/options", "", e.reportsTok, http.StatusOK)
 }

@@ -389,7 +389,7 @@ async function submitPay(): Promise<void> {
           <option value="posted">Posted</option>
           <option value="partial">Partial</option>
           <option value="paid">Paid</option>
-          <option value="voided">Void</option>
+          <option value="void">Void</option>
         </select>
       </div>
       <div v-if="!visibleRows.length" class="rounded-lg border border-border px-4 py-6 text-sm text-muted-foreground">No reimbursements match your search.</div>

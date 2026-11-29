@@ -428,6 +428,7 @@ export interface TaxFiling {
   other_adjustments_cents: number
   net_cents: number
   journal_entry_id?: number
+  adjustment_journal_entry_id?: number | null
   reconciliation?: Record<string, number>
   filing_reference?: string | null
   notes?: string | null
@@ -483,6 +484,8 @@ export interface TaxReturnOptions {
   payment_methods: { id: number; name: string; is_cheque: boolean }[]
   next_return_no: string
   next_payment_no?: string
+  /** The company's own date (not the browser's), from ledger.CompanyToday. */
+  today?: string
 }
 
 export interface TaxFilingInput {

@@ -33,7 +33,7 @@ func RegisterReimbursementRoutes(r *router.Router[*core.RequestEvent], policy *a
 		params := dbx.Params{"company": tenant.Company.Id}
 		if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
 			filter += " && status = {:status}"
-			params["status"] = status
+			params["status"] = laravelListStatus(ledger.CollectionBills, status)
 		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
 			filter += " && (bill_no ~ {:search} || contact.display_name ~ {:search})"

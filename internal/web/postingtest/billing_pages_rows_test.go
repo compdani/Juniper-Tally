@@ -1573,13 +1573,16 @@ func TestWebTaxReturnsPaymentsCreateRow(t *testing.T) {
 		BankAccounts []map[string]any `json:"bank_accounts"`
 		Methods      []map[string]any `json:"payment_methods"`
 		NextPayment  string           `json:"next_payment_no"`
+		Today        string           `json:"today"`
 	}
 	options = decodeJSON[struct {
 		BankAccounts []map[string]any `json:"bank_accounts"`
 		Methods      []map[string]any `json:"payment_methods"`
 		NextPayment  string           `json:"next_payment_no"`
+		Today        string           `json:"today"`
 	}](t, data)
-	if len(options.BankAccounts) != 2 || len(options.Methods) != 1 || options.NextPayment == "" {
+	if len(options.BankAccounts) != 2 || len(options.Methods) != 1 || options.NextPayment == "" ||
+		options.Today != string(ledger.CompanyToday(p.company)) {
 		t.Fatalf("payment options = %+v", options)
 	}
 	body := fmt.Sprintf(`{

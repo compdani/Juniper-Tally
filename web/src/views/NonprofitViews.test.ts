@@ -175,7 +175,7 @@ function makeMemberApi(rows: Member[] = [member()]) {
       billDues,
       renew,
       options: vi.fn(async () => ({
-        contacts: [{ id: 5, display_name: 'Carol Member' }],
+        contacts: [{ id: 5, display_name: 'Carol Member' }, { id: 6, display_name: 'Dan Member' }],
         levels: [{ id: 1, name: 'Individual', default_dues_cents: 10000 }],
         next_no: 'MEM-000001',
       })),
@@ -324,6 +324,20 @@ describe('nonprofit views', () => {
     expect(contact.display_name).toBe('New Member')
     expect(contact.billing_country).toBe('us')
     expect(router.currentRoute.value.name).toBe('members-show')
+  })
+
+  it('edits the linked contact of an existing member', async () => {
+    const fake = makeMemberApi([member({ contact_id: 5 })])
+    const { wrapper } = await mountView(MembersView, { api: fake.api, locks: makeLocks().locks }, '/acme/members/1/edit')
+    const select = wrapper.get('[data-testid="member-contact"]')
+    expect(select.attributes('disabled')).toBeUndefined()
+    await select.setValue('6')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fake.update).toHaveBeenCalledTimes(1)
+    const [, , payload] = fake.update.mock.calls[0] as unknown as [string, number, { contact_id: number }]
+    expect(payload.contact_id).toBe(6)
   })
 
   it('shows open dues and bills them through the invoice screen', async () => {

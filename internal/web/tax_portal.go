@@ -272,12 +272,8 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 	filter := "company = {:company} && deleted_at = ''"
 	params := dbx.Params{"company": tenant.Company.Id}
 	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
-		if status == "draft" {
-			filter += " && status = 'prepared'"
-		} else {
-			filter += " && status = {:status}"
-			params["status"] = status
-		}
+		filter += " && status = {:status}"
+		params["status"] = laravelListStatus(ledger.CollectionTaxReturns, status)
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
 		filter += " && (tax_return_no ~ {:search}"

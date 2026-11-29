@@ -46,6 +46,7 @@ func (e *budgetValidationError) Error() string { return e.Message }
 
 func registerBudgetRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, companyBase string) {
 	path := companyBase + "/budgets"
+	r.GET(path+"/options", budgetOptionsHandler(policy))
 	r.GET(path+"/seed", budgetSeedHandler(policy))
 	r.POST(path+"/{budget}/duplicate", budgetDuplicateHandler(policy))
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -54,6 +55,47 @@ func registerBudgetRoutes(r *router.Router[*core.RequestEvent], policy *access.A
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		r.Route(method, path+"/{budget}", budgetHandler(policy))
 	}
+}
+
+// budgetOptionsHandler answers the fiscal anchor the budget grid needs.
+// Laravel's form derives the twelve labels and the create default from
+// company.fiscal_year_start_month and the company's own date, never the
+// browser's.
+func budgetOptionsHandler(policy *access.Access) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionReports)
+		if err != nil {
+			return err
+		}
+		startMonth := tenant.Company.GetInt("fiscal_year_start_month")
+		if startMonth < 1 || startMonth > 12 {
+			startMonth = 1
+		}
+		today := ledger.CompanyToday(tenant.Company)
+		return e.JSON(http.StatusOK, map[string]any{
+			"fiscal_year_start_month": startMonth,
+			"today":                   string(today),
+			"default_fiscal_year":     budgetDefaultFiscalYear(string(today), startMonth),
+		})
+	}
+}
+
+// budgetDefaultFiscalYear is Laravel's currentFiscalYear(): the company's
+// calendar year runs from fiscal_year_start_month, so a date before that month
+// belongs to the prior fiscal year.
+func budgetDefaultFiscalYear(today string, startMonth int) int {
+	if startMonth < 1 || startMonth > 12 {
+		startMonth = 1
+	}
+	parsed, err := time.Parse(time.DateOnly, today)
+	if err != nil {
+		return time.Now().UTC().Year()
+	}
+	year := parsed.Year()
+	if int(parsed.Month()) < startMonth {
+		year--
+	}
+	return year
 }
 
 func budgetHandler(policy *access.Access) func(*core.RequestEvent) error {

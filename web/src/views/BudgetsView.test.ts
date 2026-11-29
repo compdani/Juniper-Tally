@@ -85,8 +85,15 @@ function makeFake(initial: BudgetRecord[] = [budget()]) {
     return next
   })
   const seed = vi.fn(async () => [{ account: 1, months: months(0, 60000) }])
-  const api: BudgetsApi = { list, get, create, update, remove, duplicate, seed }
-  return { api, list, get, create, update, remove, duplicate, seed }
+  // A July fiscal year in February: Laravel defaults the new budget to FY2025
+  // and labels the columns Jul…Jun.
+  const options = vi.fn(async () => ({
+    fiscal_year_start_month: 7,
+    today: '2026-02-15',
+    default_fiscal_year: 2025,
+  }))
+  const api: BudgetsApi = { list, get, options, create, update, remove, duplicate, seed }
+  return { api, list, get, options, create, update, remove, duplicate, seed }
 }
 
 function makeLocks() {
@@ -164,6 +171,28 @@ describe('BudgetsView', () => {
     const link = rows[0]?.findAll('a').find((item) => item.text() === 'Budget vs. Actual')
     expect(link?.attributes('href')).toContain('/acme/reports/budget-vs-actual')
     expect(link?.attributes('href')).toContain('budget=7')
+  })
+
+  it('anchors the month grid and the default year to the company fiscal year', async () => {
+    const fake = makeFake([])
+    const { wrapper } = await mountView(fake, { path: '/acme/budgets/create' })
+
+    expect(fake.options).toHaveBeenCalledWith('acme')
+    const year = wrapper.get('[data-testid="budget-fiscal-year"]').element as HTMLInputElement
+    expect(year.value).toBe('2025')
+    const headers = wrapper.findAll('thead th').map((cell) => cell.text())
+    expect(headers.slice(1, 13)).toEqual(['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'])
+
+    // The first column is the fiscal start month, so month_1 keeps meaning July.
+    await wrapper.get('[data-testid="budget-name"]').setValue('FY2025 plan')
+    await wrapper.get('[data-testid="budget-row-account"]').setValue('1')
+    await wrapper.findAll('[data-testid="budget-month"]')[0]!.setValue('1000.00')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const payload = fake.create.mock.calls[0]?.[1] as { fiscal_year: number; lines: Array<{ months: number[] }> }
+    expect(payload.fiscal_year).toBe(2025)
+    expect(payload.lines[0]?.months[0]).toBe(100000)
   })
 
   it('creates a budget from prior-year actuals', async () => {

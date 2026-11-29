@@ -210,7 +210,7 @@ func listPayRuns(e *core.RequestEvent, policy *access.Access) error {
 	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
 		filter += " && status = {:status}"
 		sqlWhere += " AND run.status = {:status}"
-		params["status"] = status
+		params["status"] = laravelListStatus(ledger.CollectionPayRuns, status)
 	}
 	page := parseListPage(query)
 	total, err := countRecordsByFilter(e.App, ledger.CollectionPayRuns, filter, params)

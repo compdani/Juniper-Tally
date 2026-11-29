@@ -149,6 +149,9 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			"payment_methods":     methodItems,
 			"next_return_no":      fmt.Sprintf("TR-%06d", nextReturnNo),
 			"next_payment_no":     fmt.Sprintf("TRP-%06d", nextPaymentNo),
+			// The company's own date, not the browser's: Laravel mounts the
+			// payment form with $company->currentDateTime().
+			"today": string(ledger.CompanyToday(tenant.Company)),
 		})
 	})
 

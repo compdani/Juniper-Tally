@@ -37,7 +37,6 @@ export interface PortalInvoice {
   balance_cents: number
   currency_code: string
   open: boolean
-  memo: string
 }
 
 export interface PortalInvoiceLine {

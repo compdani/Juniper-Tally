@@ -339,7 +339,7 @@ onBeforeUnmount(() => void lock.release())
       </template>
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersContact') }}</span>
-        <select v-model="form.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" :disabled="isEdit" data-testid="member-contact">
+        <select v-model="form.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-contact">
           <option :value="null">{{ t('membersSelectContact') }}</option>
           <option v-for="contact in options?.contacts ?? []" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
         </select>

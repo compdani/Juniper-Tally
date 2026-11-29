@@ -744,7 +744,7 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 	}
 	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
 		filter += " && status = {:status}"
-		params["status"] = status
+		params["status"] = laravelListStatus(collection, status)
 	} else if query.Get("open") == "1" {
 		filter += " && (status = 'posted' || status = 'partial')"
 	}

@@ -322,6 +322,31 @@ func TestMembershipRoutesSectionsFeatureAndLifecycle(t *testing.T) {
 	}
 	memberLease := acquireNonprofitLease(t, env, editlock.ResourceMembers, memberRecord.Id, env.owner.Id)
 	defer func() { _ = editlock.New(nil, nil).Release(env.app, env.owner.Id, memberLease.Token) }()
+
+	// Laravel's edit form lets an existing member point at another contact,
+	// subject to one membership per contact.
+	freeContact := env.saveRecord(ledger.CollectionContacts, map[string]any{
+		"public_id": 9911, "company": env.company.Id, "display_name": "Free Contact",
+		"is_customer": true, "is_active": true,
+	})
+	repointBody := `{"contact_id":9911,"membership_level_id":` + strconv.FormatInt(level.ID, 10) +
+		`,"joined_on":"2026-01-01","started_on":"2026-01-01"}`
+	repointed := doNonprofitJSON(t, mux, http.MethodPut, memberDetail, repointBody, env.ownerTok, &memberLease, http.StatusOK)
+	var repointedMember ledger.MemberResult
+	if err := json.Unmarshal(repointed.Body.Bytes(), &repointedMember); err != nil {
+		t.Fatal(err)
+	}
+	if repointedMember.ContactID != freeContact.GetInt64("public_id") {
+		t.Fatalf("repointed member contact = %d, want %d", repointedMember.ContactID, freeContact.GetInt64("public_id"))
+	}
+	env.saveRecord(ledger.CollectionContacts, map[string]any{
+		"public_id": 9912, "company": env.company.Id, "display_name": "Taken Contact",
+		"is_customer": true, "is_active": true,
+	})
+	secondMemberBody := `{"contact_id":9912,"membership_level_id":` + strconv.FormatInt(level.ID, 10) +
+		`,"joined_on":"2026-01-01","started_on":"2026-01-01"}`
+	doNonprofitJSON(t, mux, http.MethodPost, members, secondMemberBody, customersTok, nil, http.StatusCreated)
+	doNonprofitJSON(t, mux, http.MethodPut, memberDetail, secondMemberBody, env.ownerTok, &memberLease, http.StatusConflict)
 	billed := doNonprofitJSON(t, mux, http.MethodPost, memberDetail+"/actions/bill-dues", "", env.ownerTok, &memberLease, http.StatusOK)
 	var invoice ledger.InvoiceResult
 	if err := json.Unmarshal(billed.Body.Bytes(), &invoice); err != nil {

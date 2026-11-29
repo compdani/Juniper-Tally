@@ -41,6 +41,8 @@ function account(id: number, code: string, name: string, type: string, subtype: 
 const ACCOUNTS = [
   account(10, '1000', 'Chequing', 'asset', 'bank'),
   account(50, '2100', 'GST payable', 'liability', 'tax_payable'),
+  account(60, '5000', 'Penalties and interest', 'expense', 'operating_expense'),
+  account(70, '4000', 'Interest income', 'income', 'other_income'),
 ]
 
 function agency(id: number, name: string): TaxAgencyResult {
@@ -131,6 +133,8 @@ function makeFake() {
     bank_accounts: [{ id: 10, code: '1000', name: 'Chequing', label: '1000 — Chequing' }],
     payment_methods: [],
     next_return_no: 'TR-000017',
+    next_payment_no: 'TRP-000091',
+    today: '2026-04-15',
   }
 
   const listTaxReturns = vi.fn(async () => ({ items: returns }))
@@ -167,19 +171,24 @@ function makeFake() {
   })
   const payments: TaxPayment[] = []
   const createTaxPayment = vi.fn(async (_slug: string, returnId: number, payload: Record<string, unknown>) => {
+    const direction = String(payload.direction)
+    const net = Number(payload.net_amount_cents)
+    const interest = Number(payload.interest_cents ?? 0)
+    const penalty = direction === 'outgoing' ? Number(payload.penalty_cents ?? 0) : 0
+    const commission = direction === 'outgoing' ? Number(payload.commission_cents ?? 0) : 0
     const created: TaxPayment = {
       id: 91,
       tax_return_id: returnId,
       payment_no: 'TRP-000091',
       payment_date: String(payload.payment_date),
-      direction: 'outgoing',
+      direction,
       status: 'draft',
       bank_account_id: Number(payload.bank_account_id),
-      net_amount_cents: Number(payload.net_amount_cents),
-      interest_cents: 0,
-      penalty_cents: 0,
-      commission_cents: 0,
-      total_cents: Number(payload.net_amount_cents),
+      net_amount_cents: net,
+      interest_cents: interest,
+      penalty_cents: penalty,
+      commission_cents: commission,
+      total_cents: net + interest + penalty + commission,
     }
     payments.push(created)
     return created
@@ -222,6 +231,9 @@ function makeFake() {
     createTaxAgency,
     createTaxCode,
     createTaxPayment,
+    getTaxPayment,
+    postTaxPayment,
+    deleteTaxPayment,
   }
 }
 
@@ -235,6 +247,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/tax') 
       { path: '/:company/tax-returns/:id/edit', name: 'tax-returns-edit', component: TaxReturnsView },
       { path: '/:company/tax-returns/:id/payments/create', name: 'tax-returns-payment-create', component: TaxReturnsView },
       { path: '/:company/tax-returns/:id/payments/:payment', name: 'tax-returns-payment-show', component: TaxReturnsView },
+      { path: '/:company/accounting/journal-entries/:entry?', name: 'accounting-journals', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
@@ -272,6 +285,8 @@ describe('TaxReturnsView', () => {
     const table = wrapper.get('[data-testid="tax-return-table"]').text()
     expect(table).toContain('City Revenue')
     expect(table).toContain('2026-01-01')
+    expect(table).toContain('1,500.00')
+    expect(table).toContain('400.00')
     expect(table).toContain('1,100.00')
     expect(table).toContain('Prepared')
     expect(table).toContain('Filed')
@@ -391,5 +406,155 @@ describe('TaxReturnsView', () => {
       expect.objectContaining({ net_amount_cents: 110000, bank_account_id: 10 }),
     )
     expect(router.currentRoute.value.name).toBe('tax-returns-payment-show')
+  })
+
+  it('mounts a refund in the incoming direction with the absolute net and income interest accounts', async () => {
+    const fake = makeFake()
+    fake.getTaxReturn.mockImplementation(async (_slug: string, id: number) =>
+      detail({ id, status: 'filed', collected_cents: 0, paid_cents: -25000, net_cents: -25000 }),
+    )
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/16/payments/create')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tax-payment-form"] h2').text()).toBe('Record tax refund')
+    const direction = wrapper.get('[data-testid="tax-payment-direction"]').element as HTMLSelectElement
+    expect(direction.value).toBe('incoming')
+    const net = wrapper.get('[data-testid="tax-payment-net"]').element as HTMLInputElement
+    expect(net.value).toBe('250.00')
+    const date = wrapper.get('[data-testid="tax-payment-form"] input[type="date"]').element as HTMLInputElement
+    expect(date.value).toBe('2026-04-15')
+    expect(wrapper.find('[data-testid="tax-payment-penalty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tax-payment-commission"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="tax-payment-interest"]').setValue('5.00')
+    await flushPromises()
+    const interest = wrapper.get('[data-testid="tax-payment-interest-account"]')
+    expect(interest.text()).toContain('4000')
+    expect(interest.text()).not.toContain('5000')
+  })
+
+  it('shows the filing reference, adjustments, posted entry, reconciliation and notes', async () => {
+    const fake = makeFake()
+    fake.getTaxReturn.mockImplementation(async (_slug: string, id: number) => ({
+      return: filing(id, {
+        status: 'filed',
+        collected_cents: 150000,
+        paid_cents: 50000,
+        net_cents: 100000,
+        filing_reference: 'REF-2026-04',
+        notes: 'Filed with the state portal',
+        adjustments: [{ id: 3, kind: 'other', account_id: 60, amount_cents: 500, memo: 'Filing fee' }],
+        adjustment_journal_entry_id: 44,
+        reconciliation: {
+          return_collected_cents: 150000, return_itc_cents: 50000, return_other_cents: 500, return_net_cents: 100500,
+          opening_cents: 0, payments_cents: -100000, collected_cents: 150000, itc_cents: -50000,
+          closing_cents: 0, to_post_cents: 0, projected_cents: 0, difference_cents: 0,
+        },
+      }),
+      agency_name: 'City Revenue',
+      payments: [],
+    }))
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/16')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('REF-2026-04')
+    expect(wrapper.text()).toContain('Filed with the state portal')
+    const adjustments = wrapper.get('[data-testid="tax-return-adjustments"]')
+    expect(adjustments.text()).toContain('Other adjustments')
+    expect(adjustments.text()).toContain('5000 — Penalties and interest')
+    expect(adjustments.text()).toContain('Filing fee')
+    expect(adjustments.text()).toContain('Posted on filing')
+    expect(adjustments.text()).toContain('5.00')
+    expect(adjustments.text()).toContain('#44')
+    const reconciliation = wrapper.get('[data-testid="tax-return-reconciliation"]')
+    expect(reconciliation.text()).toContain('Reconciliation to 2100 — GST payable')
+    expect(reconciliation.text()).toContain('Payments and refunds')
+    expect(reconciliation.text()).toContain('-1,000.00')
+    expect(wrapper.text()).toContain('INV-1')
+  })
+
+  it('shows the payment net, add-ons, account codes and GL entry', async () => {
+    const fake = makeFake()
+    fake.getTaxPayment.mockImplementation(async () => ({
+      id: 91,
+      tax_return_id: 16,
+      payment_no: 'TRP-000091',
+      payment_date: '2026-05-15',
+      direction: 'outgoing',
+      status: 'posted',
+      bank_account_id: 10,
+      payment_method_id: 5,
+      reference: 'WIRE-1',
+      notes: 'Paid in full',
+      net_amount_cents: 100000,
+      penalty_cents: 1000,
+      penalty_account_id: 60,
+      interest_cents: 500,
+      interest_account_id: 60,
+      commission_cents: 250,
+      commission_account_id: 60,
+      total_cents: 101750,
+      posted_at: '2026-05-15T12:00:00Z',
+      journal_entry_id: 77,
+    }))
+    fake.taxReturnOptions.mockResolvedValue({
+      ...(await fake.api.taxReturnOptions('acme')),
+      payment_methods: [{ id: 5, name: 'Wire', is_cheque: false }],
+    })
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/16/payments/91')
+    await flushPromises()
+
+    const detail = wrapper.get('[data-testid="tax-payment-detail"]')
+    expect(detail.text()).toContain('Tax payment TRP-000091')
+    expect(detail.text()).toContain('Net tax remitted')
+    expect(detail.text()).toContain('1,000.00')
+    expect(detail.text()).toContain('Penalty')
+    expect(wrapper.get('[data-testid="tax-payment-penalty-code"]').text()).toBe('(5000)')
+    expect(wrapper.get('[data-testid="tax-payment-interest-code"]').text()).toBe('(5000)')
+    expect(wrapper.get('[data-testid="tax-payment-commission-code"]').text()).toBe('(5000)')
+    expect(detail.text()).toContain('Interest paid')
+    expect(detail.text()).toContain('Commission / processing fee')
+    expect(detail.text()).toContain('Total through bank')
+    expect(detail.text()).toContain('1,017.50')
+    expect(detail.text()).toContain('1000 — Chequing')
+    expect(detail.text()).toContain('Wire')
+    expect(detail.text()).toContain('GL entry #77')
+    expect(detail.text()).toContain('WIRE-1')
+    expect(detail.text()).toContain('Paid in full')
+  })
+
+  it('records a payment with penalty, interest and commission against expense accounts', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/16/payments/create')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="tax-payment-net"]').setValue('100.00')
+    await wrapper.get('[data-testid="tax-payment-penalty"]').setValue('10.00')
+    await wrapper.get('[data-testid="tax-payment-interest"]').setValue('5.00')
+    await wrapper.get('[data-testid="tax-payment-commission"]').setValue('2.50')
+    await flushPromises()
+    await wrapper.get('[data-testid="tax-payment-penalty-account"]').setValue('60')
+    await wrapper.get('[data-testid="tax-payment-interest-account"]').setValue('60')
+    await wrapper.get('[data-testid="tax-payment-commission-account"]').setValue('60')
+    expect(wrapper.get('[data-testid="tax-payment-total"]').text()).toContain('117.50')
+
+    await wrapper.get('[data-testid="tax-payment-form"] form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createTaxPayment).toHaveBeenCalledWith(
+      'acme',
+      16,
+      expect.objectContaining({
+        direction: 'outgoing',
+        net_amount_cents: 10000,
+        penalty_cents: 1000,
+        penalty_account_id: 60,
+        interest_cents: 500,
+        interest_account_id: 60,
+        commission_cents: 250,
+        commission_account_id: 60,
+      }),
+    )
   })
 })

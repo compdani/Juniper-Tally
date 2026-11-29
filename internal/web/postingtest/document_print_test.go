@@ -96,6 +96,7 @@ func TestStaffDocumentPDFContentAndAccess(t *testing.T) {
 				spec.date: "2026-05-01", "due_date": "2026-06-01", "status": spec.status, "terms": terms.Id,
 				"subtotal_cents": 11345, "tax_cents": 1000, "total_cents": 12345,
 				"amount_cents": 12345, "memo": "For installation", "bill_type": "vendor",
+				"customer_message": "See you soon", "vendor_message": "See you soon",
 				"deposit_to_account": bank.Id, "paid_from_account": bank.Id, "bank_account": bank.Id,
 				"payment_type": "vendor", "payment_method": method.Id, "reference": "CHECK-100",
 				"payee_contact": contact.Id, "payee_name": "Shoreline LLC", "payee_line1": "15 Market Street",
@@ -129,9 +130,21 @@ func TestStaffDocumentPDFContentAndAccess(t *testing.T) {
 			env.doJSON(http.MethodGet, web.APIPrefix+"/companies/other"+path, "", env.ownerTok, http.StatusNotFound)
 			result := env.doJSON(http.MethodGet, company+path, "", env.ownerTok, http.StatusOK)
 			if spec.path == "cheques" {
-				assertPrintedChequeText(t, result.Body.Bytes(), "123.45", expectedLine, "Shoreline LLC")
+				assertPrintedChequeText(t, result.Body.Bytes(), "For installation", "123.45", expectedLine, "Shoreline LLC")
 			} else {
 				assertPrintedText(t, result.Body.Bytes(), number, "123.45", expectedLine, "Shoreline LLC")
+			}
+			if spec.path != "cheques" {
+				// The memo is internal. Only a sales receipt prints it.
+				text := documentPDFText(t, result.Body.Bytes())
+				if got, want := strings.Contains(text, "For installation"), spec.path == "sales-receipts"; got != want {
+					t.Errorf("%s PDF prints the memo = %t, want %t", spec.path, got, want)
+				}
+				wantMessage := doc.Collection().Fields.GetByName("customer_message") != nil || doc.Collection().Fields.GetByName("vendor_message") != nil
+				wantMessage = wantMessage && spec.path != "sales-receipts" && spec.path != "bills" && spec.path != "reimbursements"
+				if got := strings.Contains(text, "See you soon"); got != wantMessage {
+					t.Errorf("%s PDF prints the message = %t, want %t", spec.path, got, wantMessage)
+				}
 			}
 			if spec.path == "invoices" {
 				assertPrintedText(t, result.Body.Bytes(), "12 Juniper Avenue", "15 Market Street", "State tax 8.8125%", "10.00", "Terms Net 30", "Thank you for your business.")

@@ -55,9 +55,17 @@ export interface BudgetSeedOptions {
   locationId?: number | null
 }
 
+/** The company's fiscal anchor, read from the server so the grid never uses the browser's date. */
+export interface BudgetOptions {
+  fiscal_year_start_month: number
+  today: string
+  default_fiscal_year: number
+}
+
 export interface BudgetsApi {
   list(slug: string): Promise<BudgetRecord[]>
   get(slug: string, id: number): Promise<BudgetRecord>
+  options(slug: string): Promise<BudgetOptions>
   create(slug: string, payload: BudgetSavePayload): Promise<BudgetRecord>
   update(slug: string, id: number, payload: BudgetSavePayload, lease?: BudgetLease): Promise<BudgetRecord>
   remove(slug: string, id: number, lease?: BudgetLease): Promise<void>
@@ -142,6 +150,10 @@ export function createBudgetsApi(options: BudgetsApiOptions = {}): BudgetsApi {
 
     async get(slug, id) {
       return normalize(await request<BudgetRecord>(itemPath(slug, id)))
+    },
+
+    async options(slug) {
+      return request<BudgetOptions>(`${budgetsBase(slug)}/options`)
     },
 
     async create(slug, payload) {

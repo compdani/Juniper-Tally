@@ -902,7 +902,7 @@ async function submitRefund(): Promise<void> {
           <option value="posted">Posted</option>
           <option value="partial">Partial</option>
           <option value="paid">Paid</option>
-          <option value="voided">Void</option>
+          <option value="void">Void</option>
         </select>
       </div>
       <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border bg-card">

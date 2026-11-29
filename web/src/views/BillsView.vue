@@ -1485,7 +1485,7 @@ onMounted(loadInitial)
           <option value="posted">{{ t('documentStatusPosted') }}</option>
           <option value="partial">{{ t('documentStatusPartial') }}</option>
           <option value="paid">{{ t('documentStatusPaid') }}</option>
-          <option value="voided">{{ t('documentStatusVoided') }}</option>
+          <option value="void">{{ t('documentStatusVoid') }}</option>
         </select>
         <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
       </form>

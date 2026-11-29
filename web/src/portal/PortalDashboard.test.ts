@@ -21,7 +21,6 @@ const OPEN_INVOICE: PortalInvoice = {
   balance_cents: 7000,
   currency_code: 'USD',
   open: true,
-  memo: 'January services',
 }
 
 const PAID_INVOICE: PortalInvoice = {

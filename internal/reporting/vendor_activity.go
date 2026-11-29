@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -13,15 +14,53 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-var vendorDocuments = map[string]struct{ label, table, number string }{
+// vendorActivityDocuments mirrors App\Services\Reporting\VendorActivityBuilder::
+// DOCUMENTS, including the vendor credit the port used to render as a journal
+// entry.
+var vendorActivityDocuments = map[string]struct{ label, table, number string }{
 	"bill":             {"Bill", "bills", "bill_no"},
 	"bill_payment":     {"Bill Payment", "bill_payments", "payment_no"},
 	"cheque":           {"Cheque", "cheques", "cheque_no"},
 	"expense":          {"Expense", "expenses", "reference"},
+	"vendor_credit":    {"Vendor Credit", "vendor_credits", "vendor_credit_no"},
 	"deposit":          {"Deposit", "deposits", "deposit_no"},
 	"invoice":          {"Invoice", "invoices", "invoice_no"},
 	"customer_receipt": {"Receipt", "customer_receipts", "receipt_no"},
 	"credit_memo":      {"Credit Memo", "credit_memos", "credit_memo_no"},
+}
+
+// contactStatementDocuments mirrors ContactStatementBuilder::DOCUMENT_META. It
+// is deliberately narrower than the vendor activity set: Laravel's contact
+// statement leaves expenses and vendor credits labelled as journals.
+var contactStatementDocuments = map[string]struct{ label, table, number, path string }{
+	"invoice":          {"Invoice", "invoices", "invoice_no", "invoices"},
+	"customer_receipt": {"Receipt", "customer_receipts", "receipt_no", "receipts"},
+	"credit_memo":      {"Credit Memo", "credit_memos", "credit_memo_no", "credit-memos"},
+	"cheque":           {"Cheque", "cheques", "cheque_no", "cheques"},
+	"deposit":          {"Deposit", "deposits", "deposit_no", "deposits"},
+	"bill":             {"Bill", "bills", "bill_no", "bills"},
+	"bill_payment":     {"Payment", "bill_payments", "payment_no", "bill-payments"},
+}
+
+// vendorActivityPaths mirrors SourceLinkResolver::ROUTES for the document
+// types this report lists.
+var vendorActivityPaths = map[string]string{
+	"bill":             "bills",
+	"bill_payment":     "bill-payments",
+	"cheque":           "cheques",
+	"expense":          "expenses",
+	"vendor_credit":    "vendor-credits",
+	"deposit":          "deposits",
+	"invoice":          "invoices",
+	"customer_receipt": "receipts",
+	"credit_memo":      "credit-memos",
+}
+
+func vendorActivityDrill(slug string, line postedLine) Drill {
+	if path, ok := vendorActivityPaths[line.Source]; ok && line.SourceID != 0 {
+		return companyDrill(slug, "/"+path+"/"+strconv.FormatInt(line.SourceID, 10), nil)
+	}
+	return line.drill(slug)
 }
 
 func VendorActivity(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
@@ -85,7 +124,7 @@ func VendorActivity(ctx context.Context, app core.App, tenant *access.Authorized
 			"contact_id": key.contact, "entry_id": key.entry, "vendor": first.ContactName, "date": first.Date,
 			"type": label, "doc_no": number, "memo": memo, "account": account, "split": split,
 			"amount": max(debit, credit), "is_void": first.Void,
-		}, Drills: map[string]Drill{"doc_no": first.drill(tenant.Company.GetString("slug"))}})
+		}, Drills: map[string]Drill{"doc_no": vendorActivityDrill(tenant.Company.GetString("slug"), first)}})
 	}
 	table.Totals = map[string]any{"count": len(keys)}
 	return []Table{table}, nil
@@ -93,7 +132,7 @@ func VendorActivity(ctx context.Context, app core.App, tenant *access.Authorized
 
 func vendorDocument(app core.App, company string, line postedLine) (string, string, string, error) {
 	label, number, memo := "Journal entry", line.Number, line.EntryMemo
-	source, ok := vendorDocuments[line.Source]
+	source, ok := vendorActivityDocuments[line.Source]
 	if !ok {
 		return label, number, memo, nil
 	}

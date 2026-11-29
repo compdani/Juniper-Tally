@@ -291,6 +291,12 @@ func TestPortalCustomerDataPDFsAndIsolation(t *testing.T) {
 	if paid == nil || int64(paid["balance_cents"].(float64)) != 0 || paid["open"] != false {
 		t.Fatalf("paid invoice = %#v", paid)
 	}
+	// The memo is an internal note and never reaches the customer.
+	for _, path := range []string{"/invoices", "/invoices/7101"} {
+		if body := env.request(t, http.MethodGet, base+path, "", customerToken, http.StatusOK).Body.String(); strings.Contains(body, "January services") {
+			t.Fatalf("%s shows the memo: %s", path, body)
+		}
+	}
 	if strings.Contains(env.request(t, http.MethodGet, base+"/invoices", "", customerToken, http.StatusOK).Body.String(), "INV-THEIRS") {
 		t.Fatal("customer A saw customer B's invoice")
 	}

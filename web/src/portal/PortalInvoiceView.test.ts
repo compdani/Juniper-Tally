@@ -21,7 +21,6 @@ const DETAIL: PortalInvoiceDetail = {
   balance_cents: 7000,
   currency_code: 'USD',
   open: true,
-  memo: 'January services',
   customer_po: 'PO-9',
   payment_instructions: 'Pay by e-transfer to billing@portal.test.',
   payments_enabled: false,

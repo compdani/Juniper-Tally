@@ -80,6 +80,8 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 	if err != nil {
 		return doc, "", err
 	}
+	billPDF := spec.Path == "bills" || spec.Path == "reimbursements"
+	purchaseOrderPDF := spec.Path == "purchase-orders"
 	doc.Recipient, doc.Address = DocumentContact(contact, "billing")
 	switch spec.Section {
 	case auth.SectionCustomers:
@@ -89,6 +91,7 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 	case auth.SectionEmployees:
 		doc.RecipientLabel = "Employee"
 	}
+	reimbursement := spec.Path == "reimbursements"
 	switch spec.Path {
 	case "receipts":
 		doc.RecipientLabel = "Received From"
@@ -97,6 +100,11 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		if record.GetString("payment_type") == "employee_reimbursement" {
 			doc.Title = "Reimbursement Payment"
 		}
+	}
+	if reimbursement {
+		// Laravel's bill Blade uses "Pay To" for a reimbursement instead of
+		// the vendor label.
+		doc.RecipientLabel = "Pay To"
 	}
 	if doc.Cheque {
 		doc.RecipientLabel = "Pay to the order of"
@@ -131,18 +139,44 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		doc.Title, doc.Number = "Cheque", record.GetString("reference")
 		filename = "cheque-" + doc.Number
 	}
-	if method != nil {
+	if method != nil && !billPDF && !purchaseOrderPDF {
 		doc.AddDetail("Payment Method", method.GetString("name"))
 	}
+	expectedLabel := "Expected Date"
+	if purchaseOrderPDF || spec.Path == "sales-orders" {
+		// Laravel's PO/SO Blade calls this column "Expected".
+		expectedLabel = "Expected"
+	}
 	for _, field := range []struct{ field, label string }{
-		{"due_date", "Due Date"}, {"expires_on", "Valid Until"}, {"expected_date", "Expected Date"}, {"ship_date", "Ship Date"},
+		{"due_date", "Due Date"}, {"expires_on", "Valid Until"}, {"expected_date", expectedLabel}, {"ship_date", "Ship Date"},
 	} {
+		if billPDF && field.field != "due_date" {
+			continue
+		}
+		if purchaseOrderPDF && field.field != "expected_date" {
+			continue
+		}
+		if reimbursement && field.field == "due_date" {
+			// Laravel's bill Blade hides the Terms/Due Date block on a
+			// reimbursement.
+			continue
+		}
 		doc.AddDetail(field.label, DocumentDate(record.GetString(field.field)))
 	}
 	for _, field := range []struct{ field, label string }{
-		{"customer_po", "Customer PO"}, {"vendor_reference", "Vendor Reference"}, {"reference", "Reference"},
-		{"ship_via", "Ship Via"}, {"fob", "FOB"}, {"tracking_no", "Tracking Number"},
+		{"customer_po", "Customer PO"}, {"vendor_reference", "Reference"}, {"reference", "Reference"},
+		{"ship_via", "Ship Via"}, {"fob", "FOB"}, {"tracking_no", "Tracking #"},
 	} {
+		if billPDF && field.field != "vendor_reference" {
+			continue
+		}
+		if purchaseOrderPDF {
+			continue
+		}
+		if reimbursement && field.field == "vendor_reference" {
+			// The same Blade hides the Reference box for reimbursements.
+			continue
+		}
 		doc.AddDetail(field.label, record.GetString(field.field))
 	}
 	for _, rel := range []struct{ field, collection, value, label string }{
@@ -150,6 +184,15 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		{"deposit_to_account", ledger.CollectionAccounts, "name", "Deposit To"}, {"paid_from_account", ledger.CollectionAccounts, "name", "Paid From"},
 		{"bank_account", ledger.CollectionAccounts, "name", "Bank Account"},
 	} {
+		if billPDF && rel.field != "terms" {
+			continue
+		}
+		if purchaseOrderPDF && rel.field != "terms" {
+			continue
+		}
+		if reimbursement && rel.field == "terms" {
+			continue
+		}
 		ref, err := lookup(rel.collection, record.GetString(rel.field))
 		if err != nil {
 			return doc, "", err
@@ -165,12 +208,25 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 	case "invoices", "sales-orders", "credit-memos":
 		doc.ShipTo = DocumentAddress(contact, "shipping")
 	case "purchase-orders":
-		doc.ShipTo = strings.FieldsFunc(record.GetString("ship_to"), func(r rune) bool { return r == '\n' })
-		if len(doc.ShipTo) == 0 {
-			doc.ShipTo = doc.CompanyAddress
-		}
+		// Laravel's PO Blade always builds the Ship To block from ship_to
+		// plus the company's address line 1 and locality line — not a
+		// fallback that drops the company address when ship_to is set.
+		settings := loadDocumentPDFSettings(company)
+		shipTo := strings.FieldsFunc(record.GetString("ship_to"), func(r rune) bool { return r == '\n' })
+		companyLines := documentAddressLines(settings.AddressLine1, "", settings.AddressCity,
+			company.GetString("address_region"), settings.AddressPostalCode, "")
+		doc.ShipTo = append(shipTo, companyLines...)
 	}
-	for _, field := range []string{"customer_message", "vendor_message", "memo"} {
+	// The memo is an internal note. Laravel prints only the customer or vendor
+	// message, except on a sales receipt and on the cheque itself.
+	var printed []string
+	switch {
+	case doc.Cheque || paymentCheque || spec.Path == "sales-receipts":
+		printed = []string{"memo"}
+	case spec.Path != "bills" && !reimbursement:
+		printed = []string{"customer_message", "vendor_message"}
+	}
+	for _, field := range printed {
 		if value := strings.TrimSpace(record.GetString(field)); value != "" {
 			doc.Notes = append(doc.Notes, value)
 		}
@@ -208,7 +264,17 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		}
 	}
 	doc.AddTotal("Total", record.GetInt64("total_cents"))
-	if spec.collection == ledger.CollectionInvoices || spec.collection == ledger.CollectionBills {
+	switch {
+	case spec.Path == "bills" || reimbursement:
+		// Laravel's bill Blade shows Paid and Balance Due only once a payment
+		// exists, and folds reconciled amounts into the balance without a
+		// separate Reconciled line.
+		paid, reconciled := record.GetInt64("amount_paid_cents"), record.GetInt64("reconciled_cents")
+		if paid > 0 {
+			doc.AddTotal("Paid", paid)
+			doc.AddTotal("Balance Due", record.GetInt64("total_cents")-paid-reconciled)
+		}
+	case spec.collection == ledger.CollectionInvoices:
 		paid, reconciled := record.GetInt64("amount_paid_cents"), record.GetInt64("reconciled_cents")
 		if paid != 0 {
 			doc.AddTotal("Amount Paid", paid)
@@ -244,7 +310,12 @@ func printApplications(app core.App, company string, spec DocumentSpec, record *
 	if err != nil {
 		return err
 	}
-	doc.Columns = []DocumentColumn{{Label: "Document", Weight: 2}, {Label: "Date", Weight: 2}, {Label: "Description", Weight: 4}, {Label: "Amount Applied", Weight: 2, Numeric: true}}
+	// Only the cheque's stub describes each document, with its memo.
+	doc.Columns = []DocumentColumn{{Label: "Document", Weight: 2}, {Label: "Date", Weight: 2}}
+	if doc.Cheque {
+		doc.Columns = append(doc.Columns, DocumentColumn{Label: "Description", Weight: 4})
+	}
+	doc.Columns = append(doc.Columns, DocumentColumn{Label: "Amount Applied", Weight: 2, Numeric: true})
 	var applied int64
 	for _, application := range applications {
 		target, err := printRelatedRecord(app, company, targetTable, application.GetString(targetField))
@@ -253,10 +324,15 @@ func printApplications(app core.App, company string, spec DocumentSpec, record *
 		}
 		amount := application.GetInt64("amount_cents")
 		applied += amount
-		row := []string{"", "", "", DocumentMoney(amount)}
+		row := []string{"", ""}
+		var memo string
 		if target != nil {
-			row[0], row[1], row[2] = target.GetString(number), DocumentDate(target.GetString(date)), target.GetString("memo")
+			row[0], row[1], memo = target.GetString(number), DocumentDate(target.GetString(date)), target.GetString("memo")
 		}
+		if doc.Cheque {
+			row = append(row, memo)
+		}
+		row = append(row, DocumentMoney(amount))
 		doc.Rows = append(doc.Rows, row)
 	}
 	if open := record.GetInt64("amount_cents") - applied; open != 0 && !doc.Cheque {
@@ -323,9 +399,12 @@ func printDocumentLines(app core.App, company string, spec DocumentSpec, record 
 		if item != nil {
 			values["item"] = item.GetString("name")
 		}
-		for _, adjustment := range []struct{ field, label string }{{"line_discount_cents", "Discount"}, {"line_markup_cents", "Markup"}} {
-			if cents := line.GetInt64(adjustment.field); cents != 0 {
-				values["description"] = strings.TrimSpace(values["description"] + "\n" + adjustment.label + " " + DocumentMoney(cents))
+		if spec.Path != "bills" && spec.Path != "reimbursements" {
+			// Laravel's bill Blade prints neither a line discount nor a markup.
+			for _, adjustment := range []struct{ field, label string }{{"line_discount_cents", "Discount"}, {"line_markup_cents", "Markup"}} {
+				if cents := line.GetInt64(adjustment.field); cents != 0 {
+					values["description"] = strings.TrimSpace(values["description"] + "\n" + adjustment.label + " " + DocumentMoney(cents))
+				}
 			}
 		}
 		for _, tax := range []struct{ link, amount string }{{"tax_code", "line_tax_cents"}, {"secondary_tax_code", "secondary_tax_cents"}} {
@@ -336,7 +415,7 @@ func printDocumentLines(app core.App, company string, spec DocumentSpec, record 
 			if ref == nil {
 				continue
 			}
-			values["tax"] = strings.TrimSpace(values["tax"] + " " + ref.GetString("code"))
+			values["tax"] = strings.TrimSpace(values["tax"] + " " + printTaxLabel(ref))
 			amount := line.GetInt64(tax.amount)
 			if amount == 0 {
 				continue
@@ -353,7 +432,7 @@ func printDocumentLines(app core.App, company string, spec DocumentSpec, record 
 		doc.AddLine(values)
 	}
 	doc.AddTotal("Subtotal", record.GetInt64("subtotal_cents"))
-	if discount := record.GetInt64("document_discount_cents"); discount != 0 {
+	if discount := record.GetInt64("document_discount_cents"); discount != 0 && spec.Path != "bills" && spec.Path != "reimbursements" {
 		doc.AddTotal("Discount", -discount)
 	}
 	for _, id := range taxOrder {

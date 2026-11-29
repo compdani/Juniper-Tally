@@ -1582,3 +1582,7 @@ The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corr
 ### Parity check 2B fixes: route permissions, recurring documents, statement files (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-2b.md`. Auth change, approved by the user: admins can change company settings and manage invitations, Settings members can read the settings, Customers or Vendors can manage both kinds of recurring document, Other names needs Lists. Members, company deletion and the AI-write switch stay owner-only.
+
+### Parity check 5 fixes: budgets, tax payments, list filters, PDFs (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-5.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-5.md`. The internal memo no longer reaches customers or vendors through a PDF or the portal API.

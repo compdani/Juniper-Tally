@@ -329,7 +329,7 @@ describe('PayRunsView', () => {
 
     const filter = wrapper.get('[data-testid="run-status-filter"]')
     expect(filter.findAll('option').map((option) => option.attributes('value'))).toEqual([
-      '', 'draft', 'calculated', 'posted', 'paid', 'voided',
+      '', 'draft', 'calculated', 'posted', 'paid', 'void',
     ])
     for (const status of ['calculated', 'paid']) {
       await filter.setValue(status)

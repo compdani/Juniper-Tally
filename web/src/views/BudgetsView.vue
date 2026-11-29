@@ -14,6 +14,7 @@ import {
   BudgetsApiError,
   budgetsApi,
   type BudgetLine,
+  type BudgetOptions,
   type BudgetRecord,
   type BudgetSavePayload,
   type BudgetsApi,
@@ -72,6 +73,7 @@ function blankRow(accountId: number | null = null, months: string[] = blankMonth
 }
 
 const budgets = ref<BudgetRecord[]>([])
+const budgetOptions = ref<BudgetOptions | null>(null)
 const current = ref<BudgetRecord | null>(null)
 const accounts = ref<AccountSummary[]>([])
 const classes = ref<ClassificationRow[]>([])
@@ -86,13 +88,19 @@ const copyFrom = ref<number | null>(null)
 const form = ref({ name: '', fiscal_year: currentFiscalYear(), class_id: 0, location_id: 0, notes: '' })
 const rows = ref<RowDraft[]>([blankRow()])
 
+// Laravel's currentFiscalYear(), computed by the server from the company's own
+// date and fiscal_year_start_month.
 function currentFiscalYear(): number {
-  return new Date().getUTCFullYear()
+  // Only the server's anchor counts; the form is re-seeded after options load.
+  return budgetOptions.value?.default_fiscal_year ?? 0
 }
 
+// The grid columns are the twelve fiscal months, anchored to the company's
+// fiscal_year_start_month: a July year shows Jul…Jun.
 const monthLabels = computed(() => {
+  const start = budgetOptions.value?.fiscal_year_start_month ?? 1
   const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-  return labels
+  return Array.from({ length: 12 }, (_, index) => labels[(start - 1 + index) % 12])
 })
 
 const accountOptions = computed(() => {
@@ -172,13 +180,15 @@ async function load(): Promise<void> {
   formError.value = ''
   statusText.value = ''
   try {
-    const [list, accountRows, classList, locationList] = await Promise.all([
+    const [list, options, accountRows, classList, locationList] = await Promise.all([
       api.list(slug.value),
+      api.options(slug.value),
       accountList.listAllAccounts(slug.value),
       references.get<ClassificationRow>(slug.value, 'classifications'),
       references.get<LocationRow>(slug.value, 'locations'),
     ])
     budgets.value = list
+    budgetOptions.value = options
     accounts.value = accountRows
     classes.value = classList.items ?? []
     locations.value = locationList.items ?? []

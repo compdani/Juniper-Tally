@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -109,11 +110,9 @@ func contactStatementRow(app core.App, company *core.Record, line postedLine) (R
 	slug := company.GetString("slug")
 	drill := line.drill(slug)
 	rep, po := "", ""
-	if source, ok := vendorDocuments[line.Source]; ok && line.SourceID != 0 && line.Source != "expense" {
+	if source, ok := contactStatementDocuments[line.Source]; ok && line.SourceID != 0 {
 		label = source.label
-		if line.Source == "bill_payment" {
-			label = "Payment"
-		}
+		drill = companyDrill(slug, "/"+source.path+"/"+strconv.FormatInt(line.SourceID, 10), nil)
 		collection, err := app.FindCachedCollectionByNameOrId(source.table)
 		if err != nil {
 			return Row{}, err
