@@ -26,6 +26,36 @@ const cards = [
     title: 'payrollHubRuns',
     body: 'payrollHubRunsNote',
   },
+  {
+    name: 'payroll-schedules',
+    testid: 'payroll-hub-schedules',
+    title: 'payrollHubSchedules',
+    body: 'payrollHubSchedulesNote',
+  },
+  {
+    name: 'time-entries',
+    testid: 'payroll-hub-time-entries',
+    title: 'payrollHubTimeEntries',
+    body: 'payrollHubTimeEntriesNote',
+  },
+  {
+    name: 'time-off-policies',
+    testid: 'payroll-hub-time-off-policies',
+    title: 'payrollHubTimeOffPolicies',
+    body: 'payrollHubTimeOffPoliciesNote',
+  },
+  {
+    name: 'time-off-requests',
+    testid: 'payroll-hub-time-off-requests',
+    title: 'payrollHubTimeOffRequests',
+    body: 'payrollHubTimeOffRequestsNote',
+  },
+  {
+    name: 'payroll-staff-calendar',
+    testid: 'payroll-hub-staff-calendar',
+    title: 'staffCalendarHeading',
+    body: 'payrollHubStaffCalendarNote',
+  },
 ] as const
 </script>
 

@@ -24,6 +24,9 @@ type SetupDefaults struct {
 	Timezone             string          `json:"timezone"`
 	OrganizationType     string          `json:"organization_type"`
 	ContributionMethod   string          `json:"contribution_method"`
+	Industry             string          `json:"industry"`
+	ChartMode            string          `json:"chart_mode"`
+	ChargesTax           bool            `json:"charges_tax"`
 	Features             map[string]bool `json:"features"`
 }
 
@@ -55,6 +58,9 @@ type SetupOptions struct {
 	AccountingBases       []SelectOption           `json:"accounting_bases"`
 	OrganizationTypes     []OrganizationTypeOption `json:"organization_types"`
 	Modules               []ModuleOption           `json:"modules"`
+	Industries            []Industry               `json:"industries"`
+	ChartModes            []ChartMode              `json:"chart_modes"`
+	SourceCompanies       []SourceCompany          `json:"source_companies"`
 	Sections              map[string]bool          `json:"sections"`
 	Defaults              SetupDefaults            `json:"defaults"`
 }
@@ -144,6 +150,9 @@ func Options() SetupOptions {
 		},
 		OrganizationTypes: organizationTypeCatalog,
 		Modules:           modules,
+		Industries:        Industries,
+		ChartModes:        ChartModes,
+		SourceCompanies:   []SourceCompany{},
 		Defaults: SetupDefaults{
 			Country:              CountryUS,
 			CurrencyCode:         DefaultCurrency,
@@ -152,6 +161,9 @@ func Options() SetupOptions {
 			Timezone:             DefaultTimezone(""),
 			OrganizationType:     "sole_proprietorship",
 			ContributionMethod:   "deferral",
+			Industry:             "general",
+			ChartMode:            ChartStandard,
+			ChargesTax:           true,
 			Features:             features,
 		},
 	}

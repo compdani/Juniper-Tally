@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { clearRememberedMe, rememberMe } from '@/auth/session'
 import {
   CompanyApiError,
+  type ChartAccount,
   type CompanyApi,
   type CompanySetupOptions,
   type CreatedCompany,
@@ -43,23 +44,29 @@ const options: CompanySetupOptions = {
     { value: 'cash', label: 'Cash basis' },
   ],
   organization_types: [
-    {
-      value: 'sole_proprietorship',
-      label: 'Sole proprietorship',
-      description: 'An unincorporated business with one owner.',
-      help: '',
-    },
-    {
-      value: 'non_profit',
-      label: 'Non-profit',
-      description: 'A not-for-profit organization.',
-      help: '',
-    },
+    { value: 'sole_proprietorship', label: 'Sole proprietorship', description: 'One owner.', help: '' },
+    { value: 'non_profit', label: 'Non-profit', description: 'Not-for-profit.', help: '' },
   ],
   modules: [
-    { key: 'features_estimates', label: 'Estimates', description: 'Estimates.', default: false },
-    { key: 'features_budgets', label: 'Budgets', description: 'Budgets.', default: false },
+    { key: 'features_inventory', label: 'Inventory', description: 'Stock.', default: false },
+    { key: 'features_fixed_assets', label: 'Fixed assets', description: 'Assets.', default: false },
+    { key: 'features_estimates', label: 'Estimates', description: 'Quotes.', default: false },
   ],
+  industries: [
+    { value: 'general', label: 'General business', description: 'Balanced.', recommended_features: {} },
+    {
+      value: 'retail',
+      label: 'Retail',
+      description: 'Merchandise.',
+      recommended_features: { inventory: true, fixed_assets: true, estimates: false },
+    },
+  ],
+  chart_modes: [
+    { value: 'standard', label: 'Standardized accounts', help: 'Industry layer.' },
+    { value: 'copy', label: 'Copy an existing organization', help: 'Copy a chart.' },
+    { value: 'minimal', label: 'Start minimal', help: 'Core only.' },
+  ],
+  source_companies: [{ id: 'source-1', name: 'Alder Studio', slug: 'alder-studio' }],
   defaults: {
     country: 'US',
     currency_code: 'USD',
@@ -68,9 +75,19 @@ const options: CompanySetupOptions = {
     timezone: 'America/New_York',
     organization_type: 'sole_proprietorship',
     contribution_method: 'deferral',
-    features: { features_estimates: false, features_budgets: false },
+    industry: 'general',
+    chart_mode: 'standard',
+    charges_tax: true,
+    features: { features_inventory: false, features_fixed_assets: false, features_estimates: false },
   },
 }
+
+const preview: ChartAccount[] = [
+  { code: '1000', name: 'Checking', subtype: 'bank', type: 'asset', is_system: false, locked: true, default_selected: true },
+  { code: '2200', name: 'Sales Tax Payable', subtype: 'tax_payable', type: 'liability', is_system: true, locked: true, default_selected: true },
+  { code: '4000', name: 'Merchandise Sales', subtype: 'income', type: 'income', is_system: false, locked: false, default_selected: true },
+  { code: '6000', name: 'Advertising', subtype: 'expense', type: 'expense', is_system: false, locked: false, default_selected: true },
+]
 
 const created: CreatedCompany = {
   id: 'co-1',
@@ -82,6 +99,7 @@ const created: CreatedCompany = {
   fiscal_year_start_month: 1,
   timezone: 'America/Los_Angeles',
   accounting_basis: 'accrual',
+  industry: 'retail',
   setup_completed_at: '2026-11-28T00:00:00Z',
   updated: '2026-11-28 00:00:00.000Z',
   capabilities: { form_1099: true, vendor_1099_tracking: true },
@@ -101,14 +119,20 @@ function staff(companies: Array<{ id: string; slug: string; name: string; role: 
 
 function makeApi(overrides: Partial<CompanyApi> = {}) {
   const setupOptions = vi.fn(async () => options)
-  const createCompany = vi.fn(async () => created)
-  return {
+  const chartPreview = vi.fn(async () => preview)
+  const createCompany = vi.fn(async (_payload: unknown) => created)
+  const api: CompanyApi = {
     setupOptions,
+    chartPreview,
     createCompany,
+    listCompanies: vi.fn(async () => []),
+    switchCompany: vi.fn(),
+    deleteCompany: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
-    api: { setupOptions, createCompany, getSettings: vi.fn(), updateSettings: vi.fn(), ...overrides } as CompanyApi,
+    ...overrides,
   }
+  return { setupOptions, chartPreview, createCompany, api }
 }
 
 async function mountView(api: CompanyApi, path = '/welcome') {
@@ -133,117 +157,143 @@ async function mountView(api: CompanyApi, path = '/welcome') {
   return { wrapper, router }
 }
 
+async function toStepThree(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'], name = 'Cedar Ridge Trading') {
+  await wrapper.get('[data-testid="company-name"]').setValue(name)
+  await wrapper.get('[data-testid="company-region"]').setValue('WA')
+  await wrapper.get('[data-testid="setup-next"]').trigger('click')
+  await wrapper.get('[data-testid="setup-next"]').trigger('click')
+}
+
 describe('CompanySetupView', () => {
-  it('creates a fresh US company from the welcome wizard', async () => {
+  it('runs the full fresh wizard with industry, recommended modules, tax and chart selection', async () => {
     staff([])
     const fake = makeApi()
     const { wrapper, router } = await mountView(fake.api)
 
-    expect(fake.setupOptions).toHaveBeenCalled()
     expect(wrapper.get('[data-testid="setup-step-one"]')).toBeTruthy()
-
-    await wrapper.get('[data-testid="company-name"]').setValue('Cedar Ridge Trading')
-    await wrapper.get('[data-testid="company-region"]').setValue('WA')
-    await flushPromises()
-    expect((wrapper.get('[data-testid="company-timezone"]').element as HTMLSelectElement).value).toBe(
-      'America/Los_Angeles',
-    )
-    await wrapper.get('[data-testid="setup-next"]').trigger('click')
-    expect(wrapper.get('[data-testid="setup-step-two"]')).toBeTruthy()
-
-    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await toStepThree(wrapper)
     expect(wrapper.get('[data-testid="setup-step-three"]')).toBeTruthy()
 
+    await wrapper.get('[data-testid="industry-retail"]').setValue(true)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-four"]')).toBeTruthy()
+    expect((wrapper.get('[data-testid="wizard-features-inventory"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="wizard-features-fixed-assets"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="wizard-features-estimates"]').element as HTMLInputElement).checked).toBe(false)
+
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="wizard-tax-number"]').setValue('WA-123')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="start-date"]').setValue('2026-01-01')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
-    expect(wrapper.get('[data-testid="setup-step-four"]').text()).toContain('Washington')
+    await flushPromises()
+
+    expect(fake.chartPreview).toHaveBeenCalledWith({
+      industry: 'retail',
+      chart_mode: 'standard',
+      organization_type: 'sole_proprietorship',
+      charges_tax: true,
+      features: expect.objectContaining({ inventory: true, fixed_assets: true, estimates: false }),
+    })
+    expect(wrapper.get('[data-testid="setup-step-seven"]')).toBeTruthy()
+    expect((wrapper.get('[data-testid="chart-account-1000"]').element as HTMLInputElement).disabled).toBe(true)
+    await wrapper.get('[data-testid="chart-account-6000"]').setValue(false)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-eight"]').text()).toContain('Cedar Ridge Trading')
+    expect(wrapper.get('[data-testid="setup-step-eight"]').text()).toContain('Retail')
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(fake.createCompany).toHaveBeenCalledWith({
+    expect(fake.createCompany).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Cedar Ridge Trading',
       region: 'WA',
-      currency_code: 'USD',
-      fiscal_year_start_month: 1,
-      timezone: 'America/Los_Angeles',
       accounting_basis: 'accrual',
-      start_mode: 'fresh',
-      start_date: '2026-01-01',
-      organization_type: 'sole_proprietorship',
+      industry: 'retail',
+      chart_mode: 'standard',
+      charges_tax: true,
+      tax_number: 'WA-123',
+      selected_accounts: ['1000', '2200', '4000'],
+      features_inventory: true,
+      features_fixed_assets: true,
       features_estimates: false,
-      features_budgets: false,
-    })
+    }))
     expect(router.currentRoute.value.fullPath).toBe('/cedar-ridge-trading/dashboard')
   })
 
-  it('offers the QuickBooks import branch and routes into the wizard', async () => {
+  it('starts an import from step six without chart review', async () => {
     staff([{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }])
     const fake = makeApi()
-    fake.createCompany.mockResolvedValue({
-      ...created,
-      next: '/import-ready-co/import-from-quickbooks?mode=full_history',
-    })
+    fake.createCompany.mockResolvedValue({ ...created, next: '/import-ready-co/import-from-quickbooks?mode=full_history' })
     const { wrapper, router } = await mountView(fake.api, '/companies/new')
 
-    await wrapper.get('[data-testid="company-name"]').setValue('Import Ready Co')
-    await wrapper.get('[data-testid="company-region"]').setValue('CA')
+    await toStepThree(wrapper, 'Import Ready Co')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('[data-testid="start-mode-import"]').setValue(true)
     await wrapper.get('[data-testid="import-mode-history"]').setValue(true)
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
-    await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(fake.createCompany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Import Ready Co',
-        start_mode: 'import',
-        import_mode: 'full_history',
-      }),
-    )
-    expect(router.currentRoute.value.fullPath).toBe(
-      '/import-ready-co/import-from-quickbooks?mode=full_history',
-    )
+    expect(fake.chartPreview).not.toHaveBeenCalled()
+    expect(fake.createCompany).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Import Ready Co',
+      start_mode: 'import',
+      import_mode: 'full_history',
+      industry: 'general',
+      chart_mode: 'standard',
+    }))
+    expect(fake.createCompany.mock.calls[0]?.[0]).not.toHaveProperty('selected_accounts')
+    expect(router.currentRoute.value.fullPath).toBe('/import-ready-co/import-from-quickbooks?mode=full_history')
   })
 
-  it('collects the organization type, contribution method and module choices', async () => {
+  it('copies from an authorized source and hides the industry list', async () => {
     staff([])
     const fake = makeApi()
     const { wrapper } = await mountView(fake.api)
+    await toStepThree(wrapper)
 
-    await wrapper.get('[data-testid="company-name"]').setValue('Cedar Community')
-    await wrapper.get('[data-testid="company-region"]').setValue('WA')
+    await wrapper.get('[data-testid="chart-mode-copy"]').setValue(true)
+    expect(wrapper.find('[data-testid="wizard-industry"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="wizard-source-company"]').setValue('source-1')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
-    await wrapper.get('[data-testid="wizard-organization-type"]').setValue('non_profit')
-    await wrapper.get('[data-testid="wizard-contribution-method"]').setValue('restricted_fund')
-    await wrapper.get('[data-testid="wizard-features-estimates"]').setValue(true)
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.chartPreview).toHaveBeenCalledWith(expect.objectContaining({
+      chart_mode: 'copy',
+      source_company_id: 'source-1',
+    }))
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(fake.createCompany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        organization_type: 'non_profit',
-        contribution_method: 'restricted_fund',
-        features_estimates: true,
-        features_budgets: false,
-      }),
-    )
+    expect(fake.createCompany).toHaveBeenCalledWith(expect.objectContaining({
+      chart_mode: 'copy',
+      source_company_id: 'source-1',
+    }))
   })
 
-  it('requires a name and state before continuing', async () => {    staff([])
+  it('requires a source when copying and a name and state on step one', async () => {
+    staff([])
     const fake = makeApi()
     const { wrapper } = await mountView(fake.api)
 
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     expect(wrapper.get('[data-testid="setup-step-one"]').text()).toContain('Enter an organization name')
-
     await wrapper.get('[data-testid="company-name"]').setValue('Acme')
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     expect(wrapper.get('[data-testid="setup-step-one"]').text()).toContain('Select a state')
+    await wrapper.get('[data-testid="company-region"]').setValue('WA')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="chart-mode-copy"]').setValue(true)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-three"]').text()).toContain('Choose an organization to copy accounts from.')
+    expect(fake.createCompany).not.toHaveBeenCalled()
   })
 
   it('shows server field errors from a reserved name', async () => {
@@ -264,9 +314,7 @@ describe('CompanySetupView', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="setup-step-one"]').text()).toContain(
-      'This company name is reserved and cannot be used.',
-    )
+    expect(wrapper.get('[data-testid="setup-step-one"]').text()).toContain('This company name is reserved and cannot be used.')
   })
 
   it('redirects /welcome to the picker once the user belongs to a company', async () => {

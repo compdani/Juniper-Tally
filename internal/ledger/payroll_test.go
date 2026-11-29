@@ -149,11 +149,11 @@ func TestPayRunYTDOrderStalenessAndVacationReversal(t *testing.T) {
 		return record
 	}
 	dollars := save("time_off_policies", map[string]any{
-		"code": "paid_leave", "name": "Paid leave", "unit": "dollars", "accrual_method": "per_pay_period",
+		"public_id": 101, "code": "paid_leave", "name": "Paid leave", "unit": "dollars", "accrual_method": "per_pay_period",
 		"rate_hundredths": 200, "annual_cap_cents": "3300", "is_active": true,
 	})
 	hours := save("time_off_policies", map[string]any{
-		"code": "sick", "name": "Sick leave", "unit": "hours", "accrual_method": "per_pay_period",
+		"public_id": 102, "code": "sick", "name": "Sick leave", "unit": "hours", "accrual_method": "per_pay_period",
 		"rate_hundredths": 400, "is_active": true,
 	})
 	for _, policy := range []*core.Record{dollars, hours} {
@@ -334,7 +334,7 @@ func TestPayrollRecurringBenefitDeductionAndAccruedPaySettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := core.NewRecord(policies)
-	for key, value := range map[string]any{"company": env.company.Id, "code": "leave_pay", "name": "Leave pay", "unit": "dollars",
+	for key, value := range map[string]any{"public_id": 103, "company": env.company.Id, "code": "leave_pay", "name": "Leave pay", "unit": "dollars",
 		"accrual_method": "manual", "paid": true, "is_active": true} {
 		policy.Set(key, value)
 	}

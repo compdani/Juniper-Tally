@@ -118,6 +118,7 @@ func run() error {
 		web.RegisterGlobalSearchRoute(se.Router, policy)
 		web.RegisterReminderRoutes(se.Router, policy)
 		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))
+		web.RegisterPersonalSettingsRoutes(se.Router, policy, companies.New(se.App, policy))
 		web.RegisterCompanyFeatureRoutes(se.Router, policy)
 		web.RegisterInvoiceSettingsRoutes(se.Router, policy, companies.New(se.App, policy))
 		web.RegisterInvitationRoutes(se.Router, policy)

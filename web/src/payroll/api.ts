@@ -108,15 +108,36 @@ export interface PayRunLineInput {
   /** Decimal hours, e.g. "80" or "37.5". */
   hours?: string
   regular_pay_cents?: number
+  manual_earnings?: Array<{
+    code: string
+    name?: string
+    calc_kind?: string
+    hours?: string
+    multiplier_bp?: number
+    amount_cents?: number
+    expense_account_id?: number
+  }>
 }
 
 export interface PayRunWritePayload {
   pay_run_no?: string
+  payroll_schedule_id?: number | null
   pay_frequency: PayFrequency
   period_start: string
   period_end: string
   pay_date: string
   items: PayRunLineInput[]
+}
+
+export interface PayRunManualEarning {
+  code: string
+  name?: string
+  calc_kind?: 'hours' | 'amount' | (string & {})
+  hours?: string
+  multiplier_bp?: number
+  amount_cents?: number
+  expense_account_id?: number
+  source?: string
 }
 
 export interface PayRunItemResult {
@@ -131,6 +152,7 @@ export interface PayRunItemResult {
   vacation_pay_cents: number
   gross_cents: number
   net_pay_cents: number
+  manual_earnings?: PayRunManualEarning[]
 }
 
 export interface PayRunSummary {
@@ -149,6 +171,7 @@ export interface PayRunSummary {
 }
 
 export interface PayRunResult extends PayRunSummary {
+  payroll_schedule_id?: number
   journal_entry_id?: number
   items: PayRunItemResult[]
 }
@@ -252,6 +275,214 @@ export interface PayrollChequeListResponse {
   items: PayrollChequeSummary[]
 }
 
+export interface PayrollSchedule {
+  id: number
+  record_id: string
+  name: string
+  frequency: PayFrequency | (string & {})
+  periods_per_year: number
+  anchor_period_end_date: string
+  default_pay_offset_days: number
+  is_active: boolean
+}
+
+export interface PayrollScheduleListResponse {
+  items: PayrollSchedule[]
+}
+
+export interface PayrollScheduleWritePayload {
+  id?: number
+  name: string
+  frequency: PayFrequency
+  anchor_period_end_date: string
+  default_pay_offset_days: number
+  is_active: boolean
+}
+
+export interface NextPayPeriod {
+  period_start: string
+  period_end: string
+  pay_date: string
+}
+
+export type TimeEntryStatus = 'pending' | 'approved' | 'rejected'
+
+export interface TimeEntry {
+  id: number
+  contact_id: number
+  date_worked: string
+  hours: string
+  pay_code: string
+  pay_code_label: string
+  description: string
+  billable: boolean
+  customer_id: number | null
+  item_id: number | null
+  billable_rate_cents: number | null
+  class_id: number | null
+  location_id: number | null
+  status: TimeEntryStatus | (string & {})
+  pay_run_id: number | null
+  invoice_id: number | null
+  time_off_request_id: number | null
+}
+
+export interface TimeEntryListResponse {
+  items: TimeEntry[]
+}
+
+export interface TimeEntryWritePayload {
+  id?: number
+  contact_id: number
+  date_worked: string
+  hours: string
+  pay_code: string
+  description: string
+  billable: boolean
+  customer_id?: number | null
+  item_id?: number | null
+  billable_rate_cents?: number | null
+  class_id?: number | null
+  location_id?: number | null
+}
+
+export interface TimeEntryFilters {
+  status?: string
+  employee?: number
+  customer?: number
+  pay_code?: string
+}
+
+export interface TimeEntryPayCodeListResponse {
+  options: Record<string, string>
+}
+
+export interface PayrollOption {
+  id: number
+  name: string
+  default_price_cents?: number
+}
+
+export interface TimeEntryOptions {
+  employees: PayrollOption[]
+  customers: PayrollOption[]
+  items: PayrollOption[]
+  classes: PayrollOption[]
+  locations: PayrollOption[]
+}
+
+export interface PullTimeEntriesResult {
+  employees: number
+  entries: number
+  hours: number
+  hourly_employees: number
+  outside_period: number
+  salaried_regular: number
+  by_code: Record<string, number>
+}
+
+export type TimeOffPolicyCategory = 'vacation' | 'sick' | 'personal' | 'bereavement' | 'other' | 'unpaid'
+export type TimeOffUnit = 'hours' | 'dollars'
+export type TimeOffAccrualMethod = 'manual' | 'beginning_of_year' | 'anniversary' | 'per_pay_period' | 'per_hour_worked'
+
+export interface TimeOffPolicy {
+  id: number
+  record_id: string
+  name: string
+  code: string
+  category: TimeOffPolicyCategory | (string & {})
+  unit: TimeOffUnit | (string & {})
+  accrual_method: TimeOffAccrualMethod | (string & {})
+  rate_hours: string
+  rate_bp: number
+  annual_cap_hours: string | null
+  annual_cap_cents: number | null
+  carryover_max_hours: string | null
+  carryover_max_cents: number | null
+  paid: boolean
+  is_default: boolean
+  is_active: boolean
+}
+
+export interface TimeOffPolicyListResponse {
+  items: TimeOffPolicy[]
+}
+
+export interface TimeOffPolicyWritePayload {
+  id?: number
+  name: string
+  code: string
+  category: string
+  unit: TimeOffUnit
+  accrual_method: TimeOffAccrualMethod
+  rate_hours: string
+  rate_bp: number
+  annual_cap_hours: string | null
+  annual_cap_cents: number | null
+  carryover_max_hours: string | null
+  carryover_max_cents: number | null
+  paid: boolean
+  is_default: boolean
+  is_active: boolean
+}
+
+export type TimeOffRequestStatus = 'pending' | 'manager_approved' | 'approved' | 'denied' | 'cancelled'
+
+export interface TimeOffRequest {
+  id: number
+  contact_id: number
+  employee_name: string
+  time_off_policy_id: number
+  policy_name: string
+  start_date: string
+  end_date: string
+  hours_per_day: string
+  total_hours: string
+  employee_note: string
+  status: TimeOffRequestStatus | (string & {})
+  manager_decided_by_name: string
+  manager_decided_at: string
+  manager_note: string
+  decided_by_name: string
+  decided_at: string
+  decision_note: string
+}
+
+export interface TimeOffRequestListResponse {
+  items: TimeOffRequest[]
+}
+
+export interface TimeOffRequestWritePayload {
+  id?: number
+  contact_id: number
+  time_off_policy_id: number
+  start_date: string
+  end_date: string
+  hours_per_day: string
+  note: string
+}
+
+export interface TimeOffRequestFilters {
+  status?: string
+  employee?: number
+  policy?: number
+  from?: string
+  to?: string
+}
+
+export type TimeOffDecision = 'manager-approve' | 'approve' | 'deny' | 'cancel'
+
+export interface TimeOffBalanceProjection {
+  current: number
+  pending: number
+  projected: number
+}
+
+export interface EditLockCredentials {
+  token: string
+  version: string
+}
+
 export interface PayrollApi {
   saveEmployeePayrollProfile(
     slug: string,
@@ -276,6 +507,50 @@ export interface PayrollApi {
   voidPayRun(slug: string, id: number): Promise<PayRunResult>
   listPayrollCheques(slug: string): Promise<PayrollChequeListResponse>
   voidPayrollCheque(slug: string, id: number): Promise<void>
+  listPaySchedules(slug: string): Promise<PayrollScheduleListResponse>
+  savePaySchedule(
+    slug: string,
+    payload: PayrollScheduleWritePayload,
+    lock?: EditLockCredentials,
+  ): Promise<PayrollSchedule>
+  nextPayPeriod(slug: string, id: number): Promise<NextPayPeriod>
+  listTimeEntries(slug: string, filters?: TimeEntryFilters): Promise<TimeEntryListResponse>
+  saveTimeEntry(slug: string, payload: TimeEntryWritePayload): Promise<TimeEntry>
+  setTimeEntryStatus(
+    slug: string,
+    ids: number[],
+    status: TimeEntryStatus,
+  ): Promise<{ changed: number }>
+  timeEntryPayCodes(slug: string): Promise<TimeEntryPayCodeListResponse>
+  timeEntryOptions(slug: string): Promise<TimeEntryOptions>
+  pullTimeEntries(slug: string, runId: number): Promise<PullTimeEntriesResult>
+  listTimeOffPolicies(slug: string): Promise<TimeOffPolicyListResponse>
+  saveTimeOffPolicy(
+    slug: string,
+    payload: TimeOffPolicyWritePayload,
+    lock?: EditLockCredentials,
+  ): Promise<TimeOffPolicy>
+  listTimeOffRequests(
+    slug: string,
+    filters?: TimeOffRequestFilters,
+  ): Promise<TimeOffRequestListResponse>
+  saveTimeOffRequest(
+    slug: string,
+    payload: TimeOffRequestWritePayload,
+  ): Promise<TimeOffRequest>
+  decideTimeOffRequest(
+    slug: string,
+    id: number,
+    decision: TimeOffDecision,
+    note: string,
+    generateEntries?: boolean,
+  ): Promise<TimeOffRequest>
+  timeOffBalanceProjection(
+    slug: string,
+    contactId: number,
+    policyId: number,
+    excludeId?: number,
+  ): Promise<TimeOffBalanceProjection>
   listTaxAgencies(slug: string): Promise<TaxAgencyListResponse>
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
@@ -350,9 +625,22 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
     return payload as T
   }
 
-  function json<T>(path: string, method: string, body?: unknown): Promise<T> {
+  function json<T>(
+    path: string,
+    method: string,
+    body?: unknown,
+    lock?: EditLockCredentials,
+  ): Promise<T> {
+    const headers = new Headers()
+    if (lock?.token) {
+      headers.set('X-Edit-Lock-Token', lock.token)
+    }
+    if (lock?.version) {
+      headers.set('X-Edit-Lock-Version', lock.version)
+    }
     return request<T>(path, {
       method,
+      ...(headers.keys().next().done ? {} : { headers }),
       ...(body === undefined ? {} : { body: body as BodyInit }),
     })
   }
@@ -438,6 +726,120 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       await json<unknown>(
         `${companyBase(slug)}/payroll/cheques/${encodeURIComponent(String(id))}/actions/void`,
         'POST',
+      )
+    },
+
+    listPaySchedules(slug) {
+      return request<PayrollScheduleListResponse>(`${companyBase(slug)}/payroll/schedules`)
+    },
+
+    savePaySchedule(slug, payload, lock) {
+      return json<PayrollSchedule>(`${companyBase(slug)}/payroll/schedules`, 'POST', payload, lock)
+    },
+
+    nextPayPeriod(slug, id) {
+      return request<NextPayPeriod>(
+        `${companyBase(slug)}/payroll/schedules/${encodeURIComponent(String(id))}/next-period`,
+      )
+    },
+
+    listTimeEntries(slug, filters = {}) {
+      const query = new URLSearchParams()
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== '' && value !== null) {
+          query.set(key, String(value))
+        }
+      }
+      const suffix = query.toString() ? `?${query.toString()}` : ''
+      return request<TimeEntryListResponse>(`${companyBase(slug)}/payroll/time-entries${suffix}`)
+    },
+
+    saveTimeEntry(slug, payload) {
+      return json<TimeEntry>(`${companyBase(slug)}/payroll/time-entries`, 'POST', payload)
+    },
+
+    setTimeEntryStatus(slug, ids, status) {
+      return json<{ changed: number }>(
+        `${companyBase(slug)}/payroll/time-entries/status`,
+        'POST',
+        { ids, status },
+      )
+    },
+
+    timeEntryPayCodes(slug) {
+      return request<TimeEntryPayCodeListResponse>(
+        `${companyBase(slug)}/payroll/time-entry-pay-codes`,
+      )
+    },
+
+    timeEntryOptions(slug) {
+      return request<TimeEntryOptions>(`${companyBase(slug)}/payroll/time-entry-options`)
+    },
+
+    pullTimeEntries(slug, runId) {
+      return json<PullTimeEntriesResult>(
+        `${companyBase(slug)}/payroll/pay-runs/${encodeURIComponent(String(runId))}/actions/pull-time-entries`,
+        'POST',
+      )
+    },
+
+    listTimeOffPolicies(slug) {
+      return request<TimeOffPolicyListResponse>(
+        `${companyBase(slug)}/payroll/time-off-policies`,
+      )
+    },
+
+    saveTimeOffPolicy(slug, payload, lock) {
+      return json<TimeOffPolicy>(
+        `${companyBase(slug)}/payroll/time-off-policies`,
+        'POST',
+        payload,
+        lock,
+      )
+    },
+
+    listTimeOffRequests(slug, filters = {}) {
+      const query = new URLSearchParams()
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== '' && value !== null) {
+          query.set(key, String(value))
+        }
+      }
+      const suffix = query.toString() ? `?${query.toString()}` : ''
+      return request<TimeOffRequestListResponse>(
+        `${companyBase(slug)}/payroll/time-off-requests${suffix}`,
+      )
+    },
+
+    saveTimeOffRequest(slug, payload) {
+      return json<TimeOffRequest>(
+        `${companyBase(slug)}/payroll/time-off-requests`,
+        'POST',
+        payload,
+      )
+    },
+
+    decideTimeOffRequest(slug, id, decision, note, generateEntries) {
+      return json<TimeOffRequest>(
+        `${companyBase(slug)}/payroll/time-off-requests/${encodeURIComponent(String(id))}/actions/${decision}`,
+        'POST',
+        {
+          note,
+          ...(generateEntries === undefined ? {} : { generate_entries: generateEntries }),
+        },
+      )
+    },
+
+    timeOffBalanceProjection(slug, contactId, policyId, excludeId) {
+      const query = new URLSearchParams({
+        contact: String(contactId),
+        policy: String(policyId),
+      })
+      if (excludeId !== undefined) {
+        query.set('exclude', String(excludeId))
+      }
+      return request<TimeOffBalanceProjection>(
+        `${companyBase(slug)}/payroll/time-off-requests/projection?${query.toString()}`,
       )
     },
 

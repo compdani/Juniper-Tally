@@ -30,7 +30,8 @@ func payrollRunResult(app core.App, run *core.Record) (PayRunResult, error) {
 	}
 	result := PayRunResult{
 		ID: run.GetInt64("public_id"), PayRunNo: run.GetString("pay_run_no"), PayFrequency: run.GetString("pay_frequency"),
-		PeriodStart: run.GetString("period_start"), PeriodEnd: run.GetString("period_end"), PayDate: run.GetString("pay_date"),
+		PayrollScheduleID: lookupRecordPublicID(app, CollectionPayrollSchedules, run.GetString("payroll_schedule")),
+		PeriodStart:       run.GetString("period_start"), PeriodEnd: run.GetString("period_end"), PayDate: run.GetString("pay_date"),
 		Status: run.GetString("status"), GrossCents: Cents(run.GetInt64("gross_cents")),
 		EmployeeDeductionsCents: Cents(run.GetInt64("employee_deductions_cents")),
 		NetCents:                Cents(run.GetInt64("net_cents")), EmployerContributionsCents: Cents(run.GetInt64("employer_contributions_cents")),

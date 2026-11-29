@@ -73,6 +73,9 @@ const editingMemberId = ref('')
 const editRole = ref<CompanyRole>('accountant')
 const editSections = ref<CompanySection[]>([])
 const confirmingRemoval = ref('')
+const deleteName = ref('')
+const deleteError = ref('')
+const deleting = ref(false)
 const logoPreviews = reactive<Record<BrandingLogoKind, string>>({ logo: '', document_logo: '' })
 
 const detailKeys = ['legal_name', 'phone', 'email', 'website', 'address_line1', 'address_city'] as const
@@ -599,6 +602,26 @@ async function removeLogo(kind: BrandingLogoKind): Promise<void> {
   }
 }
 
+async function deleteCompany(): Promise<void> {
+  if (!settings.value || deleting.value) return
+  deleteError.value = ''
+  deleting.value = true
+  try {
+    await api.deleteCompany(settings.value.slug, deleteName.value)
+    await router.push({ name: 'settings-companies' })
+  } catch (err) {
+    if (err instanceof CompanyApiError && err.status === 422) {
+      deleteError.value = Object.values(err.fields)[0]?.[0] ?? t('settingsDeleteCompanyMismatch')
+    } else if (err instanceof CompanyApiError && err.status === 403) {
+      await router.push({ name: 'two-factor-reconfirm', query: { from: route.fullPath } })
+    } else {
+      deleteError.value = t('settingsCompanyDeleteFailed')
+    }
+  } finally {
+    deleting.value = false
+  }
+}
+
 onMounted(() => {
   void load()
 })
@@ -612,7 +635,7 @@ onMounted(() => {
         {{ t('companySettingsIntro', { company: company?.name ?? slug }) }}
       </p>
       <RouterLink
-        :to="{ name: 'settings-invoices', params: { company: slug } }"
+        :to="{ name: 'settings-invoices', params: { company: settings?.slug ?? slug } }"
         class="mt-2 inline-block text-sm underline"
         data-testid="invoice-settings-link"
       >
@@ -842,6 +865,25 @@ onMounted(() => {
       </form>
 
       <StripeSettings v-if="tab === 'general' && company?.role === 'owner'" :slug="slug" />
+
+      <section v-if="tab === 'general' && company?.role === 'owner'" class="mt-8 max-w-2xl space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800" data-testid="delete-company-section">
+        <h2 class="text-lg font-semibold">{{ t('settingsDeleteCompany') }}</h2>
+        <p class="text-sm">{{ t('settingsDeleteCompanyWarning') }}</p>
+        <Notice v-if="deleteError" kind="error" :message="deleteError" />
+        <label class="block text-sm">
+          {{ t('settingsDeleteCompanyConfirm', { name: settings?.name ?? '' }) }}
+          <input v-model="deleteName" class="mt-1 block w-full rounded-md border border-border bg-white px-3 py-2" data-testid="settings-delete-company-name" />
+        </label>
+        <button
+          type="button"
+          class="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          data-testid="settings-delete-company"
+          :disabled="deleting || deleteName !== settings?.name"
+          @click="deleteCompany"
+        >
+          {{ deleting ? t('working') : t('settingsDeleteCompany') }}
+        </button>
+      </section>
 
       <section v-if="tab === 'members'" class="mt-6 space-y-4" data-testid="members-tab">
         <Notice v-if="adminError" kind="error" :message="adminError" />

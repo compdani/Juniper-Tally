@@ -889,6 +889,7 @@ type securityEventInput struct {
 	CompanyID       string
 	AttemptedEmail  string
 	Metadata        map[string]any
+	RecordedAt      time.Time
 }
 
 func recordSecurityEvent(app core.App, re *core.RequestEvent, in securityEventInput) {
@@ -904,7 +905,11 @@ func saveSecurityEvent(app core.App, re *core.RequestEvent, in securityEventInpu
 	}
 
 	rec := core.NewRecord(col)
-	rec.Set("recorded_at", time.Now().UTC())
+	recordedAt := in.RecordedAt
+	if recordedAt.IsZero() {
+		recordedAt = time.Now()
+	}
+	rec.Set("recorded_at", recordedAt.UTC())
 	rec.Set("event", in.Event)
 	rec.Set("actor_collection", in.ActorCollection)
 	rec.Set("actor_id", in.ActorID)

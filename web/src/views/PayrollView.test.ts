@@ -17,6 +17,11 @@ async function mountView() {
       { path: '/:company/payroll', name: 'payroll', component: PayrollView },
       { path: '/:company/payroll/employees', name: 'payroll-employees', component: { template: '<div />' } },
       { path: '/:company/pay-runs', name: 'pay-runs', component: { template: '<div />' } },
+      { path: '/:company/payroll-schedules', name: 'payroll-schedules', component: { template: '<div />' } },
+      { path: '/:company/time-entries', name: 'time-entries', component: { template: '<div />' } },
+      { path: '/:company/time-off-policies', name: 'time-off-policies', component: { template: '<div />' } },
+      { path: '/:company/time-off-requests', name: 'time-off-requests', component: { template: '<div />' } },
+      { path: '/:company/payroll/staff-calendar', name: 'payroll-staff-calendar', component: { template: '<div />' } },
       {
         path: '/:company/payroll/reports/remittances',
         component: { template: '<div />' },
@@ -40,6 +45,21 @@ describe('PayrollView hub', () => {
       '/acme/payroll/employees',
     )
     expect(wrapper.get('[data-testid="payroll-hub-runs"]').attributes('href')).toBe('/acme/pay-runs')
+    expect(wrapper.get('[data-testid="payroll-hub-schedules"]').attributes('href')).toBe(
+      '/acme/payroll-schedules',
+    )
+    expect(wrapper.get('[data-testid="payroll-hub-time-entries"]').attributes('href')).toBe(
+      '/acme/time-entries',
+    )
+    expect(wrapper.get('[data-testid="payroll-hub-time-off-policies"]').attributes('href')).toBe(
+      '/acme/time-off-policies',
+    )
+    expect(wrapper.get('[data-testid="payroll-hub-time-off-requests"]').attributes('href')).toBe(
+      '/acme/time-off-requests',
+    )
+    expect(wrapper.get('[data-testid="payroll-hub-staff-calendar"]').attributes('href')).toBe(
+      '/acme/payroll/staff-calendar',
+    )
   })
 
   it('moves to the pay-runs screen when its card is opened', async () => {

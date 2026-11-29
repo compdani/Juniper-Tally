@@ -43,6 +43,11 @@ import NotFoundView from '@/views/NotFoundView.vue'
 import PayrollEmployeesView from '@/views/PayrollEmployeesView.vue'
 import PayrollView from '@/views/PayrollView.vue'
 import PayRunsView from '@/views/PayRunsView.vue'
+import PaySchedulesView from '@/views/PaySchedulesView.vue'
+import StaffCalendarView from '@/views/StaffCalendarView.vue'
+import TimeEntriesView from '@/views/TimeEntriesView.vue'
+import TimeOffPoliciesView from '@/views/TimeOffPoliciesView.vue'
+import TimeOffRequestsView from '@/views/TimeOffRequestsView.vue'
 import PurchaseOrdersView from '@/views/PurchaseOrdersView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 import RemindersView from '@/views/RemindersView.vue'
@@ -153,10 +158,46 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/settings', redirect: '/settings/profile' },
   {
+    path: '/settings/companies',
+    name: 'settings-companies',
+    component: () => import('@/views/CompaniesView.vue'),
+    meta: { audience: 'staff', title: 'companiesTitle' },
+  },
+  {
     path: '/settings/security',
+    name: 'security-settings',
+    component: () => import('@/views/SecuritySettingsView.vue'),
+    meta: { audience: 'staff', title: 'settingsSecurity' },
+  },
+  {
+    path: '/settings/security/authorized-apps',
     name: 'authorized-apps',
     component: () => import('@/views/AuthorizedAppsView.vue'),
     meta: { audience: 'staff', title: 'authorizedAppsTitle' },
+  },
+  {
+    path: '/two-factor-confirm',
+    name: 'two-factor-reconfirm',
+    component: () => import('@/views/TwoFactorReconfirmView.vue'),
+    meta: { audience: 'staff', title: 'settingsStepUpTitle' },
+  },
+  {
+    path: '/settings/appearance',
+    name: 'appearance-settings',
+    component: () => import('@/views/AppearanceView.vue'),
+    meta: { audience: 'staff', title: 'settingsAppearance' },
+  },
+  {
+    path: '/settings/navigation',
+    name: 'navigation-settings',
+    component: () => import('@/views/NavigationSettingsView.vue'),
+    meta: { audience: 'staff', title: 'settingsNavigation' },
+  },
+  {
+    path: '/settings/legal',
+    name: 'legal-settings',
+    component: () => import('@/views/LegalSettingsView.vue'),
+    meta: { audience: 'staff', title: 'settingsLegal' },
   },
   {
     path: '/oauth/consent',
@@ -473,6 +514,36 @@ export const routes: RouteRecordRaw[] = [
     name: 'payroll-employee-setup',
     component: PayrollEmployeesView,
     meta: { audience: 'staff', title: 'payrollSetupHeading' },
+  },
+  {
+    path: '/:company/payroll-schedules',
+    name: 'payroll-schedules',
+    component: PaySchedulesView,
+    meta: { audience: 'staff', title: 'payrollSchedulesHeading' },
+  },
+  {
+    path: '/:company/time-entries',
+    name: 'time-entries',
+    component: TimeEntriesView,
+    meta: { audience: 'staff', title: 'timeEntriesHeading' },
+  },
+  {
+    path: '/:company/time-off-policies',
+    name: 'time-off-policies',
+    component: TimeOffPoliciesView,
+    meta: { audience: 'staff', title: 'timeOffPoliciesHeading' },
+  },
+  {
+    path: '/:company/time-off-requests',
+    name: 'time-off-requests',
+    component: TimeOffRequestsView,
+    meta: { audience: 'staff', title: 'timeOffRequestsHeading' },
+  },
+  {
+    path: '/:company/payroll/staff-calendar',
+    name: 'payroll-staff-calendar',
+    component: StaffCalendarView,
+    meta: { audience: 'staff', title: 'staffCalendarHeading' },
   },
   {
     path: '/:company/pay-runs',

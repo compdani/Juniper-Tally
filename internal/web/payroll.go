@@ -18,6 +18,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	base := APIPrefix + "/companies/{slug}/payroll"
 	registerPayrollRecurringRoutes(r, policy, service, base)
 	registerPayrollProfileReadRoutes(r, policy, base)
+	registerPayrollTimeRoutes(r, policy, service, base)
 
 	r.POST(base+"/profiles", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
@@ -130,6 +131,12 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return e.JSON(http.StatusOK, res)
 		case "void":
 			res, err := service.VoidPayRun(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, res)
+		case "pull-time-entries":
+			res, err := service.PullTimeEntriesIntoPayRun(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 			if err != nil {
 				return documentAPIError(e, err)
 			}

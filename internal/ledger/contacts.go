@@ -231,6 +231,9 @@ func contactReferenceColumns() []contactReferenceColumn {
 		{"employee_payroll_profiles", "contact"},
 		{"pay_run_items", "contact"},
 		{"payroll_cheques", "payee_contact"},
+		{"time_entries", "contact"},
+		{"time_entries", "customer"},
+		{"time_off_requests", "contact"},
 		{"bank_statement_lines", "suggested_contact"},
 		{"bank_rules", "action_contact"},
 	}

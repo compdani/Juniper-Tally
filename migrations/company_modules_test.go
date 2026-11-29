@@ -12,12 +12,20 @@ func TestCompanyModuleFeatureMigrationBackfillsExistingCompanies(t *testing.T) {
 	if _, err := runner.Up(); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
-	// Reverting the module migration restores the pre-switch schema so the
-	// company below models a tenant created before the switches existed.
-	if reverted, err := runner.Down(1); err != nil {
-		t.Fatalf("revert module migration: %v", err)
-	} else if len(reverted) != 1 || reverted[0] != "1795700750_company_module_features.go" {
-		t.Fatalf("reverted = %v", reverted)
+	// Reverting the module migration (and any migrations added after it)
+	// restores the pre-switch schema so the company below models a tenant
+	// created before the switches existed.
+	for {
+		reverted, err := runner.Down(1)
+		if err != nil {
+			t.Fatalf("revert module migration: %v", err)
+		}
+		if len(reverted) != 1 {
+			t.Fatalf("reverted = %v", reverted)
+		}
+		if reverted[0] == "1795700750_company_module_features.go" {
+			break
+		}
 	}
 	if err := app.ReloadCachedCollections(); err != nil {
 		t.Fatal(err)

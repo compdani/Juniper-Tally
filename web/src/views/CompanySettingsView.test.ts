@@ -61,6 +61,11 @@ const options: CompanySetupOptions = {
     },
   ],
   modules: [],
+  industries: [
+    { value: 'general', label: 'General business', description: 'General.', recommended_features: {} },
+  ],
+  chart_modes: [{ value: 'standard', label: 'Standardized accounts', help: '' }],
+  source_companies: [],
   defaults: {
     country: 'US',
     currency_code: 'USD',
@@ -69,6 +74,9 @@ const options: CompanySetupOptions = {
     timezone: 'America/New_York',
     organization_type: 'sole_proprietorship',
     contribution_method: 'deferral',
+    industry: 'general',
+    chart_mode: 'standard',
+    charges_tax: true,
     features: {},
   },
 }
@@ -84,6 +92,7 @@ function settings(overrides: Partial<CompanySettings> = {}): CompanySettings {
     fiscal_year_start_month: 1,
     timezone: 'America/Los_Angeles',
     accounting_basis: 'accrual',
+    industry: 'general',
     setup_completed_at: '2026-11-28T00:00:00Z',
     updated: '2026-11-28 00:00:00.000Z',
     capabilities: { form_1099: true, vendor_1099_tracking: true },
@@ -115,7 +124,11 @@ function makeApi(initial: CompanySettings = settings()) {
     updateSettings,
     api: {
       setupOptions: vi.fn(async () => options),
+      chartPreview: vi.fn(async () => []),
       createCompany: vi.fn(),
+      listCompanies: vi.fn(async () => []),
+      switchCompany: vi.fn(),
+      deleteCompany: vi.fn(),
       getSettings,
       updateSettings,
     } as CompanyApi,
@@ -263,6 +276,7 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
       { path: '/:company/settings/company', name: 'settings-company', component: CompanySettingsView },
       { path: '/:company/settings/invoices', name: 'settings-invoices', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+      { path: '/settings/companies', name: 'settings-companies', component: { template: '<div />' } },
     ],
   })
   await router.push(path)
@@ -277,6 +291,20 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
 }
 
 describe('CompanySettingsView', () => {
+  it('deletes the company only after the exact name and owner gate', async () => {
+    const fake = makeApi()
+    const lockFake = makeLocks()
+    const { wrapper, router } = await mountView(fake.api, lockFake.locks)
+    const button = wrapper.get('[data-testid="settings-delete-company"]')
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('[data-testid="settings-delete-company-name"]').setValue('Cedar Ridge Trading')
+    expect((wrapper.get('[data-testid="settings-delete-company"]').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.get('[data-testid="settings-delete-company"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.deleteCompany).toHaveBeenCalledWith('cedar-ridge-trading', 'Cedar Ridge Trading')
+    expect(router.currentRoute.value.name).toBe('settings-companies')
+  })
+
   it('loads, takes the company lease, and saves with the expected version', async () => {
     const fake = makeApi()
     const lockFake = makeLocks()

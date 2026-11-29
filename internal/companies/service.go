@@ -67,31 +67,37 @@ func New(app core.App, authorizer *access.Access) *Service {
 
 // CreateInput is the company creation command body.
 type CreateInput struct {
-	Name                      string  `json:"name"`
-	Country                   string  `json:"country,omitempty"`
-	Region                    string  `json:"region,omitempty"`
-	CurrencyCode              string  `json:"currency_code,omitempty"`
-	FiscalYearStartMonth      *int    `json:"fiscal_year_start_month,omitempty"`
-	Timezone                  string  `json:"timezone,omitempty"`
-	AccountingBasis           string  `json:"accounting_basis,omitempty"`
-	StartMode                 string  `json:"start_mode,omitempty"`
-	ImportMode                string  `json:"import_mode,omitempty"`
-	StartDate                 string  `json:"start_date,omitempty"`
-	OrganizationType          *string `json:"organization_type,omitempty"`
-	ContributionMethod        *string `json:"contribution_method,omitempty"`
-	FeaturesEmployees         *bool   `json:"features_employees,omitempty"`
-	FeaturesInventory         *bool   `json:"features_inventory,omitempty"`
-	FeaturesFixedAssets       *bool   `json:"features_fixed_assets,omitempty"`
-	FeaturesEstimates         *bool   `json:"features_estimates,omitempty"`
-	FeaturesSalesOrders       *bool   `json:"features_sales_orders,omitempty"`
-	FeaturesPurchaseOrders    *bool   `json:"features_purchase_orders,omitempty"`
-	FeaturesRecurringInvoices *bool   `json:"features_recurring_invoices,omitempty"`
-	FeaturesRecurringBills    *bool   `json:"features_recurring_bills,omitempty"`
-	FeaturesClasses           *bool   `json:"features_classes,omitempty"`
-	FeaturesLocations         *bool   `json:"features_locations,omitempty"`
-	FeaturesBudgets           *bool   `json:"features_budgets,omitempty"`
-	FeaturesMembership        *bool   `json:"features_membership,omitempty"`
-	FeaturesFundraising       *bool   `json:"features_fundraising,omitempty"`
+	Name                      string    `json:"name"`
+	Country                   string    `json:"country,omitempty"`
+	Region                    string    `json:"region,omitempty"`
+	CurrencyCode              string    `json:"currency_code,omitempty"`
+	FiscalYearStartMonth      *int      `json:"fiscal_year_start_month,omitempty"`
+	Timezone                  string    `json:"timezone,omitempty"`
+	AccountingBasis           string    `json:"accounting_basis,omitempty"`
+	StartMode                 string    `json:"start_mode,omitempty"`
+	ImportMode                string    `json:"import_mode,omitempty"`
+	StartDate                 string    `json:"start_date,omitempty"`
+	Industry                  string    `json:"industry,omitempty"`
+	ChartMode                 string    `json:"chart_mode,omitempty"`
+	SourceCompanyID           string    `json:"source_company_id,omitempty"`
+	SelectedAccounts          *[]string `json:"selected_accounts,omitempty"`
+	ChargesTax                *bool     `json:"charges_tax,omitempty"`
+	TaxNumber                 *string   `json:"tax_number,omitempty"`
+	OrganizationType          *string   `json:"organization_type,omitempty"`
+	ContributionMethod        *string   `json:"contribution_method,omitempty"`
+	FeaturesEmployees         *bool     `json:"features_employees,omitempty"`
+	FeaturesInventory         *bool     `json:"features_inventory,omitempty"`
+	FeaturesFixedAssets       *bool     `json:"features_fixed_assets,omitempty"`
+	FeaturesEstimates         *bool     `json:"features_estimates,omitempty"`
+	FeaturesSalesOrders       *bool     `json:"features_sales_orders,omitempty"`
+	FeaturesPurchaseOrders    *bool     `json:"features_purchase_orders,omitempty"`
+	FeaturesRecurringInvoices *bool     `json:"features_recurring_invoices,omitempty"`
+	FeaturesRecurringBills    *bool     `json:"features_recurring_bills,omitempty"`
+	FeaturesClasses           *bool     `json:"features_classes,omitempty"`
+	FeaturesLocations         *bool     `json:"features_locations,omitempty"`
+	FeaturesBudgets           *bool     `json:"features_budgets,omitempty"`
+	FeaturesMembership        *bool     `json:"features_membership,omitempty"`
+	FeaturesFundraising       *bool     `json:"features_fundraising,omitempty"`
 }
 
 // CompanyView is the compact company projection returned to the setup screens.
@@ -105,6 +111,7 @@ type CompanyView struct {
 	FiscalYearStartMonth int             `json:"fiscal_year_start_month"`
 	Timezone             string          `json:"timezone"`
 	AccountingBasis      string          `json:"accounting_basis"`
+	Industry             string          `json:"industry"`
 	SetupCompletedAt     string          `json:"setup_completed_at"`
 	Updated              string          `json:"updated"`
 	Capabilities         map[string]bool `json:"capabilities"`
@@ -207,6 +214,12 @@ type normalizedCreate struct {
 	StartMode          string
 	ImportMode         string
 	StartDate          string
+	Industry           string
+	ChartMode          string
+	SourceCompanyID    string
+	SelectedAccounts   *[]string
+	ChargesTax         bool
+	TaxNumber          string
 	OrganizationType   string
 	ContributionMethod string
 	Features           map[string]bool
@@ -248,11 +261,19 @@ func (s *Service) Create(ctx context.Context, actor *access.Principal, input Cre
 			if err := addOwnerMember(txApp, company.Id, actor.ActorID); err != nil {
 				return err
 			}
-			chart := USChart()
-			if norm.StartMode == StartModeImport {
-				chart = USCoreChart()
+			preview, err := chartPreviewForCreate(txApp, actor.ActorID, norm)
+			if err != nil {
+				return err
 			}
-			accountIDs, err := seedChart(txApp, company.Id, chart)
+			selected := preview
+			if norm.StartMode != StartModeImport {
+				var codes []string
+				if norm.SelectedAccounts != nil {
+					codes = *norm.SelectedAccounts
+				}
+				selected = SelectChartRows(preview, codes)
+			}
+			accountIDs, err := seedChart(txApp, company.Id, SeedRows(selected))
 			if err != nil {
 				return err
 			}
@@ -262,8 +283,22 @@ func (s *Service) Create(ctx context.Context, actor *access.Principal, input Cre
 			if err := seedPaymentMethods(txApp, company.Id); err != nil {
 				return err
 			}
-			if err := seedTax(txApp, company.Id, accountIDs["2200"]); err != nil {
+			taxPayableID := seedTaxPayableID(selected, accountIDs)
+			if err := seedTax(txApp, company.Id, taxPayableID); err != nil {
 				return err
+			}
+			if norm.TaxNumber != "" {
+				if err := applyTaxNumber(txApp, company.Id, taxPayableID, norm.TaxNumber); err != nil {
+					return err
+				}
+			}
+			if err := setCurrentCompany(txApp, actor.ActorID, company.Id); err != nil {
+				return err
+			}
+			if isNonprofitOrganizationType(norm.OrganizationType) {
+				if err := hideNonProfitNavigation(txApp, actor.ActorID, company.Id); err != nil {
+					return err
+				}
 			}
 			created = CreatedCompany{
 				CompanyView: companyView(company),
@@ -279,6 +314,93 @@ func (s *Service) Create(ctx context.Context, actor *access.Principal, input Cre
 		}
 	}
 	return CreatedCompany{}, errors.New("couldn't allocate a unique company slug")
+}
+
+// chartPreviewForCreate rebuilds the wizard chart inside the creation
+// transaction, authorising the copy source against live memberships first.
+func chartPreviewForCreate(txApp core.App, userID string, norm normalizedCreate) ([]ChartRow, error) {
+	if norm.ChartMode == ChartCopy {
+		if norm.SourceCompanyID == "" || !sourceAllowed(txApp, userID, norm.SourceCompanyID) {
+			return nil, &ValidationError{Fields: map[string][]string{
+				"source_company_id": {"Choose an organization you belong to."},
+			}}
+		}
+		return CopyChart(txApp, norm.SourceCompanyID)
+	}
+	if norm.StartMode == StartModeImport {
+		// The import replays QuickBooks transactions that may post to
+		// inventory, COGS or tax, so it always receives the full posting core.
+		return BuildChart(norm.Industry, norm.OrganizationType, true, nil), nil
+	}
+	features := map[string]bool{
+		"inventory":          norm.Features[FeatureInventory],
+		"employees":          norm.Features[FeatureEmployees],
+		"fixed_assets":       norm.Features[FeatureFixedAssets],
+		"sales_tax":          norm.ChargesTax,
+		"recurring_invoices": norm.Features[FeatureRecurringInvoices],
+	}
+	return BuildChart(norm.Industry, norm.OrganizationType, norm.ChartMode == ChartMinimal, features), nil
+}
+
+// seedTaxPayableID resolves the first system tax-payable account, matching
+// CompanyObserver::seedDefaultTaxAgencyAndCodes for copied and standard charts.
+func seedTaxPayableID(rows []ChartRow, ids map[string]string) string {
+	for _, row := range rows {
+		if row.Subtype == "tax_payable" && row.IsSystem {
+			return ids[row.Code]
+		}
+	}
+	return ""
+}
+
+func applyTaxNumber(txApp core.App, companyID, payableAccountID, number string) error {
+	if payableAccountID == "" {
+		return nil
+	}
+	record, err := txApp.FindFirstRecordByFilter(
+		access.CollectionTaxAgencies,
+		"company = {:company} && liability_account = {:account}",
+		dbx.Params{"company": companyID, "account": payableAccountID},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	record.Set("registration_number", number)
+	return txApp.Save(record)
+}
+
+func setCurrentCompany(txApp core.App, userID, companyID string) error {
+	user, err := txApp.FindRecordById(auth.CollectionUsers, userID)
+	if err != nil {
+		return err
+	}
+	user.Set("current_company", companyID)
+	return txApp.Save(user)
+}
+
+// hideNonProfitNavigation mirrors CreateCompany::hideNonProfitSalesNav: a new
+// non-profit starts with its sales-oriented links hidden for the owner. The
+// settings screen can restore them.
+func hideNonProfitNavigation(txApp core.App, userID, companyID string) error {
+	collection, err := txApp.FindCachedCollectionByNameOrId(auth.CollectionUserPreferences)
+	if err != nil {
+		return err
+	}
+	record := core.NewRecord(collection)
+	record.Set("user", userID)
+	record.Set("company", companyID)
+	record.Set("pref_key", navHiddenPreferenceKey)
+	record.Set("value", []string{
+		"sales.customers",
+		"sales.sales_receipts",
+		"sales.credit_memos",
+		"purchases.purchase_orders",
+		"purchases.vendor_credits",
+	})
+	return txApp.Save(record)
 }
 
 func normalizeCreate(input CreateInput) (normalizedCreate, *ValidationError) {
@@ -368,6 +490,41 @@ func normalizeCreate(input CreateInput) (normalizedCreate, *ValidationError) {
 		out.StartDate = time.Now().In(location).Format(time.DateOnly)
 	}
 
+	out.Industry = strings.TrimSpace(strings.ToLower(input.Industry))
+	if out.Industry == "" {
+		out.Industry = "general"
+	}
+	if !slices.ContainsFunc(Industries, func(industry Industry) bool { return industry.Value == out.Industry }) {
+		validation.add("industry", "Choose a listed industry.")
+	}
+
+	out.ChartMode = strings.TrimSpace(strings.ToLower(input.ChartMode))
+	if out.ChartMode == "" {
+		out.ChartMode = ChartStandard
+	}
+	if out.ChartMode != ChartStandard && out.ChartMode != ChartCopy && out.ChartMode != ChartMinimal {
+		validation.add("chart_mode", "Choose a listed chart option.")
+	}
+	out.SourceCompanyID = strings.TrimSpace(input.SourceCompanyID)
+	if out.ChartMode == ChartCopy && out.SourceCompanyID == "" {
+		validation.add("source_company_id", "Choose an organization to copy accounts from.")
+	}
+	if out.ChartMode != ChartCopy {
+		out.SourceCompanyID = ""
+	}
+	if input.SelectedAccounts != nil {
+		selected := slices.Clone(*input.SelectedAccounts)
+		out.SelectedAccounts = &selected
+	}
+	out.ChargesTax = true
+	if input.ChargesTax != nil {
+		out.ChargesTax = *input.ChargesTax
+	}
+	out.TaxNumber = strings.TrimSpace(pointerString(input.TaxNumber))
+	if len([]rune(out.TaxNumber)) > 50 {
+		validation.add("tax_number", "The tax number must not be greater than 50 characters.")
+	}
+
 	if len(validation.Fields) > 0 {
 		return normalizedCreate{}, validation
 	}
@@ -435,7 +592,7 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 		"setup": map[string]any{
 			"start_mode":  norm.StartMode,
 			"start_date":  norm.StartDate,
-			"charges_tax": true,
+			"charges_tax": norm.ChargesTax,
 		},
 	}
 	if norm.StartMode == StartModeImport {
@@ -450,6 +607,10 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 	record.Set("currency_code", norm.CurrencyCode)
 	record.Set("fiscal_year_start_month", norm.FiscalMonth)
 	record.Set("timezone", norm.Timezone)
+	record.Set("industry", norm.Industry)
+	if norm.TaxNumber != "" {
+		record.Set("tax_number", norm.TaxNumber)
+	}
 	record.Set("organization_type", norm.OrganizationType)
 	if norm.ContributionMethod != "" {
 		record.Set("contribution_method", norm.ContributionMethod)
@@ -679,6 +840,7 @@ func companyView(record *core.Record) CompanyView {
 		FiscalYearStartMonth: record.GetInt("fiscal_year_start_month"),
 		Timezone:             record.GetString("timezone"),
 		AccountingBasis:      basis,
+		Industry:             record.GetString("industry"),
 		SetupCompletedAt:     setupCompleted,
 		Updated:              record.GetString("updated"),
 		Capabilities:         Capabilities(record),

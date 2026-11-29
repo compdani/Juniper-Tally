@@ -81,13 +81,19 @@ type PayRunLineInput struct {
 
 // PayRunInput creates and calculates a pay run for a pay period.
 type PayRunInput struct {
-	PayRunNo      string            `json:"pay_run_no"`
-	PayFrequency  string            `json:"pay_frequency"`
-	PeriodStart   string            `json:"period_start"`
-	PeriodEnd     string            `json:"period_end"`
-	PayDate       string            `json:"pay_date"`
-	BankAccountID int64             `json:"bank_account_id,omitempty"`
-	Items         []PayRunLineInput `json:"items"`
+	PayRunNo          string            `json:"pay_run_no"`
+	PayrollScheduleID int64             `json:"payroll_schedule_id,omitempty"`
+	PayFrequency      string            `json:"pay_frequency"`
+	PeriodStart       string            `json:"period_start"`
+	PeriodEnd         string            `json:"period_end"`
+	PayDate           string            `json:"pay_date"`
+	BankAccountID     int64             `json:"bank_account_id,omitempty"`
+	Items             []PayRunLineInput `json:"items"`
+
+	// preserveGenerated tells the calculation not to re-attach stored
+	// time_entries-sourced rows: the pull already rebuilt them from current
+	// entries and may deliberately be removing them.
+	preserveGenerated bool
 }
 
 // PayRunItemResult is one employee's calculated pay stub inside a pay run.
@@ -114,6 +120,7 @@ type PayRunItemResult struct {
 type PayRunResult struct {
 	ID                         int64              `json:"id"`
 	PayRunNo                   string             `json:"pay_run_no"`
+	PayrollScheduleID          int64              `json:"payroll_schedule_id,omitempty"`
 	PayFrequency               string             `json:"pay_frequency"`
 	PeriodStart                string             `json:"period_start"`
 	PeriodEnd                  string             `json:"period_end"`
@@ -194,6 +201,7 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 			dbx.Params{"company": tenant.Company.Id, "contact": contactRec.Id},
 		)
 		var rec *core.Record
+		isNewProfile := existing == nil
 		if existing != nil {
 			rec = existing
 		} else {
@@ -251,6 +259,19 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
+		if isNewProfile {
+			defaults, err := txApp.FindRecordsByFilter(timeOffPoliciesCollection,
+				"company = {:company} && is_active = true && is_default = true", "", 0, 0,
+				dbx.Params{"company": tenant.Company.Id})
+			if err != nil {
+				return err
+			}
+			for _, policy := range defaults {
+				if err := ensureTimeOffPolicyAssigned(txApp, tenant.Company.Id, rec, policy); err != nil {
+					return err
+				}
+			}
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "payroll_profile.saved", "employee_payroll_profile", rec.Id, map[string]any{
 			"contact_id":    input.ContactID,
 			"pay_frequency": input.PayFrequency,
@@ -277,301 +298,397 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 
 // CreateAndCalculatePayRun calculates earnings, deductions and take-home pay.
 func (s *Service) CreateAndCalculatePayRun(ctx context.Context, actor *access.Principal, companyID string, input PayRunInput) (PayRunResult, error) {
-	return s.calculatePayRun(ctx, actor, companyID, 0, input)
+	return s.calculatePayRun(ctx, actor, companyID, 0, stripPayRunManualEarningSources(input))
 }
 
 func (s *Service) RecalculatePayRun(ctx context.Context, actor *access.Principal, companyID string, id int64, input PayRunInput) (PayRunResult, error) {
 	if id <= 0 {
 		return PayRunResult{}, ErrInvalidDocument
 	}
-	return s.calculatePayRun(ctx, actor, companyID, id, input)
+	return s.calculatePayRun(ctx, actor, companyID, id, stripPayRunManualEarningSources(input))
 }
 
 func (s *Service) calculatePayRun(ctx context.Context, actor *access.Principal, companyID string, existingID int64, input PayRunInput) (PayRunResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return PayRunResult{}, access.ErrInvalidActor
 	}
-	periods := payroll.PayPeriodsForFrequency(input.PayFrequency)
-	if periods == 0 {
-		return PayRunResult{}, fmt.Errorf("%w: unsupported pay_frequency %q", ErrInvalidDocument, input.PayFrequency)
-	}
-	pStart, err := ParseDateOnly(strings.TrimSpace(input.PeriodStart))
-	if err != nil {
-		return PayRunResult{}, fmt.Errorf("%w: invalid period_start", ErrInvalidDocument)
-	}
-	pEnd, err := ParseDateOnly(strings.TrimSpace(input.PeriodEnd))
-	if err != nil || string(pEnd) < string(pStart) {
-		return PayRunResult{}, fmt.Errorf("%w: period_end must be on or after period_start", ErrInvalidDocument)
-	}
-	payDate, err := ParseDateOnly(strings.TrimSpace(input.PayDate))
-	if err != nil {
-		return PayRunResult{}, fmt.Errorf("%w: invalid pay_date", ErrInvalidDocument)
-	}
-	if len(input.Items) == 0 {
-		return PayRunResult{}, fmt.Errorf("%w: pay run requires at least one employee line", ErrInvalidDocument)
-	}
-
 	var out PayRunResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err
 		}
-
-		runCol, err := txApp.FindCollectionByNameOrId(CollectionPayRuns)
-		if err != nil {
-			return err
-		}
-		itemCol, err := txApp.FindCollectionByNameOrId(CollectionPayRunItems)
-		if err != nil {
-			return err
-		}
-		runPubID := existingID
-		runNo := strings.TrimSpace(input.PayRunNo)
-		var runRec *core.Record
-		if existingID != 0 {
-			runRec, err = findCompanyRecordByPublicID(txApp, CollectionPayRuns, tenant.Company.Id, existingID)
-			if err != nil {
-				return err
-			}
-			if status := runRec.GetString("status"); status != "draft" && status != "calculated" {
-				return fmt.Errorf("%w: only draft or calculated runs can be edited", ErrDocumentConflict)
-			}
-			if runNo == "" {
-				runNo = runRec.GetString("pay_run_no")
-			}
-			oldItems, err := payrollRunItems(txApp, runRec)
-			if err != nil {
-				return err
-			}
-			for _, item := range oldItems {
-				if err := txApp.Delete(item); err != nil {
-					return err
-				}
-			}
-		} else {
-			runPubID, err = NextSequence(txApp, "pay_runs.public_id")
-			if err != nil {
-				return err
-			}
-			runRec = core.NewRecord(runCol)
-		}
-		if runNo == "" {
-			seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":pay_run_no")
-			if err != nil {
-				return err
-			}
-			runNo = fmt.Sprintf("PR-%06d", seq)
-		}
-
-		runRec.Set("public_id", runPubID)
-		runRec.Set("company", tenant.Company.Id)
-		runRec.Set("pay_run_no", runNo)
-		runRec.Set("pay_frequency", input.PayFrequency)
-		runRec.Set("period_start", string(pStart))
-		runRec.Set("period_end", string(pEnd))
-		runRec.Set("pay_date", string(payDate))
-		runRec.Set("bank_account", "")
-		if input.BankAccountID > 0 {
-			bank, err := payrollBankAccount(txApp, tenant.Company.Id, input.BankAccountID)
-			if err != nil {
-				return err
-			}
-			runRec.Set("bank_account", bank.Id)
-		}
-		runRec.Set("status", "calculated")
-		if err := txApp.Save(runRec); err != nil {
-			if isUniqueConstraintError(err) {
-				return fmt.Errorf("%w: pay_run_no %q already exists", ErrDocumentConflict, runNo)
-			}
-			return err
-		}
-
-		var totGross, totDed, totNet, totEr int64
-		items := make([]PayRunItemResult, 0, len(input.Items))
-
-		for _, line := range input.Items {
-			contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, line.ContactID)
-			if err != nil {
-				return err
-			}
-			prof, err := txApp.FindFirstRecordByFilter(
-				CollectionEmployeePayrollProfiles,
-				"company = {:company} && contact = {:contact}",
-				dbx.Params{"company": tenant.Company.Id, "contact": contactRec.Id},
-			)
-			if err != nil || !prof.GetBool("is_active") || prof.GetString("pay_frequency") != input.PayFrequency {
-				return fmt.Errorf("%w: employee %d has no active profile for this frequency", ErrInvalidDocument, line.ContactID)
-			}
-			regular := int64(line.RegularPayCents)
-			hoursStr := strings.TrimSpace(line.Hours)
-			if regular == 0 {
-				rate := Cents(int64(prof.GetFloat("rate_cents")))
-				switch prof.GetString("pay_type") {
-				case "hourly":
-					if hoursStr == "" {
-						return fmt.Errorf("%w: hours required for hourly employee %d", ErrInvalidDocument, line.ContactID)
-					}
-					calc, err := rate.MultiplyDecimal(hoursStr, RoundHalfAwayFromZero)
-					if err != nil {
-						return fmt.Errorf("%w: invalid hours", ErrInvalidDocument)
-					}
-					regular = int64(calc)
-				case "salary":
-					// Annual salary divided by pay periods per year (half-away-from-zero).
-					regular = (int64(rate) + int64(periods)/2) / int64(periods)
-				}
-			}
-			if regular < 0 {
-				return fmt.Errorf("%w: employee %d has negative regular pay", ErrInvalidDocument, line.ContactID)
-			}
-			earnings, err := resolvePayrollManualEarnings(txApp, tenant.Company, prof, line.ManualEarnings)
-			if err != nil {
-				return err
-			}
-			recurring, err := payrollRecurringItemsForProfile(txApp, prof, true)
-			if err != nil {
-				return err
-			}
-			recurringEarnings, err := recurringPayrollEarnings(recurring, regular)
-			if err != nil {
-				return err
-			}
-			allEarnings := append(append([]PayrollManualEarning{}, earnings...), recurringEarnings...)
-			vacationable := payrollCompensationBase(regular, allEarnings)
-			if vacationable < 0 {
-				return fmt.Errorf("%w: negative reportable earnings", ErrInvalidDocument)
-			}
-			vacBps := int64(prof.GetInt("vacation_rate_bps"))
-			vacPay := (vacationable*vacBps + 5000) / 10000
-			var vacationAccrued int64
-			if prof.GetBool("accrue_vacation") {
-				vacationAccrued, vacPay = vacPay, 0
-			}
-			grossForPercent := vacationable + vacPay
-			extras, err := calculatePayrollRecurringAmounts(txApp, runRec, prof, recurring, grossForPercent)
-			if err != nil {
-				return err
-			}
-			recurringEarnings = append(recurringEarnings, extras.Earnings...)
-			allEarnings = append(allEarnings, extras.Earnings...)
-			gross, taxable := payrollEarningsBases(regular+vacPay, allEarnings)
-			ytd, err := payrollYTD(txApp, runRec, prof)
-			if err != nil {
-				return err
-			}
-
-			tax, err := s.taxCalculator.Calculate(payroll.TaxInput{
-				PayDate: string(payDate), PayPeriodsPerYear: periods, GrossCents: gross,
-				TaxableCents: max(0, taxable-extras.PreTax), YTD: ytd.PayrollYTDAmounts,
-			})
-			if err != nil {
-				return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
-			}
-			if tax.WithheldCents < 0 || tax.EmployerCents < 0 || gross < 0 || extras.Voluntary > gross ||
-				tax.WithheldCents > gross-extras.Voluntary {
-				return fmt.Errorf("%w: payroll deductions exceed earnings or tax is invalid", ErrInvalidDocument)
-			}
-			deductions := extras.Voluntary + tax.WithheldCents
-			net := gross - deductions
-			employer := extras.EmployerCost + tax.EmployerCents
-			itemPubID, err := NextSequence(txApp, "pay_run_items.public_id")
-			if err != nil {
-				return err
-			}
-			ir := core.NewRecord(itemCol)
-			ir.Set("public_id", itemPubID)
-			ir.Set("company", tenant.Company.Id)
-			ir.Set("pay_run", runRec.Id)
-			ir.Set("contact", contactRec.Id)
-			ir.Set("effective_hourly_rate_cents", payrollHourlyRate(tenant.Company, prof))
-			ir.Set("manual_earnings", earnings)
-			ir.Set("recurring_earnings", recurringEarnings)
-			ir.Set("recurring_deductions", extras.Deductions)
-			ir.Set("recurring_contributions", extras.Contributions)
-			var hoursWorked float64
-			if hoursStr != "" {
-				hoursWorked, err = strconv.ParseFloat(hoursStr, 64)
-				if err != nil || hoursWorked < 0 || hoursWorked > 744 || math.IsNaN(hoursWorked) {
-					return fmt.Errorf("%w: invalid pay period hours", ErrInvalidDocument)
-				}
-				ir.Set("hours", hoursStr)
-			}
-			ir.Set("regular_pay_cents", regular)
-			ir.Set("vacation_pay_cents", vacPay)
-			ir.Set("vacation_accrued_cents", vacationAccrued)
-			ir.Set("ytd_basis_hash", ytd.fingerprint())
-			ir.Set("gross_cents", gross)
-			ir.Set("tax_withheld_cents", tax.WithheldCents)
-			ir.Set("employer_tax_cents", tax.EmployerCents)
-			ir.Set("employee_deductions_cents", deductions)
-			ir.Set("employer_contributions_cents", employer)
-			ir.Set("net_pay_cents", net)
-			if err := txApp.Save(ir); err != nil {
-				return err
-			}
-			if err := snapshotPayrollPolicyAccruals(txApp, runRec, ir, prof, hoursWorked, grossForPercent); err != nil {
-				return err
-			}
-			if err := saveRecurringPayrollAccruals(txApp, ir, recurring, grossForPercent, hoursWorked); err != nil {
-				return err
-			}
-			if err := saveBankedOvertimeAccrual(txApp, tenant.Company, ir, earnings); err != nil {
-				return err
-			}
-
-			totGross += gross
-			totDed += deductions
-			totNet += net
-			totEr += employer
-			items = append(items, PayRunItemResult{
-				TaxWithheldCents:           Cents(tax.WithheldCents),
-				EmployerTaxCents:           Cents(tax.EmployerCents),
-				EmployeeDeductionsCents:    Cents(deductions),
-				EmployerContributionsCents: Cents(employer),
-				ID:                         itemPubID,
-				ContactID:                  line.ContactID,
-				Hours:                      hoursStr,
-				RegularPayCents:            Cents(regular),
-				VacationPayCents:           Cents(vacPay),
-				VacationAccruedCents:       Cents(vacationAccrued),
-				GrossCents:                 Cents(gross),
-				NetPayCents:                Cents(net),
-				ManualEarnings:             earnings,
-				RecurringEarnings:          recurringEarnings,
-				RecurringDeductions:        extras.Deductions,
-				RecurringContributions:     extras.Contributions,
-			})
-		}
-
-		runRec.Set("gross_cents", totGross)
-		runRec.Set("employee_deductions_cents", totDed)
-		runRec.Set("net_cents", totNet)
-		runRec.Set("employer_contributions_cents", totEr)
-		if err := txApp.Save(runRec); err != nil {
-			return err
-		}
-
-		out = PayRunResult{
-			ID:                         runPubID,
-			PayRunNo:                   runNo,
-			PayFrequency:               input.PayFrequency,
-			PeriodStart:                string(pStart),
-			PeriodEnd:                  string(pEnd),
-			PayDate:                    string(payDate),
-			Status:                     "calculated",
-			GrossCents:                 Cents(totGross),
-			EmployeeDeductionsCents:    Cents(totDed),
-			NetCents:                   Cents(totNet),
-			EmployerContributionsCents: Cents(totEr),
-			Items:                      items,
-		}
-		return nil
+		return s.calculatePayRunInTx(txApp, tenant, existingID, input, &out)
 	})
 	if txErr != nil {
 		return PayRunResult{}, txErr
 	}
 	return out, nil
+}
+
+// calculatePayRunInTx is the transaction-scoped calculation shared by the
+// public create/recalculate commands and PullTimeEntriesIntoPayRun. The caller
+// already authorized the tenant. out receives the projection on success.
+func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedTenant, existingID int64, input PayRunInput, out *PayRunResult) error {
+	periods := payroll.PayPeriodsForFrequency(input.PayFrequency)
+	if periods == 0 {
+		return fmt.Errorf("%w: unsupported pay_frequency %q", ErrInvalidDocument, input.PayFrequency)
+	}
+	pStart, err := ParseDateOnly(strings.TrimSpace(input.PeriodStart))
+	if err != nil {
+		return fmt.Errorf("%w: invalid period_start", ErrInvalidDocument)
+	}
+	pEnd, err := ParseDateOnly(strings.TrimSpace(input.PeriodEnd))
+	if err != nil || string(pEnd) < string(pStart) {
+		return fmt.Errorf("%w: period_end must be on or after period_start", ErrInvalidDocument)
+	}
+	payDate, err := ParseDateOnly(strings.TrimSpace(input.PayDate))
+	if err != nil {
+		return fmt.Errorf("%w: invalid pay_date", ErrInvalidDocument)
+	}
+	if len(input.Items) == 0 {
+		return fmt.Errorf("%w: pay run requires at least one employee line", ErrInvalidDocument)
+	}
+
+	runCol, err := txApp.FindCollectionByNameOrId(CollectionPayRuns)
+	if err != nil {
+		return err
+	}
+	itemCol, err := txApp.FindCollectionByNameOrId(CollectionPayRunItems)
+	if err != nil {
+		return err
+	}
+	runPubID := existingID
+	runNo := strings.TrimSpace(input.PayRunNo)
+	var runRec *core.Record
+	if existingID != 0 {
+		runRec, err = findCompanyRecordByPublicID(txApp, CollectionPayRuns, tenant.Company.Id, existingID)
+		if err != nil {
+			return err
+		}
+		if status := runRec.GetString("status"); status != "draft" && status != "calculated" {
+			return fmt.Errorf("%w: only draft or calculated runs can be edited", ErrDocumentConflict)
+		}
+		if runNo == "" {
+			runNo = runRec.GetString("pay_run_no")
+		}
+		oldItems, err := payrollRunItems(txApp, runRec)
+		if err != nil {
+			return err
+		}
+		if !input.preserveGenerated {
+			input.Items = mergePulledManualEarnings(txApp, oldItems, input.Items)
+		}
+		for _, item := range oldItems {
+			if err := txApp.Delete(item); err != nil {
+				return err
+			}
+		}
+	} else {
+		runPubID, err = NextSequence(txApp, "pay_runs.public_id")
+		if err != nil {
+			return err
+		}
+		runRec = core.NewRecord(runCol)
+	}
+	if runNo == "" {
+		seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":pay_run_no")
+		if err != nil {
+			return err
+		}
+		runNo = fmt.Sprintf("PR-%06d", seq)
+	}
+
+	runRec.Set("public_id", runPubID)
+	runRec.Set("company", tenant.Company.Id)
+	runRec.Set("pay_run_no", runNo)
+	runRec.Set("pay_frequency", input.PayFrequency)
+	runRec.Set("period_start", string(pStart))
+	runRec.Set("period_end", string(pEnd))
+	runRec.Set("pay_date", string(payDate))
+	if input.PayrollScheduleID > 0 {
+		schedule, err := findCompanyRecordByPublicID(txApp, CollectionPayrollSchedules, tenant.Company.Id, input.PayrollScheduleID)
+		if err != nil {
+			return err
+		}
+		runRec.Set("payroll_schedule", schedule.Id)
+	} else if existingID == 0 {
+		runRec.Set("payroll_schedule", "")
+	}
+	runRec.Set("bank_account", "")
+	if input.BankAccountID > 0 {
+		bank, err := payrollBankAccount(txApp, tenant.Company.Id, input.BankAccountID)
+		if err != nil {
+			return err
+		}
+		runRec.Set("bank_account", bank.Id)
+	}
+	runRec.Set("status", "calculated")
+	if err := txApp.Save(runRec); err != nil {
+		if isUniqueConstraintError(err) {
+			return fmt.Errorf("%w: pay_run_no %q already exists", ErrDocumentConflict, runNo)
+		}
+		return err
+	}
+
+	// An employee dropped from the run gives their pulled time back, or no run
+	// could ever pay it.
+	if existingID != 0 {
+		kept := make(map[int64]bool, len(input.Items))
+		for _, line := range input.Items {
+			kept[line.ContactID] = true
+		}
+		stamped, err := txApp.FindRecordsByFilter(CollectionTimeEntries, "company = {:company} && pay_run = {:run}", "", 0, 0,
+			dbx.Params{"company": tenant.Company.Id, "run": runRec.Id})
+		if err != nil {
+			return err
+		}
+		for _, entry := range stamped {
+			if kept[lookupRecordPublicID(txApp, CollectionContacts, entry.GetString("contact"))] {
+				continue
+			}
+			entry.Set("pay_run", "")
+			if err := txApp.Save(entry); err != nil {
+				return err
+			}
+		}
+	}
+
+	var totGross, totDed, totNet, totEr int64
+	items := make([]PayRunItemResult, 0, len(input.Items))
+
+	for _, line := range input.Items {
+		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, line.ContactID)
+		if err != nil {
+			return err
+		}
+		prof, err := txApp.FindFirstRecordByFilter(
+			CollectionEmployeePayrollProfiles,
+			"company = {:company} && contact = {:contact}",
+			dbx.Params{"company": tenant.Company.Id, "contact": contactRec.Id},
+		)
+		if err != nil || !prof.GetBool("is_active") || prof.GetString("pay_frequency") != input.PayFrequency {
+			return fmt.Errorf("%w: employee %d has no active profile for this frequency", ErrInvalidDocument, line.ContactID)
+		}
+		regular := int64(line.RegularPayCents)
+		hoursStr := strings.TrimSpace(line.Hours)
+		if regular == 0 {
+			rate := Cents(int64(prof.GetFloat("rate_cents")))
+			switch prof.GetString("pay_type") {
+			case "hourly":
+				if hoursStr == "" {
+					// Laravel CalculatePayRun treats a blank hours field as zero
+					// regular pay; the time-entry pull fills it after the run exists.
+					regular = 0
+					break
+				}
+				calc, err := rate.MultiplyDecimal(hoursStr, RoundHalfAwayFromZero)
+				if err != nil {
+					return fmt.Errorf("%w: invalid hours", ErrInvalidDocument)
+				}
+				regular = int64(calc)
+			case "salary":
+				// Annual salary divided by pay periods per year (half-away-from-zero).
+				regular = (int64(rate) + int64(periods)/2) / int64(periods)
+			}
+		}
+		if regular < 0 {
+			return fmt.Errorf("%w: employee %d has negative regular pay", ErrInvalidDocument, line.ContactID)
+		}
+		earnings, err := resolvePayrollManualEarnings(txApp, tenant.Company, prof, line.ManualEarnings)
+		if err != nil {
+			return err
+		}
+		recurring, err := payrollRecurringItemsForProfile(txApp, prof, true)
+		if err != nil {
+			return err
+		}
+		recurringEarnings, err := recurringPayrollEarnings(recurring, regular)
+		if err != nil {
+			return err
+		}
+		allEarnings := append(append([]PayrollManualEarning{}, earnings...), recurringEarnings...)
+		vacationable := payrollCompensationBase(regular, allEarnings)
+		if vacationable < 0 {
+			return fmt.Errorf("%w: negative reportable earnings", ErrInvalidDocument)
+		}
+		vacBps := int64(prof.GetInt("vacation_rate_bps"))
+		vacPay := (vacationable*vacBps + 5000) / 10000
+		var vacationAccrued int64
+		if prof.GetBool("accrue_vacation") {
+			vacationAccrued, vacPay = vacPay, 0
+		}
+		grossForPercent := vacationable + vacPay
+		extras, err := calculatePayrollRecurringAmounts(txApp, runRec, prof, recurring, grossForPercent)
+		if err != nil {
+			return err
+		}
+		recurringEarnings = append(recurringEarnings, extras.Earnings...)
+		allEarnings = append(allEarnings, extras.Earnings...)
+		gross, taxable := payrollEarningsBases(regular+vacPay, allEarnings)
+		ytd, err := payrollYTD(txApp, runRec, prof)
+		if err != nil {
+			return err
+		}
+
+		tax, err := s.taxCalculator.Calculate(payroll.TaxInput{
+			PayDate: string(payDate), PayPeriodsPerYear: periods, GrossCents: gross,
+			TaxableCents: max(0, taxable-extras.PreTax), YTD: ytd.PayrollYTDAmounts,
+		})
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
+		}
+		if tax.WithheldCents < 0 || tax.EmployerCents < 0 || gross < 0 || extras.Voluntary > gross ||
+			tax.WithheldCents > gross-extras.Voluntary {
+			return fmt.Errorf("%w: payroll deductions exceed earnings or tax is invalid", ErrInvalidDocument)
+		}
+		deductions := extras.Voluntary + tax.WithheldCents
+		net := gross - deductions
+		employer := extras.EmployerCost + tax.EmployerCents
+		itemPubID, err := NextSequence(txApp, "pay_run_items.public_id")
+		if err != nil {
+			return err
+		}
+		ir := core.NewRecord(itemCol)
+		ir.Set("public_id", itemPubID)
+		ir.Set("company", tenant.Company.Id)
+		ir.Set("pay_run", runRec.Id)
+		ir.Set("contact", contactRec.Id)
+		ir.Set("effective_hourly_rate_cents", payrollHourlyRate(tenant.Company, prof))
+		ir.Set("manual_earnings", earnings)
+		ir.Set("recurring_earnings", recurringEarnings)
+		ir.Set("recurring_deductions", extras.Deductions)
+		ir.Set("recurring_contributions", extras.Contributions)
+		var hoursWorked float64
+		if hoursStr != "" {
+			hoursWorked, err = strconv.ParseFloat(hoursStr, 64)
+			if err != nil || hoursWorked < 0 || hoursWorked > 744 || math.IsNaN(hoursWorked) {
+				return fmt.Errorf("%w: invalid pay period hours", ErrInvalidDocument)
+			}
+			ir.Set("hours", hoursStr)
+		}
+		ir.Set("regular_pay_cents", regular)
+		ir.Set("vacation_pay_cents", vacPay)
+		ir.Set("vacation_accrued_cents", vacationAccrued)
+		ir.Set("ytd_basis_hash", ytd.fingerprint())
+		ir.Set("gross_cents", gross)
+		ir.Set("tax_withheld_cents", tax.WithheldCents)
+		ir.Set("employer_tax_cents", tax.EmployerCents)
+		ir.Set("employee_deductions_cents", deductions)
+		ir.Set("employer_contributions_cents", employer)
+		ir.Set("net_pay_cents", net)
+		if err := txApp.Save(ir); err != nil {
+			return err
+		}
+		if err := snapshotPayrollPolicyAccruals(txApp, runRec, ir, prof, hoursWorked, grossForPercent); err != nil {
+			return err
+		}
+		if err := saveRecurringPayrollAccruals(txApp, ir, recurring, grossForPercent, hoursWorked); err != nil {
+			return err
+		}
+		if err := saveBankedOvertimeAccrual(txApp, tenant.Company, ir, earnings); err != nil {
+			return err
+		}
+
+		totGross += gross
+		totDed += deductions
+		totNet += net
+		totEr += employer
+		items = append(items, PayRunItemResult{
+			TaxWithheldCents:           Cents(tax.WithheldCents),
+			EmployerTaxCents:           Cents(tax.EmployerCents),
+			EmployeeDeductionsCents:    Cents(deductions),
+			EmployerContributionsCents: Cents(employer),
+			ID:                         itemPubID,
+			ContactID:                  line.ContactID,
+			Hours:                      hoursStr,
+			RegularPayCents:            Cents(regular),
+			VacationPayCents:           Cents(vacPay),
+			VacationAccruedCents:       Cents(vacationAccrued),
+			GrossCents:                 Cents(gross),
+			NetPayCents:                Cents(net),
+			ManualEarnings:             earnings,
+			RecurringEarnings:          recurringEarnings,
+			RecurringDeductions:        extras.Deductions,
+			RecurringContributions:     extras.Contributions,
+		})
+	}
+
+	runRec.Set("gross_cents", totGross)
+	runRec.Set("employee_deductions_cents", totDed)
+	runRec.Set("net_cents", totNet)
+	runRec.Set("employer_contributions_cents", totEr)
+	if err := txApp.Save(runRec); err != nil {
+		return err
+	}
+
+	*out = PayRunResult{
+		ID:                         runPubID,
+		PayRunNo:                   runNo,
+		PayFrequency:               input.PayFrequency,
+		PeriodStart:                string(pStart),
+		PeriodEnd:                  string(pEnd),
+		PayDate:                    string(payDate),
+		Status:                     "calculated",
+		GrossCents:                 Cents(totGross),
+		EmployeeDeductionsCents:    Cents(totDed),
+		NetCents:                   Cents(totNet),
+		EmployerContributionsCents: Cents(totEr),
+		PayrollScheduleID:          lookupRecordPublicID(txApp, CollectionPayrollSchedules, runRec.GetString("payroll_schedule")),
+		Items:                      items,
+	}
+	return nil
+}
+
+// mergePulledManualEarnings re-attaches generated manual earnings to a plain
+// recalculate payload. The staff form and API cannot claim ownership of a
+// generated row, so without this a recalculation would silently drop pulled
+// overtime/leave. A pull payload already carries its own source rows and is
+// left untouched.
+func mergePulledManualEarnings(txApp core.App, items []*core.Record, lines []PayRunLineInput) []PayRunLineInput {
+	byContact := map[int64]int{}
+	for i := range lines {
+		byContact[lines[i].ContactID] = i
+	}
+	for _, item := range items {
+		contactID := lookupRecordPublicID(txApp, access.CollectionContacts, item.GetString("contact"))
+		index, ok := byContact[contactID]
+		if !ok {
+			continue
+		}
+		alreadyOwned := false
+		for _, earning := range lines[index].ManualEarnings {
+			if earning.Source == PullTimeEntriesSource {
+				alreadyOwned = true
+				break
+			}
+		}
+		if alreadyOwned {
+			continue
+		}
+		var stored []PayrollManualEarning
+		if err := item.UnmarshalJSONField("manual_earnings", &stored); err != nil {
+			continue
+		}
+		for _, earning := range stored {
+			if earning.Source != PullTimeEntriesSource {
+				continue
+			}
+			restored := earning.PayrollManualEarningInput
+			restored.Source = PullTimeEntriesSource
+			lines[index].ManualEarnings = append(lines[index].ManualEarnings, restored)
+		}
+	}
+	return lines
+}
+
+func stripPayRunManualEarningSources(input PayRunInput) PayRunInput {
+	for i := range input.Items {
+		for j := range input.Items[i].ManualEarnings {
+			input.Items[i].ManualEarnings[j].Source = ""
+		}
+	}
+	return input
 }
 
 // PostPayRun posts a calculated pay run to the general ledger in one balanced
@@ -789,6 +906,13 @@ func (s *Service) VoidPayRun(ctx context.Context, actor *access.Principal, compa
 		runRec.Set("status", "voided")
 		runRec.Set("voided_at", nowUTC)
 		if err := txApp.Save(runRec); err != nil {
+			return err
+		}
+		// Laravel's PayRunPoster::void releases every time entry the run
+		// consumed so the hours can be pulled into a replacement run.
+		if _, err := txApp.DB().NewQuery(
+			"UPDATE time_entries SET pay_run = '' WHERE company = {:company} AND pay_run = {:run}",
+		).Bind(dbx.Params{"company": tenant.Company.Id, "run": runRec.Id}).Execute(); err != nil {
 			return err
 		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "pay_run.voided", "pay_run", runRec.Id, map[string]any{

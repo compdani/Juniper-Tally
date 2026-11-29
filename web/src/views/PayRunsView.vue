@@ -21,6 +21,7 @@ import {
   payrollApi,
   type PayFrequency,
   type PayRunItemResult,
+  type PayRunManualEarning,
   type PayRunLineInput,
   type PayRunPostingAccounts,
   type PayRunResult,
@@ -28,6 +29,7 @@ import {
   type PayRunWritePayload,
   type PayrollApi,
   type PayrollChequeSummary,
+  type PayrollSchedule,
 } from '@/payroll/api'
 
 const props = defineProps<{
@@ -150,6 +152,7 @@ function contactLabel(contact: ContactRecord): string {
 
 const runs = ref<PayRunSummary[]>([])
 const employees = ref<ContactRecord[]>([])
+const schedules = ref<PayrollSchedule[]>([])
 const accounts = ref<AccountSummary[]>([])
 const cheques = ref<PayrollChequeSummary[]>([])
 const run = ref<PayRunResult | null>(null)
@@ -169,6 +172,17 @@ async function loadAccounts(): Promise<void> {
   accounts.value = await ledger.listAllAccounts(slug.value)
 }
 
+async function loadSchedules(): Promise<void> {
+  if (schedules.value.length) {
+    return
+  }
+  schedules.value = (await api.listPaySchedules(slug.value)).items.filter((schedule) => schedule.is_active)
+  if (scheduleId.value === '' && schedules.value.length > 0) {
+    scheduleId.value = schedules.value[0].id
+    await applySchedule()
+  }
+}
+
 async function loadList(): Promise<void> {
   const [page, chequePage] = await Promise.all([
     api.listPayRuns(slug.value),
@@ -186,7 +200,7 @@ async function load(): Promise<void> {
     if (mode.value === 'list') {
       await loadList()
     } else if (mode.value === 'create') {
-      await loadEmployees()
+      await Promise.all([loadEmployees(), loadSchedules()])
     } else if (mode.value === 'show') {
       const [detail] = await Promise.all([api.getPayRun(slug.value, runId.value), loadAccounts()])
       run.value = detail
@@ -252,11 +266,16 @@ interface RunRow {
 }
 
 const rows = ref<RunRow[]>([])
+const scheduleId = ref<number | ''>('')
 const runFrequency = ref<PayFrequency>('biweekly')
 const periodStart = ref('')
 const periodEnd = ref('')
 const payDate = ref(todayDateString())
 const formError = ref('')
+
+watch(scheduleId, () => {
+  void applySchedule()
+})
 
 watch(employees, (list) => {
   if (!list.length) {
@@ -318,12 +337,41 @@ function buildRunPayload(): PayRunWritePayload | null {
     return null
   }
   return {
+    ...(scheduleId.value ? { payroll_schedule_id: Number(scheduleId.value) } : {}),
     pay_frequency: runFrequency.value,
     period_start: periodStart.value.trim(),
     period_end: periodEnd.value.trim(),
     pay_date: payDate.value.trim(),
     items,
   }
+}
+
+async function applySchedule(): Promise<void> {
+  if (!scheduleId.value) {
+    return
+  }
+  const schedule = schedules.value.find((row) => row.id === Number(scheduleId.value))
+  if (!schedule) {
+    return
+  }
+  runFrequency.value = schedule.frequency as PayFrequency
+  const dates = await api.nextPayPeriod(slug.value, schedule.id)
+  periodStart.value = dates.period_start
+  periodEnd.value = dates.period_end
+  payDate.value = dates.pay_date
+}
+
+async function pullTimeEntries(): Promise<void> {
+  const detail = run.value
+  if (!detail) {
+    return
+  }
+  await perform(async () => {
+    const summary = await api.pullTimeEntries(slug.value, detail.id)
+    statusText.value = t('payrollPulled', { entries: summary.entries, hours: summary.hours.toFixed(2) })
+    run.value = await api.getPayRun(slug.value, detail.id)
+    await loadList()
+  })
 }
 
 async function createRun(): Promise<void> {
@@ -442,10 +490,25 @@ function runPayloadFromDetail(detail: PayRunResult): PayRunWritePayload {
     if (item.regular_pay_cents) {
       line.regular_pay_cents = item.regular_pay_cents
     }
+    const operatorEarnings = (item.manual_earnings ?? [])
+      .filter((earning) => earning.source !== 'time_entries')
+      .map((earning) => ({
+        code: earning.code,
+        name: earning.name,
+        calc_kind: earning.calc_kind,
+        hours: earning.hours,
+        multiplier_bp: earning.multiplier_bp,
+        amount_cents: earning.amount_cents,
+        expense_account_id: earning.expense_account_id,
+      }))
+    if (operatorEarnings.length > 0) {
+      line.manual_earnings = operatorEarnings
+    }
     return line
   })
   return {
     pay_run_no: detail.pay_run_no,
+    ...(detail.payroll_schedule_id ? { payroll_schedule_id: detail.payroll_schedule_id } : {}),
     pay_frequency: detail.pay_frequency as PayFrequency,
     period_start: detail.period_start,
     period_end: detail.period_end,
@@ -454,19 +517,34 @@ function runPayloadFromDetail(detail: PayRunResult): PayRunWritePayload {
   }
 }
 
+function hasPulledEarnings(detail: PayRunResult): boolean {
+  return detail.items.some((item: PayRunItemResult) =>
+    (item.manual_earnings ?? []).some((earning: PayRunManualEarning) => earning.source === 'time_entries'),
+  )
+}
+
 async function recalculate(): Promise<void> {
   const detail = run.value
   if (!detail) {
     return
   }
   await perform(async () => {
-    const result = await api.recalculatePayRun(
-      slug.value,
-      detail.id,
-      runPayloadFromDetail(detail),
-    )
-    run.value = result
-    statusText.value = t('payrollRecalculated', { no: result.pay_run_no })
+    // Generated time-entry rows are owned by the pull. Re-pulling (which also
+    // recalculates) preserves them and their operator rows; a plain recalculate
+    // would rebuild the run from inputs that cannot claim ownership.
+    if (hasPulledEarnings(detail)) {
+      const summary = await api.pullTimeEntries(slug.value, detail.id)
+      run.value = await api.getPayRun(slug.value, detail.id)
+      statusText.value = t('payrollPulled', { entries: summary.entries, hours: summary.hours.toFixed(2) })
+    } else {
+      const result = await api.recalculatePayRun(
+        slug.value,
+        detail.id,
+        runPayloadFromDetail(detail),
+      )
+      run.value = result
+      statusText.value = t('payrollRecalculated', { no: result.pay_run_no })
+    }
     await loadList()
   })
 }
@@ -687,7 +765,21 @@ async function recalculate(): Promise<void> {
 
       <section v-else-if="mode === 'create'" class="mt-6" data-testid="pay-run-form">
         <Notice v-if="formError" kind="error" :message="formError" class="mb-4" />
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <label class="text-sm font-medium" for="run-schedule">{{ t('payrollSchedule') }}</label>
+            <select
+              id="run-schedule"
+              v-model="scheduleId"
+              data-testid="run-schedule"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option value="">{{ t('payrollAccountNone') }}</option>
+              <option v-for="schedule in schedules" :key="schedule.id" :value="schedule.id">
+                {{ schedule.name }}
+              </option>
+            </select>
+          </div>
           <div>
             <label class="text-sm font-medium" for="run-frequency">{{ t('payrollFrequency') }}</label>
             <select
@@ -872,6 +964,16 @@ async function recalculate(): Promise<void> {
         </div>
 
         <div class="mt-6 flex flex-wrap gap-2">
+          <button
+            v-if="run.status === 'draft' || run.status === 'calculated'"
+            type="button"
+            data-testid="pull-time-entries"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+            @click="pullTimeEntries"
+          >
+            {{ t('payrollPullTimeEntries') }}
+          </button>
           <button
             v-if="run.status === 'draft' || run.status === 'calculated'"
             type="button"

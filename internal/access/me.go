@@ -3,6 +3,7 @@ package access
 import (
 	"net/http"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
@@ -28,6 +29,7 @@ type MeResponse struct {
 	Locale           string          `json:"locale"`
 	Audience         string          `json:"audience"`
 	Companies        []MeCompany     `json:"companies"`
+	CurrentCompany   string          `json:"current_company,omitempty"`
 	OutstandingLegal []legalDocument `json:"outstandingLegal,omitempty"`
 }
 
@@ -67,6 +69,7 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 	}
 
 	var outstanding []legalDocument
+	currentCompany := ""
 	if principal.IsStaff() {
 		pending, err := OutstandingLegalDocuments(e.App, principal.ActorID, a.opts.RequiredLegalDocs)
 		if err != nil {
@@ -75,6 +78,24 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 		outstanding, err = legalDocuments(pending)
 		if err != nil {
 			return ToAPIError(e, err)
+		}
+		var row struct {
+			Slug string `db:"slug"`
+		}
+		err = e.App.DB().NewQuery(`
+			SELECT c.slug
+			FROM users u
+			INNER JOIN company_members m ON m.company = u.current_company
+			INNER JOIN companies c ON c.id = m.company
+			WHERE u.id = {:user}
+			  AND m.user = u.id
+			  AND m.active = 1
+			  AND m.revoked_at = ''
+			  AND c.active = 1
+			  AND c.deleted_at = ''
+		`).Bind(dbx.Params{"user": principal.ActorID}).One(&row)
+		if err == nil {
+			currentCompany = row.Slug
 		}
 	}
 
@@ -85,6 +106,7 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 		Locale:           "en",
 		Audience:         string(principal.Kind),
 		Companies:        companies,
+		CurrentCompany:   currentCompany,
 		OutstandingLegal: outstanding,
 	})
 }

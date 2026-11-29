@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
@@ -17,6 +18,9 @@ import (
 const (
 	companyCollectionPath = APIPrefix + "/companies"
 	companySetupPath      = APIPrefix + "/company-setup"
+	companyChartPath      = APIPrefix + "/company-setup/chart-preview"
+	companyListPath       = APIPrefix + "/settings/companies"
+	companySwitchPath     = APIPrefix + "/companies/{slug}/switch"
 	companySettingsPath   = APIPrefix + "/companies/{slug}/settings"
 )
 
@@ -49,7 +53,88 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			}
 			options.Sections[string(section)] = enabled
 		}
+		sources, err := service.SourceCompanies(e.Request.Context(), actor)
+		if err != nil {
+			return companyError(e, err)
+		}
+		options.SourceCompanies = sources
 		return e.JSON(http.StatusOK, options)
+	})
+
+	r.POST(companyChartPath, func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		actor, err := policy.AuthenticateRequest(e.App, e)
+		if err != nil {
+			return access.ToAPIError(e, err)
+		}
+		var input companies.PreviewChartInput
+		if err := decodeStrictJSON(e, &input); err != nil {
+			return err
+		}
+		rows, err := service.PreviewChart(e.Request.Context(), actor, input)
+		if err != nil {
+			return companyError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"accounts": rows})
+	})
+
+	r.GET(companyListPath, func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		actor, err := policy.AuthenticateRequest(e.App, e)
+		if err != nil {
+			return access.ToAPIError(e, err)
+		}
+		memberships, err := service.ListMemberships(e.Request.Context(), actor)
+		if err != nil {
+			return companyError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"companies": memberships})
+	})
+
+	r.POST(companySwitchPath, func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		actor, err := policy.AuthenticateRequest(e.App, e)
+		if err != nil {
+			return access.ToAPIError(e, err)
+		}
+		var body struct {
+			From string `json:"from"`
+		}
+		if e.Request.ContentLength > 0 {
+			if err := decodeStrictJSON(e, &body); err != nil {
+				return err
+			}
+		}
+		result, err := service.SwitchCompany(e.Request.Context(), actor, e.Request.PathValue("slug"), body.From)
+		if err != nil {
+			return companyError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
+	})
+
+	r.DELETE(companyCollectionPath+"/{slug}", func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		actor, err := policy.AuthenticateRequest(e.App, e)
+		if err != nil {
+			return access.ToAPIError(e, err)
+		}
+		// Laravel keeps the danger zone behind the two-factor step-up.
+		if _, err := auth.RequireTwoFactorConfirmed(e.App, bearerToken(e), time.Now().UTC()); err != nil {
+			if errors.Is(err, auth.ErrTwoFactorRequired) {
+				return e.JSON(http.StatusForbidden, map[string]any{"message": "Confirm your identity to continue.", "code": "recent_auth_required"})
+			}
+			return access.ToAPIError(e, err)
+		}
+		var body struct {
+			Name string `json:"name"`
+		}
+		if err := decodeStrictJSON(e, &body); err != nil {
+			return err
+		}
+		if err := service.DeleteCompany(e.Request.Context(), actor, e.Request.PathValue("slug"), body.Name); err != nil {
+			return companyError(e, err)
+		}
+		return e.NoContent(http.StatusNoContent)
 	})
 
 	r.POST(companyCollectionPath, func(e *core.RequestEvent) error {

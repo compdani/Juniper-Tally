@@ -542,6 +542,18 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	groups := buildNavigation(workspace)
+	hidden, err := companies.HiddenNavigation(e.App, workspace.tenant.Principal.ActorID, workspace.tenant.Company.Id)
+	if err != nil {
+		return e.InternalServerError("Couldn't load the sidebar preferences.", err)
+	}
+	groups = filterNavigation(groups, hidden)
+	return e.JSON(http.StatusOK, navigationResponse{Groups: groups})
+}
+
+// buildNavigation is the catalog shared by the shell and the Sidebar settings
+// screen, so a hidden key always names a link that exists.
+func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 	slug := workspace.tenant.Company.GetString("slug")
 	groups := []navigationGroup{}
 
@@ -647,7 +659,30 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 		)
 		groups = append(groups, navigationGroup{Key: "reports", Label: "Reports", Items: reportItems})
 	}
-	return e.JSON(http.StatusOK, navigationResponse{Groups: groups})
+	return groups
+}
+
+// filterNavigation applies Laravel's per-user hide preferences: a hidden group
+// removes the whole section, and a group left with no visible links is dropped.
+func filterNavigation(groups []navigationGroup, hidden map[string]bool) []navigationGroup {
+	out := make([]navigationGroup, 0, len(groups))
+	for _, group := range groups {
+		if hidden[group.Key] {
+			continue
+		}
+		items := make([]navigationItem, 0, len(group.Items))
+		for _, item := range group.Items {
+			if !hidden[item.Key] {
+				items = append(items, item)
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		group.Items = items
+		out = append(out, group)
+	}
+	return out
 }
 
 func companySettings(company *core.Record) map[string]any {

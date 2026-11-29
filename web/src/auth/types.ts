@@ -21,6 +21,7 @@ export interface Me {
   locale: string
   audience: Audience
   companies: CompanyMembership[]
+  current_company?: string
   outstandingLegal?: LegalDocument[]
 }
 

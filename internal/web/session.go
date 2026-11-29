@@ -40,16 +40,31 @@ const passwordAttemptsPerMinute = 5
 
 func logoutAll(e *core.RequestEvent, policy *access.Access, limiter *cspReportLimiter) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
+	oldToken := bearerToken(e)
 	user, password, err := staffPasswordChallenge(e, policy, limiter)
 	if err != nil {
 		return err
 	}
-	if err := auth.ConfirmStaffPassword(e.App, user, password, bearerToken(e)); err != nil {
+	if err := auth.ConfirmStaffPassword(e.App, user, password, oldToken); err != nil {
 		return passwordChallengeError(e, err)
 	}
+	twoFactorAt, _ := auth.TwoFactorConfirmedAt(e.App, oldToken, time.Now().UTC())
 	token, err := auth.LogoutOtherSessions(e.App, auth.CollectionUsers, user.Id, "user_requested")
 	if err != nil {
 		return e.InternalServerError("Couldn't sign out every other session.", err)
+	}
+	// The tokenKey rotation invalidates the old token; the same password entry
+	// keeps the continuing session inside the step-up window, and a completed
+	// OTP step-up carries across the rotation like Laravel's session stamp.
+	if fresh, findErr := e.App.FindRecordById(auth.CollectionUsers, user.Id); findErr == nil {
+		if confirmErr := auth.RecordStaffPasswordConfirmed(e.App, fresh, token); confirmErr != nil {
+			return e.InternalServerError("Couldn't confirm the continuing session.", confirmErr)
+		}
+		if !twoFactorAt.IsZero() {
+			if confirmErr := auth.RecordStaffTwoFactorConfirmed(e.App, fresh, token, twoFactorAt); confirmErr != nil {
+				return e.InternalServerError("Couldn't carry the two-factor confirmation.", confirmErr)
+			}
+		}
 	}
 	return e.JSON(http.StatusOK, map[string]any{"token": token})
 }

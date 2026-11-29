@@ -47,7 +47,13 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
 - [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
-- [ ] Build the remaining Vue shell: full navigation, preferences, appearance and two-factor settings (item 14; `web.companies.*`, `web.invitations.*`, `web.two-factor.*`, `web.security.*`, `web.appearance.*`). Public registration and invitation acceptance are delivered.
+- [x] Setup wizard remaining steps: the US eight-step wizard asks for industry with Laravel's recommended-module preset, offers the standard, copy-from-a-membership and minimal chart choices with a live locked-system-account preview, and collects the sales-tax toggle and tax number. Copying authorises the source through live memberships only, never exposes a company the actor cannot open, and creation rebuilds the selection inside one transaction (`web.companies.setup`, `web.welcome.create-company`).
+- [x] Organizations list, switch and owner delete: `/settings/companies` lists live memberships, `/companies/{company}/switch` remembers `users.current_company` and records `company_switched`, and the settings danger zone soft-deletes after an exact-name check. Memberships, invitations and API credentials survive, and the caller moves to the alphabetically first remaining company (`web.companies.index`, `web.companies.switch`, `web.companies.edit`).
+- [ ] Laravel puts the whole company settings page behind the two-factor step-up. Only company deletion is behind it here.
+- [ ] Give the calculator and Escape preferences their shell effect, and list and revoke individual sessions.
+- [x] Personal settings: browser-local theme, calculator mode and Escape preference (`web.appearance.edit`), per-user/per-company sidebar hiding (`web.navigation.edit`), legal acceptance history (`web.legal.edit`), and the step-up-gated security page with password change and other-session revocation (`web.security.edit`, `web.two-factor.reconfirm`, `web.two-factor.reconfirm.store`).
+- [x] CSV import templates for the chart, items, item categories and all ten QuickBooks steps, with Laravel's exact headers and US-only example rows (`web.accounts.template`, `web.lists.template`, `web.migration.template`, `export.import-template-csv`).
+- [x] Personal settings shell: appearance/theme (calculator mode and Escape are stored; the Vue calculator/Escape handlers are not built), per-user sidebar, legal history, the step-up-gated security page (password change and sign-out-others), the organizations list and switch. API-key management UI, passkey enrolment and TOTP enable/disable are not offered under the native email-MFA auth decision; individual session revocation is likewise unavailable with stateless native tokens. Public registration and invitation acceptance are delivered.
 - [ ] Approve the legal document links and versions (item 14).
 - [ ] Verify the operator proxy and network allowlist, managed encryption keys and protected attachment delivery (item 15).
 - [x] Mitigate the PocketBase v0.42.3 `tools/cron` shutdown race in the Go executable (review F-09).
@@ -156,13 +162,15 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 ## 9. Payroll and employee portal (item 37)
 
 - [x] Staff payroll screens: pay-run list, create and calculated preview with post/void, and employee profiles with recurring items and encrypted tax IDs (`web.payroll.*`, `web.pay-runs.*`).
-- [ ] Payroll schedules, time-entry integration, time-off policies and requests (`web.payroll-schedules.*`, `web.time-*`).
+- [x] Payroll schedules, time-entry integration, time-off policies and requests (`web.payroll-schedules.*`, `web.time-*`): pay schedules and their next open period, staff time entries with billable customer/rate/class/location and approval, approved-time pulls into a pay run with weekly overtime split and a pay-once claim plus void release, time-off policies with caps/carryover/default assignment, the two-level request decision with generated per-day entries, balance projection and staff calendar. Elapsed pay-run and time-off notifications stay with the employee-portal task. Remaining: invoice-from-time and the pay-stub/cheque PDFs.
 - [x] Scheduled and manual calendar-cycle time-off accrual and carryover (`job.*.payroll.accrue-time-off`).
 - [x] Staff profile and recurring item saves, manual earnings, year-to-date balances and recurring deduction limits, pay-run posting and voiding, policy accruals and settlements, and payroll cheque accounting.
 - [ ] Payroll cheque and pay stub PDFs (`export.document-payroll-cheque-pdf`, `export.document-pay-stub-pdf`).
 - [ ] Employee portal: record permission matrix and self-service (`web.employee-portal.*`, `export.employee-portal-pay-stub-pdf`).
 - [x] Payroll posting account backfill.
 - [x] Keep employee tax IDs encrypted at rest and out of logs.
+- [ ] Time: bill approved time onto an invoice, the per-entry history panel, time-off request notifications, the designated approver, per-employee policy assignment, and the payroll settings screen (weekly overtime threshold).
+- [ ] The payroll pages have no module switch. Laravel gates them with `usesPayroll()`, which is Canada-only there.
 - [ ] US payroll (federal/state withholding, FICA, W-2) — after parity.
 - [ ] After parity: make the company accounting basis (`settings.accounting_basis`, set in company setup and settings; Laravel has no such setting) the default cash/accrual basis for reports, still overridable per report.
 
@@ -217,7 +225,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
 - [ ] Operator email alerts for failed jobs and the security monitor.
 - [x] **Stripe Connect:** owner onboarding and disconnect, signed webhooks with durable receipts, USD portal Checkout and ledger posting (`web.settings.stripe.*`, `web.stripe.*`, `web.portal.pay`).
-- [ ] The setup wizard does not ask for industry or chart, and Laravel's industry choice presets the modules.
+- [x] The setup wizard asks for industry, presets Laravel's recommended modules, offers the standard/copy/minimal chart and review, and collects the sales-tax choice.
 - [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [ ] **Operator CLI:** tenant backup export/import/restore, audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
 - [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).

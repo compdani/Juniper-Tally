@@ -116,6 +116,11 @@ const (
 	// ResourceInvoiceTemplates is the invoice-template editor lease. The form
 	// takes it on edit; the index delete verifies and releases it.
 	ResourceInvoiceTemplates = "invoice_templates"
+	// ResourcePayrollSchedules and ResourceTimeOffPolicies are the payroll
+	// settings leases. Laravel lists PayrollSchedule and TimeOffPolicy in
+	// EditLockables; time entries and time-off requests are not lockable.
+	ResourcePayrollSchedules = "payroll_schedules"
+	ResourceTimeOffPolicies  = "time_off_policies"
 
 	// Staff routes live under the authorized app namespace. Heartbeat and
 	// release are addressed by the lease token and do not include a company
@@ -181,6 +186,8 @@ func SupportedResources() []string {
 		ResourceGrants,
 		ResourceMembers,
 		ResourceMembershipLevels,
+		ResourcePayrollSchedules,
+		ResourceTimeOffPolicies,
 	}
 }
 
@@ -197,7 +204,8 @@ func Supports(resource string) bool {
 		ResourcePurchaseOrders, ResourceVendorCredits, ResourceEstimates, ResourceBudgets,
 		ResourceClassifications, ResourceLocations, ResourceFunds,
 		ResourceFormStyles, ResourceInvoiceTemplates,
-		ResourceDonations, ResourceGrants, ResourceMembers, ResourceMembershipLevels:
+		ResourceDonations, ResourceGrants, ResourceMembers, ResourceMembershipLevels,
+		ResourcePayrollSchedules, ResourceTimeOffPolicies:
 		return true
 	default:
 		return false
@@ -286,6 +294,10 @@ func Noun(resource string) string {
 		return "member"
 	case ResourceMembershipLevels:
 		return "membership level"
+	case ResourcePayrollSchedules:
+		return "payroll schedule"
+	case ResourceTimeOffPolicies:
+		return "time-off policy"
 	default:
 		return "record"
 	}
@@ -402,6 +414,8 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		return []auth.Section{auth.SectionCustomers}, true
 	case ResourceMembershipLevels:
 		return []auth.Section{auth.SectionLists}, true
+	case ResourcePayrollSchedules, ResourceTimeOffPolicies:
+		return []auth.Section{auth.SectionPayroll}, true
 	case ResourceCompanies:
 		return []auth.Section{auth.SectionSettings}, true
 	case ResourceBudgets:

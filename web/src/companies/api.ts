@@ -47,6 +47,51 @@ export interface SetupDefaults {
   timezone: string
   organization_type: string
   contribution_method: string
+  industry: string
+  chart_mode: ChartMode
+  charges_tax: boolean
+  features: Record<string, boolean>
+}
+
+export type ChartMode = 'standard' | 'copy' | 'minimal'
+
+export interface IndustryOption {
+  value: string
+  label: string
+  description: string
+  recommended_features: Record<string, boolean>
+}
+
+export interface ChartModeOption {
+  value: ChartMode
+  label: string
+  help: string
+}
+
+export interface SourceCompany {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface ChartAccount {
+  code: string
+  name: string
+  subtype: string
+  type: string
+  description?: string
+  parent_code?: string
+  is_system: boolean
+  locked: boolean
+  default_selected: boolean
+}
+
+export interface ChartPreviewInput {
+  industry: string
+  chart_mode: ChartMode
+  organization_type: string
+  source_company_id?: string
+  charges_tax: boolean
   features: Record<string, boolean>
 }
 
@@ -75,6 +120,9 @@ export interface CompanySetupOptions {
   accounting_bases: SelectOption[]
   organization_types: OrganizationTypeOption[]
   modules: ModuleOption[]
+  industries: IndustryOption[]
+  chart_modes: ChartModeOption[]
+  source_companies: SourceCompany[]
   sections?: Record<string, boolean>
   defaults: SetupDefaults
 }
@@ -89,6 +137,7 @@ export interface CompanyView {
   fiscal_year_start_month: number
   timezone: string
   accounting_basis: AccountingBasis
+  industry: string
   setup_completed_at: string
   updated: string
   capabilities: Record<string, boolean>
@@ -145,6 +194,12 @@ export interface CreateCompanyPayload {
   start_mode?: StartMode
   import_mode?: ImportMode
   start_date?: string
+  industry?: string
+  chart_mode?: ChartMode
+  source_company_id?: string
+  selected_accounts?: string[]
+  charges_tax?: boolean
+  tax_number?: string
   organization_type?: string
   contribution_method?: string
   features_employees?: boolean
@@ -202,9 +257,30 @@ export interface SaveLease {
   version: string
 }
 
+export interface MembershipRow {
+  id: string
+  name: string
+  display_name: string
+  slug: string
+  role: string
+  role_label: string
+  is_current: boolean
+  is_personal: boolean
+  can_edit: boolean
+  can_delete: boolean
+}
+
+export interface SwitchResult {
+  next: string
+}
+
 export interface CompanyApi {
   setupOptions(): Promise<CompanySetupOptions>
+  chartPreview(input: ChartPreviewInput): Promise<ChartAccount[]>
   createCompany(payload: CreateCompanyPayload): Promise<CreatedCompany>
+  listCompanies(): Promise<MembershipRow[]>
+  switchCompany(slug: string, from?: string): Promise<SwitchResult>
+  deleteCompany(slug: string, name: string): Promise<void>
   getSettings(slug: string): Promise<CompanySettings>
   updateSettings(
     slug: string,
@@ -287,10 +363,33 @@ export function createCompanyApi(options: CompanyApiOptions = {}): CompanyApi {
     setupOptions() {
       return request<CompanySetupOptions>(`${API_PREFIX}/company-setup`)
     },
+    async chartPreview(input) {
+      const response = await request<{ accounts: ChartAccount[] }>(`${API_PREFIX}/company-setup/chart-preview`, {
+        method: 'POST',
+        body: input as unknown as BodyInit,
+      })
+      return response.accounts ?? []
+    },
     createCompany(payload) {
       return request<CreatedCompany>(`${API_PREFIX}/companies`, {
         method: 'POST',
         body: payload as unknown as BodyInit,
+      })
+    },
+    async listCompanies() {
+      const response = await request<{ companies: MembershipRow[] }>(`${API_PREFIX}/settings/companies`)
+      return response.companies ?? []
+    },
+    switchCompany(slug, from) {
+      return request<SwitchResult>(`${API_PREFIX}/companies/${encodeURIComponent(slug)}/switch`, {
+        method: 'POST',
+        body: { from: from ?? '' } as unknown as BodyInit,
+      })
+    },
+    async deleteCompany(slug, name) {
+      await request<null>(`${API_PREFIX}/companies/${encodeURIComponent(slug)}`, {
+        method: 'DELETE',
+        body: { name } as unknown as BodyInit,
       })
     },
     getSettings(slug) {

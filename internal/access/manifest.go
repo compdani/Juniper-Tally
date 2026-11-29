@@ -80,6 +80,9 @@ const (
 	CollectionEmployeePayrollProfiles = "employee_payroll_profiles"
 	CollectionPayRuns                 = "pay_runs"
 	CollectionPayRunItems             = "pay_run_items"
+	CollectionPayrollSchedules        = "payroll_schedules"
+	CollectionTimeEntries             = "time_entries"
+	CollectionTimeOffRequests         = "time_off_requests"
 )
 
 // AccessMode classifies how a PocketBase collection is exposed to non-superuser API callers.
@@ -530,6 +533,9 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("time_off_policies", "Time-off policies stay server-controlled."),
 		lockedBasePolicy("employee_time_off_policies", "Employee time-off assignments stay server-controlled."),
 		lockedBasePolicy("employee_accrual_balances", "Payroll accrual balances stay server-controlled."),
+		lockedBasePolicy(CollectionPayrollSchedules, "Pay schedules are edited through the authorized payroll route."),
+		lockedBasePolicy(CollectionTimeEntries, "Time entries feed payroll and billing through authorized ledger commands."),
+		lockedBasePolicy(CollectionTimeOffRequests, "Time-off requests and their approval trail stay server-controlled."),
 		lockedBasePolicy(CollectionPayRuns, "Pay runs stay server-controlled."),
 		lockedBasePolicy(CollectionPayRunItems, "Pay run items and statutory deductions stay server-controlled."),
 		lockedBasePolicy("payroll_cheques", "Payroll cheques are issued and voided through authorized ledger commands."),

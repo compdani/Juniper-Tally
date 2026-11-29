@@ -33,6 +33,7 @@ export function parseMe(value: unknown): Me {
     locale,
     audience,
     companies: row.companies.map(parseCompany),
+    ...(typeof row.current_company === 'string' && row.current_company ? { current_company: row.current_company } : {}),
     ...(row.outstandingLegal === undefined ? {} : { outstandingLegal: parseLegalDocuments(row.outstandingLegal) }),
   }
 }
@@ -61,16 +62,24 @@ export function staffDestination(me: Me): string {
   if (me.audience !== 'staff') {
     return '/login'
   }
+  if (me.companies.length === 0) {
+    // Laravel's EnsureUserHasCompany middleware sends a user with no company to
+    // the welcome setup page, not to an empty picker.
+    return '/welcome'
+  }
+  // Laravel's home redirect opens the user's current company. The port has no
+  // personal company fallback, so an unset pointer with several companies
+  // still lands on the picker.
+  if (me.current_company) {
+    const current = me.companies.find((company) => company.slug === me.current_company)
+    const path = current ? staffHomePath(current.slug) : null
+    if (path) return path
+  }
   if (me.companies.length === 1) {
     const path = staffHomePath(me.companies[0]?.slug ?? '')
     if (path) {
       return path
     }
-  }
-  if (me.companies.length === 0) {
-    // Laravel's EnsureUserHasCompany middleware sends a user with no company to
-    // the welcome setup page, not to an empty picker.
-    return '/welcome'
   }
   return '/companies'
 }

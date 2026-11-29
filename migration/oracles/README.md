@@ -79,6 +79,16 @@ Prerequisites: PHP 8.5 with the Laravel dependencies installed (`vendor/`);
 MySQL is needed only for the MySQL comparison. Node/npm is not needed for the
 oracle runner itself.
 
+### Focused payroll-date oracle
+
+`bin/payroll-dates.php` runs Laravel's `App\Enums\PayFrequency` and the
+pay-run form's `computePeriod()` against fixed synthetic dates and writes
+`golden/payroll-time.json`; the Go schedule tests in
+`internal/payroll/schedule_test.go` compare every value. It needs the Composer
+autoloader but no database or application boot:
+
+    php migration/oracles/bin/payroll-dates.php > migration/oracles/golden/payroll-time.json
+
 ```bash
 php migration/oracles/bin/run.php --list
 

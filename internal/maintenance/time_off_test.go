@@ -45,7 +45,7 @@ func TestTimeOffEnrollmentRolloverAndAnniversary(t *testing.T) {
 		carryHours, carryCents               string
 		opening, rate, amount, accrued, used int
 	}
-	for _, c := range []scenario{
+	for index, c := range []scenario{
 		{code: "sick", method: "beginning_of_year", unit: "hours", last: "2025-01-01",
 			override: "150", cap: "100", carryHours: "50", rate: 200, amount: 350, accrued: 150, used: 30},
 		{code: "personal", method: "beginning_of_year", unit: "hours",
@@ -56,7 +56,7 @@ func TestTimeOffEnrollmentRolloverAndAnniversary(t *testing.T) {
 		{code: "manual", method: "manual", unit: "hours", rate: 900},
 	} {
 		policy := insert("time_off_policies", map[string]any{
-			"code": c.code, "name": c.code, "unit": c.unit, "accrual_method": c.method, "is_active": true,
+			"public_id": index + 1, "code": c.code, "name": c.code, "unit": c.unit, "accrual_method": c.method, "is_active": true,
 			"rate_hundredths": c.rate, "annual_cap_hundredths": c.cap,
 			"carryover_max_hundredths": c.carryHours, "carryover_max_cents": c.carryCents,
 		})

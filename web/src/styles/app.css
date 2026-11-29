@@ -37,6 +37,25 @@
   color-scheme: light;
 }
 
+:root[data-theme='dark'] {
+  --background: oklch(0.2 0.025 235);
+  --foreground: oklch(0.94 0.006 210);
+  --card: oklch(0.25 0.026 235);
+  --muted: oklch(0.3 0.024 235);
+  --muted-foreground: oklch(0.75 0.015 215);
+  --border: oklch(0.36 0.02 235);
+  --ring: oklch(0.72 0.1 200);
+  --primary: oklch(0.75 0.1 200);
+  --primary-foreground: oklch(0.18 0.025 235);
+  --destructive: oklch(0.72 0.16 25);
+  --danger-bg: oklch(0.3 0.05 25);
+  --positive: oklch(0.75 0.11 152);
+  --positive-bg: oklch(0.28 0.05 152);
+  --sidebar: oklch(0.22 0.024 235);
+  --sidebar-border: oklch(0.34 0.02 235);
+  color-scheme: dark;
+}
+
 html,
 body,
 #app {

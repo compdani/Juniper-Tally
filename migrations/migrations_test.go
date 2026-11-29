@@ -143,6 +143,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700700_stripe_connect.go",
 		"1795700749_company_contact_details.go",
 		"1795700750_company_module_features.go",
+		"1795700840_personal_settings_company_profile.go",
+		"1795700850_payroll_schedules_time_entries.go",
+		"1795700851_time_off_requests.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -457,6 +460,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795700851_time_off_requests.go",
+		"1795700850_payroll_schedules_time_entries.go",
+		"1795700840_personal_settings_company_profile.go",
 		"1795700750_company_module_features.go",
 		"1795700749_company_contact_details.go",
 		"1795700700_stripe_connect.go",
@@ -577,12 +583,32 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"features_employees", "features_inventory", "features_fixed_assets",
 		"features_estimates", "features_sales_orders", "features_purchase_orders",
 		"features_recurring_invoices", "features_recurring_bills", "features_classes",
-		"features_locations", "features_budgets",
+		"features_locations", "features_budgets", "industry",
 		"legal_name", "tax_number", "phone", "email", "website",
 	} {
 		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
 			t.Fatalf("companies.%s should be removed after reverting 1795700750", name)
 		}
+	}
+	usersAfterRollback, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"current_company", "calculator_mode", "escape_goes_back"} {
+		if usersAfterRollback.Fields.GetByName(name) != nil {
+			t.Fatalf("users.%s should be removed after reverting 1795700840", name)
+		}
+	}
+
+	for _, name := range []string{"time_entries", "time_off_requests", "payroll_schedules", "time_off_policies"} {
+		if _, err := app.FindCollectionByNameOrId(name); err == nil {
+			t.Fatalf("%s should be deleted after reverting 1795700851", name)
+		}
+	}
+	if companiesAfterPayrollDown, err := app.FindCollectionByNameOrId("companies"); err != nil {
+		t.Fatal(err)
+	} else if companiesAfterPayrollDown.Fields.GetByName("payroll_overtime_weekly_threshold_hours") != nil {
+		t.Fatal("companies.payroll_overtime_weekly_threshold_hours should be removed after reverting 1795700850")
 	}
 
 	// Verify reverting migration 0011 drops tax and payroll collections.

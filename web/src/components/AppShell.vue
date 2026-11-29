@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { clientFor } from '@/auth/clients'
-import { signOut } from '@/auth/session'
+import { cachedMe, signOut } from '@/auth/session'
+import { companyApi } from '@/companies/api'
 import { workspaceApi, type Navigation, type SearchResponse, type WorkspaceApi } from '@/workspace/api'
 
 const props = defineProps<{ workspaceApi?: WorkspaceApi }>()
@@ -25,6 +26,20 @@ let searchGeneration = 0
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const canNavigate = computed(() => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value))
 const dashboardPath = computed(() => (canNavigate.value ? `/${slug.value}/dashboard` : '/companies'))
+const me = computed(() => cachedMe('staff'))
+const companies = computed(() => me.value?.companies ?? [])
+const currentCompanySlug = computed(() => me.value?.current_company || slug.value)
+
+async function onSwitchCompany(event: Event): Promise<void> {
+  const target = (event.target as HTMLSelectElement).value
+  if (!target || target === currentCompanySlug.value) return
+  try {
+    const result = await companyApi.switchCompany(target, slug.value)
+    window.location.assign(result.next)
+  } catch {
+    ;(event.target as HTMLSelectElement).value = currentCompanySlug.value
+  }
+}
 
 function hasStaffSession(): boolean {
   return Boolean(clientFor('staff').authStore.token)
@@ -110,12 +125,27 @@ onMounted(loadNavigation)
           <img src="/juniper-tally.svg" width="32" height="32" alt="" />
           {{ t('appName') }}
         </RouterLink>
-        <nav :aria-label="t('appName')" class="flex flex-1 items-center gap-4 text-sm">
+        <nav :aria-label="t('appName')" class="flex flex-1 flex-wrap items-center gap-4 text-sm">
           <RouterLink :to="dashboardPath" class="underline-offset-2 hover:underline">{{ t('dashboard') }}</RouterLink>
           <RouterLink to="/companies" class="underline-offset-2 hover:underline">{{ t('companies') }}</RouterLink>
           <RouterLink to="/docs/getting-started" class="underline-offset-2 hover:underline">{{ t('docsTitle') }}</RouterLink>
           <RouterLink to="/settings/profile" class="underline-offset-2 hover:underline">{{ t('profile') }}</RouterLink>
+          <RouterLink to="/settings/security" class="underline-offset-2 hover:underline">{{ t('settingsSecurity') }}</RouterLink>
+          <RouterLink to="/settings/appearance" class="underline-offset-2 hover:underline">{{ t('settingsAppearance') }}</RouterLink>
+          <RouterLink to="/settings/navigation" class="underline-offset-2 hover:underline">{{ t('settingsNavigation') }}</RouterLink>
+          <RouterLink to="/settings/legal" class="underline-offset-2 hover:underline">{{ t('settingsLegal') }}</RouterLink>
         </nav>
+        <label v-if="companies.length > 1" class="flex items-center gap-2 text-sm">
+          <span class="sr-only">{{ t('settingsSwitchCompany') }}</span>
+          <select
+            :value="currentCompanySlug"
+            data-testid="company-switcher"
+            class="rounded-md border border-border bg-card px-2 py-1"
+            @change="onSwitchCompany"
+          >
+            <option v-for="company in companies" :key="company.id" :value="company.slug">{{ company.name }}</option>
+          </select>
+        </label>
         <button type="button" class="text-sm underline-offset-2 hover:underline" @click="onSignOut">
           {{ t('signOut') }}
         </button>

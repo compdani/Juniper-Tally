@@ -140,6 +140,33 @@ function makeFake() {
   let cheques: PayrollChequeSummary[] = [cheque()]
   const listPayRuns = vi.fn(async () => ({ items: runs }))
   const listPayrollCheques = vi.fn(async () => ({ items: cheques }))
+  const listPaySchedules = vi.fn(async () => ({
+    items: [
+      {
+        id: 3,
+        name: 'Biweekly',
+        frequency: 'biweekly',
+        periods_per_year: 26,
+        anchor_period_end_date: '2026-01-02',
+        default_pay_offset_days: 5,
+        is_active: true,
+      },
+    ],
+  }))
+  const nextPayPeriod = vi.fn(async () => ({
+    period_start: '2026-03-01',
+    period_end: '2026-03-14',
+    pay_date: '2026-03-19',
+  }))
+  const pullTimeEntries = vi.fn(async () => ({
+    employees: 1,
+    entries: 1,
+    hours: 8,
+    hourly_employees: 1,
+    outside_period: 0,
+    salaried_regular: 0,
+    by_code: { regular: 8 },
+  }))
   const getPayRun = vi.fn(async (_slug: string, id: number) => {
     const found = runs.find((item) => item.id === id)
     return found ?? payRun(id)
@@ -163,6 +190,9 @@ function makeFake() {
   const api = {
     listPayRuns,
     listPayrollCheques,
+    listPaySchedules,
+    nextPayPeriod,
+    pullTimeEntries,
     getPayRun,
     createPayRun,
     recalculatePayRun,
@@ -301,6 +331,7 @@ describe('PayRunsView', () => {
     await flushPromises()
 
     expect(fake.createPayRun).toHaveBeenCalledWith('acme', {
+      payroll_schedule_id: 3,
       pay_frequency: 'monthly',
       period_start: '2026-04-01',
       period_end: '2026-04-30',
