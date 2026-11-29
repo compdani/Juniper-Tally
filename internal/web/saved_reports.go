@@ -32,6 +32,7 @@ type savedReport struct {
 	ReportKey string          `json:"report_key,omitempty"`
 	Group     string          `json:"group,omitempty"`
 	Settings  json.RawMessage `json:"settings,omitempty"`
+	SortOrder int             `json:"sort_order,omitempty"`
 	Updated   string          `json:"updated,omitempty"`
 }
 
@@ -111,6 +112,8 @@ func savedReportHandler(policy *access.Access, engine *reporting.Engine, collect
 				sort := "name,id"
 				if collection == reportFavorites {
 					sort = "report_key,id"
+				} else if collection == memorizedReports || collection == memorizedGroups {
+					sort = "sort_order,name,id"
 				}
 				records, err := tx.FindRecordsByFilter(collection, filter, sort, 0, 0, bind)
 				if err != nil {
@@ -140,6 +143,12 @@ func savedReportHandler(policy *access.Access, engine *reporting.Engine, collect
 					record = core.NewRecord(col)
 					record.Set("company", tenant.Company.Id)
 					record.Set("user", tenant.Principal.ActorID)
+					if collection == memorizedReports || collection == memorizedGroups {
+						var last int
+						_ = tx.DB().NewQuery("SELECT COALESCE(MAX(sort_order), -1) FROM " + collection + " WHERE company = {:company} AND user = {:user}").
+							Bind(bind).Row(&last)
+						record.Set("sort_order", last+1)
+					}
 					status = http.StatusCreated
 				}
 			} else {
@@ -211,6 +220,7 @@ func projectSavedReport(record *core.Record) savedReport {
 	result := savedReport{
 		ID: record.Id, Name: record.GetString("name"), Group: record.GetString("group"),
 		ReportKey: record.GetString("report_key"), Updated: record.GetString("updated"),
+		SortOrder: record.GetInt("sort_order"),
 	}
 	if settings := []byte(record.GetString("settings")); json.Valid(settings) {
 		result.Settings = settings

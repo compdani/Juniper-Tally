@@ -125,6 +125,9 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 			} {
 				cheque.Set(key, value)
 			}
+			if tenant.Principal.Kind == access.ActorStaff {
+				cheque.Set("posted_by_user", tenant.Principal.ActorID)
+			}
 			if err := app.Save(cheque); err != nil {
 				if isUniqueConstraintError(err) {
 					return fmt.Errorf("%w: a payroll cheque number or employee payment is already in use", ErrDocumentConflict)
@@ -188,7 +191,7 @@ func (s *Service) VoidPayrollCheque(ctx context.Context, actor *access.Principal
 			return err
 		}
 		cheque.Set("status", "voided")
-		cheque.Set("voided_at", now)
+		stampDocumentVoid(cheque, tenant, now)
 		if err := app.Save(cheque); err != nil {
 			return err
 		}

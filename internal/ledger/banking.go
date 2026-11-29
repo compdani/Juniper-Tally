@@ -347,6 +347,7 @@ func (s *Service) VoidDeposit(ctx context.Context, actor *access.Principal, comp
 			}
 		}
 		rec.Set("status", "voided")
+		stampDocumentVoid(rec, tenant, nowUTC)
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
@@ -614,6 +615,7 @@ func (s *Service) VoidChequeOn(ctx context.Context, actor *access.Principal, com
 			}
 		}
 		rec.Set("status", "voided")
+		stampDocumentVoid(rec, tenant, nowUTC)
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}

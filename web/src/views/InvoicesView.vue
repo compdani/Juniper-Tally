@@ -18,6 +18,7 @@ import {
   lineSubtotalCents,
   parseQuantityToScaledUnits,
   type DocumentsApi,
+  type InvoicePaymentRequestWrite,
   type InvoiceResult,
   type InvoiceSummary,
   type SalesDocumentOptions,
@@ -98,6 +99,72 @@ const listPage = ref(
 )
 const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const confirming = ref<'void' | null>(null)
+
+interface MilestoneRow {
+  key: number
+  label: string
+  type: 'percent' | 'fixed'
+  value: string
+  due_date: string
+}
+const scheduleEditing = ref(false)
+const scheduleError = ref('')
+const milestones = ref<MilestoneRow[]>([])
+let nextMilestoneKey = 0
+
+function loadMilestones(): void {
+  const rows = invoice.value?.payment_schedule?.requests ?? []
+  milestones.value = rows.map((row) => ({
+    key: ++nextMilestoneKey,
+    label: row.label,
+    type: row.request_type,
+    value: row.request_type === 'percent'
+      ? (row.percent ?? '')
+      : centsToDecimalString(row.amount_cents),
+    due_date: row.due_date ?? '',
+  }))
+}
+
+function addMilestone(): void {
+  milestones.value = [...milestones.value, { key: ++nextMilestoneKey, label: '', type: 'percent', value: '', due_date: '' }]
+  scheduleEditing.value = true
+}
+
+function removeMilestone(index: number): void {
+  milestones.value = milestones.value.filter((_, position) => position !== index)
+}
+
+async function savePaymentSchedule(): Promise<void> {
+  const current = invoice.value
+  if (!current) return
+  const requests = milestones.value
+    .filter((row) => row.label.trim() !== '' && row.value.trim() !== '')
+    .map((row) => row.type === 'percent'
+      ? { label: row.label.trim(), type: 'percent' as const, percent: row.value.trim(), ...(row.due_date ? { due_date: row.due_date } : {}) }
+      : { label: row.label.trim(), type: 'fixed' as const, amount_cents: parseDecimalToCents(row.value), ...(row.due_date ? { due_date: row.due_date } : {}) })
+  if (requests.some((row) => row.type === 'fixed' && row.amount_cents === null)) {
+    scheduleError.value = 'Enter each fixed amount as dollars and cents.'
+    return
+  }
+  busy.value = true
+  scheduleError.value = ''
+  try {
+    if (!await lock.begin(slug.value, 'invoices', current.record_id ?? '')) {
+      scheduleError.value = lock.message.value
+      return
+    }
+    await api.saveInvoicePaymentSchedule(slug.value, current.id, requests as InvoicePaymentRequestWrite[], lock.credentials.value)
+    invoice.value = await api.getInvoice(slug.value, current.id)
+    loadMilestones()
+    scheduleEditing.value = false
+    notice.value = 'Payment schedule saved.'
+  } catch (err) {
+    scheduleError.value = describe(err)
+  } finally {
+    await lock.release()
+    busy.value = false
+  }
+}
 
 const customer = ref<number | null>(null)
 const number = ref('')
@@ -359,6 +426,8 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   paying.value = false
   refunding.value = false
   invoice.value = null
+  scheduleEditing.value = false
+  scheduleError.value = ''
   try {
     if (listing.value) {
       const page = await api.listInvoices(company, {
@@ -377,6 +446,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const current = Number.isSafeInteger(id) && id > 0 ? await api.getInvoice(company, id) : null
     if (cancelled) return
     invoice.value = current
+    loadMilestones()
     const loaded = await api.getSalesDocumentOptions(company, 'invoices')
     if (cancelled) return
     options.value = loaded
@@ -726,6 +796,7 @@ async function submitPayment(): Promise<void> {
     }
     await api.runCustomerReceiptAction(slug.value, created.id, 'post', lock.credentials.value)
     invoice.value = await api.getInvoice(slug.value, current.id)
+    loadMilestones()
     notice.value = 'Payment recorded.'
     paying.value = false
   } catch (err) {
@@ -1098,10 +1169,50 @@ async function submitRefund(): Promise<void> {
       <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
         <dt>Subtotal</dt><dd class="text-right">{{ formatCents(invoice.subtotal_cents) }}</dd>
         <dt>Tax</dt><dd class="text-right">{{ formatCents(invoice.tax_cents) }}</dd>
+        <template v-if="invoice.document_discount_cents"><dt>Discount</dt><dd class="text-right">-{{ formatCents(invoice.document_discount_cents) }}</dd></template>
         <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{{ formatCents(invoice.total_cents) }}</dd>
         <dt>Paid</dt><dd class="text-right">{{ formatCents(invoice.amount_paid_cents) }}</dd>
         <dt class="font-semibold">Balance due</dt><dd class="text-right font-semibold">{{ formatCents(balanceOf(invoice)) }}</dd>
       </dl>
+
+      <div v-if="invoice.status !== 'voided'" class="rounded-lg border border-border" data-testid="payment-schedule">
+        <div class="flex items-center justify-between border-b border-border bg-muted px-4 py-2">
+          <h2 class="font-semibold">Payment schedule</h2>
+          <button type="button" :class="button" :disabled="busy" data-testid="edit-schedule" @click="scheduleEditing = !scheduleEditing">Edit</button>
+        </div>
+        <div v-if="!scheduleEditing" class="p-4">
+          <table v-if="invoice.payment_schedule?.requests?.length" class="w-full text-left text-sm">
+            <tbody>
+              <tr v-for="row in invoice.payment_schedule.requests" :key="row.id" class="border-t border-border" data-testid="schedule-row">
+                <td class="px-2 py-2">{{ row.label }}</td>
+                <td class="px-2 py-2 text-muted-foreground">{{ row.due_date || '' }}</td>
+                <td class="px-2 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
+                <td class="px-2 py-2 text-right">
+                  <span :class="row.status === 'paid' ? 'text-green-700' : row.status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-700'">{{ row.status }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="text-sm text-muted-foreground">No payment schedule. Add deposit or progress milestones for this invoice.</p>
+        </div>
+        <div v-else class="space-y-3 p-4">
+          <p v-if="scheduleError" class="text-sm text-red-600" data-testid="schedule-error">{{ scheduleError }}</p>
+          <div v-for="(milestone, index) in milestones" :key="milestone.key" class="grid grid-cols-1 gap-2 sm:grid-cols-12" data-testid="milestone-edit-row">
+            <input v-model="milestone.label" placeholder="e.g. 50% deposit" :class="[field, 'sm:col-span-4']">
+            <select v-model="milestone.type" :class="[field, 'sm:col-span-3']">
+              <option value="percent">Percentage</option>
+              <option value="fixed">Fixed amount</option>
+            </select>
+            <input v-model="milestone.value" :placeholder="milestone.type === 'percent' ? '50' : '0.00'" :class="[field, 'sm:col-span-2']">
+            <input v-model="milestone.due_date" type="date" :class="[field, 'sm:col-span-2']">
+            <button type="button" :class="[button, 'sm:col-span-1']" data-testid="remove-milestone" @click="removeMilestone(index)">Remove</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" :class="button" data-testid="add-milestone" @click="addMilestone">Add milestone</button>
+            <button type="button" :class="primary" :disabled="busy" data-testid="save-schedule" @click="savePaymentSchedule">Save schedule</button>
+          </div>
+        </div>
+      </div>
 
       <div v-if="invoice.payments?.length || invoice.overpayments?.length" class="space-y-3 rounded-lg border border-border p-4">
         <div v-if="invoice.payments?.length">

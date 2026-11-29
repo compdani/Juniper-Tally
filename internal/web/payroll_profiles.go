@@ -31,8 +31,13 @@ type employeePayrollProfileView struct {
 	AccrueVacation              bool                                   `json:"accrue_vacation"`
 	DateOfBirth                 string                                 `json:"date_of_birth,omitempty"`
 	HireDate                    string                                 `json:"hire_date"`
+	TerminationDate             string                                 `json:"termination_date,omitempty"`
 	EmployeeID                  string                                 `json:"employee_id"`
 	JobTitle                    string                                 `json:"job_title"`
+	ClassID                     int64                                  `json:"class_id,omitempty"`
+	LocationID                  int64                                  `json:"location_id,omitempty"`
+	PayrollScheduleID           int64                                  `json:"payroll_schedule_id,omitempty"`
+	WageExpenseAccountID        int64                                  `json:"wage_expense_account_id,omitempty"`
 	BankedOvertimeEnabled       bool                                   `json:"banked_overtime_enabled"`
 	BankedOvertimeAgreementDate string                                 `json:"banked_overtime_agreement_date"`
 	BankedOvertimeMultiplierBP  *int64                                 `json:"banked_overtime_multiplier_bp,omitempty"`
@@ -48,9 +53,18 @@ type payrollProfileOption struct {
 	Email  string `json:"email"`
 }
 
+type payrollProfilePick struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 type payrollProfileOptions struct {
-	Members  []payrollProfileOption       `json:"members"`
-	Policies []ledger.TimeOffPolicyResult `json:"time_off_policies"`
+	Members   []payrollProfileOption       `json:"members"`
+	Policies  []ledger.TimeOffPolicyResult `json:"time_off_policies"`
+	Classes   []payrollProfilePick         `json:"classes"`
+	Locations []payrollProfilePick         `json:"locations"`
+	Schedules []payrollProfilePick         `json:"payroll_schedules"`
+	Accounts  []payrollProfilePick         `json:"wage_expense_accounts"`
 }
 
 func registerPayrollProfileReadRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, base string) {
@@ -73,7 +87,38 @@ func registerPayrollProfileReadRoutes(r *router.Router[*core.RequestEvent], poli
 				active = append(active, item)
 			}
 		}
-		return e.JSON(http.StatusOK, payrollProfileOptions{Members: members, Policies: active})
+		picks := func(collection, filter, order string) ([]payrollProfilePick, error) {
+			records, err := e.App.FindRecordsByFilter(collection, "company = {:company} && "+filter, order, 0, 0,
+				dbx.Params{"company": tenant.Company.Id})
+			if err != nil {
+				return nil, err
+			}
+			out := make([]payrollProfilePick, 0, len(records))
+			for _, record := range records {
+				out = append(out, payrollProfilePick{ID: record.GetInt64("public_id"), Name: record.GetString("name")})
+			}
+			return out, nil
+		}
+		classes, err := picks(ledger.CollectionClassifications, "is_active = true", "name")
+		if err != nil {
+			return e.InternalServerError("Couldn't load classes.", err)
+		}
+		locations, err := picks(ledger.CollectionLocations, "is_active = true", "name")
+		if err != nil {
+			return e.InternalServerError("Couldn't load locations.", err)
+		}
+		schedules, err := picks(ledger.CollectionPayrollSchedules, "is_active = true", "name")
+		if err != nil {
+			return e.InternalServerError("Couldn't load pay schedules.", err)
+		}
+		accounts, err := picks(ledger.CollectionAccounts, "is_active = true && type = 'expense' && deleted_at = ''", "code,name")
+		if err != nil {
+			return e.InternalServerError("Couldn't load expense accounts.", err)
+		}
+		return e.JSON(http.StatusOK, payrollProfileOptions{
+			Members: members, Policies: active, Classes: classes, Locations: locations,
+			Schedules: schedules, Accounts: accounts,
+		})
 	})
 
 	r.GET(base+"/profiles", func(e *core.RequestEvent) error {
@@ -137,8 +182,13 @@ func payrollProfileView(app core.App, companyID string, record *core.Record) emp
 		AccrueVacation:              record.GetBool("accrue_vacation"),
 		DateOfBirth:                 record.GetString("date_of_birth"),
 		HireDate:                    record.GetString("hire_date"),
+		TerminationDate:             record.GetString("termination_date"),
 		EmployeeID:                  record.GetString("employee_id"),
 		JobTitle:                    record.GetString("job_title"),
+		ClassID:                     relationPublicID(app, ledger.CollectionClassifications, record.GetString("class")),
+		LocationID:                  relationPublicID(app, ledger.CollectionLocations, record.GetString("location")),
+		PayrollScheduleID:           relationPublicID(app, ledger.CollectionPayrollSchedules, record.GetString("payroll_schedule")),
+		WageExpenseAccountID:        relationPublicID(app, ledger.CollectionAccounts, record.GetString("wage_expense_account")),
 		BankedOvertimeEnabled:       record.GetBool("banked_overtime_enabled"),
 		BankedOvertimeAgreementDate: record.GetString("banked_overtime_agreement_date"),
 		BankedOvertimeMultiplierBP:  optionalPayrollInt(record, "banked_overtime_multiplier_bp"),

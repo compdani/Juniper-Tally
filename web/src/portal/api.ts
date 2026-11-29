@@ -49,9 +49,22 @@ export interface PortalInvoiceLine {
   line_total_cents: number
 }
 
+export interface PortalInvoicePaymentRequest {
+  id: number
+  label: string
+  request_type: 'percent' | 'fixed'
+  percent?: string
+  amount_cents: number
+  due_date?: string
+  status: 'requested' | 'paid' | 'cancelled'
+  sort_order: number
+}
+
 export interface PortalInvoiceDetail extends PortalInvoice {
   customer_po: string
   lines: PortalInvoiceLine[]
+  payment_schedule?: PortalInvoicePaymentRequest[]
+  show_payment_schedule?: boolean
   payment_instructions: string
   payments_enabled: boolean
 }

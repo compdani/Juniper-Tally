@@ -591,6 +591,7 @@ func (s *Service) voidTaxReturnInTx(txApp core.App, actor *access.Principal, com
 		}
 	}
 	rec.Set("status", taxReturnVoided)
+	stampDocumentVoid(rec, tenant, nowUTC)
 	if err := txApp.Save(rec); err != nil {
 		return TaxReturnResult{}, fmt.Errorf("void tax return: %w", err)
 	}

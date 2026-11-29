@@ -196,6 +196,7 @@ type InvoiceResult struct {
 	CustomerMessage       string               `json:"customer_message,omitempty"`
 	DocumentDiscountPct   string               `json:"document_discount_pct,omitempty"`
 	DocumentDiscountCents Cents                `json:"document_discount_cents,omitempty"`
+	VoidedAt              string               `json:"voided_at,omitempty"`
 	JournalEntryID        int64                `json:"journal_entry_id,omitempty"`
 	Lines                 []DocumentLineResult `json:"lines"`
 	Updated               string               `json:"updated"`
@@ -232,6 +233,7 @@ type CreditMemoResult struct {
 	TotalCents      Cents                `json:"total_cents"`
 	Memo            string               `json:"memo"`
 	CustomerMessage string               `json:"customer_message"`
+	VoidedAt        string               `json:"voided_at,omitempty"`
 	JournalEntryID  int64                `json:"journal_entry_id,omitempty"`
 	Lines           []DocumentLineResult `json:"lines"`
 	Updated         string               `json:"updated"`
@@ -287,6 +289,7 @@ type CustomerReceiptResult struct {
 	FromInvoiceID       int64                     `json:"from_invoice_id,omitempty"`
 	Memo                string                    `json:"memo"`
 	Status              string                    `json:"status"`
+	VoidedAt            string                    `json:"voided_at,omitempty"`
 	JournalEntryID      int64                     `json:"journal_entry_id,omitempty"`
 	Applications        []ReceiptApplicationInput `json:"applications"`
 	Updated             string                    `json:"updated"`
@@ -659,6 +662,20 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		return fmt.Errorf("mark invoice posted: %w", err)
 	}
 
+	// Laravel's InvoicePoster auto-applies the customer's oldest unapplied
+	// receipts when the company opts in. The GL already credited AR; this only
+	// attaches the existing credit to this invoice.
+	if tenant.Company.GetBool("auto_apply_customer_credits") {
+		if err := autoApplyCustomerCreditsInTx(txApp, tenant.Company.Id, inv); err != nil {
+			return err
+		}
+		// The application recomputed amount_paid/status on its own record; keep
+		// the caller's projection in step before it is returned and audited.
+		if fresh, err := txApp.FindRecordById(CollectionInvoices, inv.Id); err == nil {
+			inv.Load(fresh.FieldsData())
+		}
+	}
+
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", inv.Id, map[string]any{
 		"invoice_no":  inv.GetString("invoice_no"),
 		"total_cents": totalCents,
@@ -704,6 +721,7 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 		}
 
 		inv.Set("status", "voided")
+		stampDocumentVoid(inv, tenant, nowUTC)
 		if err := txApp.Save(inv); err != nil {
 			return fmt.Errorf("mark invoice voided: %w", err)
 		}
@@ -850,7 +868,11 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 		rec.Set("tax_cents", int64(taxTotal))
 		rec.Set("total_cents", int64(grandTotal))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
-		rec.Set("customer_message", strings.TrimSpace(input.CustomerMessage))
+		message := strings.TrimSpace(input.CustomerMessage)
+		if utf8.RuneCountInString(message) > 4000 {
+			return fmt.Errorf("%w: customer_message must be at most 4000 characters", ErrInvalidDocument)
+		}
+		rec.Set("customer_message", message)
 		if err := txApp.Save(rec); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: credit_memo_no %q already exists", ErrDocumentConflict, cmNo)
@@ -1017,6 +1039,7 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 			}
 		}
 		cm.Set("status", "voided")
+		stampDocumentVoid(cm, tenant, nowUTC)
 		if err := txApp.Save(cm); err != nil {
 			return err
 		}
@@ -1420,6 +1443,7 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 			}
 		}
 		rec.Set("status", "voided")
+		stampDocumentVoid(rec, tenant, nowUTC)
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}
@@ -2365,6 +2389,22 @@ func findCompanyContactByPublicID(txApp core.App, companyID string, publicID int
 	return rec, nil
 }
 
+// stampDocumentVoid records when and by which staff member a source document
+// was voided. API keys, integrations and workers have no staff actor, so their
+// void leaves voided_by_user empty while still stamping the time.
+func stampDocumentVoid(rec *core.Record, tenant *access.AuthorizedTenant, nowUTC time.Time) {
+	if rec == nil {
+		return
+	}
+	rec.Set("voided_at", nowUTC)
+	if tenant == nil || tenant.Principal == nil || !tenant.Principal.IsStaff() {
+		return
+	}
+	if staffID := staffUserID(tenant.Principal); staffID != "" {
+		rec.Set("voided_by_user", staffID)
+	}
+}
+
 func writeDocumentAuditRow(txApp core.App, tenant *access.AuthorizedTenant, nowUTC time.Time, action, resourceType, resourceID string, payload map[string]any) error {
 	actorCollection := strings.TrimSpace(tenant.Principal.Collection)
 	if actorCollection == "" {
@@ -2430,6 +2470,7 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		CustomerMessage:       inv.GetString("customer_message"),
 		DocumentDiscountPct:   inv.GetString("document_discount_pct"),
 		DocumentDiscountCents: Cents(inv.GetInt64("document_discount_cents")),
+		VoidedAt:              inv.GetString("voided_at"),
 		JournalEntryID:        jePubID,
 		Lines:                 lines,
 		Updated:               inv.GetString("updated"),
@@ -2459,6 +2500,7 @@ func loadCreditMemoResultInTx(txApp core.App, companyID string, cm *core.Record)
 		TotalCents:      Cents(int64(cm.GetFloat("total_cents"))),
 		Memo:            cm.GetString("memo"),
 		CustomerMessage: cm.GetString("customer_message"),
+		VoidedAt:        cm.GetString("voided_at"),
 		JournalEntryID:  jePubID,
 		Lines:           lines,
 		Updated:         cm.GetString("updated"),
@@ -2533,6 +2575,7 @@ func loadCustomerReceiptResultInTx(txApp core.App, companyID string, rec *core.R
 		FromInvoiceID:       lookupRecordPublicID(txApp, CollectionInvoices, rec.GetString("from_invoice")),
 		Memo:                rec.GetString("memo"),
 		Status:              rec.GetString("status"),
+		VoidedAt:            rec.GetString("voided_at"),
 		JournalEntryID:      jePubID,
 		Applications:        appInputs,
 		Updated:             rec.GetString("updated"),

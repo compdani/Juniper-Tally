@@ -458,3 +458,44 @@ func TestPayRunBankedOvertimeLiabilityAndVoid(t *testing.T) {
 		t.Fatalf("banked overtime liability after void = %d", got)
 	}
 }
+
+func TestPayRunPostsEmployeeWagesToProfileAccount(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewServiceWithTaxCalculator(env.app, env.access, fixedPayrollTax{})
+	ctx := context.Background()
+	env.insertAccount(t, env.company, 9953, "2420", "Income Tax Payable", "liability", "current_liability", "credit", true)
+	env.insertAccount(t, env.company, 9957, "2440", "Net Pay Clearing", "liability", "current_liability", "credit", true)
+	env.insertAccount(t, env.company, 9958, "6200", "Wages Expense", "expense", "expense", "debit", false)
+	env.insertAccount(t, env.company, 9959, "6210", "Employer Payroll Taxes", "expense", "expense", "debit", false)
+	env.insertAccount(t, env.company, 9960, "6250", "Field Wages", "expense", "expense", "debit", false)
+
+	employee, err := svc.SaveContact(ctx, env.actor, env.company.Id, ledger.ContactInput{DisplayName: "Carla", IsEmployee: true, Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveEmployeePayrollProfile(ctx, env.actor, env.company.Id, ledger.EmployeePayrollProfileInput{
+		ContactID: employee.ID, PayFrequency: "biweekly", PayType: "salary", RateCents: 5200000,
+		VacationRateBps: 0, Active: true, WageExpenseAccountID: 9960,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := svc.CreateAndCalculatePayRun(ctx, env.actor, env.company.Id, ledger.PayRunInput{
+		PayFrequency: "biweekly", PeriodStart: "2026-03-01", PeriodEnd: "2026-03-14", PayDate: "2026-03-15",
+		Items: []ledger.PayRunLineInput{{ContactID: employee.ID}},
+	})
+	if err != nil || run.GrossCents <= 0 {
+		t.Fatalf("calculate run = %+v, err=%v", run, err)
+	}
+	if _, err := svc.PostPayRun(ctx, env.actor, env.company.Id, run.ID, ledger.PayRunPostingAccounts{
+		WagesExpenseAccountID: 9958, EmployerTaxExpenseAccountID: 9959,
+		IncomeTaxPayableAccountID: 9953, NetPayClearingAccountID: 9957,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := int64(accountByCode(t, env.app, env.company.Id, "6200").GetFloat("balance_cents")); got != 0 {
+		t.Fatalf("default wages balance = %d, want 0", got)
+	}
+	if got := int64(accountByCode(t, env.app, env.company.Id, "6250").GetFloat("balance_cents")); got != int64(run.GrossCents) {
+		t.Fatalf("profile wage balance = %d, want %d", got, run.GrossCents)
+	}
+}

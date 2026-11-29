@@ -595,3 +595,58 @@ func itemCategoryRecordID(t *testing.T, app core.App, publicID int64) string {
 	}
 	return rec.Id
 }
+
+// TestJournalTemplateLineTaxCode proves the template line's tax code is stored
+// and returned, the Laravel column the port was missing.
+func TestJournalTemplateLineTaxCode(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	base := web.APIPrefix + "/companies/template-fixture"
+	f.do(t, http.MethodPost, base+"/accounts", `{"code":"1000","name":"Cash","subtype":"bank","active":true}`, nil, http.StatusCreated)
+	f.do(t, http.MethodPost, base+"/accounts", `{"code":"4000","name":"Sales","subtype":"income","active":true}`, nil, http.StatusCreated)
+	company, err := f.app.FindFirstRecordByFilter("companies", "slug = 'template-fixture'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveJournalRouteRecord(t, f.app, "tax_codes", map[string]any{
+		"company": company.Id, "public_id": 81, "code": "ST", "name": "State tax",
+		"rate": "5", "is_recoverable": true, "is_active": true, "applies_to": "both",
+	})
+	templates := base + "/journal-entry-templates"
+	created := f.do(t, http.MethodPost, templates, `{
+		"name":"Tax-coded template","is_active":true,
+		"lines":[
+			{"account_id":1,"debit":"10.00","tax_code_id":81},
+			{"account_id":2,"credit":"10.00"}
+		]}`, nil, http.StatusCreated)
+	var template struct {
+		ID    int64 `json:"id"`
+		Lines []struct {
+			TaxCodeID int64 `json:"tax_code_id"`
+		} `json:"lines"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &template); err != nil {
+		t.Fatal(err)
+	}
+	if len(template.Lines) != 2 || template.Lines[0].TaxCodeID != 81 || template.Lines[1].TaxCodeID != 0 {
+		t.Fatalf("template tax codes = %+v", template.Lines)
+	}
+	detail := f.do(t, http.MethodGet, fmt.Sprintf("%s/%d", templates, template.ID), "", nil, http.StatusOK)
+	if !strings.Contains(detail.Body.String(), `"tax_code_id":81`) {
+		t.Fatalf("detail missing tax code: %s", detail.Body)
+	}
+	// A tax code from another company is refused.
+	other := saveJournalRouteRecord(t, f.app, "tax_codes", map[string]any{
+		"company": f.otherCompany.Id, "public_id": 82, "code": "OT", "name": "Other tax",
+		"rate": "5", "is_recoverable": true, "is_active": true, "applies_to": "both",
+	})
+	_ = other
+	bad := f.do(t, http.MethodPost, templates, `{
+		"name":"Bad tax template","is_active":true,
+		"lines":[
+			{"account_id":1,"debit":"10.00","tax_code_id":82},
+			{"account_id":2,"credit":"10.00"}
+		]}`, nil, http.StatusUnprocessableEntity)
+	if !strings.Contains(bad.Body.String(), "tax_code_id") {
+		t.Fatalf("foreign tax code error = %s", bad.Body)
+	}
+}

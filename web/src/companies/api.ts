@@ -151,6 +151,9 @@ export interface CompanySettings extends CompanyView {
   lock_date: string
   lock_mode?: string
   warn_date: string
+  auto_apply_customer_credits?: boolean
+  warn_duplicate_bill_no?: boolean
+  require_two_factor?: boolean
   agentic_writes?: boolean
   organization_type?: string
   contribution_method?: string
@@ -232,6 +235,9 @@ export interface UpdateCompanySettingsPayload {
   lock_date?: string
   lock_mode?: string
   warn_date?: string
+  auto_apply_customer_credits?: boolean
+  warn_duplicate_bill_no?: boolean
+  require_two_factor?: boolean
   agentic_writes?: boolean
   organization_type?: string
   contribution_method?: string

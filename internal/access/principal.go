@@ -97,6 +97,11 @@ type Principal struct {
 	// the company's closed period. API keys, AI apps and workers never have it.
 	PeriodLock func(app core.App, company *core.Record, role auth.CompanyRole, date string) error
 
+	// TwoFactorEnrolled is true once the staff account has completed the
+	// native password-then-OTP sign-in. Companies that require two-factor ask
+	// owners and admins for it before any company route runs.
+	TwoFactorEnrolled bool
+
 	liveVerified bool
 }
 

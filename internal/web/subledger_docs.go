@@ -133,6 +133,29 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 	})
 
+	r.PUT(base+"/invoices/{id}/payment-schedule", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested invoice wasn't found.", nil)
+		}
+		var inputs []ledger.InvoicePaymentRequestInput
+		if err := decodeStrictJSON(e, &inputs); err != nil {
+			return err
+		}
+		if inputs == nil {
+			inputs = []ledger.InvoicePaymentRequestInput{}
+		}
+		// Laravel's savePaymentSchedule is #[GuardsEditLock] on the invoice, so
+		// the save shares the invoice form's server lease.
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionInvoices, id, func(s *ledger.Service) (ledger.InvoicePaymentSchedule, error) {
+			return s.SaveInvoicePaymentRequests(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, inputs)
+		})
+	})
+
 	// Credit Memos
 	r.GET(base+"/credit-memos", func(e *core.RequestEvent) error {
 		return listSubledgerDocs(e, policy, auth.SectionCustomers, ledger.CollectionCreditMemos, "credit_memo_no,credit_memo_date,status,subtotal_cents,tax_cents,total_cents,memo,updated")
@@ -932,11 +955,12 @@ type invoiceOverpaymentRow struct {
 
 type invoiceDetail struct {
 	ledger.InvoiceResult
-	ContactName  string                  `json:"contact_name"`
-	SalesRepName string                  `json:"sales_rep_name,omitempty"`
-	TermsName    string                  `json:"terms_name,omitempty"`
-	Payments     []invoicePaymentRow     `json:"payments"`
-	Overpayments []invoiceOverpaymentRow `json:"overpayments"`
+	ContactName     string                        `json:"contact_name"`
+	SalesRepName    string                        `json:"sales_rep_name,omitempty"`
+	TermsName       string                        `json:"terms_name,omitempty"`
+	Payments        []invoicePaymentRow           `json:"payments"`
+	Overpayments    []invoiceOverpaymentRow       `json:"overpayments"`
+	PaymentSchedule ledger.InvoicePaymentSchedule `json:"payment_schedule"`
 }
 
 func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (invoiceDetail, error) {
@@ -949,12 +973,16 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		return invoiceDetail{}, err
 	}
 	detail := invoiceDetail{
-		InvoiceResult: result,
-		ContactName:   relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("contact")),
-		SalesRepName:  relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("sales_rep")),
-		TermsName:     relationDisplayName(e.App, tenant.Company.Id, "payment_terms", record.GetString("terms")),
-		Payments:      []invoicePaymentRow{},
-		Overpayments:  []invoiceOverpaymentRow{},
+		InvoiceResult:   result,
+		ContactName:     relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("contact")),
+		SalesRepName:    relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionContacts, record.GetString("sales_rep")),
+		TermsName:       relationDisplayName(e.App, tenant.Company.Id, "payment_terms", record.GetString("terms")),
+		Payments:        []invoicePaymentRow{},
+		Overpayments:    []invoiceOverpaymentRow{},
+		PaymentSchedule: ledger.InvoicePaymentSchedule{Requests: []ledger.InvoicePaymentRequestResult{}},
+	}
+	if schedule, err := ledger.InvoicePaymentScheduleFor(e.App, record); err == nil {
+		detail.PaymentSchedule = schedule
 	}
 
 	type paymentRow struct {

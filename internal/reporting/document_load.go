@@ -191,6 +191,22 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		doc.AddTotal("Total", record.GetInt64("amount_cents"))
 		return doc, filename, nil
 	}
+	if spec.Path == "invoices" {
+		if schedule, err := ledger.InvoicePaymentScheduleFor(app, record); err == nil {
+			for _, row := range schedule.Requests {
+				status := "Requested"
+				switch row.Status {
+				case "paid":
+					status = "Paid"
+				case "cancelled":
+					status = "Cancelled"
+				}
+				doc.paymentSchedule = append(doc.paymentSchedule, documentScheduleRow{
+					Label: row.Label, Due: DocumentDate(row.DueDate), Amount: DocumentMoney(int64(row.AmountCents)), Status: status,
+				})
+			}
+		}
+	}
 	doc.AddTotal("Total", record.GetInt64("total_cents"))
 	if spec.collection == ledger.CollectionInvoices || spec.collection == ledger.CollectionBills {
 		paid, reconciled := record.GetInt64("amount_paid_cents"), record.GetInt64("reconciled_cents")

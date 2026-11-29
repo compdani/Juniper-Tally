@@ -295,6 +295,37 @@ describe('InvoicesView', () => {
     expect(payload.customer_message).toBe('Thanks!')
   })
 
+  it('shows whole percentages unchanged and saves the payment schedule under the lease', async () => {
+    const fake = makeFake()
+    const saveInvoicePaymentSchedule = vi.fn(async () => ({ requests: [] }))
+    Object.assign(fake.api, { saveInvoicePaymentSchedule })
+    fake.getInvoice.mockResolvedValue({
+      ...DETAIL,
+      payment_schedule: { requests: [
+        { id: 1, label: 'Deposit', request_type: 'percent', percent: '50', amount_cents: 56500, status: 'paid', sort_order: 0 },
+        { id: 2, label: 'Rest', request_type: 'fixed', amount_cents: 56500, status: 'requested', sort_order: 1 },
+      ] },
+    })
+    const { wrapper } = await mountView(fake, '/acme/sales/invoices/2', fakeLocks(true) as unknown as EditLocksApi)
+    await wrapper.get('[data-testid="edit-schedule"]').trigger('click')
+    const rows = wrapper.findAll('[data-testid="milestone-edit-row"]')
+    expect((rows[0]!.findAll('input')[1]!.element as HTMLInputElement).value).toBe('50')
+
+    await rows[1]!.findAll('input')[1]!.setValue('abc')
+    await wrapper.get('[data-testid="save-schedule"]').trigger('click')
+    await flushPromises()
+    expect(saveInvoicePaymentSchedule).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="schedule-error"]').text()).toContain('dollars and cents')
+
+    await rows[1]!.findAll('input')[1]!.setValue('565.00')
+    await wrapper.get('[data-testid="save-schedule"]').trigger('click')
+    await flushPromises()
+    expect(saveInvoicePaymentSchedule).toHaveBeenCalledWith('acme', 2, [
+      { label: 'Deposit', type: 'percent', percent: '50' },
+      { label: 'Rest', type: 'fixed', amount_cents: 56500 },
+    ], { token: 'lease', version: '1' })
+  })
+
   it('hides the template and style pickers when the company has none', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')

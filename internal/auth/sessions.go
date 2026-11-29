@@ -100,6 +100,15 @@ func RecordStaffSession(app core.App, userID, rawToken, userAgent, ip string) er
 		return err
 	}
 	now := time.Now().UTC()
+	// The first completed password + emailed-code sign-in is this account's
+	// native two-factor enrollment, the port's two_factor_confirmed_at.
+	if user, err := app.FindRecordById(CollectionUsers, userID); err == nil &&
+		user.GetDateTime("two_factor_enrolled_at").IsZero() {
+		user.Set("two_factor_enrolled_at", now)
+		if err := app.Save(user); err != nil {
+			return err
+		}
+	}
 	rec, err := app.FindFirstRecordByFilter(CollectionStaffSessions,
 		"token_fingerprint = {:fingerprint}",
 		dbx.Params{"fingerprint": fingerprint})

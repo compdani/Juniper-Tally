@@ -146,13 +146,14 @@ func (a *Access) ResolvePrincipal(app core.App, authRecord *core.Record) (*Princ
 			return nil, ErrAccountIneligible
 		}
 		return &Principal{
-			Kind:         ActorStaff,
-			ActorID:      liveUser.Id,
-			Collection:   auth.CollectionUsers,
-			Email:        liveUser.Email(),
-			Name:         liveUser.GetString("name"),
-			SiteAdmin:    liveUser.GetBool("site_admin"),
-			liveVerified: true,
+			Kind:              ActorStaff,
+			ActorID:           liveUser.Id,
+			Collection:        auth.CollectionUsers,
+			Email:             liveUser.Email(),
+			Name:              liveUser.GetString("name"),
+			SiteAdmin:         liveUser.GetBool("site_admin"),
+			TwoFactorEnrolled: !liveUser.GetDateTime("two_factor_enrolled_at").IsZero(),
+			liveVerified:      true,
 		}, nil
 
 	case auth.CollectionCustomerPortal, auth.CollectionEmployeePortal:
@@ -633,6 +634,16 @@ func (a *Access) authorizeStaffCompany(
 	role := auth.CompanyRole(membership.GetString("role"))
 	if !role.IsValid() {
 		return nil, ErrAccessDenied
+	}
+
+	// Laravel's EnforceTwoFactor: a company may require owners and admins to
+	// have two-factor authentication before using the company. Native staff
+	// sign-in already combines a password with an emailed code; the account's
+	// first completed OTP sign-in is recorded as its enrollment. An account
+	// that has never completed that flow (for example a synthetic token) is
+	// refused. Lower roles are exempt.
+	if company.GetBool("require_two_factor") && role.IsAtLeast(auth.RoleAdmin) && !p.TwoFactorEnrolled {
+		return nil, ErrTwoFactorEnrollmentRequired
 	}
 
 	// Only check setup/role/section AFTER active membership is verified so

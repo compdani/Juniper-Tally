@@ -165,7 +165,14 @@ const profileActive = ref(true)
 const profileTaxId = ref('')
 const hasSavedTaxId = ref(false)
 const formError = ref('')
-const profileOptions = ref<PayrollProfileOptions>({ members: [], time_off_policies: [] })
+const profileOptions = ref<PayrollProfileOptions>({
+  members: [], time_off_policies: [], classes: [], locations: [], payroll_schedules: [], wage_expense_accounts: [],
+})
+const profileTerminationDate = ref('')
+const profileClassID = ref<number | null>(null)
+const profileLocationID = ref<number | null>(null)
+const profileScheduleID = ref<number | null>(null)
+const profileWageAccountID = ref<number | null>(null)
 const profileApprover = ref('')
 const inviteStatus = ref('')
 const inviteError = ref('')
@@ -201,6 +208,11 @@ function resetProfileForm(): void {
   profileRate.value = ''
   profileVacation.value = '4'
   profileHireDate.value = ''
+  profileTerminationDate.value = ''
+  profileClassID.value = null
+  profileLocationID.value = null
+  profileScheduleID.value = null
+  profileWageAccountID.value = null
   profileDateOfBirth.value = ''
   profileEmployeeId.value = ''
   profileJobTitle.value = ''
@@ -226,6 +238,11 @@ function fillProfile(profile: EmployeePayrollProfileDetail): void {
   profileRate.value = centsToInput(profile.rate_cents)
   profileVacation.value = (profile.vacation_rate_bps / 100).toFixed(2)
   profileHireDate.value = profile.hire_date || ''
+  profileTerminationDate.value = profile.termination_date || ''
+  profileClassID.value = profile.class_id || null
+  profileLocationID.value = profile.location_id || null
+  profileScheduleID.value = profile.payroll_schedule_id || null
+  profileWageAccountID.value = profile.wage_expense_account_id || null
   profileDateOfBirth.value = profile.date_of_birth || ''
   profileEmployeeId.value = profile.employee_id || ''
   profileJobTitle.value = profile.job_title || ''
@@ -444,9 +461,14 @@ function saveProfile(): void {
     active: profileActive.value,
     accrue_vacation: profileAccrueVacation.value,
     hire_date: profileHireDate.value.trim(),
+    termination_date: profileTerminationDate.value.trim(),
     date_of_birth: profileDateOfBirth.value.trim(),
     employee_id: profileEmployeeId.value.trim(),
     job_title: profileJobTitle.value.trim(),
+    ...(profileClassID.value ? { class_id: profileClassID.value } : {}),
+    ...(profileLocationID.value ? { location_id: profileLocationID.value } : {}),
+    ...(profileScheduleID.value ? { payroll_schedule_id: profileScheduleID.value } : {}),
+    ...(profileWageAccountID.value ? { wage_expense_account_id: profileWageAccountID.value } : {}),
     banked_overtime_enabled: profileBankedOvertimeEnabled.value,
     banked_overtime_agreement_date: profileBankedOvertimeAgreementDate.value.trim(),
     banked_overtime_multiplier_bp: profileBankedOvertimeMultiplierBp.value,
@@ -743,6 +765,38 @@ async function sendPortalInvite(): Promise<void> {
                 type="text"
                 autocomplete="off"
               />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="profile-termination-date">Termination date</label>
+              <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="profile-class">Class</label>
+              <select id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">None</option>
+                <option v-for="row in profileOptions.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="profile-location">Location</label>
+              <select id="profile-location" v-model="profileLocationID" data-testid="profile-location" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">None</option>
+                <option v-for="row in profileOptions.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="profile-schedule">Pay schedule</label>
+              <select id="profile-schedule" v-model="profileScheduleID" data-testid="profile-schedule" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">None</option>
+                <option v-for="row in profileOptions.payroll_schedules" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="profile-wage-account">Wage expense account</label>
+              <select id="profile-wage-account" v-model="profileWageAccountID" data-testid="profile-wage-account" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">Company default</option>
+                <option v-for="row in profileOptions.wage_expense_accounts" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
             </div>
             <div>
               <label class="text-sm font-medium" for="profile-tax-id">{{ t('payrollTaxId') }}</label>

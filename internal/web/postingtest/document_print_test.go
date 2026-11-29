@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -301,4 +302,31 @@ func assertPrintedChequeText(t *testing.T, pdf []byte, want ...string) {
 			t.Errorf("cheque PDF text does not contain %q: %q", value, normalized)
 		}
 	}
+}
+
+// TestInvoicePDFPrintsPaymentSchedule proves the deposit/installment table
+// prints when the invoice setting is on.
+func TestInvoicePDFPrintsPaymentSchedule(t *testing.T) {
+	env := newPagesEnv(t)
+	body := `{"contact_id":7104,"invoice_no":"INV-PDF-SCHEDULE","invoice_date":"2026-06-01","due_date":"2026-06-30","lines":[{"account_id":7008,"description":"Work","quantity":"1","unit_price_cents":10000,"line_tax_cents":0}]}`
+	status, data := env.do(t, http.MethodPost, env.base+"/invoices", body, env.ownerTok, http.StatusCreated)
+	if status != http.StatusCreated {
+		t.Fatalf("create invoice = %d %s", status, data)
+	}
+	var invoice struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(data, &invoice); err != nil {
+		t.Fatal(err)
+	}
+	if status, data = env.do(t, http.MethodPut, fmt.Sprintf("%s/invoices/%d/payment-schedule", env.base, invoice.ID),
+		`[{"label":"50% deposit","type":"percent","percent":"50","due_date":"2026-06-15"},{"label":"On completion","type":"fixed","amount_cents":5000}]`,
+		env.ownerTok, http.StatusOK); status != http.StatusOK {
+		t.Fatalf("save schedule = %d %s", status, data)
+	}
+	status, pdf := env.do(t, http.MethodGet, fmt.Sprintf("%s/invoices/%d/print", env.base, invoice.ID), "", env.ownerTok, http.StatusOK)
+	if status != http.StatusOK {
+		t.Fatalf("print invoice = %d %s", status, pdf)
+	}
+	assertPrintedText(t, pdf, "Payment Schedule", "50% deposit", "On completion", "Requested")
 }

@@ -1554,3 +1554,7 @@ The field tables, the fixes and the review corrections are in `migration/lane-no
 ### Every list page (2026-11-29)
 
 The list tables and the review corrections are in `migration/lane-notes/leftovers-h.md`. The duplicate bill warning asks the server, because the form no longer loads every bill.
+
+### Every Laravel column (2026-11-29)
+
+Each column without a field of its own name has a decision in `migration/lane-notes/leftovers-i.md`, with the review corrections. Ported: invoice payment schedules, automatic customer credits, the company two-factor rule, void date and user, saved report order, payroll profile fields. Auth change: a company can refuse owners and admins whose account has never completed the password and emailed-code sign-in, as in Laravel. Still open: audit request details, draft create and edit audit rows, the asset source link, stock movement journal and notes, section cleanup when an account changes type, and payroll class and location.

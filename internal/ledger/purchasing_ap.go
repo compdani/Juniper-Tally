@@ -123,6 +123,7 @@ type BillResult struct {
 	HomeTotalCents  *Cents               `json:"home_total_cents,omitempty"`
 	PurchaseOrderID int64                `json:"purchase_order_id,omitempty"`
 	Memo            string               `json:"memo"`
+	VoidedAt        string               `json:"voided_at,omitempty"`
 	JournalEntryID  int64                `json:"journal_entry_id,omitempty"`
 	Lines           []DocumentLineResult `json:"lines"`
 	Updated         string               `json:"updated"`
@@ -657,6 +658,7 @@ func (s *Service) voidBill(ctx context.Context, actor *access.Principal, company
 			reversalPubID = revPubID
 		}
 		bill.Set("status", "voided")
+		stampDocumentVoid(bill, tenant, nowUTC)
 		if err := txApp.Save(bill); err != nil {
 			return err
 		}
@@ -1823,6 +1825,7 @@ func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (Bi
 		HomeTotalCents:  homeTotal,
 		PurchaseOrderID: purchaseOrderID,
 		Memo:            bill.GetString("memo"),
+		VoidedAt:        bill.GetString("voided_at"),
 		JournalEntryID:  jePubID,
 		Lines:           lines,
 		Updated:         bill.GetString("updated"),

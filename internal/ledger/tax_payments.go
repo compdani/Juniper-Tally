@@ -89,8 +89,8 @@ func (s *Service) DeleteTaxPayment(ctx context.Context, actor *access.Principal,
 			if _, err := voidSubledgerJournalInTx(tx, tenant, record.GetString("journal_entry"), "Void tax payment "+record.GetString("payment_no"), now); err != nil {
 				return false, err
 			}
-			record.Set("voided_at", now)
 			record.Set("status", "voided")
+			stampDocumentVoid(record, tenant, now)
 			return false, nil
 		default:
 			return false, fmt.Errorf("%w: tax payment is already voided", ErrDocumentConflict)
@@ -330,6 +330,9 @@ func postTaxPayment(tx core.App, tenant *access.AuthorizedTenant, record *core.R
 	}
 	record.Set("journal_entry", journal.Id)
 	record.Set("posted_at", now)
+	if tenant.Principal.Kind == access.ActorStaff {
+		record.Set("posted_by_user", tenant.Principal.ActorID)
+	}
 	record.Set("status", "posted")
 	return nil
 }

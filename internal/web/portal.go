@@ -80,10 +80,12 @@ type portalInvoiceLine struct {
 
 type portalInvoiceDetail struct {
 	portalInvoiceEntry
-	CustomerPO          string              `json:"customer_po"`
-	Lines               []portalInvoiceLine `json:"lines"`
-	PaymentInstructions string              `json:"payment_instructions"`
-	PaymentsEnabled     bool                `json:"payments_enabled"`
+	CustomerPO          string                               `json:"customer_po"`
+	Lines               []portalInvoiceLine                  `json:"lines"`
+	PaymentSchedule     []ledger.InvoicePaymentRequestResult `json:"payment_schedule"`
+	ShowPaymentSchedule bool                                 `json:"show_payment_schedule"`
+	PaymentInstructions string                               `json:"payment_instructions"`
+	PaymentsEnabled     bool                                 `json:"payments_enabled"`
 }
 
 type portalStatement struct {
@@ -264,8 +266,15 @@ func portalCustomerInvoice(e *core.RequestEvent, policy *access.Access, payments
 		portalInvoiceEntry:  entry,
 		CustomerPO:          record.GetString("customer_po"),
 		Lines:               make([]portalInvoiceLine, 0, len(lines)),
+		PaymentSchedule:     []ledger.InvoicePaymentRequestResult{},
+		ShowPaymentSchedule: portalShowPaymentSchedule(tenant.Company),
 		PaymentInstructions: portalPaymentInstructions(tenant.Company),
 		PaymentsEnabled:     payments.PaymentsEnabled(e.App, tenant.Company) && entry.CurrencyCode == "USD",
+	}
+	if detail.ShowPaymentSchedule {
+		if schedule, err := ledger.InvoicePaymentScheduleFor(e.App, record); err == nil {
+			detail.PaymentSchedule = schedule.Requests
+		}
 	}
 	for _, line := range lines {
 		detail.Lines = append(detail.Lines, portalInvoiceLine{
@@ -460,6 +469,16 @@ func portalStatementRange(company *core.Record, query url.Values) (string, strin
 		return "", "", ledger.ErrInvalidDate
 	}
 	return start, end, nil
+}
+
+func portalShowPaymentSchedule(company *core.Record) bool {
+	var settings struct {
+		InvoiceSettings struct {
+			ShowPaymentSchedule *bool `json:"show_payment_schedule"`
+		} `json:"invoice_settings"`
+	}
+	_ = company.UnmarshalJSONField("settings", &settings)
+	return settings.InvoiceSettings.ShowPaymentSchedule == nil || *settings.InvoiceSettings.ShowPaymentSchedule
 }
 
 func portalPaymentInstructions(company *core.Record) string {

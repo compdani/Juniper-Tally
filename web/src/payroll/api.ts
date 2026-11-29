@@ -43,8 +43,13 @@ export interface EmployeePayrollProfileWritePayload {
   accrue_vacation?: boolean
   date_of_birth?: string
   hire_date?: string
+  termination_date?: string
   employee_id?: string
   job_title?: string
+  class_id?: number
+  location_id?: number
+  payroll_schedule_id?: number
+  wage_expense_account_id?: number
   banked_overtime_enabled?: boolean
   banked_overtime_agreement_date?: string
   banked_overtime_multiplier_bp?: number | null
@@ -85,8 +90,13 @@ export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResu
   accrue_vacation: boolean
   date_of_birth?: string
   hire_date: string
+  termination_date?: string
   employee_id: string
   job_title: string
+  class_id?: number
+  location_id?: number
+  payroll_schedule_id?: number
+  wage_expense_account_id?: number
   banked_overtime_enabled: boolean
   banked_overtime_agreement_date: string
   banked_overtime_multiplier_bp?: number | null
@@ -100,9 +110,18 @@ export interface PayrollProfileOption {
   email: string
 }
 
+export interface PayrollProfilePick {
+  id: number
+  name: string
+}
+
 export interface PayrollProfileOptions {
   members: PayrollProfileOption[]
   time_off_policies: TimeOffPolicy[]
+  classes: PayrollProfilePick[]
+  locations: PayrollProfilePick[]
+  payroll_schedules: PayrollProfilePick[]
+  wage_expense_accounts: PayrollProfilePick[]
 }
 
 export interface TimeEntryHistoryItem {

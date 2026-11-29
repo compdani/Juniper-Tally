@@ -240,6 +240,7 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 			return err
 		}
 		rec.Set("status", "voided")
+		stampDocumentVoid(rec, tenant, nowUTC)
 		if err := txApp.Save(rec); err != nil {
 			return err
 		}

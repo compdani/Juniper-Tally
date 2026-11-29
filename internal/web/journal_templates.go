@@ -67,6 +67,7 @@ type journalTemplateLine struct {
 	DebitCents  ledger.Cents `db:"debit_cents" json:"debit_cents"`
 	CreditCents ledger.Cents `db:"credit_cents" json:"credit_cents"`
 	Memo        string       `db:"memo" json:"memo"`
+	TaxCodeID   int64        `db:"tax_code_id" json:"tax_code_id,omitempty"`
 	ClassID     int64        `db:"class_id" json:"class_id,omitempty"`
 	LocationID  int64        `db:"location_id" json:"location_id,omitempty"`
 	FundID      int64        `db:"fund_id" json:"fund_id,omitempty"`
@@ -88,6 +89,7 @@ type journalTemplateLineInput struct {
 	Debit      interface{} `json:"debit"`
 	Credit     interface{} `json:"credit"`
 	Memo       string      `json:"memo"`
+	TaxCodeID  int64       `json:"tax_code_id"`
 	ClassID    int64       `json:"class_id"`
 	LocationID int64       `json:"location_id"`
 	FundID     int64       `json:"fund_id"`
@@ -381,6 +383,7 @@ type journalTemplateLineWrite struct {
 	debitCents  ledger.Cents
 	creditCents ledger.Cents
 	memo        string
+	taxCodeID   int64
 	classID     int64
 	locationID  int64
 	fundID      int64
@@ -438,6 +441,7 @@ func resolveJournalTemplate(app core.App, companyID string, body *journalTemplat
 			collection string
 			target     *int64
 		}{
+			{"tax_code_id", raw.TaxCodeID, ledger.CollectionTaxCodes, &line.taxCodeID},
 			{"class_id", raw.ClassID, ledger.CollectionClassifications, &line.classID},
 			{"location_id", raw.LocationID, ledger.CollectionLocations, &line.locationID},
 			{"fund_id", raw.FundID, ledger.CollectionFunds, &line.fundID},
@@ -551,6 +555,7 @@ func replaceJournalTemplateLines(app core.App, companyID, templateID string, lin
 			publicID   int64
 			collection string
 		}{
+			{"tax_code", line.taxCodeID, ledger.CollectionTaxCodes},
 			{"class", line.classID, ledger.CollectionClassifications},
 			{"location", line.locationID, ledger.CollectionLocations},
 			{"fund", line.fundID, ledger.CollectionFunds},
@@ -604,12 +609,15 @@ func projectJournalTemplate(app core.App, rec *core.Record) (journalTemplateDeta
 	err := app.DB().NewQuery(`
 		SELECT COALESCE(account.public_id, 0) AS account_id,
 		       line.debit_cents, line.credit_cents, line.memo,
+		       COALESCE(tax.public_id, 0) AS tax_code_id,
 		       COALESCE(class.public_id, 0) AS class_id,
 		       COALESCE(location.public_id, 0) AS location_id,
 		       COALESCE(fund.public_id, 0) AS fund_id
 		FROM journal_entry_template_lines AS line
 		LEFT JOIN accounts AS account
 		  ON account.id = line.account AND account.company = line.company
+		LEFT JOIN tax_codes AS tax
+		  ON tax.id = line.tax_code AND tax.company = line.company
 		LEFT JOIN classifications AS class
 		  ON class.id = line.class AND class.company = line.company
 		LEFT JOIN locations AS location

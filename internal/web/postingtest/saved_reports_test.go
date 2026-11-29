@@ -357,3 +357,40 @@ func TestStaffStatementSectionsPreserveTotals(t *testing.T) {
 	}
 	env.get(t, "/balance-sheet/export/xlsx?as_of=2025-12-31", http.StatusOK)
 }
+
+// TestMemorizedReportOrderPersists proves the saved-report list carries the
+// Laravel sort_order and returns new reports in insertion order.
+func TestMemorizedReportOrderPersists(t *testing.T) {
+	env := newReportTest(t)
+	const base = "/companies/report-fixture/reports"
+	var created []struct {
+		ID        string `json:"id"`
+		SortOrder int    `json:"sort_order"`
+	}
+	for _, name := range []string{"First saved", "Second saved"} {
+		var item struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		}
+		env.request(t, http.MethodPost, base+"/memorized", map[string]any{
+			"name": name, "report_key": "reports.income-statement", "settings": map[string]any{},
+		}, http.StatusCreated, &item)
+		created = append(created, struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		}{item.ID, item.SortOrder})
+	}
+	if created[0].SortOrder != 0 || created[1].SortOrder != 1 {
+		t.Fatalf("new memorized order = %+v", created)
+	}
+	var list struct {
+		Items []struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"items"`
+	}
+	env.request(t, http.MethodGet, base+"/memorized", nil, http.StatusOK, &list)
+	if len(list.Items) != 2 || list.Items[0].SortOrder != 0 || list.Items[1].SortOrder != 1 {
+		t.Fatalf("memorized list = %+v", list.Items)
+	}
+}

@@ -57,6 +57,10 @@ var (
 	// company permission, site-admin flag, or API scope.
 	ErrPermissionDenied = errors.New("insufficient permissions")
 
+	// ErrTwoFactorEnrollmentRequired indicates a company requires two-factor
+	// authentication and this owners/admins session did not pass both factors.
+	ErrTwoFactorEnrollmentRequired = errors.New("two-factor authentication is required")
+
 	// ErrInvalidActor indicates a nil, zero-value, unverified, or unsupported Principal.
 	ErrInvalidActor = errors.New("unverified or invalid principal")
 
@@ -93,6 +97,8 @@ func ToAPIError(e *core.RequestEvent, err error) error {
 		return e.ForbiddenError("You must accept the current legal agreements before continuing.", nil)
 	case errors.Is(err, ErrCompanySetupIncomplete):
 		return e.ForbiddenError("Complete company setup before accessing this resource.", nil)
+	case errors.Is(err, ErrTwoFactorEnrollmentRequired):
+		return e.ForbiddenError("This company requires two-factor authentication for owners and admins. Sign in again with the emailed code to continue.", nil)
 	case errors.Is(err, ErrAudienceForbidden),
 		errors.Is(err, ErrAccountIneligible),
 		errors.Is(err, ErrSectionForbidden),

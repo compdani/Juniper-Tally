@@ -131,6 +131,9 @@ type Settings struct {
 	LockDate                  string          `json:"lock_date"`
 	LockMode                  string          `json:"lock_mode"`
 	WarnDate                  string          `json:"warn_date"`
+	AutoApplyCustomerCredits  bool            `json:"auto_apply_customer_credits"`
+	WarnDuplicateBillNo       bool            `json:"warn_duplicate_bill_no"`
+	RequireTwoFactor          bool            `json:"require_two_factor"`
 	AgenticWrites             bool            `json:"agentic_writes"`
 	OrganizationType          string          `json:"organization_type"`
 	ContributionMethod        string          `json:"contribution_method"`
@@ -173,6 +176,9 @@ type UpdateInput struct {
 	LockDate                  *string `json:"lock_date"`
 	LockMode                  *string `json:"lock_mode"`
 	WarnDate                  *string `json:"warn_date"`
+	AutoApplyCustomerCredits  *bool   `json:"auto_apply_customer_credits"`
+	WarnDuplicateBillNo       *bool   `json:"warn_duplicate_bill_no"`
+	RequireTwoFactor          *bool   `json:"require_two_factor"`
 	AgenticWrites             *bool   `json:"agentic_writes"`
 	OrganizationType          *string `json:"organization_type"`
 	ContributionMethod        *string `json:"contribution_method"`
@@ -1128,6 +1134,15 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 	company.Set("lock_date", lockDate)
 	company.Set("lock_mode", lockMode)
 	company.Set("warn_date", warnDate)
+	for field, value := range map[string]*bool{
+		"auto_apply_customer_credits": input.AutoApplyCustomerCredits,
+		"warn_duplicate_bill_no":      input.WarnDuplicateBillNo,
+		"require_two_factor":          input.RequireTwoFactor,
+	} {
+		if value != nil {
+			company.Set(field, *value)
+		}
+	}
 	settings["accounting_basis"] = basis
 	if input.AgenticWrites != nil {
 		if *input.AgenticWrites && !MCPWritesOperatorEnabled() {
@@ -1309,6 +1324,9 @@ func companySettingsView(app core.App, company *core.Record) Settings {
 		LockDate:                  strings.TrimSpace(company.GetString("lock_date")),
 		LockMode:                  normalizedLockMode(company.GetString("lock_mode")),
 		WarnDate:                  strings.TrimSpace(company.GetString("warn_date")),
+		AutoApplyCustomerCredits:  company.GetBool("auto_apply_customer_credits"),
+		WarnDuplicateBillNo:       company.GetBool("warn_duplicate_bill_no"),
+		RequireTwoFactor:          company.GetBool("require_two_factor"),
 		BrandingFields:            brandingFields(company),
 		AgenticWrites:             CompanyMCPWritesEnabled(company),
 		OrganizationType:          company.GetString("organization_type"),

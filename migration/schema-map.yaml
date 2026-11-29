@@ -354,3 +354,44 @@ phase2:
     row_hash: {kind: text, format: sha256_hex, unique_with: company}
     append_only: true
 
+
+# Lane leftovers-i: Laravel fields the column audit found missing from the port,
+# with their native storage decision.
+leftovers_i:
+  migrations:
+    - 1795701950_invoice_payment_requests.go
+    - 1795701951_company_automation_settings.go
+    - 1795701952_invoice_void_tracking.go
+    - 1795701953_document_void_tracking.go
+    - 1795701954_journal_template_tax_code.go
+    - 1795701955_memorized_report_order.go
+    - 1795701956_payroll_profile_generic_fields.go
+    - 1795701958_payroll_tax_payment_attribution.go
+    - 1795701959_staff_two_factor_enrollment.go
+  collections:
+    invoice_payment_requests:
+      fields: [public_id, company, invoice, label, request_type, percent, amount_cents, due_date, status, sort_order, deleted_at, created, updated]
+      indexes:
+        unique: [[public_id]]
+        lookup: [[company, invoice, sort_order]]
+  fields:
+    companies: [auto_apply_customer_credits, require_two_factor]
+    invoices: [voided_at, voided_by_user]
+    bills: [voided_at, voided_by_user]
+    cheques: [voided_at, voided_by_user]
+    credit_memos: [voided_at, voided_by_user]
+    customer_receipts: [voided_at, voided_by_user]
+    deposits: [voided_at, voided_by_user]
+    transfers: [voided_at, voided_by_user]
+    stock_adjustments: [voided_by_user]
+    tax_returns: [voided_by_user]
+    tax_return_payments: [posted_by_user, voided_by_user]
+    pay_runs: [voided_by_user]
+    payroll_cheques: [posted_by_user, voided_by_user]
+    journal_entry_template_lines: [tax_code]
+    memorized_report_groups: [sort_order]
+    memorized_reports: [sort_order]
+    report_email_schedules: [last_sent_at]
+    employee_payroll_profiles: [class, location, payroll_schedule, wage_expense_account, termination_date]
+    employee_time_off_policies: [effective_date]
+    users: [two_factor_enrolled_at]

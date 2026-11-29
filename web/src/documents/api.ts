@@ -117,6 +117,30 @@ export interface InvoiceWritePayload {
   lines: DocumentLineInput[]
 }
 
+export interface InvoicePaymentRequest {
+  id: number
+  label: string
+  request_type: 'percent' | 'fixed'
+  percent?: string
+  amount_cents: number
+  due_date?: string
+  status: 'requested' | 'paid' | 'cancelled'
+  sort_order: number
+}
+
+export interface InvoicePaymentRequestWrite {
+  label: string
+  type: 'percent' | 'fixed'
+  percent?: string
+  amount_cents?: number
+  due_date?: string
+}
+
+export interface InvoicePaymentSchedule {
+  requests: InvoicePaymentRequest[]
+  next_due_amount_cents?: number
+}
+
 export interface InvoiceResult extends InvoiceSummary {
   contact_id: number
   sales_rep_id?: number
@@ -135,6 +159,7 @@ export interface InvoiceResult extends InvoiceSummary {
   lines: DocumentLineResult[]
   payments?: InvoicePaymentRow[]
   overpayments?: InvoiceOverpaymentRow[]
+  payment_schedule?: InvoicePaymentSchedule
 }
 
 export interface InvoicePaymentRow {
@@ -864,6 +889,12 @@ export interface DocumentsApi {
   refundInvoice(slug: string, id: number, payload: CustomerReceiptRefundPayload, lease?: DocumentLease): Promise<CustomerRefundResult>
   reconcileSettled(slug: string, collection: 'invoices' | 'bills', id?: number): Promise<{ cents: number; documents: number }>
   runInvoiceAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<InvoiceResult>
+  saveInvoicePaymentSchedule(
+    slug: string,
+    id: number,
+    requests: InvoicePaymentRequestWrite[],
+    lease?: DocumentLease,
+  ): Promise<InvoicePaymentSchedule>
   listCreditMemos(slug: string, filters?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<CreditMemoListResponse>
   getCreditMemo(slug: string, id: number): Promise<CreditMemoResult>
   createCreditMemo(slug: string, payload: CreditMemoWritePayload): Promise<CreditMemoResult>
@@ -1166,6 +1197,15 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
 
     runInvoiceAction(slug, id, action, lease) {
       return json<InvoiceResult>(actionPath(slug, 'invoices', id, action), 'POST', undefined, lease)
+    },
+
+    saveInvoicePaymentSchedule(slug, id, requests, lease) {
+      return json<InvoicePaymentSchedule>(
+        `${documentPath(slug, 'invoices', id)}/payment-schedule`,
+        'PUT',
+        requests,
+        lease,
+      )
     },
 
     listCreditMemos(slug, filters = {}) {

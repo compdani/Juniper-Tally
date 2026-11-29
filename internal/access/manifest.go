@@ -31,6 +31,7 @@ const (
 	CollectionItems                   = "items"
 	CollectionInvoices                = "invoices"
 	CollectionInvoiceLines            = "invoice_lines"
+	CollectionInvoicePaymentRequests  = "invoice_payment_requests"
 	CollectionCreditMemos             = "credit_memos"
 	CollectionCreditMemoLines         = "credit_memo_lines"
 	CollectionSalesReceipts           = "sales_receipts"
@@ -496,6 +497,7 @@ func Manifest() []CollectionPolicy {
 		lockedBasePolicy("ll_recurring_occurrences", "Occurrence deduplication stays server-controlled."),
 		lockedBasePolicy("currency_revaluations", "Period-end currency revaluation records stay server-controlled."),
 		lockedBasePolicy(CollectionInvoiceLines, "Invoice lines stay server-controlled."),
+		lockedBasePolicy(CollectionInvoicePaymentRequests, "Invoice milestone payment requests stay server-controlled over the invoice's single AR balance."),
 		lockedBasePolicy(CollectionCreditMemos, "Credit memos stay server-controlled."),
 		lockedBasePolicy(CollectionSalesReceipts, "Sales receipts use staff document actions."),
 		lockedBasePolicy(CollectionSalesReceiptLines, "Sales receipt lines are written through the receipt service."),

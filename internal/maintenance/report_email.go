@@ -150,6 +150,7 @@ func advanceReportEmailSchedule(tx core.App, schedule *core.Record, today string
 	}
 	count := schedule.GetInt64("occurrences_generated") + 1
 	schedule.Set("occurrences_generated", count)
+	schedule.Set("last_sent_at", time.Now().UTC())
 	schedule.Set("next_run_date", next.Format(time.DateOnly))
 	if recurringEnded(schedule, next.Format(time.DateOnly), count) {
 		schedule.Set("is_active", false)

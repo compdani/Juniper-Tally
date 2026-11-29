@@ -13,6 +13,7 @@ import (
 	pbtests "ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -300,6 +301,36 @@ func TestPortalCustomerDataPDFsAndIsolation(t *testing.T) {
 	lines := detail["lines"].([]any)
 	if len(lines) != 2 || lines[0].(map[string]any)["description"] != "Install panel" {
 		t.Fatalf("detail lines = %#v", lines)
+	}
+	openInvoice, err := env.app.FindFirstRecordByFilter("invoices", "company = {:company} && public_id = 7101", dbx.Params{"company": company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveJournalRouteRecord(t, env.app, "invoice_payment_requests", map[string]any{
+		"company": company.Id, "invoice": openInvoice.Id, "public_id": 7190, "label": "Deposit",
+		"request_type": "fixed", "amount_cents": 4000, "status": "requested",
+	})
+	detail = env.jsonRequest(t, http.MethodGet, base+"/invoices/7101", "", customerToken, http.StatusOK)
+	schedule := detail["payment_schedule"].([]any)
+	if len(schedule) != 1 || schedule[0].(map[string]any)["status"] != "requested" {
+		t.Fatalf("payment schedule = %#v", schedule)
+	}
+	shown := company.GetString("settings")
+	var hidden map[string]any
+	if err := json.Unmarshal([]byte(shown), &hidden); err != nil {
+		t.Fatal(err)
+	}
+	hidden["invoice_settings"].(map[string]any)["show_payment_schedule"] = false
+	company.Set("settings", hidden)
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	if detail = env.jsonRequest(t, http.MethodGet, base+"/invoices/7101", "", customerToken, http.StatusOK); len(detail["payment_schedule"].([]any)) != 0 {
+		t.Fatalf("hidden payment schedule = %#v", detail["payment_schedule"])
+	}
+	company.Set("settings", shown)
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
 	}
 	env.request(t, http.MethodGet, base+"/invoices/7105", "", customerToken, http.StatusNotFound)
 	env.request(t, http.MethodGet, base+"/invoices/9999", "", customerToken, http.StatusNotFound)

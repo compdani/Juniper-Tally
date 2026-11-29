@@ -155,6 +155,24 @@ watch(() => [props.slug, invoiceID.value], load)
       </div>
 
       <div
+        v-if="invoice.show_payment_schedule && invoice.payment_schedule?.length"
+        class="overflow-x-auto rounded-lg border border-border bg-card"
+        data-testid="portal-payment-schedule"
+      >
+        <h2 class="border-b border-border bg-muted px-4 py-2 text-sm font-semibold">{{ t('portalPaymentSchedule') }}</h2>
+        <table class="w-full text-left text-sm">
+          <tbody>
+            <tr v-for="row in invoice.payment_schedule" :key="row.id" class="border-t border-border">
+              <td class="px-4 py-2">{{ row.label }}</td>
+              <td class="px-4 py-2 text-muted-foreground">{{ row.due_date ?? '' }}</td>
+              <td class="px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
+              <td class="px-4 py-2 text-right text-muted-foreground">{{ t(`portalPaymentStatus_${row.status}`) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div
         v-if="invoice.balance_cents > 0 && invoice.payment_instructions"
         class="rounded-lg border border-border bg-card p-4"
         data-testid="portal-invoice-payment-instructions"

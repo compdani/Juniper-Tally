@@ -91,6 +91,9 @@ const form = reactive({
   lockDate: '',
   lockMode: 'block',
   warnDate: '',
+  autoApplyCustomerCredits: false,
+  warnDuplicateBillNo: true,
+  requireTwoFactor: false,
   chequeOffsetX: null as number | null,
   chequeOffsetY: null as number | null,
   details: { legal_name: '', phone: '', email: '', website: '', address_line1: '', address_city: '' },
@@ -282,6 +285,9 @@ function applySettings(next: CompanySettings): void {
   form.lockDate = next.lock_date
   form.lockMode = next.lock_mode || 'block'
   form.warnDate = next.warn_date
+  form.autoApplyCustomerCredits = next.auto_apply_customer_credits ?? false
+  form.warnDuplicateBillNo = next.warn_duplicate_bill_no ?? true
+  form.requireTwoFactor = next.require_two_factor ?? false
   form.chequeOffsetX = next.cheque_offset_x ?? null
   form.chequeOffsetY = next.cheque_offset_y ?? null
   for (const key of detailKeys) form.details[key] = next[key] ?? ''
@@ -421,6 +427,9 @@ async function save(): Promise<void> {
         lock_date: form.lockDate,
         lock_mode: form.lockMode,
         warn_date: form.warnDate,
+        ...(form.autoApplyCustomerCredits !== (settings.value?.auto_apply_customer_credits ?? false) ? { auto_apply_customer_credits: form.autoApplyCustomerCredits } : {}),
+        ...(form.warnDuplicateBillNo !== (settings.value?.warn_duplicate_bill_no ?? true) ? { warn_duplicate_bill_no: form.warnDuplicateBillNo } : {}),
+        ...(form.requireTwoFactor !== (settings.value?.require_two_factor ?? false) ? { require_two_factor: form.requireTwoFactor } : {}),
         ...(form.chequeOffsetX !== (settings.value?.cheque_offset_x ?? null) ? { cheque_offset_x: form.chequeOffsetX } : {}),
         ...(form.chequeOffsetY !== (settings.value?.cheque_offset_y ?? null) ? { cheque_offset_y: form.chequeOffsetY } : {}),
         ...Object.fromEntries(detailKeys.filter((key) => form.details[key] !== (settings.value?.[key] ?? '')).map((key) => [key, form.details[key]])),
@@ -986,6 +995,25 @@ onMounted(() => {
             </label>
             <p class="text-muted-foreground">Changing the method only affects new entries. It never reclassifies existing ones.</p>
           </template>
+        </fieldset>
+
+        <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <legend class="px-1 font-medium">Automation and access</legend>
+          <label class="flex items-center gap-2">
+            <input v-model="form.autoApplyCustomerCredits" data-testid="settings-auto-apply-customer-credits" type="checkbox" />
+            Apply customer credits automatically when an invoice is posted
+          </label>
+          <label class="mt-2 flex items-center gap-2">
+            <input v-model="form.warnDuplicateBillNo" data-testid="settings-warn-duplicate-bill-no" type="checkbox" />
+            Warn when a supplier reference number is already used by another bill
+          </label>
+          <label class="mt-2 flex items-center gap-2">
+            <input v-model="form.requireTwoFactor" data-testid="settings-require-two-factor" type="checkbox" />
+            Require two-factor authentication for owners and admins
+          </label>
+          <span v-if="errorFor('auto_apply_customer_credits')" class="mt-1 block text-destructive">{{ errorFor('auto_apply_customer_credits') }}</span>
+          <span v-if="errorFor('warn_duplicate_bill_no')" class="mt-1 block text-destructive">{{ errorFor('warn_duplicate_bill_no') }}</span>
+          <span v-if="errorFor('require_two_factor')" class="mt-1 block text-destructive">{{ errorFor('require_two_factor') }}</span>
         </fieldset>
 
         <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">

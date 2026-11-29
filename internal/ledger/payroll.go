@@ -57,8 +57,13 @@ type EmployeePayrollProfileInput struct {
 	OpeningBalancesAsOf         string                          `json:"opening_balances_as_of,omitempty"`
 	OpeningYTD                  *PayrollYTDAmounts              `json:"opening_ytd,omitempty"`
 	HireDate                    string                          `json:"hire_date"`
+	TerminationDate             string                          `json:"termination_date,omitempty"`
 	EmployeeReference           string                          `json:"employee_id"`
 	JobTitle                    string                          `json:"job_title"`
+	ClassID                     int64                           `json:"class_id,omitempty"`
+	LocationID                  int64                           `json:"location_id,omitempty"`
+	PayrollScheduleID           int64                           `json:"payroll_schedule_id,omitempty"`
+	WageExpenseAccountID        int64                           `json:"wage_expense_account_id,omitempty"`
 	BankedOvertimeEnabled       bool                            `json:"banked_overtime_enabled"`
 	BankedOvertimeAgreementDate string                          `json:"banked_overtime_agreement_date"`
 	BankedOvertimeMultiplierBP  *int64                          `json:"banked_overtime_multiplier_bp"`
@@ -71,6 +76,11 @@ type EmployeePayrollProfileInput struct {
 type TimeOffPolicyAssignmentInput struct {
 	TimeOffPolicyID int64  `json:"time_off_policy_id"`
 	OpeningBalance  string `json:"opening_balance"`
+	// RateOverride is a per-assignment accrual override in the policy's own
+	// unit: decimal hours for hour policies, basis points for dollar/per-hour
+	// policies. Empty keeps the policy rate.
+	RateOverride  string `json:"rate_override,omitempty"`
+	EffectiveDate string `json:"effective_date,omitempty"`
 }
 
 // TimeOffPolicyAssignmentResult is one active policy assignment on a profile.
@@ -79,20 +89,28 @@ type TimeOffPolicyAssignmentResult struct {
 	Name            string `json:"name"`
 	Unit            string `json:"unit"`
 	OpeningBalance  string `json:"opening_balance"`
+	RateOverride    string `json:"rate_override,omitempty"`
+	EffectiveDate   string `json:"effective_date,omitempty"`
 }
 
 // EmployeePayrollProfileResult reports whether a tax ID is stored.
 type EmployeePayrollProfileResult struct {
-	ID              int64                           `json:"id"`
-	ContactID       int64                           `json:"contact_id"`
-	PayFrequency    string                          `json:"pay_frequency"`
-	PayType         string                          `json:"pay_type"`
-	RateCents       Cents                           `json:"rate_cents"`
-	VacationRateBps int                             `json:"vacation_rate_bps"`
-	HasTaxID        bool                            `json:"has_tax_id"`
-	Active          bool                            `json:"active"`
-	ApproverUserID  string                          `json:"approver_user_id,omitempty"`
-	TimeOffPolicies []TimeOffPolicyAssignmentResult `json:"time_off_policies,omitempty"`
+	ID                   int64                           `json:"id"`
+	ContactID            int64                           `json:"contact_id"`
+	PayFrequency         string                          `json:"pay_frequency"`
+	PayType              string                          `json:"pay_type"`
+	RateCents            Cents                           `json:"rate_cents"`
+	VacationRateBps      int                             `json:"vacation_rate_bps"`
+	HasTaxID             bool                            `json:"has_tax_id"`
+	Active               bool                            `json:"active"`
+	HireDate             string                          `json:"hire_date,omitempty"`
+	TerminationDate      string                          `json:"termination_date,omitempty"`
+	ClassID              int64                           `json:"class_id,omitempty"`
+	LocationID           int64                           `json:"location_id,omitempty"`
+	PayrollScheduleID    int64                           `json:"payroll_schedule_id,omitempty"`
+	WageExpenseAccountID int64                           `json:"wage_expense_account_id,omitempty"`
+	ApproverUserID       string                          `json:"approver_user_id,omitempty"`
+	TimeOffPolicies      []TimeOffPolicyAssignmentResult `json:"time_off_policies,omitempty"`
 }
 
 // PayRunLineInput optionally specifies hours or override earnings for one employee.
@@ -183,7 +201,7 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 	if input.RateCents < 0 || input.VacationRateBps < 0 || input.VacationRateBps > 2500 {
 		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid rate or vacation_rate_bps", ErrInvalidDocument)
 	}
-	for _, date := range []string{input.OpeningBalancesAsOf, input.DateOfBirth, input.HireDate, input.BankedOvertimeAgreementDate} {
+	for _, date := range []string{input.OpeningBalancesAsOf, input.DateOfBirth, input.HireDate, input.TerminationDate, input.BankedOvertimeAgreementDate} {
 		if date != "" {
 			if _, err := ParseDateOnly(date); err != nil {
 				return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid payroll profile date", ErrInvalidDocument)
@@ -266,8 +284,37 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 		rec.Set("accrue_vacation", input.AccrueVacation)
 		rec.Set("date_of_birth", input.DateOfBirth)
 		rec.Set("hire_date", input.HireDate)
+		rec.Set("termination_date", input.TerminationDate)
 		rec.Set("employee_id", input.EmployeeReference)
 		rec.Set("job_title", input.JobTitle)
+		for _, relation := range []struct {
+			field      string
+			publicID   int64
+			collection string
+		}{
+			{"class", input.ClassID, access.CollectionClassifications},
+			{"location", input.LocationID, access.CollectionLocations},
+			{"payroll_schedule", input.PayrollScheduleID, CollectionPayrollSchedules},
+		} {
+			if relation.publicID == 0 {
+				rec.Set(relation.field, "")
+				continue
+			}
+			record, err := findCompanyRecordByPublicID(txApp, relation.collection, tenant.Company.Id, relation.publicID)
+			if err != nil {
+				return fmt.Errorf("%w: %s was not found", ErrInvalidDocument, relation.field)
+			}
+			rec.Set(relation.field, record.Id)
+		}
+		if input.WageExpenseAccountID == 0 {
+			rec.Set("wage_expense_account", "")
+		} else {
+			account, err := findCompanyAccount(txApp, tenant.Company.Id, input.WageExpenseAccountID)
+			if err != nil || account == nil || account.GetString("type") != "expense" || !account.GetBool("is_active") {
+				return fmt.Errorf("%w: the wage expense account must be an active expense account", ErrInvalidDocument)
+			}
+			rec.Set("wage_expense_account", account.Id)
+		}
 		rec.Set("banked_overtime_enabled", input.BankedOvertimeEnabled)
 		rec.Set("banked_overtime_agreement_date", input.BankedOvertimeAgreementDate)
 		multiplier := ""
@@ -343,16 +390,22 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 			return err
 		}
 		out = EmployeePayrollProfileResult{
-			ID:              int64(rec.GetFloat("public_id")),
-			ContactID:       input.ContactID,
-			PayFrequency:    rec.GetString("pay_frequency"),
-			PayType:         rec.GetString("pay_type"),
-			RateCents:       Cents(int64(rec.GetFloat("rate_cents"))),
-			VacationRateBps: rec.GetInt("vacation_rate_bps"),
-			HasTaxID:        rec.GetString("tax_id_encrypted") != "",
-			Active:          rec.GetBool("is_active"),
-			ApproverUserID:  approverID,
-			TimeOffPolicies: assignments,
+			ID:                   int64(rec.GetFloat("public_id")),
+			ContactID:            input.ContactID,
+			PayFrequency:         rec.GetString("pay_frequency"),
+			PayType:              rec.GetString("pay_type"),
+			RateCents:            Cents(int64(rec.GetFloat("rate_cents"))),
+			VacationRateBps:      rec.GetInt("vacation_rate_bps"),
+			HasTaxID:             rec.GetString("tax_id_encrypted") != "",
+			Active:               rec.GetBool("is_active"),
+			HireDate:             rec.GetString("hire_date"),
+			TerminationDate:      rec.GetString("termination_date"),
+			ClassID:              lookupRecordPublicID(txApp, access.CollectionClassifications, rec.GetString("class")),
+			LocationID:           lookupRecordPublicID(txApp, access.CollectionLocations, rec.GetString("location")),
+			PayrollScheduleID:    lookupRecordPublicID(txApp, CollectionPayrollSchedules, rec.GetString("payroll_schedule")),
+			WageExpenseAccountID: lookupRecordPublicID(txApp, CollectionAccounts, rec.GetString("wage_expense_account")),
+			ApproverUserID:       approverID,
+			TimeOffPolicies:      assignments,
 		}
 		return nil
 	})
@@ -411,6 +464,31 @@ func syncEmployeeTimeOffPolicies(txApp core.App, companyID string, profile *core
 			return err
 		}
 		assignment.Set("opening_balance_hundredths", openingUnits)
+		override := strings.TrimSpace(row.RateOverride)
+		overrideUnits := ""
+		if override != "" {
+			if policy.GetString("unit") == "dollars" || policy.GetString("accrual_method") == "per_hour_worked" {
+				value, err := strconv.ParseInt(override, 10, 64)
+				if err != nil || value < 0 || value > MaxSafeCents {
+					return fmt.Errorf("%w: rate override is invalid", ErrInvalidDocument)
+				}
+				overrideUnits = strconv.FormatInt(value, 10)
+			} else {
+				value, err := parseNonNegativeDecimal(override)
+				if err != nil {
+					return fmt.Errorf("%w: rate override is invalid", ErrInvalidDocument)
+				}
+				overrideUnits = strconv.FormatInt(int64(math.Round(value*100)), 10)
+			}
+		}
+		assignment.Set("rate_override_hundredths", overrideUnits)
+		effective := strings.TrimSpace(row.EffectiveDate)
+		if effective != "" {
+			if _, err := ParseDateOnly(effective); err != nil {
+				return fmt.Errorf("%w: effective date is invalid", ErrInvalidDocument)
+			}
+		}
+		assignment.Set("effective_date", effective)
 		assignment.Set("is_active", true)
 		if err := txApp.Save(assignment); err != nil {
 			return err
@@ -492,13 +570,18 @@ func applyEmployeeOpeningBalance(txApp core.App, companyID string, profile, poli
 // employee profile, in the policy unit.
 func employeeTimeOffPolicyAssignments(txApp core.App, companyID, profileID string) ([]TimeOffPolicyAssignmentResult, error) {
 	var rows []struct {
-		PublicID int64  `db:"public_id"`
-		Name     string `db:"name"`
-		Unit     string `db:"unit"`
-		Opening  int64  `db:"opening"`
+		PublicID      int64  `db:"public_id"`
+		Name          string `db:"name"`
+		Unit          string `db:"unit"`
+		AccrualMethod string `db:"accrual_method"`
+		Opening       int64  `db:"opening"`
+		RateOverride  string `db:"rate_override"`
+		EffectiveDate string `db:"effective_date"`
 	}
 	err := txApp.DB().NewQuery(`
-		SELECT p.public_id, p.name, p.unit, a.opening_balance_hundredths AS opening
+		SELECT p.public_id, p.name, p.unit, p.accrual_method, a.opening_balance_hundredths AS opening,
+		       COALESCE(a.rate_override_hundredths, '') AS rate_override,
+		       COALESCE(a.effective_date, '') AS effective_date
 		FROM employee_time_off_policies a
 		JOIN time_off_policies p ON p.id = a.policy AND p.company = a.company
 		WHERE a.company = {:company} AND a.profile = {:profile} AND a.is_active = 1
@@ -509,11 +592,19 @@ func employeeTimeOffPolicyAssignments(txApp core.App, companyID, profileID strin
 	}
 	out := make([]TimeOffPolicyAssignmentResult, 0, len(rows))
 	for _, row := range rows {
+		override := row.RateOverride
+		if override != "" && row.Unit != "dollars" && row.AccrualMethod != "per_hour_worked" {
+			if value, err := strconv.ParseInt(override, 10, 64); err == nil {
+				override = strconv.FormatFloat(float64(value)/100, 'f', -1, 64)
+			}
+		}
 		out = append(out, TimeOffPolicyAssignmentResult{
 			TimeOffPolicyID: row.PublicID,
 			Name:            row.Name,
 			Unit:            row.Unit,
 			OpeningBalance:  strconv.FormatFloat(float64(row.Opening)/100, 'f', -1, 64),
+			RateOverride:    override,
+			EffectiveDate:   row.EffectiveDate,
 		})
 	}
 	return out, nil
@@ -956,8 +1047,9 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 		}
 
 		var gross, employerTax, taxWithheld, netPay, vacationAccrued int64
-		var separateWageExpense int64
 		var jLines []subledgerJournalLine
+		wageByAccount := map[int64]int64{}
+		var wageAccountOrder []int64
 		for _, ir := range itemRecs {
 			if err := assertPayrollYTD(txApp, runRec, ir); err != nil {
 				return err
@@ -971,6 +1063,7 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 				}
 				earnings = append(earnings, snapshot...)
 			}
+			itemSeparate := int64(0)
 			for _, earning := range earnings {
 				if earning.BasesOnly || earning.ExpenseAccountID == 0 || earning.AmountCents == 0 {
 					continue
@@ -979,10 +1072,30 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 				if err != nil {
 					return err
 				}
-				separateWageExpense += int64(earning.AmountCents)
+				itemSeparate += int64(earning.AmountCents)
 				amount := int64(earning.AmountCents)
 				jLines = append(jLines, subledgerJournalLine{account: account, debit: max(0, amount), credit: max(0, -amount),
 					memo: earning.Name, contact: ir.GetString("contact")})
+			}
+			// Laravel debits each employee's regular wages to the wage expense
+			// account on their payroll profile, falling back to the run's
+			// Wages & Salaries account.
+			wageAccount := accts.WagesExpenseAccountID
+			if profile, err := txApp.FindFirstRecordByFilter(CollectionEmployeePayrollProfiles,
+				"company = {:company} && contact = {:contact}",
+				dbx.Params{"company": tenant.Company.Id, "contact": ir.GetString("contact")}); err == nil {
+				if configured := lookupRecordPublicID(txApp, CollectionAccounts, profile.GetString("wage_expense_account")); configured != 0 {
+					wageAccount = configured
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			itemWage := ir.GetInt64("gross_cents") - itemSeparate
+			if itemWage != 0 {
+				if _, seen := wageByAccount[wageAccount]; !seen {
+					wageAccountOrder = append(wageAccountOrder, wageAccount)
+				}
+				wageByAccount[wageAccount] += itemWage
 			}
 			recurringLines, err := payrollRecurringJournalLines(txApp, ir)
 			if err != nil {
@@ -1000,11 +1113,21 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 			netPay += ir.GetInt64("net_pay_cents")
 		}
 
+		for _, accountID := range wageAccountOrder {
+			amount := wageByAccount[accountID]
+			if amount == 0 {
+				continue
+			}
+			account, err := payrollAccountInTx(txApp, tenant.Company.Id, accountID, "6200")
+			if err != nil {
+				return err
+			}
+			jLines = append(jLines, subledgerJournalLine{account: account, debit: max(0, amount), credit: max(0, -amount), memo: "Gross wages"})
+		}
 		for _, leg := range []struct {
 			id, debit, credit int64
 			code, memo        string
 		}{
-			{accts.WagesExpenseAccountID, max(0, gross-separateWageExpense), max(0, separateWageExpense-gross), "6200", "Gross wages"},
 			{accts.VacationExpenseAccountID, vacationAccrued, 0, "6230", "Vacation accrued"},
 			{accts.EmployerTaxExpenseAccountID, employerTax, 0, "6210", "Employer payroll tax"},
 			{accts.IncomeTaxPayableAccountID, 0, taxWithheld + employerTax, "2420", "Payroll tax payable"},
@@ -1133,7 +1256,7 @@ func (s *Service) VoidPayRun(ctx context.Context, actor *access.Principal, compa
 			return err
 		}
 		runRec.Set("status", "voided")
-		runRec.Set("voided_at", nowUTC)
+		stampDocumentVoid(runRec, tenant, nowUTC)
 		if err := txApp.Save(runRec); err != nil {
 			return err
 		}

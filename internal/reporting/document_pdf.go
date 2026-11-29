@@ -51,6 +51,14 @@ type DocumentPDF struct {
 	showItem, showQuantity, showUnit, showServiceDate, showTax        bool
 	ChequeOffsetX, ChequeOffsetY                                      float64
 	ChequeDate, ChequeBankName                                        string
+
+	paymentSchedule     []documentScheduleRow
+	showPaymentSchedule bool
+}
+
+// documentScheduleRow is one invoice milestone printed below the totals.
+type documentScheduleRow struct {
+	Label, Due, Amount, Status string
 }
 
 type documentPDFSettings struct {
@@ -76,6 +84,7 @@ type documentPDFSettings struct {
 		HideZeroQuantity    bool                `json:"hide_zero_qty_lines"`
 		Footer              string              `json:"footer_message"`
 		PaymentInstructions string              `json:"payment_instructions"`
+		ShowPaymentSchedule *bool               `json:"show_payment_schedule"`
 		StatementColumns    map[string][]string `json:"statement_columns"`
 	} `json:"invoice_settings"`
 }
@@ -108,6 +117,7 @@ func NewDocumentPDF(company *core.Record, title, number string) DocumentPDF {
 		doc.layout = settings.InvoiceLayout
 		doc.HideZeroQuantity = view.HideZeroQuantity
 		doc.paymentInstructions = view.PaymentInstructions
+		doc.showPaymentSchedule = defaultDocumentOption(view.ShowPaymentSchedule)
 	}
 	doc.showLogo = defaultDocumentOption(view.ShowLogo)
 	return doc
@@ -404,6 +414,7 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	pdf.Ln(4)
 	printStatementAging(pdf, width, doc.aging)
 	printDocumentTotals(pdf, width, doc)
+	printPaymentSchedule(pdf, width, doc)
 	for _, note := range doc.Notes {
 		pdf.Ln(3)
 		pdf.MultiCell(width, 5, note, "", "L", false)
@@ -1186,6 +1197,35 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight, footer
 	}
 	if pdf.GetY() < leftEnd {
 		pdf.SetY(leftEnd)
+	}
+	if len(doc.paymentSchedule) > 0 {
+		pdf.SetXY(margin, pdf.GetY()+4)
+		printPaymentSchedule(pdf, width, doc)
+	}
+}
+
+// printPaymentSchedule prints an invoice's deposit/progress milestones and
+// their derived status when the invoice setting asks for the schedule.
+func printPaymentSchedule(pdf *fpdf.Fpdf, width float64, doc DocumentPDF) {
+	if !doc.showPaymentSchedule || len(doc.paymentSchedule) == 0 {
+		return
+	}
+	pdf.Ln(4)
+	pdf.SetFont("Go", "B", 9)
+	pdf.SetFillColor(232, 237, 244)
+	labelWidth, dueWidth, amountWidth, statusWidth := width*0.40, width*0.20, width*0.20, width*0.20
+	pdf.CellFormat(labelWidth, 6, "Payment Schedule", "", 0, "L", true, 0, "")
+	pdf.CellFormat(dueWidth, 6, "Due", "", 0, "L", true, 0, "")
+	pdf.CellFormat(amountWidth, 6, "Amount", "", 0, "R", true, 0, "")
+	pdf.CellFormat(statusWidth, 6, "Status", "", 0, "R", true, 0, "")
+	pdf.Ln(6)
+	pdf.SetFont("Go", "", 9)
+	for _, row := range doc.paymentSchedule {
+		pdf.CellFormat(labelWidth, 5, row.Label, "", 0, "L", false, 0, "")
+		pdf.CellFormat(dueWidth, 5, row.Due, "", 0, "L", false, 0, "")
+		pdf.CellFormat(amountWidth, 5, row.Amount, "", 0, "R", false, 0, "")
+		pdf.CellFormat(statusWidth, 5, row.Status, "", 0, "R", false, 0, "")
+		pdf.Ln(5)
 	}
 }
 

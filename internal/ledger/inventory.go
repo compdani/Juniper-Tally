@@ -954,7 +954,7 @@ func (s *Service) voidStockAdjustmentInTx(txApp core.App, actor *access.Principa
 		}
 	}
 	adj.Set("status", "voided")
-	adj.Set("voided_at", nowUTC)
+	stampDocumentVoid(adj, tenant, nowUTC)
 	if err := txApp.Save(adj); err != nil {
 		return StockAdjustmentResult{}, fmt.Errorf("mark stock adjustment voided: %w", err)
 	}

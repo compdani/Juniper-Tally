@@ -1279,6 +1279,7 @@ func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec 
 		}
 	}
 	rec.Set("status", "voided")
+	stampDocumentVoid(rec, tenant, nowUTC)
 	if err := txApp.Save(rec); err != nil {
 		return err
 	}
@@ -1311,6 +1312,7 @@ func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 		}
 	}
 	rec.Set("status", "voided")
+	stampDocumentVoid(rec, tenant, nowUTC)
 	if err := txApp.Save(rec); err != nil {
 		return err
 	}
