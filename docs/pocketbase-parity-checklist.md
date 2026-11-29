@@ -259,13 +259,14 @@ Each family must be marked `available` before the release check passes:
 Each needs a native replacement test or an approved retirement:
 
 - [ ] `package.fortify-auth`: native PocketBase auth (mostly done; record the proof).
-- [ ] `package.passkeys`: replace or retire with an approved decision.
+- [x] `package.passkeys`: the owner moved it to after parity and setup (2026-11-29).
 - [ ] `package.livewire-flux`: retired once every screen is in Vue.
-- [x] `package.passport-oauth`. (`package.passport-device`: the owner decides whether to retire it.)
+- [x] `package.passport-oauth`. (`package.passport-device` retired by the owner, 2026-11-29.)
 - [ ] `package.mcp-transport-paths` and `package.redirects-health`.
 
 ## 17. Deployment and operations (Phase 6, items 70–73)
 
+- [ ] Future feature, after parity and setup: passkeys for staff sign-in. API keys and AI app approval keep asking for the password.
 - [ ] Squash the PocketBase migrations once PHP parity is reached: either one baseline migration or one per topic (identity, ledger, sales, purchasing, banking, payroll, and so on). Do it before the first production install. Production starts from an empty volume, so nothing deployed depends on the intermediate steps; after launch, squashing would break existing installs. Fold the ordered lists in `migrations/migrations_test.go` into the new baseline, and re-run the fresh-install, round-trip and schema-map checks.
 - [ ] Reproducible multi-arch (amd64 and arm64) images with pinned print, parse and font tools, plus a `next` channel.
 - [ ] Run the Docker Engine Compose runtime on a VM with resource limits, disk monitoring and graceful worker drain.

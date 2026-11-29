@@ -1529,3 +1529,8 @@ Details and the review corrections are in `migration/lane-notes/leftovers-a.md`.
 ### Cheques at the pre-printed coordinates (2026-11-29)
 
 All three kinds of cheque print at the points of `config/cheque.php`; the tests decode the page and check every field. See `migration/lane-notes/leftovers-c.md`. The sales half of the lane was not merged: Laravel has no tax override on sales lines.
+
+### Owner decisions (2026-11-29)
+
+- Retired: the five commands that repair data written by older Laravel versions, and `package.passport-device`.
+- Passkeys are not retired. They are a future feature, done after parity and setup.
