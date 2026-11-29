@@ -353,6 +353,29 @@ describe('BillsView', () => {
     }))
   })
 
+  it('creates a vendor typed in the new-vendor field in the same save', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-bill"]').trigger('click')
+    await wrapper.get('[data-testid="bill-new-vendor-start"]').trigger('click')
+    await wrapper.get('[data-testid="bill-new-vendor"]').setValue('Fresh Vendor')
+    await wrapper.get('[data-testid="bill-line-account"]').setValue('5')
+    await wrapper.get('[data-testid="bill-line-description"]').setValue('Paper')
+    await wrapper.get('[data-testid="bill-line-quantity"]').setValue('1')
+    await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('10.00')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="save-bill-draft"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createBill).toHaveBeenCalledWith('acme', expect.objectContaining({
+      contact_id: 0,
+      new_contact_name: 'Fresh Vendor',
+    }))
+  })
+
   it('creates a draft bill with exact integer-cent line totals', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

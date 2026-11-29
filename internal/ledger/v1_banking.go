@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ type V1ChequeAddress struct {
 type V1ChequeLineInput struct {
 	AccountID                 int64
 	ContactID                 int64
+	NewContactName            string
 	Description               string
 	AmountCents               Cents
 	TaxCodeID                 int64
@@ -91,6 +93,7 @@ type V1ChequeSaveInput struct {
 	ChequeNo       string
 	ChequeDate     string
 	PayeeContactID int64
+	NewPayeeName   string
 	PayeeName      string
 	Memo           string
 	Address        V1ChequeAddress
@@ -201,7 +204,7 @@ func (s *Service) V1CreateCheque(ctx context.Context, actor *access.Principal, c
 		if err != nil {
 			return 0, err
 		}
-		return s.v1SaveChequeInTx(ctx, txApp, tenant, input, nil)
+		return s.v1SaveChequeInTx(ctx, txApp, tenant, actor, input, nil)
 	})
 }
 
@@ -223,7 +226,7 @@ func (s *Service) V1UpdateCheque(ctx context.Context, actor *access.Principal, c
 		if rec.GetString("status") == "voided" {
 			return 0, &V1BankingFailure{Conflict: true, Message: "A voided cheque cannot be edited."}
 		}
-		return s.v1SaveChequeInTx(ctx, txApp, tenant, input, rec)
+		return s.v1SaveChequeInTx(ctx, txApp, tenant, actor, input, rec)
 	})
 }
 
@@ -407,7 +410,7 @@ func (s *Service) v1SaveDepositInTx(ctx context.Context, txApp core.App, tenant 
 	return pubID, nil
 }
 
-func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, input V1ChequeSaveInput, existing *core.Record) (int64, error) {
+func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, actor *access.Principal, input V1ChequeSaveInput, existing *core.Record) (int64, error) {
 	chqDate, err := ParseDateOnly(strings.TrimSpace(input.ChequeDate))
 	if err != nil {
 		return 0, fmt.Errorf("%w: invalid cheque_date", ErrInvalidDocument)
@@ -419,6 +422,17 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 	if existing != nil && existing.GetString("journal_entry") != "" {
 		if err := ensureSavedChequeTaxOpen(txApp, tenant.Company.Id, existing); err != nil {
 			return 0, err
+		}
+	}
+	if strings.TrimSpace(input.NewPayeeName) != "" {
+		created, err := createDocumentPayeeInTx(txApp, tenant, actor, input.NewPayeeName, input.PayeeContactID)
+		if err != nil {
+			return 0, err
+		}
+		input.PayeeContactID = created.GetInt64("public_id")
+		input.PayeeName = created.GetString("display_name")
+		if strings.TrimSpace(input.Memo) == "" {
+			input.Memo = created.GetString("account_no")
 		}
 	}
 	payee, err := optionalV1Contact(txApp, tenant.Company.Id, input.PayeeContactID, "payee_contact_id")
@@ -434,6 +448,30 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 			"payee_name": {"The payee name field is required when payee contact id is not present."},
 		}}
 	}
+	input.Lines = slices.Clone(input.Lines)
+	for i := range input.Lines {
+		line := &input.Lines[i]
+		role, err := newDocumentLineContactRole(txApp, tenant, line.AccountID, line.ContactID, line.NewContactName)
+		if err != nil {
+			return 0, err
+		}
+		if role != nil && line.AmountCents > 0 {
+			created, err := createDocumentContactInTx(txApp, tenant, actor, line.NewContactName, line.ContactID, *role)
+			if err != nil {
+				return 0, err
+			}
+			line.ContactID = created.GetInt64("public_id")
+		} else if strings.TrimSpace(input.NewPayeeName) != "" && line.ContactID == 0 && payee != nil {
+			account, err := findCompanyAccount(txApp, tenant.Company.Id, line.AccountID)
+			if err != nil {
+				return 0, err
+			}
+			if required := documentContactRoleForControlAccount(account); required != nil && payee.GetBool(required.field()) {
+				line.ContactID = payee.GetInt64("public_id")
+			}
+		}
+	}
+
 	wasPosted := existing != nil && strings.TrimSpace(existing.GetString("journal_entry")) != ""
 	lines, total, err := resolveV1ChequeLines(txApp, tenant.Company.Id, input.Lines, wasPosted || (existing == nil && input.Post))
 	if err != nil {
@@ -470,7 +508,12 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 	rec.Set("cheque_date", string(chqDate))
 	rec.Set("amount_cents", int64(total))
 	rec.Set("memo", strings.TrimSpace(input.Memo))
-	applyChequePayeeAddress(rec, input.Address, payee)
+	address := input.Address
+	if strings.TrimSpace(input.NewPayeeName) != "" && address.Line1 == "" && address.Line2 == "" &&
+		address.City == "" && address.Region == "" && address.PostalCode == "" && address.Country == "" {
+		address.Present = false
+	}
+	applyChequePayeeAddress(rec, address, payee)
 	if err := txApp.Save(rec); err != nil {
 		return 0, err
 	}

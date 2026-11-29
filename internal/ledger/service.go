@@ -247,6 +247,11 @@ func (s *Service) handleCreateDraft(txApp core.App, tenant *access.AuthorizedTen
 	if err != nil {
 		return Result{}, err
 	}
+	cmd, err = resolveCommandJournalNewContacts(txApp, tenant, tenant.Principal, cmd)
+	if err != nil {
+		return Result{}, err
+	}
+
 	if err := resolveManualJournalCurrencies(txApp, tenant.Company, entryDate, cmd.Lines, validatedLines, accountsByPublicID); err != nil {
 		return Result{}, err
 	}
@@ -378,6 +383,11 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 	if err != nil {
 		return Result{}, err
 	}
+	cmd, err = resolveCommandJournalNewContacts(txApp, tenant, tenant.Principal, cmd)
+	if err != nil {
+		return Result{}, err
+	}
+
 	if err := resolveManualJournalCurrencies(txApp, tenant.Company, newDate, cmd.Lines, validatedLines, newAccountsByPublicID); err != nil {
 		return Result{}, err
 	}
@@ -1857,6 +1867,7 @@ type canonicalLineInput struct {
 	CreditCents        Cents  `json:"credit_cents"`
 	Memo               string `json:"memo"`
 	ContactID          int64  `json:"contact_id,omitempty"`
+	NewContactName     string `json:"new_contact_name,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	ClassID            int64  `json:"class_id,omitempty"`
 	LocationID         int64  `json:"location_id,omitempty"`
@@ -1876,6 +1887,7 @@ func hashCanonicalCommand(cmd Command) (string, error) {
 			CreditCents:        l.CreditCents,
 			Memo:               l.Memo,
 			ContactID:          l.ContactID,
+			NewContactName:     l.NewContactName,
 			TaxCodeID:          l.TaxCodeID,
 			ClassID:            l.ClassID,
 			LocationID:         l.LocationID,

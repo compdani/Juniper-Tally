@@ -161,6 +161,7 @@ type contactListItem struct {
 	IsCustomer               bool   `db:"is_customer" json:"is_customer"`
 	IsVendor                 bool   `db:"is_vendor" json:"is_vendor"`
 	Track1099                bool   `db:"track_1099" json:"track_1099"`
+	IsOtherName              bool   `db:"is_other_name" json:"is_other_name"`
 	IsEmployee               bool   `db:"is_employee" json:"is_employee"`
 	ARBalanceCents           int64  `db:"ar_balance_cents" json:"ar_balance_cents"`
 	APBalanceCents           int64  `db:"ap_balance_cents" json:"ap_balance_cents"`
@@ -282,7 +283,7 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 		           AND account.subtype = 'accounts_payable' AND line.is_posted = 1 AND entry.is_posted = 1), 0) AS ap_balance_cents,`
 	sqlText := `
 		SELECT public_id AS id, id AS record_id, display_name, company_name, first_name, last_name,
-		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, track_1099,
+		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, is_other_name, track_1099,
 		       billing_line1, billing_line2, billing_city, billing_region,
 		       billing_postal_code, billing_country, shipping_line1, shipping_line2,
 		       shipping_city, shipping_region, shipping_postal_code, shipping_country,
@@ -365,7 +366,7 @@ func viewContact(e *core.RequestEvent, policy *access.Access) error {
 	items := make([]contactListItem, 0, 1)
 	err = e.App.DB().NewQuery(`
 		SELECT public_id AS id, id AS record_id, display_name, company_name, first_name, last_name,
-		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, track_1099,
+		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, is_other_name, track_1099,
 		       billing_line1, billing_line2, billing_city, billing_region,
 		       billing_postal_code, billing_country, shipping_line1, shipping_line2,
 		       shipping_city, shipping_region, shipping_postal_code, shipping_country,

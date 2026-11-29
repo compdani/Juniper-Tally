@@ -1558,3 +1558,7 @@ The list tables and the review corrections are in `migration/lane-notes/leftover
 ### Every Laravel column (2026-11-29)
 
 Each column without a field of its own name has a decision in `migration/lane-notes/leftovers-i.md`, with the review corrections. Ported: invoice payment schedules, automatic customer credits, the company two-factor rule, void date and user, saved report order, payroll profile fields. Auth change: a company can refuse owners and admins whose account has never completed the password and emailed-code sign-in, as in Laravel. Still open: audit request details, draft create and edit audit rows, the asset source link, stock movement journal and notes, section cleanup when an account changes type, and payroll class and location.
+
+### Payroll forms and contacts created from a form (2026-11-29)
+
+The field tables and the review corrections are in `migration/lane-notes/leftovers-j.md`. A typed customer or vendor is always new, as in Laravel; only the payee picker reuses a name. Calculated pay runs keep the wage account, class and location they were calculated with. A void now reverses class, location and fund too. Auth change: creating a contact from a document needs a staff session, so API keys and AI apps can't.

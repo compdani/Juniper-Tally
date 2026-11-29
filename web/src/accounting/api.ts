@@ -76,6 +76,7 @@ export interface JournalLine {
   credit_cents: number
   memo: string
   contact_id?: number
+  new_contact_name?: string
   tax_code_id?: number
   class_id?: number
   location_id?: number
@@ -109,6 +110,7 @@ export interface JournalLineInput {
   credit_cents: number
   memo: string
   contact_id?: number
+  new_contact_name?: string
   tax_code_id?: number
   class_id?: number
   location_id?: number

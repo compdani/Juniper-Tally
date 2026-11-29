@@ -321,6 +321,7 @@ export interface EmployeeTeamAbsence {
 }
 
 export interface EmployeeTimeOffPage {
+  suggested_hours_per_day?: string
   policies: EmployeeTimeOffPolicy[]
   requests: EmployeeTimeOffRequest[]
   projections: Record<string, EmployeeProjection>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -94,6 +95,7 @@ const listPage = ref(
 const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const confirming = ref<'void' | null>(null)
 const customer = ref<number | null>(null)
+const newCustomerName = ref('')
 const number = ref('')
 const date = ref('')
 const salesRep = ref<number | null>(null)
@@ -226,6 +228,7 @@ function removeLine(index: number): void {
 
 function loadForm(value: CreditMemoResult | null, opts: SalesDocumentOptions): void {
   customer.value = value?.contact_id ?? null
+  newCustomerName.value = ''
   number.value = value?.credit_memo_no ?? opts.next_credit_memo_number ?? ''
   date.value = value?.credit_memo_date ?? opts.today
   salesRep.value = value?.sales_rep_id || null
@@ -364,8 +367,8 @@ const fieldOptions = computed(() => {
 })
 
 function payload() {
-  if (!customer.value) {
-    error.value = 'Select a customer.'
+  if (!customer.value && !newCustomerName.value.trim()) {
+    error.value = 'Select a customer or type a new one.'
     return null
   }
   const bodyLines = []
@@ -397,7 +400,8 @@ function payload() {
     return null
   }
   return {
-    contact_id: customer.value,
+    contact_id: customer.value ?? 0,
+    ...(newCustomerName.value.trim() ? { new_contact_name: newCustomerName.value.trim() } : {}),
     ...(number.value.trim() ? { credit_memo_no: number.value.trim() } : {}),
     credit_memo_date: date.value,
     ...(salesRep.value ? { sales_rep_id: salesRep.value } : {}),
@@ -590,11 +594,12 @@ async function submitRefund(): Promise<void> {
         </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
-            <select v-model="customer" data-testid="credit-memo-customer" required :class="field">
-              <option :value="null" disabled>Select a customer</option>
+            <select v-model="customer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field">
+              <option :value="null">Select a customer</option>
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
+          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="credit-memo-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Credit memo #
             <input v-model="number" maxlength="40" :class="field">
           </label>

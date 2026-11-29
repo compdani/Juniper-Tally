@@ -109,6 +109,7 @@ function payRun(id: number, overrides: Partial<PayRunResult> = {}): PayRunResult
     period_end: '2026-03-14',
     pay_date: '2026-03-20',
     status: 'draft',
+    bank_account_id: 10,
     gross_cents: 400000,
     employee_deductions_cents: 80000,
     net_cents: 320000,
@@ -202,8 +203,23 @@ function makeFake() {
     return { items: [issued] }
   })
 
+  const payRunEarningTypes = vi.fn(async () => ({
+    items: [
+      { code: 'overtime', label: 'Overtime (1.5×)' },
+      { code: 'bonus', label: 'Bonus' },
+      { code: 'commission', label: 'Commission' },
+    ],
+  }))
+  const listEmployeeProfiles = vi.fn(async () => ({
+    items: [
+      { contact_id: 22, pay_type: 'hourly', default_hours_per_period: '80' },
+      { contact_id: 23, pay_type: 'salary', default_hours_per_period: '' },
+    ],
+  }))
   const api = {
     listPayRuns,
+    payRunEarningTypes,
+    listEmployeeProfiles,
     listPayrollCheques,
     listPaySchedules,
     nextPayPeriod,
@@ -216,7 +232,6 @@ function makeFake() {
     voidPayrollCheque,
     issuePayrollCheques,
     saveEmployeePayrollProfile: vi.fn(),
-    listEmployeeProfiles: vi.fn(),
     getEmployeeProfile: vi.fn(),
     listPayrollRecurringItems: vi.fn(),
     savePayrollRecurringItems: vi.fn(),
@@ -271,6 +286,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/pay-ru
       { path: '/:company/pay-runs', name: 'pay-runs', component: PayRunsView },
       { path: '/:company/pay-runs/create', name: 'pay-runs-create', component: PayRunsView },
       { path: '/:company/pay-runs/:id', name: 'pay-runs-show', component: PayRunsView },
+      { path: '/:company/pay-runs/:id/edit', name: 'pay-runs-edit', component: PayRunsView },
     ],
   })
   await router.push(path)
@@ -352,6 +368,7 @@ describe('PayRunsView', () => {
 
     expect(fake.createPayRun).toHaveBeenCalledWith('acme', {
       payroll_schedule_id: 3,
+      bank_account_id: 10,
       pay_frequency: 'monthly',
       period_start: '2026-04-01',
       period_end: '2026-04-30',
@@ -366,12 +383,61 @@ describe('PayRunsView', () => {
     expect(wrapper.find('[data-testid="pay-run-detail"]').exists()).toBe(true)
   })
 
+  it('adds a one-off earning to a selected employee line', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/create')
+
+    await wrapper.get('[data-testid="run-frequency"]').setValue('biweekly')
+    await wrapper.get('[data-testid="run-period-start"]').setValue('2026-04-01')
+    await wrapper.get('[data-testid="run-period-end"]').setValue('2026-04-30')
+    await wrapper.get('[data-testid="run-pay-date"]').setValue('2026-05-05')
+    await wrapper.get('[data-testid="clear-all-employees"]').trigger('click')
+    await wrapper.get('[data-testid="line-selected-0"]').setValue(true)
+    await wrapper.get('[data-testid="add-earning-0"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="earning-code-0-0"]').setValue('bonus')
+    await wrapper.get('[data-testid="earning-value-0-0"]').setValue('500.00')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="save-pay-run"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createPayRun).toHaveBeenCalledWith('acme', expect.objectContaining({
+      items: [expect.objectContaining({
+        contact_id: 22,
+        manual_earnings: [{ code: 'bonus', calc_kind: 'amount', amount_cents: 50000 }],
+      })],
+    }))
+  })
+
+  it('reloads a stored run into the edit form and recalculates the same lines', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/1/edit')
+
+    expect(wrapper.find('[data-testid="pay-run-form"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="line-hours-0"]').element as HTMLInputElement).value).toBe('80')
+
+    await wrapper.get('[data-testid="save-pay-run"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.recalculatePayRun).toHaveBeenCalledWith('acme', 1, expect.objectContaining({
+      pay_run_no: 'PR-000001',
+      bank_account_id: 10,
+      period_start: '2026-03-01',
+      period_end: '2026-03-14',
+      pay_date: '2026-03-20',
+    }))
+  })
+
   it('requires selected employees and valid dates before calculating', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/pay-runs/create')
 
     await wrapper.get('[data-testid="run-period-start"]').setValue('2026-04-01')
     await wrapper.get('[data-testid="run-period-end"]').setValue('2026-04-30')
+    await wrapper.get('[data-testid="clear-all-employees"]').trigger('click')
     await wrapper.get('[data-testid="save-pay-run"]').trigger('click')
     await flushPromises()
 

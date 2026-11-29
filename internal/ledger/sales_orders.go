@@ -49,6 +49,7 @@ type SalesOrderLineInput struct {
 type SalesOrderInput struct {
 	ID              int64                 `json:"id"`
 	ContactID       int64                 `json:"contact_id"`
+	NewContactName  string                `json:"new_contact_name,omitempty"`
 	OrderNo         string                `json:"order_no"`
 	OrderDate       string                `json:"order_date"`
 	ExpectedDate    string                `json:"expected_date"`
@@ -188,6 +189,13 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			replayed.Replayed = true
 			out = replayed
 			return nil
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
 		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {

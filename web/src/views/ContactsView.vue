@@ -690,6 +690,10 @@ onMounted(() => {
   void load()
   void loadCurrencies()
   void loadReferenceData()
+  const newName = route.query.new
+  if (props.initialRole && typeof newName === 'string' && newName.trim()) {
+    void openCreate().then(() => { form.displayName = newName.trim().slice(0, 255) })
+  }
 })
 
 async function loadReferenceData(): Promise<void> {

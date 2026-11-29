@@ -13,6 +13,7 @@ import {
   type PayrollSettings,
   type PayrollSettingsApi,
 } from '@/payroll/settings'
+import { payrollSettingsPayload } from '@/payroll/forms'
 
 const props = defineProps<{
   api?: PayrollSettingsApi
@@ -95,16 +96,16 @@ async function save(): Promise<void> {
     }
   }
   try {
-    const saved = await api.save(slug.value, {
-      standard_annual_hours: hours,
-      overtime_weekly_threshold_hours: threshold,
-      banked_overtime_liability: form.bankedLiability,
-      portal_team_calendar: form.portalTeamCalendar,
-      payroll_contact_name: form.contactName.trim(),
-      payroll_contact_email: form.contactEmail.trim(),
-      payroll_contact_phone: form.contactPhone.trim(),
-      payroll_work_location: form.workLocation.trim(),
-    })
+    const saved = await api.save(slug.value, payrollSettingsPayload({
+      standardAnnualHours: String(hours),
+      overtimeThreshold: threshold,
+      bankedLiability: form.bankedLiability,
+      portalTeamCalendar: form.portalTeamCalendar,
+      contactName: form.contactName,
+      contactEmail: form.contactEmail,
+      contactPhone: form.contactPhone,
+      workLocation: form.workLocation,
+    }))
     apply(saved)
     statusText.value = t('payrollSettingsSaved')
   } catch (err) {

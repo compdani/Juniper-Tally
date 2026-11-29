@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -287,6 +288,28 @@ func decodeStrictJSON(e *core.RequestEvent, dst any) error {
 	if err := dec.Decode(dst); err != nil || dec.Decode(new(json.RawMessage)) != io.EOF {
 		return e.BadRequestError("Submit one valid JSON payload.", nil)
 	}
+	return nil
+}
+
+// decodeStrictJSONWithFields is decodeStrictJSON plus a one-shot view of the
+// raw field names, so a handler can tell "field omitted" from "field sent as
+// null" without weakening the unknown-field check.
+func decodeStrictJSONWithFields(e *core.RequestEvent, dst any, inspect func(map[string]json.RawMessage)) error {
+	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, 1<<20)
+	raw, err := io.ReadAll(e.Request.Body)
+	if err != nil || len(raw) == 0 {
+		return e.BadRequestError("Submit one valid JSON payload.", nil)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil || dec.Decode(new(json.RawMessage)) != io.EOF {
+		return e.BadRequestError("Submit one valid JSON payload.", nil)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return e.BadRequestError("Submit one valid JSON payload.", nil)
+	}
+	inspect(fields)
 	return nil
 }
 

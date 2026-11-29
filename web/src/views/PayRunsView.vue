@@ -24,6 +24,7 @@ import {
   type PayRunItemResult,
   type PayRunManualEarning,
   type PayRunLineInput,
+  type PayRunEarningType,
   type PayRunPostingAccounts,
   type PayRunResult,
   type PayRunSummary,
@@ -32,6 +33,7 @@ import {
   type PayrollChequeSummary,
   type PayrollSchedule,
 } from '@/payroll/api'
+import { payRunWritePayloadFromDetail } from '@/payroll/forms'
 
 const props = defineProps<{
   api?: PayrollApi
@@ -50,7 +52,7 @@ const slug = computed(() => (typeof route.params.company === 'string' ? route.pa
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
-type Mode = 'list' | 'create' | 'show'
+type Mode = 'list' | 'create' | 'show' | 'edit'
 const mode = computed<Mode>(() => {
   if (route.name === 'pay-runs-create') {
     return 'create'
@@ -58,9 +60,13 @@ const mode = computed<Mode>(() => {
   if (route.name === 'pay-runs-show') {
     return 'show'
   }
+  if (route.name === 'pay-runs-edit') {
+    return 'edit'
+  }
   return 'list'
 })
 const runId = computed(() => Number(route.params.id ?? 0))
+const editMode = computed(() => mode.value === 'edit')
 
 const loading = ref(false)
 const busy = ref(false)
@@ -153,6 +159,8 @@ function contactLabel(contact: ContactRecord): string {
 
 const runs = ref<PayRunSummary[]>([])
 const employees = ref<ContactRecord[]>([])
+const employeeProfiles = ref<Map<number, { pay_type: string; default_hours_per_period: string }>>(new Map())
+const earningTypes = ref<PayRunEarningType[]>([])
 const schedules = ref<PayrollSchedule[]>([])
 const accounts = ref<AccountSummary[]>([])
 const cheques = ref<PayrollChequeSummary[]>([])
@@ -171,6 +179,26 @@ async function loadEmployees(): Promise<void> {
   }
   const page = await directory.listContacts(slug.value, { role: 'employee', limit: 200 })
   employees.value = page.items
+}
+
+async function loadEmployeeProfiles(): Promise<void> {
+  if (employeeProfiles.value.size) {
+    return
+  }
+  const page = await api.listEmployeeProfiles(slug.value)
+  employeeProfiles.value = new Map(
+    page.items.map((profile) => [
+      profile.contact_id,
+      { pay_type: profile.pay_type, default_hours_per_period: profile.default_hours_per_period },
+    ]),
+  )
+}
+
+async function loadEarningTypes(): Promise<void> {
+  if (earningTypes.value.length) {
+    return
+  }
+  earningTypes.value = (await api.payRunEarningTypes(slug.value)).items
 }
 
 async function loadAccounts(): Promise<void> {
@@ -209,11 +237,22 @@ async function load(): Promise<void> {
     if (mode.value === 'list') {
       await loadList()
     } else if (mode.value === 'create') {
-      await Promise.all([loadEmployees(), loadSchedules()])
+      await Promise.all([loadEmployees(), loadEmployeeProfiles(), loadSchedules(), loadAccounts(), loadEarningTypes()])
+      seedCreateRows()
     } else if (mode.value === 'show') {
       const [detail] = await Promise.all([api.getPayRun(slug.value, runId.value), loadAccounts()])
       run.value = detail
       await loadEmployees()
+    } else if (mode.value === 'edit') {
+      const [detail] = await Promise.all([
+        api.getPayRun(slug.value, runId.value),
+        loadEmployees(),
+        loadSchedules(),
+        loadAccounts(),
+        loadEarningTypes(),
+      ])
+      run.value = detail
+      fillEditForm(detail)
     }
   } catch (err) {
     loadError.value = describe(err)
@@ -293,38 +332,121 @@ async function voidCheque(cheque: PayrollChequeSummary): Promise<void> {
   })
 }
 
-// --- create -------------------------------------------------------------
+// --- create / edit ------------------------------------------------------
+
+interface EarningRow {
+  code: string
+  value: string
+  saved?: PayRunManualEarning
+}
 
 interface RunRow {
   contactId: number
   selected: boolean
   hours: string
   regularPay: string
+  payBasis: string
+  defaultHours: string
+  earnings: EarningRow[]
+  pulled?: PayRunManualEarning[]
 }
 
 const rows = ref<RunRow[]>([])
 const scheduleId = ref<number | ''>('')
+const bankAccountId = ref<number | ''>('')
 const runFrequency = ref<PayFrequency>('biweekly')
 const periodStart = ref('')
 const periodEnd = ref('')
 const payDate = ref(todayDateString())
 const formError = ref('')
+const seeded = ref(false)
 
 watch(scheduleId, () => {
+  // A saved run keeps its hand-confirmed dates, matching Laravel's
+  // datesAutofilled=false; only a new run follows the schedule.
+  if (editMode.value) {
+    return
+  }
   void applySchedule()
 })
 
-watch(employees, (list) => {
-  if (!list.length) {
+function profileFor(contactId: number) {
+  return employeeProfiles.value.get(contactId)
+}
+
+function seedCreateRows(): void {
+  if (seeded.value || !employees.value.length) {
     return
   }
-  rows.value = list.map((employee) => ({
-    contactId: employee.id,
-    selected: false,
-    hours: '',
-    regularPay: '',
-  }))
+  seeded.value = true
+  rows.value = employees.value.map((employee) => {
+    const profile = profileFor(employee.id)
+    return {
+      contactId: employee.id,
+      selected: true,
+      hours: profile?.default_hours_per_period ?? '',
+      regularPay: '',
+      payBasis: profile?.pay_type ?? '',
+      defaultHours: profile?.default_hours_per_period ?? '',
+      earnings: [],
+    }
+  })
+  if (bankAccountId.value === '' && bankAccounts.value.length > 0) {
+    bankAccountId.value = bankAccounts.value[0].id
+  }
+}
+
+watch(employees, () => {
+  seedCreateRows()
 })
+
+function fillEditForm(detail: PayRunResult): void {
+  scheduleId.value = detail.payroll_schedule_id ?? ''
+  bankAccountId.value = detail.bank_account_id ?? ''
+  runFrequency.value = detail.pay_frequency as PayFrequency
+  periodStart.value = detail.period_start
+  periodEnd.value = detail.period_end
+  payDate.value = detail.pay_date
+  const seen = new Set<number>()
+  rows.value = detail.items.map((item) => {
+    seen.add(item.contact_id)
+    const profile = profileFor(item.contact_id)
+    return {
+      contactId: item.contact_id,
+      selected: true,
+      hours: item.hours ?? '',
+      regularPay: item.regular_pay_cents ? (item.regular_pay_cents / 100).toFixed(2) : '',
+      payBasis: item.pay_basis ?? profile?.pay_type ?? '',
+      defaultHours: item.default_hours_per_period ?? profile?.default_hours_per_period ?? '',
+      pulled: (item.manual_earnings ?? []).filter((earning) => earning.source === 'time_entries'),
+      earnings: (item.manual_earnings ?? [])
+        .filter((earning) => earning.source !== 'time_entries')
+        .map((earning) => ({
+          code: earning.code,
+          saved: earning,
+          value:
+            earning.calc_kind === 'hours'
+              ? (earning.hours ?? '')
+              : (earning.amount_cents ?? 0) > 0
+                ? ((earning.amount_cents ?? 0) / 100).toFixed(2)
+                : '',
+        })),
+    }
+  })
+  for (const employee of employees.value) {
+    if (seen.has(employee.id)) continue
+    const profile = profileFor(employee.id)
+    rows.value.push({
+      contactId: employee.id,
+      selected: false,
+      hours: profile?.default_hours_per_period ?? '',
+      regularPay: '',
+      payBasis: profile?.pay_type ?? '',
+      defaultHours: profile?.default_hours_per_period ?? '',
+      earnings: [],
+    })
+  }
+}
 
 function selectAll(value: boolean): void {
   for (const row of rows.value) {
@@ -334,6 +456,21 @@ function selectAll(value: boolean): void {
 
 function validDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value)
+}
+
+function hourlyEarning(earning: EarningRow): boolean {
+  if (earning.saved?.code === earning.code && earning.saved.calc_kind) return earning.saved.calc_kind === 'hours'
+  const { code } = earning
+  return ['overtime', 'overtime_double', 'overtime_banked', 'stat_holiday'].includes(code)
+}
+
+
+function addEarning(row: RunRow): void {
+  row.earnings.push({ code: earningTypes.value[0]?.code ?? 'bonus', value: '' })
+}
+
+function removeEarning(row: RunRow, index: number): void {
+  row.earnings.splice(index, 1)
 }
 
 function buildRunPayload(): PayRunWritePayload | null {
@@ -353,7 +490,7 @@ function buildRunPayload(): PayRunWritePayload | null {
     }
     const item: PayRunLineInput = { contact_id: row.contactId }
     if (row.hours.trim()) {
-      if (!/^\d+(?:\.\d{1,2})?$/.test(row.hours.trim())) {
+      if (!/^\d+(?:\.\d{1,4})?$/.test(row.hours.trim()) || Number(row.hours) > 744) {
         formError.value = t('payrollRequiredHoursOrPay', { line: index + 1 })
         return null
       }
@@ -367,6 +504,36 @@ function buildRunPayload(): PayRunWritePayload | null {
       }
       item.regular_pay_cents = cents
     }
+    const manual: NonNullable<PayRunLineInput['manual_earnings']> = []
+    for (const earning of row.earnings) {
+      if (!earning.code) {
+        continue
+      }
+      const saved = earning.saved?.code === earning.code ? earning.saved : undefined
+      const metadata = {
+        ...(saved?.name ? { name: saved.name } : {}),
+        ...(saved?.expense_account_id ? { expense_account_id: saved.expense_account_id } : {}),
+        ...(saved?.multiplier_bp ? { multiplier_bp: saved.multiplier_bp } : {}),
+      }
+      if (hourlyEarning(earning)) {
+        const hours = earning.value.trim() || '0'
+        if (!/^\d+(?:\.\d{1,2})?$/.test(hours) || Number(hours) > 744) {
+          formError.value = t('payrollRequiredHoursOrPay', { line: index + 1 })
+          return null
+        }
+        manual.push({ ...metadata, code: earning.code, calc_kind: 'hours', hours })
+      } else {
+        const cents = earning.value.trim() ? parseDecimalToCents(earning.value) : 0
+        if (cents === null || cents < 0) {
+          formError.value = t('payrollRequiredHoursOrPay', { line: index + 1 })
+          return null
+        }
+        manual.push({ ...metadata, code: earning.code, calc_kind: 'amount', amount_cents: cents })
+      }
+    }
+    if (editMode.value || manual.length > 0) {
+      item.manual_earnings = manual
+    }
     items.push(item)
   }
   if (!items.length) {
@@ -374,7 +541,9 @@ function buildRunPayload(): PayRunWritePayload | null {
     return null
   }
   return {
+    ...(editMode.value && run.value ? { pay_run_no: run.value.pay_run_no } : {}),
     ...(scheduleId.value ? { payroll_schedule_id: Number(scheduleId.value) } : {}),
+    ...(bankAccountId.value ? { bank_account_id: Number(bankAccountId.value) } : editMode.value ? { bank_account_id: null } : {}),
     pay_frequency: runFrequency.value,
     period_start: periodStart.value.trim(),
     period_end: periodEnd.value.trim(),
@@ -426,6 +595,18 @@ async function createRun(): Promise<void> {
   })
 }
 
+async function saveEditedRun(): Promise<void> {
+  const payload = buildRunPayload()
+  if (!payload || !run.value) {
+    return
+  }
+  await perform(async () => {
+    const result = await api.recalculatePayRun(slug.value, run.value?.id ?? 0, payload)
+    statusText.value = t('payrollRecalculated', { no: result.pay_run_no })
+    await router.push({ name: 'pay-runs-show', params: { company: slug.value, id: result.id } })
+  })
+}
+
 // --- show ---------------------------------------------------------------
 
 const selectableAccounts = computed(() =>
@@ -448,6 +629,9 @@ const clearingAccounts = computed(() =>
     (account) => account.type === 'asset' || account.type === 'liability',
   ),
 )
+const runBankAccounts = computed(() => selectableAccounts.value.filter((account) =>
+  account.type === 'asset' && account.subtype === 'bank' && (account.active || account.id === bankAccountId.value),
+))
 const bankAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.type === 'asset' && account.subtype === 'bank'),
 )
@@ -568,39 +752,7 @@ async function writeCheques(): Promise<void> {
 }
 
 function runPayloadFromDetail(detail: PayRunResult): PayRunWritePayload {
-  const items: PayRunLineInput[] = detail.items.map((item: PayRunItemResult) => {
-    const line: PayRunLineInput = { contact_id: item.contact_id }
-    if (item.hours) {
-      line.hours = item.hours
-    }
-    if (item.regular_pay_cents) {
-      line.regular_pay_cents = item.regular_pay_cents
-    }
-    const operatorEarnings = (item.manual_earnings ?? [])
-      .filter((earning) => earning.source !== 'time_entries')
-      .map((earning) => ({
-        code: earning.code,
-        name: earning.name,
-        calc_kind: earning.calc_kind,
-        hours: earning.hours,
-        multiplier_bp: earning.multiplier_bp,
-        amount_cents: earning.amount_cents,
-        expense_account_id: earning.expense_account_id,
-      }))
-    if (operatorEarnings.length > 0) {
-      line.manual_earnings = operatorEarnings
-    }
-    return line
-  })
-  return {
-    pay_run_no: detail.pay_run_no,
-    ...(detail.payroll_schedule_id ? { payroll_schedule_id: detail.payroll_schedule_id } : {}),
-    pay_frequency: detail.pay_frequency as PayFrequency,
-    period_start: detail.period_start,
-    period_end: detail.period_end,
-    pay_date: detail.pay_date,
-    items,
-  }
+  return payRunWritePayloadFromDetail(detail)
 }
 
 function hasPulledEarnings(detail: PayRunResult): boolean {
@@ -645,9 +797,11 @@ async function recalculate(): Promise<void> {
           {{
             mode === 'create'
               ? t('payrollFormHeading')
-              : mode === 'show' && run
-                ? t('payrollRunDetailHeading', { no: run.pay_run_no })
-                : t('payrollRunsHeading')
+              : mode === 'edit'
+                ? t('payrollRunEditHeading', { no: run?.pay_run_no ?? '' })
+                : mode === 'show' && run
+                  ? t('payrollRunDetailHeading', { no: run.pay_run_no })
+                  : t('payrollRunsHeading')
           }}
         </h1>
         <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -864,9 +1018,9 @@ async function recalculate(): Promise<void> {
         </div>
       </section>
 
-      <section v-else-if="mode === 'create'" class="mt-6" data-testid="pay-run-form">
+      <section v-else-if="mode === 'create' || mode === 'edit'" class="mt-6" data-testid="pay-run-form">
         <Notice v-if="formError" kind="error" :message="formError" class="mb-4" />
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="text-sm font-medium" for="run-schedule">{{ t('payrollSchedule') }}</label>
             <select
@@ -891,6 +1045,20 @@ async function recalculate(): Promise<void> {
             >
               <option v-for="frequency in PAY_FREQUENCIES" :key="frequency" :value="frequency">
                 {{ frequencyLabel(frequency) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="run-bank">{{ t('payrollBankAccount') }}</label>
+            <select
+              id="run-bank"
+              v-model.number="bankAccountId"
+              data-testid="run-bank"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option value="">{{ t('payrollAccountNone') }}</option>
+              <option v-for="account in runBankAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
               </option>
             </select>
           </div>
@@ -956,51 +1124,129 @@ async function recalculate(): Promise<void> {
             <div
               v-for="(row, index) in rows"
               :key="row.contactId"
-              class="grid items-end gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-5"
+              class="rounded-lg border border-border bg-card p-3"
               :data-testid="`run-line-${index}`"
             >
-              <label class="inline-flex items-center gap-2 text-sm font-medium">
-                <input
-                  v-model="row.selected"
-                  type="checkbox"
-                  :data-testid="`line-selected-${index}`"
-                  :aria-label="t('payrollEmployeeSelected', { name: employeeName(row.contactId) })"
-                />
-                {{ employeeName(row.contactId) }}
-              </label>
-              <div>
-                <label class="text-sm" :for="`line-hours-${index}`">{{ t('payrollLineHours') }}</label>
-                <input
-                  :id="`line-hours-${index}`"
-                  v-model="row.hours"
-                  :data-testid="`line-hours-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                  type="text"
-                  inputmode="decimal"
-                  :disabled="!row.selected"
-                />
-              </div>
-              <div>
-                <label class="text-sm" :for="`line-pay-${index}`">
-                  {{ t('payrollLineRegularPay') }}
+              <div class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label class="inline-flex items-center gap-2 text-sm font-medium">
+                  <input
+                    v-model="row.selected"
+                    type="checkbox"
+                    :data-testid="`line-selected-${index}`"
+                    :aria-label="t('payrollEmployeeSelected', { name: employeeName(row.contactId) })"
+                  />
+                  {{ employeeName(row.contactId) }}
+                  <span v-if="row.payBasis === 'commission'" class="rounded-full bg-muted px-2 py-0.5 text-xs">
+                    {{ t('payrollPayTypeCommission') }}
+                  </span>
+                  <span v-else-if="row.payBasis === 'salary'" class="rounded-full bg-muted px-2 py-0.5 text-xs">
+                    {{ t('payrollPayTypeSalary') }}
+                  </span>
                 </label>
-                <input
-                  :id="`line-pay-${index}`"
-                  v-model="row.regularPay"
-                  :data-testid="`line-pay-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                  type="text"
-                  inputmode="decimal"
-                  :disabled="!row.selected"
-                />
+                <div v-if="row.payBasis !== 'salary' && row.payBasis !== 'commission'">
+                  <label class="text-sm" :for="`line-hours-${index}`">{{ t('payrollLineHours') }}</label>
+                  <input
+                    :id="`line-hours-${index}`"
+                    v-model="row.hours"
+                    :data-testid="`line-hours-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                    :disabled="!row.selected"
+                  />
+                </div>
+                <div>
+                  <label class="text-sm" :for="`line-pay-${index}`">
+                    {{ t('payrollLineRegularPay') }}
+                  </label>
+                  <input
+                    :id="`line-pay-${index}`"
+                    v-model="row.regularPay"
+                    :data-testid="`line-pay-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                    :disabled="!row.selected"
+                  />
+                </div>
+                <div class="flex items-end">
+                  <button
+                    v-if="row.selected"
+                    type="button"
+                    :data-testid="`add-earning-${index}`"
+                    class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+                    @click="addEarning(row)"
+                  >
+                    {{ t('payrollAddEarning') }}
+                  </button>
+                </div>
               </div>
-              <p class="text-xs text-muted-foreground">{{ t('payrollItemsHint') }}</p>
+              <ul v-if="row.selected && row.pulled?.length" class="mt-2 text-sm text-muted-foreground">
+                <li v-for="(earning, pulledIndex) in row.pulled" :key="pulledIndex">{{ earning.name }} · {{ earning.hours }} h</li>
+              </ul>
+              <div v-if="row.selected && row.earnings.length" class="mt-3 space-y-2">
+                <div
+                  v-for="(earning, earningIndex) in row.earnings"
+                  :key="earningIndex"
+                  class="flex flex-wrap items-end gap-2"
+                  :data-testid="`earning-row-${index}-${earningIndex}`"
+                >
+                  <div>
+                    <label class="text-sm" :for="`earning-code-${index}-${earningIndex}`">{{ t('payrollEarningType') }}</label>
+                    <select
+                      :id="`earning-code-${index}-${earningIndex}`"
+                      v-model="earning.code"
+                      :data-testid="`earning-code-${index}-${earningIndex}`"
+                      class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
+                    >
+                      <option v-if="!earningTypes.some((type) => type.code === earning.code)" :value="earning.code">{{ earning.saved?.name ?? earning.code }}</option>
+                      <option v-for="type in earningTypes" :key="type.code" :value="type.code">
+                        {{ type.label }}
+                      </option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="text-sm" :for="`earning-value-${index}-${earningIndex}`">
+                      {{ hourlyEarning(earning) ? t('payrollLineHours') : t('payrollRecurringAmount') }}
+                    </label>
+                    <input
+                      :id="`earning-value-${index}-${earningIndex}`"
+                      v-model="earning.value"
+                      :data-testid="`earning-value-${index}-${earningIndex}`"
+                      class="mt-1 w-32 rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                      :aria-label="t('payrollEarningValue')"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    :data-testid="`remove-earning-${index}-${earningIndex}`"
+                    class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+                    :aria-label="t('payrollRemoveEarning')"
+                    @click="removeEarning(row, earningIndex)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </template>
 
         <div class="mt-5 flex flex-wrap gap-2">
           <button
+            v-if="editMode"
+            type="button"
+            data-testid="save-pay-run"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy || !rows.length"
+            @click="saveEditedRun"
+          >
+            {{ t('payrollRecalculate') }}
+          </button>
+          <button
+            v-else
             type="button"
             data-testid="save-pay-run"
             class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
@@ -1065,6 +1311,14 @@ async function recalculate(): Promise<void> {
         </div>
 
         <div class="mt-6 flex flex-wrap gap-2">
+          <RouterLink
+            v-if="run.status === 'draft' || run.status === 'calculated'"
+            :to="{ name: 'pay-runs-edit', params: { company: slug, id: run.id } }"
+            data-testid="edit-run"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          >
+            {{ t('payrollEditRun') }}
+          </RouterLink>
           <button
             v-if="run.status === 'draft' || run.status === 'calculated'"
             type="button"

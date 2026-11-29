@@ -28,14 +28,37 @@ type PayrollRecurringItem struct {
 	AmountCents        Cents  `json:"amount_cents"`
 	PercentBP          int64  `json:"percent_bp"`
 	AnnualMaximumCents *Cents `json:"annual_maximum_cents"`
-	Taxable            *bool  `json:"taxable"`
-	PreTax             *bool  `json:"pre_tax"`
-	NetPayOnly         *bool  `json:"add_to_net_pay_only"`
-	BasesOnly          bool   `json:"add_to_bases_only"`
-	SubtractFromSalary bool   `json:"subtract_from_salary"`
-	ExpenseAccountID   int64  `json:"expense_account_id,omitempty"`
-	LiabilityAccountID int64  `json:"liability_account_id,omitempty"`
-	Active             bool   `json:"active"`
+	// Taxable/PreTax are the pre-US-split flags kept for stored rows and older
+	// callers. The form writes the federal/state pair below; either true means
+	// the generic calculator treats the line as taxable / pre-tax.
+	Taxable            *bool `json:"taxable"`
+	PreTax             *bool `json:"pre_tax"`
+	TaxableFederal     *bool `json:"taxable_federal,omitempty"`
+	TaxableProvincial  *bool `json:"taxable_provincial,omitempty"`
+	PreTaxFederal      *bool `json:"pre_tax_federal,omitempty"`
+	PreTaxProvincial   *bool `json:"pre_tax_provincial,omitempty"`
+	NetPayOnly         *bool `json:"add_to_net_pay_only"`
+	BasesOnly          bool  `json:"add_to_bases_only"`
+	SubtractFromSalary bool  `json:"subtract_from_salary"`
+	ExpenseAccountID   int64 `json:"expense_account_id,omitempty"`
+	LiabilityAccountID int64 `json:"liability_account_id,omitempty"`
+	Active             bool  `json:"active"`
+}
+
+// effectiveTaxable and effectivePreTax fold Laravel's federal/state checkbox
+// pair into the one generic withholding treatment this port calculates.
+func (i PayrollRecurringItem) effectiveTaxable(fallback bool) bool {
+	if i.TaxableFederal != nil || i.TaxableProvincial != nil {
+		return recurringFlag(i.TaxableFederal, false) || recurringFlag(i.TaxableProvincial, false)
+	}
+	return recurringFlag(i.Taxable, fallback)
+}
+
+func (i PayrollRecurringItem) effectivePreTax() bool {
+	if i.PreTaxFederal != nil || i.PreTaxProvincial != nil {
+		return recurringFlag(i.PreTaxFederal, false) || recurringFlag(i.PreTaxProvincial, false)
+	}
+	return recurringFlag(i.PreTax, false)
 }
 
 type PayrollRecurringAmount struct {
@@ -129,7 +152,13 @@ func (s *Service) SetPayrollRecurringItems(ctx context.Context, actor *access.Pr
 		if err != nil {
 			return err
 		}
+		stored := make(map[string]PayrollRecurringItem, len(existing))
 		for _, record := range existing {
+			var prior PayrollRecurringItem
+			if err := record.UnmarshalJSONField("data", &prior); err != nil {
+				return err
+			}
+			stored[record.GetString("kind")+"/"+record.GetString("code")] = prior
 			if err := app.Delete(record); err != nil {
 				return err
 			}
@@ -139,11 +168,17 @@ func (s *Service) SetPayrollRecurringItems(ctx context.Context, actor *access.Pr
 			return err
 		}
 		for _, item := range items {
-			for _, id := range []int64{item.ExpenseAccountID, item.LiabilityAccountID} {
-				if id > 0 {
-					if _, err := payrollAccountInTx(app, companyID, id, ""); err != nil {
-						return err
-					}
+			prior := stored[item.Kind+"/"+item.Code]
+			for _, relation := range []struct{ id, priorID int64 }{
+				{item.ExpenseAccountID, prior.ExpenseAccountID},
+				{item.LiabilityAccountID, prior.LiabilityAccountID},
+			} {
+				if relation.id == 0 {
+					continue
+				}
+				account, err := findCompanyAccount(app, tenant.Company.Id, relation.id)
+				if err != nil || account == nil || (!account.GetBool("is_active") && relation.id != relation.priorID) {
+					return fmt.Errorf("%w: select an active company account for the recurring payroll item", ErrInvalidDocument)
 				}
 			}
 			rec := core.NewRecord(col)
@@ -225,7 +260,7 @@ func recurringPayrollEarnings(items []PayrollRecurringItem, regular int64) ([]Pa
 		}
 		expenseAdvance := item.Type == "expense_advance"
 		net := recurringFlag(item.NetPayOnly, expenseAdvance || item.Code == "reimbursement")
-		taxable := recurringFlag(item.Taxable, !expenseAdvance)
+		taxable := item.effectiveTaxable(!expenseAdvance)
 		lines = append(lines, PayrollManualEarning{
 			PayrollManualEarningInput: PayrollManualEarningInput{Code: item.Code, Name: item.Name, AmountCents: amount, ExpenseAccountID: item.ExpenseAccountID},
 			Taxable:                   !net && taxable, BasesOnly: item.BasesOnly, NetPayOnly: net,
@@ -257,7 +292,7 @@ func calculatePayrollRecurringAmounts(app core.App, run, profile *core.Record, i
 		snapshot := PayrollRecurringAmount{Code: item.Code, Name: item.Name, AmountCents: amount, ExpenseAccountID: item.ExpenseAccountID,
 			LiabilityAccountID: item.LiabilityAccountID}
 		if item.Kind == "deduction" {
-			snapshot.ReducesTaxable = recurringFlag(item.PreTax, false)
+			snapshot.ReducesTaxable = item.effectivePreTax()
 			result.Voluntary += int64(amount)
 			if snapshot.ReducesTaxable {
 				result.PreTax += int64(amount)
@@ -267,7 +302,7 @@ func calculatePayrollRecurringAmounts(app core.App, run, profile *core.Record, i
 		}
 		result.EmployerCost += int64(amount)
 		result.Contributions = append(result.Contributions, snapshot)
-		if recurringFlag(item.Taxable, false) {
+		if item.effectiveTaxable(false) {
 			result.Earnings = append(result.Earnings, PayrollManualEarning{
 				PayrollManualEarningInput: PayrollManualEarningInput{Code: item.Code, Name: item.Name, AmountCents: amount},
 				Taxable:                   true, BasesOnly: true,

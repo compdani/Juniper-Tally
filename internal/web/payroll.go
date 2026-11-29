@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"mime"
 	"net/http"
@@ -31,7 +32,14 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return err
 		}
 		var input ledger.EmployeePayrollProfileInput
-		if err := decodeStrictJSON(e, &input); err != nil {
+		err = decodeStrictJSONWithFields(e, &input, func(raw map[string]json.RawMessage) {
+			for _, key := range []string{"annual_salary_cents", "hourly_rate_cents"} {
+				if _, present := raw[key]; present {
+					input.PayAmountsSet = true
+				}
+			}
+		})
+		if err != nil {
 			return err
 		}
 		res, err := service.SaveEmployeePayrollProfile(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
@@ -39,6 +47,13 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return documentAPIError(e, err)
 		}
 		return e.JSON(http.StatusOK, res)
+	})
+
+	r.GET(base+"/pay-run-earning-types", func(e *core.RequestEvent) error {
+		if _, err := authorizeSectionRoute(e, policy, auth.SectionPayroll); err != nil {
+			return err
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": ledger.PayRunEarningTypes()})
 	})
 
 	r.GET(base+"/pay-runs", func(e *core.RequestEvent) error {

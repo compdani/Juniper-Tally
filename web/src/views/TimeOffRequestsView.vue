@@ -17,6 +17,7 @@ import {
   type TimeOffRequest,
   type TimeOffRequestStatus,
 } from '@/payroll/api'
+import { timeOffRequestFormPayload } from '@/payroll/forms'
 
 const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
@@ -35,6 +36,7 @@ const busy = ref(false)
 const errorText = ref('')
 const statusText = ref('')
 const showForm = ref(false)
+const editingRequestId = ref<number | null>(null)
 const deciding = ref<TimeOffRequest | null>(null)
 const decideNote = ref('')
 const generateEntries = ref(true)
@@ -113,6 +115,7 @@ function policyName(id: number): string {
 }
 
 function openCreate(): void {
+  editingRequestId.value = null
   form.contact_id = ''
   form.time_off_policy_id = ''
   form.start_date = todayDateString()
@@ -122,21 +125,39 @@ function openCreate(): void {
   showForm.value = true
 }
 
+function openEditRequest(request: TimeOffRequest): void {
+  editingRequestId.value = request.id
+  form.contact_id = String(request.contact_id)
+  form.time_off_policy_id = String(request.time_off_policy_id)
+  form.start_date = request.start_date
+  form.end_date = request.end_date
+  form.hours_per_day = request.hours_per_day
+  form.note = request.employee_note
+  showForm.value = true
+}
+
 async function save(): Promise<void> {
   await perform(async () => {
     if (!form.contact_id || !form.time_off_policy_id || !form.start_date || !form.end_date) {
       errorText.value = t('timeOffRequiredRequest')
       return
     }
-    const saved = await api.saveTimeOffRequest(slug.value, {
+    const hours = Number(form.hours_per_day)
+    if (!Number.isFinite(hours) || hours < 0.25 || hours > 24) {
+      errorText.value = t('timeOffRequiredHoursPerDay')
+      return
+    }
+    const saved = await api.saveTimeOffRequest(slug.value, timeOffRequestFormPayload({
+      ...(editingRequestId.value ? { id: editingRequestId.value } : {}),
       contact_id: Number(form.contact_id),
       time_off_policy_id: Number(form.time_off_policy_id),
       start_date: form.start_date,
       end_date: form.end_date,
       hours_per_day: form.hours_per_day,
       note: form.note,
-    })
+    }))
     showForm.value = false
+    editingRequestId.value = null
     statusText.value = t('timeOffRequestSaved', { hours: saved.total_hours })
     await load()
   })
@@ -207,7 +228,7 @@ void load()
     </div>
 
     <div v-if="showForm" class="mt-6 rounded-lg border border-border bg-card p-4">
-      <h2 class="text-lg font-semibold">{{ t('timeOffNewRequest') }}</h2>
+      <h2 class="text-lg font-semibold">{{ editingRequestId ? t('timeOffEditRequest') : t('timeOffNewRequest') }}</h2>
       <div class="mt-4 grid gap-4 sm:grid-cols-2">
         <label class="text-sm">
           {{ t('payrollEmployee') }}
@@ -267,7 +288,18 @@ void load()
             <td class="px-4 py-2 whitespace-nowrap">{{ request.start_date }} → {{ request.end_date }}</td>
             <td class="px-4 py-2 text-right font-mono">{{ request.total_hours }}</td>
             <td class="px-4 py-2"><span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ statusLabels[request.status as TimeOffRequestStatus] ?? request.status }}</span></td>
-            <td class="px-4 py-2 text-right"><button type="button" class="text-sm underline" data-testid="review-time-off-request" @click="review(request)">{{ t('timeOffReview') }}</button></td>
+            <td class="px-4 py-2 text-right">
+              <button
+                v-if="request.status === 'pending' || request.status === 'manager_approved'"
+                type="button"
+                class="mr-3 text-sm underline"
+                :data-testid="`edit-time-off-request-${request.id}`"
+                @click="openEditRequest(request)"
+              >
+                {{ t('payrollEditRun') }}
+              </button>
+              <button type="button" class="text-sm underline" data-testid="review-time-off-request" @click="review(request)">{{ t('timeOffReview') }}</button>
+            </td>
           </tr>
         </tbody>
       </table>

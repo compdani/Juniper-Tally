@@ -99,6 +99,7 @@ type ExpenseInput struct {
 	Reference        string             `json:"reference,omitempty"`
 	ExpenseDate      string             `json:"expense_date"`
 	PayeeContactID   *int64             `json:"payee_contact_id,omitempty"`
+	NewPayeeName     string             `json:"new_payee_name,omitempty"`
 	PayeeName        string             `json:"payee_name,omitempty"`
 	Memo             string             `json:"memo,omitempty"`
 	CurrencyCode     string             `json:"currency_code,omitempty"`
@@ -517,10 +518,6 @@ func (s *Service) saveExpense(
 			return nil
 		}
 
-		if err := validateExpenseInputStandalone(input); err != nil {
-			return err
-		}
-
 		var existing *core.Record
 		if input.ID > 0 {
 			existing, err = findActiveExpenseByPublicID(txApp, tenant.Company.Id, input.ID)
@@ -534,6 +531,27 @@ func (s *Service) saveExpense(
 			if err != nil {
 				return err
 			}
+		}
+
+		if strings.TrimSpace(input.NewPayeeName) != "" {
+			var payeeID int64
+			if input.PayeeContactID != nil {
+				payeeID = *input.PayeeContactID
+			}
+			created, err := createDocumentPayeeInTx(txApp, tenant, actor, input.NewPayeeName, payeeID)
+			if err != nil {
+				return err
+			}
+			contactID := created.GetInt64("public_id")
+			input.PayeeContactID = &contactID
+			input.PayeeName = created.GetString("display_name")
+			if strings.TrimSpace(input.Memo) == "" {
+				input.Memo = created.GetString("account_no")
+			}
+		}
+
+		if err := validateExpenseInputStandalone(input); err != nil {
+			return err
 		}
 
 		saveIn := expenseSaveInput{
@@ -1206,7 +1224,7 @@ func canonicalExpenseSavePayload(in ExpenseInput) map[string]any {
 	if attachments == nil {
 		attachments = []int64{}
 	}
-	return map[string]any{
+	payload := map[string]any{
 		"id":                 in.ID,
 		"payment_account_id": in.PaymentAccountID,
 		"payment_method_id":  in.PaymentMethodID,
@@ -1220,6 +1238,10 @@ func canonicalExpenseSavePayload(in ExpenseInput) map[string]any {
 		"attachment_ids":     attachments,
 		"lines":              lines,
 	}
+	if in.NewPayeeName != "" {
+		payload["new_payee_name"] = in.NewPayeeName
+	}
+	return payload
 }
 
 func canonicalPostExpensePayload(in PostExpenseInput) map[string]any {

@@ -216,6 +216,9 @@ func (s *Service) SaveTimeOffRequest(ctx context.Context, actor *access.Principa
 		if err != nil {
 			return err
 		}
+		if !tenant.Principal.IsStaff() {
+			return access.ErrAudienceForbidden
+		}
 		policy, err := findCompanyRecordByPublicID(txApp, timeOffPoliciesCollection, tenant.Company.Id, input.TimeOffPolicyID)
 		if err != nil {
 			return err
@@ -861,7 +864,7 @@ func businessDays(start, end string) ([]string, error) {
 func parseTimeOffHoursPerDay(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	value, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 || value > 24 {
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0.25 || value > 24 {
 		return "", fmt.Errorf("%w: hours per day must be between 0.25 and 24", ErrInvalidDocument)
 	}
 	return strconv.FormatFloat(value, 'f', 2, 64), nil

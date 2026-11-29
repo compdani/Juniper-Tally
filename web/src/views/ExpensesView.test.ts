@@ -154,6 +154,21 @@ describe('ExpensesView', () => {
     })
   })
 
+  it('creates a payee typed in the new-payee field', async () => {
+    const fake = makeApi()
+    const wrapper = await mountAt('/acme/expenses/create', fake.api)
+    await wrapper.get('[data-testid="expense-new-payee-start"]').trigger('click')
+    await wrapper.get('[data-testid="expense-new-payee"]').setValue('One-off Payee')
+    await wrapper.get('[data-testid="line-account"]').setValue('20')
+    await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
+    await wrapper.get('[data-testid="save-draft"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.createExpense).toHaveBeenCalledWith('acme', expect.objectContaining({
+      new_payee_name: 'One-off Payee',
+    }), expect.any(String))
+  })
+
   it('saves a name-only draft with an explicit zero tax override', async () => {
     const fake = makeApi()
     const wrapper = await mountAt('/acme/expenses/create', fake.api)

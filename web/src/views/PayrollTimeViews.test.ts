@@ -379,6 +379,42 @@ describe('payroll time views', () => {
     expect(decideTimeOffRequest).toHaveBeenCalledWith('acme', 8, 'approve', '', true)
   })
 
+  it('reopens a pending request and saves the edited hours', async () => {
+    const saveTimeOffRequest = vi.fn(async () => request)
+    const api = {
+      listTimeOffRequests: vi.fn(async () => ({ items: [request] })),
+      timeEntryOptions: vi.fn(async () => ({
+        employees: [employee],
+        customers: [],
+        items: [],
+        classes: [],
+        locations: [],
+      })),
+      listTimeOffPolicies: vi.fn(async () => ({ items: [policy] })),
+      saveTimeOffRequest,
+      decideTimeOffRequest: vi.fn(),
+      timeOffBalanceProjection: vi.fn(),
+    } as never
+    const router = await routerFor('/acme/time-off-requests')
+    const wrapper = mount(TimeOffRequestsView, { props: { api }, global: { plugins: [router, i18n()] } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="edit-time-off-request-8"]').trigger('click')
+    await wrapper.get('[data-testid="request-policy"]').setValue('5')
+    const hoursInput = wrapper.findAll('input').find((input) => (input.element as HTMLInputElement).value === '8.00')
+    expect(hoursInput).toBeTruthy()
+    await hoursInput!.setValue('6')
+    await wrapper.get('[data-testid="request-save"]').trigger('click')
+    await flushPromises()
+
+    expect(saveTimeOffRequest).toHaveBeenCalledWith('acme', expect.objectContaining({
+      id: 8,
+      contact_id: 22,
+      time_off_policy_id: 5,
+      hours_per_day: '6',
+    }))
+  })
+
   it('renders the staff calendar month and opens a working day', async () => {
     const now = new Date()
     let dayNumber = 15

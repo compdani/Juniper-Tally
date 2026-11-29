@@ -176,6 +176,38 @@ describe('InvoicesView', () => {
     expect(wrapper.text()).toContain('being edited')
   })
 
+  it('creates a customer typed in the new-customer field in the same save', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
+
+    await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-new-customer"]').setValue('Fresh Customer')
+    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
+    await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('10.00')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="invoice-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    const payload = fake.createInvoice.mock.calls[0][1] as Record<string, unknown>
+    expect(payload.contact_id).toBe(0)
+    expect(payload.new_contact_name).toBe('Fresh Customer')
+  })
+
+  it('clears a typed customer when the user chooses an existing customer', async () => {
+    const { wrapper } = await mountView(makeFake(), '/acme/sales/invoices/create')
+    expect(wrapper.find('[data-testid="invoice-new-customer"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
+    await wrapper.get('[data-testid="invoice-new-customer"]').setValue('Discarded name')
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    expect(wrapper.find('[data-testid="invoice-new-customer-start"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('')
+    await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
+    expect((wrapper.get('[data-testid="invoice-new-customer"]').element as HTMLInputElement).value).toBe('')
+  })
+
   it('creates an invoice with terms, sales rep, dimensions and per-line discounts', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')

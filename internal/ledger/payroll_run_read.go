@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 )
@@ -35,6 +36,7 @@ func payrollRunResult(app core.App, run *core.Record) (PayRunResult, error) {
 		Status: run.GetString("status"), GrossCents: Cents(run.GetInt64("gross_cents")),
 		EmployeeDeductionsCents: Cents(run.GetInt64("employee_deductions_cents")),
 		NetCents:                Cents(run.GetInt64("net_cents")), EmployerContributionsCents: Cents(run.GetInt64("employer_contributions_cents")),
+		BankAccountID:  lookupRecordPublicID(app, access.CollectionAccounts, run.GetString("bank_account")),
 		JournalEntryID: lookupRecordPublicID(app, CollectionJournalEntries, run.GetString("journal_entry")),
 		Items:          make([]PayRunItemResult, 0, len(items)),
 	}
@@ -54,7 +56,8 @@ func payrollRunResult(app core.App, run *core.Record) (PayRunResult, error) {
 		if err := i.UnmarshalJSONField("recurring_contributions", &contributions); err != nil {
 			return PayRunResult{}, err
 		}
-		result.Items = append(result.Items, PayRunItemResult{
+		item := PayRunItemResult{
+			PayBasis:                   i.GetString("pay_basis"),
 			TaxWithheldCents:           Cents(i.GetInt64("tax_withheld_cents")),
 			EmployerTaxCents:           Cents(i.GetInt64("employer_tax_cents")),
 			EmployeeDeductionsCents:    Cents(i.GetInt64("employee_deductions_cents")),
@@ -70,7 +73,16 @@ func payrollRunResult(app core.App, run *core.Record) (PayRunResult, error) {
 			RecurringEarnings:      recurring,
 			RecurringDeductions:    deductions,
 			RecurringContributions: contributions,
-		})
+		}
+		if profile, err := app.FindFirstRecordByFilter(CollectionEmployeePayrollProfiles,
+			"company = {:company} && contact = {:contact}",
+			dbx.Params{"company": i.GetString("company"), "contact": i.GetString("contact")}); err == nil {
+			if item.PayBasis == "" {
+				item.PayBasis = profile.GetString("pay_type")
+			}
+			item.DefaultHours = profile.GetString("default_hours_per_period")
+		}
+		result.Items = append(result.Items, item)
 	}
 	return result, nil
 }

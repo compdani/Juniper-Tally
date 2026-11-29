@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -131,6 +132,7 @@ const lastPayment = ref<{ company: string; id: number }>()
 
 const formOpen = ref(false)
 const formVendor = ref<number | null>(null)
+const formNewVendor = ref('')
 const formNumber = ref('')
 const formReference = ref('')
 const formDate = ref(todayDateString())
@@ -429,6 +431,8 @@ const formTotals = computed(() => {
 function populateForm(bill: BillResult): void {
   editingBill.value = bill
   formVendor.value = bill.contact_id
+  formNewVendor.value = ''
+
   formNumber.value = bill.bill_no ?? ''
   formReference.value = bill.vendor_reference ?? ''
   formDate.value = bill.bill_date
@@ -454,6 +458,7 @@ function populateForm(bill: BillResult): void {
 function openCreate(): void {
   editingBill.value = null
   formVendor.value = null
+  formNewVendor.value = ''
   formNumber.value = ''
   formReference.value = ''
   formDate.value = todayDateString()
@@ -582,6 +587,7 @@ function buildPayload(): BillWritePayload | null {
   formError.value = ''
   const built = buildBillPayload({
     contact_id: formVendor.value,
+    new_contact_name: formNewVendor.value,
     bill_no: formNumber.value,
     vendor_reference: formReference.value,
     bill_date: formDate.value,
@@ -928,6 +934,12 @@ onMounted(loadInitial)
             </option>
           </select>
         </div>
+        <NewContactField
+          v-model="formNewVendor" :selected="formVendor"
+          :label="t('newVendorName')"
+          testid="bill-new-vendor"
+          :placeholder="t('newVendorPlaceholder')"
+        />
         <div>
           <label class="text-sm font-medium" for="bill-number">{{ t('billsNumber') }}</label>
           <input

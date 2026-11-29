@@ -116,6 +116,8 @@ func (m *remapper) changeRow(t table, r row) error {
 	oldAccount := asString(r["account"])
 	r["id"] = m.ids[t.name][oldID]
 	for _, f := range t.columns {
+		// Native relations, including pay run wage snapshots, are declared in
+		// the backup schema. Optional fields absent from an older backup stay empty.
 		if strings.HasPrefix(f.kind, "r/") {
 			parts := strings.Split(f.kind, "/")
 			id, err := m.record(parts[1], asString(r[f.name]), f.name == "company" || t.name == "budget_lines" && f.name == "budget")

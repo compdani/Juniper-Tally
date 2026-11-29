@@ -14,6 +14,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
@@ -125,6 +126,7 @@ interface LineState {
 
 const form = reactive({
   contactId: 0,
+  newContactName: '',
   name: '',
   memo: '',
   vendorReference: '',
@@ -170,6 +172,7 @@ function emptyLine(): LineState {
 
 function resetForm(): void {
   form.contactId = 0
+  form.newContactName = ''
   form.name = ''
   form.memo = ''
   form.vendorReference = ''
@@ -187,6 +190,7 @@ function resetForm(): void {
 
 function fillForm(record: RecurringDocument): void {
   form.contactId = record.contact_id
+  form.newContactName = ''
   form.name = record.name
   form.memo = record.memo
   form.vendorReference = record.vendor_reference ?? ''
@@ -571,7 +575,7 @@ function applyAccount(index: number): void {
 }
 
 function validate(): string {
-  if (!form.contactId) {
+  if (!form.contactId && !form.newContactName.trim()) {
     return t(kind.value === 'bill' ? 'recurringDocumentsVendorRequired' : 'recurringDocumentsCustomerRequired')
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate)) {
@@ -609,6 +613,7 @@ function buildPayload(extra: Partial<RecurringDocumentInput> = {}): RecurringDoc
     name: form.name.trim(),
     memo: form.memo.trim(),
     contact_id: form.contactId,
+    ...(form.newContactName.trim() ? { new_contact_name: form.newContactName.trim() } : {}),
     automation_mode: kind.value === 'bill' ? 'draft' : form.automationMode,
     frequency: form.frequency,
     day_anchor: form.frequency === 'weekly' ? 'day_of_month' : form.dayAnchor,
@@ -997,6 +1002,12 @@ watch(
               </option>
             </select>
           </label>
+          <NewContactField
+            v-model="form.newContactName" :selected="form.contactId"
+            :label="kind === 'bill' ? t('newVendorName') : t('newCustomerName')"
+            testid="recurring-new-contact"
+            :placeholder="kind === 'bill' ? t('newVendorPlaceholder') : t('newCustomerPlaceholder')"
+          />
           <label class="text-sm font-medium">
             {{ t('recurringDocumentsName') }}
             <input

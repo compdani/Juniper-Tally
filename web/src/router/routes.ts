@@ -852,15 +852,11 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'payrollRunsHeading' },
   },
   {
-    // Laravel edits a draft through the form; the ported detail screen holds
-    // the calculated preview and the recalculate action.
+    // Laravel edits a draft through the same form; the ported view reloads the
+    // run lines and recalculates on save.
     path: '/:company/pay-runs/:id/edit',
     name: 'pay-runs-edit',
-    redirect: (to) => ({
-      name: 'pay-runs-show',
-      params: { company: to.params.company, id: to.params.id },
-      query: to.query,
-    }),
+    component: PayRunsView,
     meta: { audience: 'staff', title: 'payrollRunsHeading' },
   },
   {

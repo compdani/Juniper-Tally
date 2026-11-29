@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,6 +103,7 @@ type V1JournalLineInput struct {
 	CreditCents        Cents  `json:"credit_cents"`
 	Memo               string `json:"memo"`
 	ContactID          int64  `json:"contact_id"`
+	NewContactName     string `json:"new_contact_name,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id"`
 	ClassID            int64  `json:"class_id,omitempty"`
 	LocationID         int64  `json:"location_id,omitempty"`
@@ -250,6 +252,11 @@ func (s *Service) v1CreateInTx(txApp core.App, actor *access.Principal, companyI
 	if found {
 		replayed.Replayed = true
 		return replayed, nil
+	}
+
+	input, err = resolveJournalNewContacts(txApp, tenant, actor, input)
+	if err != nil {
+		return Result{}, err
 	}
 
 	entryDate, entryNo, resolvedLines, accountsByPublicID, err := validateAndResolveV1Save(txApp, tenant, input)
@@ -413,6 +420,11 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 	}
 	if currentRevision >= MaxSafeCents {
 		return Result{}, fmt.Errorf("journal entry revision overflow: %w", ErrAmountRange)
+	}
+
+	input, err = resolveJournalNewContacts(txApp, tenant, actor, input)
+	if err != nil {
+		return Result{}, err
 	}
 
 	newDate, requestedEntryNo, resolvedLines, newAccountsByPublicID, err := validateAndResolveV1Save(txApp, tenant, input)
@@ -965,6 +977,30 @@ type v1ResolvedLine struct {
 	fundRecordID       string
 	derived            bool
 	origIndex          int
+}
+
+// resolveJournalNewContacts mints any contact typed into a journal line's
+// AR/AP picker before validation, inside the entry's transaction. Lines with
+// no amount or a non-control account are left for the normal validator to
+// reject, so a failed save never leaves a contact behind.
+func resolveJournalNewContacts(txApp core.App, tenant *access.AuthorizedTenant, actor *access.Principal, input V1JournalSaveInput) (V1JournalSaveInput, error) {
+	input.Lines = slices.Clone(input.Lines)
+	for i := range input.Lines {
+		line := &input.Lines[i]
+		role, err := newDocumentLineContactRole(txApp, tenant, line.AccountID, line.ContactID, line.NewContactName)
+		if err != nil {
+			return input, err
+		}
+		if role == nil || (line.DebitCents == 0 && line.CreditCents == 0 && line.ForeignDebitCents == 0 && line.ForeignCreditCents == 0) {
+			continue
+		}
+		contact, err := createDocumentContactInTx(txApp, tenant, actor, line.NewContactName, line.ContactID, *role)
+		if err != nil {
+			return input, err
+		}
+		line.ContactID = contact.GetInt64("public_id")
+	}
+	return input, nil
 }
 
 func validateAndResolveV1Save(

@@ -28,6 +28,7 @@ var bankingAuthOptions = access.CompanyAuthOptions{
 type BankingLineInput struct {
 	AccountID      int64  `json:"account_id"`
 	ContactID      int64  `json:"contact_id,omitempty"`
+	NewContactName string `json:"new_contact_name,omitempty"`
 	Description    string `json:"description"`
 	AmountCents    Cents  `json:"amount_cents"`
 	TaxCents       Cents  `json:"tax_cents,omitempty"`
@@ -61,6 +62,7 @@ type DepositResult struct {
 type ChequeInput struct {
 	BankAccountID  int64              `json:"bank_account_id"`
 	PayeeContactID int64              `json:"payee_contact_id,omitempty"`
+	NewPayeeName   string             `json:"new_payee_name,omitempty"`
 	PayeeName      string             `json:"payee_name"`
 	ChequeNo       string             `json:"cheque_no"`
 	ChequeDate     string             `json:"cheque_date"`
@@ -399,6 +401,17 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		}
 		var payeeContactID string
 		payeeName := strings.TrimSpace(input.PayeeName)
+		if strings.TrimSpace(input.NewPayeeName) != "" {
+			created, err := createDocumentPayeeInTx(txApp, tenant, actor, input.NewPayeeName, input.PayeeContactID)
+			if err != nil {
+				return err
+			}
+			input.PayeeContactID = created.GetInt64("public_id")
+			payeeName = created.GetString("display_name")
+			if strings.TrimSpace(input.Memo) == "" {
+				input.Memo = created.GetString("account_no")
+			}
+		}
 		if input.PayeeContactID > 0 {
 			cRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.PayeeContactID)
 			if err != nil {
@@ -425,6 +438,18 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 			if err != nil || acc == nil {
 				return fmt.Errorf("%w: cheque line %d account %d not found", ErrInvalidDocument, i+1, ln.AccountID)
 			}
+			role, err := newDocumentLineContactRole(txApp, tenant, ln.AccountID, ln.ContactID, ln.NewContactName)
+			if err != nil {
+				return err
+			}
+			if role != nil {
+				created, err := createDocumentContactInTx(txApp, tenant, actor, ln.NewContactName, ln.ContactID, *role)
+				if err != nil {
+					return err
+				}
+				ln.ContactID = created.GetInt64("public_id")
+			}
+
 			var contactID string
 			if ln.ContactID > 0 {
 				cRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, ln.ContactID)

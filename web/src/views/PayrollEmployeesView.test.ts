@@ -56,6 +56,9 @@ function profile(overrides: Partial<EmployeePayrollProfileDetail> = {}): Employe
     pay_frequency: 'monthly',
     pay_type: 'hourly',
     rate_cents: 3250,
+    annual_salary_cents: 0,
+    hourly_rate_cents: 3250,
+    default_hours_per_period: '80',
     vacation_rate_bps: 600,
     has_tax_id: true,
     active: true,
@@ -109,6 +112,9 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
     pay_frequency: 'monthly',
     pay_type: 'hourly',
     rate_cents: 3250,
+    annual_salary_cents: 0,
+    hourly_rate_cents: 3250,
+    default_hours_per_period: '80',
     vacation_rate_bps: 600,
     has_tax_id: true,
     active: true,
@@ -119,6 +125,9 @@ function makeFake(options: { hasProfile?: boolean } = {}) {
     time_off_policies: [
       { id: 5, record_id: 'policyrecord0001', name: 'Vacation', code: 'vacation_hours', category: 'vacation', unit: 'hours', accrual_method: 'manual', rate_hours: '0.00', rate_bp: 0, annual_cap_hours: null, annual_cap_cents: null, carryover_max_hours: null, carryover_max_cents: null, paid: true, is_default: false, is_active: true },
     ],
+    classes: [], locations: [], payroll_schedules: [], wage_expense_accounts: [],
+    expense_accounts: [{ id: 40, code: '5000', name: 'Wages expense' }],
+    liability_accounts: [{ id: 50, code: '2100', name: 'Payroll payable' }],
   }))
 
   const api = {
@@ -238,7 +247,7 @@ describe('PayrollEmployeesView', () => {
 
     expect(fake.getEmployeeProfile).toHaveBeenCalledWith('acme', 22)
     expect(fake.listPayrollRecurringItems).toHaveBeenCalledWith('acme', 22)
-    expect((wrapper.get('[data-testid="profile-rate"]').element as HTMLInputElement).value).toBe(
+    expect((wrapper.get('[data-testid="profile-hourly-rate"]').element as HTMLInputElement).value).toBe(
       '32.50',
     )
     expect(
@@ -285,9 +294,11 @@ describe('PayrollEmployeesView', () => {
     const { wrapper } = await mountView(fake, '/acme/payroll/employees/22/setup')
 
     expect(wrapper.find('[data-testid="recurring-empty"]').exists()).toBe(true)
-    expect((wrapper.get('[data-testid="profile-rate"]').element as HTMLInputElement).value).toBe('')
+    await wrapper.get('[data-testid="profile-pay-type"]').setValue('hourly')
+    await flushPromises()
+    expect((wrapper.get('[data-testid="profile-hourly-rate"]').element as HTMLInputElement).value).toBe('')
 
-    await wrapper.get('[data-testid="profile-rate"]').setValue('4000.00')
+    await wrapper.get('[data-testid="profile-hourly-rate"]').setValue('4000.00')
     await wrapper.get('[data-testid="profile-vacation"]').setValue('4')
     await wrapper.get('[data-testid="add-recurring"]').trigger('click')
     await wrapper.get('[data-testid="recurring-kind-0"]').setValue('deduction')

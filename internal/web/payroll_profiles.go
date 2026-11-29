@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -25,6 +26,9 @@ type employeePayrollProfileView struct {
 	PayFrequency                string                                 `json:"pay_frequency"`
 	PayType                     string                                 `json:"pay_type"`
 	RateCents                   int64                                  `json:"rate_cents"`
+	AnnualSalaryCents           int64                                  `json:"annual_salary_cents"`
+	HourlyRateCents             int64                                  `json:"hourly_rate_cents"`
+	DefaultHoursPerPeriod       string                                 `json:"default_hours_per_period"`
 	VacationRateBps             int                                    `json:"vacation_rate_bps"`
 	HasTaxID                    bool                                   `json:"has_tax_id"`
 	Active                      bool                                   `json:"active"`
@@ -32,6 +36,12 @@ type employeePayrollProfileView struct {
 	DateOfBirth                 string                                 `json:"date_of_birth,omitempty"`
 	HireDate                    string                                 `json:"hire_date"`
 	TerminationDate             string                                 `json:"termination_date,omitempty"`
+	OpeningBalancesAsOf         string                                 `json:"opening_balances_as_of"`
+	OpeningGrossCents           int64                                  `json:"opening_gross_cents"`
+	OpeningTaxWithheldCents     int64                                  `json:"opening_tax_withheld_cents"`
+	OpeningEmployeeDeductions   int64                                  `json:"opening_employee_deductions_cents"`
+	OpeningNetPayCents          int64                                  `json:"opening_net_pay_cents"`
+	OpeningEmployerContribCents int64                                  `json:"opening_employer_contributions_cents"`
 	EmployeeID                  string                                 `json:"employee_id"`
 	JobTitle                    string                                 `json:"job_title"`
 	ClassID                     int64                                  `json:"class_id,omitempty"`
@@ -43,6 +53,21 @@ type employeePayrollProfileView struct {
 	BankedOvertimeMultiplierBP  *int64                                 `json:"banked_overtime_multiplier_bp,omitempty"`
 	ApproverUserID              string                                 `json:"approver_user_id,omitempty"`
 	TimeOffPolicies             []ledger.TimeOffPolicyAssignmentResult `json:"time_off_policies"`
+	TimeOffBalances             []payrollAccrualBalanceView            `json:"time_off_balances"`
+}
+
+// payrollAccrualBalanceView is the read-only current-balances table Laravel
+// renders on the employee setup page. Hours are in hundredths of an hour and
+// dollars in cents; the Vue view applies Laravel's dollar-vs-hours heuristic.
+type payrollAccrualBalanceView struct {
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	BalanceHours    string `json:"balance_hours"`
+	AccruedYTDHrs   string `json:"accrued_ytd_hours"`
+	UsedYTDHrs      string `json:"used_ytd_hours"`
+	BalanceCents    int64  `json:"balance_cents"`
+	AccruedYTDCents int64  `json:"accrued_ytd_cents"`
+	UsedYTDCents    int64  `json:"used_ytd_cents"`
 }
 
 // payrollProfileOption is one company member selectable as the designated
@@ -54,17 +79,30 @@ type payrollProfileOption struct {
 }
 
 type payrollProfilePick struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	IsActive bool   `json:"is_active"`
 }
 
 type payrollProfileOptions struct {
-	Members   []payrollProfileOption       `json:"members"`
-	Policies  []ledger.TimeOffPolicyResult `json:"time_off_policies"`
-	Classes   []payrollProfilePick         `json:"classes"`
-	Locations []payrollProfilePick         `json:"locations"`
-	Schedules []payrollProfilePick         `json:"payroll_schedules"`
-	Accounts  []payrollProfilePick         `json:"wage_expense_accounts"`
+	Members           []payrollProfileOption       `json:"members"`
+	Policies          []ledger.TimeOffPolicyResult `json:"time_off_policies"`
+	Classes           []payrollProfilePick         `json:"classes"`
+	Locations         []payrollProfilePick         `json:"locations"`
+	Schedules         []payrollProfilePick         `json:"payroll_schedules"`
+	Accounts          []payrollProfilePick         `json:"wage_expense_accounts"`
+	ExpenseAccounts   []payrollAccountOption       `json:"expense_accounts"`
+	LiabilityAccounts []payrollAccountOption       `json:"liability_accounts"`
+}
+
+// payrollAccountOption is one posting account the employee profile and its
+// recurring items may pick, loaded under the Payroll gate the same way the
+// Laravel form's expenseAccounts()/liabilityAccounts() queries run.
+type payrollAccountOption struct {
+	ID       int64  `json:"id"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	IsActive bool   `json:"is_active"`
 }
 
 func registerPayrollProfileReadRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, base string) {
@@ -81,43 +119,46 @@ func registerPayrollProfileReadRoutes(r *router.Router[*core.RequestEvent], poli
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		active := make([]ledger.TimeOffPolicyResult, 0, len(policies))
-		for _, item := range policies {
-			if item.IsActive {
-				active = append(active, item)
-			}
-		}
 		picks := func(collection, filter, order string) ([]payrollProfilePick, error) {
-			records, err := e.App.FindRecordsByFilter(collection, "company = {:company} && "+filter, order, 0, 0,
+			records, err := e.App.FindRecordsByFilter(collection, "company = {:company}"+filter, order, 0, 0,
 				dbx.Params{"company": tenant.Company.Id})
 			if err != nil {
 				return nil, err
 			}
 			out := make([]payrollProfilePick, 0, len(records))
 			for _, record := range records {
-				out = append(out, payrollProfilePick{ID: record.GetInt64("public_id"), Name: record.GetString("name")})
+				out = append(out, payrollProfilePick{ID: record.GetInt64("public_id"), Name: record.GetString("name"), IsActive: record.GetBool("is_active")})
 			}
 			return out, nil
 		}
-		classes, err := picks(ledger.CollectionClassifications, "is_active = true", "name")
+		classes, err := picks(ledger.CollectionClassifications, "", "name")
 		if err != nil {
 			return e.InternalServerError("Couldn't load classes.", err)
 		}
-		locations, err := picks(ledger.CollectionLocations, "is_active = true", "name")
+		locations, err := picks(ledger.CollectionLocations, "", "name")
 		if err != nil {
 			return e.InternalServerError("Couldn't load locations.", err)
 		}
-		schedules, err := picks(ledger.CollectionPayrollSchedules, "is_active = true", "name")
+		schedules, err := picks(ledger.CollectionPayrollSchedules, "", "name")
 		if err != nil {
 			return e.InternalServerError("Couldn't load pay schedules.", err)
 		}
-		accounts, err := picks(ledger.CollectionAccounts, "is_active = true && type = 'expense' && deleted_at = ''", "code,name")
+		accounts, err := picks(ledger.CollectionAccounts, " && type = 'expense' && deleted_at = ''", "code,name")
 		if err != nil {
 			return e.InternalServerError("Couldn't load expense accounts.", err)
 		}
+		expense, err := payrollProfileAccounts(e.App, tenant.Company.Id, []string{"expense"})
+		if err != nil {
+			return e.InternalServerError("Couldn't load expense accounts.", err)
+		}
+		liability, err := payrollProfileAccounts(e.App, tenant.Company.Id,
+			[]string{"current_liability", "other_liability", "long_term_liability"})
+		if err != nil {
+			return e.InternalServerError("Couldn't load liability accounts.", err)
+		}
 		return e.JSON(http.StatusOK, payrollProfileOptions{
-			Members: members, Policies: active, Classes: classes, Locations: locations,
-			Schedules: schedules, Accounts: accounts,
+			Members: members, Policies: policies, Classes: classes, Locations: locations,
+			Schedules: schedules, Accounts: accounts, ExpenseAccounts: expense, LiabilityAccounts: liability,
 		})
 	})
 
@@ -176,6 +217,9 @@ func payrollProfileView(app core.App, companyID string, record *core.Record) emp
 		PayFrequency:                record.GetString("pay_frequency"),
 		PayType:                     record.GetString("pay_type"),
 		RateCents:                   record.GetInt64("rate_cents"),
+		AnnualSalaryCents:           record.GetInt64("annual_salary_cents"),
+		HourlyRateCents:             record.GetInt64("hourly_rate_cents"),
+		DefaultHoursPerPeriod:       record.GetString("default_hours_per_period"),
 		VacationRateBps:             record.GetInt("vacation_rate_bps"),
 		HasTaxID:                    record.GetString("tax_id_encrypted") != "",
 		Active:                      record.GetBool("is_active"),
@@ -183,12 +227,18 @@ func payrollProfileView(app core.App, companyID string, record *core.Record) emp
 		DateOfBirth:                 record.GetString("date_of_birth"),
 		HireDate:                    record.GetString("hire_date"),
 		TerminationDate:             record.GetString("termination_date"),
+		OpeningBalancesAsOf:         record.GetString("opening_balances_as_of"),
+		OpeningGrossCents:           record.GetInt64("opening_gross_cents"),
+		OpeningTaxWithheldCents:     record.GetInt64("opening_tax_withheld_cents"),
+		OpeningEmployeeDeductions:   record.GetInt64("opening_employee_deductions_cents"),
+		OpeningNetPayCents:          record.GetInt64("opening_net_pay_cents"),
+		OpeningEmployerContribCents: record.GetInt64("opening_employer_contributions_cents"),
 		EmployeeID:                  record.GetString("employee_id"),
 		JobTitle:                    record.GetString("job_title"),
-		ClassID:                     relationPublicID(app, ledger.CollectionClassifications, record.GetString("class")),
-		LocationID:                  relationPublicID(app, ledger.CollectionLocations, record.GetString("location")),
-		PayrollScheduleID:           relationPublicID(app, ledger.CollectionPayrollSchedules, record.GetString("payroll_schedule")),
-		WageExpenseAccountID:        relationPublicID(app, ledger.CollectionAccounts, record.GetString("wage_expense_account")),
+		ClassID:                     relationPublicIDForCompany(app, companyID, ledger.CollectionClassifications, record.GetString("class")),
+		LocationID:                  relationPublicIDForCompany(app, companyID, ledger.CollectionLocations, record.GetString("location")),
+		PayrollScheduleID:           relationPublicIDForCompany(app, companyID, ledger.CollectionPayrollSchedules, record.GetString("payroll_schedule")),
+		WageExpenseAccountID:        relationPublicIDForCompany(app, companyID, ledger.CollectionAccounts, record.GetString("wage_expense_account")),
 		BankedOvertimeEnabled:       record.GetBool("banked_overtime_enabled"),
 		BankedOvertimeAgreementDate: record.GetString("banked_overtime_agreement_date"),
 		BankedOvertimeMultiplierBP:  optionalPayrollInt(record, "banked_overtime_multiplier_bp"),
@@ -198,7 +248,28 @@ func payrollProfileView(app core.App, companyID string, record *core.Record) emp
 	if assignments, err := ledger.EmployeeTimeOffPolicyAssignments(app, companyID, record.Id); err == nil {
 		view.TimeOffPolicies = assignments
 	}
+	if balances, err := app.FindRecordsByFilter("employee_accrual_balances",
+		"company = {:company} && profile = {:profile}", "name", 0, 0,
+		dbx.Params{"company": companyID, "profile": record.Id}); err == nil {
+		view.TimeOffBalances = make([]payrollAccrualBalanceView, 0, len(balances))
+		for _, balance := range balances {
+			view.TimeOffBalances = append(view.TimeOffBalances, payrollAccrualBalanceView{
+				Code:            balance.GetString("code"),
+				Name:            balance.GetString("name"),
+				BalanceHours:    payrollHundredthsString(balance.GetInt64("balance_hundredths")),
+				AccruedYTDHrs:   payrollHundredthsString(balance.GetInt64("accrued_ytd_hundredths")),
+				UsedYTDHrs:      payrollHundredthsString(balance.GetInt64("used_ytd_hundredths")),
+				BalanceCents:    balance.GetInt64("balance_cents"),
+				AccruedYTDCents: balance.GetInt64("accrued_ytd_cents"),
+				UsedYTDCents:    balance.GetInt64("used_ytd_cents"),
+			})
+		}
+	}
 	return view
+}
+
+func payrollHundredthsString(value int64) string {
+	return strconv.FormatFloat(float64(value)/100, 'f', -1, 64)
 }
 
 // payrollApproverOptions lists live company members for the approver picker,
@@ -223,6 +294,30 @@ func payrollApproverOptions(app core.App, companyID string) ([]payrollProfileOpt
 			return out[i].Email < out[j].Email
 		}
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func payrollProfileAccounts(app core.App, companyID string, subtypes []string) ([]payrollAccountOption, error) {
+	out := make([]payrollAccountOption, 0)
+	for _, subtype := range subtypes {
+		records, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
+			"company = {:company} && subtype = {:subtype} && deleted_at = ''",
+			"code", 0, 0, dbx.Params{"company": companyID, "subtype": subtype})
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range records {
+			out = append(out, payrollAccountOption{
+				ID: record.GetInt64("public_id"), Code: record.GetString("code"), Name: record.GetString("name"), IsActive: record.GetBool("is_active"),
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Code == out[j].Code {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Code < out[j].Code
 	})
 	return out, nil
 }

@@ -86,6 +86,7 @@ func (s *Service) requireReimbursementAccess(txApp core.App, tenant *access.Auth
 type BillInput struct {
 	ID              int64               `json:"id"`
 	ContactID       int64               `json:"contact_id"`
+	NewContactName  string              `json:"new_contact_name,omitempty"`
 	BillType        string              `json:"bill_type"`
 	BillNo          string              `json:"bill_no"`
 	VendorReference string              `json:"vendor_reference"`
@@ -250,17 +251,6 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 			return fmt.Errorf("%w: at least one bill line is required", ErrInvalidDocument)
 		}
 
-		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
-		if err != nil {
-			return err
-		}
-		if billType == "vendor" && !contactRec.GetBool("is_vendor") {
-			return fmt.Errorf("%w: contact %d is not a vendor", ErrInvalidDocument, input.ContactID)
-		}
-		if billType == "employee_reimbursement" && !contactRec.GetBool("is_employee") {
-			return fmt.Errorf("%w: contact %d is not an employee", ErrInvalidDocument, input.ContactID)
-		}
-
 		var rec *core.Record
 		var existingDraft *core.Record
 		var pubID int64
@@ -293,6 +283,28 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 			if billNo == "" {
 				billNo = rec.GetString("bill_no")
 			}
+		}
+
+		if strings.TrimSpace(input.NewContactName) != "" {
+			if billType != "vendor" {
+				return fmt.Errorf("%w: inline vendors are available on vendor bills", ErrInvalidDocument)
+			}
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactVendor)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
+		}
+
+		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
+		if err != nil {
+			return err
+		}
+		if billType == "vendor" && !contactRec.GetBool("is_vendor") {
+			return fmt.Errorf("%w: contact %d is not a vendor", ErrInvalidDocument, input.ContactID)
+		}
+		if billType == "employee_reimbursement" && !contactRec.GetBool("is_employee") {
+			return fmt.Errorf("%w: contact %d is not an employee", ErrInvalidDocument, input.ContactID)
 		}
 
 		storedCurrency, storedRate, effectiveCurrency, _, err := resolveBillCurrencyOnSave(

@@ -39,6 +39,7 @@ type SalesReceiptLineResult struct {
 type SalesReceiptInput struct {
 	ID                 int64                   `json:"id,omitempty"`
 	ContactID          int64                   `json:"contact_id,omitempty"`
+	NewContactName     string                  `json:"new_contact_name,omitempty"`
 	SalesReceiptNo     string                  `json:"sales_receipt_no"`
 	ReceiptDate        string                  `json:"receipt_date"`
 	DepositToAccountID int64                   `json:"deposit_to_account_id"`
@@ -85,6 +86,20 @@ func (s *Service) SaveSalesReceipt(ctx context.Context, actor *access.Principal,
 		if err != nil || deposit == nil || !isSalesReceiptDepositAccount(deposit) {
 			return nil, fmt.Errorf("%w: select a bank or Undeposited Funds account", ErrInvalidDocument)
 		}
+		var record *core.Record
+		if input.ID != 0 {
+			record, err = salesReceiptForSave(app, company, nil, input)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			created, err := createDocumentContactInTx(app, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return nil, err
+			}
+			input.ContactID = created.GetInt64("public_id")
+		}
 		var contact *core.Record
 		if input.ContactID != 0 {
 			contact, err = findCompanyContactByPublicID(app, company.Id, input.ContactID)
@@ -103,9 +118,11 @@ func (s *Service) SaveSalesReceipt(ctx context.Context, actor *access.Principal,
 		if err != nil {
 			return nil, err
 		}
-		record, err := salesReceiptForSave(app, company, contact, input)
-		if err != nil {
-			return nil, err
+		if record == nil {
+			record, err = salesReceiptForSave(app, company, contact, input)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if !deposit.GetBool("is_active") && deposit.Id != record.GetString("deposit_to_account") {
 			return nil, fmt.Errorf("%w: select an active deposit account", ErrInvalidDocument)

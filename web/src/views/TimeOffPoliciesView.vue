@@ -2,7 +2,6 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { parseDecimalToCents } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
@@ -16,6 +15,7 @@ import {
   type TimeOffPolicy,
   type TimeOffUnit,
 } from '@/payroll/api'
+import { timeOffPolicyPayload } from '@/payroll/forms'
 
 const props = defineProps<{ api?: PayrollApi; locks?: EditLocksApi }>()
 const api = props.api ?? payrollApi
@@ -160,65 +160,27 @@ async function save(): Promise<void> {
       errorText.value = t('timeOffRequiredPolicyName')
       return
     }
-    const rate = Number(form.rate || 0)
-    let rateHours = '0'
-    let rateBp = 0
-    if (isDollar.value) {
-      const cents = parseDecimalToCents(form.rate || '0')
-      if (cents === null) {
-        errorText.value = t('timeOffRequiredRate')
-        return
-      }
-      rateBp = cents
-    } else if (form.accrual_method === 'per_hour_worked') {
-      rateBp = Math.round(rate * 10000)
-    } else {
-      rateHours = String(rate)
+    const payload = timeOffPolicyPayload(
+      {
+        name: form.name,
+        code: form.code,
+        category: form.category,
+        unit: form.unit,
+        accrualMethod: form.accrual_method,
+        rate: form.rate,
+        annualCap: form.annual_cap,
+        carryover: form.carryover,
+        paid: form.paid,
+        isDefault: form.is_default,
+        isActive: form.is_active,
+      },
+      editingId.value ?? undefined,
+    )
+    if (!payload) {
+      errorText.value = t('timeOffRequiredRate')
+      return
     }
-    const cap = form.annual_cap.trim()
-    const carry = form.carryover.trim()
-    let capHours: string | null = null
-    let capCents: number | null = null
-    let carryHours: string | null = null
-    let carryCents: number | null = null
-    if (isDollar.value) {
-      if (cap) {
-        const cents = parseDecimalToCents(cap)
-        if (cents === null) { errorText.value = t('timeOffRequiredRate'); return }
-        capCents = cents
-      }
-      if (carry) {
-        const cents = parseDecimalToCents(carry)
-        if (cents === null) { errorText.value = t('timeOffRequiredRate'); return }
-        carryCents = cents
-      }
-    } else {
-      if (cap) {
-        if (Number.isNaN(Number(cap))) { errorText.value = t('timeOffRequiredRate'); return }
-        capHours = cap
-      }
-      if (carry) {
-        if (Number.isNaN(Number(carry))) { errorText.value = t('timeOffRequiredRate'); return }
-        carryHours = carry
-      }
-    }
-    const saved = await api.saveTimeOffPolicy(slug.value, {
-      ...(editingId.value ? { id: editingId.value } : {}),
-      name: form.name.trim(),
-      code: form.code.trim(),
-      category: form.category,
-      unit: form.unit,
-      accrual_method: form.accrual_method,
-      rate_hours: rateHours,
-      rate_bp: rateBp,
-      annual_cap_hours: capHours,
-      annual_cap_cents: capCents,
-      carryover_max_hours: carryHours,
-      carryover_max_cents: carryCents,
-      paid: form.paid,
-      is_default: form.is_default,
-      is_active: form.is_active,
-    }, lock.credentials.value)
+    const saved = await api.saveTimeOffPolicy(slug.value, payload, lock.credentials.value)
     await lock.release()
     showForm.value = false
     statusText.value = t('timeOffPolicySaved', { name: saved.name })

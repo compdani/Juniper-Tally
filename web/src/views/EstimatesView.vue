@@ -15,6 +15,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -150,6 +151,7 @@ const { withLease } = useRecordActionLease({
 })
 
 const formCustomer = ref<number | null>(null)
+const formNewCustomer = ref('')
 const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formExpiry = ref('')
@@ -439,6 +441,7 @@ async function loadDimensionOptions(): Promise<void> {
 
 function populateForm(estimate: EstimateDetail): void {
   formCustomer.value = estimate.contact_id
+  formNewCustomer.value = ''
   formNumber.value = estimate.estimate_no
   formDate.value = estimate.estimate_date
   formExpiry.value = estimate.expires_on ?? ''
@@ -473,6 +476,7 @@ function lineToDraft(line: EstimateLine): LineDraft {
 
 function resetForm(): void {
   formCustomer.value = null
+  formNewCustomer.value = ''
   formNumber.value = ''
   formDate.value = todayDateString()
   formExpiry.value = ''
@@ -577,7 +581,7 @@ function removeLine(index: number): void {
 
 function buildPayload(): EstimateWritePayload | null {
   formError.value = ''
-  if (!formCustomer.value) {
+  if (!formCustomer.value && !formNewCustomer.value.trim()) {
     formError.value = t('estimatesRequiredCustomer')
     return null
   }
@@ -639,7 +643,8 @@ function buildPayload(): EstimateWritePayload | null {
     return row
   })
   const payload: EstimateWritePayload = {
-    contact_id: formCustomer.value,
+    contact_id: formCustomer.value ?? 0,
+    ...(formNewCustomer.value.trim() ? { new_contact_name: formNewCustomer.value.trim() } : {}),
     estimate_date: date,
     customer_po: formPO.value.trim(),
     ...(formTerms.value ? { terms_id: formTerms.value } : {}),
@@ -836,6 +841,7 @@ async function deleteEstimate(): Promise<void> {
               <option v-for="customer in customers" :key="customer.id" :value="customer.id">{{ customer.display_name }}</option>
             </select>
           </label>
+          <NewContactField v-model="formNewCustomer" :selected="formCustomer" :label="t('newCustomerName')" testid="estimate-new-customer" :placeholder="t('newCustomerPlaceholder')" />
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesNumber') }}</span>
             <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="estimate-number" />

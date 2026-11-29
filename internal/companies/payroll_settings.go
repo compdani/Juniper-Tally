@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"net/mail"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
@@ -98,6 +100,12 @@ func (s *Service) UpdatePayrollSettings(ctx context.Context, actor *access.Princ
 				}
 			}
 		}
+		if input.PayrollContactPhone != nil {
+			value := strings.TrimSpace(*input.PayrollContactPhone)
+			if value != "" && !validPayrollContactPhone(value) {
+				validation.add("payroll_contact_phone", "Enter a 10-digit phone number, for example 613-555-0101 (add an extension with \"ext.\").")
+			}
+		}
 		if input.PayrollContactEmail != nil {
 			value := strings.TrimSpace(*input.PayrollContactEmail)
 			if value != "" {
@@ -119,7 +127,7 @@ func (s *Service) UpdatePayrollSettings(ctx context.Context, actor *access.Princ
 			} else if field == "payroll_work_location" {
 				limit = 500
 			}
-			if len(value) > limit {
+			if utf8.RuneCountInString(value) > limit {
 				validation.add(field, fmt.Sprintf("This field must not be greater than %d characters.", limit))
 			}
 		}
@@ -180,6 +188,34 @@ func payrollSettingsView(company *core.Record) PayrollSettings {
 		PayrollWorkLocation:          company.GetString("payroll_work_location"),
 		Updated:                      updated,
 	}
+}
+
+// payrollPhoneExtension matches Laravel's PayrollContactPhone parser: an
+// optional extension marker followed by up to five digits at the end.
+var payrollPhoneExtension = regexp.MustCompile(`(?i)^(.*?)\s*(?:ext\.?|extension|poste|x|#)\s*(\d{1,5})$`)
+
+// validPayrollContactPhone accepts a 10-digit North American number (an
+// optional leading 1 is dropped), with Laravel's separators and extension.
+func validPayrollContactPhone(raw string) bool {
+	phone := strings.TrimSpace(raw)
+	if match := payrollPhoneExtension.FindStringSubmatch(phone); match != nil {
+		phone = match[1]
+	}
+	digits := make([]byte, 0, len(phone))
+	for i := 0; i < len(phone); i++ {
+		c := phone[i]
+		switch {
+		case c >= '0' && c <= '9':
+			digits = append(digits, c)
+		case strings.ContainsRune(" \t\n\r\f\v", rune(c)) || c == '(' || c == ')' || c == '.' || c == '+' || c == '-':
+		default:
+			return false
+		}
+	}
+	if len(digits) == 11 && digits[0] == '1' {
+		digits = digits[1:]
+	}
+	return len(digits) == 10
 }
 
 func stringValue(value *string) string {

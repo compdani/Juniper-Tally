@@ -30,6 +30,7 @@ export interface ExpenseDraftInput {
   expenseDate: string
   payeeContactId: number | null
   payeeName: string
+  newPayeeName?: string
   memo: string
   lines: ExpenseLineForm[]
   taxCodes: readonly Pick<ExpenseTaxCodeOption, 'id'>[]
@@ -69,6 +70,7 @@ export interface ExpenseWritePayload {
   expense_date: string
   payee_contact_id?: number
   payee_name: string
+  new_payee_name?: string
   memo?: string
   lines: ExpenseLineWrite[]
 }
@@ -307,7 +309,7 @@ export function buildExpenseWrite(input: ExpenseDraftInput): ExpenseDraftResult 
   if (!isIsoDate(input.expenseDate)) {
     return { ok: false, error: 'date' }
   }
-  const payeeName = input.payeeName.trim()
+  const payeeName = input.payeeName.trim() || (input.newPayeeName ?? '').trim()
   if (!payeeName) {
     return { ok: false, error: 'payee' }
   }
@@ -382,6 +384,9 @@ export function buildExpenseWrite(input: ExpenseDraftInput): ExpenseDraftResult 
   }
   if (input.payeeContactId !== null && input.payeeContactId > 0) {
     body.payee_contact_id = input.payeeContactId
+  }
+  if ((input.newPayeeName ?? '').trim()) {
+    body.new_payee_name = (input.newPayeeName ?? '').trim()
   }
   const memo = input.memo.trim()
   if (memo) {

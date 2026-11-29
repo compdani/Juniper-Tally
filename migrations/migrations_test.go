@@ -182,6 +182,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701956_payroll_profile_generic_fields.go",
 		"1795701958_payroll_tax_payment_attribution.go",
 		"1795701959_staff_two_factor_enrollment.go",
+		"1795702050_payroll_profile_amounts.go",
+		"1795702150_payroll_wage_snapshot.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -533,6 +535,8 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795702150_payroll_wage_snapshot.go",
+		"1795702050_payroll_profile_amounts.go",
 		"1795701959_staff_two_factor_enrollment.go",
 		"1795701958_payroll_tax_payment_attribution.go",
 		"1795701956_payroll_profile_generic_fields.go",

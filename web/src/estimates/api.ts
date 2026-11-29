@@ -88,6 +88,7 @@ export interface EstimateLineInput {
 
 export interface EstimateWritePayload {
   contact_id: number
+  new_contact_name?: string
   estimate_no?: string
   estimate_date: string
   expires_on?: string

@@ -71,6 +71,7 @@ export interface ChequeDetail extends ChequeSummary {
 }
 
 export interface ChequeLineInput {
+  new_contact_name?: string
   account_id: number
   contact_id?: number
   description: string
@@ -91,6 +92,7 @@ export interface ChequeWritePayload {
   cheque_date: string
   payee_contact_id?: number
   payee_name: string
+  new_payee_name?: string
   payee_address?: ChequeAddress
   memo?: string
   lines: ChequeLineInput[]

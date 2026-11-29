@@ -281,6 +281,7 @@ function validDiscount(text: string): boolean {
 
 export interface BillFormInput {
   contact_id: number | null
+  new_contact_name?: string
   bill_no: string
   vendor_reference: string
   bill_date: string
@@ -307,7 +308,7 @@ export type BillBuild =
   | { ok: false; error: 'vendor' | 'date' | 'lines' | PurchaseLineError }
 
 export function buildBillPayload(form: BillFormInput): BillBuild {
-  if (!form.contact_id) {
+  if (!form.contact_id && !(form.new_contact_name ?? '').trim()) {
     return { ok: false, error: 'vendor' }
   }
   if (!validDateRange(form.bill_date, form.due_date)) {
@@ -325,7 +326,8 @@ export function buildBillPayload(form: BillFormInput): BillBuild {
     return { ok: false, error: 'lines' }
   }
   const payload: BillWriteBody = {
-    contact_id: form.contact_id,
+    contact_id: form.contact_id ?? 0,
+    ...((form.new_contact_name ?? '').trim() ? { new_contact_name: (form.new_contact_name ?? '').trim() } : {}),
     bill_type: 'vendor',
     bill_date: form.bill_date.trim(),
     due_date: form.due_date.trim(),

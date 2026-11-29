@@ -325,9 +325,10 @@ func (a *archive) lines(ctx context.Context, name string, fn func([]byte) error)
 func (a *archive) rows(ctx context.Context, t table, fn func(row) error) error {
 	return a.lines(ctx, dataPath(t.name), func(raw []byte) error {
 		var values row
-		if err := decodeJSON(raw, &values); err != nil {
+		if err := decodeJSON(raw, &values); err != nil || values == nil {
 			return fmt.Errorf("invalid row JSON in %s", t.name)
 		}
+		fillLegacyPayrollColumns(t.name, values)
 		for _, col := range t.columns {
 			value, ok := values[col.name]
 			if !ok || !validValue(col, value) {
@@ -339,6 +340,34 @@ func (a *archive) rows(ctx context.Context, t table, fn func(row) error) error {
 		}
 		return fn(values)
 	})
+}
+
+// Fill only the optional payroll columns added to the signed bundle
+// format. Existing values still have to pass the current schema checks.
+func fillLegacyPayrollColumns(table string, values row) {
+	switch table {
+	case "pay_run_items":
+		for _, field := range []string{"class", "location", "wage_expense_account", "pay_basis"} {
+			if _, present := values[field]; !present {
+				values[field] = ""
+			}
+		}
+	case "employee_payroll_profiles":
+		if _, present := values["default_hours_per_period"]; !present {
+			values["default_hours_per_period"] = ""
+		}
+		for _, amount := range []struct{ field, basis string }{
+			{"annual_salary_cents", "salary"}, {"hourly_rate_cents", "hourly"},
+		} {
+			if _, present := values[amount.field]; present {
+				continue
+			}
+			values[amount.field] = json.Number("0")
+			if values["pay_type"] == amount.basis || amount.basis == "hourly" && values["pay_type"] == "commission" {
+				values[amount.field] = values["rate_cents"]
+			}
+		}
+	}
 }
 
 func validValue(col column, v any) bool {

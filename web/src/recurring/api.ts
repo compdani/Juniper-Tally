@@ -96,6 +96,7 @@ export interface RecurringDocumentLineInput {
 export interface RecurringDocumentInput extends RecurringScheduleInput {
   memo: string
   contact_id: number
+  new_contact_name?: string
   bill_type?: string
   vendor_reference?: string
   terms_id?: number

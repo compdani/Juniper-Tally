@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NewContactField from '@/components/NewContactField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -64,6 +65,7 @@ interface LineDraft {
   key: number
   account_id: number | null
   contact_id: number | null
+  newContactName: string
   tax_code_id: number | null
   debit: string
   credit: string
@@ -82,7 +84,7 @@ let nextLineKey = 0
 function blankLine(): LineDraft {
   nextLineKey += 1
   return {
-    key: nextLineKey, account_id: null, contact_id: null, tax_code_id: null, debit: '', credit: '', memo: '',
+    key: nextLineKey, account_id: null, contact_id: null, newContactName: '', tax_code_id: null, debit: '', credit: '', memo: '',
     class_id: null, location_id: null, fund_id: null,
     fx_currency: '', fx_rate: '', foreign_debit: '', foreign_credit: '',
   }
@@ -382,6 +384,7 @@ async function openEdit(): Promise<void> {
       key: nextLineKey,
       account_id: line.account_id,
       contact_id: line.contact_id ?? null,
+      newContactName: '',
       tax_code_id: line.tax_code_id ?? null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
@@ -432,6 +435,7 @@ async function takeOverJournalLock(): Promise<void> {
       key: nextLineKey,
       account_id: line.account_id,
       contact_id: line.contact_id ?? null,
+      newContactName: '',
       tax_code_id: line.tax_code_id ?? null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
@@ -448,12 +452,21 @@ async function takeOverJournalLock(): Promise<void> {
   editorOpen.value = true
 }
 
+function lineContactRole(line: LineDraft): 'customer' | 'vendor' | null {
+  const subtype = accounts.value.find((account) => account.id === line.account_id)?.subtype
+  if (subtype === 'accounts_receivable') return 'customer'
+  if (subtype === 'accounts_payable') return 'vendor'
+  return null
+}
+
 function lineCurrency(line: LineDraft): string {
   if (!line.account_id) return ''
   return (accounts.value.find((account) => account.id === line.account_id)?.currency_code ?? '').trim().toUpperCase()
 }
 
 function chooseLineAccount(line: LineDraft): void {
+  line.contact_id = null
+  line.newContactName = ''
   const currency = lineCurrency(line)
   line.fx_currency = currency
   if (!currency) {
@@ -626,6 +639,7 @@ function buildPayload(confirmWarnings: boolean): JournalWritePayload | null {
       memo: line.memo.trim(),
     }
     if (line.contact_id) input.contact_id = line.contact_id
+    if (lineContactRole(line) && line.newContactName.trim()) input.new_contact_name = line.newContactName
     if (line.tax_code_id) input.tax_code_id = line.tax_code_id
     if (line.class_id) input.class_id = line.class_id
     if (line.location_id) input.location_id = line.location_id
@@ -944,10 +958,17 @@ onMounted(loadInitial)
           data-testid="journal-line"
         >
           <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
-            <select v-model.number="line.contact_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('journalLineContact')" data-testid="journal-line-contact">
+            <select v-if="lineContactRole(line)" v-model.number="line.contact_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('journalLineContact')" data-testid="journal-line-contact">
               <option :value="null">{{ t('journalLineContactNone') }}</option>
-              <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+              <option v-for="contact in contacts.filter((entry) => lineContactRole(line) === 'customer' ? entry.is_customer : entry.is_vendor)" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
             </select>
+            <NewContactField
+              v-if="lineContactRole(line)"
+              v-model="line.newContactName"
+              :selected="line.contact_id"
+              :label="t('newContactInline')"
+              testid="journal-line-new-contact"
+            />
             <select v-model.number="line.tax_code_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineTax')" data-testid="journal-line-tax">
               <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
               <option v-for="code in taxCodeOptions" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>

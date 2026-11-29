@@ -21,11 +21,21 @@ func TestBackupRestoresCalculatedPayRunYTDFingerprint(t *testing.T) {
 		DisplayName: "Pat Employee", IsEmployee: true, Active: true,
 	})
 	check(t, err)
+	_, err = ledger.BackfillPayrollAccounts(t.Context(), source, company.Id)
+	check(t, err)
+	wages := findRecord(t, source, "accounts", "company = {:c} && code = '6200'", dbx.Params{"c": company.Id})
+	classCollection, err := source.FindCollectionByNameOrId(ledger.CollectionClassifications)
+	check(t, err)
+	class := core.NewRecord(classCollection)
+	class.Set("company", company.Id)
+	class.Set("public_id", 88)
+	class.Set("name", "Field office")
+	class.Set("is_active", true)
+	check(t, source.Save(class))
 	_, err = j.SaveEmployeePayrollProfile(t.Context(), actor, company.Id, ledger.EmployeePayrollProfileInput{
 		ContactID: employee.ID, PayFrequency: "biweekly", PayType: "hourly", RateCents: 2400, Active: true,
+		ClassID: class.GetInt64("public_id"), WageExpenseAccountID: wages.GetInt64("public_id"),
 	})
-	check(t, err)
-	_, err = ledger.BackfillPayrollAccounts(t.Context(), source, company.Id)
 	check(t, err)
 	liability := findRecord(t, source, "accounts", "company = {:c} && code >= '2000' && code < '2999' && type = 'liability'", dbx.Params{"c": company.Id})
 	check(t, j.SetPayrollRecurringItems(t.Context(), actor, company.Id, employee.ID, []ledger.PayrollRecurringItem{{
@@ -45,6 +55,11 @@ func TestBackupRestoresCalculatedPayRunYTDFingerprint(t *testing.T) {
 	first := run("2026-01-01", "2026-01-14", "2026-01-15")
 	_, err = ledger.BackfillPayrollAccounts(t.Context(), source, company.Id)
 	check(t, err)
+	legacy := payRunItem(t, source, company.Id, first.ID)
+	for _, field := range []string{"class", "location", "wage_expense_account", "pay_basis"} {
+		legacy.Set(field, "")
+	}
+	check(t, source.Save(legacy))
 	_, err = j.PostPayRun(t.Context(), actor, company.Id, first.ID, ledger.PayRunPostingAccounts{})
 	check(t, err)
 	second := run("2026-01-15", "2026-01-28", "2026-01-30")
@@ -68,6 +83,12 @@ func TestBackupRestoresCalculatedPayRunYTDFingerprint(t *testing.T) {
 	restoredRun := findRecord(t, dest, "pay_runs", "company = {:c} && pay_run_no = {:n}",
 		dbx.Params{"c": created.ID, "n": second.PayRunNo})
 	restoredItem := payRunItem(t, dest, created.ID, restoredRun.GetInt64("public_id"))
+	restoredClass := findRecord(t, dest, ledger.CollectionClassifications, "company = {:c} && name = 'Field office'", dbx.Params{"c": created.ID})
+	restoredWages := findRecord(t, dest, "accounts", "company = {:c} && code = '6200'", dbx.Params{"c": created.ID})
+	if restoredItem.GetString("class") != restoredClass.Id || restoredItem.GetString("wage_expense_account") != restoredWages.Id ||
+		restoredItem.GetString("pay_basis") != "hourly" {
+		t.Fatal("restore did not remap the calculated payroll snapshot")
+	}
 	restoredHash, restoredJSON := restoredItem.GetString("ytd_basis_hash"), restoredItem.GetString("recurring_deductions")
 	if restoredHash != sourceHash {
 		t.Fatalf("restore changed the year-to-date basis\nsource=%s %s\nrestored=%s %s",
@@ -103,6 +124,60 @@ func TestBackupRestoresCalculatedPayRunYTDFingerprint(t *testing.T) {
 	}
 	if !reflect.DeepEqual(posted, reposted) {
 		t.Fatalf("restored posting differs\nsource=%+v\nrestored=%+v", posted, reposted)
+	}
+}
+
+func TestBackupRestoresCalculatedPayRunWithoutSnapshotColumns(t *testing.T) {
+	source := backupApp(t)
+	_, actor := fixtureUser(t, source, "legacy-payroll-source@example.test")
+	company := fixtureCompany(t, source, actor, "Legacy Payroll")
+	service := ledger.NewService(source, testPolicy)
+	employee, err := service.SaveContact(t.Context(), actor, company.Id, ledger.ContactInput{
+		DisplayName: "Pay Run Employee", IsEmployee: true, Active: true,
+	})
+	check(t, err)
+	_, err = service.SaveEmployeePayrollProfile(t.Context(), actor, company.Id, ledger.EmployeePayrollProfileInput{
+		ContactID: employee.ID, PayFrequency: "biweekly", PayType: "hourly", RateCents: 2400, Active: true,
+	})
+	check(t, err)
+	_, err = ledger.BackfillPayrollAccounts(t.Context(), source, company.Id)
+	check(t, err)
+	calculated, err := service.CreateAndCalculatePayRun(t.Context(), actor, company.Id, ledger.PayRunInput{
+		PayFrequency: "biweekly", PeriodStart: "2026-01-01", PeriodEnd: "2026-01-14", PayDate: "2026-01-15",
+		Items: []ledger.PayRunLineInput{{ContactID: employee.ID, Hours: "40"}},
+	})
+	check(t, err)
+	filename, keys := writeExport(t, source, company.Id)
+	index, entries := readPackage(t, filename)
+	signer, err := signingKey(source.DataDir())
+	check(t, err)
+	entries = alterTable(t, entries, "pay_run_items", func(_ int, r row) {
+		for _, field := range []string{"class", "location", "wage_expense_account", "pay_basis"} {
+			delete(r, field)
+		}
+	})
+	entries = alterTable(t, entries, "employee_payroll_profiles", func(_ int, r row) {
+		for _, field := range []string{"annual_salary_cents", "hourly_rate_cents", "default_hours_per_period"} {
+			delete(r, field)
+		}
+	})
+	filename = repackage(t, index, entries, signer, nil, false)
+
+	dest := backupApp(t)
+	importer, destActor := fixtureUser(t, dest, "legacy-payroll-destination@example.test")
+	restored, err := Restore(t.Context(), dest, filename, keys, importer.Id)
+	check(t, err)
+	profile := findRecord(t, dest, "employee_payroll_profiles", "company = {:c}", dbx.Params{"c": restored.ID})
+	if profile.GetInt64("hourly_rate_cents") != 2400 {
+		t.Fatal("the older backup's active rate was lost")
+	}
+	run := findRecord(t, dest, "pay_runs", "company = {:c} && pay_run_no = {:n}",
+		dbx.Params{"c": restored.ID, "n": calculated.PayRunNo})
+	posted, err := ledger.NewService(dest, testPolicy).PostPayRun(t.Context(), destActor, restored.ID,
+		run.GetInt64("public_id"), ledger.PayRunPostingAccounts{})
+	check(t, err)
+	if posted.Status != "posted" || posted.GrossCents != 96000 || posted.NetCents != 96000 {
+		t.Fatalf("posted the older pay run as %+v", posted)
 	}
 }
 

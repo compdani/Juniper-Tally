@@ -70,6 +70,7 @@ type LineInput struct {
 	CreditCents        Cents  `json:"credit_cents"`
 	Memo               string `json:"memo"`
 	ContactID          int64  `json:"contact_id,omitempty"`
+	NewContactName     string `json:"new_contact_name,omitempty"`
 	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
 	ClassID            int64  `json:"class_id,omitempty"`
 	LocationID         int64  `json:"location_id,omitempty"`

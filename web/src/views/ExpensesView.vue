@@ -6,6 +6,9 @@ import { formatCents } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
+import PayeeBadges from '@/components/PayeeBadges.vue'
+import PayeeDirectoryLinks from '@/components/PayeeDirectoryLinks.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { attachmentsApi } from '@/attachments/api'
@@ -130,6 +133,7 @@ const expenseDate = ref('')
 const reference = ref('')
 const payeeContactId = ref<number | null>(null)
 const payeeName = ref('')
+const newPayeeName = ref('')
 const memo = ref('')
 const lines = ref<ExpenseLineForm[]>([blankExpenseLine(1)])
 const pendingAttachments = ref<File[]>([])
@@ -340,6 +344,7 @@ function resetForm(today: string): void {
   reference.value = ''
   payeeContactId.value = null
   payeeName.value = ''
+  newPayeeName.value = ''
   memo.value = ''
   lineKey = 1
   lines.value = [blankExpenseLine(lineKey)]
@@ -356,6 +361,7 @@ function fillForm(expense: ExpenseResult): void {
   reference.value = expense.reference
   payeeContactId.value = expense.payee_contact_id ?? null
   payeeName.value = expense.payee_name
+  newPayeeName.value = ''
   memo.value = expense.memo
   lineKey = 1
   lines.value = expense.lines.map((line) => {
@@ -398,10 +404,13 @@ function lineAccountFits(currencyCode: string): boolean {
   return !code || code === homeCurrency.value || code === paymentCurrency.value
 }
 
+const selectedPayee = computed(() => options.value.payees.find((payee) => payee.id === payeeContactId.value))
+
 function onPayeeChange(event: Event): void {
   const raw = (event.target as HTMLSelectElement).value
   if (!raw) {
     payeeContactId.value = null
+    payeeName.value = ''
     return
   }
   const id = Number(raw)
@@ -409,6 +418,7 @@ function onPayeeChange(event: Event): void {
   const payee = options.value.payees.find((item) => item.id === id)
   if (payee) {
     payeeName.value = payee.name
+    if (!memo.value && payee.account_no) memo.value = payee.account_no
   }
 }
 
@@ -781,6 +791,7 @@ function draftBody() {
     expenseDate: expenseDate.value,
     payeeContactId: payeeContactId.value,
     payeeName: payeeName.value,
+    newPayeeName: newPayeeName.value,
     memo: memo.value,
     lines: lines.value,
     taxCodes: options.value.tax_codes,
@@ -1283,10 +1294,14 @@ onBeforeUnmount(() => {
                 {{ namedLabel(payee.id, options.payees) }}
               </option>
             </select>
+              <PayeeBadges :payee="selectedPayee" />
           </label>
+          <NewContactField v-model="newPayeeName" :selected="payeeContactId" label="Add an Other name" testid="expense-new-payee" :placeholder="t('newPayeePlaceholder')" >
+              <PayeeDirectoryLinks :company="slug" :name="newPayeeName" />
+            </NewContactField>
           <label class="block text-sm font-medium">
             {{ t('expensesPayeeName') }}
-            <input v-model="payeeName" data-testid="expense-payee-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" required maxlength="255" autocomplete="off" />
+            <input v-model="payeeName" data-testid="expense-payee-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" :required="!newPayeeName.trim()" maxlength="255" autocomplete="off" />
             <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesPayeeRequired') }}</span>
           </label>
         </div>

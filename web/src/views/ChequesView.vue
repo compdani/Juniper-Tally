@@ -28,6 +28,9 @@ import { useServerEditLock } from '@/editlock/useEditLock'
 import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
 import { taxCentsFromPercent } from '@/documents/salesTax'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
+import PayeeBadges from '@/components/PayeeBadges.vue'
+import PayeeDirectoryLinks from '@/components/PayeeDirectoryLinks.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { attachmentsApi } from '@/attachments/api'
@@ -72,6 +75,7 @@ interface LineDraft {
   key: number
   account_id: number | null
   contact_id: number | null
+  newContactName: string
   description: string
   amount: string
   tax_code_id: number | null
@@ -90,6 +94,7 @@ function blankLine(): LineDraft {
     key: nextLineKey,
     account_id: null,
     contact_id: null,
+    newContactName: '',
     description: '',
     amount: '',
     tax_code_id: null,
@@ -126,6 +131,7 @@ const formBank = ref<number | null>(null)
 const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formPayeeContact = ref<number | null>(null)
+const formNewPayee = ref('')
 const formPayeeName = ref('')
 const formPayeeLine1 = ref('')
 const formPayeeLine2 = ref('')
@@ -412,6 +418,7 @@ function lineToDraft(line: ChequeLine): LineDraft {
     key: nextLineKey,
     account_id: line.account_id || null,
     contact_id: line.contact_id || null,
+    newContactName: '',
     description: line.description,
     amount: centsToDecimalString(line.amount_cents),
     tax_code_id: line.tax_code_id || null,
@@ -428,6 +435,7 @@ function populateForm(detail: ChequeDetail): void {
   formNumber.value = detail.cheque_no
   formDate.value = detail.cheque_date
   formPayeeContact.value = detail.payee_contact_id || null
+  formNewPayee.value = ''
   formPayeeName.value = detail.payee_name
   formPayeeLine1.value = detail.payee_line1 ?? ''
   formPayeeLine2.value = detail.payee_line2 ?? ''
@@ -442,8 +450,20 @@ function populateForm(detail: ChequeDetail): void {
 
 function choosePayee(): void {
   const contact = selectedPayee.value
-  if (contact) {
-    formPayeeName.value = contact.display_name
+  formPayeeName.value = contact?.display_name ?? ''
+  if (!formMemo.value && contact?.account_no) formMemo.value = contact.account_no
+  formPayeeLine1.value = contact?.billing_line1 ?? ''
+  formPayeeLine2.value = contact?.billing_line2 ?? ''
+  formPayeeCity.value = contact?.billing_city ?? ''
+  formPayeeRegion.value = contact?.billing_region ?? ''
+  formPayeePostalCode.value = contact?.billing_postal_code ?? ''
+  formPayeeCountry.value = contact?.billing_country ?? ''
+  for (const line of formLines.value) {
+    const role = lineContactRole(line)
+    if (!line.contact_id && !line.newContactName && contact &&
+        ((role === 'customer' && contact.is_customer) || (role === 'vendor' && contact.is_vendor))) {
+      line.contact_id = contact.id
+    }
   }
 }
 
@@ -491,7 +511,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     formError.value = t('chequesRequiredDate')
     return null
   }
-  if (!formPayeeName.value.trim()) {
+  if (!formPayeeName.value.trim() && !formNewPayee.value.trim()) {
     formError.value = t('chequesRequiredPayee')
     return null
   }
@@ -507,7 +527,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
       return null
     }
     const role = lineContactRole(line)
-    if (role && !line.contact_id) {
+    if (role && !line.contact_id && !line.newContactName.trim()) {
       formError.value = t('chequesRequiredLines')
       return null
     }
@@ -518,6 +538,9 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     }
     if (line.contact_id) {
       row.contact_id = line.contact_id
+    }
+    if (role && line.newContactName.trim()) {
+      row.new_contact_name = line.newContactName
     }
     if (line.tax_code_id) {
       row.tax_code_id = line.tax_code_id
@@ -553,6 +576,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     cheque_no: formNumber.value.trim(),
     cheque_date: formDate.value.trim(),
     payee_name: formPayeeName.value.trim(),
+    ...(formNewPayee.value.trim() ? { new_payee_name: formNewPayee.value.trim() } : {}),
     payee_address: {
       line1: formPayeeLine1.value,
       line2: formPayeeLine2.value,
@@ -741,9 +765,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <span class="font-medium">{{ t('chequesPayee') }}</span>
               <select v-model="formPayeeContact" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee" @change="choosePayee">
                 <option :value="null">{{ t('chequesPayeePlaceholder') }}</option>
-                <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+                <option v-for="contact in contacts.filter((row) => row.is_customer || row.is_vendor || row.is_employee || row.is_other_name)" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
               </select>
+              <PayeeBadges :payee="selectedPayee" />
             </label>
+            <NewContactField v-model="formNewPayee" :selected="formPayeeContact" label="Add an Other name" testid="cheque-new-payee" :placeholder="t('newPayeePlaceholder')" >
+              <PayeeDirectoryLinks :company="slug" :name="formNewPayee" />
+            </NewContactField>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesPayeeName') }}</span>
               <input v-model="formPayeeName" :placeholder="t('chequesPayeeNamePlaceholder')" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee-name">
@@ -787,7 +815,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <div class="grid gap-3 sm:grid-cols-6">
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineAccount') }}</span>
-                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="line.contact_id = null">
+                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="line.contact_id = null; line.newContactName = ''">
                     <option :value="null">{{ t('chequesLineAccountPlaceholder') }}</option>
                     <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
@@ -799,6 +827,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                     <option v-for="contact in contactOptions(lineContactRole(line))" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
                   </select>
                 </label>
+                <NewContactField
+                  v-if="lineContactRole(line)"
+                  v-model="line.newContactName"
+                  :selected="line.contact_id"
+                  :testid="index === 0 ? 'cheque-line-new-contact' : undefined"
+                  :label="t('newContactInline')"
+                />
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineDescription') }}</span>
                   <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-description' : undefined">

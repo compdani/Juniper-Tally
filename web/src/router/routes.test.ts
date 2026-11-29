@@ -171,7 +171,7 @@ describe('canonical routes', () => {
     expect(router.currentRoute.value.name).toBe('pay-runs-show')
     expect(router.currentRoute.value.params.id).toBe('12')
     await router.push('/acme/pay-runs/12/edit')
-    expect(router.currentRoute.value.name).toBe('pay-runs-show')
+    expect(router.currentRoute.value.name).toBe('pay-runs-edit')
     expect(router.currentRoute.value.params.id).toBe('12')
     await router.push('/acme/payroll/employees/22/setup')
     expect(router.currentRoute.value.name).toBe('payroll-employee-setup')

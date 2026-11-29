@@ -43,13 +43,14 @@ type EmployeeTeamAbsence struct {
 // EmployeeTimeOffPage is the employee's own balances, requests, projections and
 // the approved-absence team calendar.
 type EmployeeTimeOffPage struct {
-	Policies     []EmployeeTimeOffPolicy                  `json:"policies"`
-	Requests     []TimeOffRequestResult                   `json:"requests"`
-	Projections  map[int64]TimeOffBalanceProjectionResult `json:"projections"`
-	TeamCalendar bool                                     `json:"team_calendar"`
-	TeamAbsences []EmployeeTeamAbsence                    `json:"team_absences"`
-	Today        string                                   `json:"today"`
-	Month        string                                   `json:"month"`
+	Policies             []EmployeeTimeOffPolicy                  `json:"policies"`
+	Requests             []TimeOffRequestResult                   `json:"requests"`
+	Projections          map[int64]TimeOffBalanceProjectionResult `json:"projections"`
+	TeamCalendar         bool                                     `json:"team_calendar"`
+	TeamAbsences         []EmployeeTeamAbsence                    `json:"team_absences"`
+	Today                string                                   `json:"today"`
+	Month                string                                   `json:"month"`
+	SuggestedHoursPerDay string                                   `json:"suggested_hours_per_day"`
 }
 
 // OwnTimeOffInput is the portal submission payload. The contact and status are
@@ -133,6 +134,19 @@ func (s *Service) EmployeeTimeOffPage(ctx context.Context, actor *access.Princip
 			out.Requests = append(out.Requests, result)
 		}
 
+		out.SuggestedHoursPerDay = "8"
+		hours, _ := strconv.ParseFloat(profile.GetString("default_hours_per_period"), 64)
+		if scheduleID := profile.GetString("payroll_schedule"); scheduleID != "" && hours > 0 {
+			schedule, err := txApp.FindFirstRecordByFilter(CollectionPayrollSchedules,
+				"company = {:company} && id = {:id}", dbx.Params{"company": tenant.Company.Id, "id": scheduleID})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if schedule != nil && schedule.GetInt("periods_per_year") > 0 {
+				perDay := hours * float64(schedule.GetInt("periods_per_year")) / 260
+				out.SuggestedHoursPerDay = strconv.FormatFloat(min(24, max(1, math.Round(perDay*100)/100)), 'f', -1, 64)
+			}
+		}
 		out.TeamCalendar = tenant.Company.GetBool("portal_team_calendar")
 		out.Today = string(CompanyToday(tenant.Company))
 		out.Month = out.Today[:7]

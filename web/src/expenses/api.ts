@@ -40,7 +40,13 @@ export interface ExpenseOptions {
   payment_accounts: ExpenseAccountOption[]
   line_accounts: ExpenseAccountOption[]
   payment_methods: ExpenseNamedOption[]
-  payees: ExpenseNamedOption[]
+  payees: (ExpenseNamedOption & {
+    account_no?: string
+    is_customer?: boolean
+    is_vendor?: boolean
+    is_employee?: boolean
+    is_other_name?: boolean
+  })[]
   tax_codes: ExpenseTaxCodeOption[]
   currency_code: string
   today: string
@@ -150,6 +156,7 @@ export interface ExpenseWritePayload {
   expense_date: string
   payee_contact_id?: number
   payee_name: string
+  new_payee_name?: string
   memo?: string
   lines: ExpenseWriteLine[]
 }

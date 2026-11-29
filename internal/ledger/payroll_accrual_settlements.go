@@ -107,14 +107,17 @@ func payrollAccrualTakeLines(app core.App, company, item *core.Record, earnings 
 			}
 			wageID := earning.ExpenseAccountID
 			if wageID == 0 {
-				wageID = accounts.WagesExpenseAccountID
+				wageID, err = payrollSnapshotWageAccountID(app, item, accounts.WagesExpenseAccountID)
+				if err != nil {
+					return nil, err
+				}
 			}
 			wages, err := payrollAccountInTx(app, company.Id, wageID, "6200")
 			if err != nil {
 				return nil, err
 			}
 			lines = append(lines, subledgerJournalLine{account: liability, debit: take.ReliefCents, memo: "Accrued pay taken"},
-				subledgerJournalLine{account: wages, credit: take.ReliefCents, memo: "Accrued pay taken", contact: item.GetString("contact")})
+				subledgerJournalLine{account: wages, credit: take.ReliefCents, memo: "Accrued pay taken", contact: item.GetString("contact"), class: item.GetString("class"), location: item.GetString("location")})
 		}
 		if take.ReliefCents != 0 || take.HoursHundredths != 0 {
 			snapshots = append(snapshots, take)

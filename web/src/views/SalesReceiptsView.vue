@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -72,6 +73,7 @@ const listPage = ref(
     : 1,
 )
 const customer = ref<number | null>(null)
+const newCustomerName = ref('')
 const number = ref('')
 const date = ref(todayDateString())
 const deposit = ref<number | null>(null)
@@ -128,6 +130,7 @@ function describe(err: unknown): string {
 
 function loadForm(value: SalesReceipt | null, options: SalesReceiptOptions): void {
   customer.value = value?.contact_id ?? null
+  newCustomerName.value = ''
   number.value = value?.sales_receipt_no ?? options.next_number
   date.value = value?.receipt_date ?? options.today
   deposit.value = value?.deposit_to_account_id ??
@@ -279,7 +282,9 @@ async function save(post: boolean): Promise<void> {
   busy.value = true
   try {
     const value = {
-      contact_id: customer.value ?? undefined, sales_receipt_no: number.value.trim(), receipt_date: date.value,
+      contact_id: customer.value ?? undefined,
+      ...(newCustomerName.value.trim() ? { new_contact_name: newCustomerName.value.trim() } : {}),
+      sales_receipt_no: number.value.trim(), receipt_date: date.value,
       deposit_to_account_id: deposit.value, payment_method_id: method.value ?? undefined,
       reference: reference.value.trim(), memo: memo.value.trim(), lines: payloadLines, post,
     }
@@ -377,6 +382,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
               <option v-for="row in customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
+          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="sales-receipt-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Receipt #
             <input v-model="number" maxlength="40" placeholder="Assigned on save" :class="field">
           </label>

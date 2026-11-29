@@ -1224,6 +1224,7 @@ func ensureBillPaymentSourceHomeCurrency(company, paidFromAcc, contactRec *core.
 type canonicalBillSaveInput struct {
 	ID              int64               `json:"id"`
 	ContactID       int64               `json:"contact_id"`
+	NewContactName  string              `json:"new_contact_name,omitempty"`
 	BillType        string              `json:"bill_type"`
 	BillNo          string              `json:"bill_no"`
 	VendorReference string              `json:"vendor_reference"`
@@ -1255,6 +1256,7 @@ func canonicalBillSavePayload(input BillInput) canonicalBillSaveInput {
 	return canonicalBillSaveInput{
 		ID:              input.ID,
 		ContactID:       input.ContactID,
+		NewContactName:  input.NewContactName,
 		BillType:        normalizedBillType(input.BillType),
 		BillNo:          strings.TrimSpace(input.BillNo),
 		VendorReference: strings.TrimSpace(input.VendorReference),

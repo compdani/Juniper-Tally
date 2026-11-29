@@ -51,6 +51,7 @@ type VendorCreditLineInput struct {
 type VendorCreditInput struct {
 	ID             int64                   `json:"id"`
 	ContactID      int64                   `json:"contact_id"`
+	NewContactName string                  `json:"new_contact_name,omitempty"`
 	VendorCreditNo string                  `json:"vendor_credit_no"`
 	CreditDate     string                  `json:"vendor_credit_date"`
 	CurrencyCode   string                  `json:"currency_code,omitempty"`
@@ -207,6 +208,13 @@ func (s *Service) SaveVendorCredit(ctx context.Context, actor *access.Principal,
 			replayed.Replayed = true
 			out = replayed
 			return nil
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactVendor)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
 		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {

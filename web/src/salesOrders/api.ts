@@ -90,6 +90,7 @@ export interface SalesOrderLineInput {
 
 export interface SalesOrderWritePayload {
   contact_id: number
+  new_contact_name?: string
   order_no?: string
   order_date: string
   expected_date?: string

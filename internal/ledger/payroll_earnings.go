@@ -41,7 +41,7 @@ var payrollManualEarningTypes = map[string]payrollManualEarningType{
 	"overtime":        {"Overtime (1.5×)", 15000, false},
 	"overtime_double": {"Overtime (2×)", 20000, false},
 	"overtime_banked": {"Overtime (bank the hours)", 15000, true},
-	"stat_holiday":    {"Holiday pay", 10000, false},
+	"stat_holiday":    {"Stat holiday pay", 10000, false},
 	"sick":            {"Sick pay", 0, false},
 	"bonus":           {"Bonus", 0, false},
 	"retro":           {"Retroactive pay", 0, false},
@@ -52,6 +52,29 @@ var payrollManualEarningTypes = map[string]payrollManualEarningType{
 	"allowance":       {"Taxable allowance", 0, false},
 	"other":           {"Other earnings", 0, false},
 	"reimbursement":   {"Reimbursement", 0, true},
+}
+
+// PayRunEarningType is one run-time earning selectable on the pay-run form.
+type PayRunEarningType struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+// payrollRunTimeEarningCodes is EarningTypeCatalogue::runTimeOptions(), in the
+// same order and with the same labels, minus nothing: the port supports every
+// generic type Laravel offers.
+var payrollRunTimeEarningCodes = []string{
+	"overtime", "overtime_double", "overtime_banked", "bonus", "retro",
+	"commission", "sick", "stat_holiday", "allowance", "other",
+}
+
+// PayRunEarningTypes returns the selectable one-off earnings for a pay-run line.
+func PayRunEarningTypes() []PayRunEarningType {
+	out := make([]PayRunEarningType, 0, len(payrollRunTimeEarningCodes))
+	for _, code := range payrollRunTimeEarningCodes {
+		out = append(out, PayRunEarningType{Code: code, Label: payrollManualEarningTypes[code].name})
+	}
+	return out
 }
 
 func payrollHourlyRate(company, profile *core.Record) int64 {

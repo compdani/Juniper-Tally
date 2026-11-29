@@ -148,6 +148,7 @@ type InvoiceInput struct {
 	FXRate                string              `json:"fx_rate,omitempty"`
 	ID                    int64               `json:"id"`
 	ContactID             int64               `json:"contact_id"`
+	NewContactName        string              `json:"new_contact_name,omitempty"`
 	SalesRepID            int64               `json:"sales_rep_id,omitempty"`
 	InvoiceNo             string              `json:"invoice_no"`
 	InvoiceDate           string              `json:"invoice_date"`
@@ -208,6 +209,7 @@ type CreditMemoInput struct {
 	FXRate          string              `json:"fx_rate,omitempty"`
 	ID              int64               `json:"id"`
 	ContactID       int64               `json:"contact_id"`
+	NewContactName  string              `json:"new_contact_name,omitempty"`
 	SalesRepID      int64               `json:"sales_rep_id,omitempty"`
 	CreditMemoNo    string              `json:"credit_memo_no"`
 	CreditMemoDate  string              `json:"credit_memo_date"`
@@ -253,6 +255,7 @@ type CustomerReceiptInput struct {
 	FundingAmountCents Cents                     `json:"funding_amount_cents,omitempty"`
 	ID                 int64                     `json:"id"`
 	ContactID          int64                     `json:"contact_id"`
+	NewContactName     string                    `json:"new_contact_name,omitempty"`
 	ReceiptNo          string                    `json:"receipt_no"`
 	ReceiptDate        string                    `json:"receipt_date"`
 	DepositToAccountID int64                     `json:"deposit_to_account_id"`
@@ -360,6 +363,13 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, options)
 		if err != nil {
 			return err
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
 		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {
@@ -796,6 +806,13 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 		if err != nil {
 			return err
 		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
+		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {
 			return err
@@ -1123,6 +1140,13 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 			replayed.Replayed = true
 			out = replayed
 			return nil
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
 		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {
@@ -1712,8 +1736,11 @@ func voidSubledgerJournalAtInTx(txApp core.App, tenant *access.AuthorizedTenant,
 		acc := accounts[lr.GetString("account")]
 		revLines = append(revLines, subledgerJournalLine{
 			account:   acc,
-			debit:     int64(lr.GetFloat("credit_cents")),
-			credit:    int64(lr.GetFloat("debit_cents")),
+			debit:     lr.GetInt64("credit_cents"),
+			credit:    lr.GetInt64("debit_cents"),
+			class:     lr.GetString("class"),
+			location:  lr.GetString("location"),
+			fund:      lr.GetString("fund"),
 			memo:      lr.GetString("memo"),
 			contact:   lr.GetString("contact"),
 			taxAgency: lr.GetString("tax_agency"),

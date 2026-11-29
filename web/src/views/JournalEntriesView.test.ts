@@ -311,6 +311,32 @@ describe('JournalEntriesView', () => {
     expect(wrapper.get('[data-testid="journal-next"]').attributes('disabled')).toBeDefined()
   })
 
+  it('sends a typed new line contact with the journal save', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.listAllAccounts).mockResolvedValueOnce([account(1, '1000', 'Bank', 'asset'), account(2, '4000', 'Revenue', 'income'), {
+        ...account(3, '1100', 'Receivables', 'asset'), subtype: 'accounts_receivable',
+      }])
+    const { wrapper } = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="new-journal"]').trigger('click')
+    await wrapper.get('#journal-date').setValue('2026-02-10')
+    await fillBalancedLines(wrapper)
+    await wrapper.findAll('[data-testid="journal-line-account"]')[0].setValue('3')
+    await wrapper.get('[data-testid="journal-line-new-contact-start"]').trigger('click')
+    await wrapper.findAll('[data-testid="journal-line-new-contact"]')[0].setValue('Fresh Customer')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="journal-editor"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.api.createJournal).toHaveBeenCalledWith('acme', expect.objectContaining({
+      lines: [
+        expect.objectContaining({ new_contact_name: 'Fresh Customer' }),
+        expect.anything(),
+      ],
+    }))
+  })
+
   it('creates a balanced draft with exact integer cents and live totals', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake.api)

@@ -160,6 +160,7 @@ function makeFake(detail = cheque()) {
       account(1, '1000', 'Chequing', 'asset', 'bank'),
       account(4, '4000', 'Sales', 'income', 'income'),
       account(7, '6000', 'Utilities', 'expense', 'expense'),
+      account(8, '2000', 'Accounts Payable', 'liability', 'accounts_payable'),
     ]),
   }
   const contacts = {
@@ -218,6 +219,31 @@ describe('ChequesView', () => {
     expect(table).toContain('56.50')
     expect(wrapper.get('[data-testid="cheque-status-8"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="cheque-status-9"]').text()).toBe('Posted')
+  })
+
+  it('creates a new payee and a new line vendor in the same save', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+
+    await wrapper.get('[data-testid="cheque-number"]').setValue('1002')
+    await wrapper.get('[data-testid="cheque-payee-name"]').setValue('')
+    await wrapper.get('[data-testid="cheque-new-payee-start"]').trigger('click')
+    await wrapper.get('[data-testid="cheque-new-payee"]').setValue('Quick Payee')
+    await wrapper.get('[data-testid="cheque-line-account"]').setValue('8')
+    await wrapper.get('[data-testid="cheque-line-new-contact-start"]').trigger('click')
+    await wrapper.get('[data-testid="cheque-line-new-contact"]').setValue('Line Vendor')
+    await wrapper.get('[data-testid="cheque-line-description"]').setValue('Bill')
+    await wrapper.get('[data-testid="cheque-line-amount"]').setValue('10.00')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createCheque).toHaveBeenCalledWith('acme', expect.objectContaining({
+      new_payee_name: 'Quick Payee',
+      lines: [expect.objectContaining({ new_contact_name: 'Line Vendor' })],
+    }))
   })
 
   it('creates a cheque with tax and computed total', async () => {

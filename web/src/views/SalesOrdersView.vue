@@ -40,6 +40,7 @@ import {
   type SalesOrdersApi,
 } from '@/salesOrders/api'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -144,6 +145,7 @@ const listPage = ref(
 const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const formCustomer = ref<number | null>(null)
+const formNewCustomer = ref('')
 const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formExpected = ref('')
@@ -430,6 +432,7 @@ watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })
 
 function resetForm(): void {
   formCustomer.value = null
+  formNewCustomer.value = ''
   formNumber.value = ''
   formDate.value = todayDateString()
   formExpected.value = ''
@@ -467,6 +470,7 @@ function lineToDraft(line: SalesOrderLine): LineDraft {
 
 function populateForm(detail: SalesOrderDetail): void {
   formCustomer.value = detail.contact_id
+  formNewCustomer.value = ''
   formNumber.value = detail.order_no
   formDate.value = detail.order_date
   formExpected.value = detail.expected_date || ''
@@ -504,7 +508,7 @@ function removeLine(index: number): void {
 
 function buildPayload(): SalesOrderWritePayload | null {
   formError.value = ''
-  if (!formCustomer.value) {
+  if (!formCustomer.value && !formNewCustomer.value.trim()) {
     formError.value = t('salesOrdersRequiredCustomer')
     return null
   }
@@ -566,7 +570,8 @@ function buildPayload(): SalesOrderWritePayload | null {
     lines.push(row)
   }
   const payload: SalesOrderWritePayload = {
-    contact_id: formCustomer.value,
+    contact_id: formCustomer.value ?? 0,
+    ...(formNewCustomer.value.trim() ? { new_contact_name: formNewCustomer.value.trim() } : {}),
     order_date: date,
     memo: formMemo.value.trim(),
     customer_message: formMessage.value.trim(),
@@ -794,6 +799,7 @@ async function deleteOrder(): Promise<void> {
                 <option v-for="customer in customers" :key="customer.id" :value="customer.id">{{ customer.display_name }}</option>
               </select>
             </label>
+            <NewContactField v-model="formNewCustomer" :selected="formCustomer" :label="t('newCustomerName')" testid="sales-order-new-customer" :placeholder="t('newCustomerPlaceholder')" />
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersNumber') }}</span>
               <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-number">

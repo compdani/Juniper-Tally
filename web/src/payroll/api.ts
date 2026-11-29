@@ -35,7 +35,13 @@ export interface EmployeePayrollProfileWritePayload {
   contact_id: number
   pay_frequency: PayFrequency
   pay_type: PayType
+  /** The active amount: annual salary or hourly rate, matching pay_type. */
   rate_cents: number
+  /** Annual salary, or null when another pay basis is selected. */
+  annual_salary_cents?: number | null
+  /** Hourly rate, or null when another pay basis is selected. */
+  hourly_rate_cents?: number | null
+  default_hours_per_period?: string
   vacation_rate_bps: number
   /** Write-only tax ID. An empty string clears the stored value. */
   tax_id?: string
@@ -62,13 +68,18 @@ export interface EmployeePayrollProfileWritePayload {
 export interface TimeOffPolicyAssignmentInput {
   time_off_policy_id: number
   opening_balance: string
+  effective_date?: string
+  rate_override?: string
 }
 
 export interface TimeOffPolicyAssignment {
   time_off_policy_id: number
   name: string
+  accrual_method?: string
   unit: 'hours' | 'dollars' | (string & {})
   opening_balance: string
+  effective_date?: string
+  rate_override?: string
 }
 
 /** Employee profile projection with tax ID presence only. */
@@ -86,11 +97,31 @@ export interface EmployeePayrollProfileResult {
 }
 
 /** Read projection of one employee profile. */
+export interface PayrollAccrualBalance {
+  code: string
+  name: string
+  balance_hours: string
+  accrued_ytd_hours: string
+  used_ytd_hours: string
+  balance_cents: number
+  accrued_ytd_cents: number
+  used_ytd_cents: number
+}
+
 export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResult {
+  annual_salary_cents: number
+  hourly_rate_cents: number
+  default_hours_per_period: string
   accrue_vacation: boolean
   date_of_birth?: string
   hire_date: string
   termination_date?: string
+  opening_balances_as_of?: string
+  opening_gross_cents?: number
+  opening_tax_withheld_cents?: number
+  opening_employee_deductions_cents?: number
+  opening_net_pay_cents?: number
+  opening_employer_contributions_cents?: number
   employee_id: string
   job_title: string
   class_id?: number
@@ -102,6 +133,7 @@ export interface EmployeePayrollProfileDetail extends EmployeePayrollProfileResu
   banked_overtime_multiplier_bp?: number | null
   approver_user_id: string
   time_off_policies: TimeOffPolicyAssignment[]
+  time_off_balances?: PayrollAccrualBalance[]
 }
 
 export interface PayrollProfileOption {
@@ -113,6 +145,14 @@ export interface PayrollProfileOption {
 export interface PayrollProfilePick {
   id: number
   name: string
+  is_active?: boolean
+}
+
+export interface PayrollAccountOption {
+  id: number
+  code: string
+  name: string
+  is_active?: boolean
 }
 
 export interface PayrollProfileOptions {
@@ -122,6 +162,8 @@ export interface PayrollProfileOptions {
   locations: PayrollProfilePick[]
   payroll_schedules: PayrollProfilePick[]
   wage_expense_accounts: PayrollProfilePick[]
+  expense_accounts: PayrollAccountOption[]
+  liability_accounts: PayrollAccountOption[]
 }
 
 export interface TimeEntryHistoryItem {
@@ -164,6 +206,10 @@ export interface PayrollRecurringItem {
   annual_maximum_cents?: number | null
   taxable?: boolean | null
   pre_tax?: boolean | null
+  taxable_federal?: boolean | null
+  taxable_provincial?: boolean | null
+  pre_tax_federal?: boolean | null
+  pre_tax_provincial?: boolean | null
   add_to_net_pay_only?: boolean | null
   add_to_bases_only: boolean
   subtract_from_salary: boolean
@@ -195,6 +241,7 @@ export interface PayRunLineInput {
 export interface PayRunWritePayload {
   pay_run_no?: string
   payroll_schedule_id?: number | null
+  bank_account_id?: number | null
   pay_frequency: PayFrequency
   period_start: string
   period_end: string
@@ -220,6 +267,8 @@ export interface PayRunItemResult {
   employer_contributions_cents: number
   id: number
   contact_id: number
+  pay_basis?: string
+  default_hours_per_period?: string
   hours: string
   regular_pay_cents: number
   vacation_pay_cents: number
@@ -246,6 +295,7 @@ export interface PayRunSummary {
 
 export interface PayRunResult extends PayRunSummary {
   payroll_schedule_id?: number
+  bank_account_id?: number
   journal_entry_id?: number
   items: PayRunItemResult[]
 }
@@ -506,6 +556,15 @@ export interface PayrollScheduleWritePayload {
   is_active: boolean
 }
 
+export interface PayRunEarningType {
+  code: string
+  label: string
+}
+
+export interface PayRunEarningTypeListResponse {
+  items: PayRunEarningType[]
+}
+
 export interface NextPayPeriod {
   period_start: string
   period_end: string
@@ -707,6 +766,7 @@ export interface PayrollApi {
     items: PayrollRecurringItem[],
   ): Promise<void>
   listPayRuns(slug: string, filter?: { status?: string; page?: number; per_page?: number }): Promise<PayRunListResponse>
+  payRunEarningTypes(slug: string): Promise<PayRunEarningTypeListResponse>
   getPayRun(slug: string, id: number): Promise<PayRunResult>
   createPayRun(slug: string, payload: PayRunWritePayload): Promise<PayRunResult>
   recalculatePayRun(slug: string, id: number, payload: PayRunWritePayload): Promise<PayRunResult>
@@ -948,6 +1008,12 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
         `${companyBase(slug)}/payroll/profiles/${encodeURIComponent(String(contactId))}/recurring-items`,
         'PUT',
         { items },
+      )
+    },
+
+    payRunEarningTypes(slug) {
+      return request<PayRunEarningTypeListResponse>(
+        `${companyBase(slug)}/payroll/pay-run-earning-types`,
       )
     },
 

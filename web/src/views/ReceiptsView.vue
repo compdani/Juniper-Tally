@@ -8,6 +8,7 @@ import {
   parseDecimalToCents,
 } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -59,6 +60,7 @@ const listMeta = ref<{ page: number; per_page: number; total: number; total_page
 const confirming = ref<'void' | 'delete' | null>(null)
 
 const customer = ref<number | null>(null)
+const newCustomerName = ref('')
 const number = ref('')
 const date = ref('')
 const amount = ref('')
@@ -182,6 +184,7 @@ async function loadOpenInvoices(): Promise<void> {
 
 function loadForm(value: CustomerReceiptResult | null, opts: SalesDocumentOptions): void {
   customer.value = value?.contact_id ?? null
+  newCustomerName.value = ''
   number.value = value?.receipt_no ?? opts.next_receipt_number ?? ''
   date.value = value?.receipt_date ?? opts.today
   amount.value = value ? centsToDecimalString(value.amount_cents) : ''
@@ -294,8 +297,8 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
 }, { immediate: true })
 
 function payload() {
-  if (!customer.value) {
-    error.value = 'Select a customer.'
+  if (!customer.value && !newCustomerName.value.trim()) {
+    error.value = 'Select a customer or type a new one.'
     return null
   }
   if (!deposit.value) {
@@ -311,7 +314,8 @@ function payload() {
     .map((row) => ({ invoice_id: row.invoice_id, amount_cents: parseDecimalToCents(row.apply) ?? 0 }))
     .filter((row) => row.amount_cents > 0)
   return {
-    contact_id: customer.value,
+    contact_id: customer.value ?? 0,
+    ...(newCustomerName.value.trim() ? { new_contact_name: newCustomerName.value.trim() } : {}),
     ...(number.value.trim() ? { receipt_no: number.value.trim() } : {}),
     receipt_date: date.value,
     deposit_to_account_id: deposit.value,
@@ -493,11 +497,12 @@ async function submitRefund(): Promise<void> {
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="space-y-1 text-sm">Customer
-            <select v-model="customer" data-testid="receipt-contact" required :class="field" @change="chooseCustomer">
-              <option :value="null" disabled>Select a customer</option>
+            <select v-model="customer" data-testid="receipt-contact" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer">
+              <option :value="null">Select a customer</option>
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
+          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="receipt-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Receipt #
             <input v-model="number" maxlength="40" :class="field">
           </label>

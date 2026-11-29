@@ -14,6 +14,7 @@ import {
   type TimeEntryHistoryItem,
   type TimeEntryOptions,
 } from '@/payroll/api'
+import { timeEntryFormPayload } from '@/payroll/forms'
 
 const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
@@ -41,7 +42,7 @@ const filters = reactive({ status: '', employee: '', customer: '', payCode: '' }
 const form = reactive({
   contact_id: '',
   date_worked: todayDateString(),
-  hours: '8',
+  hours: '',
   pay_code: 'regular',
   description: '',
   billable: false,
@@ -149,7 +150,7 @@ function resetForm(): void {
   history.value = []
   form.contact_id = ''
   form.date_worked = todayDateString()
-  form.hours = '8'
+  form.hours = ''
   form.pay_code = payCodes.value.regular ? 'regular' : (Object.keys(payCodes.value)[0] ?? 'regular')
   form.description = ''
   form.billable = false
@@ -217,7 +218,7 @@ async function save(): Promise<void> {
         return
       }
     }
-    const saved = await api.saveTimeEntry(slug.value, {
+    const saved = await api.saveTimeEntry(slug.value, timeEntryFormPayload({
       ...(editingId.value ? { id: editingId.value } : {}),
       contact_id: Number(form.contact_id),
       date_worked: form.date_worked,
@@ -229,7 +230,8 @@ async function save(): Promise<void> {
       item_id: form.billable && form.item_id ? Number(form.item_id) : null,
       billable_rate_cents: rateCents,
       class_id: form.class_id ? Number(form.class_id) : null,
-    })
+      location_id: editingId.value ? (entries.value.find((entry) => entry.id === editingId.value)?.location_id ?? null) : null,
+    }))
     showForm.value = false
     statusText.value = t('payrollTimeEntrySaved', { date: saved.date_worked })
     await load()

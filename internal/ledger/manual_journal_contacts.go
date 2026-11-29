@@ -3,9 +3,11 @@ package ledger
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/access"
 )
 
 func resolveManualJournalContacts(tx core.App, company string, inputs []LineInput, lines []validatedLine, accounts map[int64]*core.Record) error {
@@ -119,4 +121,29 @@ func resolveManualJournalCurrencies(tx core.App, company *core.Record, date Date
 		lines[i].foreignDebitCents, lines[i].foreignCreditCents = resolved.foreignDebitCents, resolved.foreignCreditCents
 	}
 	return nil
+}
+
+// resolveCommandJournalNewContacts mints contacts typed into the staff journal
+// form's per-line picker before the entry is validated, inside the entry's
+// transaction. A zero-amount line or a non-control account is left alone so the
+// normal validator reports it and the transaction leaves no contact behind.
+func resolveCommandJournalNewContacts(txApp core.App, tenant *access.AuthorizedTenant, actor *access.Principal, cmd Command) (Command, error) {
+	cmd.Lines = slices.Clone(cmd.Lines)
+	for i := range cmd.Lines {
+		line := &cmd.Lines[i]
+		role, err := newDocumentLineContactRole(txApp, tenant, line.AccountID, line.ContactID, line.NewContactName)
+		if err != nil {
+			return cmd, err
+		}
+		if role == nil || (line.DebitCents == 0 && line.CreditCents == 0 && line.ForeignDebitCents == 0 && line.ForeignCreditCents == 0) {
+			continue
+		}
+		contact, err := createDocumentContactInTx(txApp, tenant, actor, line.NewContactName, line.ContactID, *role)
+		if err != nil {
+			return cmd, err
+		}
+		line.ContactID = contact.GetInt64("public_id")
+		line.NewContactName = ""
+	}
+	return cmd, nil
 }

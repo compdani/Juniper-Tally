@@ -598,12 +598,21 @@ func TestEmployeePortalTimeOffBalancesSubmissionAndNotice(t *testing.T) {
 	})
 
 	// The designated approver receives the submission notice.
+	schedule := saveJournalRouteRecord(t, env.app, ledger.CollectionPayrollSchedules, map[string]any{
+		"company": env.company.Id, "public_id": 7503, "name": "Biweekly", "frequency": "biweekly",
+		"periods_per_year": 26, "anchor_period_end_date": "2026-06-12", "is_active": true,
+	})
+	env.aliceProfile.Set("default_hours_per_period", "75.25")
+	env.aliceProfile.Set("payroll_schedule", schedule.Id)
 	env.aliceProfile.Set("approver", env.staff.Id)
 	if err := env.app.Save(env.aliceProfile); err != nil {
 		t.Fatal(err)
 	}
 
 	page := env.jsonCall(t, http.MethodGet, base+"/time-off", "", env.aliceToken, http.StatusOK)
+	if page["suggested_hours_per_day"] != "7.53" {
+		t.Fatalf("suggested hours per day = %v, want 7.53", page["suggested_hours_per_day"])
+	}
 	policies := page["policies"].([]any)
 	if len(policies) != 2 {
 		t.Fatalf("policies = %#v, want vacation and sick only", policies)

@@ -44,6 +44,7 @@ export interface ContactRecord {
   is_vendor: boolean
   track_1099?: boolean
   is_employee: boolean
+  is_other_name?: boolean
   billing_line1: string
   billing_line2: string
   billing_city: string

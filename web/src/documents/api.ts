@@ -97,6 +97,7 @@ export interface DocumentLineResult {
 
 export interface InvoiceWritePayload {
   contact_id: number
+  new_contact_name?: string
   invoice_no?: string
   invoice_date: string
   due_date?: string
@@ -211,6 +212,7 @@ export interface CreditMemoSummary {
 
 export interface CreditMemoWritePayload {
   contact_id: number
+  new_contact_name?: string
   credit_memo_no?: string
   credit_memo_date: string
   sales_rep_id?: number
@@ -249,6 +251,7 @@ export interface SalesReceiptLine extends SalesReceiptLineInput, DocumentLineRes
 
 export interface SalesReceiptWritePayload {
   contact_id?: number
+  new_contact_name?: string
   sales_receipt_no: string
   receipt_date: string
   deposit_to_account_id: number
@@ -320,6 +323,7 @@ export interface ReceiptApplicationInput {
 
 export interface CustomerReceiptWritePayload {
   contact_id: number
+  new_contact_name?: string
   receipt_no?: string
   receipt_date: string
   deposit_to_account_id: number
@@ -586,6 +590,7 @@ export interface BillSummary {
 
 export interface BillWritePayload {
   contact_id: number
+  new_contact_name?: string
   bill_type?: BillType
   bill_no?: string
   vendor_reference?: string
@@ -740,6 +745,7 @@ export interface PurchaseOrderLineInput {
 
 export interface PurchaseOrderWritePayload {
   contact_id: number
+  new_contact_name?: string
   po_no?: string
   po_date: string
   expected_date?: string
@@ -822,6 +828,7 @@ export interface VendorCreditLineInput {
 
 export interface VendorCreditWritePayload {
   contact_id: number
+  new_contact_name?: string
   vendor_credit_no?: string
   vendor_credit_date: string
   currency_code?: string

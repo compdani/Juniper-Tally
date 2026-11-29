@@ -49,6 +49,10 @@ type EmployeePayrollProfileInput struct {
 	PayFrequency                string                          `json:"pay_frequency"`
 	PayType                     string                          `json:"pay_type"`
 	RateCents                   Cents                           `json:"rate_cents"`
+	AnnualSalaryCents           *Cents                          `json:"annual_salary_cents,omitempty"`
+	HourlyRateCents             *Cents                          `json:"hourly_rate_cents,omitempty"`
+	DefaultHoursPerPeriod       *string                         `json:"default_hours_per_period,omitempty"`
+	PayAmountsSet               bool                            `json:"-"`
 	VacationRateBps             int                             `json:"vacation_rate_bps"`
 	TaxID                       *string                         `json:"tax_id,omitempty"`
 	Active                      bool                            `json:"active"`
@@ -88,6 +92,7 @@ type TimeOffPolicyAssignmentResult struct {
 	TimeOffPolicyID int64  `json:"time_off_policy_id"`
 	Name            string `json:"name"`
 	Unit            string `json:"unit"`
+	AccrualMethod   string `json:"accrual_method"`
 	OpeningBalance  string `json:"opening_balance"`
 	RateOverride    string `json:"rate_override,omitempty"`
 	EffectiveDate   string `json:"effective_date,omitempty"`
@@ -146,6 +151,8 @@ type PayRunItemResult struct {
 	EmployerContributionsCents Cents                    `json:"employer_contributions_cents"`
 	ID                         int64                    `json:"id"`
 	ContactID                  int64                    `json:"contact_id"`
+	PayBasis                   string                   `json:"pay_basis,omitempty"`
+	DefaultHours               string                   `json:"default_hours_per_period,omitempty"`
 	Hours                      string                   `json:"hours"`
 	RegularPayCents            Cents                    `json:"regular_pay_cents"`
 	VacationPayCents           Cents                    `json:"vacation_pay_cents"`
@@ -172,6 +179,7 @@ type PayRunResult struct {
 	EmployeeDeductionsCents    Cents              `json:"employee_deductions_cents"`
 	NetCents                   Cents              `json:"net_cents"`
 	EmployerContributionsCents Cents              `json:"employer_contributions_cents"`
+	BankAccountID              int64              `json:"bank_account_id,omitempty"`
 	JournalEntryID             int64              `json:"journal_entry_id,omitempty"`
 	Items                      []PayRunItemResult `json:"items"`
 }
@@ -198,8 +206,28 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 	if input.PayType != "salary" && input.PayType != "hourly" && input.PayType != "commission" {
 		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: pay_type must be salary, hourly or commission", ErrInvalidDocument)
 	}
-	if input.RateCents < 0 || input.VacationRateBps < 0 || input.VacationRateBps > 2500 {
+	if input.RateCents < 0 || input.VacationRateBps < 0 || input.VacationRateBps > 10000 {
 		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid rate or vacation_rate_bps", ErrInvalidDocument)
+	}
+	if input.AnnualSalaryCents != nil && (*input.AnnualSalaryCents < 0 || int64(*input.AnnualSalaryCents) > MaxSafeCents) {
+		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid annual_salary_cents", ErrInvalidDocument)
+	}
+	if input.HourlyRateCents != nil && (*input.HourlyRateCents < 0 || int64(*input.HourlyRateCents) > MaxSafeCents) {
+		return EmployeePayrollProfileResult{}, fmt.Errorf("%w: invalid hourly_rate_cents", ErrInvalidDocument)
+	}
+	var defaultHours string
+	if input.DefaultHoursPerPeriod != nil {
+		raw := strings.TrimSpace(*input.DefaultHoursPerPeriod)
+		if raw != "" {
+			value, err := parseFixedDecimal(raw)
+			if err != nil || value.Sign() < 0 {
+				return EmployeePayrollProfileResult{}, fmt.Errorf("%w: default_hours_per_period must be zero or greater", ErrInvalidDocument)
+			}
+			defaultHours = value.FloatString(2)
+			if len(defaultHours) > 9 {
+				return EmployeePayrollProfileResult{}, fmt.Errorf("%w: default_hours_per_period exceeds 999999.99", ErrInvalidDocument)
+			}
+		}
 	}
 	for _, date := range []string{input.OpeningBalancesAsOf, input.DateOfBirth, input.HireDate, input.TerminationDate, input.BankedOvertimeAgreementDate} {
 		if date != "" {
@@ -279,6 +307,42 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 		rec.Set("pay_frequency", input.PayFrequency)
 		rec.Set("pay_type", input.PayType)
 		rec.Set("rate_cents", int64(input.RateCents))
+		annual, hourly := int64(0), int64(0)
+		if input.PayAmountsSet {
+			if input.AnnualSalaryCents != nil {
+				annual = int64(*input.AnnualSalaryCents)
+			}
+			if input.HourlyRateCents != nil {
+				hourly = int64(*input.HourlyRateCents)
+			}
+		} else {
+			// Older callers only send the active rate; keep the column its pay
+			// type reads in step, as the migration backfill does.
+			switch input.PayType {
+			case "hourly", "commission":
+				hourly = int64(input.RateCents)
+			default:
+				annual = int64(input.RateCents)
+			}
+		}
+		// Laravel stores only the amount matching pay_basis.
+		switch input.PayType {
+		case "salary":
+			hourly = 0
+			rec.Set("rate_cents", annual)
+		case "hourly":
+			annual = 0
+			rec.Set("rate_cents", hourly)
+		default:
+			// Commission pay comes from manual earnings; neither amount applies.
+			annual, hourly = 0, 0
+			rec.Set("rate_cents", int64(input.RateCents))
+		}
+		rec.Set("annual_salary_cents", annual)
+		rec.Set("hourly_rate_cents", hourly)
+		if input.DefaultHoursPerPeriod != nil {
+			rec.Set("default_hours_per_period", defaultHours)
+		}
 		rec.Set("vacation_rate_bps", input.VacationRateBps)
 		rec.Set("is_active", input.Active)
 		rec.Set("accrue_vacation", input.AccrueVacation)
@@ -310,7 +374,7 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 			rec.Set("wage_expense_account", "")
 		} else {
 			account, err := findCompanyAccount(txApp, tenant.Company.Id, input.WageExpenseAccountID)
-			if err != nil || account == nil || account.GetString("type") != "expense" || !account.GetBool("is_active") {
+			if err != nil || account == nil || account.GetString("type") != "expense" || (!account.GetBool("is_active") && account.Id != rec.GetString("wage_expense_account")) {
 				return fmt.Errorf("%w: the wage expense account must be an active expense account", ErrInvalidDocument)
 			}
 			rec.Set("wage_expense_account", account.Id)
@@ -602,6 +666,7 @@ func employeeTimeOffPolicyAssignments(txApp core.App, companyID, profileID strin
 			TimeOffPolicyID: row.PublicID,
 			Name:            row.Name,
 			Unit:            row.Unit,
+			AccrualMethod:   row.AccrualMethod,
 			OpeningBalance:  strconv.FormatFloat(float64(row.Opening)/100, 'f', -1, 64),
 			RateOverride:    override,
 			EffectiveDate:   row.EffectiveDate,
@@ -650,7 +715,19 @@ func (s *Service) calculatePayRun(ctx context.Context, actor *access.Principal, 
 // public create/recalculate commands and PullTimeEntriesIntoPayRun. The caller
 // already authorized the tenant. out receives the projection on success.
 func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedTenant, existingID int64, input PayRunInput, out *PayRunResult) error {
+	var schedule *core.Record
+	if input.PayrollScheduleID != 0 {
+		var err error
+		schedule, err = findCompanyRecordByPublicID(txApp, CollectionPayrollSchedules, tenant.Company.Id, input.PayrollScheduleID)
+		if err != nil {
+			return err
+		}
+		input.PayFrequency = schedule.GetString("frequency")
+	}
 	periods := payroll.PayPeriodsForFrequency(input.PayFrequency)
+	if schedule != nil {
+		periods = schedule.GetInt("periods_per_year")
+	}
 	if periods == 0 {
 		return fmt.Errorf("%w: unsupported pay_frequency %q", ErrInvalidDocument, input.PayFrequency)
 	}
@@ -678,6 +755,7 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 	if err != nil {
 		return err
 	}
+	existingContacts := make(map[string]bool)
 	runPubID := existingID
 	runNo := strings.TrimSpace(input.PayRunNo)
 	var runRec *core.Record
@@ -697,9 +775,12 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 			return err
 		}
 		if !input.preserveGenerated {
-			input.Items = mergePulledManualEarnings(txApp, oldItems, input.Items)
+			if err := mergePayRunManualEarnings(txApp, oldItems, input.Items); err != nil {
+				return err
+			}
 		}
 		for _, item := range oldItems {
+			existingContacts[item.GetString("contact")] = true
 			if err := txApp.Delete(item); err != nil {
 				return err
 			}
@@ -726,22 +807,20 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 	runRec.Set("period_start", string(pStart))
 	runRec.Set("period_end", string(pEnd))
 	runRec.Set("pay_date", string(payDate))
-	if input.PayrollScheduleID > 0 {
-		schedule, err := findCompanyRecordByPublicID(txApp, CollectionPayrollSchedules, tenant.Company.Id, input.PayrollScheduleID)
-		if err != nil {
-			return err
-		}
+	if schedule != nil {
 		runRec.Set("payroll_schedule", schedule.Id)
-	} else if existingID == 0 {
+	} else {
 		runRec.Set("payroll_schedule", "")
 	}
-	runRec.Set("bank_account", "")
 	if input.BankAccountID > 0 {
-		bank, err := payrollBankAccount(txApp, tenant.Company.Id, input.BankAccountID)
-		if err != nil {
-			return err
+		bank, err := findCompanyAccount(txApp, tenant.Company.Id, input.BankAccountID)
+		if err != nil || bank == nil || bank.GetString("subtype") != "bank" ||
+			(!bank.GetBool("is_active") && bank.Id != runRec.GetString("bank_account")) {
+			return fmt.Errorf("%w: an active company bank account is required", ErrInvalidDocument)
 		}
 		runRec.Set("bank_account", bank.Id)
+	} else {
+		runRec.Set("bank_account", "")
 	}
 	runRec.Set("status", "calculated")
 	if err := txApp.Save(runRec); err != nil {
@@ -777,7 +856,12 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 	var totGross, totDed, totNet, totEr int64
 	items := make([]PayRunItemResult, 0, len(input.Items))
 
+	seen := make(map[int64]bool, len(input.Items))
 	for _, line := range input.Items {
+		if seen[line.ContactID] {
+			return fmt.Errorf("%w: employee %d is already on the pay run", ErrInvalidDocument, line.ContactID)
+		}
+		seen[line.ContactID] = true
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, line.ContactID)
 		if err != nil {
 			return err
@@ -787,13 +871,13 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 			"company = {:company} && contact = {:contact}",
 			dbx.Params{"company": tenant.Company.Id, "contact": contactRec.Id},
 		)
-		if err != nil || !prof.GetBool("is_active") || prof.GetString("pay_frequency") != input.PayFrequency {
-			return fmt.Errorf("%w: employee %d has no active profile for this frequency", ErrInvalidDocument, line.ContactID)
+		if err != nil || (!existingContacts[contactRec.Id] && (!prof.GetBool("is_active") || !contactRec.GetBool("is_active"))) {
+			return fmt.Errorf("%w: employee %d has no active payroll profile", ErrInvalidDocument, line.ContactID)
 		}
 		regular := int64(line.RegularPayCents)
 		hoursStr := strings.TrimSpace(line.Hours)
 		if regular == 0 {
-			rate := Cents(int64(prof.GetFloat("rate_cents")))
+			rate := Cents(prof.GetInt64("rate_cents"))
 			switch prof.GetString("pay_type") {
 			case "hourly":
 				if hoursStr == "" {
@@ -874,6 +958,10 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 		ir.Set("company", tenant.Company.Id)
 		ir.Set("pay_run", runRec.Id)
 		ir.Set("contact", contactRec.Id)
+		ir.Set("pay_basis", prof.GetString("pay_type"))
+		ir.Set("class", prof.GetString("class"))
+		ir.Set("location", prof.GetString("location"))
+		ir.Set("wage_expense_account", prof.GetString("wage_expense_account"))
 		ir.Set("effective_hourly_rate_cents", payrollHourlyRate(tenant.Company, prof))
 		ir.Set("manual_earnings", earnings)
 		ir.Set("recurring_earnings", recurringEarnings)
@@ -921,6 +1009,8 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 			EmployerContributionsCents: Cents(employer),
 			ID:                         itemPubID,
 			ContactID:                  line.ContactID,
+			PayBasis:                   prof.GetString("pay_type"),
+			DefaultHours:               prof.GetString("default_hours_per_period"),
 			Hours:                      hoursStr,
 			RegularPayCents:            Cents(regular),
 			VacationPayCents:           Cents(vacPay),
@@ -955,18 +1045,17 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 		NetCents:                   Cents(totNet),
 		EmployerContributionsCents: Cents(totEr),
 		PayrollScheduleID:          lookupRecordPublicID(txApp, CollectionPayrollSchedules, runRec.GetString("payroll_schedule")),
+		BankAccountID:              lookupRecordPublicID(txApp, access.CollectionAccounts, runRec.GetString("bank_account")),
 		Items:                      items,
 	}
 	return nil
 }
 
-// mergePulledManualEarnings re-attaches generated manual earnings to a plain
-// recalculate payload. The staff form and API cannot claim ownership of a
-// generated row, so without this a recalculation would silently drop pulled
-// overtime/leave. A pull payload already carries its own source rows and is
-// left untouched.
-func mergePulledManualEarnings(txApp core.App, items []*core.Record, lines []PayRunLineInput) []PayRunLineInput {
-	byContact := map[int64]int{}
+// mergePayRunManualEarnings preserves generated rows and keeps operator
+// earnings when an edit omits that field. An explicit empty array clears only
+// the operator's earnings. A time-entry pull owns its generated replacement.
+func mergePayRunManualEarnings(txApp core.App, items []*core.Record, lines []PayRunLineInput) error {
+	byContact := make(map[int64]int, len(lines))
 	for i := range lines {
 		byContact[lines[i].ContactID] = i
 	}
@@ -976,37 +1065,28 @@ func mergePulledManualEarnings(txApp core.App, items []*core.Record, lines []Pay
 		if !ok {
 			continue
 		}
-		alreadyOwned := false
-		for _, earning := range lines[index].ManualEarnings {
-			if earning.Source == PullTimeEntriesSource {
-				alreadyOwned = true
-				break
-			}
-		}
-		if alreadyOwned {
-			continue
-		}
 		var stored []PayrollManualEarning
 		if err := item.UnmarshalJSONField("manual_earnings", &stored); err != nil {
-			continue
+			return err
 		}
+		keepManual := lines[index].ManualEarnings == nil
 		for _, earning := range stored {
-			if earning.Source != PullTimeEntriesSource {
-				continue
+			if keepManual || earning.Source == PullTimeEntriesSource {
+				lines[index].ManualEarnings = append(lines[index].ManualEarnings, earning.PayrollManualEarningInput)
 			}
-			restored := earning.PayrollManualEarningInput
-			restored.Source = PullTimeEntriesSource
-			lines[index].ManualEarnings = append(lines[index].ManualEarnings, restored)
 		}
 	}
-	return lines
+	return nil
 }
 
 func stripPayRunManualEarningSources(input PayRunInput) PayRunInput {
+	input.Items = slices.Clone(input.Items)
 	for i := range input.Items {
-		for j := range input.Items[i].ManualEarnings {
-			input.Items[i].ManualEarnings[j].Source = ""
+		earnings := slices.Clone(input.Items[i].ManualEarnings)
+		for j := range earnings {
+			earnings[j].Source = ""
 		}
+		input.Items[i].ManualEarnings = earnings
 	}
 	return input
 }
@@ -1048,13 +1128,11 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 
 		var gross, employerTax, taxWithheld, netPay, vacationAccrued int64
 		var jLines []subledgerJournalLine
-		wageByAccount := map[int64]int64{}
-		var wageAccountOrder []int64
 		for _, ir := range itemRecs {
 			if err := assertPayrollYTD(txApp, runRec, ir); err != nil {
 				return err
 			}
-			gross += int64(ir.GetFloat("gross_cents"))
+			gross += ir.GetInt64("gross_cents")
 			var earnings []PayrollManualEarning
 			for _, field := range []string{"manual_earnings", "recurring_earnings"} {
 				var snapshot []PayrollManualEarning
@@ -1063,40 +1141,11 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 				}
 				earnings = append(earnings, snapshot...)
 			}
-			itemSeparate := int64(0)
-			for _, earning := range earnings {
-				if earning.BasesOnly || earning.ExpenseAccountID == 0 || earning.AmountCents == 0 {
-					continue
-				}
-				account, err := payrollAccountInTx(txApp, tenant.Company.Id, earning.ExpenseAccountID, "6200")
-				if err != nil {
-					return err
-				}
-				itemSeparate += int64(earning.AmountCents)
-				amount := int64(earning.AmountCents)
-				jLines = append(jLines, subledgerJournalLine{account: account, debit: max(0, amount), credit: max(0, -amount),
-					memo: earning.Name, contact: ir.GetString("contact")})
-			}
-			// Laravel debits each employee's regular wages to the wage expense
-			// account on their payroll profile, falling back to the run's
-			// Wages & Salaries account.
-			wageAccount := accts.WagesExpenseAccountID
-			if profile, err := txApp.FindFirstRecordByFilter(CollectionEmployeePayrollProfiles,
-				"company = {:company} && contact = {:contact}",
-				dbx.Params{"company": tenant.Company.Id, "contact": ir.GetString("contact")}); err == nil {
-				if configured := lookupRecordPublicID(txApp, CollectionAccounts, profile.GetString("wage_expense_account")); configured != 0 {
-					wageAccount = configured
-				}
-			} else if !errors.Is(err, sql.ErrNoRows) {
+			wageLines, err := payrollWageJournalLines(txApp, ir, earnings, accts.WagesExpenseAccountID)
+			if err != nil {
 				return err
 			}
-			itemWage := ir.GetInt64("gross_cents") - itemSeparate
-			if itemWage != 0 {
-				if _, seen := wageByAccount[wageAccount]; !seen {
-					wageAccountOrder = append(wageAccountOrder, wageAccount)
-				}
-				wageByAccount[wageAccount] += itemWage
-			}
+			jLines = append(jLines, wageLines...)
 			recurringLines, err := payrollRecurringJournalLines(txApp, ir)
 			if err != nil {
 				return err
@@ -1113,17 +1162,6 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 			netPay += ir.GetInt64("net_pay_cents")
 		}
 
-		for _, accountID := range wageAccountOrder {
-			amount := wageByAccount[accountID]
-			if amount == 0 {
-				continue
-			}
-			account, err := payrollAccountInTx(txApp, tenant.Company.Id, accountID, "6200")
-			if err != nil {
-				return err
-			}
-			jLines = append(jLines, subledgerJournalLine{account: account, debit: max(0, amount), credit: max(0, -amount), memo: "Gross wages"})
-		}
 		for _, leg := range []struct {
 			id, debit, credit int64
 			code, memo        string

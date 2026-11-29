@@ -23,6 +23,7 @@ const recurringDocumentCollection = "recurring_documents"
 
 type recurringDocumentContent struct {
 	ContactID       int64                      `json:"contact_id"`
+	NewContactName  string                     `json:"new_contact_name,omitempty"`
 	Memo            string                     `json:"memo"`
 	BillType        string                     `json:"bill_type,omitempty"`
 	VendorReference string                     `json:"vendor_reference,omitempty"`
@@ -259,6 +260,20 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 			if input.ExpectedUpdated != "" && input.ExpectedUpdated != row.GetString("updated") {
 				return errRecurringDocumentChanged
 			}
+		}
+		if strings.TrimSpace(input.NewContactName) != "" && method != http.MethodDelete {
+			role := "customer"
+			if kind == "bill" {
+				role = "vendor"
+			}
+			contact, err := ledger.CreateDocumentContactInTx(tx, tenant, tenant.Principal, input.NewContactName, input.ContactID, role)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
+			// The template stores the resolved contact only; keeping the typed
+			// name would mint it on every generated document.
+			input.NewContactName = ""
 		}
 		if err := applyRecurringDocumentInput(tx, row, &input); err != nil {
 			return err

@@ -92,6 +92,7 @@ type EstimateLineInput struct {
 type EstimateInput struct {
 	ID              int64               `json:"id"`
 	ContactID       int64               `json:"contact_id"`
+	NewContactName  string              `json:"new_contact_name,omitempty"`
 	SalesRepID      int64               `json:"sales_rep_id,omitempty"`
 	EstimateNo      string              `json:"estimate_no"`
 	EstimateDate    string              `json:"estimate_date"`
@@ -229,6 +230,13 @@ func (s *Service) SaveEstimate(ctx context.Context, actor *access.Principal, com
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, estimateAuthOptions)
 		if err != nil {
 			return err
+		}
+		if strings.TrimSpace(input.NewContactName) != "" {
+			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+			if err != nil {
+				return err
+			}
+			input.ContactID = contact.GetInt64("public_id")
 		}
 		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
 		if err != nil {

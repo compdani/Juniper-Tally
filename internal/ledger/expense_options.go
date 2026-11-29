@@ -31,9 +31,14 @@ type ExpenseOptionPaymentMethod struct {
 
 // ExpenseOptionPayee is one payable contact choice.
 type ExpenseOptionPayee struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Active bool   `json:"active"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Active      bool   `json:"active"`
+	AccountNo   string `json:"account_no"`
+	IsCustomer  bool   `json:"is_customer"`
+	IsVendor    bool   `json:"is_vendor"`
+	IsEmployee  bool   `json:"is_employee"`
+	IsOtherName bool   `json:"is_other_name"`
 }
 
 // ExpenseOptionTaxCode is one purchase tax-code choice. RatePercent is the
@@ -257,9 +262,14 @@ func buildExpenseOptionsInTx(
 			continue
 		}
 		out.Payees = append(out.Payees, ExpenseOptionPayee{
-			ID:     pubID,
-			Name:   contact.GetString("display_name"),
-			Active: active,
+			ID:          pubID,
+			Name:        contact.GetString("display_name"),
+			Active:      active,
+			AccountNo:   contact.GetString("account_no"),
+			IsCustomer:  contact.GetBool("is_customer"),
+			IsVendor:    contact.GetBool("is_vendor"),
+			IsEmployee:  contact.GetBool("is_employee"),
+			IsOtherName: contact.GetBool("is_other_name"),
 		})
 	}
 

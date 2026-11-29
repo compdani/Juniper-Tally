@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -167,6 +168,7 @@ async function savePaymentSchedule(): Promise<void> {
 }
 
 const customer = ref<number | null>(null)
+const newCustomerName = ref('')
 const number = ref('')
 const date = ref('')
 const dueDate = ref('')
@@ -378,6 +380,7 @@ function removeLine(index: number): void {
 
 function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void {
   customer.value = value?.contact_id ?? null
+  newCustomerName.value = ''
   number.value = value?.invoice_no ?? opts.next_invoice_number ?? ''
   date.value = value?.invoice_date ?? opts.today
   dueDate.value = value?.due_date ?? opts.today
@@ -519,8 +522,8 @@ const fieldOptions = computed(() => {
 })
 
 function payload() {
-  if (!customer.value) {
-    error.value = 'Select a customer.'
+  if (!customer.value && !newCustomerName.value.trim()) {
+    error.value = 'Select a customer or type a new one.'
     return null
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate.value)) {
@@ -558,7 +561,8 @@ function payload() {
     })
   }
   return {
-    contact_id: customer.value,
+    contact_id: customer.value ?? 0,
+    ...(newCustomerName.value.trim() ? { new_contact_name: newCustomerName.value.trim() } : {}),
     ...(number.value.trim() ? { invoice_no: number.value.trim() } : {}),
     invoice_date: date.value,
     due_date: dueDate.value,
@@ -966,11 +970,17 @@ async function submitRefund(): Promise<void> {
         </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
-            <select id="invoice-customer" v-model="customer" data-testid="invoice-customer" required :class="field" @change="chooseCustomer">
-              <option :value="null" disabled>Select a customer</option>
+            <select id="invoice-customer" v-model="customer" data-testid="invoice-customer" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer">
+              <option :value="null">Select a customer</option>
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
+          <NewContactField
+            v-model="newCustomerName" :selected="customer"
+            label="Or create a new customer"
+            testid="invoice-new-customer"
+            placeholder="Type a new customer name"
+          />
           <label v-if="!editing && showField('show_template') && options.show_template !== false && options.invoice_templates?.length" class="space-y-1 text-sm">
             Template
             <select v-model.number="templateID" data-testid="invoice-template-picker" :class="field" @change="applyTemplate">

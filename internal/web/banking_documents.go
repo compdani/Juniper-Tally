@@ -887,6 +887,7 @@ type staffChequePayload struct {
 	ChequeNo       string                   `json:"cheque_no"`
 	ChequeDate     string                   `json:"cheque_date"`
 	PayeeContactID int64                    `json:"payee_contact_id,omitempty"`
+	NewPayeeName   string                   `json:"new_payee_name,omitempty"`
 	PayeeName      string                   `json:"payee_name"`
 	PayeeAddress   *staffChequeAddress      `json:"payee_address,omitempty"`
 	Memo           string                   `json:"memo"`
@@ -905,6 +906,7 @@ type staffChequeAddress struct {
 type staffChequeLinePayload struct {
 	AccountID                 int64  `json:"account_id"`
 	ContactID                 int64  `json:"contact_id,omitempty"`
+	NewContactName            string `json:"new_contact_name,omitempty"`
 	Description               string `json:"description"`
 	AmountCents               int64  `json:"amount_cents"`
 	TaxCents                  *int64 `json:"tax_cents,omitempty"`
@@ -933,6 +935,7 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 		ChequeNo:       strings.TrimSpace(payload.ChequeNo),
 		ChequeDate:     strings.TrimSpace(payload.ChequeDate),
 		PayeeContactID: payload.PayeeContactID,
+		NewPayeeName:   payload.NewPayeeName,
 		PayeeName:      strings.TrimSpace(payload.PayeeName),
 		Memo:           payload.Memo,
 	}
@@ -952,6 +955,7 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 		ChequeNo:       strings.TrimSpace(payload.ChequeNo),
 		ChequeDate:     strings.TrimSpace(payload.ChequeDate),
 		PayeeContactID: payload.PayeeContactID,
+		NewPayeeName:   payload.NewPayeeName,
 		PayeeName:      strings.TrimSpace(payload.PayeeName),
 		Memo:           payload.Memo,
 	}
@@ -969,6 +973,7 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 		input.Lines = append(input.Lines, ledger.V1ChequeLineInput{
 			AccountID:                 line.AccountID,
 			ContactID:                 line.ContactID,
+			NewContactName:            line.NewContactName,
 			Description:               line.Description,
 			AmountCents:               ledger.Cents(line.AmountCents),
 			TaxCodeID:                 line.TaxCodeID,
@@ -980,10 +985,11 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 			FundID:                    line.FundID,
 		})
 		legacyLine := ledger.BankingLineInput{
-			AccountID:   line.AccountID,
-			ContactID:   line.ContactID,
-			Description: line.Description,
-			AmountCents: ledger.Cents(line.AmountCents),
+			AccountID:      line.AccountID,
+			ContactID:      line.ContactID,
+			NewContactName: line.NewContactName,
+			Description:    line.Description,
+			AmountCents:    ledger.Cents(line.AmountCents),
 		}
 		if line.TaxCents != nil {
 			legacyLine.TaxCents = ledger.Cents(*line.TaxCents)

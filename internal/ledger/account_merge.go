@@ -76,6 +76,7 @@ var accountMergeReferences = []accountMergeReference{
 	{"items", "cogs_account"},
 	{"journal_entry_template_lines", "account"},
 	{"employee_payroll_profiles", "wage_expense_account"},
+	{"pay_run_items", "wage_expense_account"},
 	{"journal_lines", "account"},
 	{"membership_levels", "revenue_account"},
 	{"pay_run_line_accruals", "expense_account"},

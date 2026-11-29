@@ -7,18 +7,28 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { useCompanyFeatures } from '@/companies/features'
 import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
   payrollApi,
   type EmployeePayrollProfileDetail,
-  type EmployeePayrollProfileWritePayload,
   type PayFrequency,
+  type PayType,
   type PayrollApi,
+  type PayrollAccrualBalance,
   type PayrollProfileOptions,
   type PayrollRecurringItem,
 } from '@/payroll/api'
+import {
+  employeeProfileFormValues,
+  employeeProfilePayload,
+  recurringPayload,
+  recurringRowFromApi,
+  type RecurringFormRow,
+  type PolicyAssignmentFormRow,
+} from '@/payroll/forms'
 
 const props = defineProps<{
   api?: PayrollApi
@@ -31,6 +41,8 @@ const { t } = useI18n()
 const route = useRoute()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const setupContactId = computed(() => Number(route.params.contact ?? 0))
@@ -150,10 +162,17 @@ const contact = ref<ContactRecord | null>(null)
 const hasProfile = ref(false)
 const profileId = ref(0)
 const profileFrequency = ref<PayFrequency>('biweekly')
-const profilePayType = ref<'salary' | 'hourly' | 'commission'>('salary')
-const profileRate = ref('')
-const profileVacation = ref('4')
+const profilePayType = ref<PayType>('salary')
+const profileAnnualSalary = ref('')
+const profileHourlyRate = ref('')
+const profileDefaultHours = ref('')
+const profileVacation = ref('4.00')
 const profileHireDate = ref('')
+const profileTerminationDate = ref('')
+const profileClassID = ref<number | null>(null)
+const profileLocationID = ref<number | null>(null)
+const profileScheduleID = ref<number | null>(null)
+const profileWageAccountID = ref<number | null>(null)
 const profileDateOfBirth = ref('')
 const profileEmployeeId = ref('')
 const profileJobTitle = ref('')
@@ -162,51 +181,44 @@ const profileBankedOvertimeAgreementDate = ref('')
 const profileBankedOvertimeMultiplierBp = ref<number | null>(null)
 const profileAccrueVacation = ref(false)
 const profileActive = ref(true)
+const profileVacationPolicy = computed({
+  get: () => (profileAccrueVacation.value ? 'accrue' : 'pay_each_cheque'),
+  set: (value: string) => {
+    profileAccrueVacation.value = value === 'accrue'
+  },
+})
 const profileTaxId = ref('')
 const hasSavedTaxId = ref(false)
 const formError = ref('')
 const profileOptions = ref<PayrollProfileOptions>({
-  members: [], time_off_policies: [], classes: [], locations: [], payroll_schedules: [], wage_expense_accounts: [],
+  members: [],
+  time_off_policies: [],
+  expense_accounts: [],
+  liability_accounts: [],
+  classes: [],
+  locations: [],
+  payroll_schedules: [],
+  wage_expense_accounts: [],
 })
-const profileTerminationDate = ref('')
-const profileClassID = ref<number | null>(null)
-const profileLocationID = ref<number | null>(null)
-const profileScheduleID = ref<number | null>(null)
-const profileWageAccountID = ref<number | null>(null)
 const profileApprover = ref('')
 const inviteStatus = ref('')
 const inviteError = ref('')
 const inviting = ref(false)
 
-interface PolicyAssignmentRow {
-  time_off_policy_id: string
-  opening_balance: string
-}
+const policyRows = ref<PolicyAssignmentFormRow[]>([])
+const timeOffBalances = ref<PayrollAccrualBalance[]>([])
 
-const policyRows = ref<PolicyAssignmentRow[]>([])
-
-interface RecurringRow {
-  kind: 'earning' | 'deduction' | 'contribution'
-  code: string
-  name: string
-  calcType: 'fixed' | 'percent_of_gross'
-  amount: string
-  percent: string
-  active: boolean
-}
-
-const recurringRows = ref<RecurringRow[]>([])
-// Accrual templates are out of scope for this editor, but a save replaces the
-// whole list through PUT, so carry the loaded accruals through unchanged.
-const preservedAccruals = ref<PayrollRecurringItem[]>([])
+const recurringRows = ref<RecurringFormRow[]>([])
 
 function resetProfileForm(): void {
   hasProfile.value = false
   profileId.value = 0
   profileFrequency.value = 'biweekly'
   profilePayType.value = 'salary'
-  profileRate.value = ''
-  profileVacation.value = '4'
+  profileAnnualSalary.value = ''
+  profileHourlyRate.value = ''
+  profileDefaultHours.value = ''
+  profileVacation.value = '4.00'
   profileHireDate.value = ''
   profileTerminationDate.value = ''
   profileClassID.value = null
@@ -219,62 +231,50 @@ function resetProfileForm(): void {
   profileBankedOvertimeEnabled.value = false
   profileBankedOvertimeAgreementDate.value = ''
   profileBankedOvertimeMultiplierBp.value = null
-  profileAccrueVacation.value = false
+  profileAccrueVacation.value = true
   profileActive.value = true
   profileTaxId.value = ''
   hasSavedTaxId.value = false
   formError.value = ''
   profileApprover.value = ''
   policyRows.value = []
+  timeOffBalances.value = []
   recurringRows.value = []
-  preservedAccruals.value = []
 }
 
 function fillProfile(profile: EmployeePayrollProfileDetail): void {
   hasProfile.value = true
   profileId.value = profile.id
-  profileFrequency.value = (profile.pay_frequency as PayFrequency) || 'biweekly'
-  profilePayType.value = profile.pay_type === 'commission' ? 'commission' : profile.pay_type === 'hourly' ? 'hourly' : 'salary'
-  profileRate.value = centsToInput(profile.rate_cents)
-  profileVacation.value = (profile.vacation_rate_bps / 100).toFixed(2)
-  profileHireDate.value = profile.hire_date || ''
-  profileTerminationDate.value = profile.termination_date || ''
-  profileClassID.value = profile.class_id || null
-  profileLocationID.value = profile.location_id || null
-  profileScheduleID.value = profile.payroll_schedule_id || null
-  profileWageAccountID.value = profile.wage_expense_account_id || null
-  profileDateOfBirth.value = profile.date_of_birth || ''
-  profileEmployeeId.value = profile.employee_id || ''
-  profileJobTitle.value = profile.job_title || ''
-  profileBankedOvertimeEnabled.value = profile.banked_overtime_enabled
-  profileBankedOvertimeAgreementDate.value = profile.banked_overtime_agreement_date || ''
-  profileBankedOvertimeMultiplierBp.value = profile.banked_overtime_multiplier_bp ?? null
-  profileAccrueVacation.value = profile.accrue_vacation
-  profileActive.value = profile.active
+  const values = employeeProfileFormValues(profile)
+  profileFrequency.value = values.payFrequency || 'biweekly'
+  profilePayType.value = values.payType
+  profileAnnualSalary.value = values.annualSalary
+  profileHourlyRate.value = values.hourlyRate
+  profileDefaultHours.value = values.defaultHours
+  profileVacation.value = values.vacationRate
+  profileHireDate.value = values.hireDate
+  profileTerminationDate.value = values.terminationDate
+  profileClassID.value = values.classId
+  profileLocationID.value = values.locationId
+  profileScheduleID.value = values.scheduleId
+  profileWageAccountID.value = values.wageAccountId
+  profileDateOfBirth.value = values.dateOfBirth
+  profileEmployeeId.value = values.employeeId
+  profileJobTitle.value = values.jobTitle
+  profileBankedOvertimeEnabled.value = values.bankedOvertimeEnabled
+  profileBankedOvertimeAgreementDate.value = values.bankedOvertimeAgreementDate
+  profileBankedOvertimeMultiplierBp.value = values.bankedOvertimeMultiplierBp
+  profileAccrueVacation.value = values.accrueVacation
+  profileActive.value = values.active
   hasSavedTaxId.value = profile.has_tax_id
   profileTaxId.value = ''
-  profileApprover.value = profile.approver_user_id || ''
-  policyRows.value = (profile.time_off_policies ?? []).map((assignment) => ({
-    time_off_policy_id: String(assignment.time_off_policy_id),
-    opening_balance: assignment.opening_balance,
-  }))
-}
-
-function centsToInput(cents: number): string {
-  return (cents / 100).toFixed(2)
+  profileApprover.value = values.approverUserId
+  policyRows.value = values.policyRows
+  timeOffBalances.value = profile.time_off_balances ?? []
 }
 
 function fillRecurring(items: PayrollRecurringItem[]): void {
-  recurringRows.value = items.map((item) => ({
-    kind:
-      item.kind === 'deduction' || item.kind === 'contribution' ? item.kind : 'earning',
-    code: item.code,
-    name: item.name,
-    calcType: item.calc_type === 'percent_of_gross' ? 'percent_of_gross' : 'fixed',
-    amount: item.amount_cents ? centsToInput(item.amount_cents) : '',
-    percent: item.percent_bp ? String(item.percent_bp / 100) : '',
-    active: item.active,
-  }))
+  recurringRows.value = items.map(recurringRowFromApi)
 }
 
 async function loadSetup(): Promise<void> {
@@ -294,8 +294,7 @@ async function loadSetup(): Promise<void> {
   if (profileResult) {
     fillProfile(profileResult)
     const recurring = await api.listPayrollRecurringItems(slug.value, setupContactId.value)
-    fillRecurring(recurring.items.filter((item) => item.kind !== 'accrual'))
-    preservedAccruals.value = recurring.items.filter((item) => item.kind === 'accrual')
+    fillRecurring(recurring.items)
   }
 }
 
@@ -325,15 +324,30 @@ watch(
   { immediate: true },
 )
 
-function addRecurringRow(): void {
+function addRecurringRow(kind: RecurringFormRow['kind'] = 'earning'): void {
+  const earning = kind === 'earning'
   recurringRows.value.push({
-    kind: 'earning',
+    kind,
+    type: '',
     code: '',
     name: '',
     calcType: 'fixed',
+    calcBasis: kind === 'accrual' ? 'percent_of_earnings' : '',
     amount: '',
     percent: '',
+    annualMaximum: '',
+    expenseAccountId: '',
+    liabilityAccountId: '',
     active: true,
+    taxable: null,
+    preTax: null,
+    taxableFederal: earning,
+    taxableProvincial: earning,
+    preTaxFederal: false,
+    preTaxProvincial: false,
+    addToNetPayOnly: false,
+    basesOnly: false,
+    subtractFromSalary: false,
   })
 }
 
@@ -341,61 +355,95 @@ function removeRecurringRow(index: number): void {
   recurringRows.value.splice(index, 1)
 }
 
-function recurringPayload(): PayrollRecurringItem[] | null {
-  const items: PayrollRecurringItem[] = []
+function buildRecurringItems(): PayrollRecurringItem[] | null {
   for (const [index, row] of recurringRows.value.entries()) {
     const code = row.code.trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(code)) {
       formError.value = t('payrollRecurringRequiredCode', { line: index + 1 })
       return null
     }
-    const name = row.name.trim()
-    if (!name) {
+    if (!row.name.trim()) {
       formError.value = t('payrollRecurringRequiredName', { line: index + 1 })
       return null
     }
-    const item: PayrollRecurringItem = {
-      kind: row.kind,
-      code,
-      name,
-      calc_type: row.calcType,
-      amount_cents: 0,
-      percent_bp: 0,
-      add_to_bases_only: false,
-      subtract_from_salary: false,
-      active: row.active,
-    }
-    if (row.calcType === 'percent_of_gross') {
-      const percent = Number(row.percent.trim())
-      if (!Number.isFinite(percent) || percent < 0 || percent > 1000) {
-        formError.value = t('payrollRecurringRequiredAmount', { line: index + 1 })
-        return null
-      }
-      item.percent_bp = Math.round(percent * 100)
-    } else {
-      const cents = parseDecimalToCents(row.amount)
-      if (cents === null || cents < 0) {
-        formError.value = t('payrollRecurringRequiredAmount', { line: index + 1 })
-        return null
-      }
-      item.amount_cents = cents
-    }
-    items.push(item)
+  }
+  const items = recurringPayload(recurringRows.value)
+  if (items === null) {
+    formError.value = t('payrollRecurringRequiredAmount', { line: 1 })
   }
   return items
 }
 
 function addPolicyRow(): void {
-  policyRows.value.push({ time_off_policy_id: '', opening_balance: '' })
+  policyRows.value.push({ time_off_policy_id: '', opening_balance: '', effective_date: '', rate_override: '', percentage: false })
 }
 
 function removePolicyRow(index: number): void {
   policyRows.value.splice(index, 1)
 }
 
+function balanceUsesDollars(balance: PayrollAccrualBalance): boolean {
+  return balance.balance_cents !== 0 || balance.accrued_ytd_cents !== 0 || balance.code === 'vacation'
+}
+
+function balanceValue(balance: PayrollAccrualBalance, value: 'balance' | 'accrued' | 'used'): string {
+  if (balanceUsesDollars(balance)) {
+    const cents = value === 'balance' ? balance.balance_cents : value === 'accrued' ? balance.accrued_ytd_cents : balance.used_ytd_cents
+    return formatCents(cents)
+  }
+  const hours = value === 'balance' ? balance.balance_hours : value === 'accrued' ? balance.accrued_ytd_hours : balance.used_ytd_hours
+  return `${Number(hours).toFixed(2)} h`
+}
+
+function changePolicy(row: PolicyAssignmentFormRow): void {
+  const policy = profileOptions.value.time_off_policies.find((item) => String(item.id) === row.time_off_policy_id)
+  row.percentage = policy?.unit === 'dollars' || policy?.accrual_method === 'per_hour_worked'
+  row.rate_override = ''
+}
+
 function policyUnit(policyID: string): string {
   const policy = profileOptions.value.time_off_policies.find((item) => String(item.id) === policyID)
   return policy?.unit === 'dollars' ? t('payrollPolicyUnitDollars') : t('payrollPolicyUnitHours')
+}
+
+function flagValue(row: RecurringFormRow, key: 'taxableFederal' | 'taxableProvincial' | 'preTaxFederal' | 'preTaxProvincial', fallback: boolean): boolean {
+  return row[key] ?? fallback
+}
+
+function setFlag(row: RecurringFormRow, key: 'taxableFederal' | 'taxableProvincial' | 'preTaxFederal' | 'preTaxProvincial', event: Event): void {
+  row[key] = (event.target as HTMLInputElement).checked
+}
+
+const recurringTypes: Record<string, [string, string][]> = {
+  earning: [
+    ['allowances', 'Allowances'], ['bonus', 'Bonus'], ['commission', 'Commission'],
+    ['directors_fees', "Director's Fees"], ['expense_advance', 'Expense/Advance'],
+    ['miscellaneous', 'Miscellaneous'], ['overtime', 'Overtime'], ['paid_leave', 'Paid Leave'],
+    ['premium', 'Premium'], ['regular', 'Regular'], ['severance_pay', 'Severance Pay'],
+    ['sick_pay', 'Sick Pay'], ['stat_pay', 'Stat Pay'], ['tips', 'Tips'], ['vacation', 'Vacation'],
+  ],
+  deduction: [
+    ['advance', 'Advance'], ['bonds', 'Bonds'], ['charitable_donations', 'Charitable Donations'],
+    ['extended_health', 'Extended Health'], ['housing', 'Housing'], ['insurance', 'Insurance'],
+    ['loan', 'Loan'], ['meals', 'Meals'], ['medical', 'Medical'], ['miscellaneous', 'Miscellaneous'],
+    ['pension', 'Pension'], ['savings_plan', 'Savings Plan'], ['stock_purchases', 'Stock Purchases'],
+    ['tuition', 'Tuition'], ['union', 'Union'],
+  ],
+  contribution: [
+    ['allowances', 'Allowances'], ['auto', 'Auto'], ['board', 'Board'], ['dpsp', 'DPSP'],
+    ['extended_health', 'Extended Health'], ['insurance', 'Insurance'], ['medical', 'Medical'],
+    ['miscellaneous', 'Miscellaneous'], ['misc_taxable', 'Misc Taxable'], ['pension', 'Pension'],
+    ['sales_tax', 'Sales Tax'], ['stock_purchases', 'Stock Purchases'], ['tuition', 'Tuition'],
+  ],
+  accrual: [],
+}
+
+function recurringTypeOptions(kind: string): [string, string][] {
+  return recurringTypes[kind] ?? []
+}
+
+function accrualUsesPercent(row: RecurringFormRow): boolean {
+  return row.calcBasis === 'percent_of_earnings' || row.calcBasis === 'percent_of_hours'
 }
 
 function saveProfile(): void {
@@ -404,13 +452,15 @@ function saveProfile(): void {
     formError.value = t('payrollRequiredEmployeeProfile')
     return
   }
-  const rate = parseDecimalToCents(profileRate.value)
-  if (rate === null || rate < 0) {
-    formError.value = t('payrollRequiredRate')
-    return
+  if (profileDefaultHours.value.trim()) {
+    const hours = Number(profileDefaultHours.value)
+    if (!Number.isFinite(hours) || hours < 0) {
+      formError.value = t('payrollRequiredRate')
+      return
+    }
   }
   const vacation = parseDecimalToCents(profileVacation.value)
-  if (vacation === null || vacation < 0 || vacation > 2500) {
+  if (vacation === null || vacation < 0 || vacation > 10000) {
     formError.value = t('payrollRequiredVacation')
     return
   }
@@ -429,10 +479,6 @@ function saveProfile(): void {
       formError.value = t('payrollRequiredPolicy', { line: index + 1 })
       return
     }
-    if (row.opening_balance.trim() && parseDecimalToCents(row.opening_balance) === null) {
-      formError.value = t('payrollRequiredOpeningBalance', { line: index + 1 })
-      return
-    }
     if (row.opening_balance.trim()) {
       const cents = parseDecimalToCents(row.opening_balance)
       if (cents === null || cents < 0) {
@@ -443,47 +489,45 @@ function saveProfile(): void {
   }
 
   const taxId = profileTaxId.value.trim()
-  profileTaxId.value = ''
-
-  const items = recurringPayload()
+  const items = buildRecurringItems()
   if (!items) {
     return
   }
-  const allItems = [...items, ...preservedAccruals.value]
-
-  const payload: EmployeePayrollProfileWritePayload = {
-    contact_id: contact.value.id,
-    pay_frequency: profileFrequency.value,
-    pay_type: profilePayType.value,
-    rate_cents: rate,
-    vacation_rate_bps: vacation,
-    ...(taxId ? { tax_id: taxId } : {}),
+  const payload = employeeProfilePayload({
+    contactId: contact.value.id,
+    payFrequency: profileFrequency.value,
+    payType: profilePayType.value,
+    annualSalary: profileAnnualSalary.value,
+    hourlyRate: profileHourlyRate.value,
+    defaultHours: profileDefaultHours.value,
+    vacationRate: profileVacation.value,
+    accrueVacation: profileAccrueVacation.value,
     active: profileActive.value,
-    accrue_vacation: profileAccrueVacation.value,
-    hire_date: profileHireDate.value.trim(),
-    termination_date: profileTerminationDate.value.trim(),
-    date_of_birth: profileDateOfBirth.value.trim(),
-    employee_id: profileEmployeeId.value.trim(),
-    job_title: profileJobTitle.value.trim(),
-    ...(profileClassID.value ? { class_id: profileClassID.value } : {}),
-    ...(profileLocationID.value ? { location_id: profileLocationID.value } : {}),
-    ...(profileScheduleID.value ? { payroll_schedule_id: profileScheduleID.value } : {}),
-    ...(profileWageAccountID.value ? { wage_expense_account_id: profileWageAccountID.value } : {}),
-    banked_overtime_enabled: profileBankedOvertimeEnabled.value,
-    banked_overtime_agreement_date: profileBankedOvertimeAgreementDate.value.trim(),
-    banked_overtime_multiplier_bp: profileBankedOvertimeMultiplierBp.value,
-    approver_user_id: profileApprover.value,
-    time_off_policies: policyRows.value
-      .filter((row) => row.time_off_policy_id)
-      .map((row) => ({
-        time_off_policy_id: Number(row.time_off_policy_id),
-        opening_balance: row.opening_balance.trim() || '0',
-      })),
+    dateOfBirth: profileDateOfBirth.value,
+    hireDate: profileHireDate.value,
+    terminationDate: profileTerminationDate.value,
+    classId: profileClassID.value,
+    locationId: profileLocationID.value,
+    scheduleId: profileScheduleID.value,
+    wageAccountId: profileWageAccountID.value,
+    employeeId: profileEmployeeId.value,
+    jobTitle: profileJobTitle.value,
+    bankedOvertimeEnabled: profileBankedOvertimeEnabled.value,
+    bankedOvertimeAgreementDate: profileBankedOvertimeAgreementDate.value,
+    bankedOvertimeMultiplierBp: profileBankedOvertimeMultiplierBp.value,
+    approverUserId: profileApprover.value,
+    taxId,
+    policyRows: policyRows.value,
+  })
+  if (!payload) {
+    formError.value = t('payrollRequiredRate')
+    return
   }
+  profileTaxId.value = ''
 
   void perform(async () => {
     const result = await api.saveEmployeePayrollProfile(slug.value, payload)
-    await api.savePayrollRecurringItems(slug.value, contact.value?.id ?? 0, allItems)
+    await api.savePayrollRecurringItems(slug.value, contact.value?.id ?? 0, items)
     hasProfile.value = true
     profileId.value = result.id
     hasSavedTaxId.value = result.has_tax_id
@@ -694,17 +738,44 @@ async function sendPortalInvite(): Promise<void> {
                 <option value="commission">{{ t('payrollPayTypeCommission') }}</option>
               </select>
             </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-rate">{{ t('payrollRate') }}</label>
+            <div v-if="profilePayType === 'salary'">
+              <label class="text-sm font-medium" for="profile-annual-salary">{{ t('payrollAnnualSalary') }}</label>
               <input
-                id="profile-rate"
-                v-model="profileRate"
-                data-testid="profile-rate"
+                id="profile-annual-salary"
+                v-model="profileAnnualSalary"
+                data-testid="profile-annual-salary"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
                 type="text"
                 inputmode="decimal"
               />
             </div>
+            <template v-else-if="profilePayType === 'hourly'">
+              <div>
+                <label class="text-sm font-medium" for="profile-hourly-rate">{{ t('payrollHourlyRate') }}</label>
+                <input
+                  id="profile-hourly-rate"
+                  v-model="profileHourlyRate"
+                  data-testid="profile-hourly-rate"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-default-hours">{{ t('payrollDefaultHours') }}</label>
+                <input
+                  id="profile-default-hours"
+                  v-model="profileDefaultHours"
+                  data-testid="profile-default-hours"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+            </template>
+            <p v-else class="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
+              {{ t('payrollCommissionOnlyNote') }}
+            </p>
             <div>
               <label class="text-sm font-medium" for="profile-vacation">
                 {{ t('payrollVacationRate') }}
@@ -770,32 +841,32 @@ async function sendPortalInvite(): Promise<void> {
               <label class="text-sm font-medium" for="profile-termination-date">Termination date</label>
               <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
             </div>
-            <div>
+            <div v-if="companyFeatures.enabled('features_classes')">
               <label class="text-sm font-medium" for="profile-class">Class</label>
               <select id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
                 <option :value="null">None</option>
-                <option v-for="row in profileOptions.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+                <option v-for="row in profileOptions.classes.filter((option) => option.is_active !== false || option.id === profileClassID)" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </div>
-            <div>
+            <div v-if="companyFeatures.enabled('features_locations')">
               <label class="text-sm font-medium" for="profile-location">Location</label>
               <select id="profile-location" v-model="profileLocationID" data-testid="profile-location" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
                 <option :value="null">None</option>
-                <option v-for="row in profileOptions.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+                <option v-for="row in profileOptions.locations.filter((option) => option.is_active !== false || option.id === profileLocationID)" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </div>
             <div>
               <label class="text-sm font-medium" for="profile-schedule">Pay schedule</label>
               <select id="profile-schedule" v-model="profileScheduleID" data-testid="profile-schedule" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
                 <option :value="null">None</option>
-                <option v-for="row in profileOptions.payroll_schedules" :key="row.id" :value="row.id">{{ row.name }}</option>
+                <option v-for="row in profileOptions.payroll_schedules.filter((option) => option.is_active !== false || option.id === profileScheduleID)" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </div>
             <div>
               <label class="text-sm font-medium" for="profile-wage-account">Wage expense account</label>
               <select id="profile-wage-account" v-model="profileWageAccountID" data-testid="profile-wage-account" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
                 <option :value="null">Company default</option>
-                <option v-for="row in profileOptions.wage_expense_accounts" :key="row.id" :value="row.id">{{ row.name }}</option>
+                <option v-for="row in profileOptions.wage_expense_accounts.filter((option) => option.is_active !== false || option.id === profileWageAccountID)" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </div>
             <div>
@@ -820,14 +891,45 @@ async function sendPortalInvite(): Promise<void> {
             </div>
           </div>
 
-          <div class="mt-4 flex flex-wrap gap-5">
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileAccrueVacation" data-testid="profile-accrue-vacation" type="checkbox" />
-              {{ t('payrollAccrueVacation') }}
+          <div class="mt-4 flex flex-wrap items-end gap-5">
+            <label class="text-sm">
+              {{ t('payrollVacationPolicy') }}
+              <select
+                v-model="profileVacationPolicy"
+                data-testid="profile-vacation-policy"
+                class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option value="accrue">{{ t('payrollVacationAccrue') }}</option>
+                <option value="pay_each_cheque">{{ t('payrollVacationPayEachCheque') }}</option>
+              </select>
             </label>
             <label class="inline-flex items-center gap-2 text-sm">
               <input v-model="profileActive" data-testid="profile-active" type="checkbox" />
               {{ t('payrollActive') }}
+            </label>
+          </div>
+
+          <h3 class="mt-8 text-lg font-semibold">{{ t('payrollBankedOvertimeHeading') }}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollBankedOvertimeIntro') }}</p>
+          <div class="mt-4 flex flex-wrap items-center gap-5">
+            <label class="inline-flex items-center gap-2 text-sm">
+              <input v-model="profileBankedOvertimeEnabled" data-testid="profile-banked-overtime" type="checkbox" />
+              {{ t('payrollBankedOvertimeEnabled') }}
+            </label>
+          </div>
+          <div v-if="profileBankedOvertimeEnabled" class="mt-4 grid gap-4 sm:grid-cols-2">
+            <label class="text-sm">
+              {{ t('payrollBankedOvertimeAgreementDate') }}
+              <input v-model="profileBankedOvertimeAgreementDate" data-testid="profile-banked-agreement-date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+            </label>
+            <label class="text-sm">
+              {{ t('payrollBankedOvertimeMultiplier') }}
+              <select v-model.number="profileBankedOvertimeMultiplierBp" data-testid="profile-banked-multiplier" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">{{ t('payrollBankedOvertimeDefaultRate') }}</option>
+                <option :value="10000">1.0×</option>
+                <option :value="15000">1.5×</option>
+                <option :value="20000">2.0×</option>
+              </select>
             </label>
           </div>
 
@@ -863,11 +965,12 @@ async function sendPortalInvite(): Promise<void> {
                 <select
                   :id="`policy-select-${index}`"
                   v-model="row.time_off_policy_id"
+                  @change="changePolicy(row)"
                   :data-testid="`policy-select-${index}`"
                   class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
                 >
                   <option value="">{{ t('payrollPolicySelect') }}</option>
-                  <option v-for="policy in profileOptions.time_off_policies" :key="policy.id" :value="String(policy.id)">
+                  <option v-for="policy in profileOptions.time_off_policies.filter((option) => option.is_active || String(option.id) === row.time_off_policy_id)" :key="policy.id" :value="String(policy.id)">
                     {{ policy.name }}
                   </option>
                 </select>
@@ -883,6 +986,16 @@ async function sendPortalInvite(): Promise<void> {
                 />
                 <p class="mt-1 text-xs text-muted-foreground">{{ policyUnit(row.time_off_policy_id) }}</p>
               </div>
+              <label class="block text-sm">
+                Effective date
+                <input v-model="row.effective_date" :data-testid="`policy-effective-${index}`" type="date"
+                  class="mt-1 block rounded-md border border-border bg-card px-3 py-2" />
+              </label>
+              <label class="block text-sm">
+                {{ row.percentage ? 'Rate override (%)' : 'Rate override (hours)' }}
+                <input v-model="row.rate_override" :data-testid="`policy-rate-${index}`" inputmode="decimal"
+                  class="mt-1 block w-36 rounded-md border border-border bg-card px-3 py-2" />
+              </label>
               <button
                 type="button"
                 :data-testid="`remove-policy-${index}`"
@@ -903,6 +1016,28 @@ async function sendPortalInvite(): Promise<void> {
             {{ t('payrollPolicyAdd') }}
           </button>
 
+          <div v-if="timeOffBalances.length" class="mt-6" data-testid="profile-time-off-balances">
+            <h3 class="text-sm font-semibold">{{ t('payrollCurrentBalances') }}</h3>
+            <table class="mt-2 w-full text-sm">
+              <thead class="bg-muted text-left">
+                <tr>
+                  <th class="px-3 py-2">{{ t('payrollRecurringType') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('payrollBalance') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('payrollAccruedYtd') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('payrollUsedYtd') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="balance in timeOffBalances" :key="balance.code" class="border-t border-border">
+                  <td class="px-3 py-2 font-medium">{{ balance.name }}</td>
+                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'balance') }}</td>
+                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'accrued') }}</td>
+                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'used') }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
           <h3 class="mt-8 text-lg font-semibold">{{ t('payrollRecurringHeading') }}</h3>
           <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollRecurringIntro') }}</p>
           <p
@@ -916,100 +1051,259 @@ async function sendPortalInvite(): Promise<void> {
             <div
               v-for="(row, index) in recurringRows"
               :key="index"
-              class="grid items-end gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-6"
+              class="rounded-lg border border-border bg-card p-3"
               :data-testid="`recurring-row-${index}`"
             >
-              <div>
-                <label class="text-sm" :for="`recurring-kind-${index}`">
-                  {{ t('payrollRecurringKind') }}
-                </label>
-                <select
-                  :id="`recurring-kind-${index}`"
-                  v-model="row.kind"
-                  :data-testid="`recurring-kind-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                >
-                  <option value="earning">{{ t('payrollRecurringKindEarning') }}</option>
-                  <option value="deduction">{{ t('payrollRecurringKindDeduction') }}</option>
-                  <option value="contribution">{{ t('payrollRecurringKindContribution') }}</option>
-                </select>
-              </div>
-              <div>
-                <label class="text-sm" :for="`recurring-code-${index}`">
-                  {{ t('payrollRecurringCode') }}
-                </label>
-                <input
-                  :id="`recurring-code-${index}`"
-                  v-model="row.code"
-                  :data-testid="`recurring-code-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
-                  type="text"
-                  autocomplete="off"
-                />
-              </div>
-              <div>
-                <label class="text-sm" :for="`recurring-name-${index}`">
-                  {{ t('payrollRecurringName') }}
-                </label>
-                <input
-                  :id="`recurring-name-${index}`"
-                  v-model="row.name"
-                  :data-testid="`recurring-name-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                  type="text"
-                  autocomplete="off"
-                />
-              </div>
-              <div>
-                <label class="text-sm" :for="`recurring-calc-${index}`">
-                  {{ t('payrollRecurringCalcType') }}
-                </label>
-                <select
-                  :id="`recurring-calc-${index}`"
-                  v-model="row.calcType"
-                  :data-testid="`recurring-calc-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                >
-                  <option value="fixed">{{ t('payrollRecurringCalcFixed') }}</option>
-                  <option value="percent_of_gross">{{ t('payrollRecurringCalcPercent') }}</option>
-                </select>
-              </div>
-              <div>
-                <label class="text-sm" :for="`recurring-amount-${index}`">
-                  {{
-                    row.calcType === 'percent_of_gross'
-                      ? t('payrollRecurringPercent')
-                      : t('payrollRecurringAmount')
-                  }}
-                </label>
-                <input
-                  v-if="row.calcType === 'percent_of_gross'"
-                  :id="`recurring-amount-${index}`"
-                  v-model="row.percent"
-                  :data-testid="`recurring-percent-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                  type="text"
-                  inputmode="decimal"
-                />
-                <input
-                  v-else
-                  :id="`recurring-amount-${index}`"
-                  v-model="row.amount"
-                  :data-testid="`recurring-amount-${index}`"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                  type="text"
-                  inputmode="decimal"
-                />
-              </div>
-              <div class="flex items-end gap-2">
-                <label class="inline-flex items-center gap-2 text-sm">
+              <div class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label class="text-sm" :for="`recurring-kind-${index}`">{{ t('payrollRecurringKind') }}</label>
+                  <select
+                    :id="`recurring-kind-${index}`"
+                    v-model="row.kind"
+                    :data-testid="`recurring-kind-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  >
+                    <option value="earning">{{ t('payrollRecurringKindEarning') }}</option>
+                    <option value="deduction">{{ t('payrollRecurringKindDeduction') }}</option>
+                    <option value="contribution">{{ t('payrollRecurringKindContribution') }}</option>
+                    <option value="accrual">{{ t('payrollRecurringKindAccrual') }}</option>
+                  </select>
+                </div>
+                <div v-if="row.kind !== 'accrual'">
+                  <label class="text-sm" :for="`recurring-type-${index}`">{{ t('payrollRecurringType') }}</label>
+                  <select
+                    :id="`recurring-type-${index}`"
+                    v-model="row.type"
+                    :data-testid="`recurring-type-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  >
+                    <option value="">{{ t('payrollRecurringTypeSelect') }}</option>
+                    <option
+                      v-if="row.type && !recurringTypeOptions(row.kind).some(([value]) => value === row.type)"
+                      :value="row.type"
+                    >
+                      {{ row.type }}
+                    </option>
+                    <option v-for="[value, label] in recurringTypeOptions(row.kind)" :key="value" :value="value">
+                      {{ label }}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-sm" :for="`recurring-code-${index}`">{{ t('payrollRecurringCode') }}</label>
                   <input
-                    v-model="row.active"
-                    :data-testid="`recurring-active-${index}`"
-                    type="checkbox"
+                    :id="`recurring-code-${index}`"
+                    v-model="row.code"
+                    :data-testid="`recurring-code-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+                    type="text"
+                    autocomplete="off"
                   />
+                </div>
+                <div>
+                  <label class="text-sm" :for="`recurring-name-${index}`">{{ t('payrollRecurringName') }}</label>
+                  <input
+                    :id="`recurring-name-${index}`"
+                    v-model="row.name"
+                    :data-testid="`recurring-name-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    type="text"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <template v-if="row.kind === 'accrual'">
+                  <div>
+                    <label class="text-sm" :for="`recurring-basis-${index}`">{{ t('payrollRecurringCalcBasis') }}</label>
+                    <select
+                      :id="`recurring-basis-${index}`"
+                      v-model="row.calcBasis"
+                      :data-testid="`recurring-basis-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    >
+                      <option value="hours">{{ t('payrollAccrualBasisHours') }}</option>
+                      <option value="dollars">{{ t('payrollAccrualBasisDollars') }}</option>
+                      <option value="units">{{ t('payrollAccrualBasisUnits') }}</option>
+                      <option value="miles">{{ t('payrollAccrualBasisMiles') }}</option>
+                      <option value="percent_of_earnings">{{ t('payrollAccrualBasisPercentEarnings') }}</option>
+                      <option value="cents_per_hour">{{ t('payrollAccrualBasisCentsPerHour') }}</option>
+                      <option value="percent_of_hours">{{ t('payrollAccrualBasisPercentHours') }}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="text-sm" :for="`recurring-amount-${index}`">
+                      {{ accrualUsesPercent(row) ? t('payrollRecurringPercent') : t('payrollRecurringAmount') }}
+                    </label>
+                    <input
+                      :id="`recurring-amount-${index}`"
+                      v-if="accrualUsesPercent(row)"
+                      v-model="row.percent"
+                      :data-testid="`recurring-percent-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                    />
+                    <input
+                      :id="`recurring-amount-${index}`"
+                      v-else
+                      v-model="row.amount"
+                      :data-testid="`recurring-amount-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                    />
+                  </div>
+                </template>
+                <template v-else>
+                  <div>
+                    <label class="text-sm" :for="`recurring-calc-${index}`">{{ t('payrollRecurringCalcType') }}</label>
+                    <select
+                      :id="`recurring-calc-${index}`"
+                      v-model="row.calcType"
+                      :data-testid="`recurring-calc-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    >
+                      <option value="fixed">{{ t('payrollRecurringCalcFixed') }}</option>
+                      <option value="percent_of_gross">{{ t('payrollRecurringCalcPercent') }}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="text-sm" :for="`recurring-amount-${index}`">
+                      {{ row.calcType === 'percent_of_gross' ? t('payrollRecurringPercent') : t('payrollRecurringAmount') }}
+                    </label>
+                    <input
+                      :id="`recurring-amount-${index}`"
+                      v-if="row.calcType === 'percent_of_gross'"
+                      v-model="row.percent"
+                      :data-testid="`recurring-percent-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                    />
+                    <input
+                      :id="`recurring-amount-${index}`"
+                      v-else
+                      v-model="row.amount"
+                      :data-testid="`recurring-amount-${index}`"
+                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                    />
+                  </div>
+                </template>
+
+                <div v-if="row.kind === 'earning' || row.kind === 'contribution' || row.kind === 'accrual'">
+                  <label class="text-sm" :for="`recurring-expense-${index}`">{{ t('payrollRecurringExpenseAccount') }}</label>
+                  <select
+                    :id="`recurring-expense-${index}`"
+                    v-model="row.expenseAccountId"
+                    :data-testid="`recurring-expense-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  >
+                    <option value="">{{ t('payrollAccountDefault') }}</option>
+                    <option v-for="account in profileOptions.expense_accounts.filter((option) => option.is_active !== false || String(option.id) === row.expenseAccountId)" :key="account.id" :value="String(account.id)">
+                      {{ account.code }} · {{ account.name }}
+                    </option>
+                  </select>
+                </div>
+                <div v-if="row.kind === 'deduction' || row.kind === 'contribution' || row.kind === 'accrual'">
+                  <label class="text-sm" :for="`recurring-liability-${index}`">{{ t('payrollRecurringLiabilityAccount') }}</label>
+                  <select
+                    :id="`recurring-liability-${index}`"
+                    v-model="row.liabilityAccountId"
+                    :data-testid="`recurring-liability-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  >
+                    <option value="">{{ t('payrollAccountDefault') }}</option>
+                    <option v-for="account in profileOptions.liability_accounts.filter((option) => option.is_active !== false || String(option.id) === row.liabilityAccountId)" :key="account.id" :value="String(account.id)">
+                      {{ account.code }} · {{ account.name }}
+                    </option>
+                  </select>
+                </div>
+                <div v-if="row.kind === 'deduction' || row.kind === 'contribution'">
+                  <label class="text-sm" :for="`recurring-max-${index}`">{{ t('payrollRecurringAnnualMaximum') }}</label>
+                  <input
+                    :id="`recurring-max-${index}`"
+                    v-model="row.annualMaximum"
+                    :data-testid="`recurring-max-${index}`"
+                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                  />
+                </div>
+                <label class="inline-flex items-center gap-2 text-sm">
+                  <input v-model="row.active" :data-testid="`recurring-active-${index}`" type="checkbox" />
                   {{ t('payrollRecurringActive') }}
                 </label>
+              </div>
+
+              <div v-if="row.kind !== 'accrual'" class="mt-3 rounded-md border border-border/60 p-3">
+                <p class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {{ t('payrollRecurringTaxTreatment') }}
+                </p>
+                <div class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                  <template v-if="row.kind === 'deduction'">
+                    <label class="inline-flex items-center gap-2 text-sm">
+                      <input
+                        :checked="flagValue(row, 'preTaxFederal', false)"
+                        :data-testid="`recurring-pre-tax-federal-${index}`"
+                        type="checkbox"
+                        @change="setFlag(row, 'preTaxFederal', $event)"
+                      />
+                      {{ t('payrollRecurringPreTaxFederal') }}
+                    </label>
+                    <label class="inline-flex items-center gap-2 text-sm">
+                      <input
+                        :checked="flagValue(row, 'preTaxProvincial', false)"
+                        :data-testid="`recurring-pre-tax-provincial-${index}`"
+                        type="checkbox"
+                        @change="setFlag(row, 'preTaxProvincial', $event)"
+                      />
+                      {{ t('payrollRecurringPreTaxProvincial') }}
+                    </label>
+                  </template>
+                  <template v-else>
+                    <label class="inline-flex items-center gap-2 text-sm">
+                      <input
+                        :checked="flagValue(row, 'taxableFederal', true)"
+                        :data-testid="`recurring-taxable-federal-${index}`"
+                        type="checkbox"
+                        @change="setFlag(row, 'taxableFederal', $event)"
+                      />
+                      {{ t('payrollRecurringTaxableFederal') }}
+                    </label>
+                    <label class="inline-flex items-center gap-2 text-sm">
+                      <input
+                        :checked="flagValue(row, 'taxableProvincial', true)"
+                        :data-testid="`recurring-taxable-provincial-${index}`"
+                        type="checkbox"
+                        @change="setFlag(row, 'taxableProvincial', $event)"
+                      />
+                      {{ t('payrollRecurringTaxableProvincial') }}
+                    </label>
+                    <template v-if="row.kind === 'earning'">
+                      <label class="inline-flex items-center gap-2 text-sm">
+                        <input
+                          v-model="row.addToNetPayOnly"
+                          :data-testid="`recurring-net-pay-only-${index}`"
+                          type="checkbox"
+                        />
+                        {{ t('payrollRecurringNetPayOnly') }}
+                      </label>
+                      <label class="inline-flex items-center gap-2 text-sm">
+                        <input
+                          v-model="row.subtractFromSalary"
+                          :data-testid="`recurring-subtract-salary-${index}`"
+                          type="checkbox"
+                        />
+                        {{ t('payrollRecurringSubtractSalary') }}
+                      </label>
+                    </template>
+                  </template>
+                </div>
+              </div>
+
+              <div class="mt-3 text-right">
                 <button
                   type="button"
                   :data-testid="`remove-recurring-${index}`"
@@ -1021,15 +1315,40 @@ async function sendPortalInvite(): Promise<void> {
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            data-testid="add-recurring"
-            class="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
-            @click="addRecurringRow"
-          >
-            {{ t('payrollRecurringAdd') }}
-          </button>
-
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="add-recurring"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="addRecurringRow('earning')"
+            >
+              {{ t('payrollRecurringAddEarning') }}
+            </button>
+            <button
+              type="button"
+              data-testid="add-recurring-deduction"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="addRecurringRow('deduction')"
+            >
+              {{ t('payrollRecurringAddDeduction') }}
+            </button>
+            <button
+              type="button"
+              data-testid="add-recurring-contribution"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="addRecurringRow('contribution')"
+            >
+              {{ t('payrollRecurringAddContribution') }}
+            </button>
+            <button
+              type="button"
+              data-testid="add-recurring-accrual"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="addRecurringRow('accrual')"
+            >
+              {{ t('payrollRecurringAddAccrual') }}
+            </button>
+          </div>
           <div class="mt-6 flex flex-wrap gap-2">
             <button
               type="submit"

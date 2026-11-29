@@ -109,6 +109,7 @@ async function load(reload = true): Promise<void> {
   try {
     const result = await api.value.employeeTimeOff(props.slug, from, to)
     if (current === generation) {
+      if (!page.value) form.value.hours_per_day = result.suggested_hours_per_day ?? '8'
       page.value = result
       if (!month.value) {
         month.value = result.month
@@ -224,7 +225,7 @@ watch(() => props.slug, () => load())
                 </select>
               </label>
               <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffHoursPerDay') }}</span>
-                <input v-model="form.hours_per_day" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="number" min="0.25" max="24" step="0.25" data-testid="employee-time-off-hours" />
+                <input v-model="form.hours_per_day" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="number" min="0.25" max="24" step="0.01" data-testid="employee-time-off-hours" />
               </label>
               <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffFirstDay') }}</span>
                 <input v-model="form.start_date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="date" required data-testid="employee-time-off-start" />

@@ -393,5 +393,6 @@ leftovers_i:
     memorized_reports: [sort_order]
     report_email_schedules: [last_sent_at]
     employee_payroll_profiles: [class, location, payroll_schedule, wage_expense_account, termination_date]
+    pay_run_items: [class, location, wage_expense_account, pay_basis]
     employee_time_off_policies: [effective_date]
     users: [two_factor_enrolled_at]

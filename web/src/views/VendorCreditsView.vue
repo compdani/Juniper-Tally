@@ -14,6 +14,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -161,6 +162,7 @@ const { withLease } = useRecordActionLease({
 })
 
 const formVendor = ref<number | null>(null)
+const formNewVendor = ref('')
 const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formMemo = ref('')
@@ -253,6 +255,7 @@ async function load(): Promise<void> {
 
 function fillForm(credit: VendorCreditResult): void {
   formVendor.value = credit.contact_id
+  formNewVendor.value = ''
   formNumber.value = credit.vendor_credit_no
   formDate.value = credit.vendor_credit_date
   formMemo.value = credit.memo
@@ -315,7 +318,7 @@ async function save(): Promise<void> {
   busy.value = true
   formError.value = ''
   try {
-    if (!formVendor.value) {
+    if (!formVendor.value && !formNewVendor.value.trim()) {
       formError.value = t('purchaseOrdersVendorRequired')
       return
     }
@@ -324,7 +327,8 @@ async function save(): Promise<void> {
       return
     }
     const payload = {
-      contact_id: formVendor.value,
+      contact_id: formVendor.value ?? 0,
+      ...(formNewVendor.value.trim() ? { new_contact_name: formNewVendor.value.trim() } : {}),
       vendor_credit_no: formNumber.value.trim() || undefined,
       vendor_credit_date: formDate.value,
       memo: formMemo.value,
@@ -390,6 +394,7 @@ watch(
   () => {
     if (route.name === 'vendor-credits-create') {
       formVendor.value = null
+  formNewVendor.value = ''
       formNumber.value = ''
       formDate.value = todayDateString()
       formMemo.value = ''
@@ -456,6 +461,7 @@ onMounted(() => {
               {{ vendor.display_name }}
             </option>
           </select>
+          <NewContactField v-model="formNewVendor" :selected="formVendor" :label="t('newVendorName')" testid="vendor-credit-new-vendor" :placeholder="t('newVendorPlaceholder')" />
         </div>
         <div>
           <label class="text-sm font-medium" for="vc-number">{{ t('vendorCreditsNumber') }}</label>

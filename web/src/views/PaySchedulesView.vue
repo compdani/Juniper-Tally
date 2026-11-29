@@ -17,6 +17,7 @@ import {
   type PayrollApi,
   type PayrollSchedule,
 } from '@/payroll/api'
+import { payrollSchedulePayload } from '@/payroll/forms'
 
 const props = defineProps<{ api?: PayrollApi; locks?: EditLocksApi }>()
 const api = props.api ?? payrollApi
@@ -122,18 +123,18 @@ async function openEdit(schedule: PayrollSchedule): Promise<void> {
 
 async function save(): Promise<void> {
   await perform(async () => {
-    const payload = {
+    if (!form.name.trim() || !form.anchor_period_end_date) {
+      errorText.value = t('payrollRequiredSchedule')
+      return
+    }
+    const payload = payrollSchedulePayload({
       ...(editingId.value ? { id: editingId.value } : {}),
       name: form.name.trim(),
       frequency: form.frequency,
       anchor_period_end_date: form.anchor_period_end_date,
       default_pay_offset_days: Number(form.default_pay_offset_days),
       is_active: form.is_active,
-    }
-    if (!payload.name || !payload.anchor_period_end_date) {
-      errorText.value = t('payrollRequiredSchedule')
-      return
-    }
+    })
     const saved = await api.savePaySchedule(slug.value, payload, lock.credentials.value)
     await lock.release()
     showForm.value = false
