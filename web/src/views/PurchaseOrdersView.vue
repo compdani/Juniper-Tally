@@ -5,8 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
   accountingApi,
+  centsToDecimalString,
   formatCents,
-  parseDecimalToCents,
   todayDateString,
   type AccountingApi,
   type AccountSummary,
@@ -22,11 +22,18 @@ import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
   documentsApi,
-  lineSubtotalCents,
   type DocumentsApi,
   type PurchaseOrderLineInput,
   type PurchaseOrderResult,
 } from '@/documents/api'
+import {
+  blankPurchaseLine,
+  buildPurchaseLine,
+  purchaseLineAmounts,
+  purchaseLineFromResult,
+  prunePurchaseOverrides,
+  type PurchaseLineForm,
+} from '@/documents/purchaseDocumentForm'
 import { referenceListsApi, type ReferenceListKind, type ReferenceListsApi } from '@/reference/api'
 
 const props = defineProps<{
@@ -63,19 +70,7 @@ const mode = computed(() => {
   }
 })
 
-interface LineDraft {
-  key: number
-  account_id: number | null
-  item_id: number | null
-  description: string
-  quantity: string
-  unit_price: string
-  tax_code_id: number | null
-  class_id: number | null
-  location_id: number | null
-  fund_id: number | null
-  discount_pct: string
-}
+type LineDraft = PurchaseLineForm
 
 interface NamedRow {
   id: number
@@ -83,25 +78,19 @@ interface NamedRow {
   code?: string
   rate?: string
   is_active?: boolean
+  description?: string
+  income_account_id?: number
+  expense_account_id?: number
+  default_price_cents?: number
+  default_tax_code_id?: number
+  default_secondary_tax_code_id?: number
 }
 
 let nextLineKey = 0
 
 function blankLine(): LineDraft {
   nextLineKey += 1
-  return {
-    key: nextLineKey,
-    account_id: null,
-    item_id: null,
-    description: '',
-    quantity: '1',
-    unit_price: '0.00',
-    tax_code_id: null,
-    class_id: null,
-    location_id: null,
-    fund_id: null,
-    discount_pct: '',
-  }
+  return blankPurchaseLine(nextLineKey)
 }
 
 const orders = ref<PurchaseOrderResult[]>([])
@@ -161,16 +150,9 @@ const formTotals = computed(() => {
   let subtotal = 0
   let tax = 0
   for (const line of formLines.value) {
-    const unit = parseDecimalToCents(line.unit_price) ?? 0
-    const sub = lineSubtotalCents(unit, line.quantity) ?? 0
-    subtotal += sub
-    if (line.tax_code_id) {
-      const code = taxCodes.value.find((row) => row.id === line.tax_code_id)
-      const rate = Number(code?.rate ?? '0')
-      if (Number.isFinite(rate)) {
-        tax += Math.trunc((sub * rate) / 100)
-      }
-    }
+    const amount = purchaseLineAmounts(line, taxCodes.value)
+    subtotal += amount.subtotal
+    tax += amount.primaryTax + amount.secondaryTax
   }
   return { subtotal, tax, total: subtotal + tax }
 })
@@ -242,23 +224,27 @@ function fillForm(order: PurchaseOrderResult): void {
   formShipTo.value = order.ship_to
   formLines.value = order.lines.map((line) => {
     nextLineKey += 1
-    return {
-      key: nextLineKey,
-      account_id: line.account_id,
-      item_id: line.item_id ?? null,
-      description: line.description,
-      quantity: line.quantity,
-      unit_price: (line.unit_price_cents / 100).toFixed(2),
-      tax_code_id: line.tax_code_id ?? null,
-      class_id: line.class_id ?? null,
-      location_id: line.location_id ?? null,
-      fund_id: line.fund_id ?? null,
-      discount_pct: line.line_discount_pct ?? '',
-    }
+    return purchaseLineFromResult(line, nextLineKey)
   })
   if (formLines.value.length === 0) {
     formLines.value = [blankLine()]
   }
+}
+
+function applyItem(line: LineDraft): void {
+  if (!line.item_id) {
+    return
+  }
+  const item = items.value.find((row) => row.id === line.item_id)
+  if (!item) {
+    return
+  }
+  line.account_id = item.expense_account_id ?? item.income_account_id ?? line.account_id
+  line.description = item.description?.trim() || item.name
+  line.unit_price = centsToDecimalString(item.default_price_cents ?? 0)
+  line.tax_code_id = item.default_tax_code_id ?? line.tax_code_id
+  line.secondary_tax_code_id = item.default_secondary_tax_code_id ?? line.secondary_tax_code_id
+  line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
 }
 
 function addLine(): void {
@@ -275,27 +261,17 @@ function removeLine(index: number): void {
 function linePayload(): PurchaseOrderLineInput[] | null {
   const lines: PurchaseOrderLineInput[] = []
   for (const line of formLines.value) {
-    if (!line.account_id) {
-      formError.value = t('purchaseOrdersLineAccountRequired')
+    const built = buildPurchaseLine(line, { overrides: false, accountRequired: true, lineTax: false })
+    if (!built.ok) {
+      formError.value =
+        built.error === 'account'
+          ? t('purchaseOrdersLineAccountRequired')
+          : built.error === 'unit_price'
+            ? t('purchaseOrdersUnitPriceInvalid')
+            : t('purchaseOrdersInvalidLine')
       return null
     }
-    const unit = parseDecimalToCents(line.unit_price)
-    if (unit === null) {
-      formError.value = t('purchaseOrdersUnitPriceInvalid')
-      return null
-    }
-    lines.push({
-      account_id: line.account_id,
-      description: line.description,
-      quantity: line.quantity.trim(),
-      unit_price_cents: unit,
-      ...(line.item_id ? { item_id: line.item_id } : {}),
-      ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
-      ...(line.class_id ? { class_id: line.class_id } : {}),
-      ...(line.location_id ? { location_id: line.location_id } : {}),
-      ...(line.fund_id ? { fund_id: line.fund_id } : {}),
-      ...(line.discount_pct.trim() ? { line_discount_pct: line.discount_pct.trim() } : {}),
-    })
+    lines.push(built.line as PurchaseOrderLineInput)
   }
   return lines
 }
@@ -621,6 +597,7 @@ onMounted(() => {
           <select
             v-model.number="line.item_id"
             data-testid="purchase-order-line-item"
+            @change="applyItem(line)"
             class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
             :aria-label="t('purchaseOrdersItem')"
           >
@@ -656,6 +633,15 @@ onMounted(() => {
             data-testid="purchase-order-line-tax"
             class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
             :aria-label="t('documentLineTax')"
+          >
+            <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
+            <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>
+          </select>
+          <select
+            v-model.number="line.secondary_tax_code_id"
+            data-testid="purchase-order-line-secondary-tax"
+            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+            :aria-label="t('documentLineSecondTax')"
           >
             <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
             <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }}</option>

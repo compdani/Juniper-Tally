@@ -14,13 +14,19 @@ import Notice from '@/components/Notice.vue'
 import {
   documentsApi,
   DocumentsApiError,
-  lineSubtotalCents,
-  parseQuantityToScaledUnits,
   type DocumentsApi,
   type ReimbursementOptions,
   type ReimbursementResult,
   type ReimbursementSummary,
 } from '@/documents/api'
+import {
+  blankPurchaseLine,
+  buildReimbursementPayload,
+  purchaseLineAmounts,
+  purchaseLineFromResult,
+  prunePurchaseOverrides,
+  type PurchaseLineForm,
+} from '@/documents/purchaseDocumentForm'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 
@@ -36,27 +42,11 @@ const form = computed(() => editing.value || mode.value === 'reimbursements-crea
 const listing = computed(() => mode.value === 'reimbursements')
 const lock = useServerEditLock({ locks: props.locks })
 
-interface Line {
-  key: number
-  account_id: number | null
-  description: string
-  quantity: string
-  unit_price: string
-  tax_code_id: number | null
-  secondary_tax_code_id: number | null
-}
+type Line = PurchaseLineForm
 
 let nextKey = 0
 function newLine(): Line {
-  return {
-    key: ++nextKey,
-    account_id: null,
-    description: '',
-    quantity: '1',
-    unit_price: '',
-    tax_code_id: null,
-    secondary_tax_code_id: null,
-  }
+  return blankPurchaseLine(++nextKey)
 }
 
 const rows = ref<ReimbursementSummary[]>([])
@@ -112,48 +102,20 @@ function balanceOf(row: ReimbursementSummary): number {
   return row.balance_cents ?? row.total_cents - row.amount_paid_cents - (row.reconciled_cents ?? 0)
 }
 
-function taxRate(id: number | null): string {
-  if (!id || !options.value) return '0'
-  return options.value.tax_codes.find((code) => code.id === id)?.rate ?? '0'
-}
-
 function lineTotal(line: Line): number | null {
-  const unit = parseDecimalToCents(line.unit_price)
-  if (unit === null) return null
-  const gross = lineSubtotalCents(unit, line.quantity)
-  if (gross === null) return null
-  const primary = line.tax_code_id ? taxPercent(gross, taxRate(line.tax_code_id)) : 0
-  const secondary = line.secondary_tax_code_id ? taxPercent(gross, taxRate(line.secondary_tax_code_id)) : 0
-  if (primary === null || secondary === null) return null
-  return gross + primary + secondary
-}
-
-function taxPercent(base: number, rate: string): number | null {
-  const trimmed = String(rate ?? '').trim()
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null
-  const scaled = Number(trimmed)
-  if (!Number.isFinite(scaled)) return null
-  const numerator = BigInt(base) * BigInt(Math.round(scaled * 10000))
-  const denominator = 10000n * 100n
-  const negative = numerator < 0n
-  const absolute = negative ? -numerator : numerator
-  const quotient = absolute / denominator
-  const remainder = absolute % denominator
-  const rounded = remainder * 2n >= denominator ? quotient + 1n : quotient
-  return Number(negative ? -rounded : rounded)
+  const amount = purchaseLineAmounts(line, options.value?.tax_codes ?? [])
+  return amount.valid ? amount.total : null
 }
 
 const totals = computed(() => {
   let subtotal = 0
-  let total = 0
+  let tax = 0
   for (const line of lines.value) {
-    const unit = parseDecimalToCents(line.unit_price)
-    const gross = unit === null ? null : lineSubtotalCents(unit, line.quantity)
-    const value = lineTotal(line)
-    if (gross !== null) subtotal += gross
-    if (value !== null) total += value
+    const amount = purchaseLineAmounts(line, options.value?.tax_codes ?? [])
+    subtotal += amount.subtotal
+    tax += amount.primaryTax + amount.secondaryTax
   }
-  return { subtotal, tax: total - subtotal, total }
+  return { subtotal, tax, total: subtotal + tax }
 })
 
 function loadForm(value: ReimbursementResult | null, opts: ReimbursementOptions): void {
@@ -162,15 +124,7 @@ function loadForm(value: ReimbursementResult | null, opts: ReimbursementOptions)
   date.value = value?.bill_date ?? opts.today
   dueDate.value = value?.due_date ?? opts.today
   memo.value = value?.memo ?? ''
-  lines.value = value?.lines?.map((line) => ({
-    key: ++nextKey,
-    account_id: line.account_id || null,
-    description: line.description,
-    quantity: line.quantity,
-    unit_price: centsToDecimalString(line.unit_price_cents),
-    tax_code_id: line.tax_code_id || null,
-    secondary_tax_code_id: line.secondary_tax_code_id || null,
-  })) ?? [newLine()]
+  lines.value = value?.lines?.map((line) => purchaseLineFromResult(line, ++nextKey)) ?? [newLine()]
   if (!lines.value.length) lines.value = [newLine()]
 }
 
@@ -229,40 +183,35 @@ function removeLine(index: number): void {
 }
 
 function payload() {
-  if (!employee.value) {
-    error.value = 'Select an employee.'
-    return null
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate.value)) {
-    error.value = 'Enter valid expense and pay-by dates.'
-    return null
-  }
-  const bodyLines = []
-  for (const [index, line] of lines.value.entries()) {
-    const price = parseDecimalToCents(line.unit_price)
-    const quantity = parseQuantityToScaledUnits(line.quantity)
-    if (!line.account_id || price === null || quantity === null || quantity < 0) {
-      error.value = `Check the expense account, quantity and amount on line ${index + 1}.`
-      return null
-    }
-    bodyLines.push({
-      account_id: line.account_id,
-      description: line.description.trim(),
-      quantity: line.quantity.trim(),
-      unit_price_cents: price,
-      line_tax_cents: line.tax_code_id || line.secondary_tax_code_id ? 0 : (lineTotal(line) ?? 0) - (lineSubtotalCents(price, line.quantity) ?? 0),
-      ...(line.tax_code_id ? { tax_code_id: line.tax_code_id } : {}),
-      ...(line.secondary_tax_code_id ? { secondary_tax_code_id: line.secondary_tax_code_id } : {}),
-    })
-  }
-  return {
+  const built = buildReimbursementPayload({
     contact_id: employee.value,
-    bill_no: number.value.trim(),
+    bill_no: number.value,
     bill_date: date.value,
     due_date: dueDate.value,
-    memo: memo.value.trim(),
-    lines: bodyLines,
+    memo: memo.value,
+    lines: lines.value,
+  })
+  if (!built.ok) {
+    if (built.error === 'employee') {
+      error.value = 'Select an employee.'
+    } else if (built.error === 'date') {
+      error.value = 'Enter valid expense and pay-by dates.'
+    } else if (built.error === 'account') {
+      error.value = 'Choose an expense account on every line.'
+    } else if (built.error === 'quantity' || built.error === 'unit_price') {
+      error.value = 'Check the quantity and amount on every line.'
+    } else if (built.error === 'override') {
+      error.value = 'Enter each manual tax amount as a number with at most two decimals.'
+    } else if (built.error === 'discount') {
+      error.value = 'Enter a discount between 0 and 100.'
+    } else if (built.error === 'tax') {
+      error.value = 'A line cannot use the same tax code twice.'
+    } else {
+      error.value = 'Add at least one expense line.'
+    }
+    return null
   }
+  return built.payload
 }
 
 async function save(post: boolean): Promise<void> {
@@ -476,16 +425,22 @@ async function submitPay(): Promise<void> {
               <input v-model="line.unit_price" data-testid="reimbursement-line-unit-price" inputmode="decimal" :class="field" placeholder="0.00">
             </label>
             <label class="text-sm">Tax
-              <select v-model.number="line.tax_code_id" data-testid="reimbursement-line-tax-code" :class="field">
+              <select v-model.number="line.tax_code_id" data-testid="reimbursement-line-tax-code" :class="field" @change="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
             </label>
+            <label v-if="line.tax_code_id" class="text-sm">Manual tax
+              <input v-model="line.tax_overrides[String(line.tax_code_id)]" data-testid="reimbursement-line-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
+            </label>
             <label class="text-sm">Second tax
-              <select v-model.number="line.secondary_tax_code_id" :class="field">
+              <select v-model.number="line.secondary_tax_code_id" :class="field" @change="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
+            </label>
+            <label v-if="line.secondary_tax_code_id" class="text-sm">Manual second tax
+              <input v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" data-testid="reimbursement-line-secondary-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
             </label>
             <div class="flex items-end justify-end gap-4 lg:col-span-2">
               <output class="py-2 text-sm tabular-nums" aria-label="Line total">{{ formatCents(lineTotal(line) ?? 0) }}</output>

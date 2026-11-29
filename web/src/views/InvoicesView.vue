@@ -7,6 +7,7 @@ import {
   formatCents,
   parseDecimalToCents,
 } from '@/accounting/api'
+import { invoiceSettingsApi, type InvoiceSettings } from '@/companies/invoiceSettings'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -105,6 +106,8 @@ const fob = ref('')
 const trackingNo = ref('')
 const customerMessage = ref('')
 const formStyleID = ref<number | null>(null)
+const documentDiscountPct = ref('')
+const visibility = ref<InvoiceSettings | null>(null)
 const templateID = ref<number | null>(null)
 const memo = ref('')
 const lines = ref<Line[]>([newLine()])
@@ -207,6 +210,13 @@ function lineAmounts(line: Line) {
   return { subtotal: subtotal ?? 0, tax: tax ?? 0, total: (subtotal ?? 0) + (tax ?? 0), valid }
 }
 
+function documentDiscountCents(subtotal: number): number | null {
+  const trimmed = documentDiscountPct.value.trim()
+  if (trimmed === '') return 0
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed) || Number(trimmed) > 100) return null
+  return Math.round((subtotal * Number(trimmed)) / 100)
+}
+
 const totals = computed(() => {
   let subtotal = 0
   let tax = 0
@@ -217,7 +227,8 @@ const totals = computed(() => {
     subtotal += amounts.subtotal
     tax += amounts.tax
   }
-  return { subtotal, tax, total: subtotal + tax, valid }
+  const discount = documentDiscountCents(subtotal)
+  return { subtotal, tax, discount, total: subtotal + tax - (discount ?? 0), valid: valid && discount !== null }
 })
 
 function lineTotal(line: Line): number {
@@ -282,6 +293,7 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
   trackingNo.value = value?.tracking_no ?? ''
   customerMessage.value = value?.customer_message ?? ''
   formStyleID.value = value?.form_style_id ?? (value ? null : (opts.default_form_style_id ?? null))
+  documentDiscountPct.value = value?.document_discount_pct ?? ''
   templateID.value = null
   memo.value = value?.memo ?? ''
   lines.value = value?.lines?.map((line) => ({
@@ -330,6 +342,11 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'invoices')
     if (cancelled) return
     options.value = loaded
+    void invoiceSettingsApi.get(slug.value).then((value) => {
+      visibility.value = value
+    }).catch(() => {
+      visibility.value = null
+    })
     if (!form.value) {
       if (!current) error.value = 'Invoice not found.'
       return
@@ -350,6 +367,49 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   }
 }, { immediate: true })
 
+type VisibilityKey = keyof Pick<InvoiceSettings,
+  'show_terms' | 'show_template' | 'show_sales_rep' | 'show_customer_po' | 'show_ship_date' |
+  'show_ship_via' | 'show_fob' | 'show_tracking_no' | 'show_memo' | 'show_customer_message' |
+  'show_item_column' | 'show_qty_column' | 'show_service_date_column' | 'show_discount_column' |
+  'show_markup_column' | 'show_tax_column' | 'show_account_column' | 'show_class_column' |
+  'show_location_column' | 'show_document_discount'>
+
+function showField(key: VisibilityKey, fallback = true): boolean {
+  const value = visibility.value ? visibility.value[key] : undefined
+  return typeof value === 'boolean' ? value : fallback
+}
+
+async function toggleField(key: VisibilityKey, event: Event): Promise<void> {
+  const checked = (event.target as HTMLInputElement).checked
+  const previous = visibility.value
+  if (previous) {
+    visibility.value = { ...previous, [key]: checked }
+  }
+  try {
+    const saved = await invoiceSettingsApi.update(slug.value, { [key]: checked } as never)
+    visibility.value = saved
+  } catch {
+    visibility.value = previous
+  }
+}
+
+const fieldOptions = computed(() => {
+  const rows = [
+    ['show_terms', 'Terms'], ['show_template', 'Template'], ['show_sales_rep', 'Sales rep'],
+    ['show_customer_po', 'Customer PO'], ['show_ship_date', 'Ship date'],
+    ['show_ship_via', 'Ship via'], ['show_fob', 'FOB'], ['show_tracking_no', 'Tracking #'],
+    ['show_memo', 'Memo'], ['show_customer_message', 'Customer message'],
+    ['show_item_column', 'Item column'], ['show_qty_column', 'Qty column'],
+    ['show_service_date_column', 'Service date column'], ['show_discount_column', 'Discount column'],
+    ['show_markup_column', 'Markup column'], ['show_tax_column', 'Tax column'],
+    ['show_account_column', 'Account column'], ['show_class_column', 'Class column'],
+    ['show_location_column', 'Location column'], ['show_document_discount', 'Document discount'],
+  ] as const
+  return companyFeatures.enabled('features_employees')
+    ? rows
+    : rows.filter((row) => row[0] !== 'show_sales_rep')
+})
+
 function payload() {
   if (!customer.value) {
     error.value = 'Select a customer.'
@@ -357,6 +417,10 @@ function payload() {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate.value)) {
     error.value = 'Enter valid invoice and due dates.'
+    return null
+  }
+  if (documentDiscountCents(0) === null) {
+    error.value = 'Enter a document discount between 0 and 100.'
     return null
   }
   const bodyLines = []
@@ -392,13 +456,14 @@ function payload() {
     due_date: dueDate.value,
     ...(terms.value ? { terms_id: terms.value } : {}),
     ...(salesRep.value ? { sales_rep_id: salesRep.value } : {}),
-    ...(customerPO.value.trim() ? { customer_po: customerPO.value.trim() } : {}),
+    customer_po: customerPO.value.trim(),
     form_style_id: formStyleID.value,
     ship_date: shipDate.value,
     ship_via: shipVia.value.trim(),
     fob: fob.value.trim(),
     tracking_no: trackingNo.value.trim(),
     customer_message: customerMessage.value,
+    document_discount_pct: documentDiscountPct.value.trim(),
     memo: memo.value.trim(),
     lines: bodyLines,
   }
@@ -769,6 +834,20 @@ async function submitRefund(): Promise<void> {
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="invoice-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+        <details class="rounded-md border border-border p-3" data-testid="invoice-field-visibility">
+          <summary class="cursor-pointer text-sm font-medium">Fields</summary>
+          <div class="mt-3 grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">
+            <label v-for="option in fieldOptions" :key="option[0]" class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                :checked="showField(option[0])"
+                :data-testid="`invoice-field-${option[0]}`"
+                @change="toggleField(option[0], $event)"
+              />
+              <span>{{ option[1] }}</span>
+            </label>
+          </div>
+        </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
             <select id="invoice-customer" v-model="customer" data-testid="invoice-customer" required :class="field" @change="chooseCustomer">
@@ -776,7 +855,7 @@ async function submitRefund(): Promise<void> {
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
-          <label v-if="!editing && options.show_template !== false && options.invoice_templates?.length" class="space-y-1 text-sm">
+          <label v-if="!editing && showField('show_template') && options.show_template !== false && options.invoice_templates?.length" class="space-y-1 text-sm">
             Template
             <select v-model.number="templateID" data-testid="invoice-template-picker" :class="field" @change="applyTemplate">
               <option :value="null">No template</option>
@@ -788,7 +867,7 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Invoice #
             <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
           </label>
-          <label class="space-y-1 text-sm">Terms
+          <label v-if="showField('show_terms')" class="space-y-1 text-sm">Terms
             <select v-model.number="terms" :class="field" @change="applyDueDate">
               <option :value="null">None</option>
               <option v-for="row in options.terms" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -800,7 +879,7 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Due date
             <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" required :class="field">
           </label>
-          <label v-if="companyFeatures.enabled('features_employees')" class="space-y-1 text-sm">Sales rep
+          <label v-if="companyFeatures.enabled('features_employees') && showField('show_sales_rep')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -813,38 +892,41 @@ async function submitRefund(): Promise<void> {
               <option v-for="row in options.form_styles" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
-          <label class="space-y-1 text-sm">Customer PO
+          <label v-if="showField('show_customer_po')" class="space-y-1 text-sm">Customer PO
             <input v-model="customerPO" maxlength="100" :class="field">
           </label>
-          <label class="space-y-1 text-sm">Ship date
+          <label v-if="showField('show_ship_date')" class="space-y-1 text-sm">Ship date
             <input v-model="shipDate" type="date" data-testid="invoice-ship-date" :class="field">
           </label>
-          <label class="space-y-1 text-sm">Ship via
+          <label v-if="showField('show_ship_via')" class="space-y-1 text-sm">Ship via
             <input v-model="shipVia" maxlength="255" data-testid="invoice-ship-via" :class="field">
           </label>
-          <label class="space-y-1 text-sm">FOB
+          <label v-if="showField('show_fob')" class="space-y-1 text-sm">FOB
             <input v-model="fob" maxlength="255" data-testid="invoice-fob" :class="field">
           </label>
-          <label class="space-y-1 text-sm">Tracking #
+          <label v-if="showField('show_tracking_no')" class="space-y-1 text-sm">Tracking #
             <input v-model="trackingNo" maxlength="255" data-testid="invoice-tracking-no" :class="field">
           </label>
-          <label class="space-y-1 text-sm sm:col-span-2 lg:col-span-4">Message displayed on invoice
+          <label v-if="showField('show_document_discount')" class="space-y-1 text-sm">Document discount %
+            <input v-model="documentDiscountPct" inputmode="decimal" data-testid="invoice-document-discount-pct" :class="field">
+          </label>
+          <label v-if="showField('show_customer_message')" class="space-y-1 text-sm sm:col-span-2 lg:col-span-4">Message displayed on invoice
             <textarea v-model="customerMessage" rows="2" data-testid="invoice-customer-message" :class="field"></textarea>
           </label>
-          <label class="space-y-1 text-sm sm:col-span-2">Memo
+          <label v-if="showField('show_memo')" class="space-y-1 text-sm sm:col-span-2">Memo
             <input id="invoice-memo" v-model="memo" data-testid="invoice-memo" :class="field">
           </label>
         </div>
 
         <div class="space-y-3">
           <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="invoice-line">
-            <label class="text-sm">Item
+            <label v-if="showField('show_item_column')" class="text-sm">Item
               <select v-model.number="line.item_id" data-testid="invoice-line-item" :class="field" @change="chooseItem(line)">
                 <option :value="null">No item</option>
                 <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
             </label>
-            <label class="text-sm">Account
+            <label v-if="showField('show_account_column')" class="text-sm">Account
               <select v-model.number="line.account_id" data-testid="invoice-line-account" :class="field" @change="chooseAccount(line)">
                 <option :value="null" disabled>Select an account</option>
                 <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
@@ -853,43 +935,43 @@ async function submitRefund(): Promise<void> {
             <label class="text-sm sm:col-span-2">Description
               <input v-model="line.description" data-testid="invoice-line-description" :class="field">
             </label>
-            <label class="text-sm">Service date
+            <label v-if="showField('show_service_date_column')" class="text-sm">Service date
               <input v-model="line.service_date" type="date" data-testid="invoice-line-service-date" :class="field">
             </label>
-            <label class="text-sm">Quantity
+            <label v-if="showField('show_qty_column')" class="text-sm">Quantity
               <input v-model="line.quantity" data-testid="invoice-line-quantity" inputmode="decimal" :class="field">
             </label>
             <label class="text-sm">Unit price
               <input v-model="line.unit_price" data-testid="invoice-line-unit-price" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Tax amount (uncoded)
+            <label v-if="showField('show_tax_column')" class="text-sm">Tax amount (uncoded)
               <input v-model="line.tax" data-testid="invoice-line-tax" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Tax
+            <label v-if="showField('show_tax_column')" class="text-sm">Tax
               <select v-model.number="line.tax_code_id" data-testid="invoice-line-tax-code" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
             </label>
-            <label class="text-sm">Second tax
+            <label v-if="showField('show_tax_column')" class="text-sm">Second tax
               <select v-model.number="line.secondary_tax_code_id" data-testid="invoice-line-secondary-tax" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
             </label>
-            <label class="text-sm">Discount %
+            <label v-if="showField('show_discount_column')" class="text-sm">Discount %
               <input v-model="line.discount_pct" data-testid="invoice-line-discount-pct" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Markup %
+            <label v-if="showField('show_markup_column')" class="text-sm">Markup %
               <input v-model="line.markup_pct" data-testid="invoice-line-markup-pct" inputmode="decimal" :class="field">
             </label>
-            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
+            <label v-if="showField('show_class_column') && companyFeatures.enabled('features_classes')" class="text-sm">Class
               <select v-model.number="line.class_id" data-testid="invoice-line-class" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
               </select>
             </label>
-            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
+            <label v-if="showField('show_location_column') && companyFeatures.enabled('features_locations')" class="text-sm">Location
               <select v-model.number="line.location_id" data-testid="invoice-line-location" :class="field">
                 <option :value="null">None</option>
                 <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -911,6 +993,7 @@ async function submitRefund(): Promise<void> {
             <div class="flex gap-4 text-sm" data-testid="invoice-totals">
               <span>Subtotal: <span class="font-mono tabular-nums" data-testid="invoice-subtotal">{{ formatCents(totals.subtotal) }}</span></span>
               <span>Tax: <span class="font-mono tabular-nums" data-testid="invoice-tax">{{ formatCents(totals.tax) }}</span></span>
+              <span v-if="totals.discount">Discount: <span class="font-mono tabular-nums" data-testid="invoice-document-discount">{{ formatCents(totals.discount) }}</span></span>
               <span>Total: <span class="font-mono font-semibold tabular-nums" data-testid="invoice-total">{{ formatCents(totals.total) }}</span></span>
             </div>
           </div>

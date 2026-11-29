@@ -215,6 +215,54 @@ func liveInvoiceAppliedCents(txApp core.App, companyID, invoiceID string) (int64
 	return paid, nil
 }
 
+// salesDiscountsAccountInTx finds the "Sales Discounts" contra-revenue account
+// Laravel's InvoicePoster uses, creating it at the first free 49xx code when the
+// company does not have one yet. The created record joins the in-memory book so
+// the posting can reference it in the same transaction.
+func salesDiscountsAccountInTx(txApp core.App, book *accountBook, companyID string) (*core.Record, error) {
+	for _, rec := range book.byID {
+		if rec.GetString("company") == companyID && rec.GetString("name") == "Sales Discounts" && rec.GetString("subtype") == "income" {
+			return rec, nil
+		}
+	}
+	col, err := txApp.FindCollectionByNameOrId(CollectionAccounts)
+	if err != nil {
+		return nil, err
+	}
+	code := ""
+	for candidate := 4990; candidate <= 4999; candidate++ {
+		value := fmt.Sprintf("%d", candidate)
+		if book.byCode[value] == nil {
+			code = value
+			break
+		}
+	}
+	if code == "" {
+		return nil, fmt.Errorf("%w: no free account code for Sales Discounts", ErrInvalidDocument)
+	}
+	publicID, err := NextSequence(txApp, SequenceScopePublicAccounts)
+	if err != nil {
+		return nil, err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("public_id", publicID)
+	rec.Set("company", companyID)
+	rec.Set("code", code)
+	rec.Set("name", "Sales Discounts")
+	rec.Set("type", "income")
+	rec.Set("subtype", "income")
+	rec.Set("normal_balance", "credit")
+	rec.Set("is_active", true)
+	rec.Set("is_system", false)
+	rec.Set("balance_cents", int64(0))
+	if err := txApp.Save(rec); err != nil {
+		return nil, fmt.Errorf("create Sales Discounts account: %w", err)
+	}
+	book.byID[rec.Id] = rec
+	book.byCode[code] = rec
+	return rec, nil
+}
+
 func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, lineRecs []*core.Record) ([]subledgerJournalLine, error) {
 	arAcc := book.systemBySubtype("accounts_receivable")
 	if arAcc == nil {
@@ -229,13 +277,24 @@ func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, li
 	}
 	contactID := inv.GetString("contact")
 	number := inv.GetString("invoice_no")
-	jLines := make([]subledgerJournalLine, 0, len(lineRecs)+2)
+	jLines := make([]subledgerJournalLine, 0, len(lineRecs)+3)
 	jLines = append(jLines, subledgerJournalLine{
 		account: arAcc,
 		debit:   totalCents,
 		memo:    "Invoice " + number,
 		contact: contactID,
 	})
+	if discount := inv.GetInt64("document_discount_cents"); discount > 0 {
+		discountAcc, err := salesDiscountsAccountInTx(txApp, book, inv.GetString("company"))
+		if err != nil {
+			return nil, err
+		}
+		jLines = append(jLines, subledgerJournalLine{
+			account: discountAcc,
+			debit:   discount,
+			memo:    "Sales discount",
+		})
+	}
 	for _, lr := range lineRecs {
 		sub := int64(lr.GetFloat("line_subtotal_cents"))
 		if sub == 0 {

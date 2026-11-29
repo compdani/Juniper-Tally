@@ -81,6 +81,8 @@ type PurchaseOrderLineResult struct {
 	LineOrder          int    `json:"line_order"`
 	QtyBilled          string `json:"qty_billed"`
 	QtyBackordered     string `json:"qty_backordered"`
+	LineDiscountCents  Cents  `json:"line_discount_cents"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
 }
 
 // PurchaseOrderResult is one purchase order. Status is the effective status:
@@ -955,6 +957,8 @@ func loadPurchaseOrderResultInTx(txApp core.App, companyID string, rec *core.Rec
 			LineTotalCents: total, LineOrder: i,
 			ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
 			QtyBilled: formatQty4(got[i]), QtyBackordered: formatQty4(back),
+			LineDiscountCents: Cents(lookupRecordCents(txApp, CollectionPurchaseOrderLines, ln.recordID, "line_discount_cents")),
+			LineDiscountPct:   lookupRecordStringField(txApp, CollectionPurchaseOrderLines, ln.recordID, "line_discount_pct"),
 		})
 	}
 	termsID := lookupRecordPublicID(txApp, "payment_terms", rec.GetString("terms"))
@@ -984,6 +988,17 @@ func lookupRecordCents(txApp core.App, collection, recordID, field string) int64
 
 // sortPurchaseOrdersByStatus is kept for callers that group the staff list by
 // Laravel's status tabs.
+func lookupRecordStringField(txApp core.App, collection, recordID, field string) string {
+	if recordID == "" {
+		return ""
+	}
+	rec, err := txApp.FindRecordById(collection, recordID)
+	if err != nil || rec == nil {
+		return ""
+	}
+	return rec.GetString(field)
+}
+
 func sortPurchaseOrdersByStatus(orders []PurchaseOrderResult, status string) []PurchaseOrderResult {
 	if status == "" {
 		return orders

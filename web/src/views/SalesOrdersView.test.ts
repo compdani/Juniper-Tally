@@ -281,6 +281,11 @@ describe('SalesOrdersView', () => {
       order_date: todayDateString(),
       memo: '',
       customer_message: '',
+      customer_po: '',
+      ship_date: '',
+      ship_via: '',
+      fob: '',
+      tracking_no: '',
       lines: [
         {
           account_id: 5,

@@ -38,15 +38,20 @@ type journalSummary struct {
 }
 
 type journalDetailLine struct {
-	ID          int64        `db:"id" json:"id"`
-	AccountID   int64        `db:"account_id" json:"account_id"`
-	DebitCents  ledger.Cents `db:"debit_cents" json:"debit_cents"`
-	CreditCents ledger.Cents `db:"credit_cents" json:"credit_cents"`
-	Memo        string       `db:"memo" json:"memo"`
-	ContactID   int64        `db:"contact_id" json:"contact_id,omitempty"`
-	ClassID     int64        `db:"class_id" json:"class_id,omitempty"`
-	LocationID  int64        `db:"location_id" json:"location_id,omitempty"`
-	FundID      int64        `db:"fund_id" json:"fund_id,omitempty"`
+	ID                 int64        `db:"id" json:"id"`
+	AccountID          int64        `db:"account_id" json:"account_id"`
+	DebitCents         ledger.Cents `db:"debit_cents" json:"debit_cents"`
+	CreditCents        ledger.Cents `db:"credit_cents" json:"credit_cents"`
+	Memo               string       `db:"memo" json:"memo"`
+	ContactID          int64        `db:"contact_id" json:"contact_id,omitempty"`
+	TaxCodeID          int64        `db:"tax_code_id" json:"tax_code_id,omitempty"`
+	ClassID            int64        `db:"class_id" json:"class_id,omitempty"`
+	LocationID         int64        `db:"location_id" json:"location_id,omitempty"`
+	FundID             int64        `db:"fund_id" json:"fund_id,omitempty"`
+	CurrencyCode       string       `db:"currency_code" json:"currency_code,omitempty"`
+	FXRate             string       `db:"fx_rate" json:"fx_rate,omitempty"`
+	ForeignDebitCents  ledger.Cents `db:"foreign_debit_cents" json:"foreign_debit_cents"`
+	ForeignCreditCents ledger.Cents `db:"foreign_credit_cents" json:"foreign_credit_cents"`
 }
 
 func summarizeJournal(record *core.Record) journalSummary {
@@ -142,12 +147,18 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 		err = txApp.DB().NewQuery(`
 			SELECT line.public_id AS id, account.public_id AS account_id,
 			       line.debit_cents, line.credit_cents, line.memo, COALESCE(contact.public_id, 0) AS contact_id,
+			       COALESCE(tax.public_id, 0) AS tax_code_id,
 			       COALESCE(class.public_id, 0) AS class_id,
 			       COALESCE(location.public_id, 0) AS location_id,
-			       COALESCE(fund.public_id, 0) AS fund_id
+			       COALESCE(fund.public_id, 0) AS fund_id,
+			       COALESCE(line.currency_code, '') AS currency_code,
+			       COALESCE(line.fx_rate, '') AS fx_rate,
+			       COALESCE(line.foreign_debit_cents, 0) AS foreign_debit_cents,
+			       COALESCE(line.foreign_credit_cents, 0) AS foreign_credit_cents
 			FROM journal_lines AS line
 			JOIN accounts AS account ON account.id = line.account AND account.company = line.company
 			LEFT JOIN contacts AS contact ON contact.id = line.contact AND contact.company = line.company
+			LEFT JOIN tax_codes AS tax ON tax.id = line.tax_code AND tax.company = line.company
 			LEFT JOIN classifications AS class ON class.id = line.class AND class.company = line.company
 			LEFT JOIN locations AS location ON location.id = line.location AND location.company = line.company
 			LEFT JOIN funds AS fund ON fund.id = line.fund AND fund.company = line.company

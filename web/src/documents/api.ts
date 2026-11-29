@@ -55,6 +55,8 @@ export interface DocumentLineInput {
   quantity: string
   unit_price_cents: number
   line_tax_cents: number
+  tax_override_cents?: number
+  secondary_tax_override_cents?: number
   item_id?: number
   tax_code_id?: number
   secondary_tax_code_id?: number
@@ -80,6 +82,8 @@ export interface DocumentLineResult {
   line_subtotal_cents: number
   line_tax_cents: number
   secondary_tax_cents?: number
+  tax_override_cents?: number
+  secondary_tax_override_cents?: number
   line_total_cents: number
   line_order: number
   class_id?: number
@@ -108,6 +112,8 @@ export interface InvoiceWritePayload {
   currency_code?: string
   fx_rate?: string
   memo?: string
+  document_discount_pct?: string
+  document_discount_cents?: number
   lines: DocumentLineInput[]
 }
 
@@ -122,6 +128,8 @@ export interface InvoiceResult extends InvoiceSummary {
   ship_via?: string
   fob?: string
   tracking_no?: string
+  document_discount_pct?: string
+  document_discount_cents?: number
   form_style_id?: number
   journal_entry_id?: number
   lines: DocumentLineResult[]
@@ -183,12 +191,14 @@ export interface CreditMemoWritePayload {
   currency_code?: string
   fx_rate?: string
   memo?: string
+  customer_message?: string
   lines: DocumentLineInput[]
 }
 
 export interface CreditMemoResult extends CreditMemoSummary {
   contact_id: number
   sales_rep_id?: number
+  customer_message?: string
   sales_rep_name?: string
   refunded_cents?: number
   refunds?: CustomerRefundRow[]
@@ -344,6 +354,7 @@ export interface BillOptions {
   }[]
   payment_methods: { id: number; name: string }[]
   company_currency_code: string
+  warn_duplicate_bill_no?: boolean
 }
 
 export interface SalesDocumentOptions {
@@ -559,6 +570,7 @@ export interface BillWritePayload {
 
 export interface BillResult extends BillSummary {
   contact_id: number
+  terms_id?: number
   journal_entry_id?: number
   lines: DocumentLineResult[]
 }

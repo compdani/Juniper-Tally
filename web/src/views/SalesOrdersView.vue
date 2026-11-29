@@ -86,6 +86,7 @@ interface LineDraft {
   item_id: number | null
   account_id: number | null
   description: string
+  service_date: string
   quantity: string
   unit_price: string
   discount_pct: string
@@ -105,6 +106,7 @@ function blankLine(): LineDraft {
     item_id: null,
     account_id: null,
     description: '',
+    service_date: '',
     quantity: '1',
     unit_price: '',
     discount_pct: '',
@@ -143,6 +145,11 @@ const formTerms = ref<number | null>(null)
 const formSalesRep = ref<number | null>(null)
 const formMemo = ref('')
 const formMessage = ref('')
+const formCustomerPO = ref('')
+const formShipDate = ref('')
+const formShipVia = ref('')
+const formFob = ref('')
+const formTrackingNo = ref('')
 const formLines = ref<LineDraft[]>([blankLine()])
 const formError = ref('')
 
@@ -403,6 +410,11 @@ function resetForm(): void {
   formSalesRep.value = null
   formMemo.value = ''
   formMessage.value = ''
+  formCustomerPO.value = ''
+  formShipDate.value = ''
+  formShipVia.value = ''
+  formFob.value = ''
+  formTrackingNo.value = ''
   formLines.value = [blankLine()]
   formError.value = ''
 }
@@ -414,6 +426,7 @@ function lineToDraft(line: SalesOrderLine): LineDraft {
     item_id: line.item_id || null,
     account_id: line.account_id || null,
     description: line.description,
+    service_date: line.service_date ?? '',
     quantity: trimQty(line.quantity),
     unit_price: centsToDecimalString(line.unit_price_cents),
     discount_pct: line.line_discount_pct ? trimQty(line.line_discount_pct) : '',
@@ -434,6 +447,11 @@ function populateForm(detail: SalesOrderDetail): void {
   formSalesRep.value = detail.sales_rep_id || null
   formMemo.value = detail.memo
   formMessage.value = detail.customer_message
+  formCustomerPO.value = detail.customer_po ?? ''
+  formShipDate.value = detail.ship_date ?? ''
+  formShipVia.value = detail.ship_via ?? ''
+  formFob.value = detail.fob ?? ''
+  formTrackingNo.value = detail.tracking_no ?? ''
   formLines.value = detail.lines.length ? detail.lines.map(lineToDraft) : [blankLine()]
   formError.value = ''
 }
@@ -494,6 +512,9 @@ function buildPayload(): SalesOrderWritePayload | null {
       quantity: line.quantity.trim() || '1',
       unit_price_cents: price,
     }
+    if (line.service_date.trim()) {
+      row.service_date = line.service_date.trim()
+    }
     if (line.item_id) {
       row.item_id = line.item_id
     }
@@ -522,6 +543,11 @@ function buildPayload(): SalesOrderWritePayload | null {
     order_date: date,
     memo: formMemo.value.trim(),
     customer_message: formMessage.value.trim(),
+    customer_po: formCustomerPO.value.trim(),
+    ship_date: formShipDate.value.trim(),
+    ship_via: formShipVia.value.trim(),
+    fob: formFob.value.trim(),
+    tracking_no: formTrackingNo.value.trim(),
     lines,
   }
   if (formNumber.value.trim()) {
@@ -756,6 +782,26 @@ async function deleteOrder(): Promise<void> {
               </select>
             </label>
             <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersCustomerPO') }}</span>
+              <input v-model="formCustomerPO" maxlength="100" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-customer-po">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersShipDate') }}</span>
+              <input v-model="formShipDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-ship-date">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersShipVia') }}</span>
+              <input v-model="formShipVia" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-ship-via">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersFob') }}</span>
+              <input v-model="formFob" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-fob">
+            </label>
+            <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersTrackingNo') }}</span>
+              <input v-model="formTrackingNo" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-tracking-no">
+            </label>
+            <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersSalesRep') }}</span>
               <select v-model="formSalesRep" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-rep">
                 <option :value="null">{{ t('salesOrdersSalesRepNone') }}</option>
@@ -796,6 +842,10 @@ async function deleteOrder(): Promise<void> {
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('salesOrdersLineDescription') }}</span>
                   <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-description' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineServiceDate') }}</span>
+                  <input v-model="line.service_date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('salesOrdersLineQuantity') }}</span>

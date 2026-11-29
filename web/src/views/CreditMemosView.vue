@@ -7,6 +7,7 @@ import {
   formatCents,
   parseDecimalToCents,
 } from '@/accounting/api'
+import { invoiceSettingsApi, type InvoiceSettings } from '@/companies/invoiceSettings'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -46,6 +47,7 @@ interface Line {
   item_id: number | null
   account_id: number | null
   description: string
+  service_date: string
   quantity: string
   unit_price: string
   tax: string
@@ -63,6 +65,7 @@ function newLine(): Line {
     item_id: null,
     account_id: null,
     description: '',
+    service_date: '',
     quantity: '1',
     unit_price: '',
     tax: '',
@@ -89,6 +92,8 @@ const number = ref('')
 const date = ref('')
 const salesRep = ref<number | null>(null)
 const memo = ref('')
+const customerMessage = ref('')
+const visibility = ref<InvoiceSettings | null>(null)
 const lines = ref<Line[]>([newLine()])
 const refunding = ref(false)
 const refundError = ref('')
@@ -195,11 +200,13 @@ function loadForm(value: CreditMemoResult | null, opts: SalesDocumentOptions): v
   date.value = value?.credit_memo_date ?? opts.today
   salesRep.value = value?.sales_rep_id || null
   memo.value = value?.memo ?? ''
+  customerMessage.value = value?.customer_message ?? ''
   lines.value = value?.lines?.map((line) => ({
     key: ++nextKey,
     item_id: line.item_id || null,
     account_id: line.account_id || null,
     description: line.description,
+    service_date: line.service_date ?? '',
     quantity: line.quantity,
     unit_price: centsToDecimalString(line.unit_price_cents),
     tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
@@ -237,6 +244,11 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'credit-memos')
     if (cancelled) return
     options.value = loaded
+    void invoiceSettingsApi.get(slug.value).then((value) => {
+      visibility.value = value
+    }).catch(() => {
+      visibility.value = null
+    })
     if (!form.value) {
       if (!current) error.value = 'Credit memo not found.'
       return
@@ -261,6 +273,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
         item_id: line.item_id || null,
         account_id: line.account_id || null,
         description: line.description,
+        service_date: line.service_date ?? '',
         quantity: line.quantity,
         unit_price: centsToDecimalString(line.unit_price_cents),
         tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
@@ -277,6 +290,40 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     if (!cancelled) loading.value = false
   }
 }, { immediate: true })
+
+type VisibilityKey = keyof Pick<InvoiceSettings,
+  'show_sales_rep' | 'show_memo' | 'show_customer_message' | 'show_item_column' |
+  'show_qty_column' | 'show_tax_column' | 'show_service_date_column' | 'show_account_column'>
+
+function showField(key: VisibilityKey, fallback = true): boolean {
+  const value = visibility.value ? visibility.value[key] : undefined
+  return typeof value === 'boolean' ? value : fallback
+}
+
+async function toggleField(key: VisibilityKey, event: Event): Promise<void> {
+  const checked = (event.target as HTMLInputElement).checked
+  const previous = visibility.value
+  if (previous) {
+    visibility.value = { ...previous, [key]: checked }
+  }
+  try {
+    visibility.value = await invoiceSettingsApi.update(slug.value, { [key]: checked } as never)
+  } catch {
+    visibility.value = previous
+  }
+}
+
+const fieldOptions = computed(() => {
+  const rows = [
+    ['show_sales_rep', 'Sales rep'], ['show_memo', 'Memo'],
+    ['show_customer_message', 'Customer message'], ['show_item_column', 'Item column'],
+    ['show_qty_column', 'Qty column'], ['show_tax_column', 'Tax column'],
+    ['show_service_date_column', 'Service date column'], ['show_account_column', 'Account column'],
+  ] as const
+  return companyFeatures.enabled('features_employees')
+    ? rows
+    : rows.filter((row) => row[0] !== 'show_sales_rep')
+})
 
 function payload() {
   if (!customer.value) {
@@ -295,6 +342,7 @@ function payload() {
     bodyLines.push({
       account_id: line.account_id,
       description: line.description.trim(),
+      ...(line.service_date.trim() ? { service_date: line.service_date.trim() } : {}),
       quantity: line.quantity.trim(),
       unit_price_cents: unit,
       line_tax_cents: line.tax_code_id || line.secondary_tax_code_id ? 0 : amounts.tax,
@@ -316,6 +364,7 @@ function payload() {
     credit_memo_date: date.value,
     ...(salesRep.value ? { sales_rep_id: salesRep.value } : {}),
     memo: memo.value.trim(),
+    ...(customerMessage.value.trim() ? { customer_message: customerMessage.value.trim() } : {}),
     lines: bodyLines,
   }
 }
@@ -481,6 +530,20 @@ async function submitRefund(): Promise<void> {
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+        <details class="rounded-md border border-border p-3" data-testid="credit-memo-field-visibility">
+          <summary class="cursor-pointer text-sm font-medium">Fields</summary>
+          <div class="mt-3 grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">
+            <label v-for="option in fieldOptions" :key="option[0]" class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                :checked="showField(option[0])"
+                :data-testid="`credit-memo-field-${option[0]}`"
+                @change="toggleField(option[0], $event)"
+              />
+              <span>{{ option[1] }}</span>
+            </label>
+          </div>
+        </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
             <select v-model="customer" data-testid="credit-memo-customer" required :class="field">
@@ -494,26 +557,29 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Date
             <input v-model="date" type="date" required :class="field">
           </label>
-          <label v-if="companyFeatures.enabled('features_employees')" class="space-y-1 text-sm">Sales rep
+          <label v-if="companyFeatures.enabled('features_employees') && showField('show_sales_rep')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
-          <label class="space-y-1 text-sm sm:col-span-3">Memo
+          <label v-if="showField('show_memo')" class="space-y-1 text-sm sm:col-span-3">Memo
             <input v-model="memo" :class="field">
+          </label>
+          <label v-if="showField('show_customer_message')" class="space-y-1 text-sm sm:col-span-3">Customer message
+            <input v-model="customerMessage" :class="field">
           </label>
         </div>
 
         <div class="space-y-3">
           <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="credit-memo-line">
-            <label class="text-sm">Item
+            <label v-if="showField('show_item_column')" class="text-sm">Item
               <select v-model.number="line.item_id" :class="field" @change="chooseItem(line)">
                 <option :value="null">No item</option>
                 <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
             </label>
-            <label class="text-sm">Account
+            <label v-if="showField('show_account_column')" class="text-sm">Account
               <select v-model.number="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)">
                 <option :value="null" disabled>Select an account</option>
                 <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
@@ -522,19 +588,22 @@ async function submitRefund(): Promise<void> {
             <label class="text-sm sm:col-span-2">Description
               <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
             </label>
-            <label class="text-sm">Quantity
+            <label v-if="showField('show_service_date_column')" class="text-sm">Service date
+              <input v-model="line.service_date" type="date" :class="field">
+            </label>
+            <label v-if="showField('show_qty_column')" class="text-sm">Quantity
               <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field">
             </label>
             <label class="text-sm">Unit price
               <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field">
             </label>
-            <label class="text-sm">Tax
+            <label v-if="showField('show_tax_column')" class="text-sm">Tax
               <select v-model.number="line.tax_code_id" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
             </label>
-            <label class="text-sm">Second tax
+            <label v-if="showField('show_tax_column')" class="text-sm">Second tax
               <select v-model.number="line.secondary_tax_code_id" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>

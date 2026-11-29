@@ -369,6 +369,12 @@ type staffChequeSummary struct {
 	AmountCents     int64  `json:"amount_cents"`
 	Status          string `json:"status"`
 	Memo            string `json:"memo"`
+	PayeeLine1      string `json:"payee_line1,omitempty"`
+	PayeeLine2      string `json:"payee_line2,omitempty"`
+	PayeeCity       string `json:"payee_city,omitempty"`
+	PayeeRegion     string `json:"payee_region,omitempty"`
+	PayeePostalCode string `json:"payee_postal_code,omitempty"`
+	PayeeCountry    string `json:"payee_country,omitempty"`
 	Updated         string `json:"updated"`
 }
 
@@ -441,6 +447,12 @@ type staffChequeRow struct {
 	AmountCents     int64  `db:"amount_cents"`
 	Status          string `db:"status"`
 	Memo            string `db:"memo"`
+	PayeeLine1      string `db:"payee_line1"`
+	PayeeLine2      string `db:"payee_line2"`
+	PayeeCity       string `db:"payee_city"`
+	PayeeRegion     string `db:"payee_region"`
+	PayeePostalCode string `db:"payee_postal_code"`
+	PayeeCountry    string `db:"payee_country"`
 	Updated         string `db:"updated"`
 	JournalEntryID  int64  `db:"journal_entry_id"`
 }
@@ -469,6 +481,12 @@ const staffChequeSelect = `
 	       COALESCE(c.public_id, 0) AS payee_contact_id,
 	       ch.payee_name,
 	       COALESCE(ch.memo, '') AS memo,
+	       COALESCE(ch.payee_line1, '') AS payee_line1,
+	       COALESCE(ch.payee_line2, '') AS payee_line2,
+	       COALESCE(ch.payee_city, '') AS payee_city,
+	       COALESCE(ch.payee_region, '') AS payee_region,
+	       COALESCE(ch.payee_postal_code, '') AS payee_postal_code,
+	       COALESCE(ch.payee_country, '') AS payee_country,
 	       ch.amount_cents,
 	       ch.status,
 	       ch.updated,
@@ -598,6 +616,8 @@ func loadStaffCheque(app core.App, companyID string, id int64) (staffChequeDetai
 			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
 			PayeeContactID: row.PayeeContactID, PayeeName: row.PayeeName, AmountCents: row.AmountCents,
 			Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+			PayeeLine1: row.PayeeLine1, PayeeLine2: row.PayeeLine2, PayeeCity: row.PayeeCity,
+			PayeeRegion: row.PayeeRegion, PayeePostalCode: row.PayeePostalCode, PayeeCountry: row.PayeeCountry,
 		},
 		JournalEntryID: row.JournalEntryID,
 		Lines:          lines[row.RecordID],
@@ -779,8 +799,18 @@ type staffChequePayload struct {
 	ChequeDate     string                   `json:"cheque_date"`
 	PayeeContactID int64                    `json:"payee_contact_id,omitempty"`
 	PayeeName      string                   `json:"payee_name"`
+	PayeeAddress   *staffChequeAddress      `json:"payee_address,omitempty"`
 	Memo           string                   `json:"memo"`
 	Lines          []staffChequeLinePayload `json:"lines"`
+}
+
+type staffChequeAddress struct {
+	Line1      string `json:"line1"`
+	Line2      string `json:"line2"`
+	City       string `json:"city"`
+	Region     string `json:"region"`
+	PostalCode string `json:"postal_code"`
+	Country    string `json:"country"`
 }
 
 type staffChequeLinePayload struct {
@@ -816,6 +846,17 @@ func decodeStaffCheque(e *core.RequestEvent) (ledger.V1ChequeSaveInput, ledger.C
 		PayeeContactID: payload.PayeeContactID,
 		PayeeName:      strings.TrimSpace(payload.PayeeName),
 		Memo:           payload.Memo,
+	}
+	if payload.PayeeAddress != nil {
+		input.Address = ledger.V1ChequeAddress{
+			Present:    true,
+			Line1:      payload.PayeeAddress.Line1,
+			Line2:      payload.PayeeAddress.Line2,
+			City:       payload.PayeeAddress.City,
+			Region:     payload.PayeeAddress.Region,
+			PostalCode: payload.PayeeAddress.PostalCode,
+			Country:    payload.PayeeAddress.Country,
+		}
 	}
 	legacy := ledger.ChequeInput{
 		BankAccountID:  payload.BankAccountID,

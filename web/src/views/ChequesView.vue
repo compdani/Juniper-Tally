@@ -30,6 +30,7 @@ import { taxCentsFromPercent } from '@/documents/salesTax'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
+import { attachmentsApi } from '@/attachments/api'
 import Notice from '@/components/Notice.vue'
 
 const props = defineProps<{
@@ -74,6 +75,7 @@ interface LineDraft {
   description: string
   amount: string
   tax_code_id: number | null
+  tax_overrides: Record<string, string>
   secondary_tax_code_id: number | null
   class_id: number | null
   location_id: number | null
@@ -91,6 +93,7 @@ function blankLine(): LineDraft {
     description: '',
     amount: '',
     tax_code_id: null,
+    tax_overrides: {},
     secondary_tax_code_id: null,
     class_id: null,
     location_id: null,
@@ -119,9 +122,16 @@ const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formPayeeContact = ref<number | null>(null)
 const formPayeeName = ref('')
+const formPayeeLine1 = ref('')
+const formPayeeLine2 = ref('')
+const formPayeeCity = ref('')
+const formPayeeRegion = ref('')
+const formPayeePostalCode = ref('')
+const formPayeeCountry = ref('')
 const formMemo = ref('')
 const formLines = ref<LineDraft[]>([blankLine()])
 const formError = ref('')
+const pendingAttachments = ref<File[]>([])
 
 const selectableAccounts = computed(() =>
   [...accounts.value].sort((a, b) =>
@@ -230,8 +240,12 @@ function lineAmounts(line: LineDraft): { amount: number; tax: number; total: num
   if (amount === null || amount < 0) {
     return { amount: 0, tax: 0, total: 0, valid: false }
   }
-  const primary = line.tax_code_id ? taxCentsFromPercent(amount, codeRate(line.tax_code_id)) : 0
-  const secondary = line.secondary_tax_code_id ? taxCentsFromPercent(amount, codeRate(line.secondary_tax_code_id)) : 0
+  const primary = line.tax_code_id
+    ? overrideCents(line, line.tax_code_id) ?? taxCentsFromPercent(amount, codeRate(line.tax_code_id))
+    : 0
+  const secondary = line.secondary_tax_code_id
+    ? overrideCents(line, line.secondary_tax_code_id) ?? taxCentsFromPercent(amount, codeRate(line.secondary_tax_code_id))
+    : 0
   if (primary === null || secondary === null) {
     return { amount, tax: 0, total: amount, valid: false }
   }
@@ -344,15 +358,34 @@ async function loadRoute(): Promise<void> {
 
 watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })
 
+async function uploadPendingChequeAttachments(id: number): Promise<void> {
+  if (!pendingAttachments.value.length) {
+    return
+  }
+  await attachmentsApi.upload(slug.value, 'cheque', id, pendingAttachments.value, () => {})
+  pendingAttachments.value = []
+}
+
+function choosePendingChequeAttachments(event: Event): void {
+  pendingAttachments.value = Array.from((event.target as HTMLInputElement).files ?? [])
+}
+
 function resetForm(): void {
   formBank.value = bankAccounts.value.find((account) => account.active)?.id ?? null
   formNumber.value = ''
   formDate.value = todayDateString()
   formPayeeContact.value = null
   formPayeeName.value = ''
+  formPayeeLine1.value = ''
+  formPayeeLine2.value = ''
+  formPayeeCity.value = ''
+  formPayeeRegion.value = ''
+  formPayeePostalCode.value = ''
+  formPayeeCountry.value = ''
   formMemo.value = ''
   formLines.value = [blankLine()]
   formError.value = ''
+  pendingAttachments.value = []
 }
 
 function lineToDraft(line: ChequeLine): LineDraft {
@@ -364,6 +397,7 @@ function lineToDraft(line: ChequeLine): LineDraft {
     description: line.description,
     amount: centsToDecimalString(line.amount_cents),
     tax_code_id: line.tax_code_id || null,
+    tax_overrides: chequeOverrides(line),
     secondary_tax_code_id: line.secondary_tax_code_id || null,
     class_id: line.class_id || null,
     location_id: line.location_id || null,
@@ -377,6 +411,12 @@ function populateForm(detail: ChequeDetail): void {
   formDate.value = detail.cheque_date
   formPayeeContact.value = detail.payee_contact_id || null
   formPayeeName.value = detail.payee_name
+  formPayeeLine1.value = detail.payee_line1 ?? ''
+  formPayeeLine2.value = detail.payee_line2 ?? ''
+  formPayeeCity.value = detail.payee_city ?? ''
+  formPayeeRegion.value = detail.payee_region ?? ''
+  formPayeePostalCode.value = detail.payee_postal_code ?? ''
+  formPayeeCountry.value = detail.payee_country ?? ''
   formMemo.value = detail.memo
   formLines.value = detail.lines.length ? detail.lines.map(lineToDraft) : [blankLine()]
   formError.value = ''
@@ -398,6 +438,25 @@ function removeLine(index: number): void {
     return
   }
   formLines.value = formLines.value.filter((_, position) => position !== index)
+}
+
+function chequeOverrides(line: ChequeLine): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (line.tax_code_id && typeof line.tax_override_cents === 'number') {
+    out[String(line.tax_code_id)] = centsToDecimalString(line.tax_override_cents)
+  }
+  if (line.secondary_tax_code_id && typeof line.secondary_tax_override_cents === 'number') {
+    out[String(line.secondary_tax_code_id)] = centsToDecimalString(line.secondary_tax_override_cents)
+  }
+  return out
+}
+
+function overrideCents(line: LineDraft, code: number): number | null | undefined {
+  const raw = line.tax_overrides[String(code)]
+  if (raw === undefined || raw.trim() === '') {
+    return null
+  }
+  return parseDecimalToCents(raw)
 }
 
 function buildPayload(post: boolean): ChequeWritePayload | null {
@@ -444,9 +503,21 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     }
     if (line.tax_code_id) {
       row.tax_code_id = line.tax_code_id
+      const override = overrideCents(line, line.tax_code_id)
+      if (override === undefined) {
+        formError.value = t('chequesInvalidTaxOverride')
+        return null
+      }
+      if (override !== null) row.tax_override_cents = override
     }
     if (line.secondary_tax_code_id) {
       row.secondary_tax_code_id = line.secondary_tax_code_id
+      const override = overrideCents(line, line.secondary_tax_code_id)
+      if (override === undefined) {
+        formError.value = t('chequesInvalidTaxOverride')
+        return null
+      }
+      if (override !== null) row.secondary_tax_override_cents = override
     }
     if (line.class_id) {
       row.class_id = line.class_id
@@ -464,6 +535,14 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     cheque_no: formNumber.value.trim(),
     cheque_date: formDate.value.trim(),
     payee_name: formPayeeName.value.trim(),
+    payee_address: {
+      line1: formPayeeLine1.value,
+      line2: formPayeeLine2.value,
+      city: formPayeeCity.value,
+      region: formPayeeRegion.value,
+      postal_code: formPayeePostalCode.value,
+      country: formPayeeCountry.value,
+    },
     memo: formMemo.value.trim(),
     lines,
   }
@@ -489,6 +568,9 @@ async function save(post: boolean): Promise<void> {
     const saved = isEdit.value && editing
       ? await api.updateCheque(slug.value, editing.id, payload, lock.credentials.value)
       : await api.createCheque(slug.value, payload)
+    if (!editing) {
+      await uploadPendingChequeAttachments(saved.id)
+    }
     statusText.value = t(isEdit.value ? 'chequesUpdated' : 'chequesDraftSaved', { no: saved.cheque_no })
     await router.push({ name: 'cheques-show', params: { company: slug.value, id: saved.id } })
   })
@@ -644,6 +726,34 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </label>
           </div>
 
+          <fieldset class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-3">
+            <legend class="px-1 text-sm font-medium">{{ t('chequesPayeeAddress') }}</legend>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressLine1') }}</span>
+              <input v-model="formPayeeLine1" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line1">
+            </label>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressLine2') }}</span>
+              <input v-model="formPayeeLine2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line2">
+            </label>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressCity') }}</span>
+              <input v-model="formPayeeCity" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-city">
+            </label>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressRegion') }}</span>
+              <input v-model="formPayeeRegion" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-region">
+            </label>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressPostal') }}</span>
+              <input v-model="formPayeePostalCode" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-postal">
+            </label>
+            <label class="block text-xs">
+              <span>{{ t('chequesAddressCountry') }}</span>
+              <input v-model="formPayeeCountry" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-country">
+            </label>
+          </fieldset>
+
           <div class="space-y-3">
             <div class="flex items-center justify-between">
               <h2 class="text-lg font-semibold">{{ t('chequesLinesHeading') }}</h2>
@@ -680,6 +790,21 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                     <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                 </label>
+                <label v-if="line.tax_code_id" class="block text-xs">
+                  <span>{{ t('chequesLineTaxOverride') }}</span>
+                  <input v-model="line.tax_overrides[String(line.tax_code_id)]" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax-override' : undefined">
+                </label>
+                <label class="block text-xs">
+                  <span>{{ t('documentLineSecondTax') }}</span>
+                  <select v-model="line.secondary_tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax' : undefined">
+                    <option :value="null">{{ t('chequesLineTaxNone') }}</option>
+                    <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
+                  </select>
+                </label>
+                <label v-if="line.secondary_tax_code_id" class="block text-xs">
+                  <span>{{ t('chequesLineTaxOverride') }}</span>
+                  <input v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax-override' : undefined">
+                </label>
                 <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                   <span>{{ t('documentLineClass') }}</span>
                   <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined">
@@ -707,6 +832,27 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 </div>
               </div>
             </div>
+          </div>
+
+          <AttachmentsPanel
+            v-if="isEdit && current"
+            :slug="slug"
+            document-type="cheque"
+            :document-id="current.id"
+          />
+          <div v-else class="rounded-lg border border-border p-4">
+            <label class="text-sm font-medium" for="cheque-new-attachments">{{ t('chequesAttachments') }}</label>
+            <input
+              id="cheque-new-attachments"
+              type="file"
+              multiple
+              accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
+              class="mt-2 block w-full text-sm"
+              @change="choosePendingChequeAttachments"
+            />
+            <p v-if="pendingAttachments.length" class="mt-2 text-sm text-muted-foreground">
+              {{ t('billsAttachmentsQueued', { count: pendingAttachments.length }) }}
+            </p>
           </div>
 
           <div class="flex justify-end text-sm font-semibold">

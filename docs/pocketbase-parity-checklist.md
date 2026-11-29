@@ -148,7 +148,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [x] Reconciliation attachments, exports and saved account preferences.
 - [x] Cheque and deposit staff screens (`web.cheques.*`, `web.deposits.*`): list/create/edit/show at the Laravel paths, cheque lines with account, description, amount, tax codes and class/location, deposit lines from the Undeposited Funds sales-receipt picker plus manual account lines with class/location, post, void, delete draft, cheque print, and a staff edit lease on the editor and all actions.
 - [x] Cheques: print at the pre-printed stock coordinates of Laravel's `config/cheque.php`. (Void date, links, tax overrides and calibration are done.)
-- [ ] Bills and reimbursements: tax codes and manual tax overrides in the form, kept on the line.
+- [x] Bills and reimbursements: tax codes and manual tax overrides in the form, kept on the line.
 - [ ] Rate provider sync and rate health (`job.*.rates.fetch`, `job.*.rates.health`) and the staff rate-management UI.
 - [x] Period-end unrealized FX revaluation and next-day reversal through the staff command.
 - [x] Revaluation history and workflow UI.

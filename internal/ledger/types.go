@@ -65,14 +65,19 @@ type Command struct {
 // Each line must carry a strictly positive amount on exactly one side
 // (debit or credit) within [1, MaxSafeCents].
 type LineInput struct {
-	AccountID   int64  `json:"account_id"`
-	DebitCents  Cents  `json:"debit_cents"`
-	CreditCents Cents  `json:"credit_cents"`
-	Memo        string `json:"memo"`
-	ContactID   int64  `json:"contact_id,omitempty"`
-	ClassID     int64  `json:"class_id,omitempty"`
-	LocationID  int64  `json:"location_id,omitempty"`
-	FundID      int64  `json:"fund_id,omitempty"`
+	AccountID          int64  `json:"account_id"`
+	DebitCents         Cents  `json:"debit_cents"`
+	CreditCents        Cents  `json:"credit_cents"`
+	Memo               string `json:"memo"`
+	ContactID          int64  `json:"contact_id,omitempty"`
+	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	CurrencyCode       string `json:"currency_code,omitempty"`
+	FXRate             string `json:"fx_rate,omitempty"`
+	ForeignDebitCents  Cents  `json:"foreign_debit_cents,omitempty"`
+	ForeignCreditCents Cents  `json:"foreign_credit_cents,omitempty"`
 }
 
 // Result summarizes the committed outcome of a manual journal Command.

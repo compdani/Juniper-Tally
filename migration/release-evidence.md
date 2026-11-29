@@ -1546,3 +1546,7 @@ See `migration/lane-notes/leftovers-f.md`. Its leftovers showed features with a 
 ### QuickBooks replay in the job pool, Turnstile, mail, integrity (2026-11-29)
 
 Details and the review corrections (two ways around the challenge, a dropped content security policy) are in `migration/lane-notes/leftovers-d.md`. Auth change: with Turnstile configured, signup, invitation signup, staff login and password reset need its token, as in Laravel.
+
+### Every form, field by field (2026-11-29)
+
+The field tables, the fixes and the review corrections are in `migration/lane-notes/leftovers-g.md`. Opening a stored record and saving it unchanged changes no column, tested for every document type.

@@ -14,6 +14,7 @@ export interface SalesOrderLine {
   account_id: number
   item_id?: number
   description: string
+  service_date?: string
   quantity: string
   qty_invoiced: string
   qty_backordered: string
@@ -50,6 +51,11 @@ export interface SalesOrderSummary {
   total_cents: number
   memo: string
   customer_message: string
+  customer_po?: string
+  ship_date?: string
+  ship_via?: string
+  fob?: string
+  tracking_no?: string
   updated: string
 }
 
@@ -69,6 +75,7 @@ export interface SalesOrderDetail extends SalesOrderSummary {
 export interface SalesOrderLineInput {
   account_id: number
   description: string
+  service_date?: string
   quantity: string
   unit_price_cents: number
   item_id?: number
@@ -90,6 +97,11 @@ export interface SalesOrderWritePayload {
   sales_rep_id?: number
   memo?: string
   customer_message?: string
+  customer_po?: string
+  ship_date?: string
+  ship_via?: string
+  fob?: string
+  tracking_no?: string
   lines: SalesOrderLineInput[]
 }
 

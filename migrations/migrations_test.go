@@ -168,6 +168,11 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701600_period_lock_mode.go",
 		"1795701601_item_category_hierarchy.go",
 		"1795701750_new_device_login_link.go",
+		"1795701850_bill_line_tax_overrides.go",
+		"1795701851_invoice_document_discount.go",
+		"1795701852_credit_memo_customer_message.go",
+		"1795701853_sales_order_shipping_fields.go",
+		"1795701854_company_warn_duplicate_bill_no.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -193,7 +198,10 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		{"form_styles", []string{"public_id", "company", "name", "layout", "show_logo", "accent_color", "footer_message", "is_default", "is_active"}},
 		{"invoice_templates", []string{"public_id", "company", "name", "is_active", "deleted_at"}},
 		{"invoice_template_lines", []string{"public_id", "company", "invoice_template", "account", "description", "quantity", "unit_price_cents", "tax_code", "class", "location", "line_order"}},
-		{"invoices", []string{"form_style", "customer_message", "ship_date", "ship_via", "fob", "tracking_no"}},
+		{"invoices", []string{"form_style", "customer_message", "ship_date", "ship_via", "fob", "tracking_no", "document_discount_cents", "document_discount_pct"}},
+		{"credit_memos", []string{"customer_message"}},
+		{"sales_orders", []string{"customer_po", "ship_date", "ship_via", "fob", "tracking_no"}},
+		{"bill_lines", []string{"has_tax_override", "tax_override_cents", "has_secondary_tax_override", "secondary_tax_override_cents"}},
 		{"companies", []string{"payroll_overtime_weekly_threshold_hours", "portal_team_calendar", "payroll_contact_name", "payroll_contact_email", "payroll_contact_phone", "payroll_work_location"}},
 		{"employee_payroll_profiles", []string{"approver"}},
 	} {
@@ -510,6 +518,11 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795701854_company_warn_duplicate_bill_no.go",
+		"1795701853_sales_order_shipping_fields.go",
+		"1795701852_credit_memo_customer_message.go",
+		"1795701851_invoice_document_discount.go",
+		"1795701850_bill_line_tax_overrides.go",
 		"1795701750_new_device_login_link.go",
 		"1795701601_item_category_hierarchy.go",
 		"1795701600_period_lock_mode.go",

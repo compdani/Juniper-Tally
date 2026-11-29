@@ -561,6 +561,30 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		return e.JSON(http.StatusCreated, res)
 	})
+	r.PUT(base+"/bill-payments/{id}", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested bill payment wasn't found.", nil)
+		}
+		var input ledger.BillPaymentInput
+		if err := decodeStrictJSON(e, &input); err != nil || input.ID != 0 {
+			if err != nil {
+				return err
+			}
+			return e.BadRequestError("Submit one valid bill payment without a body ID.", nil)
+		}
+		input.ID = id
+		if key := e.Request.Header.Get("Idempotency-Key"); key != "" {
+			input.IdempotencyKey = key
+		}
+		return runStaffLedgerAction(e, policy, tenant, ledger.CollectionBillPayments, id, func(s *ledger.Service) (ledger.BillPaymentResult, error) {
+			return s.SaveBillPayment(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+		})
+	})
 	r.POST(base+"/bill-payments/{id}/actions/{action}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
 		if err != nil {
@@ -1059,10 +1083,11 @@ func loadBillOptions(app core.App, tenant *access.AuthorizedTenant) (map[string]
 		methodRows = append(methodRows, reimbursementOption{ID: int64(method.GetFloat("public_id")), Name: method.GetString("name")})
 	}
 	return map[string]any{
-		"today":                 string(ledger.CompanyToday(tenant.Company)),
-		"payment_accounts":      accountRows,
-		"payment_methods":       methodRows,
-		"company_currency_code": ledger.CompanyHomeCurrency(tenant.Company),
+		"today":                  string(ledger.CompanyToday(tenant.Company)),
+		"payment_accounts":       accountRows,
+		"payment_methods":        methodRows,
+		"company_currency_code":  ledger.CompanyHomeCurrency(tenant.Company),
+		"warn_duplicate_bill_no": tenant.Company.GetBool("warn_duplicate_bill_no"),
 	}, nil
 }
 

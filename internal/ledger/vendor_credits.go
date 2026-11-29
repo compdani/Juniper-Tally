@@ -78,6 +78,11 @@ type VendorCreditLineResult struct {
 	SecondaryTaxCents  Cents  `json:"secondary_tax_cents"`
 	LineTotalCents     Cents  `json:"line_total_cents"`
 	LineOrder          int    `json:"line_order"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	LineDiscountCents  Cents  `json:"line_discount_cents"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
 }
 
 // VendorCreditResult is one vendor credit and its lines.
@@ -1045,6 +1050,11 @@ func loadVendorCreditResultInTx(txApp core.App, companyID string, rec *core.Reco
 			SecondaryTaxCents:  Cents(lr.GetInt64("secondary_tax_cents")),
 			LineTotalCents:     Cents(lr.GetInt64("line_total_cents")),
 			LineOrder:          i,
+			ClassID:            lookupRecordPublicID(txApp, CollectionClassifications, lr.GetString("class")),
+			LocationID:         lookupRecordPublicID(txApp, CollectionLocations, lr.GetString("location")),
+			FundID:             lookupRecordPublicID(txApp, CollectionFunds, lr.GetString("fund")),
+			LineDiscountCents:  Cents(lr.GetInt64("line_discount_cents")),
+			LineDiscountPct:    lr.GetString("line_discount_pct"),
 		})
 	}
 	var homeTotal *Cents

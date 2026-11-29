@@ -9,6 +9,9 @@ import (
 func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, lines []validatedDocLine) (subtotal, tax, total Cents, err error) {
 	for i, input := range inputs {
 		line := &lines[i]
+		if input.TaxCodeID != 0 && input.TaxCodeID == input.SecondaryTaxCodeID {
+			return 0, 0, 0, fmt.Errorf("%w: line %d uses the same tax code twice", ErrInvalidDocument, i+1)
+		}
 		if input.TaxCodeID != 0 || input.SecondaryTaxCodeID != 0 {
 			gross, err := input.UnitPriceCents.MultiplyDecimal(line.quantity, RoundTowardZero)
 			if err != nil {
@@ -32,7 +35,9 @@ func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, l
 				if _, err := NewCents(int64(*input.TaxOverrideCents)); err != nil {
 					return 0, 0, 0, fmt.Errorf("%w: line %d: the tax override is out of range", ErrInvalidDocument, i+1)
 				}
-				line.lineTax = *input.TaxOverrideCents
+				override := *input.TaxOverrideCents
+				line.taxOverride = &override
+				line.lineTax = override
 			}
 		}
 		if input.SecondaryTaxCodeID != 0 {
@@ -44,7 +49,9 @@ func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, l
 				if _, err := NewCents(int64(*input.SecondaryTaxOverrideCents)); err != nil {
 					return 0, 0, 0, fmt.Errorf("%w: line %d: the tax override is out of range", ErrInvalidDocument, i+1)
 				}
-				line.secondaryTax = *input.SecondaryTaxOverrideCents
+				override := *input.SecondaryTaxOverrideCents
+				line.secondaryTaxOverride = &override
+				line.secondaryTax = override
 			}
 		}
 		lineTax, err := line.lineTax.Add(line.secondaryTax)

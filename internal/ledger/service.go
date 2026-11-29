@@ -247,6 +247,9 @@ func (s *Service) handleCreateDraft(txApp core.App, tenant *access.AuthorizedTen
 	if err != nil {
 		return Result{}, err
 	}
+	if err := resolveManualJournalCurrencies(txApp, tenant.Company, entryDate, cmd.Lines, validatedLines, accountsByPublicID); err != nil {
+		return Result{}, err
+	}
 	if err := resolveManualJournalContacts(txApp, tenant.Company.Id, cmd.Lines, validatedLines, accountsByPublicID); err != nil {
 		return Result{}, err
 	}
@@ -373,6 +376,9 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 
 	newAccountsByPublicID, err := loadEligibleAccountsByPublicID(txApp, tenant.Company.Id, validatedLines)
 	if err != nil {
+		return Result{}, err
+	}
+	if err := resolveManualJournalCurrencies(txApp, tenant.Company, newDate, cmd.Lines, validatedLines, newAccountsByPublicID); err != nil {
 		return Result{}, err
 	}
 	if err := resolveManualJournalContacts(txApp, tenant.Company.Id, cmd.Lines, validatedLines, newAccountsByPublicID); err != nil {
@@ -1118,14 +1124,19 @@ func (s *Service) handleReverse(txApp core.App, tenant *access.AuthorizedTenant,
 // ---------------------------------------------------------------------------
 
 type validatedLine struct {
-	accountPublicID  int64
-	debit            Cents
-	credit           Cents
-	memo             string
-	contactRecordID  string
-	classRecordID    string
-	locationRecordID string
-	fundRecordID     string
+	accountPublicID    int64
+	debit              Cents
+	credit             Cents
+	memo               string
+	contactRecordID    string
+	taxCodeRecordID    string
+	classRecordID      string
+	locationRecordID   string
+	fundRecordID       string
+	currencyCode       string
+	fxRate             string
+	foreignDebitCents  Cents
+	foreignCreditCents Cents
 }
 
 func parseRequiredDate(raw string) (DateOnly, error) {
@@ -1193,11 +1204,21 @@ func validateLineInputs(inputs []LineInput) ([]validatedLine, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: total credits: %w", ErrInvalidCommand, err)
 		}
+		foreignDebit, err := validateNonNegativeCents(line.ForeignDebitCents)
+		if err != nil {
+			return nil, fmt.Errorf("%w: line %d foreign_debit_cents: %w", ErrInvalidCommand, i, err)
+		}
+		foreignCredit, err := validateNonNegativeCents(line.ForeignCreditCents)
+		if err != nil {
+			return nil, fmt.Errorf("%w: line %d foreign_credit_cents: %w", ErrInvalidCommand, i, err)
+		}
 		out = append(out, validatedLine{
-			accountPublicID: line.AccountID,
-			debit:           debit,
-			credit:          credit,
-			memo:            line.Memo,
+			accountPublicID:    line.AccountID,
+			debit:              debit,
+			credit:             credit,
+			memo:               line.Memo,
+			foreignDebitCents:  foreignDebit,
+			foreignCreditCents: foreignCredit,
 		})
 	}
 	return out, nil
@@ -1706,6 +1727,9 @@ func createJournalLinesFromInput(
 		if line.contactRecordID != "" {
 			rec.Set("contact", line.contactRecordID)
 		}
+		if line.taxCodeRecordID != "" {
+			rec.Set("tax_code", line.taxCodeRecordID)
+		}
 		for _, dimension := range []struct {
 			field string
 			value string
@@ -1721,6 +1745,12 @@ func createJournalLinesFromInput(
 		rec.Set("line_order", i)
 		rec.Set("is_posted", posted)
 		rec.Set("entry_date", string(entryDate))
+		if line.currencyCode != "" {
+			rec.Set("currency_code", line.currencyCode)
+			rec.Set("fx_rate", line.fxRate)
+			rec.Set("foreign_debit_cents", int64(line.foreignDebitCents))
+			rec.Set("foreign_credit_cents", int64(line.foreignCreditCents))
+		}
 		if err := txApp.Save(rec); err != nil {
 			return nil, fmt.Errorf("save journal line %d: %w", i, err)
 		}
@@ -1822,28 +1852,38 @@ type canonicalCommand struct {
 }
 
 type canonicalLineInput struct {
-	AccountID   int64  `json:"account_id"`
-	DebitCents  Cents  `json:"debit_cents"`
-	CreditCents Cents  `json:"credit_cents"`
-	Memo        string `json:"memo"`
-	ContactID   int64  `json:"contact_id,omitempty"`
-	ClassID     int64  `json:"class_id,omitempty"`
-	LocationID  int64  `json:"location_id,omitempty"`
-	FundID      int64  `json:"fund_id,omitempty"`
+	AccountID          int64  `json:"account_id"`
+	DebitCents         Cents  `json:"debit_cents"`
+	CreditCents        Cents  `json:"credit_cents"`
+	Memo               string `json:"memo"`
+	ContactID          int64  `json:"contact_id,omitempty"`
+	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
+	CurrencyCode       string `json:"currency_code,omitempty"`
+	FXRate             string `json:"fx_rate,omitempty"`
+	ForeignDebitCents  Cents  `json:"foreign_debit_cents,omitempty"`
+	ForeignCreditCents Cents  `json:"foreign_credit_cents,omitempty"`
 }
 
 func hashCanonicalCommand(cmd Command) (string, error) {
 	lines := make([]canonicalLineInput, len(cmd.Lines))
 	for i, l := range cmd.Lines {
 		lines[i] = canonicalLineInput{
-			AccountID:   l.AccountID,
-			DebitCents:  l.DebitCents,
-			CreditCents: l.CreditCents,
-			Memo:        l.Memo,
-			ContactID:   l.ContactID,
-			ClassID:     l.ClassID,
-			LocationID:  l.LocationID,
-			FundID:      l.FundID,
+			AccountID:          l.AccountID,
+			DebitCents:         l.DebitCents,
+			CreditCents:        l.CreditCents,
+			Memo:               l.Memo,
+			ContactID:          l.ContactID,
+			TaxCodeID:          l.TaxCodeID,
+			ClassID:            l.ClassID,
+			LocationID:         l.LocationID,
+			FundID:             l.FundID,
+			CurrencyCode:       strings.ToUpper(strings.TrimSpace(l.CurrencyCode)),
+			FXRate:             strings.TrimSpace(l.FXRate),
+			ForeignDebitCents:  l.ForeignDebitCents,
+			ForeignCreditCents: l.ForeignCreditCents,
 		}
 	}
 	payload := canonicalCommand{

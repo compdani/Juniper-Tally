@@ -17,6 +17,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
+import { attachmentsApi } from '@/attachments/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
@@ -24,21 +25,28 @@ import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/ap
 import {
   DocumentsApiError,
   documentsApi,
-  lineSubtotalCents,
-  parseQuantityToScaledUnits,
   type BillResult,
   type BillOptions,
   type BillSummary,
   type BillWritePayload,
-  type DocumentLineInput,
   type DocumentsApi,
 } from '@/documents/api'
-import { lineAdjustmentCents } from '@/documents/salesTax'
+import {
+  blankPurchaseLine,
+  buildBillPayload,
+  purchaseLineAmounts,
+  purchaseLineFromResult,
+  prunePurchaseOverrides,
+  type PurchaseLineForm,
+  type PurchaseTaxCode,
+} from '@/documents/purchaseDocumentForm'
 import {
   referenceListsApi,
   type ClassificationRow,
   type FundRow,
+  type ItemRow,
   type LocationRow,
+  type PaymentTermRow,
   type ReferenceListsApi,
 } from '@/reference/api'
 
@@ -65,35 +73,13 @@ const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm f
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
-interface LineDraft {
-  key: number
-  account_id: number | null
-  class_id: number | null
-  location_id: number | null
-  fund_id: number | null
-  description: string
-  quantity: string
-  unit_price: string
-  tax: string
-  discount_pct: string
-}
+type LineDraft = PurchaseLineForm
 
 let nextLineKey = 0
 
 function blankLine(): LineDraft {
   nextLineKey += 1
-  return {
-    key: nextLineKey,
-    account_id: null,
-    class_id: null,
-    location_id: null,
-    fund_id: null,
-    description: '',
-    quantity: '1',
-    unit_price: '',
-    tax: '',
-    discount_pct: '',
-  }
+  return blankPurchaseLine(nextLineKey)
 }
 
 const bills = ref<BillSummary[]>([])
@@ -105,11 +91,23 @@ const formMode = computed(
   () => mode.value === 'purchases-bills-create' || mode.value === 'purchases-bills-edit',
 )
 const editingBill = ref<BillResult | null>(null)
+interface BillItemRow extends ItemRow {
+  description?: string
+  expense_account_id?: number
+  income_account_id?: number
+  default_price_cents?: number
+  default_tax_code_id?: number
+  default_secondary_tax_code_id?: number
+}
+
 const vendors = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
+const taxCodeOptions = ref<PurchaseTaxCode[]>([])
+const itemOptions = ref<BillItemRow[]>([])
+const termOptions = ref<PaymentTermRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -130,8 +128,13 @@ const formReference = ref('')
 const formDate = ref(todayDateString())
 const formDueDate = ref(todayDateString())
 const formMemo = ref('')
+const formTerms = ref<number | null>(null)
 const formLines = ref<LineDraft[]>([blankLine()])
 const formError = ref('')
+const pendingAttachments = ref<File[]>([])
+const duplicateWarning = ref(false)
+const duplicateAck = ref(false)
+const pendingDuplicateAction = ref<'draft' | 'post' | null>(null)
 
 const pendingVoid = ref<BillSummary | null>(null)
 
@@ -319,13 +322,6 @@ async function loadInitial(): Promise<void> {
   }
 }
 
-interface LineAmounts {
-  subtotal: number
-  tax: number
-  total: number
-  valid: boolean
-}
-
 async function loadDimensionOptions(): Promise<void> {
   try {
     const classes = await referenceLists.get<ClassificationRow>(slug.value, 'classifications')
@@ -345,38 +341,33 @@ async function loadDimensionOptions(): Promise<void> {
   } catch {
     fundOptions.value = []
   }
+  try {
+    const codes = await referenceLists.get<PurchaseTaxCode>(slug.value, 'tax-codes')
+    taxCodeOptions.value = codes.items.filter(
+      (row) =>
+        row.is_active !== false &&
+        (row.applies_to === undefined || row.applies_to === 'both' || row.applies_to === 'purchase_only'),
+    )
+  } catch {
+    taxCodeOptions.value = []
+  }
+  try {
+    const items = await referenceLists.get<BillItemRow>(slug.value, 'items')
+    itemOptions.value = items.items.filter((row) => row.is_active !== false)
+  } catch {
+    itemOptions.value = []
+  }
+  try {
+    const terms = await referenceLists.get<PaymentTermRow>(slug.value, 'payment-terms')
+    termOptions.value = terms.items.filter((row) => row.is_active)
+  } catch {
+    termOptions.value = []
+  }
 }
 
-function validDiscount(text: string): boolean {
-  const trimmed = text.trim()
-  if (trimmed === '') {
-    return true
-  }
-  return /^\d+(?:\.\d+)?$/.test(trimmed) && Number(trimmed) <= 100
-}
-
-function lineAmounts(line: LineDraft): LineAmounts {
-  const unit = line.unit_price.trim() === '' ? null : parseDecimalToCents(line.unit_price)
-  const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
-  const quantity = parseQuantityToScaledUnits(line.quantity)
-  const gross =
-    unit !== null && quantity !== null ? lineSubtotalCents(unit, line.quantity) : null
-  const adjusted = gross === null ? null : lineAdjustmentCents(gross, line.discount_pct, '')
-  const subtotal = adjusted?.subtotal ?? null
-  const valid =
-    subtotal !== null &&
-    adjusted !== null &&
-    tax !== null &&
-    unit !== null &&
-    quantity !== null &&
-    quantity > 0 &&
-    validDiscount(line.discount_pct)
-  return {
-    subtotal: subtotal ?? 0,
-    tax: tax ?? 0,
-    total: (subtotal ?? 0) + (tax ?? 0),
-    valid,
-  }
+function taxCodeLabel(code: PurchaseTaxCode): string {
+  const name = code.code || code.name || `#${code.id}`
+  return `${name} · ${code.rate}%`
 }
 
 const formTotals = computed(() => {
@@ -384,13 +375,13 @@ const formTotals = computed(() => {
   let tax = 0
   let valid = true
   for (const line of formLines.value) {
-    const amount = lineAmounts(line)
+    const amount = purchaseLineAmounts(line, taxCodeOptions.value)
     if (!amount.valid) {
       valid = false
       continue
     }
     subtotal += amount.subtotal
-    tax += amount.tax
+    tax += amount.primaryTax + amount.secondaryTax
   }
   return { subtotal, tax, total: subtotal + tax, valid }
 })
@@ -403,25 +394,18 @@ function populateForm(bill: BillResult): void {
   formDate.value = bill.bill_date
   formDueDate.value = bill.due_date
   formMemo.value = bill.memo ?? ''
+  formTerms.value = bill.terms_id ?? null
   formLines.value = bill.lines.map((line) => {
     nextLineKey += 1
-    return {
-      key: nextLineKey,
-      account_id: line.account_id,
-      class_id: line.class_id ?? null,
-      location_id: line.location_id ?? null,
-      fund_id: line.fund_id ?? null,
-      description: line.description,
-      quantity: line.quantity,
-      unit_price: centsToDecimalString(line.unit_price_cents),
-      tax: line.line_tax_cents ? centsToDecimalString(line.line_tax_cents) : '',
-      discount_pct: line.line_discount_pct ?? '',
-    }
+    return purchaseLineFromResult(line, nextLineKey)
   })
   if (!formLines.value.length) {
     formLines.value = [blankLine()]
   }
   formError.value = ''
+  duplicateAck.value = false
+  duplicateWarning.value = false
+  pendingDuplicateAction.value = null
   errorText.value = ''
   statusText.value = ''
   formOpen.value = true
@@ -433,13 +417,105 @@ function openCreate(): void {
   formNumber.value = ''
   formReference.value = ''
   formDate.value = todayDateString()
-  formDueDate.value = todayDateString()
+  formDueDate.value = addDays(todayDateString(), 30)
   formMemo.value = ''
+  formTerms.value = null
   formLines.value = [blankLine()]
   formError.value = ''
+  pendingAttachments.value = []
+  duplicateAck.value = false
+  duplicateWarning.value = false
+  pendingDuplicateAction.value = null
   errorText.value = ''
   statusText.value = ''
   formOpen.value = true
+}
+
+function addDays(date: string, days: number): string {
+  const parsed = new Date(`${date}T00:00:00Z`)
+  parsed.setUTCDate(parsed.getUTCDate() + days)
+  return parsed.toISOString().slice(0, 10)
+}
+
+function applyVendorDefaults(): void {
+  const vendor = vendors.value.find((row) => row.id === formVendor.value)
+  if (!vendor) {
+    return
+  }
+  if (vendor.default_terms_id) {
+    formTerms.value = vendor.default_terms_id
+    const term = termOptions.value.find((row) => row.id === vendor.default_terms_id)
+    if (term) {
+      formDueDate.value = addDays(formDate.value, Number(term.days ?? 0))
+    }
+  }
+  if (vendor.default_tax_code_id) {
+    for (const line of formLines.value) {
+      if (!line.tax_code_id) {
+        line.tax_code_id = vendor.default_tax_code_id
+      }
+    }
+  }
+}
+
+function applyTerms(): void {
+  if (!formTerms.value) {
+    return
+  }
+  const term = termOptions.value.find((row) => row.id === formTerms.value)
+  if (term) {
+    formDueDate.value = addDays(formDate.value, Number(term.days ?? 0))
+  }
+}
+
+function applyItem(line: LineDraft): void {
+  if (!line.item_id) {
+    return
+  }
+  const item = itemOptions.value.find((row) => row.id === line.item_id)
+  if (!item) {
+    return
+  }
+  line.account_id = item.expense_account_id ?? item.income_account_id ?? line.account_id
+  line.description = item.description?.trim() || item.name
+  line.unit_price = centsToDecimalString(item.default_price_cents ?? 0)
+  line.tax_code_id = item.default_tax_code_id ?? line.tax_code_id
+  line.secondary_tax_code_id = item.default_secondary_tax_code_id ?? line.secondary_tax_code_id
+  line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+}
+
+function duplicateBill(): void {
+  const source = billRecord.value
+  if (!source) {
+    return
+  }
+  openCreate()
+  formVendor.value = source.contact_id
+  formTerms.value = source.terms_id ?? null
+  formMemo.value = source.memo ?? ''
+  formLines.value = source.lines.map((line) => {
+    nextLineKey += 1
+    return purchaseLineFromResult(line, nextLineKey)
+  })
+  if (!formLines.value.length) {
+    formLines.value = [blankLine()]
+  }
+  if (formTerms.value) {
+    applyTerms()
+  }
+}
+
+async function uploadPendingAttachments(billId: number): Promise<void> {
+  if (!pendingAttachments.value.length) {
+    return
+  }
+  await attachmentsApi.upload(slug.value, 'bill', billId, pendingAttachments.value, () => {})
+  pendingAttachments.value = []
+}
+
+function choosePendingAttachments(event: Event): void {
+  const input = event.target as HTMLInputElement
+  pendingAttachments.value = Array.from(input.files ?? [])
 }
 
 function closeForm(): void {
@@ -464,68 +540,88 @@ function removeLine(index: number): void {
 
 function buildPayload(): BillWritePayload | null {
   formError.value = ''
-  if (!formVendor.value) {
-    formError.value = t('billsRequiredVendor')
-    return null
-  }
-  const date = formDate.value.trim()
-  const due = formDueDate.value.trim()
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}-\d{2}$/.test(due) || due < date) {
-    formError.value = t('billsRequiredDate')
-    return null
-  }
-  const lines: DocumentLineInput[] = []
-  for (const line of formLines.value) {
-    if (!line.account_id || !line.description.trim()) {
-      formError.value = t('billsRequiredLines')
-      return null
-    }
-    const amount = lineAmounts(line)
-    if (parseDecimalToCents(line.unit_price) === null) {
-      formError.value = t('billsInvalidAmount')
-      return null
-    }
-    if (!amount.valid) {
-      formError.value = t('billsInvalidQuantity')
-      return null
-    }
-    const row: DocumentLineInput = {
-      account_id: line.account_id,
-      description: line.description.trim(),
-      quantity: line.quantity.trim(),
-      unit_price_cents: parseDecimalToCents(line.unit_price) as number,
-      line_tax_cents: amount.tax,
-    }
-    if (line.class_id) row.class_id = line.class_id
-    if (line.location_id) row.location_id = line.location_id
-    if (line.fund_id) row.fund_id = line.fund_id
-    if (line.discount_pct.trim()) row.line_discount_pct = line.discount_pct.trim()
-    lines.push(row)
-  }
-  if (!lines.length) {
-    formError.value = t('billsRequiredLines')
-    return null
-  }
-  const payload: BillWritePayload = {
+  const built = buildBillPayload({
     contact_id: formVendor.value,
-    bill_type: 'vendor',
-    bill_date: date,
-    due_date: due,
-    memo: formMemo.value.trim(),
-    lines,
+    bill_no: formNumber.value,
+    vendor_reference: formReference.value,
+    bill_date: formDate.value,
+    due_date: formDueDate.value,
+    terms_id: formTerms.value,
+    memo: formMemo.value,
+    lines: formLines.value,
+  })
+  if (!built.ok) {
+    formError.value = purchaseError(built.error)
+    return null
   }
-  if (formNumber.value.trim()) {
-    payload.bill_no = formNumber.value.trim()
+  return built.payload
+}
+
+function purchaseError(error: string): string {
+  switch (error) {
+    case 'vendor':
+      return t('billsRequiredVendor')
+    case 'date':
+      return t('billsRequiredDate')
+    case 'account':
+      return t('billsRequiredAccount')
+    case 'unit_price':
+      return t('billsInvalidAmount')
+    case 'quantity':
+      return t('billsInvalidQuantity')
+    case 'discount':
+      return t('billsInvalidDiscount')
+    case 'tax':
+      return t('billsDuplicateTax')
+    case 'override':
+      return t('billsInvalidTaxOverride')
+    default:
+      return t('billsRequiredLines')
   }
-  if (formReference.value.trim()) {
-    payload.vendor_reference = formReference.value.trim()
+}
+
+function duplicateBillNoExists(): boolean {
+  if (duplicateAck.value || billOptions.value?.warn_duplicate_bill_no === false) {
+    return false
   }
-  return payload
+  const reference = formReference.value.trim()
+  if (!reference || !formVendor.value) {
+    return false
+  }
+  return bills.value.some((bill) =>
+    bill.contact_id === formVendor.value &&
+    bill.vendor_reference === reference &&
+    bill.status !== 'voided' &&
+    bill.id !== editingBill.value?.id)
+}
+
+function requestDuplicateConfirmation(action: 'draft' | 'post'): boolean {
+  if (!duplicateBillNoExists()) {
+    return false
+  }
+  pendingDuplicateAction.value = action
+  duplicateWarning.value = true
+  return true
+}
+
+function confirmDuplicateBillNo(): void {
+  const action = pendingDuplicateAction.value
+  duplicateWarning.value = false
+  pendingDuplicateAction.value = null
+  duplicateAck.value = true
+  if (action === 'post') {
+    void postBillForm()
+  } else {
+    void saveDraft()
+  }
 }
 
 async function saveDraft(): Promise<void> {
   const payload = buildPayload()
   if (!payload) {
+    return
+  }
+  if (requestDuplicateConfirmation('draft')) {
     return
   }
   await perform(async () => {
@@ -545,7 +641,41 @@ async function saveDraft(): Promise<void> {
       return
     }
     const result = await api.createBill(slug.value, payload)
+    await uploadPendingAttachments(result.id)
     statusText.value = t('billsCreated', { no: billTitle(result) })
+    closeForm()
+    await refreshList()
+  })
+}
+
+async function postBillForm(): Promise<void> {
+  const payload = buildPayload()
+  if (!payload) {
+    return
+  }
+  if (requestDuplicateConfirmation('post')) {
+    return
+  }
+  await perform(async () => {
+    let saved: BillResult
+    if (editingBill.value) {
+      const current = editingBill.value
+      let updated: BillResult | null = null
+      await withLease(slug.value, 'bills', current.record_id, async () => {
+        updated = await api.updateBill(
+          slug.value,
+          current.id,
+          payload,
+          lock.credentials.value,
+        )
+      })
+      saved = updated as unknown as BillResult
+    } else {
+      saved = await api.createBill(slug.value, payload)
+      await uploadPendingAttachments(saved.id)
+    }
+    const posted = await api.runBillAction(slug.value, saved.id, 'post', lock.credentials.value)
+    statusText.value = t('billsPosted', { no: billTitle(posted) })
     closeForm()
     await refreshList()
   })
@@ -606,6 +736,13 @@ function openPayment(bill: BillSummary | null): void {
   paymentMethod.value = null
   paymentReference.value = ''
   paymentMemo.value = ''
+}
+
+function applyPaymentVendorDefaults(): void {
+  const vendor = vendors.value.find((row) => row.id === paymentVendor.value)
+  if (paymentMemo.value === '' && vendor?.account_no) {
+    paymentMemo.value = vendor.account_no
+  }
 }
 
 function closePayment(): void {
@@ -704,9 +841,35 @@ onMounted(loadInitial)
       v-if="formOpen"
       class="mt-6 rounded-lg border border-border bg-card p-5"
       data-testid="bill-form"
-      @submit.prevent="saveDraft"
+      @submit.prevent="postBillForm"
     >
       <h2 class="text-lg font-semibold">{{ t('billsFormHeading') }}</h2>
+      <div
+        v-if="duplicateWarning"
+        class="mt-3 rounded-md border border-destructive bg-danger-bg p-4"
+        data-testid="bill-duplicate-warning"
+      >
+        <p class="text-sm font-medium">
+          {{ t('billsDuplicateWarning', { reference: formReference.trim() }) }}
+        </p>
+        <div class="mt-3 flex gap-2">
+          <button
+            type="button"
+            data-testid="bill-duplicate-save"
+            class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+            @click="confirmDuplicateBillNo"
+          >
+            {{ t('billsDuplicateSaveAnyway') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-md border border-border px-3 py-2 text-sm"
+            @click="duplicateWarning = false"
+          >
+            {{ t('billsCancel') }}
+          </button>
+        </div>
+      </div>
       <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
       <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="sm:col-span-2">
@@ -716,6 +879,7 @@ onMounted(loadInitial)
             v-model.number="formVendor"
             data-testid="bill-vendor"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="applyVendorDefaults"
           >
             <option :value="null">{{ t('billsVendorPlaceholder') }}</option>
             <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
@@ -766,6 +930,19 @@ onMounted(loadInitial)
             type="date"
           />
         </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-terms">{{ t('billsTerms') }}</label>
+          <select
+            id="bill-terms"
+            v-model.number="formTerms"
+            data-testid="bill-terms"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="applyTerms"
+          >
+            <option :value="null">{{ t('billsTermsNone') }}</option>
+            <option v-for="term in termOptions" :key="term.id" :value="term.id">{{ term.name }}</option>
+          </select>
+        </div>
         <div class="sm:col-span-2">
           <label class="text-sm font-medium" for="bill-memo">{{ t('billsMemo') }}</label>
           <input
@@ -784,10 +961,10 @@ onMounted(loadInitial)
         <div
           v-for="(line, index) in formLines"
           :key="line.key"
-          class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_5rem_7rem_6rem_auto]"
+          class="grid gap-2 rounded-md border border-border p-2"
           data-testid="bill-line"
         >
-          <div class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
+          <div class="grid gap-2 sm:grid-cols-4">
             <select
               v-if="companyFeatures.enabled('features_classes')"
               v-model.number="line.class_id"
@@ -833,61 +1010,114 @@ onMounted(loadInitial)
               :placeholder="t('documentLineDiscountPct')"
             />
           </div>
-          <select
-            v-model.number="line.account_id"
-            data-testid="bill-line-account"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-            :aria-label="t('documentLineAccount')"
-          >
-            <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
-            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-          <input
-            v-model="line.description"
-            data-testid="bill-line-description"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-            type="text"
-            :aria-label="t('documentLineDescription')"
-            :placeholder="t('documentLineDescription')"
-          />
-          <input
-            v-model="line.quantity"
-            data-testid="bill-line-quantity"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineQuantity')"
-            :placeholder="t('documentLineQuantity')"
-          />
-          <input
-            v-model="line.unit_price"
-            data-testid="bill-line-unit-price"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineUnitPrice')"
-            :placeholder="t('documentLineUnitPrice')"
-          />
-          <input
-            v-model="line.tax"
-            data-testid="bill-line-tax"
-            class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('documentLineTax')"
-            :placeholder="t('documentLineTax')"
-          />
-          <button
-            type="button"
-            data-testid="remove-bill-line"
-            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
-            :disabled="formLines.length <= 1"
-            @click="removeLine(index)"
-          >
-            {{ t('documentRemoveLine') }}
-          </button>
+          <div class="grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_5rem_8rem_auto]">
+            <select
+              v-model.number="line.item_id"
+              data-testid="bill-line-item"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              :aria-label="t('documentLineItem')"
+              @change="applyItem(line)"
+            >
+              <option :value="null">{{ t('documentLineItemPlaceholder') }}</option>
+              <option v-for="item in itemOptions" :key="item.id" :value="item.id">
+                {{ item.sku ? `${item.sku} · ` : '' }}{{ item.name }}
+              </option>
+            </select>
+            <select
+              v-model.number="line.account_id"
+              data-testid="bill-line-account"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              :aria-label="t('documentLineAccount')"
+            >
+              <option :value="null">{{ t('documentLineAccountPlaceholder') }}</option>
+              <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                {{ accountOptionLabel(account) }}
+              </option>
+            </select>
+            <input
+              v-model="line.description"
+              data-testid="bill-line-description"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+              type="text"
+              :aria-label="t('documentLineDescription')"
+              :placeholder="t('documentLineDescription')"
+            />
+            <input
+              v-model="line.quantity"
+              data-testid="bill-line-quantity"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+              type="text"
+              inputmode="decimal"
+              :aria-label="t('documentLineQuantity')"
+              :placeholder="t('documentLineQuantity')"
+            />
+            <input
+              v-model="line.unit_price"
+              data-testid="bill-line-unit-price"
+              class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+              type="text"
+              inputmode="decimal"
+              :aria-label="t('documentLineUnitPrice')"
+              :placeholder="t('documentLineUnitPrice')"
+            />
+            <button
+              type="button"
+              data-testid="remove-bill-line"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+              :disabled="formLines.length <= 1"
+              @click="removeLine(index)"
+            >
+              {{ t('documentRemoveLine') }}
+            </button>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <label class="text-sm">
+              <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ t('documentLineTax') }}</span>
+              <select
+                v-model.number="line.tax_code_id"
+                data-testid="bill-line-tax-code"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                @change="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
+              >
+                <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
+                <option v-for="code in taxCodeOptions" :key="code.id" :value="code.id">{{ taxCodeLabel(code) }}</option>
+              </select>
+            </label>
+            <label v-if="line.tax_code_id" class="text-sm">
+              <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ t('billsTaxOverride') }}</span>
+              <input
+                v-model="line.tax_overrides[String(line.tax_code_id)]"
+                data-testid="bill-line-tax-override"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                type="text"
+                inputmode="decimal"
+                :placeholder="t('billsTaxOverridePlaceholder')"
+              />
+            </label>
+            <label class="text-sm">
+              <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ t('documentLineSecondTax') }}</span>
+              <select
+                v-model.number="line.secondary_tax_code_id"
+                data-testid="bill-line-secondary-tax-code"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                @change="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
+              >
+                <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
+                <option v-for="code in taxCodeOptions" :key="code.id" :value="code.id">{{ taxCodeLabel(code) }}</option>
+              </select>
+            </label>
+            <label v-if="line.secondary_tax_code_id" class="text-sm">
+              <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ t('billsTaxOverride') }}</span>
+              <input
+                v-model="line.tax_overrides[String(line.secondary_tax_code_id)]"
+                data-testid="bill-line-secondary-tax-override"
+                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                type="text"
+                inputmode="decimal"
+                :placeholder="t('billsTaxOverridePlaceholder')"
+              />
+            </label>
+          </div>
         </div>
       </div>
 
@@ -918,15 +1148,58 @@ onMounted(loadInitial)
         </span>
       </div>
 
+      <AttachmentsPanel
+        v-if="editingBill"
+        :slug="slug"
+        document-type="bill"
+        :document-id="editingBill.id"
+        class="mt-5"
+      />
+      <div v-else class="mt-5 rounded-lg border border-border p-4">
+        <label class="text-sm font-medium" for="bill-new-attachments">{{ t('billsAttachments') }}</label>
+        <input
+          id="bill-new-attachments"
+          type="file"
+          multiple
+          accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
+          data-testid="bill-new-attachments"
+          class="mt-2 block w-full text-sm"
+          @change="choosePendingAttachments"
+        />
+        <p v-if="pendingAttachments.length" class="mt-2 text-sm text-muted-foreground">
+          {{ t('billsAttachmentsQueued', { count: pendingAttachments.length }) }}
+        </p>
+      </div>
+
       <div class="mt-5 flex flex-wrap gap-2">
         <button
+          v-if="editingBill?.journal_entry_id"
           type="submit"
           data-testid="save-bill"
           class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
           :disabled="busy"
         >
-          {{ t('billsSaveDraft') }}
+          {{ t('billsSaveChanges') }}
         </button>
+        <template v-else>
+          <button
+            type="button"
+            data-testid="save-bill-draft"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+            @click="saveDraft"
+          >
+            {{ t('billsSaveDraft') }}
+          </button>
+          <button
+            type="submit"
+            data-testid="post-bill-form"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+          >
+            {{ t('billsPost') }}
+          </button>
+        </template>
         <button
           type="button"
           data-testid="cancel-bill"
@@ -986,6 +1259,7 @@ onMounted(loadInitial)
             v-model.number="paymentVendor"
             data-testid="payment-vendor"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="applyPaymentVendorDefaults"
           >
             <option :value="null">{{ t('billsVendorPlaceholder') }}</option>
             <option v-for="vendor in vendors" :key="vendor.id" :value="vendor.id">
@@ -1124,7 +1398,7 @@ onMounted(loadInitial)
       <div class="flex flex-wrap gap-2">
         <button v-if="billRecord.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postBill(billRecord)">{{ t('billsPost') }}</button>
         <button
-          v-if="billRecord.status === 'draft'"
+          v-if="billRecord.status !== 'voided'"
           type="button"
           :class="buttonClass"
           :disabled="busy"
@@ -1132,6 +1406,16 @@ onMounted(loadInitial)
           @click="router.push({ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } })"
         >
           {{ t('billsEdit') }}
+        </button>
+        <button
+          v-if="billRecord.status !== 'voided'"
+          type="button"
+          :class="buttonClass"
+          :disabled="busy"
+          data-testid="duplicate-bill"
+          @click="duplicateBill"
+        >
+          {{ t('billsDuplicate') }}
         </button>
         <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="openPayment(billRecord)">{{ t('billsPay') }}</button>
         <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="requestVoid(billRecord)">{{ t('billsVoid') }}</button>

@@ -110,6 +110,7 @@ type BillResult struct {
 	VendorReference string               `json:"vendor_reference"`
 	BillDate        string               `json:"bill_date"`
 	DueDate         string               `json:"due_date"`
+	TermsID         int64                `json:"terms_id,omitempty"`
 	Status          string               `json:"status"`
 	SubtotalCents   Cents                `json:"subtotal_cents"`
 	TaxCents        Cents                `json:"tax_cents"`
@@ -1809,6 +1810,7 @@ func loadBillResultInTx(txApp core.App, companyID string, bill *core.Record) (Bi
 		VendorReference: bill.GetString("vendor_reference"),
 		BillDate:        bill.GetString("bill_date"),
 		DueDate:         bill.GetString("due_date"),
+		TermsID:         lookupRecordPublicID(txApp, "payment_terms", bill.GetString("terms")),
 		Status:          bill.GetString("status"),
 		SubtotalCents:   Cents(int64(bill.GetFloat("subtotal_cents"))),
 		TaxCents:        Cents(int64(bill.GetFloat("tax_cents"))),

@@ -206,11 +206,17 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 	case "items":
 		rows, err = referenceRows(e.App, tenant.Company.Id, "items", "deleted_at = ''", func(rec *core.Record) map[string]any {
 			return map[string]any{
-				"id":        int64(rec.GetFloat("public_id")),
-				"record_id": rec.Id,
-				"sku":       rec.GetString("sku"),
-				"name":      rec.GetString("name"),
-				"is_active": rec.GetBool("is_active"),
+				"id":                            int64(rec.GetFloat("public_id")),
+				"record_id":                     rec.Id,
+				"sku":                           rec.GetString("sku"),
+				"name":                          rec.GetString("name"),
+				"description":                   rec.GetString("description"),
+				"is_active":                     rec.GetBool("is_active"),
+				"income_account_id":             lookupCompanyPublicID(e.App, rec.GetString("income_account")),
+				"expense_account_id":            lookupCompanyPublicID(e.App, rec.GetString("expense_account")),
+				"default_price_cents":           rec.GetInt64("default_price_cents"),
+				"default_tax_code_id":           lookupCompanyPublicID(e.App, rec.GetString("default_tax_code")),
+				"default_secondary_tax_code_id": lookupCompanyPublicID(e.App, rec.GetString("default_secondary_tax_code")),
 			}
 		})
 	default:
@@ -223,6 +229,19 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 		Kind  string           `json:"kind"`
 		Items []map[string]any `json:"items"`
 	}{kind, rows})
+}
+
+func lookupCompanyPublicID(app core.App, recordID string) int64 {
+	if strings.TrimSpace(recordID) == "" {
+		return 0
+	}
+	rec, err := app.FindRecordById("accounts", recordID)
+	if err != nil {
+		if rec, err = app.FindRecordById("tax_codes", recordID); err != nil {
+			return 0
+		}
+	}
+	return int64(rec.GetFloat("public_id"))
 }
 
 func referenceRows(

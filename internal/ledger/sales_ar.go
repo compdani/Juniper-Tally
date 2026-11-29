@@ -113,27 +113,29 @@ type DocumentLineInput struct {
 
 // DocumentLineResult is the persisted projection of one document line.
 type DocumentLineResult struct {
-	ID                 int64  `json:"id"`
-	AccountID          int64  `json:"account_id"`
-	ItemID             int64  `json:"item_id,omitempty"`
-	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
-	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
-	ClassID            int64  `json:"class_id,omitempty"`
-	LocationID         int64  `json:"location_id,omitempty"`
-	FundID             int64  `json:"fund_id,omitempty"`
-	LineDiscountCents  Cents  `json:"line_discount_cents"`
-	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
-	LineMarkupCents    Cents  `json:"line_markup_cents"`
-	LineMarkupPct      string `json:"line_markup_pct,omitempty"`
-	Description        string `json:"description"`
-	Quantity           string `json:"quantity"`
-	UnitPriceCents     Cents  `json:"unit_price_cents"`
-	LineSubtotalCents  Cents  `json:"line_subtotal_cents"`
-	LineTaxCents       Cents  `json:"line_tax_cents"`
-	SecondaryTaxCents  Cents  `json:"secondary_tax_cents,omitempty"`
-	LineTotalCents     Cents  `json:"line_total_cents"`
-	LineOrder          int    `json:"line_order"`
-	ServiceDate        string `json:"service_date,omitempty"`
+	ID                        int64  `json:"id"`
+	AccountID                 int64  `json:"account_id"`
+	ItemID                    int64  `json:"item_id,omitempty"`
+	TaxCodeID                 int64  `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID        int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID                   int64  `json:"class_id,omitempty"`
+	LocationID                int64  `json:"location_id,omitempty"`
+	FundID                    int64  `json:"fund_id,omitempty"`
+	LineDiscountCents         Cents  `json:"line_discount_cents"`
+	LineDiscountPct           string `json:"line_discount_pct,omitempty"`
+	LineMarkupCents           Cents  `json:"line_markup_cents"`
+	LineMarkupPct             string `json:"line_markup_pct,omitempty"`
+	Description               string `json:"description"`
+	Quantity                  string `json:"quantity"`
+	UnitPriceCents            Cents  `json:"unit_price_cents"`
+	LineSubtotalCents         Cents  `json:"line_subtotal_cents"`
+	LineTaxCents              Cents  `json:"line_tax_cents"`
+	SecondaryTaxCents         Cents  `json:"secondary_tax_cents,omitempty"`
+	TaxOverrideCents          *Cents `json:"tax_override_cents,omitempty"`
+	SecondaryTaxOverrideCents *Cents `json:"secondary_tax_override_cents,omitempty"`
+	LineTotalCents            Cents  `json:"line_total_cents"`
+	LineOrder                 int    `json:"line_order"`
+	ServiceDate               string `json:"service_date,omitempty"`
 }
 
 // InvoiceInput creates (ID==0) or updates a draft invoice (ID>0).
@@ -142,28 +144,79 @@ type DocumentLineResult struct {
 // v1 edit that omits them cannot erase a message set through MCP. FormStyleID
 // follows Laravel's SaveInvoice: nil or 0 clears the style.
 type InvoiceInput struct {
+	CurrencyCode          string              `json:"currency_code,omitempty"`
+	FXRate                string              `json:"fx_rate,omitempty"`
+	ID                    int64               `json:"id"`
+	ContactID             int64               `json:"contact_id"`
+	SalesRepID            int64               `json:"sales_rep_id,omitempty"`
+	InvoiceNo             string              `json:"invoice_no"`
+	InvoiceDate           string              `json:"invoice_date"`
+	DueDate               string              `json:"due_date"`
+	TermsID               int64               `json:"terms_id,omitempty"`
+	FormStyleID           *int64              `json:"form_style_id,omitempty"`
+	Memo                  string              `json:"memo"`
+	CustomerPO            *string             `json:"customer_po,omitempty"`
+	ShipDate              *string             `json:"ship_date,omitempty"`
+	ShipVia               *string             `json:"ship_via,omitempty"`
+	FOB                   *string             `json:"fob,omitempty"`
+	TrackingNo            *string             `json:"tracking_no,omitempty"`
+	CustomerMessage       *string             `json:"customer_message,omitempty"`
+	DocumentDiscountPct   *string             `json:"document_discount_pct,omitempty"`
+	DocumentDiscountCents *Cents              `json:"document_discount_cents,omitempty"`
+	Lines                 []DocumentLineInput `json:"lines"`
+}
+
+// InvoiceResult is the projection of one invoice and its lines.
+type InvoiceResult struct {
+	CurrencyCode          string               `json:"currency_code,omitempty"`
+	FXRate                string               `json:"fx_rate,omitempty"`
+	HomeTotalCents        Cents                `json:"home_total_cents,omitempty"`
+	ID                    int64                `json:"id"`
+	RecordID              string               `json:"record_id,omitempty"`
+	ContactID             int64                `json:"contact_id"`
+	SalesRepID            int64                `json:"sales_rep_id,omitempty"`
+	TermsID               int64                `json:"terms_id,omitempty"`
+	InvoiceNo             string               `json:"invoice_no"`
+	InvoiceDate           string               `json:"invoice_date"`
+	DueDate               string               `json:"due_date"`
+	Status                string               `json:"status"`
+	SubtotalCents         Cents                `json:"subtotal_cents"`
+	TaxCents              Cents                `json:"tax_cents"`
+	TotalCents            Cents                `json:"total_cents"`
+	ReconciledCents       Cents                `json:"reconciled_cents"`
+	BalanceCents          Cents                `json:"balance_cents"`
+	AmountPaidCents       Cents                `json:"amount_paid_cents"`
+	Memo                  string               `json:"memo"`
+	CustomerPO            string               `json:"customer_po"`
+	FormStyleID           int64                `json:"form_style_id,omitempty"`
+	ShipDate              string               `json:"ship_date,omitempty"`
+	ShipVia               string               `json:"ship_via,omitempty"`
+	FOB                   string               `json:"fob,omitempty"`
+	TrackingNo            string               `json:"tracking_no,omitempty"`
+	CustomerMessage       string               `json:"customer_message,omitempty"`
+	DocumentDiscountPct   string               `json:"document_discount_pct,omitempty"`
+	DocumentDiscountCents Cents                `json:"document_discount_cents,omitempty"`
+	JournalEntryID        int64                `json:"journal_entry_id,omitempty"`
+	Lines                 []DocumentLineResult `json:"lines"`
+	Updated               string               `json:"updated"`
+}
+
+// CreditMemoInput creates a draft credit memo.
+type CreditMemoInput struct {
 	CurrencyCode    string              `json:"currency_code,omitempty"`
 	FXRate          string              `json:"fx_rate,omitempty"`
 	ID              int64               `json:"id"`
 	ContactID       int64               `json:"contact_id"`
 	SalesRepID      int64               `json:"sales_rep_id,omitempty"`
-	InvoiceNo       string              `json:"invoice_no"`
-	InvoiceDate     string              `json:"invoice_date"`
-	DueDate         string              `json:"due_date"`
-	TermsID         int64               `json:"terms_id,omitempty"`
-	FormStyleID     *int64              `json:"form_style_id,omitempty"`
+	CreditMemoNo    string              `json:"credit_memo_no"`
+	CreditMemoDate  string              `json:"credit_memo_date"`
 	Memo            string              `json:"memo"`
-	CustomerPO      *string             `json:"customer_po,omitempty"`
-	ShipDate        *string             `json:"ship_date,omitempty"`
-	ShipVia         *string             `json:"ship_via,omitempty"`
-	FOB             *string             `json:"fob,omitempty"`
-	TrackingNo      *string             `json:"tracking_no,omitempty"`
-	CustomerMessage *string             `json:"customer_message,omitempty"`
+	CustomerMessage string              `json:"customer_message"`
 	Lines           []DocumentLineInput `json:"lines"`
 }
 
-// InvoiceResult is the projection of one invoice and its lines.
-type InvoiceResult struct {
+// CreditMemoResult is the projection of one credit memo.
+type CreditMemoResult struct {
 	CurrencyCode    string               `json:"currency_code,omitempty"`
 	FXRate          string               `json:"fx_rate,omitempty"`
 	HomeTotalCents  Cents                `json:"home_total_cents,omitempty"`
@@ -171,62 +224,17 @@ type InvoiceResult struct {
 	RecordID        string               `json:"record_id,omitempty"`
 	ContactID       int64                `json:"contact_id"`
 	SalesRepID      int64                `json:"sales_rep_id,omitempty"`
-	TermsID         int64                `json:"terms_id,omitempty"`
-	InvoiceNo       string               `json:"invoice_no"`
-	InvoiceDate     string               `json:"invoice_date"`
-	DueDate         string               `json:"due_date"`
+	CreditMemoNo    string               `json:"credit_memo_no"`
+	CreditMemoDate  string               `json:"credit_memo_date"`
 	Status          string               `json:"status"`
 	SubtotalCents   Cents                `json:"subtotal_cents"`
 	TaxCents        Cents                `json:"tax_cents"`
 	TotalCents      Cents                `json:"total_cents"`
-	ReconciledCents Cents                `json:"reconciled_cents"`
-	BalanceCents    Cents                `json:"balance_cents"`
-	AmountPaidCents Cents                `json:"amount_paid_cents"`
 	Memo            string               `json:"memo"`
-	CustomerPO      string               `json:"customer_po"`
-	FormStyleID     int64                `json:"form_style_id,omitempty"`
-	ShipDate        string               `json:"ship_date,omitempty"`
-	ShipVia         string               `json:"ship_via,omitempty"`
-	FOB             string               `json:"fob,omitempty"`
-	TrackingNo      string               `json:"tracking_no,omitempty"`
-	CustomerMessage string               `json:"customer_message,omitempty"`
+	CustomerMessage string               `json:"customer_message"`
 	JournalEntryID  int64                `json:"journal_entry_id,omitempty"`
 	Lines           []DocumentLineResult `json:"lines"`
 	Updated         string               `json:"updated"`
-}
-
-// CreditMemoInput creates a draft credit memo.
-type CreditMemoInput struct {
-	CurrencyCode   string              `json:"currency_code,omitempty"`
-	FXRate         string              `json:"fx_rate,omitempty"`
-	ID             int64               `json:"id"`
-	ContactID      int64               `json:"contact_id"`
-	SalesRepID     int64               `json:"sales_rep_id,omitempty"`
-	CreditMemoNo   string              `json:"credit_memo_no"`
-	CreditMemoDate string              `json:"credit_memo_date"`
-	Memo           string              `json:"memo"`
-	Lines          []DocumentLineInput `json:"lines"`
-}
-
-// CreditMemoResult is the projection of one credit memo.
-type CreditMemoResult struct {
-	CurrencyCode   string               `json:"currency_code,omitempty"`
-	FXRate         string               `json:"fx_rate,omitempty"`
-	HomeTotalCents Cents                `json:"home_total_cents,omitempty"`
-	ID             int64                `json:"id"`
-	RecordID       string               `json:"record_id,omitempty"`
-	ContactID      int64                `json:"contact_id"`
-	SalesRepID     int64                `json:"sales_rep_id,omitempty"`
-	CreditMemoNo   string               `json:"credit_memo_no"`
-	CreditMemoDate string               `json:"credit_memo_date"`
-	Status         string               `json:"status"`
-	SubtotalCents  Cents                `json:"subtotal_cents"`
-	TaxCents       Cents                `json:"tax_cents"`
-	TotalCents     Cents                `json:"total_cents"`
-	Memo           string               `json:"memo"`
-	JournalEntryID int64                `json:"journal_entry_id,omitempty"`
-	Lines          []DocumentLineResult `json:"lines"`
-	Updated        string               `json:"updated"`
 }
 
 // ReceiptApplicationInput specifies how much of a customer receipt applies to an invoice.
@@ -286,30 +294,32 @@ type CustomerReceiptResult struct {
 }
 
 type validatedDocLine struct {
-	account            *core.Record
-	accountPubID       int64
-	description        string
-	serviceDate        string
-	quantity           string
-	unitPrice          Cents
-	lineSubtotal       Cents
-	lineTax            Cents
-	secondaryTax       Cents
-	lineTotal          Cents
-	lineOrder          int
-	itemRecordID       string
-	taxCodeRecordID    string
-	secondaryTaxRecord string
-	classRecordID      string
-	locationRecordID   string
-	fundRecordID       string
-	classPubID         int64
-	locationPubID      int64
-	fundPubID          int64
-	discountCents      Cents
-	discountPct        string
-	markupCents        Cents
-	markupPct          string
+	account              *core.Record
+	accountPubID         int64
+	description          string
+	serviceDate          string
+	quantity             string
+	unitPrice            Cents
+	lineSubtotal         Cents
+	lineTax              Cents
+	secondaryTax         Cents
+	lineTotal            Cents
+	lineOrder            int
+	itemRecordID         string
+	taxCodeRecordID      string
+	secondaryTaxRecord   string
+	classRecordID        string
+	locationRecordID     string
+	fundRecordID         string
+	classPubID           int64
+	locationPubID        int64
+	fundPubID            int64
+	discountCents        Cents
+	discountPct          string
+	markupCents          Cents
+	markupPct            string
+	taxOverride          *Cents
+	secondaryTaxOverride *Cents
 }
 
 // SaveInvoice creates or updates a draft invoice and its lines in one transaction.
@@ -435,9 +445,35 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 		rec.Set("invoice_no", invNo)
 		rec.Set("invoice_date", string(invDate))
 		rec.Set("due_date", string(dueDate))
+		docPct := rec.GetString("document_discount_pct")
+		docDiscount := rec.GetInt64("document_discount_cents")
+		if input.ID == 0 && input.DocumentDiscountPct == nil && input.DocumentDiscountCents == nil {
+			docPct = ""
+			docDiscount = 0
+		}
+		if input.DocumentDiscountPct != nil {
+			docPct = strings.TrimSpace(*input.DocumentDiscountPct)
+			if docPct == "" && input.DocumentDiscountCents == nil {
+				docDiscount = 0
+			}
+		}
+		if input.DocumentDiscountCents != nil && docPct == "" {
+			docDiscount = int64(*input.DocumentDiscountCents)
+		}
+		if docPct != "" {
+			computed, err := percentOfCents(subtotal, docPct)
+			if err != nil || subtotal > 0 && (computed < 0 || computed > subtotal) {
+				return fmt.Errorf("%w: document_discount_pct must be between 0 and 100", ErrInvalidDocument)
+			}
+			docDiscount = int64(computed)
+		}
+		// Clamped, as in Laravel's SaveInvoice, so it can never invert the total.
+		docDiscount = max(0, min(docDiscount, int64(subtotal)))
+		rec.Set("document_discount_pct", docPct)
+		rec.Set("document_discount_cents", docDiscount)
 		rec.Set("subtotal_cents", int64(subtotal))
 		rec.Set("tax_cents", int64(taxTotal))
-		rec.Set("total_cents", int64(grandTotal))
+		rec.Set("total_cents", int64(grandTotal)-docDiscount)
 		rec.Set("memo", strings.TrimSpace(input.Memo))
 		customerPO := rec.GetString("customer_po")
 		if input.CustomerPO != nil || input.ID == 0 {
@@ -814,6 +850,7 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 		rec.Set("tax_cents", int64(taxTotal))
 		rec.Set("total_cents", int64(grandTotal))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
+		rec.Set("customer_message", strings.TrimSpace(input.CustomerMessage))
 		if err := txApp.Save(rec); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: credit_memo_no %q already exists", ErrDocumentConflict, cmNo)
@@ -2169,6 +2206,14 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		if col.Fields.GetByName("secondary_tax_cents") != nil {
 			rec.Set("secondary_tax_cents", int64(ln.secondaryTax))
 		}
+		if col.Fields.GetByName("has_tax_override") != nil && ln.taxOverride != nil {
+			rec.Set("has_tax_override", true)
+			rec.Set("tax_override_cents", int64(*ln.taxOverride))
+		}
+		if col.Fields.GetByName("has_secondary_tax_override") != nil && ln.secondaryTaxOverride != nil {
+			rec.Set("has_secondary_tax_override", true)
+			rec.Set("secondary_tax_override_cents", int64(*ln.secondaryTaxOverride))
+		}
 		for _, dimension := range []struct {
 			field string
 			value string
@@ -2337,6 +2382,18 @@ func writeDocumentAuditRow(txApp core.App, tenant *access.AuthorizedTenant, nowU
 	})
 }
 
+// percentOfCents applies a percentage exactly once, matching Laravel's
+// round($subtotal * $pct / 100) rather than multiplying by the percentage and
+// rounding twice.
+func percentOfCents(base Cents, percent string) (Cents, error) {
+	rate, err := parseFixedDecimal(percent)
+	if err != nil {
+		return 0, err
+	}
+	rate.Quo(rate, big.NewRat(100, 1))
+	return base.scale(rate, RoundHalfAwayFromZero)
+}
+
 func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (InvoiceResult, error) {
 	contactPubID := lookupRecordPublicID(txApp, CollectionContacts, inv.GetString("contact"))
 	jePubID := lookupRecordPublicID(txApp, CollectionJournalEntries, inv.GetString("journal_entry"))
@@ -2345,35 +2402,37 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		return InvoiceResult{}, err
 	}
 	return InvoiceResult{
-		CurrencyCode:    inv.GetString("currency_code"),
-		FXRate:          inv.GetString("fx_rate"),
-		HomeTotalCents:  Cents(inv.GetInt64("home_total_cents")),
-		ID:              int64(inv.GetFloat("public_id")),
-		RecordID:        inv.Id,
-		ContactID:       contactPubID,
-		SalesRepID:      lookupRecordPublicID(txApp, CollectionContacts, inv.GetString("sales_rep")),
-		TermsID:         lookupRecordPublicID(txApp, "payment_terms", inv.GetString("terms")),
-		InvoiceNo:       inv.GetString("invoice_no"),
-		InvoiceDate:     inv.GetString("invoice_date"),
-		DueDate:         inv.GetString("due_date"),
-		Status:          inv.GetString("status"),
-		SubtotalCents:   Cents(int64(inv.GetFloat("subtotal_cents"))),
-		TaxCents:        Cents(int64(inv.GetFloat("tax_cents"))),
-		TotalCents:      Cents(int64(inv.GetFloat("total_cents"))),
-		AmountPaidCents: Cents(inv.GetInt64("amount_paid_cents")),
-		ReconciledCents: Cents(inv.GetInt64("reconciled_cents")),
-		BalanceCents:    Cents(documentOpenCents(inv)),
-		Memo:            inv.GetString("memo"),
-		CustomerPO:      inv.GetString("customer_po"),
-		FormStyleID:     lookupRecordPublicID(txApp, CollectionFormStyles, inv.GetString("form_style")),
-		ShipDate:        inv.GetString("ship_date"),
-		ShipVia:         inv.GetString("ship_via"),
-		FOB:             inv.GetString("fob"),
-		TrackingNo:      inv.GetString("tracking_no"),
-		CustomerMessage: inv.GetString("customer_message"),
-		JournalEntryID:  jePubID,
-		Lines:           lines,
-		Updated:         inv.GetString("updated"),
+		CurrencyCode:          inv.GetString("currency_code"),
+		FXRate:                inv.GetString("fx_rate"),
+		HomeTotalCents:        Cents(inv.GetInt64("home_total_cents")),
+		ID:                    int64(inv.GetFloat("public_id")),
+		RecordID:              inv.Id,
+		ContactID:             contactPubID,
+		SalesRepID:            lookupRecordPublicID(txApp, CollectionContacts, inv.GetString("sales_rep")),
+		TermsID:               lookupRecordPublicID(txApp, "payment_terms", inv.GetString("terms")),
+		InvoiceNo:             inv.GetString("invoice_no"),
+		InvoiceDate:           inv.GetString("invoice_date"),
+		DueDate:               inv.GetString("due_date"),
+		Status:                inv.GetString("status"),
+		SubtotalCents:         Cents(int64(inv.GetFloat("subtotal_cents"))),
+		TaxCents:              Cents(int64(inv.GetFloat("tax_cents"))),
+		TotalCents:            Cents(int64(inv.GetFloat("total_cents"))),
+		AmountPaidCents:       Cents(inv.GetInt64("amount_paid_cents")),
+		ReconciledCents:       Cents(inv.GetInt64("reconciled_cents")),
+		BalanceCents:          Cents(documentOpenCents(inv)),
+		Memo:                  inv.GetString("memo"),
+		CustomerPO:            inv.GetString("customer_po"),
+		FormStyleID:           lookupRecordPublicID(txApp, CollectionFormStyles, inv.GetString("form_style")),
+		ShipDate:              inv.GetString("ship_date"),
+		ShipVia:               inv.GetString("ship_via"),
+		FOB:                   inv.GetString("fob"),
+		TrackingNo:            inv.GetString("tracking_no"),
+		CustomerMessage:       inv.GetString("customer_message"),
+		DocumentDiscountPct:   inv.GetString("document_discount_pct"),
+		DocumentDiscountCents: Cents(inv.GetInt64("document_discount_cents")),
+		JournalEntryID:        jePubID,
+		Lines:                 lines,
+		Updated:               inv.GetString("updated"),
 	}, nil
 }
 
@@ -2385,23 +2444,24 @@ func loadCreditMemoResultInTx(txApp core.App, companyID string, cm *core.Record)
 		return CreditMemoResult{}, err
 	}
 	return CreditMemoResult{
-		CurrencyCode:   cm.GetString("currency_code"),
-		FXRate:         cm.GetString("fx_rate"),
-		HomeTotalCents: Cents(cm.GetInt64("home_total_cents")),
-		ID:             int64(cm.GetFloat("public_id")),
-		RecordID:       cm.Id,
-		ContactID:      contactPubID,
-		SalesRepID:     lookupRecordPublicID(txApp, CollectionContacts, cm.GetString("sales_rep")),
-		CreditMemoNo:   cm.GetString("credit_memo_no"),
-		CreditMemoDate: cm.GetString("credit_memo_date"),
-		Status:         cm.GetString("status"),
-		SubtotalCents:  Cents(int64(cm.GetFloat("subtotal_cents"))),
-		TaxCents:       Cents(int64(cm.GetFloat("tax_cents"))),
-		TotalCents:     Cents(int64(cm.GetFloat("total_cents"))),
-		Memo:           cm.GetString("memo"),
-		JournalEntryID: jePubID,
-		Lines:          lines,
-		Updated:        cm.GetString("updated"),
+		CurrencyCode:    cm.GetString("currency_code"),
+		FXRate:          cm.GetString("fx_rate"),
+		HomeTotalCents:  Cents(cm.GetInt64("home_total_cents")),
+		ID:              int64(cm.GetFloat("public_id")),
+		RecordID:        cm.Id,
+		ContactID:       contactPubID,
+		SalesRepID:      lookupRecordPublicID(txApp, CollectionContacts, cm.GetString("sales_rep")),
+		CreditMemoNo:    cm.GetString("credit_memo_no"),
+		CreditMemoDate:  cm.GetString("credit_memo_date"),
+		Status:          cm.GetString("status"),
+		SubtotalCents:   Cents(int64(cm.GetFloat("subtotal_cents"))),
+		TaxCents:        Cents(int64(cm.GetFloat("tax_cents"))),
+		TotalCents:      Cents(int64(cm.GetFloat("total_cents"))),
+		Memo:            cm.GetString("memo"),
+		CustomerMessage: cm.GetString("customer_message"),
+		JournalEntryID:  jePubID,
+		Lines:           lines,
+		Updated:         cm.GetString("updated"),
 	}, nil
 }
 
@@ -2516,7 +2576,7 @@ func loadDocLinesInTx(txApp core.App, companyID, collection, parentField, parent
 }
 
 func projectDocumentLine(txApp core.App, r *core.Record) DocumentLineResult {
-	return DocumentLineResult{
+	out := DocumentLineResult{
 		ID:                 int64(r.GetFloat("public_id")),
 		AccountID:          lookupRecordPublicID(txApp, CollectionAccounts, r.GetString("account")),
 		ItemID:             lookupRecordPublicID(txApp, CollectionItems, r.GetString("item")),
@@ -2539,6 +2599,15 @@ func projectDocumentLine(txApp core.App, r *core.Record) DocumentLineResult {
 		LineTotalCents:     Cents(int64(r.GetFloat("line_total_cents"))),
 		LineOrder:          r.GetInt("line_order"),
 	}
+	if r.GetBool("has_tax_override") {
+		value := Cents(r.GetInt64("tax_override_cents"))
+		out.TaxOverrideCents = &value
+	}
+	if r.GetBool("has_secondary_tax_override") {
+		value := Cents(r.GetInt64("secondary_tax_override_cents"))
+		out.SecondaryTaxOverrideCents = &value
+	}
+	return out
 }
 
 func lookupRecordPublicID(txApp core.App, collection, recordID string) int64 {

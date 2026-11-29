@@ -8,6 +8,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
+import { attachmentsApi } from '@/attachments/api'
 import Notice from '@/components/Notice.vue'
 import {
   expenseConfirmationRequired,
@@ -126,6 +127,7 @@ const payeeContactId = ref<number | null>(null)
 const payeeName = ref('')
 const memo = ref('')
 const lines = ref<ExpenseLineForm[]>([blankExpenseLine(1)])
+const pendingAttachments = ref<File[]>([])
 let lineKey = 2
 let flash = ''
 let loadGeneration = 0
@@ -795,6 +797,18 @@ function keyFor(signature: string): string {
   return next.key
 }
 
+async function uploadPendingExpenseAttachments(id: number): Promise<void> {
+  if (!pendingAttachments.value.length) {
+    return
+  }
+  await attachmentsApi.upload(slug.value, 'expense', id, pendingAttachments.value, () => {})
+  pendingAttachments.value = []
+}
+
+function choosePendingExpenseAttachments(event: Event): void {
+  pendingAttachments.value = Array.from((event.target as HTMLInputElement).files ?? [])
+}
+
 async function saveDraft(): Promise<void> {
   if (editLocked.value) {
     return
@@ -813,6 +827,9 @@ async function saveDraft(): Promise<void> {
         ? await api.updateExpense(requestSlug, id, body, keyFor(signature), lease)
         : await api.updateExpense(requestSlug, id, body, keyFor(signature))
       : await api.createExpense(requestSlug, body, keyFor(signature))
+    if (!id) {
+      await uploadPendingExpenseAttachments(result.id)
+    }
     savedId.value = result.id
     attempts = new Map()
     flash = t('expensesDraftSaved')
@@ -838,6 +855,9 @@ async function submitPost(confirmWarnings = false): Promise<void> {
         ? await api.updateExpense(requestSlug, existing, body, keyFor(saveSignature), lease)
         : await api.updateExpense(requestSlug, existing, body, keyFor(saveSignature))
       : await api.createExpense(requestSlug, body, keyFor(saveSignature))
+    if (!existing) {
+      await uploadPendingExpenseAttachments(saved.id)
+    }
     savedId.value = saved.id
     const postSignature = `post:${saved.id}:${confirmWarnings ? 'confirm' : 'open'}`
     const postLease = leaseForWrite()
@@ -1374,6 +1394,27 @@ onBeforeUnmount(() => {
             </tr>
           </tfoot>
         </table>
+      </div>
+
+      <AttachmentsPanel
+        v-if="mode === 'edit' && detail"
+        :slug="slug"
+        document-type="expense"
+        :document-id="detail.id"
+      />
+      <div v-else class="rounded-lg border border-border p-4">
+        <label class="text-sm font-medium" for="expense-new-attachments">{{ t('expensesAttachments') }}</label>
+        <input
+          id="expense-new-attachments"
+          type="file"
+          multiple
+          accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
+          class="mt-2 block w-full text-sm"
+          @change="choosePendingExpenseAttachments"
+        />
+        <p v-if="pendingAttachments.length" class="mt-2 text-sm text-muted-foreground">
+          {{ t('billsAttachmentsQueued', { count: pendingAttachments.length }) }}
+        </p>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">

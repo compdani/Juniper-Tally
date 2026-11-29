@@ -164,6 +164,7 @@ type staffSalesOrderLine struct {
 	AccountID          int64  `json:"account_id"`
 	ItemID             int64  `json:"item_id,omitempty"`
 	Description        string `json:"description"`
+	ServiceDate        string `json:"service_date,omitempty"`
 	Quantity           string `json:"quantity"`
 	QtyInvoiced        string `json:"qty_invoiced"`
 	QtyBackordered     string `json:"qty_backordered"`
@@ -200,6 +201,11 @@ type staffSalesOrderSummary struct {
 	TotalCents      int64  `json:"total_cents"`
 	Memo            string `json:"memo"`
 	CustomerMessage string `json:"customer_message"`
+	CustomerPO      string `json:"customer_po,omitempty"`
+	ShipDate        string `json:"ship_date,omitempty"`
+	ShipVia         string `json:"ship_via,omitempty"`
+	FOB             string `json:"fob,omitempty"`
+	TrackingNo      string `json:"tracking_no,omitempty"`
 	Updated         string `json:"updated"`
 }
 
@@ -227,6 +233,11 @@ type staffSalesOrderRow struct {
 	TotalCents      int64  `db:"total_cents"`
 	Memo            string `db:"memo"`
 	CustomerMessage string `db:"customer_message"`
+	CustomerPO      string `db:"customer_po"`
+	ShipDate        string `db:"ship_date"`
+	ShipVia         string `db:"ship_via"`
+	FOB             string `db:"fob"`
+	TrackingNo      string `db:"tracking_no"`
 	Updated         string `db:"updated"`
 }
 
@@ -248,6 +259,11 @@ const staffSalesOrderSelect = `
 	       so.total_cents,
 	       COALESCE(so.memo, '') AS memo,
 	       COALESCE(so.customer_message, '') AS customer_message,
+	       COALESCE(so.customer_po, '') AS customer_po,
+	       COALESCE(so.ship_date, '') AS ship_date,
+	       COALESCE(so.ship_via, '') AS ship_via,
+	       COALESCE(so.fob, '') AS fob,
+	       COALESCE(so.tracking_no, '') AS tracking_no,
 	       so.updated
 	FROM sales_orders AS so
 	INNER JOIN contacts AS c ON c.id = so.contact AND c.company = so.company
@@ -339,7 +355,9 @@ func staffSalesOrderSummaryFromRow(row staffSalesOrderRow, lines []staffSalesOrd
 		Status:        ledger.EffectiveSalesOrderStatus(row.StoredStatus, ordered, invoiced),
 		StoredStatus:  row.StoredStatus,
 		SubtotalCents: row.SubtotalCents, TaxCents: row.TaxCents, TotalCents: row.TotalCents,
-		Memo: row.Memo, CustomerMessage: row.CustomerMessage, Updated: row.Updated,
+		Memo: row.Memo, CustomerMessage: row.CustomerMessage,
+		CustomerPO: row.CustomerPO, ShipDate: row.ShipDate, ShipVia: row.ShipVia,
+		FOB: row.FOB, TrackingNo: row.TrackingNo, Updated: row.Updated,
 	}
 }
 
@@ -349,6 +367,7 @@ type staffSalesOrderLineRow struct {
 	AccountID          int64   `db:"account_id"`
 	ItemID             int64   `db:"item_id"`
 	Description        string  `db:"description"`
+	ServiceDate        string  `db:"service_date"`
 	Quantity           string  `db:"quantity"`
 	UnitPriceCents     int64   `db:"unit_price_cents"`
 	LineDiscountCents  int64   `db:"line_discount_cents"`
@@ -384,6 +403,7 @@ func loadStaffSalesOrderLines(app core.App, companyID string, orderIDs []string)
 		       a.public_id AS account_id,
 		       COALESCE(item.public_id, 0) AS item_id,
 		       COALESCE(l.description, '') AS description,
+		       COALESCE(l.service_date, '') AS service_date,
 		       l.quantity,
 		       l.unit_price_cents,
 		       l.line_discount_cents,
@@ -432,7 +452,7 @@ func loadStaffSalesOrderLines(app core.App, companyID string, orderIDs []string)
 		}
 		grouped[row.OrderID] = append(grouped[row.OrderID], staffSalesOrderLine{
 			ID: row.ID, AccountID: row.AccountID, ItemID: row.ItemID,
-			Description: row.Description, Quantity: row.Quantity,
+			Description: row.Description, ServiceDate: row.ServiceDate, Quantity: row.Quantity,
 			QtyInvoiced: ledger.FormatQuantity(invoiced), QtyBackordered: ledger.FormatQuantity(back),
 			UnitPriceCents: row.UnitPriceCents, LineDiscountCents: row.LineDiscountCents,
 			LineDiscountPct: row.LineDiscountPct,

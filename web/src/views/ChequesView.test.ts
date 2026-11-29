@@ -242,6 +242,7 @@ describe('ChequesView', () => {
       cheque_no: '1001',
       cheque_date: todayDateString(),
       payee_name: 'Hydro One',
+      payee_address: { line1: '', line2: '', city: '', region: '', postal_code: '', country: '' },
       memo: '',
       lines: [
         {

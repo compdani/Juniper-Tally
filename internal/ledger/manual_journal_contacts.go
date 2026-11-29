@@ -1,7 +1,9 @@
 package ledger
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
@@ -41,6 +43,7 @@ func resolveManualJournalDimensions(tx core.App, company string, index int, inpu
 		{"class_id", input.ClassID, CollectionClassifications, &line.classRecordID},
 		{"location_id", input.LocationID, CollectionLocations, &line.locationRecordID},
 		{"fund_id", input.FundID, CollectionFunds, &line.fundRecordID},
+		{"tax_code_id", input.TaxCodeID, CollectionTaxCodes, &line.taxCodeRecordID},
 	} {
 		if dimension.input == 0 {
 			continue
@@ -75,6 +78,45 @@ func validateManualJournalContact(tx core.App, company string, account *core.Rec
 	if err != nil || contact.GetString("company") != company || isRecordSoftDeleted(contact) ||
 		(role != "" && !contact.GetBool(role)) {
 		return fmt.Errorf("%w: the journal line contact cannot be used on this account", ErrInvalidCommand)
+	}
+	return nil
+}
+
+// resolveManualJournalCurrencies applies Laravel's ForeignJournalLines, the
+// same rules as the REST API: a home account takes a foreign memo only when it
+// is complete, and a line on a foreign account is in that account's currency
+// and agrees with its home amount at the rate. A rate on file fills a missing one.
+func resolveManualJournalCurrencies(tx core.App, company *core.Record, date DateOnly, inputs []LineInput, lines []validatedLine, accounts map[int64]*core.Record) error {
+	home := normalizedCompanyHomeCurrency(company)
+	rateFor := func(currency string) (string, bool, error) {
+		rate, err := LookupExchangeRate(tx, company.Id, currency, home, date)
+		if errors.Is(err, ErrMissingExchangeRate) {
+			return "", false, nil
+		}
+		return rate, err == nil, err
+	}
+	for i, input := range inputs {
+		account := accounts[input.AccountID]
+		if account == nil {
+			continue
+		}
+		currency := strings.ToUpper(strings.TrimSpace(account.GetString("currency_code")))
+		if currency == home {
+			currency = ""
+		}
+		resolved, field, message, err := resolveV1FXLine(V1JournalLineInput{
+			AccountID: input.AccountID, DebitCents: input.DebitCents, CreditCents: input.CreditCents, Memo: input.Memo,
+			CurrencyCode: input.CurrencyCode, FXRate: input.FXRate,
+			ForeignDebitCents: input.ForeignDebitCents, ForeignCreditCents: input.ForeignCreditCents,
+		}, currency, home, i, rateFor)
+		if err != nil {
+			return err
+		}
+		if field != "" {
+			return fmt.Errorf("%w: line %d %s: %s", ErrInvalidCommand, i+1, field, message)
+		}
+		lines[i].currencyCode, lines[i].fxRate = resolved.currencyCode, resolved.fxRate
+		lines[i].foreignDebitCents, lines[i].foreignCreditCents = resolved.foreignDebitCents, resolved.foreignCreditCents
 	}
 	return nil
 }

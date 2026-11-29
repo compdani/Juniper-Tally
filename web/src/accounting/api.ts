@@ -75,9 +75,15 @@ export interface JournalLine {
   debit_cents: number
   credit_cents: number
   memo: string
+  contact_id?: number
+  tax_code_id?: number
   class_id?: number
   location_id?: number
   fund_id?: number
+  currency_code?: string
+  fx_rate?: string
+  foreign_debit_cents?: number
+  foreign_credit_cents?: number
 }
 
 export interface JournalDetail extends JournalSummary {
@@ -94,9 +100,15 @@ export interface JournalLineInput {
   debit_cents: number
   credit_cents: number
   memo: string
+  contact_id?: number
+  tax_code_id?: number
   class_id?: number
   location_id?: number
   fund_id?: number
+  currency_code?: string
+  fx_rate?: string
+  foreign_debit_cents?: number
+  foreign_credit_cents?: number
 }
 
 export interface JournalWritePayload {

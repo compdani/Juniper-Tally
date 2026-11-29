@@ -33,7 +33,14 @@ import {
   type FundRow,
   type LocationRow,
   type ReferenceListsApi,
+  type TaxCodeRow,
 } from '@/reference/api'
+import { contactsApi, type ContactRecord } from '@/contacts/api'
+import {
+  journalTemplatesApi,
+  type JournalTemplateDetail,
+  type JournalTemplateSummary,
+} from '@/journalTemplates/api'
 
 const props = defineProps<{
   api?: AccountingApi
@@ -55,12 +62,18 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 interface LineDraft {
   key: number
   account_id: number | null
+  contact_id: number | null
+  tax_code_id: number | null
   debit: string
   credit: string
   memo: string
   class_id: number | null
   location_id: number | null
   fund_id: number | null
+  fx_currency: string
+  fx_rate: string
+  foreign_debit: string
+  foreign_credit: string
 }
 
 let nextLineKey = 0
@@ -68,8 +81,9 @@ let nextLineKey = 0
 function blankLine(): LineDraft {
   nextLineKey += 1
   return {
-    key: nextLineKey, account_id: null, debit: '', credit: '', memo: '',
+    key: nextLineKey, account_id: null, contact_id: null, tax_code_id: null, debit: '', credit: '', memo: '',
     class_id: null, location_id: null, fund_id: null,
+    fx_currency: '', fx_rate: '', foreign_debit: '', foreign_credit: '',
   }
 }
 
@@ -77,6 +91,12 @@ const accounts = ref<AccountSummary[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
+const taxCodeOptions = ref<TaxCodeRow[]>([])
+const contacts = ref<ContactRecord[]>([])
+const templates = ref<JournalTemplateSummary[]>([])
+const templateId = ref<number | null>(null)
+const templateName = ref('')
+const templateNotice = ref('')
 const journals = ref<JournalSummary[]>([])
 const nextBefore = ref<number | null>(null)
 const loading = ref(true)
@@ -246,6 +266,24 @@ async function loadDimensions(): Promise<void> {
   } catch {
     fundOptions.value = []
   }
+  try {
+    const codes = await references.get<TaxCodeRow>(slug.value, 'tax-codes')
+    taxCodeOptions.value = codes.items.filter((row) => row.is_active)
+  } catch {
+    taxCodeOptions.value = []
+  }
+  try {
+    const directory = await contactsApi.listContacts(slug.value, { active: true, limit: 100 })
+    contacts.value = directory.items
+  } catch {
+    contacts.value = []
+  }
+  try {
+    const page = await journalTemplatesApi.list(slug.value)
+    templates.value = page.items.filter((row) => row.is_active)
+  } catch {
+    templates.value = []
+  }
 }
 
 async function loadMore(): Promise<void> {
@@ -296,6 +334,12 @@ async function openCreate(): Promise<void> {
   lines.value = [blankLine(), blankLine()]
   editorError.value = ''
   errorText.value = ''
+  templateId.value = null
+  templateName.value = ''
+  templateNotice.value = ''
+  templateId.value = null
+  templateName.value = ''
+  templateNotice.value = ''
   editorOpen.value = true
 }
 
@@ -320,12 +364,18 @@ async function openEdit(): Promise<void> {
     return {
       key: nextLineKey,
       account_id: line.account_id,
+      contact_id: line.contact_id ?? null,
+      tax_code_id: line.tax_code_id ?? null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
       memo: line.memo,
       class_id: line.class_id || null,
       location_id: line.location_id || null,
       fund_id: line.fund_id || null,
+      fx_currency: line.currency_code ?? '',
+      fx_rate: line.fx_rate ?? '',
+      foreign_debit: line.foreign_debit_cents ? centsToDecimalString(line.foreign_debit_cents) : '',
+      foreign_credit: line.foreign_credit_cents ? centsToDecimalString(line.foreign_credit_cents) : '',
     }
   })
   if (lines.value.length < 2) {
@@ -364,15 +414,99 @@ async function takeOverJournalLock(): Promise<void> {
     return {
       key: nextLineKey,
       account_id: line.account_id,
+      contact_id: line.contact_id ?? null,
+      tax_code_id: line.tax_code_id ?? null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
       credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
       memo: line.memo,
       class_id: line.class_id || null,
       location_id: line.location_id || null,
       fund_id: line.fund_id || null,
+      fx_currency: line.currency_code ?? '',
+      fx_rate: line.fx_rate ?? '',
+      foreign_debit: line.foreign_debit_cents ? centsToDecimalString(line.foreign_debit_cents) : '',
+      foreign_credit: line.foreign_credit_cents ? centsToDecimalString(line.foreign_credit_cents) : '',
     }
   })
   editorOpen.value = true
+}
+
+function lineCurrency(line: LineDraft): string {
+  if (!line.account_id) return ''
+  return (accounts.value.find((account) => account.id === line.account_id)?.currency_code ?? '').trim().toUpperCase()
+}
+
+function chooseLineAccount(line: LineDraft): void {
+  const currency = lineCurrency(line)
+  line.fx_currency = currency
+  if (!currency) {
+    line.fx_rate = ''
+    line.foreign_debit = ''
+    line.foreign_credit = ''
+  }
+}
+
+function templateLine(detail: JournalTemplateDetail, index: number): LineDraft {
+  const line = detail.lines[index]
+  return {
+    ...blankLine(),
+    account_id: line.account_id,
+    debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
+    credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
+    memo: line.memo,
+    class_id: line.class_id ?? null,
+    location_id: line.location_id ?? null,
+    fund_id: line.fund_id ?? null,
+  }
+}
+
+async function applyTemplate(): Promise<void> {
+  if (editingId.value !== null || !templateId.value) {
+    return
+  }
+  editorError.value = ''
+  try {
+    const detail = await journalTemplatesApi.get(slug.value, templateId.value)
+    const mapped = detail.lines.map((_, index) => templateLine(detail, index))
+    if (!mapped.length) {
+      return
+    }
+    const empty = lines.value.every((line) =>
+      !line.account_id && !line.debit && !line.credit && !line.memo)
+    lines.value = empty ? mapped : [...lines.value, ...mapped]
+    templateNotice.value = detail.name
+  } catch (err) {
+    editorError.value = err instanceof Error ? err.message : t('journalUnexpectedError')
+  }
+}
+
+async function saveAsTemplate(): Promise<void> {
+  const name = templateName.value.trim()
+  if (!name) {
+    return
+  }
+  const payloadLines = lines.value
+    .filter((line) => line.account_id && (line.debit.trim() || line.credit.trim() || line.memo.trim()))
+    .map((line) => ({
+      account_id: line.account_id as number,
+      debit: line.debit.trim(),
+      credit: line.credit.trim(),
+      memo: line.memo.trim(),
+      ...(line.class_id ? { class_id: line.class_id } : {}),
+      ...(line.location_id ? { location_id: line.location_id } : {}),
+      ...(line.fund_id ? { fund_id: line.fund_id } : {}),
+    }))
+  if (!payloadLines.length) {
+    return
+  }
+  try {
+    const saved = await journalTemplatesApi.create(slug.value, { name, is_active: true, lines: payloadLines })
+    templates.value = [...templates.value, saved]
+    templateName.value = ''
+    templateNotice.value = saved.name
+  } catch (err) {
+    editorError.value = err instanceof Error ? err.message : t('journalUnexpectedError')
+  }
 }
 
 function addLine(): void {
@@ -474,9 +608,28 @@ function buildPayload(confirmWarnings: boolean): JournalWritePayload | null {
       credit_cents: amount.credit,
       memo: line.memo.trim(),
     }
+    if (line.contact_id) input.contact_id = line.contact_id
+    if (line.tax_code_id) input.tax_code_id = line.tax_code_id
     if (line.class_id) input.class_id = line.class_id
     if (line.location_id) input.location_id = line.location_id
     if (line.fund_id) input.fund_id = line.fund_id
+    if (line.fx_currency.trim()) {
+      const rate = line.fx_rate.trim()
+      if (!/^\d+(?:\.\d+)?$/.test(rate) || Number(rate) <= 0) {
+        editorError.value = t('journalInvalidRate')
+        return null
+      }
+      const foreignDebit = line.foreign_debit.trim() === '' ? 0 : parseDecimalToCents(line.foreign_debit)
+      const foreignCredit = line.foreign_credit.trim() === '' ? 0 : parseDecimalToCents(line.foreign_credit)
+      if (foreignDebit === null || foreignCredit === null) {
+        editorError.value = t('journalInvalidAmount')
+        return null
+      }
+      input.currency_code = line.fx_currency.trim().toUpperCase()
+      input.fx_rate = rate
+      input.foreign_debit_cents = foreignDebit
+      input.foreign_credit_cents = foreignCredit
+    }
     inputs.push(input)
   }
   if (inputs.length < 2) {
@@ -696,6 +849,42 @@ onMounted(loadInitial)
     >
       <h2 class="text-lg font-semibold">{{ editorHeading }}</h2>
       <Notice v-if="editorError" kind="error" :message="editorError" class="mt-3" />
+      <Notice v-if="templateNotice" kind="status" :message="t('journalTemplateApplied', { name: templateNotice })" class="mt-3" />
+      <div v-if="editingId === null" class="mt-4 grid gap-3 sm:grid-cols-3">
+        <label class="text-sm">
+          <span class="font-medium">{{ t('journalTemplate') }}</span>
+          <select
+            v-model.number="templateId"
+            data-testid="journal-template-picker"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="applyTemplate"
+          >
+            <option :value="null">{{ t('journalTemplateNone') }}</option>
+            <option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option>
+          </select>
+        </label>
+        <label class="text-sm">
+          <span class="font-medium">{{ t('journalTemplateName') }}</span>
+          <input
+            v-model="templateName"
+            data-testid="journal-template-name"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            maxlength="255"
+          />
+        </label>
+        <div class="flex items-end">
+          <button
+            type="button"
+            data-testid="journal-save-template"
+            class="rounded-md border border-border px-3 py-2 text-sm font-medium disabled:opacity-50"
+            :disabled="!templateName.trim()"
+            @click="saveAsTemplate"
+          >
+            {{ t('journalSaveTemplate') }}
+          </button>
+        </div>
+      </div>
       <div class="mt-4 grid gap-4 sm:grid-cols-3">
         <div>
           <label class="text-sm font-medium" for="journal-date">{{ t('journalDate') }}</label>
@@ -738,6 +927,14 @@ onMounted(loadInitial)
           data-testid="journal-line"
         >
           <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
+            <select v-model.number="line.contact_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('journalLineContact')" data-testid="journal-line-contact">
+              <option :value="null">{{ t('journalLineContactNone') }}</option>
+              <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
+            </select>
+            <select v-model.number="line.tax_code_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineTax')" data-testid="journal-line-tax">
+              <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
+              <option v-for="code in taxCodeOptions" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
+            </select>
             <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
               <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
               <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
@@ -751,11 +948,26 @@ onMounted(loadInitial)
               <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select>
           </div>
+          <div v-if="lineCurrency(line)" class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
+            <label class="text-xs">{{ t('journalForeignCurrency') }}
+              <input v-model="line.fx_currency" maxlength="3" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" data-testid="journal-line-currency">
+            </label>
+            <label class="text-xs">{{ t('journalForeignRate') }}
+              <input v-model="line.fx_rate" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-sm" data-testid="journal-line-fx-rate">
+            </label>
+            <label class="text-xs">{{ t('journalForeignDebit') }}
+              <input v-model="line.foreign_debit" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-debit">
+            </label>
+            <label class="text-xs">{{ t('journalForeignCredit') }}
+              <input v-model="line.foreign_credit" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-credit">
+            </label>
+          </div>
           <select
             v-model.number="line.account_id"
             data-testid="journal-line-account"
             class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
             :aria-label="t('journalLineAccount')"
+            @change="chooseLineAccount(line)"
           >
             <option :value="null">{{ t('journalLineAccountPlaceholder') }}</option>
             <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -56,24 +57,35 @@ type SalesOrderInput struct {
 	TermsID         int64                 `json:"terms_id,omitempty"`
 	SalesRepID      int64                 `json:"sales_rep_id,omitempty"`
 	IdempotencyKey  string                `json:"idempotency_key,omitempty"`
+	CustomerPO      *string               `json:"customer_po,omitempty"`
+	ShipDate        *string               `json:"ship_date,omitempty"`
+	ShipVia         *string               `json:"ship_via,omitempty"`
+	FOB             *string               `json:"fob,omitempty"`
+	TrackingNo      *string               `json:"tracking_no,omitempty"`
 	Lines           []SalesOrderLineInput `json:"lines"`
 }
 
 // SalesOrderLineResult is one stored sales-order line.
 type SalesOrderLineResult struct {
-	ID             int64  `json:"id"`
-	RecordID       string `json:"-"`
-	Description    string `json:"description"`
-	ServiceDate    string `json:"service_date,omitempty"`
-	Quantity       string `json:"quantity"`
-	UnitPriceCents Cents  `json:"unit_price_cents"`
-	AccountID      int64  `json:"account_id"`
-	LineSubtotal   Cents  `json:"line_subtotal_cents"`
-	LineTax        Cents  `json:"line_tax_cents"`
-	LineTotal      Cents  `json:"line_total_cents"`
-	ClassID        int64  `json:"class_id,omitempty"`
-	LocationID     int64  `json:"location_id,omitempty"`
-	FundID         int64  `json:"fund_id,omitempty"`
+	ID                 int64  `json:"id"`
+	RecordID           string `json:"-"`
+	Description        string `json:"description"`
+	ServiceDate        string `json:"service_date,omitempty"`
+	Quantity           string `json:"quantity"`
+	UnitPriceCents     Cents  `json:"unit_price_cents"`
+	AccountID          int64  `json:"account_id"`
+	ItemID             int64  `json:"item_id,omitempty"`
+	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
+	LineSubtotal       Cents  `json:"line_subtotal_cents"`
+	LineTax            Cents  `json:"line_tax_cents"`
+	SecondaryTaxCents  Cents  `json:"secondary_tax_cents,omitempty"`
+	LineTotal          Cents  `json:"line_total_cents"`
+	LineDiscountCents  Cents  `json:"line_discount_cents"`
+	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
+	ClassID            int64  `json:"class_id,omitempty"`
+	LocationID         int64  `json:"location_id,omitempty"`
+	FundID             int64  `json:"fund_id,omitempty"`
 }
 
 // SalesOrderResult is one sales order. Status is the stored value; callers
@@ -91,6 +103,13 @@ type SalesOrderResult struct {
 	TotalCents      Cents                  `json:"total_cents"`
 	Memo            string                 `json:"memo"`
 	CustomerMessage string                 `json:"customer_message"`
+	SalesRepID      int64                  `json:"sales_rep_id,omitempty"`
+	TermsID         int64                  `json:"terms_id,omitempty"`
+	CustomerPO      string                 `json:"customer_po,omitempty"`
+	ShipDate        string                 `json:"ship_date,omitempty"`
+	ShipVia         string                 `json:"ship_via,omitempty"`
+	FOB             string                 `json:"fob,omitempty"`
+	TrackingNo      string                 `json:"tracking_no,omitempty"`
 	Lines           []SalesOrderLineResult `json:"lines"`
 	Updated         string                 `json:"updated"`
 	Replayed        bool                   `json:"replayed,omitempty"`
@@ -348,6 +367,38 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 		rec.Set("total_cents", int64(grand))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
 		rec.Set("customer_message", strings.TrimSpace(input.CustomerMessage))
+		customerPO := rec.GetString("customer_po")
+		if input.CustomerPO != nil || input.ID == 0 {
+			customerPO = ""
+			if input.CustomerPO != nil {
+				customerPO = strings.TrimSpace(*input.CustomerPO)
+			}
+			if utf8.RuneCountInString(customerPO) > 100 {
+				return fmt.Errorf("%w: customer_po must be at most 100 characters", ErrInvalidDocument)
+			}
+		}
+		rec.Set("customer_po", customerPO)
+		for field, value := range map[string]*string{
+			"ship_via": input.ShipVia, "fob": input.FOB, "tracking_no": input.TrackingNo,
+		} {
+			if value == nil {
+				continue
+			}
+			text := strings.TrimSpace(*value)
+			if utf8.RuneCountInString(text) > 255 {
+				return fmt.Errorf("%w: %s must be at most 255 characters", ErrInvalidDocument, field)
+			}
+			rec.Set(field, text)
+		}
+		if input.ShipDate != nil {
+			shipDate := strings.TrimSpace(*input.ShipDate)
+			if shipDate != "" {
+				if _, err := ParseDateOnly(shipDate); err != nil {
+					return fmt.Errorf("%w: ship_date is invalid", ErrInvalidDocument)
+				}
+			}
+			rec.Set("ship_date", shipDate)
+		}
 		if err := txApp.Save(rec); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: order_no %q already exists", ErrDocumentConflict, orderNo)
@@ -819,7 +870,12 @@ func loadSalesOrderResultInTx(txApp core.App, companyID string, rec *core.Record
 		projected = append(projected, SalesOrderLineResult{
 			ID: ln.publicID, RecordID: ln.recordID, Description: ln.description, ServiceDate: ln.serviceDate,
 			Quantity: ln.quantity, UnitPriceCents: ln.unitPrice, AccountID: ln.accountPublicID,
-			LineSubtotal: ln.lineSubtotal, LineTax: Cents(ln.lineTax), LineTotal: ln.lineSubtotal + Cents(ln.lineTax),
+			ItemID:             lookupRecordPublicID(txApp, CollectionItems, ln.itemID),
+			TaxCodeID:          lookupRecordPublicID(txApp, CollectionTaxCodes, ln.taxCodeID),
+			SecondaryTaxCodeID: lookupRecordPublicID(txApp, CollectionTaxCodes, ln.secondaryTaxID),
+			LineSubtotal:       ln.lineSubtotal, LineTax: Cents(ln.lineTax), SecondaryTaxCents: Cents(ln.secondaryTax),
+			LineTotal:         ln.lineSubtotal + Cents(ln.lineTax) + Cents(ln.secondaryTax),
+			LineDiscountCents: ln.discountCents, LineDiscountPct: ln.discountPct,
 			ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
 		})
 	}
@@ -830,6 +886,10 @@ func loadSalesOrderResultInTx(txApp core.App, companyID string, rec *core.Record
 		Status: rec.GetString("status"), SubtotalCents: Cents(rec.GetFloat("subtotal_cents")),
 		TaxCents: Cents(rec.GetFloat("tax_cents")), TotalCents: Cents(rec.GetFloat("total_cents")),
 		Memo: rec.GetString("memo"), CustomerMessage: rec.GetString("customer_message"),
+		SalesRepID: lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("sales_rep")),
+		TermsID:    lookupRecordPublicID(txApp, "payment_terms", rec.GetString("terms")),
+		CustomerPO: rec.GetString("customer_po"), ShipDate: rec.GetString("ship_date"),
+		ShipVia: rec.GetString("ship_via"), FOB: rec.GetString("fob"), TrackingNo: rec.GetString("tracking_no"),
 		Lines: projected, Updated: rec.GetString("updated"),
 	}, nil
 }

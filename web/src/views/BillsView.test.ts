@@ -219,6 +219,12 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purcha
   return { wrapper }
 }
 
+function dueInDays(days: number): string {
+  const parsed = new Date(`${todayDateString()}T00:00:00Z`)
+  parsed.setUTCDate(parsed.getUTCDate() + days)
+  return parsed.toISOString().slice(0, 10)
+}
+
 describe('BillsView', () => {
   it('lists bills with statuses, exact totals, paid, and balance due', async () => {
     const fake = makeFake()
@@ -321,12 +327,11 @@ describe('BillsView', () => {
     await wrapper.get('[data-testid="bill-line-quantity"]').setValue('2')
     await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('50.00')
     await wrapper.get('[data-testid="bill-line-discount-pct"]').setValue('10')
-    await wrapper.get('[data-testid="bill-line-tax"]').setValue('0')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="bill-subtotal"]').text()).toBe('90.00')
 
-    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await wrapper.get('[data-testid="save-bill-draft"]').trigger('click')
     await flushPromises()
     await flushPromises()
 
@@ -336,6 +341,7 @@ describe('BillsView', () => {
           account_id: 5,
           unit_price_cents: 5000,
           line_discount_pct: '10',
+          line_tax_cents: 0,
         }),
       ],
     }))
@@ -353,14 +359,13 @@ describe('BillsView', () => {
     await wrapper.get('[data-testid="bill-line-description"]').setValue('Paper')
     await wrapper.get('[data-testid="bill-line-quantity"]').setValue('3')
     await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('12.34')
-    await wrapper.get('[data-testid="bill-line-tax"]').setValue('1.61')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="bill-subtotal"]').text()).toBe('37.02')
-    expect(wrapper.get('[data-testid="bill-tax"]').text()).toBe('1.61')
-    expect(wrapper.get('[data-testid="bill-total"]').text()).toBe('38.63')
+    expect(wrapper.get('[data-testid="bill-tax"]').text()).toBe('0.00')
+    expect(wrapper.get('[data-testid="bill-total"]').text()).toBe('37.02')
 
-    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await wrapper.get('[data-testid="save-bill-draft"]').trigger('click')
     await flushPromises()
     await flushPromises()
 
@@ -370,15 +375,14 @@ describe('BillsView', () => {
       bill_no: 'BILL-000099',
       vendor_reference: 'V-9',
       bill_date: todayDateString(),
-      due_date: todayDateString(),
-      memo: '',
+      due_date: dueInDays(30),
       lines: [
         {
           account_id: 5,
           description: 'Paper',
           quantity: '3',
           unit_price_cents: 1234,
-          line_tax_cents: 161,
+          line_tax_cents: 0,
         },
       ],
     })

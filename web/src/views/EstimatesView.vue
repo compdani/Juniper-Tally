@@ -28,6 +28,7 @@ import {
   type ClassificationRow,
   type FundRow,
   type LocationRow,
+  type PaymentTermRow,
   type ReferenceListsApi,
   type TaxCodeRow,
 } from '@/reference/api'
@@ -124,6 +125,7 @@ const salesTaxCodes = ref<TaxCodeRow[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
+const termOptions = ref<PaymentTermRow[]>([])
 
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -146,6 +148,7 @@ const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formExpiry = ref('')
 const formPO = ref('')
+const formTerms = ref<number | null>(null)
 const formMemo = ref('')
 const formMessage = ref('')
 const formLines = ref<LineDraft[]>([blankLine()])
@@ -312,11 +315,12 @@ const formTotals = computed(() => {
 
 async function loadDirectory(): Promise<void> {
   try {
-    const [customerList, accountList, itemList, taxList] = await Promise.all([
+    const [customerList, accountList, itemList, taxList, termList] = await Promise.all([
       loadCustomers(),
       ledger.listAllAccounts(slug.value),
       catalog.listAllItems(slug.value),
       taxCodeLists.get<TaxCodeRow>(slug.value, 'tax-codes'),
+      taxCodeLists.get<PaymentTermRow>(slug.value, 'payment-terms').catch(() => ({ kind: 'payment-terms' as const, items: [] })),
     ])
     customers.value = customerList
     accounts.value = accountList
@@ -333,6 +337,7 @@ async function loadDirectory(): Promise<void> {
         default_secondary_tax_code_id: item.default_secondary_tax_code_id,
         track_inventory: item.track_inventory,
       }))
+    termOptions.value = termList.items.filter((row) => row.is_active)
     salesTaxCodes.value = taxList.items.filter(
       (code) => code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only'),
     )
@@ -409,6 +414,7 @@ function populateForm(estimate: EstimateDetail): void {
   formDate.value = estimate.estimate_date
   formExpiry.value = estimate.expires_on ?? ''
   formPO.value = estimate.customer_po ?? ''
+  formTerms.value = estimate.terms_id ?? null
   formMemo.value = estimate.memo
   formMessage.value = estimate.customer_message
   formLines.value = estimate.lines.length
@@ -442,6 +448,7 @@ function resetForm(): void {
   formDate.value = todayDateString()
   formExpiry.value = ''
   formPO.value = ''
+  formTerms.value = null
   formMemo.value = ''
   formMessage.value = ''
   formLines.value = [blankLine()]
@@ -606,6 +613,7 @@ function buildPayload(): EstimateWritePayload | null {
     contact_id: formCustomer.value,
     estimate_date: date,
     customer_po: formPO.value.trim(),
+    ...(formTerms.value ? { terms_id: formTerms.value } : {}),
     memo: formMemo.value.trim(),
     customer_message: formMessage.value.trim(),
     lines,
@@ -805,6 +813,13 @@ async function deleteEstimate(): Promise<void> {
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesExpiresOn') }}</span>
             <input v-model="formExpiry" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="estimate-expiry" />
+          </label>
+          <label class="block text-sm">
+            <span class="font-medium">{{ t('salesOrdersTerms') }}</span>
+            <select v-model.number="formTerms" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="estimate-terms">
+              <option :value="null">{{ t('salesOrdersTermsNone') }}</option>
+              <option v-for="term in termOptions" :key="term.id" :value="term.id">{{ term.name }}</option>
+            </select>
           </label>
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesCustomerPO') }}</span>

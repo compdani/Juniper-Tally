@@ -32,6 +32,8 @@ export interface ChequeLine {
   amount_cents: number
   tax_code_id?: number
   secondary_tax_code_id?: number
+  tax_override_cents?: number
+  secondary_tax_override_cents?: number
   tax_cents: number
   secondary_tax_cents: number
   class_id?: number
@@ -51,6 +53,12 @@ export interface ChequeSummary {
   amount_cents: number
   status: BankingStatus
   memo: string
+  payee_line1?: string
+  payee_line2?: string
+  payee_city?: string
+  payee_region?: string
+  payee_postal_code?: string
+  payee_country?: string
   updated: string
 }
 
@@ -65,7 +73,9 @@ export interface ChequeLineInput {
   description: string
   amount_cents: number
   tax_code_id?: number
+  tax_override_cents?: number
   secondary_tax_code_id?: number
+  secondary_tax_override_cents?: number
   class_id?: number
   location_id?: number
   fund_id?: number
@@ -78,8 +88,18 @@ export interface ChequeWritePayload {
   cheque_date: string
   payee_contact_id?: number
   payee_name: string
+  payee_address?: ChequeAddress
   memo?: string
   lines: ChequeLineInput[]
+}
+
+export interface ChequeAddress {
+  line1: string
+  line2: string
+  city: string
+  region: string
+  postal_code: string
+  country: string
 }
 
 export interface DepositLine {
