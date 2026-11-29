@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ type DocumentPDF struct {
 	showTaxNumber                                                     bool
 	showItem, showQuantity, showUnit, showServiceDate, showTax        bool
 	ChequeOffsetX, ChequeOffsetY                                      float64
+	ChequeDate, ChequeBankName                                        string
 }
 
 type documentPDFSettings struct {
@@ -290,6 +292,9 @@ func documentAddressLines(line1, line2, city, region, postal, country string) []
 }
 
 func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
+	if doc.Cheque {
+		return printChequeVoucher(out, doc)
+	}
 	pdf := fpdf.New("P", "mm", "Letter", "")
 	pdf.AddUTF8FontFromBytes("Go", "", goregular.TTF)
 	pdf.AddUTF8FontFromBytes("Go", "B", gobold.TTF)
@@ -299,10 +304,6 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	pageWidth, pageHeight := pdf.GetPageSize()
 	width := pageWidth - 24
 	pdf.AddPage()
-	if doc.Cheque {
-		printChequeVoucher(pdf, doc, width, pageHeight)
-		return pdf.Output(out)
-	}
 	pdf.SetTextColor(28, 40, 54)
 	if len(doc.logo) != 0 {
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(doc.logo))
@@ -544,53 +545,339 @@ func chequeWords(cents int64) string {
 	if len(words) == 0 {
 		words = append(words, "Zero")
 	}
-	return fmt.Sprintf("%s and %02d/100 Dollars", strings.Join(words, " "), cents%100)
+	return fmt.Sprintf("%s and %02d/100", strings.Join(words, " "), cents%100)
 }
 
-func printChequeVoucher(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64) {
-	// Company calibration is in points; the page is in millimetres. The margin
-	// moves every field sideways and the vertical offset moves all three parts.
-	const pointsToMM = 25.4 / 72
-	left, down := 12+doc.ChequeOffsetX*pointsToMM, doc.ChequeOffsetY*pointsToMM
-	pdf.SetLeftMargin(left)
-	pdf.SetXY(left, pdf.GetY()+down)
-	total := doc.totals[len(doc.totals)-1].value
-	pdf.SetFont("Go", "B", 13)
-	pdf.CellFormat(width*.7, 7, doc.Company, "", 0, "L", false, 0, "")
-	pdf.CellFormat(width*.3, 7, "Cheque "+doc.Number, "", 1, "R", false, 0, "")
-	pdf.SetFont("Go", "", 10)
-	for _, field := range doc.details {
-		if field.label == "Bank Account" || field.label == "Paid From" {
-			pdf.CellFormat(width*.65, 5, field.value, "", 0, "L", false, 0, "")
-			break
+// Cheque stock geometry mirrors Laravel's app/Services/Printing/ChequePdfRenderer.php
+// and config/cheque.php. Coordinates are points, top-left origin, and every
+// y is a text baseline. The renderer places text with TCPDF's precise mode, so
+// the numbers land on Intuit's pre-printed fields.
+const (
+	chequeDateDigitPitch     = 11.142
+	chequeAmountRightEdge    = 568.0
+	chequeVoucherBandPitch   = 252.0
+	chequeVoucherLineHeight  = 18.0
+	chequeVoucherMaxLines    = 10
+	chequeAddressFontSize    = 9.0
+	chequeAddressLineHeight  = 9.0
+	chequeAddressMaxLines    = 4
+	chequeFontBody           = 10.02
+	chequeFontPayee          = 9.0
+	chequeFontLabel          = 7.98
+	chequeFontSubscript      = 6.0
+	chequeDetailAccountWidth = 186.0
+	chequeDetailDescWidth    = 266.0
+	chequeSummaryAcctWidth   = 104.0
+	chequeSummaryDescWidth   = 213.0
+	chequeVoucherDescX       = 234.0
+	chequeAmountWordStars    = 5
+)
+
+// ChequeStockOffsetX/Y are the operator's global printer drift in points,
+// Laravel's config('cheque.offset_x'/'offset_y'). A company's own calibration
+// replaces them, as it does in ChequePdfRenderer.
+var (
+	ChequeStockOffsetX = chequeEnvFloat("CHEQUE_OFFSET_X")
+	ChequeStockOffsetY = chequeEnvFloat("CHEQUE_OFFSET_Y")
+
+	// ChequeDrawStaticLabels is Laravel's config('cheque.draw_static_labels'):
+	// false leaves DATE, MEMO and the date-comb legend to the pre-printed stock.
+	ChequeDrawStaticLabels = chequeEnvBool("CHEQUE_DRAW_STATIC_LABELS", true)
+
+	// ChequeDateCombFormat orders the eight comb digits using Y, m and d, like
+	// Laravel's config('cheque.date_comb_format'). US stock reads YYYYMMDD.
+	ChequeDateCombFormat = "Ymd"
+)
+
+type chequePoint struct{ x, y float64 }
+
+var chequeFieldPoints = map[string]chequePoint{
+	"cheque_date_first_digit":  {495.0, 82.32},
+	"cheque_amount_words":      {72.0, 117.3},
+	"cheque_amount_numeric":    {487.98, 117.3},
+	"cheque_payee":             {72.0, 158.52},
+	"cheque_payee_address":     {72.0, 167.52},
+	"cheque_memo_label":        {19.98, 208.74},
+	"cheque_memo":              {72.0, 208.74},
+	"voucher_payee":            {60.0, 283.32},
+	"voucher_date":             {432.0, 283.32},
+	"voucher_detail_first_row": {43.98, 301.32},
+	"voucher_summary_account":  {36.0, 493.32},
+	"voucher_summary_desc":     {144.0, 493.32},
+	"date_label_offset":        {-31.98, 0.42},
+	"date_subscript_x_offset":  {1.02, 9.9},
+}
+
+func chequeEnvFloat(name string) float64 {
+	value, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(name)), 64)
+	if err != nil {
+		return 0
+	}
+	return value
+}
+
+func chequeEnvBool(name string, fallback bool) bool {
+	value := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
+	switch value {
+	case "":
+		return fallback
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+// chequeWinAnsi encodes text for the standard Helvetica font the cheque stock
+// uses. TCPDF does the same transcode; the middle dot in an account label is
+// the WinAnsi byte 0xB7, exactly as Intuit prints it.
+func chequeWinAnsi(text string) string {
+	var out strings.Builder
+	for _, r := range text {
+		switch r {
+		case '·':
+			out.WriteByte(0xB7)
+		case '—':
+			out.WriteByte(0x97)
+		case '–':
+			out.WriteByte(0x96)
+		case '‘':
+			out.WriteByte(0x91)
+		case '’':
+			out.WriteByte(0x92)
+		case '“':
+			out.WriteByte(0x93)
+		case '”':
+			out.WriteByte(0x94)
+		case '…':
+			out.WriteByte(0x85)
+		case '€':
+			out.WriteByte(0x80)
+		case '×':
+			out.WriteByte('x')
+		case '÷':
+			out.WriteByte('/')
+		case '\t', '\n', '\r':
+			out.WriteByte(' ')
+		default:
+			if r >= 32 && r <= 255 {
+				out.WriteByte(byte(r))
+			} else {
+				out.WriteByte('?')
+			}
 		}
 	}
-	pdf.CellFormat(0, 5, "Date  "+doc.Date, "", 1, "R", false, 0, "")
-	pdf.Ln(3)
-	pdf.CellFormat(width*.76, 7, "Pay to the order of  "+doc.Recipient, "B", 0, "L", false, 0, "")
-	pdf.CellFormat(width*.24, 7, "$"+total, "B", 1, "R", false, 0, "")
-	pdf.MultiCell(width, 7, "*****"+chequeWords(doc.chequeAmount), "B", "L", false)
-	for _, line := range doc.Address {
-		pdf.MultiCell(width, 4.3, line, "", "L", false)
+	return out.String()
+}
+
+func chequeDate(iso string) (time.Time, bool) {
+	parsed, err := time.Parse(time.DateOnly, strings.TrimSpace(iso))
+	return parsed, err == nil
+}
+
+func chequeComb(date time.Time) string {
+	format := ChequeDateCombFormat
+	if strings.TrimSpace(format) == "" {
+		format = "Ymd"
 	}
-	pdf.Ln(2)
+	layout := strings.NewReplacer("Y", "2006", "m", "01", "d", "02").Replace(format)
+	return date.Format(layout)
+}
+
+func chequeCombLegend() string {
+	format := ChequeDateCombFormat
+	if strings.TrimSpace(format) == "" {
+		format = "Ymd"
+	}
+	var letters strings.Builder
+	for _, r := range format {
+		switch r {
+		case 'Y':
+			letters.WriteString("YYYY")
+		case 'm':
+			letters.WriteString("MM")
+		case 'd':
+			letters.WriteString("DD")
+		default:
+			letters.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Split(letters.String(), ""), "    ")
+}
+
+type chequeVoucherLine struct{ account, description, amount string }
+
+// chequeVoucherLines adapts the shared document rows to Laravel's three stub
+// columns. A bill payment carries four columns (bill, date, memo, amount); a
+// cheque and a payroll stub carry account, description, amount.
+func chequeVoucherLines(doc DocumentPDF) []chequeVoucherLine {
+	lines := make([]chequeVoucherLine, 0, len(doc.Rows))
+	for _, row := range doc.Rows {
+		switch len(row) {
+		case 0:
+			continue
+		case 1:
+			lines = append(lines, chequeVoucherLine{account: row[0]})
+		case 2:
+			lines = append(lines, chequeVoucherLine{account: row[0], description: row[1]})
+		case 3:
+			lines = append(lines, chequeVoucherLine{account: row[0], description: row[1], amount: row[2]})
+		default:
+			// Bill payment: Document, Date, Description, Amount Applied.
+			lines = append(lines, chequeVoucherLine{account: row[0], description: row[2], amount: row[3]})
+		}
+	}
+	return lines
+}
+
+func chequeBankName(doc DocumentPDF) string {
+	if strings.TrimSpace(doc.ChequeBankName) != "" {
+		return doc.ChequeBankName
+	}
+	for _, detail := range doc.details {
+		if detail.label == "Bank Account" || detail.label == "Paid From" {
+			return detail.value
+		}
+	}
+	return ""
+}
+
+func chequeMemo(doc DocumentPDF) string {
 	if len(doc.Notes) > 0 {
-		pdf.CellFormat(width*.61, 5, "Memo  "+doc.Notes[0], "", 0, "L", false, 0, "")
+		return doc.Notes[0]
 	}
-	pdf.CellFormat(0, 5, "Authorized signature ___________________", "", 1, "R", false, 0, "")
-	for i := 1; i <= 2; i++ {
-		top := 12 + down + (pageHeight-24)*float64(i)/3
-		if pdf.GetY() > top+1 {
-			pdf.AddPage()
-			top = 12 + down
+	return ""
+}
+
+// printChequeVoucher renders Laravel's voucher cheque: cheque on top and two
+// identical stubs 252 pt below, in points on Letter stock.
+func printChequeVoucher(out io.Writer, doc DocumentPDF) error {
+	pdf := fpdf.New("P", "pt", "Letter", "")
+	pdf.SetMargins(0, 0, 0)
+	pdf.SetAutoPageBreak(false, 0)
+	pdf.SetTitle(strings.TrimSpace("Cheque "+doc.Number), true)
+	pdf.AddPage()
+
+	ox, oy := doc.ChequeOffsetX, doc.ChequeOffsetY
+	if ox == 0 && oy == 0 {
+		ox, oy = ChequeStockOffsetX, ChequeStockOffsetY
+	}
+
+	place := func(x, baseline float64, text string, alignRight bool, size float64) {
+		text = chequeWinAnsi(text)
+		if text == "" {
+			return
 		}
-		pdf.SetY(top)
-		pdf.Line(left, top, left+width, top)
-		pdf.SetFont("Go", "B", 10)
-		pdf.CellFormat(width, 7, "Cheque "+doc.Number+"   "+doc.Date+"   "+doc.Recipient, "", 1, "", false, 0, "")
-		printDocumentTable(pdf, width, pageHeight-12, doc)
-		printDocumentTotals(pdf, width, doc)
+		pdf.SetFont("Helvetica", "", size)
+		if alignRight {
+			x -= pdf.GetStringWidth(text)
+		}
+		pdf.Text(x+ox, baseline+oy, text)
 	}
+	fit := func(text string, width, size float64) string {
+		if text == "" || width <= 0 {
+			return text
+		}
+		pdf.SetFont("Helvetica", "", size)
+		if pdf.GetStringWidth(chequeWinAnsi(text)) <= width {
+			return text
+		}
+		runes := []rune(text)
+		for len(runes) > 0 && pdf.GetStringWidth(chequeWinAnsi(string(runes))) > width {
+			runes = runes[:len(runes)-1]
+		}
+		return string(runes)
+	}
+
+	date, haveDate := chequeDate(doc.ChequeDate)
+	if !haveDate {
+		date, haveDate = chequeDate(doc.Date)
+	}
+	comb, slashed := doc.ChequeDate, doc.Date
+	if haveDate {
+		comb, slashed = chequeComb(date), date.Format("1/2/2006")
+	}
+	total := DocumentMoney(doc.chequeAmount)
+	payee := doc.Recipient
+	memo := chequeMemo(doc)
+	bank := chequeBankName(doc)
+
+	// ---------- CHEQUE BAND ----------
+	if ChequeDrawStaticLabels {
+		field := chequeFieldPoints["cheque_date_first_digit"]
+		label := chequeFieldPoints["date_label_offset"]
+		place(field.x+label.x, field.y+label.y, "DATE", false, chequeFontLabel)
+	}
+	if comb != "" {
+		first := chequeFieldPoints["cheque_date_first_digit"]
+		for i, digit := range comb {
+			place(first.x+float64(i)*chequeDateDigitPitch, first.y, string(digit), false, chequeFontBody)
+		}
+	}
+	if ChequeDrawStaticLabels {
+		first := chequeFieldPoints["cheque_date_first_digit"]
+		legend := chequeFieldPoints["date_subscript_x_offset"]
+		place(first.x+legend.x, first.y+legend.y, chequeCombLegend(), false, chequeFontSubscript)
+	}
+
+	words := strings.Repeat("*", chequeAmountWordStars) + chequeWords(doc.chequeAmount)
+	point := chequeFieldPoints["cheque_amount_words"]
+	place(point.x, point.y, words, false, chequeFontBody)
+	point = chequeFieldPoints["cheque_amount_numeric"]
+	place(point.x, point.y, "**"+total, false, chequeFontBody)
+
+	point = chequeFieldPoints["cheque_payee"]
+	place(point.x, point.y, payee, false, chequeFontPayee)
+
+	if len(doc.Address) > 0 {
+		address := chequeFieldPoints["cheque_payee_address"]
+		for i, line := range doc.Address {
+			if i >= chequeAddressMaxLines {
+				break
+			}
+			place(address.x, address.y+float64(i)*chequeAddressLineHeight, line, false, chequeAddressFontSize)
+		}
+	}
+
+	if ChequeDrawStaticLabels {
+		label := chequeFieldPoints["cheque_memo_label"]
+		place(label.x, label.y, "MEMO", false, chequeFontLabel)
+	}
+	if memo != "" {
+		point = chequeFieldPoints["cheque_memo"]
+		place(point.x, point.y, memo, false, chequeFontLabel)
+	}
+
+	// ---------- VOUCHERS (band + band + 252) ----------
+	lines := chequeVoucherLines(doc)
+	for _, bandOffset := range []float64{0, chequeVoucherBandPitch} {
+		point = chequeFieldPoints["voucher_payee"]
+		place(point.x, point.y+bandOffset, payee, false, chequeFontBody)
+		point = chequeFieldPoints["voucher_date"]
+		place(point.x, point.y+bandOffset, slashed, false, chequeFontBody)
+
+		row := chequeFieldPoints["voucher_detail_first_row"]
+		descX := chequeVoucherDescX
+		rendered := 0
+		for _, line := range lines {
+			if rendered >= chequeVoucherMaxLines {
+				break
+			}
+			baseline := row.y + float64(rendered)*chequeVoucherLineHeight + bandOffset
+			place(row.x, baseline, fit(line.account, chequeDetailAccountWidth, chequeFontBody), false, chequeFontBody)
+			place(descX, baseline, fit(line.description, chequeDetailDescWidth, chequeFontBody), false, chequeFontBody)
+			place(chequeAmountRightEdge, baseline, line.amount, true, chequeFontBody)
+			rendered++
+		}
+
+		summary := chequeFieldPoints["voucher_summary_account"]
+		place(summary.x, summary.y+bandOffset, fit(bank, chequeSummaryAcctWidth, chequeFontBody), false, chequeFontBody)
+		summary = chequeFieldPoints["voucher_summary_desc"]
+		place(summary.x, summary.y+bandOffset, fit(memo, chequeSummaryDescWidth, chequeFontBody), false, chequeFontBody)
+		place(chequeAmountRightEdge, summary.y+bandOffset, total, true, chequeFontBody)
+	}
+
+	return pdf.Output(out)
 }
 
 // printAiryInvoice ports Laravel's pdf/invoices/airy layout: sender top left

@@ -1711,6 +1711,10 @@ func TestWebPayrollChequesPrintRow(t *testing.T) {
 	if status != http.StatusOK || !bytes.HasPrefix(pdf, []byte("%PDF-")) || !strings.Contains(header.Get("Content-Type"), "application/pdf") {
 		t.Fatalf("payroll cheque print status=%d type=%s", status, header.Get("Content-Type"))
 	}
+	assertPrintedChequeText(t, pdf, "Pat Employee", "**500.00", "*****Five Hundred and 00/100", "Net pay PR-8300")
+	assertPrintedChequeField(t, pdf, 72, 633.48, "Pat Employee")
+	assertPrintedChequeField(t, pdf, 495, 709.68, "2")
+	assertPrintedChequeField(t, pdf, 36, 298.68, "Chequing")
 	other := p.saveRecord("companies", map[string]any{
 		"name": "Other", "slug": "other", "active": true, "currency_code": "CAD",
 		"timezone": "UTC", "fiscal_year_start_month": 1, "setup_completed_at": time.Now().UTC(),

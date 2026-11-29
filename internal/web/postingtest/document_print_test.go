@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -126,7 +127,11 @@ func TestStaffDocumentPDFContentAndAccess(t *testing.T) {
 			env.doJSON(http.MethodGet, company+path, "", onlyOther, http.StatusNotFound)
 			env.doJSON(http.MethodGet, web.APIPrefix+"/companies/other"+path, "", env.ownerTok, http.StatusNotFound)
 			result := env.doJSON(http.MethodGet, company+path, "", env.ownerTok, http.StatusOK)
-			assertPrintedText(t, result.Body.Bytes(), number, "123.45", expectedLine, "Shoreline LLC")
+			if spec.path == "cheques" {
+				assertPrintedChequeText(t, result.Body.Bytes(), "123.45", expectedLine, "Shoreline LLC")
+			} else {
+				assertPrintedText(t, result.Body.Bytes(), number, "123.45", expectedLine, "Shoreline LLC")
+			}
 			if spec.path == "invoices" {
 				assertPrintedText(t, result.Body.Bytes(), "12 Juniper Avenue", "15 Market Street", "State tax 8.8125%", "10.00", "Terms Net 30", "Thank you for your business.")
 			}
@@ -134,7 +139,12 @@ func TestStaffDocumentPDFContentAndAccess(t *testing.T) {
 				env.doJSON(http.MethodGet, company+path+"-cheque", "", wrongSection, http.StatusForbidden)
 				env.doJSON(http.MethodGet, company+path+"-cheque", "", onlyOther, http.StatusNotFound)
 				cheque := env.doJSON(http.MethodGet, company+path+"-cheque", "", env.ownerTok, http.StatusOK)
-				assertPrintedText(t, cheque.Body.Bytes(), "CHECK-100", "DOC-906", "123.45", "One Hundred Twenty-Three and 45/100 Dollars")
+				assertPrintedChequeText(t, cheque.Body.Bytes(), "DOC-906", "For installation", "123.45",
+					"*****One Hundred Twenty-Three and 45/100", "Operating Bank", "5/1/2026")
+				assertPrintedChequeField(t, cheque.Body.Bytes(), 72, 633.48, "Shoreline LLC")
+				assertPrintedChequeField(t, cheque.Body.Bytes(), 495, 709.68, "2")
+				assertPrintedChequeField(t, cheque.Body.Bytes(), 43.98, 490.68, "DOC-906")
+				assertPrintedChequeField(t, cheque.Body.Bytes(), 234, 490.68, "For installation")
 			}
 		})
 	}
@@ -237,4 +247,58 @@ func pdfLiteralUnescape(value []byte) []byte {
 		out = append(out, c)
 	}
 	return out
+}
+
+// assertPrintedChequeField checks a text placement at an exact point
+// coordinate in a cheque's single-byte Helvetica content stream.
+func assertPrintedChequeField(t *testing.T, pdf []byte, x, y float64, text string) {
+	t.Helper()
+	var ops strings.Builder
+	for _, chunk := range bytes.Split(pdf, []byte("\nstream\n"))[1:] {
+		stream, _, _ := bytes.Cut(chunk, []byte("\nendstream"))
+		z, err := zlib.NewReader(bytes.NewReader(stream))
+		if err != nil {
+			continue
+		}
+		data, err := io.ReadAll(z)
+		_ = z.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops.Write(data)
+	}
+	want := fmt.Sprintf("BT %.2f %.2f Td (%s) Tj ET", x, y, text)
+	if !strings.Contains(ops.String(), want) {
+		t.Errorf("cheque PDF does not place %q at %.2f %.2f", text, x, y)
+	}
+}
+
+func assertPrintedChequeText(t *testing.T, pdf []byte, want ...string) {
+	t.Helper()
+	if !bytes.HasPrefix(pdf, []byte("%PDF-")) {
+		t.Fatal("response is not a PDF")
+	}
+	var extracted strings.Builder
+	for _, chunk := range bytes.Split(pdf, []byte("\nstream\n"))[1:] {
+		stream, _, _ := bytes.Cut(chunk, []byte("\nendstream"))
+		z, err := zlib.NewReader(bytes.NewReader(stream))
+		if err != nil {
+			continue
+		}
+		data, err := io.ReadAll(z)
+		_ = z.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, operation := range pdfTextOperation.FindAllSubmatch(data, -1) {
+			extracted.Write(pdfLiteralUnescape(operation[1]))
+			extracted.WriteByte(' ')
+		}
+	}
+	normalized := strings.Join(strings.Fields(extracted.String()), " ")
+	for _, value := range want {
+		if !strings.Contains(normalized, value) {
+			t.Errorf("cheque PDF text does not contain %q: %q", value, normalized)
+		}
+	}
 }

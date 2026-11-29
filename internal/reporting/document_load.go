@@ -66,6 +66,7 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		doc.Currency = currency
 	}
 	doc.Date = DocumentDate(record.GetString(spec.date))
+	doc.ChequeDate = record.GetString(spec.date)
 	doc.Cheque = spec.Path == "cheques" || paymentCheque
 
 	lookup := func(collection, id string) (*core.Record, error) {
@@ -104,6 +105,11 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		}
 		if address := DocumentAddress(record, "payee"); len(address) > 0 {
 			doc.Address = address
+		}
+		if paymentCheque {
+			// Laravel's bill-payment cheque prints no address; only the direct
+			// cheque path carries the payee snapshot.
+			doc.Address = nil
 		}
 	}
 	method, err := lookup("payment_methods", record.GetString("payment_method"))
@@ -150,6 +156,9 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		}
 		if ref != nil {
 			doc.AddDetail(rel.label, ref.GetString(rel.value))
+			if rel.label == "Bank Account" || rel.label == "Paid From" {
+				doc.ChequeBankName = ref.GetString(rel.value)
+			}
 		}
 	}
 	switch spec.Path {
@@ -255,7 +264,16 @@ func printDocumentLines(app core.App, company string, spec DocumentSpec, record 
 			}
 			var name string
 			if account != nil {
-				name = strings.TrimSpace(account.GetString("code") + " " + account.GetString("name"))
+				code := strings.TrimSpace(account.GetString("code"))
+				title := strings.TrimSpace(account.GetString("name"))
+				switch {
+				case code == "":
+					name = title
+				case title == "":
+					name = code
+				default:
+					name = code + " · " + title
+				}
 			}
 			doc.Rows = append(doc.Rows, []string{name, line.GetString("description"), DocumentMoney(line.GetInt64("amount_cents") + line.GetInt64("tax_cents"))})
 		}
