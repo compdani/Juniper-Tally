@@ -110,11 +110,10 @@ func dimensionSummary(sources []documentSource, group string) Builder {
 }
 
 func groupDocumentLines(ctx context.Context, app core.App, company string, sources []documentSource, group string, p Parameters) (map[int64]dimensionRow, error) {
+	// Laravel's sales and purchase dimensions are class and location.
+	p.Fund = 0
 	result := make(map[int64]dimensionRow)
 	for _, source := range sources {
-		if source == payNowSales && (p.Class != 0 || p.Location != 0 || p.Fund != 0) {
-			continue
-		}
 		groupRelation, table, label, fallback := "d."+source.contact, "contacts", "display_name", "No contact"
 		switch group {
 		case "item":
@@ -284,6 +283,9 @@ func lineDimensions(app core.App, collectionName, company string, p Parameters, 
 			return "", fmt.Errorf("%w: %s tracking is unavailable", ledger.ErrInvalidCommand, dim.name)
 		}
 		record, err := app.FindFirstRecordByFilter(field.CollectionId, "company = {:company} && public_id = {:id}", dbx.Params{"company": company, "id": dim.id})
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("%w: %s was not found", ledger.ErrInvalidCommand, dim.name)
+		}
 		if err != nil {
 			return "", err
 		}

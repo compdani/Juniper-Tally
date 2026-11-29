@@ -362,83 +362,141 @@ func financialHealth(app core.App, company *core.Record, today time.Time) (finan
 	if err != nil {
 		return financialHealthView{}, err
 	}
-	cash, err := accountSubtypeCumulative(app, company, []string{"bank", "undeposited_funds"}, today)
-	if err != nil {
-		return financialHealthView{}, err
-	}
-	currentAssets, err := accountTypeCumulativeExcluding(app, company, "asset", []string{"fixed_asset"}, today)
-	if err != nil {
-		return financialHealthView{}, err
-	}
-	currentLiabilities, err := accountTypeCumulative(app, company, "liability", today)
-	if err != nil {
-		return financialHealthView{}, err
-	}
-	var arBalance int64
-	if err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0)), 0)
-		FROM invoices
-		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
-	`).Bind(bind(company)).Row(&arBalance); err != nil {
-		return financialHealthView{}, err
-	}
-	netIncome := revenue - expense
-	period := map[string]healthValue{
-		"revenue_cents":             {revenue, formatWhole(company, revenue)},
-		"net_income_cents":          {netIncome, formatWhole(company, netIncome)},
-		"cash_cents":                {cash, formatWhole(company, cash)},
-		"current_assets_cents":      {currentAssets, formatWhole(company, currentAssets)},
-		"current_liabilities_cents": {currentLiabilities, formatWhole(company, currentLiabilities)},
-	}
-	gross := revenue - cogs
-	grossMargin := ratio(gross, revenue)
-	netMargin := ratio(netIncome, revenue)
-	currentRatio := 0.0
-	if currentLiabilities > 0 {
-		currentRatio = float64(currentAssets) / float64(currentLiabilities)
-	}
-	monthlyExpense := int64(0)
-	for i := 0; i < 3; i++ {
-		monthEnd := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location()).AddDate(0, -i, 0).AddDate(0, 0, -1)
-		monthStart := time.Date(monthEnd.Year(), monthEnd.Month(), 1, 0, 0, 0, 0, today.Location())
-		value, err := accountTypeTotal(app, company, "expense", monthStart, monthEnd)
+	period := map[string]healthValue{}
+	balances := map[string]int64{}
+	for _, group := range []struct {
+		name     string
+		subtypes []string
+	}{
+		{"cash", cashAccountSubtypes},
+		{"ar", []string{"accounts_receivable"}},
+		{"ap", []string{"accounts_payable"}},
+		{"inventory", []string{"inventory"}},
+		{"current_assets", []string{"bank", "undeposited_funds", "accounts_receivable", "inventory", "current_asset"}},
+		{"current_liabilities", []string{"accounts_payable", "credit_card", "tax_payable", "current_liability"}},
+	} {
+		value, err := accountSubtypeCumulative(app, company, group.subtypes, today)
 		if err != nil {
 			return financialHealthView{}, err
 		}
-		monthlyExpense += value
+		balances[group.name] = value
+		period[group.name+"_cents"] = healthValue{value, formatWhole(company, value)}
 	}
-	monthlyExpense /= 3
-	runway := 0.0
-	if monthlyExpense > 0 && cash > 0 {
-		runway = float64(cash) / float64(monthlyExpense)
+
+	gross, operatingExpense, netIncome := revenue-cogs, expense-cogs, revenue-expense
+	for name, value := range map[string]int64{"revenue": revenue, "cogs": cogs, "gross_profit": gross,
+		"operating_expense": operatingExpense, "net_income": netIncome} {
+		period[name+"_cents"] = healthValue{value, formatWhole(company, value)}
 	}
-	dso := 0.0
-	daysElapsed := math.Max(1, today.Sub(start).Hours()/24)
-	if revenue > 0 {
-		dso = float64(arBalance) / float64(revenue) * daysElapsed
+
+	monthly, err := financialMonthlySeries(app, company, today, 3)
+	if err != nil {
+		return financialHealthView{}, err
+	}
+	runway := cashRunway(balances["cash"], monthly)
+
+	// Compare calendar days independently of the company's DST transitions.
+	utcDay := func(date time.Time) time.Time {
+		return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	days := int64(utcDay(today).Sub(utcDay(start))/(24*time.Hour)) + 1
+	if days < 1 {
+		days = 1
+	}
+	payableBasis := cogs
+	if payableBasis <= 0 {
+		payableBasis = operatingExpense
 	}
 	ratios := map[string]ratioValue{
-		"gross_margin":       {Value: grossMargin, Display: percentDisplay(grossMargin)},
-		"net_margin":         {Value: netMargin, Display: percentDisplay(netMargin)},
-		"current_ratio":      {Value: currentRatio, Display: fmt.Sprintf("%.2f", currentRatio)},
-		"cash_runway_months": {Value: runway, Display: fmt.Sprintf("%.1f", runway)},
-		"dso_days":           {Value: dso, Display: fmt.Sprintf("%.0f days", dso)},
+		"gross_margin":       healthRatio(gross, revenue, 1, "percent"),
+		"net_margin":         healthRatio(netIncome, revenue, 1, "percent"),
+		"current_ratio":      healthRatio(balances["current_assets"], balances["current_liabilities"], 1, "multiple"),
+		"quick_ratio":        healthRatio(balances["current_assets"]-balances["inventory"], balances["current_liabilities"], 1, "multiple"),
+		"cash_runway_months": runway,
+		"dso_days":           healthRatio(balances["ar"], revenue, days, "days"),
+		"dpo_days":           healthRatio(balances["ap"], payableBasis, days, "days"),
 	}
 	return financialHealthView{
 		Period: period, Ratios: ratios,
-		HasData: revenue != 0 || cash != 0 || currentAssets != 0 || currentLiabilities != 0,
+		HasData: revenue != 0 || balances["cash"] != 0 || balances["current_assets"] != 0 || balances["current_liabilities"] != 0,
 	}, nil
 }
 
-func ratio(numerator, denominator int64) float64 {
-	if denominator == 0 {
-		return 0
-	}
-	return float64(numerator) / float64(denominator)
+type financialMonth struct {
+	Month   string      `json:"month"`
+	Label   string      `json:"label"`
+	Income  healthValue `json:"income"`
+	Expense healthValue `json:"expense"`
+	Net     healthValue `json:"net"`
 }
 
-func percentDisplay(value float64) string {
-	return fmt.Sprintf("%.1f%%", value*100)
+func financialMonthlySeries(app core.App, company *core.Record, today time.Time, count int) ([]financialMonth, error) {
+	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
+	series := make([]financialMonth, 0, count)
+	for offset := count - 1; offset >= 0; offset-- {
+		start := month.AddDate(0, -offset, 0)
+		end := start.AddDate(0, 1, -1)
+		income, err := accountTypeTotal(app, company, "income", start, end)
+		if err != nil {
+			return nil, err
+		}
+		expense, err := accountTypeTotal(app, company, "expense", start, end)
+		if err != nil {
+			return nil, err
+		}
+		net := income - expense
+		series = append(series, financialMonth{
+			Month: start.Format(time.DateOnly), Label: start.Format("Jan 2006"),
+			Income:  healthValue{income, formatWhole(company, income)},
+			Expense: healthValue{expense, formatWhole(company, expense)},
+			Net:     healthValue{net, formatWhole(company, net)},
+		})
+	}
+	return series, nil
+}
+
+func cashRunway(cash int64, series []financialMonth) ratioValue {
+	if len(series) == 0 {
+		return ratioValue{Display: "—"}
+	}
+	var net int64
+	for _, month := range series {
+		net += month.Net.Cents
+	}
+	if net >= 0 {
+		return ratioValue{Display: "Not burning cash"}
+	}
+	months := max(0, math.Round(float64(cash)*float64(len(series))*10/-float64(net))/10)
+	unit := "months"
+	if math.Ceil(months) == 1 {
+		unit = "month"
+	}
+	return ratioValue{Value: months, Display: fmt.Sprintf("%g %s", months, unit)}
+}
+
+func healthRatio(numerator, denominator, scale int64, style string) ratioValue {
+	if denominator <= 0 {
+		return ratioValue{Display: "—"}
+	}
+	value := float64(numerator) * float64(scale) / float64(denominator)
+	switch style {
+	case "percent":
+		return ratioValue{Value: math.Round(value*10000) / 10000, Display: fmt.Sprintf("%d%%", int64(math.Round(value*100)))}
+	case "multiple":
+		rounded := int64(math.Round(value * 100))
+		sign := ""
+		if rounded < 0 {
+			sign = "-"
+		}
+		return ratioValue{Value: float64(rounded) / 100, Display: fmt.Sprintf("%s%s.%02d×", sign, formatThousands(abs64(rounded)/100), abs64(rounded)%100)}
+	default:
+		days := int64(math.Round(value))
+		unit := "days"
+		if days == 1 {
+			unit = "day"
+		}
+		return ratioValue{Value: days, Display: fmt.Sprintf("%d %s", days, unit)}
+	}
 }
 
 func accountTypeTotal(app core.App, company *core.Record, accountType string, start, end time.Time) (int64, error) {
@@ -448,8 +506,8 @@ func accountTypeTotal(app core.App, company *core.Record, accountType string, st
 			THEN journal_lines.debit_cents - journal_lines.credit_cents
 			ELSE journal_lines.credit_cents - journal_lines.debit_cents END), 0)
 		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
+		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry AND journal_entries.company = journal_lines.company
+		JOIN accounts ON accounts.id = journal_lines.account AND accounts.company = journal_lines.company
 		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
 		  AND journal_entries.is_posted = 1
 		  AND accounts.type = {:type}
@@ -468,8 +526,8 @@ func accountSubtypeTotal(app core.App, company *core.Record, subtype string, sta
 			THEN journal_lines.debit_cents - journal_lines.credit_cents
 			ELSE journal_lines.credit_cents - journal_lines.debit_cents END), 0)
 		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
+		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry AND journal_entries.company = journal_lines.company
+		JOIN accounts ON accounts.id = journal_lines.account AND accounts.company = journal_lines.company
 		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
 		  AND journal_entries.is_posted = 1
 		  AND accounts.subtype = {:subtype}
@@ -491,57 +549,16 @@ func accountSubtypeCumulative(app core.App, company *core.Record, subtypes []str
 	}
 	var total int64
 	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(journal_lines.debit_cents - journal_lines.credit_cents), 0)
+		SELECT COALESCE(SUM(CASE WHEN accounts.normal_balance = 'debit'
+			THEN journal_lines.debit_cents - journal_lines.credit_cents
+			ELSE journal_lines.credit_cents - journal_lines.debit_cents END), 0)
 		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
+		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry AND journal_entries.company = journal_lines.company
+		JOIN accounts ON accounts.id = journal_lines.account AND accounts.company = journal_lines.company
 		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
 		  AND journal_entries.is_posted = 1
 		  AND accounts.subtype IN (` + strings.Join(placeholders, ",") + `)
 		  AND journal_lines.entry_date <= {:as_of}
 	`).Bind(params).Row(&total)
-	return total, err
-}
-
-func accountTypeCumulative(app core.App, company *core.Record, accountType string, asOf time.Time) (int64, error) {
-	var total int64
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(CASE WHEN accounts.normal_balance = 'debit'
-			THEN journal_lines.debit_cents - journal_lines.credit_cents
-			ELSE journal_lines.credit_cents - journal_lines.debit_cents END), 0)
-		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
-		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
-		  AND journal_entries.is_posted = 1
-		  AND accounts.type = {:type} AND journal_lines.entry_date <= {:as_of}
-	`).Bind(dbx.Params{"company": company.Id, "type": accountType, "as_of": asOf.Format(time.DateOnly)}).Row(&total)
-	return total, err
-}
-
-func accountTypeCumulativeExcluding(app core.App, company *core.Record, accountType string, excludedSubtypes []string, asOf time.Time) (int64, error) {
-	placeholders := make([]string, len(excludedSubtypes))
-	params := dbx.Params{"company": company.Id, "type": accountType, "as_of": asOf.Format(time.DateOnly)}
-	for index, subtype := range excludedSubtypes {
-		key := fmt.Sprintf("excluded%d", index)
-		placeholders[index] = "{:" + key + "}"
-		params[key] = subtype
-	}
-	clause := ""
-	if len(placeholders) > 0 {
-		clause = " AND accounts.subtype NOT IN (" + strings.Join(placeholders, ",") + ")"
-	}
-	var total int64
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(CASE WHEN accounts.normal_balance = 'debit'
-			THEN journal_lines.debit_cents - journal_lines.credit_cents
-			ELSE journal_lines.credit_cents - journal_lines.debit_cents END), 0)
-		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
-		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
-		  AND journal_entries.is_posted = 1
-		  AND accounts.type = {:type} AND journal_lines.entry_date <= {:as_of}` + clause,
-	).Bind(params).Row(&total)
 	return total, err
 }

@@ -858,7 +858,9 @@ async function recalculate(): Promise<void> {
             >
               <option value="">{{ t('payrollFilterAll') }}</option>
               <option value="draft">{{ t('payrollStatusDraft') }}</option>
+              <option value="calculated">{{ t('payrollStatusCalculated') }}</option>
               <option value="posted">{{ t('payrollStatusPosted') }}</option>
+              <option value="paid">{{ t('payrollStatusPaid') }}</option>
               <option value="voided">{{ t('payrollStatusVoided') }}</option>
             </select>
           </div>

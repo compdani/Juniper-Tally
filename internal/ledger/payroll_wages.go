@@ -33,7 +33,13 @@ func payrollWageJournalLines(app core.App, item *core.Record, earnings []Payroll
 	}
 
 	order := []int64{accountID}
-	byAccount := map[int64]Cents{accountID: Cents(item.GetInt64("gross_cents"))}
+	// The stored cash and deductions reconstruct journal wages for both
+	// historical calculations and runs with reportable gross.
+	cash, err := Cents(item.GetInt64("net_pay_cents")).Add(Cents(item.GetInt64("employee_deductions_cents")))
+	if err != nil {
+		return nil, err
+	}
+	byAccount := map[int64]Cents{accountID: cash}
 	for _, earning := range earnings {
 		if earning.BasesOnly || earning.ExpenseAccountID == 0 || earning.ExpenseAccountID == accountID || earning.AmountCents == 0 {
 			continue

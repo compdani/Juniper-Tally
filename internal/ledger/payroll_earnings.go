@@ -172,26 +172,37 @@ func resolvePayrollManualEarnings(app core.App, company, profile *core.Record, i
 		default:
 			return nil, fmt.Errorf("%w: invalid manual earning calculation kind", ErrInvalidDocument)
 		}
-		wage := !spec.reimbursement
-		if policy != nil && !policy.GetBool("paid") {
+		pulledNonHourly := input.Source == PullTimeEntriesSource && profile.GetString("pay_type") != "hourly"
+		taxable := !spec.reimbursement
+		switch {
+		case policy != nil:
+			taxable = policy.GetBool("paid") && !pulledNonHourly
+		case input.Code == "stat_holiday" && pulledNonHourly:
+			taxable = false
+			input.ExpenseAccountID = 0
+		}
+		if !taxable && (policy != nil || input.Code == "stat_holiday") {
 			input.AmountCents = 0
 		}
-		lines = append(lines, PayrollManualEarning{PayrollManualEarningInput: input, Taxable: wage})
+		lines = append(lines, PayrollManualEarning{PayrollManualEarningInput: input, Taxable: taxable})
 	}
 	return lines, nil
 }
 
-func payrollEarningsBases(regular int64, lines []PayrollManualEarning) (gross, taxable int64) {
-	gross, taxable = regular, regular
+func payrollEarningsTotals(regular int64, lines []PayrollManualEarning) (gross, cash, taxable int64) {
+	gross, cash, taxable = regular, regular, regular
 	for _, line := range lines {
 		if !line.BasesOnly {
-			gross += int64(line.AmountCents)
+			cash += int64(line.AmountCents)
+			if !line.NetPayOnly {
+				gross += int64(line.AmountCents)
+			}
 		}
-		if line.Taxable {
+		if line.Taxable && !line.NetPayOnly {
 			taxable += int64(line.AmountCents)
 		}
 	}
-	return gross, taxable
+	return gross, cash, taxable
 }
 
 func bankedOvertimeEarning(profile *core.Record, input PayrollManualEarningInput) (PayrollManualEarning, error) {

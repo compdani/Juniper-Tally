@@ -327,7 +327,16 @@ describe('PayRunsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
-    await wrapper.get('[data-testid="run-status-filter"]').setValue('posted')
+    const filter = wrapper.get('[data-testid="run-status-filter"]')
+    expect(filter.findAll('option').map((option) => option.attributes('value'))).toEqual([
+      '', 'draft', 'calculated', 'posted', 'paid', 'voided',
+    ])
+    for (const status of ['calculated', 'paid']) {
+      await filter.setValue(status)
+      await flushPromises()
+      expect(fake.listPayRuns).toHaveBeenLastCalledWith('acme', { status, page: 1, per_page: 25 })
+    }
+    await filter.setValue('posted')
     await flushPromises()
     expect(fake.listPayRuns).toHaveBeenLastCalledWith('acme', { status: 'posted', page: 1, per_page: 25 })
     expect(wrapper.find('[data-testid="pay-run-row-1"]').exists()).toBe(false)

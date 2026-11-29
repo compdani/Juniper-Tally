@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { formatCents } from '@/accounting/api'
+import { formatCents, parseDecimalToCents } from '@/accounting/api'
 import { documentsApi } from '@/documents/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { filterLabel, reportFilter } from '@/reports/filters'
 import {
   reportDrill, reportKey, reportMessage, staffReportApi,
-  type ReportCell, type ReportDefinition, type ReportQuery, type ReportTable, type StaffReport, type StaffReportApi,
+  type DeferralOptions, type ReportActionOption, type ReportCell, type ReportDefinition, type ReportQuery, type ReportTable, type StaffReport, type StaffReportApi,
 } from '@/reports/staff'
 
 const props = defineProps<{ report?: string; api?: StaffReportApi }>()
@@ -31,6 +31,133 @@ const reconciling = ref(false)
 const reconciliationStatus = ref('')
 let identified = ''
 let exportRequest: AbortController | undefined
+
+const assigning = ref(false)
+const selectedLines = ref<number[]>([])
+const customerSearch = ref('')
+const customerOptions = ref<ReportActionOption[]>([])
+const customer = ref<number>()
+const reportStatus = ref('')
+const unattributed = computed(() => key.value === 'reports.unattributed-ar')
+const arLines = computed(() => result.value?.tables.find((table) => table.key === 'lines')?.rows ?? [])
+const selectedTotal = computed(() => arLines.value.reduce((total, row) =>
+  selectedLines.value.includes(Number(row.values.id))
+    ? total + Number(row.values.debit_cents) - Number(row.values.credit_cents)
+    : total, 0))
+
+const deferral = ref<DeferralOptions>()
+const deferralDialog = ref<HTMLDialogElement>()
+const deferralBusy = ref(false)
+const deferralWarning = computed(() => {
+  const warning = deferral.value?.warn_date
+  return warning && deferralForm.value.date && deferralForm.value.date <= warning
+})
+
+const deferralForm = ref({ liability_id: 0, revenue_id: 0, date: '', amount: '', memo: '', confirm_warnings: false })
+let deferralRequestKey = ''
+let deferralPayload = ''
+
+watch([company, unattributed, customerSearch], async ([slug, enabled, q], _, onCleanup) => {
+  customerOptions.value = []
+  customer.value = undefined
+  if (!enabled) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const options = await api.customers(slug, q, request.signal)
+    if (!request.signal.aborted) customerOptions.value = options
+  } catch (err) {
+    if (!request.signal.aborted) fileError.value = reportMessage(err)
+  }
+}, { immediate: true })
+
+function printQuery(): ReportQuery {
+  const query = currentQuery()
+  if (key.value === 'reports.sales-tax') {
+    delete query.agency
+    delete query.bucket
+  }
+  return query
+}
+
+async function assignAR(): Promise<void> {
+  if (assigning.value || !customer.value || !selectedLines.value.length) return
+  const path = route.fullPath
+  assigning.value = true
+  reportStatus.value = ''
+  fileError.value = ''
+  try {
+    const { updated } = await api.assignAR(company.value, customer.value, selectedLines.value)
+    if (route.fullPath !== path) return
+    selectedLines.value = []
+    customer.value = undefined
+    customerSearch.value = ''
+    reportStatus.value = `Attributed ${updated} ${updated === 1 ? 'line' : 'lines'}.`
+    await refreshReport(path)
+  } catch (err) {
+    if (route.fullPath === path) fileError.value = reportMessage(err)
+  } finally {
+    assigning.value = false
+  }
+}
+
+async function refreshReport(path: string): Promise<void> {
+  const next = await api.run(company.value, key.value, currentQuery())
+  if (route.fullPath === path) result.value = next
+}
+
+async function openDeferral(): Promise<void> {
+  if (deferralBusy.value) return
+  const path = route.fullPath
+  fileError.value = ''
+  deferralBusy.value = true
+  try {
+    const options = await api.deferralOptions(company.value)
+    if (route.fullPath !== path) return
+    const choose = (items: ReportActionOption[], code: string) =>
+      items.find((option) => option.code === code)?.id ?? items[0]?.id ?? 0
+    deferral.value = options
+    deferralForm.value = { liability_id: choose(options.liabilities, '2500'), revenue_id: choose(options.revenues, '4100'), date: options.date, amount: '', memo: '', confirm_warnings: false }
+    deferralRequestKey = ''
+    deferralPayload = ''
+    deferralDialog.value?.showModal()
+  } catch (err) {
+    if (route.fullPath === path) fileError.value = reportMessage(err)
+  } finally {
+    deferralBusy.value = false
+  }
+}
+
+async function recognizeDeferred(): Promise<void> {
+  if (deferralBusy.value) return
+  const { amount, confirm_warnings, ...fields } = deferralForm.value
+  const amount_cents = parseDecimalToCents(amount)
+  if (amount_cents === null || amount_cents <= 0) {
+    fileError.value = 'Enter a positive amount with up to two decimal places.'
+    return
+  }
+  const path = route.fullPath
+  const input = { ...fields, amount_cents, confirm_warnings: Boolean(deferralWarning.value && confirm_warnings) }
+  const payload = JSON.stringify(input)
+  if (payload !== deferralPayload) {
+    deferralRequestKey = crypto.randomUUID()
+    deferralPayload = payload
+  }
+  deferralBusy.value = true
+  fileError.value = ''
+  reportStatus.value = ''
+  try {
+    await api.recognizeDeferred(company.value, { ...input, idempotency_key: deferralRequestKey })
+    if (route.fullPath !== path) return
+    deferralDialog.value?.close()
+    reportStatus.value = 'Deferred contribution recognized.'
+    await refreshReport(path)
+  } catch (err) {
+    if (route.fullPath === path) fileError.value = reportMessage(err)
+  } finally {
+    deferralBusy.value = false
+  }
+}
 
 const fixed: Record<string, string> = { 'reports.sales-by-rep-detail': 'rep', 'reports.contact-statement': 'contact', 'reports.inventory-movement': 'item' }
 const fields = computed(() => (definition.value?.parameters ?? []).filter((name) => {
@@ -60,6 +187,9 @@ watch(() => [route.fullPath, key.value] as const, async (_, __, onCleanup) => {
   error.value = ''
   fileError.value = ''
   reconciliationStatus.value = ''
+  reportStatus.value = ''
+  selectedLines.value = []
+  deferralDialog.value?.close()
   const query = currentQuery()
   form.value = { ...query }
   const slug = company.value
@@ -210,6 +340,10 @@ function totalText(key: string, value: ReportCell) {
         </p>
       </div>
       <div v-if="result" class="flex flex-wrap gap-2">
+        <button v-if="definition?.recognize_deferred" type="button" :disabled="deferralBusy"
+          class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="openDeferral">
+          Recognize deferred contribution
+        </button>
         <button v-if="key === 'reports.audit-log'" type="button" :disabled="verifying"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" data-testid="verify-chain" @click="verifyChain">
           Verify chain
@@ -229,9 +363,14 @@ function totalText(key: string, value: ReportCell) {
         </button>
         <RouterLink
           v-if="definition?.printable"
-          :to="{ name: 'report-print', params: { company, reportKey: key }, query: route.query }"
+          :to="{ name: 'report-print', params: { company, reportKey: key }, query: printQuery() }"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm"
         >Print PDF</RouterLink>
+        <RouterLink
+          v-if="key === 'reports.sales-tax' && result.parameters.bucket"
+          :to="{ name: 'report-print', params: { company, reportKey: key }, query: currentQuery() }"
+          class="rounded-md border border-border bg-card px-3 py-2 text-sm"
+        >Print tax detail PDF</RouterLink>
         <RouterLink
           v-if="['reports.income-statement', 'reports.balance-sheet', 'reports.cash-flow'].includes(key)"
           :to="`/${company}/reports/${key.replace('reports.', '')}/sections`"
@@ -261,6 +400,52 @@ function totalText(key: string, value: ReportCell) {
       <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Run report</button>
     </form>
 
+    <dialog ref="deferralDialog" class="mx-auto my-auto max-w-md rounded-lg border border-border bg-card p-6 text-foreground backdrop:bg-black/50">
+      <form v-if="deferral" class="grid gap-4" @submit.prevent="recognizeDeferred">
+        <h2 class="text-lg font-semibold">Recognize deferred contribution</h2>
+        <label class="grid gap-1">Deferred liability
+          <select v-model="deferralForm.liability_id" required class="rounded border border-border bg-background p-2">
+            <option v-for="item in deferral.liabilities" :key="item.id" :value="item.id">{{ item.code }} {{ item.label }}</option>
+          </select>
+        </label>
+        <label class="grid gap-1">Recognize into revenue
+          <select v-model="deferralForm.revenue_id" required class="rounded border border-border bg-background p-2">
+            <option v-for="item in deferral.revenues" :key="item.id" :value="item.id">{{ item.code }} {{ item.label }}</option>
+          </select>
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="grid gap-1">Amount<input v-model="deferralForm.amount" required inputmode="decimal" class="min-w-0 rounded border border-border bg-background p-2"></label>
+          <label class="grid gap-1">Date<input v-model="deferralForm.date" required type="date" @change="deferralForm.confirm_warnings = false" class="min-w-0 rounded border border-border bg-background p-2"></label>
+        </div>
+        <label class="grid gap-1">Memo<input v-model="deferralForm.memo" maxlength="255" class="rounded border border-border bg-background p-2"></label>
+        <label v-if="deferralWarning" class="flex items-start gap-2">
+          <input v-model="deferralForm.confirm_warnings" type="checkbox" required class="mt-1">
+          Confirm posting on or before {{ deferral.warn_date }}.
+        </label>
+        <Notice kind="error" :message="fileError" />
+        <div class="flex justify-end gap-2">
+          <button type="button" class="rounded border border-border px-3 py-2" :disabled="deferralBusy" @click="deferralDialog?.close()">Cancel</button>
+          <button type="submit" class="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" :disabled="deferralBusy">Recognize</button>
+        </div>
+      </form>
+    </dialog>
+
+    <form v-if="unattributed && arLines.length" class="mt-5 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4" @submit.prevent="assignAR">
+      <button type="button" class="rounded border border-border px-3 py-2" @click="selectedLines = arLines.map(row => Number(row.values.id))">Select all</button>
+      <button type="button" class="rounded border border-border px-3 py-2" @click="selectedLines = []">Clear selection</button>
+      <label class="grid gap-1">Find customer<input v-model="customerSearch" class="rounded border border-border bg-background p-2"></label>
+      <label class="grid gap-1">Customer
+        <select v-model="customer" class="rounded border border-border bg-background p-2">
+          <option :value="undefined">Choose a customer</option>
+          <option v-for="option in customerOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+        </select>
+      </label>
+      <button type="submit" :disabled="assigning || !customer || !selectedLines.length"
+        class="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50">Assign to customer</button>
+      <span>Selected total {{ formatCents(selectedTotal) }}</span>
+    </form>
+
+    <Notice v-if="reportStatus" class="mt-4" kind="status" :message="reportStatus" />
     <Notice v-if="reconciliationStatus" class="mt-4" kind="status" :message="reconciliationStatus" />
     <Notice class="mt-4" kind="error" :message="error || fileError" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading report…</p>
@@ -271,12 +456,16 @@ function totalText(key: string, value: ReportCell) {
         <table class="min-w-full whitespace-nowrap text-sm" :aria-label="table.label || filterLabel(table.key)">
           <thead class="bg-muted text-left">
             <tr>
+              <th v-if="unattributed" scope="col" class="px-3 py-2">Select</th>
               <th v-for="column in table.columns" :key="column.key" scope="col" class="px-3 py-2 font-medium"
                 :class="{ 'text-right': column.type === 'cents' }">{{ column.label }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="(row, index) in table.rows" :key="index">
+              <td v-if="unattributed" class="px-3 py-2">
+                <input v-model="selectedLines" type="checkbox" :value="Number(row.values.id)" :aria-label="`Select line ${row.values.id}`">
+              </td>
               <td v-for="column in table.columns" :key="column.key" class="px-3 py-2"
                 :class="{ 'text-right tabular-nums': column.type === 'cents' }">
                 <RouterLink
@@ -288,7 +477,7 @@ function totalText(key: string, value: ReportCell) {
               </td>
             </tr>
             <tr v-if="table.rows.length === 0">
-              <td :colspan="table.columns.length" class="px-3 py-4 text-muted-foreground">No matching records.</td>
+              <td :colspan="table.columns.length + (unattributed ? 1 : 0)" class="px-3 py-4 text-muted-foreground">No matching records.</td>
             </tr>
           </tbody>
           <tfoot v-if="table.columns.some((column) => table.totals?.[column.key] !== undefined)" class="border-t border-border bg-muted font-medium">

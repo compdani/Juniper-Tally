@@ -929,25 +929,25 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 		}
 		recurringEarnings = append(recurringEarnings, extras.Earnings...)
 		allEarnings = append(allEarnings, extras.Earnings...)
-		gross, taxable := payrollEarningsBases(regular+vacPay, allEarnings)
+		gross, cash, taxable := payrollEarningsTotals(regular+vacPay, allEarnings)
 		ytd, err := payrollYTD(txApp, runRec, prof)
 		if err != nil {
 			return err
 		}
 
 		tax, err := s.taxCalculator.Calculate(payroll.TaxInput{
-			PayDate: string(payDate), PayPeriodsPerYear: periods, GrossCents: gross,
+			PayDate: string(payDate), PayPeriodsPerYear: periods, GrossCents: cash,
 			TaxableCents: max(0, taxable-extras.PreTax), YTD: ytd.PayrollYTDAmounts,
 		})
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
 		}
-		if tax.WithheldCents < 0 || tax.EmployerCents < 0 || gross < 0 || extras.Voluntary > gross ||
-			tax.WithheldCents > gross-extras.Voluntary {
+		if tax.WithheldCents < 0 || tax.EmployerCents < 0 || gross < 0 || cash < 0 || extras.Voluntary > cash ||
+			tax.WithheldCents > cash-extras.Voluntary {
 			return fmt.Errorf("%w: payroll deductions exceed earnings or tax is invalid", ErrInvalidDocument)
 		}
 		deductions := extras.Voluntary + tax.WithheldCents
-		net := gross - deductions
+		net := cash - deductions
 		employer := extras.EmployerCost + tax.EmployerCents
 		itemPubID, err := NextSequence(txApp, "pay_run_items.public_id")
 		if err != nil {

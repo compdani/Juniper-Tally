@@ -1,11 +1,15 @@
 package postingtest
 
 import (
+	"encoding/json"
+	"net/http"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/web"
 )
 
 func TestPayRunPostsAndVoidsTheCalculatedWageSnapshot(t *testing.T) {
@@ -128,5 +132,58 @@ func TestPayRunPostsAndVoidsTheCalculatedWageSnapshot(t *testing.T) {
 	}
 	if got := legs(true); !reflect.DeepEqual(got, expected) {
 		t.Fatalf("reversing wage legs = %#v, want %#v", got, expected)
+	}
+}
+
+func TestPayRunListAndDetailReportGrossWithoutReimbursements(t *testing.T) {
+	env := newParityEnv(t)
+	actor := payrollReviewStaff(t, env)
+	env.account(60, "6200", "Wages", "expense", "expense", "debit")
+	env.account(61, "2440", "Net pay clearing", "liability", "current_liability", "credit")
+	reimbursement := env.account(62, "6250", "Reimbursed expenses", "expense", "expense", "debit")
+	profile := ledger.EmployeePayrollProfileInput{
+		ContactID: env.employee.GetInt64("public_id"), PayType: "salary", PayFrequency: "biweekly",
+		RateCents: 2600000, Active: true,
+	}
+	if _, err := env.service.SaveEmployeePayrollProfile(t.Context(), actor, env.company.Id, profile); err != nil {
+		t.Fatal(err)
+	}
+	netOnly := true
+	if err := env.service.SetPayrollRecurringItems(t.Context(), actor, env.company.Id, profile.ContactID, []ledger.PayrollRecurringItem{{
+		Kind: "earning", Code: "reimbursement", Name: "Reimbursement", AmountCents: 15000,
+		ExpenseAccountID: reimbursement.GetInt64("public_id"), NetPayOnly: &netOnly, Active: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := env.service.CreateAndCalculatePayRun(t.Context(), actor, env.company.Id, ledger.PayRunInput{
+		PayFrequency: "biweekly", PeriodStart: "2026-03-01", PeriodEnd: "2026-03-14", PayDate: "2026-03-15",
+		Items: []ledger.PayRunLineInput{{ContactID: profile.ContactID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.GrossCents != 100000 || run.NetCents != 115000 {
+		t.Fatalf("calculated gross/net = %d/%d", run.GrossCents, run.NetCents)
+	}
+	listRes := env.do(http.MethodGet, web.APIPrefix+"/companies/parity-co/payroll/pay-runs", "", env.payrollTok, http.StatusOK)
+	var list struct {
+		Items []struct {
+			ID         int64 `json:"id"`
+			GrossCents int64 `json:"gross_cents"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(listRes.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].ID != run.ID || list.Items[0].GrossCents != 100000 {
+		t.Fatalf("pay run list = %+v", list.Items)
+	}
+	detailRes := env.do(http.MethodGet, web.APIPrefix+"/companies/parity-co/payroll/pay-runs/"+strconv.FormatInt(run.ID, 10), "", env.payrollTok, http.StatusOK)
+	var detail ledger.PayRunResult
+	if err := json.Unmarshal(detailRes.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.GrossCents != 100000 || detail.NetCents != 115000 || detail.Items[0].GrossCents != 100000 {
+		t.Fatalf("pay run detail = %+v", detail)
 	}
 }

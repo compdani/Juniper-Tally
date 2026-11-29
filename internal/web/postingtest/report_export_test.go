@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/web"
@@ -154,4 +156,88 @@ func TestStaffReportViewerProjectsLegacyAndDetailReports(t *testing.T) {
 	}
 	env.get(t, "/view/reports.balance-sheet/export/xlsx?as_of=2025-12-31", http.StatusOK)
 	env.get(t, "/view/reports.statement-of-operations/definition", http.StatusForbidden)
+}
+
+func TestPagePDFsAndPackageAllowlist(t *testing.T) {
+	env := newReportTest(t)
+	env.company.Set("features_payroll", true)
+	env.company.Set("organization_type", "non_profit")
+	env.company.Set("features_membership", true)
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+
+	pages := strings.Fields(`
+		reports.account-list reports.ap-aging reports.ar-aging reports.balance-sheet reports.cash-flow reports.cash-on-hand
+		reports.contact-statement reports.customer-contact-list reports.form-1099 reports.income-statement reports.membership-roster
+		reports.open-bills reports.open-invoices reports.purchases-by-item reports.purchases-by-vendor reports.sales-by-customer
+		reports.sales-by-item reports.sales-by-rep reports.sales-tax reports.statement-of-changes-in-net-assets
+		reports.statement-of-financial-position reports.statement-of-operations reports.transactions reports.trial-balance
+		reports.vendor-activity reports.vendor-contact-list payroll.reports.register
+	`)
+	packages := strings.Fields(`
+		reports.income-statement reports.balance-sheet reports.cash-flow reports.trial-balance reports.ar-aging reports.ap-aging
+		reports.transactions reports.account-list reports.cash-on-hand reports.customer-contact-list reports.vendor-contact-list reports.membership-roster
+	`)
+	for key := range reporting.StaffBuilders(access.New()) {
+		if got, want := reporting.PagePrintable(key), slices.Contains(pages, key); got != want {
+			t.Errorf("page PDF eligibility for %s = %v, want %v", key, got, want)
+		}
+		if got, want := reporting.Printable(key), slices.Contains(packages, key); got != want {
+			t.Errorf("package PDF eligibility for %s = %v, want %v", key, got, want)
+		}
+	}
+	checkPDF := func(path, filename string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, web.APIPrefix+path, nil)
+		req.Header.Set("Authorization", "Bearer "+env.token)
+		res := httptest.NewRecorder()
+		env.handler.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s = %d, want %d: %s", path, res.Code, want, res.Body)
+		}
+		if want == http.StatusOK && (!bytes.HasPrefix(res.Body.Bytes(), []byte("%PDF")) ||
+			!strings.Contains(res.Header().Get("Content-Disposition"), filename)) {
+			t.Fatalf("%s: invalid PDF or filename: %v", path, res.Header())
+		}
+	}
+	const route = "/companies/report-fixture/reports/print/"
+	reportActionContact(t, env, 1, "Statement Customer", true)
+	tax := reportActionAccount(t, env, 1, "2200", "liability", "tax_payable", "credit")
+	saveJournalRouteRecord(t, env.app, ledger.CollectionTaxAgencies, map[string]any{
+		"company": env.company.Id, "public_id": 1, "name": "Tax agency", "liability_account": tax.Id, "is_active": true,
+	})
+	const period = "start=2025-01-01&end=2025-02-28"
+	for _, key := range pages {
+		if key == "payroll.reports.register" {
+			continue
+		}
+		query := period
+		filename := ""
+		switch key {
+		case "reports.contact-statement":
+			query += "&contact=1&kind=ar"
+		case "reports.sales-by-customer":
+			filename = "sales-by-customer-2025-01-01-2025-02-28.pdf"
+		case "reports.form-1099":
+			query = "year=2025&all=1"
+			filename = "1099-summary-2025.pdf"
+		}
+		checkPDF(route+key+"?"+query, filename, http.StatusOK)
+	}
+	checkPDF(route+"reports.sales-tax?"+period+"&agency=1&bucket=collected", "sales-tax-collected-2025-01-01-2025-02-28.pdf", http.StatusOK)
+	checkPDF(route+"reports.sales-tax?"+period+"&agency=500&bucket=collected", "", http.StatusNotFound)
+	register := "payroll.reports.register?from=2025-01-01&to=2025-02-28"
+	env.member.Set("role", auth.RoleCustom)
+	env.member.Set("sections", []string{string(auth.SectionReports)})
+	if err := env.app.Save(env.member); err != nil {
+		t.Fatal(err)
+	}
+	checkPDF(route+register, "", http.StatusForbidden)
+	env.member.Set("sections", []string{string(auth.SectionPayroll)})
+	if err := env.app.Save(env.member); err != nil {
+		t.Fatal(err)
+	}
+	checkPDF(route+register, "payroll-register-2025-01-01-to-2025-02-28.pdf", http.StatusOK)
+	checkPDF("/companies/not-this-company/reports/print/"+register, "", http.StatusNotFound)
 }

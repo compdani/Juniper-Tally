@@ -9,6 +9,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
 )
 
 //go:generate sh -c "php ../../migration/oracles/bin/export-report-catalog.php > catalog.json"
@@ -35,9 +36,10 @@ type Category struct {
 }
 
 type ViewDefinition struct {
-	Label      string   `json:"label"`
-	Parameters []string `json:"parameters"`
-	Printable  bool     `json:"printable"`
+	Label             string   `json:"label"`
+	Parameters        []string `json:"parameters"`
+	Printable         bool     `json:"printable"`
+	RecognizeDeferred bool     `json:"recognize_deferred,omitempty"`
 }
 
 func DescribeView(key string, company *core.Record) ViewDefinition {
@@ -65,7 +67,8 @@ func DescribeView(key string, company *core.Record) ViewDefinition {
 			return false
 		}
 	})
-	return ViewDefinition{Label: label, Parameters: parameters, Printable: Printable(key)}
+	return ViewDefinition{Label: label, Parameters: parameters, Printable: PagePrintable(key),
+		RecognizeDeferred: key == "reports.statement-of-operations" && ledger.CanRecognizeDeferredContribution(company)}
 }
 
 var catalog = loadCatalog()

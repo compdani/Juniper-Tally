@@ -31,6 +31,7 @@ export interface ReportDefinition {
   label: string
   parameters: string[]
   printable: boolean
+  recognize_deferred?: boolean
 }
 
 export type ReportCell = string | number | boolean | string[] | null
@@ -66,6 +67,7 @@ export interface StaffReport {
     start?: string
     end?: string
     as_of?: string
+    bucket?: string
     page?: number
     per_page?: number
     prior?: { start?: string; end?: string; as_of?: string }
@@ -80,7 +82,15 @@ export interface ReportFile {
 
 export type ReportQuery = Record<string, string>
 
+export type ReportActionOption = { id: number; label: string; code?: string }
+export type DeferralOptions = { date: string; warn_date?: string; liabilities: ReportActionOption[]; revenues: ReportActionOption[] }
+export type DeferredContribution = { liability_id: number; revenue_id: number; date: string; amount_cents: number; memo: string; idempotency_key: string; confirm_warnings?: boolean }
+
 export interface StaffReportApi {
+  customers(company: string, q: string, signal?: AbortSignal): Promise<ReportActionOption[]>
+  assignAR(company: string, customer: number, lines: number[]): Promise<{ updated: number }>
+  deferralOptions(company: string): Promise<DeferralOptions>
+  recognizeDeferred(company: string, input: DeferredContribution): Promise<unknown>
   catalog(company: string, signal?: AbortSignal): Promise<{ categories: ReportCategory[] }>
   definition(company: string, key: string, signal?: AbortSignal): Promise<ReportDefinition>
   run(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
@@ -97,14 +107,17 @@ export function createStaffReportApi(
   const base = (company: string) => `/api/lineledger/companies/${encodeURIComponent(company)}/reports`
   const runPath = (company: string, key: string) => `${base(company)}/view/${encodeURIComponent(key)}`
 
-  async function request(path: string, query: ReportQuery, accept: string, signal?: AbortSignal): Promise<Response> {
+  async function request(path: string, query: ReportQuery, accept: string, signal?: AbortSignal, body?: object): Promise<Response> {
     const params = new URLSearchParams(query).toString()
     const headers = new Headers({ Accept: accept })
     const bearer = token()
     if (bearer) headers.set('Authorization', `Bearer ${bearer}`)
     let response: Response
     try {
-      response = await fetchImpl(params ? `${path}?${params}` : path, { headers, signal })
+      if (body) headers.set('Content-Type', 'application/json')
+      response = await fetchImpl(params ? `${path}?${params}` : path, {
+        headers, signal, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      })
     } catch (error) {
       if (signal?.aborted) throw error
       throw new ReportsApiError(0, 'Could not reach LineLedger.')
@@ -127,7 +140,14 @@ export function createStaffReportApi(
     return { blob: await response.blob(), name }
   }
 
+  const deferredPath = (company: string) => `${base(company)}/statement-of-operations/recognize-deferred`
   return {
+    customers: (company, q, signal) => json(`${base(company)}/unattributed-ar/customers`, { q }, signal),
+    assignAR: async (company, customer, lines) =>
+      (await request(`${base(company)}/unattributed-ar/assign`, {}, 'application/json', undefined, { customer_id: customer, line_ids: lines })).json(),
+    deferralOptions: (company) => json(deferredPath(company), {}),
+    recognizeDeferred: async (company, input) =>
+      (await request(deferredPath(company), {}, 'application/json', undefined, input)).json(),
     catalog: (company, signal) => json(base(company), {}, signal),
     definition: (company, key, signal) => json(`${runPath(company, key)}/definition`, {}, signal),
     run: (company, key, query, signal) => json(runPath(company, key), query, signal),
@@ -168,7 +188,7 @@ export function reportDrill(company: string, drill?: Drill): { path: string; que
   if (/^journal-entries\/\d+$/.test(destination)) {
     return { path: `/${company}/accounting/${destination}`, query: drill.query }
   }
-  if (/^(reports\/[a-z0-9-]+(?:\/\d+)?|contacts\/\d+|inventory\/items\/\d+\/stock-history)$/.test(destination)) {
+  if (/^(reports\/[a-z0-9-]+(?:\/\d+)?|contacts\/\d+|sales-receipts\/\d+|inventory\/items\/\d+\/stock-history)$/.test(destination)) {
     return { path: `/${company}/${destination}`, query: drill.query }
   }
 }

@@ -49,42 +49,7 @@ func toHomeCents(company *core.Record, cents int64, currency, rate string) int64
 }
 
 func incomeTotal(app core.App, company *core.Record, start, end time.Time) (int64, error) {
-	var total int64
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(
-			CASE WHEN accounts.normal_balance = 'debit'
-				THEN journal_lines.debit_cents - journal_lines.credit_cents
-				ELSE journal_lines.credit_cents - journal_lines.debit_cents END
-		), 0)
-		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
-		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
-		  AND journal_entries.is_posted = 1
-		  AND accounts.type = 'income'
-		  AND journal_lines.entry_date >= {:start} AND journal_lines.entry_date <= {:end}
-	`).Bind(dbx.Params{
-		"company": company.Id, "start": start.Format(time.DateOnly), "end": end.Format(time.DateOnly),
-	}).Row(&total)
-	return total, err
-}
-
-func incomeTotalAsOf(app core.App, company *core.Record, asOf time.Time) (int64, error) {
-	var total int64
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(
-			CASE WHEN accounts.normal_balance = 'debit'
-				THEN journal_lines.debit_cents - journal_lines.credit_cents
-				ELSE journal_lines.credit_cents - journal_lines.debit_cents END
-		), 0)
-		FROM journal_lines
-		JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry
-		JOIN accounts ON accounts.id = journal_lines.account
-		WHERE journal_lines.company = {:company} AND journal_lines.is_posted = 1
-		  AND journal_entries.is_posted = 1
-		  AND accounts.type = 'income' AND journal_lines.entry_date <= {:as_of}
-	`).Bind(dbx.Params{"company": company.Id, "as_of": asOf.Format(time.DateOnly)}).Row(&total)
-	return total, err
+	return accountTypeTotal(app, company, "income", start, end)
 }
 
 func moneyCTA(company *core.Record) *CTA {
@@ -519,13 +484,16 @@ func (recordRevenueMonth) Detect(app core.App, company *core.Record, today time.
 	for i := 0; i < windowMonths; i++ {
 		end := completedStart.AddDate(0, -i, 0)
 		end = time.Date(end.Year(), end.Month()+1, 0, 0, 0, 0, 0, today.Location())
-		value, err := incomeTotalAsOf(app, company, end)
+		value, err := incomeTotal(app, company, time.Time{}, end)
 		if err != nil {
 			return nil, err
 		}
 		cumulative[i] = value
 	}
-	preStart := incomeTotalAsOfPre(app, company, windowStart)
+	preStart, err := incomeTotal(app, company, time.Time{}, windowStart.AddDate(0, 0, -1))
+	if err != nil {
+		return nil, err
+	}
 	cumulative[windowMonths] = preStart
 	totals := make([]int64, windowMonths)
 	for i := 0; i < windowMonths; i++ {
@@ -565,11 +533,6 @@ func (recordRevenueMonth) Detect(app core.App, company *core.Record, today time.
 		Headline: fmt.Sprintf("%s was your best revenue month in %s", monthLabel, windowLabel),
 		Body:     fmt.Sprintf("You recorded %s in revenue — ahead of the previous best of %s. Nice momentum.", formatWhole(company, completed), formatWhole(company, previousBest)),
 	}}, nil
-}
-
-func incomeTotalAsOfPre(app core.App, company *core.Record, day time.Time) int64 {
-	total, _ := incomeTotalAsOf(app, company, day.AddDate(0, 0, -1))
-	return total
 }
 
 func monthDiff(from, to time.Time) int {
@@ -911,6 +874,8 @@ func (expenseCategoryShift) Detect(app core.App, company *core.Record, today tim
 
 // --- 12. cash trend ------------------------------------------------------
 
+var cashAccountSubtypes = []string{"bank", "undeposited_funds"}
+
 type cashTrend struct{}
 
 func (cashTrend) Key() string        { return "cash-trend-30d" }
@@ -920,33 +885,13 @@ func (cashTrend) CTA(c *core.Record) *CTA {
 }
 
 func (cashTrend) Detect(app core.App, company *core.Record, today time.Time) ([]Candidate, error) {
-	var accounts []struct {
-		ID     string `db:"id"`
-		Normal string `db:"normal_balance"`
-	}
-	err := app.DB().NewQuery(`
-		SELECT id, normal_balance FROM accounts
-		WHERE company = {:company} AND subtype IN ('bank', 'undeposited_funds')
-	`).Bind(bind(company)).All(&accounts)
+	current, err := accountSubtypeCumulative(app, company, cashAccountSubtypes, today)
 	if err != nil {
 		return nil, err
 	}
-	if len(accounts) == 0 {
-		return nil, nil
-	}
-	current, prior := int64(0), int64(0)
-	priorDay := today.AddDate(0, 0, -30)
-	for _, account := range accounts {
-		cur, err := balanceAsOf(app, account.ID, today)
-		if err != nil {
-			return nil, err
-		}
-		old, err := balanceAsOf(app, account.ID, priorDay)
-		if err != nil {
-			return nil, err
-		}
-		current += cur
-		prior += old
+	prior, err := accountSubtypeCumulative(app, company, cashAccountSubtypes, today.AddDate(0, 0, -30))
+	if err != nil {
+		return nil, err
 	}
 	if prior <= 0 {
 		return nil, nil
@@ -983,22 +928,6 @@ func (cashTrend) Detect(app core.App, company *core.Record, today time.Time) ([]
 		},
 		Headline: headline, Body: body,
 	}}, nil
-}
-
-func balanceAsOf(app core.App, accountID string, asOf time.Time) (int64, error) {
-	var row struct {
-		Debit  int64 `db:"debit"`
-		Credit int64 `db:"credit"`
-	}
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(debit_cents), 0) AS debit, COALESCE(SUM(credit_cents), 0) AS credit
-		FROM journal_lines
-		WHERE account = {:account} AND is_posted = 1 AND entry_date <= {:as_of}
-	`).Bind(dbx.Params{"account": accountID, "as_of": asOf.Format(time.DateOnly)}).One(&row)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
-	}
-	return row.Debit - row.Credit, nil
 }
 
 // --- 13. same month last year --------------------------------------------

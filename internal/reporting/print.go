@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,21 @@ func Printable(key string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// PagePrintable includes the standalone exportPdf actions on the US reports.
+func PagePrintable(key string) bool {
+	switch key {
+	case "reports.sales-by-customer", "reports.sales-by-item", "reports.sales-by-rep",
+		"reports.purchases-by-vendor", "reports.purchases-by-item", "reports.open-invoices",
+		"reports.open-bills", "reports.sales-tax", "reports.form-1099",
+		"reports.contact-statement", "reports.vendor-activity", "reports.statement-of-operations",
+		"reports.statement-of-financial-position", "reports.statement-of-changes-in-net-assets",
+		"payroll.reports.register":
+		return true
+	default:
+		return Printable(key)
 	}
 }
 
@@ -373,6 +389,8 @@ func printPeriod(report Result) string {
 	switch {
 	case p.AsOf != "":
 		return p.AsOf
+	case report.Key == "reports.form-1099" && p.Year != 0:
+		return strconv.Itoa(p.Year)
 	case p.Start != "":
 		return p.Start + " to " + p.End
 	default:

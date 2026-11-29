@@ -1570,3 +1570,7 @@ The sources, the review corrections and the differences that remain are in `migr
 ### Parity check 1 fixes: sales, customers, inventory (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-1.md`; each fix, its test and the review corrections are in `migration/lane-notes/parity-fixes-1.md`. Deposits can pick customer receipts, stock adjustments have Laravel's reasons and keep class and location, and inventory costs in the order and with the rounding Laravel uses.
+
+### Parity check 3 fixes: payroll, reports, insights (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-3.md`; each fix, its test and the review corrections are in `migration/lane-notes/parity-fixes-3.md`. Full checks passed on the merged code; the race run is shared with the 2A and 2B fixes and follows them. Auth change: the payroll register PDF needs the Payroll section; assigning unattributed A/R and recognizing deferred contributions need the Reports section, staff only, as in Laravel.

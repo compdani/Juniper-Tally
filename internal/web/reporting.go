@@ -110,6 +110,7 @@ func RegisterReportingRoutes(r *router.Router[*core.RequestEvent], policy *acces
 	}
 	registerReportViewRoutes(r, policy, engine, base)
 	registerReportPrintRoute(r, policy, engine, base)
+	registerReportActionRoutes(r, policy, base)
 	registerReportEmailRoutes(r, policy, engine, base)
 	registerSavedReportRoutes(r, policy, engine, base)
 	registerReportGroupRoutes(r, policy)

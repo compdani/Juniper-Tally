@@ -35,6 +35,10 @@ const result: StaffReport = {
 
 function fakeApi(): StaffReportApi {
   return {
+    customers: vi.fn(),
+    assignAR: vi.fn(),
+    deferralOptions: vi.fn(),
+    recognizeDeferred: vi.fn(),
     catalog: vi.fn().mockResolvedValue({ categories }),
     definition: vi.fn().mockResolvedValue({ label: 'Trial Balance', parameters: ['as_of', 'per', 'page'], printable: true }),
     run: vi.fn().mockResolvedValue(result),
@@ -108,6 +112,55 @@ describe('staff reports', () => {
     await wrapper.findAll('button').find((button) => button.text() === 'Export CSV')!.trigger('click')
     await flushPromises()
     expect(api.export).toHaveBeenCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, 'csv', expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+
+  it('assigns the selected unattributed AR lines and refreshes the filtered report', async () => {
+    const router = await routeTo('/acme/reports/unattributed-ar?q=opening')
+    const api = fakeApi()
+    const run = vi.fn().mockResolvedValue({
+      ...result, key: 'reports.unattributed-ar', tables: [{
+        key: 'lines', columns: [{ key: 'debit_cents', label: 'Debit', type: 'cents' }],
+        rows: [
+          { values: { id: 8, debit_cents: 50000, credit_cents: 0 } },
+          { values: { id: 9, debit_cents: 0, credit_cents: 10000 } },
+        ],
+      }],
+    })
+    api.run = run
+    api.customers = vi.fn().mockResolvedValue([{ id: 3, label: 'Local customer' }])
+    api.assignAR = vi.fn().mockResolvedValue({ updated: 2 })
+    const wrapper = mount(ReportViewer, {
+      props: { api, report: 'unattributed-ar' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    const button = (label: string) => wrapper.findAll('button').find((item) => item.text() === label)!
+    expect(button('Assign to customer').attributes('disabled')).toBeDefined()
+    await button('Select all').trigger('click')
+    expect(wrapper.text()).toContain('Selected total 400.00')
+    await button('Clear selection').trigger('click')
+    expect(wrapper.text()).toContain('Selected total 0.00')
+    await button('Select all').trigger('click')
+    await wrapper.get('select').setValue('3')
+    await wrapper.findAll('form').at(-1)!.trigger('submit')
+    await flushPromises()
+    expect(api.assignAR).toHaveBeenCalledWith('acme', 3, [8, 9])
+    expect(run).toHaveBeenLastCalledWith('acme', 'reports.unattributed-ar', { q: 'opening' })
+    expect(wrapper.text()).toContain('Attributed 2 lines.')
+    wrapper.unmount()
+  })
+
+  it('keeps the statement contact in its PDF link', async () => {
+    const router = await routeTo('/acme/reports/contact-statement/9?kind=ap&end=2025-03-31')
+    const wrapper = mount(ReportViewer, {
+      props: { api: fakeApi(), report: 'contact-statement' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    const link = wrapper.findAll('a').find((item) => item.text() === 'Print PDF')!
+    expect(link.attributes('href')).toContain('kind=ap')
+    expect(link.attributes('href')).toContain('contact=9')
     wrapper.unmount()
   })
 
