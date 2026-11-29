@@ -348,6 +348,10 @@ func TestCompanyCreationStoresIndustryChartSelectionAndSalesTax(t *testing.T) {
 	if company.GetString("industry") != "retail" || company.GetString("tax_number") != "WA-123" {
 		t.Fatalf("company industry/tax = %q/%q", company.GetString("industry"), company.GetString("tax_number"))
 	}
+	// Stored, because an archive without a method restores as FIFO.
+	if method := company.GetString("inventory_costing_method"); method != "weighted_average" {
+		t.Fatalf("new company costing method = %q", method)
+	}
 	settings := companySettingsBlock(t, &companyTestEnv{app: env.app}, companyID)
 	setup, _ := settings["setup"].(map[string]any)
 	if setup["charges_tax"] != false {

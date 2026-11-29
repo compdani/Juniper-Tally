@@ -2,6 +2,7 @@ package postingtest
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -454,7 +455,7 @@ func TestPortalStaffEnrollmentInvitationAndDocumentEmail(t *testing.T) {
 		"company": company.Id, "public_id": 8101, "contact": contact.Id, "invoice_no": "INV-8101",
 		"invoice_date": "2026-04-01", "due_date": "2026-04-30", "status": "posted",
 		"subtotal_cents": 5000, "tax_cents": 0, "total_cents": 5000, "amount_paid_cents": 0,
-		"reconciled_cents": 0, "memo": "April services",
+		"reconciled_cents": 0, "memo": "April services", "customer_po": "PO-COLUMNS",
 	})
 	saveJournalRouteRecord(t, env.app, "invoice_lines", map[string]any{
 		"company": company.Id, "invoice": invoiceRecord.Id, "public_id": 8102,
@@ -557,7 +558,7 @@ func TestPortalStaffEnrollmentInvitationAndDocumentEmail(t *testing.T) {
 	// The statement email attaches the PDF and links the live portal statement.
 	env.mailer.Reset()
 	sent = env.jsonRequest(t, http.MethodPost, base+"/customers/601/statement/email",
-		`{"start":"2026-01-01","end":"2026-12-31","message":"Your statement is attached."}`, env.token, http.StatusOK)
+		`{"start":"2026-01-01","end":"2026-12-31","type":"open","message":"Your statement is attached.","cc_self":true,"cols":"po"}`, env.token, http.StatusOK)
 	if sent["sent"] != true || env.mailer.TotalSend() != 1 {
 		t.Fatalf("statement send = %#v mail=%d", sent, env.mailer.TotalSend())
 	}
@@ -567,9 +568,18 @@ func TestPortalStaffEnrollmentInvitationAndDocumentEmail(t *testing.T) {
 		!strings.Contains(message.Text, "balance 50.00 USD") {
 		t.Fatalf("statement message = %#v", message)
 	}
+	if len(message.Cc) != 1 || message.Cc[0].Address != "portal-owner@example.test" {
+		t.Fatalf("statement CC = %+v", message.Cc)
+	}
 	if _, ok := message.Attachments["statement-northwind-traders-2026-12-31.pdf"]; !ok {
 		t.Fatalf("statement attachments = %#v", message.Attachments)
 	}
+	statementPDF, err := io.ReadAll(message.Attachments["statement-northwind-traders-2026-12-31.pdf"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The emailed PDF uses the columns the staff screen sent, not the saved default.
+	assertPrintedText(t, statementPDF, "PO-COLUMNS")
 	env.request(t, http.MethodPost, base+"/customers/601/statement/email", `{"start":"2026-12-31","end":"2026-01-01"}`, env.token, http.StatusBadRequest)
 
 	// Revocation is immediate for the enrolled session.

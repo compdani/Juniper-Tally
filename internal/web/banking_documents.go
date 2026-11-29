@@ -37,6 +37,31 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
 
+	r.GET(base+"/deposits/undeposited-receipts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		var depositID int64
+		if raw := e.Request.URL.Query().Get("deposit"); raw != "" {
+			depositID, err = positivePublicID(raw)
+			if err != nil {
+				return e.NotFoundError("The requested deposit wasn't found.", nil)
+			}
+			if _, err := findCompanyDocument(e, tenant, ledger.CollectionDeposits, depositID); err != nil {
+				return staffBankingError(e, err)
+			}
+		}
+		items, err := ledger.DepositReceiptOptions(e.App, tenant.Company.Id, depositID)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"items": items, "today": ledger.CompanyToday(tenant.Company),
+			"company_currency_code": ledger.CompanyHomeCurrency(tenant.Company),
+		})
+	})
+
 	r.GET(base+"/deposits", func(e *core.RequestEvent) error {
 		return listStaffDeposits(e, policy)
 	})

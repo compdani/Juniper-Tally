@@ -36,7 +36,7 @@ const invoiceMailJoin = `
 	JOIN contacts contact ON contact.id = i.contact AND contact.company = i.company
 		AND contact.deleted_at = '' AND trim(contact.email) != ''
 `
-const invoiceMailColumns = `c.name AS company_name, c.slug, COALESCE(NULLIF(i.currency_code, ''), c.currency_code) AS currency,
+const invoiceMailColumns = `COALESCE(NULLIF(c.brand_name, ''), c.name) AS company_name, c.slug, COALESCE(NULLIF(i.currency_code, ''), c.currency_code) AS currency,
 	i.invoice_no, i.public_id AS invoice_id, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, trim(contact.email) AS email`
 
 func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
@@ -49,10 +49,10 @@ func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
 	if err != nil || !eligible {
 		return err
 	}
-	return s.sendMail(ctx, lease, message)
+	return s.deliverMail(ctx, lease, message, nil)
 }
 
-func (s *Service) reminderMessage(ctx context.Context, company string, payload ReminderEmail) (Alert, bool, error) {
+func (s *Service) reminderMessage(ctx context.Context, company string, payload ReminderEmail) (mailDelivery, bool, error) {
 	var invoice invoiceMailData
 	query := `SELECT ` + invoiceMailColumns + `, t.subject, t.body` + invoiceMailJoin + `
 		JOIN reminder_tiers t ON t.id = {:tier} AND t.company = i.company AND t.is_active = 1
@@ -67,17 +67,38 @@ func (s *Service) reminderMessage(ctx context.Context, company string, payload R
 	}
 	err := s.app.DB().NewQuery(query).WithContext(ctx).Bind(dbx.Params{"company": company, "invoice": payload.InvoiceID, "tier": payload.TierID}).One(&invoice)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Alert{}, false, nil
+		return mailDelivery{}, false, nil
 	}
 	if err != nil {
-		return Alert{}, false, err
+		return mailDelivery{}, false, err
 	}
+	companyRecord, err := s.app.FindRecordById("companies", company)
+	if err != nil {
+		return mailDelivery{}, false, err
+	}
+	settings := salesmail.InvoiceSettings(companyRecord)
+	var cc []string
+	if settings.EmailCcSelf && settings.EmailFromAddress != "" {
+		cc = append(cc, settings.EmailFromAddress)
+	}
+	replace := ReminderPlaceholders(invoice.Number, invoice.Balance, invoice.Currency, invoice.DueDate, invoice.CompanyName)
 	amount := centsForEmail(invoice.Balance) + " " + invoice.Currency
-	replace := strings.NewReplacer(":invoice", invoice.Number, ":amount", amount, ":due", invoice.DueDate, ":company", invoice.CompanyName)
 	body := replace.Replace(invoice.Body) + "\n\n" +
 		fmt.Sprintf("Invoice %s — %s outstanding, due %s.\n%s", invoice.Number, amount, invoice.DueDate,
 			s.customerPortalURL(invoice.Slug)+"/invoices/"+strconv.FormatInt(invoice.InvoiceID, 10))
-	return Alert{Recipient: invoice.Recipient, Subject: replace.Replace(invoice.Subject), Text: body}, true, nil
+	return mailDelivery{
+		To: []string{invoice.Recipient}, Cc: cc, Subject: replace.Replace(invoice.Subject),
+		Text: body, ReplyTo: settings.EmailFromAddress, SenderName: settings.EmailFromName,
+	}, true, nil
+}
+
+// ReminderPlaceholders renders the tier text consistently in the worklist and email.
+func ReminderPlaceholders(number string, balance int64, currency, due, company string) *strings.Replacer {
+	if due == "" {
+		due = "on receipt"
+	}
+	amount := strings.TrimSpace(centsForEmail(balance) + " " + currency)
+	return strings.NewReplacer(":invoice", number, ":amount", amount, ":due", due, ":company", company)
 }
 
 // sendRecurringInvoice delivers the recurring post-and-email intent through

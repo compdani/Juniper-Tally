@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { todayDateString, type AccountSummary } from '@/accounting/api'
+import { type AccountSummary } from '@/accounting/api'
 import { BankingApiError, type BankingApi, type DepositDetail, type DepositWritePayload, type LeaseCredentials } from '@/banking/api'
 import type { ContactRecord } from '@/contacts/api'
 import type { EditLocksApi } from '@/editlock/api'
@@ -120,15 +120,42 @@ function makeFake(detail = deposit()) {
     id,
     status: action === 'post' ? 'posted' : 'voided',
   }))
-  const listUndepositedSalesReceipts = vi.fn(async () => ({
+  const listDepositReceipts = vi.fn(async () => ({
+    today: '2026-05-04',
+    company_currency_code: 'USD',
     items: [
       {
         id: 21,
-        sales_receipt_no: 'SR-000021',
+        source: 'sales',
+        receipt_no: 'SR-000021',
+        reference: '',
+        included: false,
         receipt_date: '2026-05-04',
         contact_name: 'Acme Corp',
         payment_method: 'Cash',
         amount_cents: 12500,
+      },
+      {
+        id: 22,
+        source: 'customer',
+        receipt_no: 'REC-000022',
+        receipt_date: '2026-05-04',
+        contact_name: 'Acme Corp',
+        payment_method: 'Check',
+        amount_cents: 50000,
+        reference: 'CHK-6',
+        included: false,
+      },
+      {
+        id: 23,
+        source: 'customer',
+        receipt_no: 'REC-000023',
+        receipt_date: '2026-05-04',
+        contact_name: 'Acme Corp',
+        payment_method: 'Visa',
+        amount_cents: -500,
+        reference: 'REFUND-1',
+        included: false,
       },
     ],
   }))
@@ -139,7 +166,7 @@ function makeFake(detail = deposit()) {
     updateDeposit,
     deleteDeposit: vi.fn(async () => undefined),
     runDepositAction,
-    listUndepositedSalesReceipts,
+    listDepositReceipts,
     listCheques: vi.fn(),
     getCheque: vi.fn(),
     createCheque: vi.fn(),
@@ -160,7 +187,7 @@ function makeFake(detail = deposit()) {
   const lists = {
     get: vi.fn(async (_slug: string, kind: string) => ({ kind: kind as never, items: [] })),
   }
-  return { api, accounts, contacts, lists, listDeposits, getDeposit, createDeposit, updateDeposit, runDepositAction, listUndepositedSalesReceipts }
+  return { api, accounts, contacts, lists, listDeposits, getDeposit, createDeposit, updateDeposit, runDepositAction, listDepositReceipts }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/deposits', locks?: EditLocksApi) {
@@ -221,9 +248,57 @@ describe('DepositsView', () => {
 
     expect(fake.createDeposit).toHaveBeenCalledWith('acme', {
       bank_account_id: 1,
-      deposit_date: todayDateString(),
+      deposit_date: '2026-05-04',
       memo: '',
       lines: [{ sales_receipt_id: 21 }],
+    })
+  })
+
+  it('sends a selected customer receipt through the deposit form', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/deposits/create')
+    const row = wrapper.get('[data-testid="deposit-receipt-22"]')
+    expect(row.text()).toContain('CHK-6')
+    await row.get('input').setValue(true)
+    await wrapper.get('[data-testid="deposit-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createDeposit).toHaveBeenCalledWith('acme', expect.objectContaining({ lines: [{ customer_receipt_id: 22 }] }))
+  })
+
+  it('allows a refund receipt to make the deposit total negative like Laravel', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/deposits/create')
+    const row = wrapper.get('[data-testid="deposit-receipt-23"]')
+    expect(row.text()).toContain('REFUND-1')
+    await row.get('input').setValue(true)
+    await wrapper.get('[data-testid="deposit-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createDeposit).toHaveBeenCalledWith('acme', expect.objectContaining({
+      deposit_date: '2026-05-04',
+      lines: [{ customer_receipt_id: 23 }],
+    }))
+  })
+
+  it('duplicates only manual lines, with a fresh date and number', async () => {
+    const fake = makeFake(deposit({
+      status: 'posted',
+      lines: [
+        { id: 31, customer_receipt_id: 22, description: 'Receipt', amount_cents: 50000 },
+        { id: 32, account_id: 7, description: 'Other income', amount_cents: 500 },
+      ],
+    }))
+    const { wrapper, router } = await mountView(fake, '/acme/deposits/3')
+    const duplicate = wrapper.get('[data-testid="deposit-duplicate"]')
+    await router.push(duplicate.attributes('href')!)
+    await flushPromises()
+    expect((wrapper.get('[data-testid="deposit-number"]').element as HTMLInputElement).value).toBe('')
+    await wrapper.get('[data-testid="deposit-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createDeposit).toHaveBeenCalledWith('acme', {
+      bank_account_id: 1,
+      deposit_date: '2026-05-04',
+      memo: 'May bank run',
+      lines: [{ account_id: 7, description: 'Other income', amount_cents: 500 }],
     })
   })
 

@@ -147,7 +147,7 @@ func TestInvoiceDetailApplicationsAndRefund(t *testing.T) {
 		!strings.Contains(receiptDetail.Body.String(), `"invoice_no":"INV-DETAIL-1"`) {
 		t.Fatalf("receipt detail did not show the refund/application: %s", receiptDetail.Body)
 	}
-	receiptList := env.doJSON(http.MethodGet, base+"/customer-receipts?q=CARD-1", "", owner, http.StatusOK)
+	receiptList := env.doJSON(http.MethodGet, base+"/customer-receipts?q=Northwind", "", owner, http.StatusOK)
 	if !strings.Contains(receiptList.Body.String(), `"payment_method":"Visa"`) {
 		t.Fatalf("receipt list did not include the payment method: %s", receiptList.Body)
 	}

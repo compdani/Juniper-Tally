@@ -88,15 +88,19 @@ var inventoryValuationAuthOptions = access.CompanyAuthOptions{
 // ItemCategoryInput creates one item category. Names are unique per company
 // without regard to case.
 type ItemCategoryInput struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	ParentID int64  `json:"parent_id"`
+	IsActive *bool  `json:"is_active"`
 }
 
 // ItemCategoryResult is the category projection returned after a save.
 type ItemCategoryResult struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Created string `json:"created"`
-	Updated string `json:"updated"`
+	ParentID int64  `db:"parent_id" json:"parent_id"`
+	IsActive bool   `db:"is_active" json:"is_active"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Created  string `json:"created"`
+	Updated  string `json:"updated"`
 }
 
 // ItemInput is the transport-agnostic item save command.
@@ -162,8 +166,10 @@ type ItemResult struct {
 }
 
 // StockAdjustmentLineInput is one signed quantity on a draft stock adjustment.
-// UnitCostCents is required when QtyChange is positive.
+// A missing UnitCostCents is zero.
 type StockAdjustmentLineInput struct {
+	ClassID       int64  `json:"class_id,omitempty"`
+	LocationID    int64  `json:"location_id,omitempty"`
 	ItemID        int64  `json:"item_id"`
 	QtyChange     string `json:"qty_change"`
 	UnitCostCents *int64 `json:"unit_cost_cents"`
@@ -183,6 +189,8 @@ type StockAdjustmentInput struct {
 
 // StockAdjustmentLineResult is one stored adjustment line.
 type StockAdjustmentLineResult struct {
+	ClassID       int64  `json:"class_id,omitempty"`
+	LocationID    int64  `json:"location_id,omitempty"`
 	ID            int64  `json:"id"`
 	ItemID        int64  `json:"item_id"`
 	QtyChange     string `json:"qty_change"`
@@ -400,6 +408,10 @@ func (s *Service) saveItemCategoryInTx(txApp core.App, actor *access.Principal, 
 	if taken {
 		return ItemCategoryResult{}, fmt.Errorf("%w: item category name already exists", ErrInventoryConflict)
 	}
+	parent, err := resolveItemCategory(txApp, tenant.Company.Id, input.ParentID)
+	if err != nil {
+		return ItemCategoryResult{}, err
+	}
 	publicID, err := NextSequence(txApp, quickBooksItemCategorySeqScope)
 	if err != nil {
 		return ItemCategoryResult{}, err
@@ -412,6 +424,8 @@ func (s *Service) saveItemCategoryInTx(txApp core.App, actor *access.Principal, 
 	rec.Set("public_id", publicID)
 	rec.Set("company", tenant.Company.Id)
 	rec.Set("name", name)
+	rec.Set("parent", parent)
+	rec.Set("is_active", input.IsActive == nil || *input.IsActive)
 	if err := txApp.Save(rec); err != nil {
 		if isUniqueConstraintError(err) {
 			return ItemCategoryResult{}, fmt.Errorf("%w: item category id insert race: %w", errRetryableTxRace, err)
@@ -424,7 +438,9 @@ func (s *Service) saveItemCategoryInTx(txApp core.App, actor *access.Principal, 
 	}); err != nil {
 		return ItemCategoryResult{}, err
 	}
-	return itemCategoryResult(rec), nil
+	result := itemCategoryResult(rec)
+	result.ParentID = input.ParentID
+	return result, nil
 }
 
 func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyID string, input ItemInput) (ItemResult, error) {
@@ -602,7 +618,7 @@ func createAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTe
 	}
 	reason := strings.TrimSpace(input.Reason)
 	if !validStockAdjustmentReason(reason) {
-		return StockAdjustmentResult{}, fmt.Errorf("%w: reason must be opening_balance, count_correction, damage, shrinkage, or other", ErrInvalidInventory)
+		return StockAdjustmentResult{}, fmt.Errorf("%w: reason must be opening_balance, shrinkage, damage, recount, write_off, or other", ErrInvalidInventory)
 	}
 	notes := strings.TrimSpace(input.Notes)
 	if len(notes) > maxLongTextBytes || strings.ContainsRune(notes, '\x00') {
@@ -612,11 +628,12 @@ func createAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTe
 		return StockAdjustmentResult{}, fmt.Errorf("%w: a stock adjustment needs between 1 and %d lines", ErrInvalidInventory, maxInventoryLines)
 	}
 	type preparedLine struct {
-		item     *core.Record
-		qty      string
-		unitCost int64
-		value    int64
-		notes    string
+		item            *core.Record
+		qty             string
+		unitCost        int64
+		value           int64
+		notes           string
+		class, location string
 	}
 	prepared := make([]preparedLine, 0, len(input.Lines))
 	for i, line := range input.Lines {
@@ -638,30 +655,28 @@ func createAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTe
 		if err != nil {
 			return StockAdjustmentResult{}, err
 		}
-		var unit int64
-		var value int64
-		if micros > 0 {
-			if line.UnitCostCents == nil {
-				return StockAdjustmentResult{}, fmt.Errorf("%w: line %d unit cost is required when quantity is positive", ErrInvalidInventory, i+1)
-			}
+		var unit, value int64
+		if line.UnitCostCents != nil {
 			unit = *line.UnitCostCents
 			if unit < 0 || unit > MaxSafeCents {
 				return StockAdjustmentResult{}, fmt.Errorf("%w: line %d unit cost is out of range", ErrInvalidInventory, i+1)
 			}
+		}
+		if micros > 0 {
 			value, err = qtyValueCents(micros, unit)
 			if err != nil {
 				return StockAdjustmentResult{}, fmt.Errorf("%w: line %d value", ErrInvalidInventory, i+1)
-			}
-		} else if line.UnitCostCents != nil {
-			if *line.UnitCostCents < 0 || *line.UnitCostCents > MaxSafeCents {
-				return StockAdjustmentResult{}, fmt.Errorf("%w: line %d unit cost is out of range", ErrInvalidInventory, i+1)
 			}
 		}
 		lineNotes := strings.TrimSpace(line.Notes)
 		if utf8.RuneCountInString(lineNotes) > 1000 || strings.ContainsRune(lineNotes, 0) {
 			return StockAdjustmentResult{}, fmt.Errorf("%w: line %d notes are invalid", ErrInvalidInventory, i+1)
 		}
-		prepared = append(prepared, preparedLine{item: item, qty: qtyText, unitCost: unit, value: value, notes: lineNotes})
+		class, location, _, err := resolveBankingDimensions(txApp, tenant.Company.Id, line.ClassID, line.LocationID, 0, i+1)
+		if err != nil {
+			return StockAdjustmentResult{}, fmt.Errorf("%w: line %d has an invalid class or location", ErrInvalidInventory, i+1)
+		}
+		prepared = append(prepared, preparedLine{item: item, qty: qtyText, unitCost: unit, value: value, notes: lineNotes, class: class, location: location})
 	}
 
 	adjNo := strings.TrimSpace(input.AdjustmentNo)
@@ -736,6 +751,8 @@ func createAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTe
 		row.Set("value_cents", line.value)
 		row.Set("line_order", i)
 		row.Set("notes", line.notes)
+		row.Set("class", line.class)
+		row.Set("location", line.location)
 		if err := txApp.Save(row); err != nil {
 			return StockAdjustmentResult{}, fmt.Errorf("create stock adjustment line: %w", err)
 		}
@@ -844,13 +861,23 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		if err := txApp.Save(line); err != nil {
 			return StockAdjustmentResult{}, fmt.Errorf("update stock adjustment line value: %w", err)
 		}
-		asset, err := resolveInventoryAssetAccount(txApp, tenant.Company.Id, item)
-		if err != nil {
-			return StockAdjustmentResult{}, err
+		assetID := item.GetString("inventory_asset_account")
+		if assetID == "" {
+			assetID = tenant.Company.GetString("default_inventory_asset_account")
+		}
+		asset := book.byID[assetID]
+		if assetID == "" {
+			asset, err = resolveInventoryAssetAccount(txApp, tenant.Company.Id, item)
+			if err != nil {
+				return StockAdjustmentResult{}, err
+			}
+		}
+		if asset == nil || !asset.GetBool("is_active") || !isCompanyHomeCurrency(tenant.Company, asset.GetString("currency_code")) {
+			return StockAdjustmentResult{}, fmt.Errorf("%w: configure an inventory asset account", ErrInvalidInventory)
 		}
 		offset := selectedOffset
 		if offset == nil {
-			offset = stockAdjustmentOffset(book, item, adj)
+			offset = stockAdjustmentOffset(book, tenant.Company, item, adj)
 		}
 		if offset == nil || !offset.GetBool("is_active") || !isCompanyHomeCurrency(tenant.Company, offset.GetString("currency_code")) {
 			return StockAdjustmentResult{}, fmt.Errorf("%w: configure a stock adjustment counter-account", ErrInvalidInventory)
@@ -859,7 +886,7 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		if asset.Id == offset.Id {
 			return StockAdjustmentResult{}, fmt.Errorf("%w: offset account must differ from the inventory asset account", ErrInvalidInventory)
 		}
-		key := inventoryPairKey{asset: asset.Id, offset: offset.Id}
+		key := inventoryPairKey{asset: asset.Id, offset: offset.Id, class: line.GetString("class"), location: line.GetString("location")}
 		nets[key], err = addSafe(nets[key], signedValue)
 		if err != nil {
 			return StockAdjustmentResult{}, err
@@ -875,7 +902,7 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		}
 	}
 	sortPairKeys(keys)
-	memo := fmt.Sprintf("Stock adjustment %s", adj.GetString("adjustment_no"))
+	memo := fmt.Sprintf("Stock adjustment %s — %s", adj.GetString("adjustment_no"), stockAdjustmentReasonLabel(adj.GetString("reason")))
 	for _, key := range keys {
 		net := nets[key]
 		abs := net
@@ -885,13 +912,13 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		asset, offset := assets[key.asset], assets[key.offset]
 		if net > 0 {
 			journalLines = append(journalLines,
-				subledgerJournalLine{account: asset, debit: abs, memo: memo},
-				subledgerJournalLine{account: offset, credit: abs, memo: memo},
+				subledgerJournalLine{account: asset, debit: abs, memo: memo, class: key.class, location: key.location},
+				subledgerJournalLine{account: offset, credit: abs, memo: memo, class: key.class, location: key.location},
 			)
 		} else {
 			journalLines = append(journalLines,
-				subledgerJournalLine{account: offset, debit: abs, memo: memo},
-				subledgerJournalLine{account: asset, credit: abs, memo: memo},
+				subledgerJournalLine{account: offset, debit: abs, memo: memo, class: key.class, location: key.location},
+				subledgerJournalLine{account: asset, credit: abs, memo: memo, class: key.class, location: key.location},
 			)
 		}
 	}
@@ -918,6 +945,7 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		"id":               adjustmentPublicID,
 		"adjustment_no":    adj.GetString("adjustment_no"),
 		"costing":          method,
+		"reason":           adj.GetString("reason"),
 		"status":           "posted",
 	}); err != nil {
 		return StockAdjustmentResult{}, err
@@ -1099,7 +1127,19 @@ func applyInboundStockForSource(txApp core.App, companyID string, item *core.Rec
 	if err := saveStockMovement(txApp, companyID, item.Id, layer.Id, layerDate, movementIn, sourceKind, sourceID, qtyText, unitCost, value, "", details); err != nil {
 		return 0, err
 	}
-	if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
+	if method == costingWeightedAverage {
+		onHand, err := parseQtyMicros(blankQty(item.GetString("qty_on_hand")))
+		if err != nil {
+			return 0, err
+		}
+		avg, err := weightedAvgCents(onHand, item.GetInt64("avg_cost_cents"), qtyMicros, value)
+		if err != nil {
+			return 0, err
+		}
+		if err := saveItemStockCache(txApp, item, onHand+qtyMicros, avg); err != nil {
+			return 0, err
+		}
+	} else if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
 		return 0, err
 	}
 	return value, nil
@@ -1112,12 +1152,6 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 	layers, err := loadItemLayers(txApp, companyID, item.Id)
 	if err != nil {
 		return 0, err
-	}
-	// Laravel FIFO uses receipt insertion order, even for backdated receipts.
-	if sourceKind == "invoice" || sourceKind == "sales_receipt" {
-		slices.SortFunc(layers, func(a, b *core.Record) int {
-			return cmp.Compare(a.GetInt64("sequence_order"), b.GetInt64("sequence_order"))
-		})
 	}
 	type slice struct {
 		layer *core.Record
@@ -1225,7 +1259,11 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 			return 0, err
 		}
 	}
-	if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
+	if method == costingWeightedAverage {
+		if err := saveItemStockCache(txApp, item, available-qtyMicros, item.GetInt64("avg_cost_cents")); err != nil {
+			return 0, err
+		}
+	} else if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
 		return 0, err
 	}
 	return -totalCost, nil
@@ -1342,6 +1380,10 @@ func recomputeItemStock(txApp core.App, companyID string, item *core.Record, met
 	if err != nil {
 		return err
 	}
+	return saveItemStockCache(txApp, item, qtyMicros, avg)
+}
+
+func saveItemStockCache(txApp core.App, item *core.Record, qtyMicros, avg int64) error {
 	text, err := formatQtyMicros(qtyMicros)
 	if err != nil {
 		return err
@@ -1360,7 +1402,7 @@ func recomputeFIFOItem(txApp core.App, companyID, itemID string) (int64, int64, 
 		return 0, 0, err
 	}
 	var qty int64
-	var value int64
+	var num big.Int
 	for _, layer := range layers {
 		rem, err := parseQtyMicros(blankQty(layer.GetString("qty_remaining")))
 		if err != nil || rem <= 0 {
@@ -1370,21 +1412,14 @@ func recomputeFIFOItem(txApp core.App, companyID, itemID string) (int64, int64, 
 		if err != nil {
 			return 0, 0, err
 		}
-		layerValue, err := qtyValueCents(rem, unit)
-		if err != nil {
-			return 0, 0, err
-		}
 		qty += rem
-		value, err = addSafe(value, layerValue)
-		if err != nil {
-			return 0, 0, err
-		}
+		var layerValue big.Int
+		num.Add(&num, layerValue.Mul(big.NewInt(rem), big.NewInt(unit)))
 	}
 	if qty == 0 {
 		return 0, 0, nil
 	}
-	num := new(big.Int).Mul(big.NewInt(value), big.NewInt(inventoryQtyScale))
-	avg, err := roundDivHalfAway(num, qty)
+	avg, err := roundDivHalfAway(&num, qty)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -1425,26 +1460,15 @@ func weightedAverageFromMovements(movements []*core.Record) (int64, int64, error
 			if err != nil {
 				return 0, 0, err
 			}
-			unit, err := int64FromRecord(movement, "unit_cost_cents")
-			if err != nil || unit < 0 {
-				unit = 0
-			}
-			if qty == 0 {
-				avg = unit
-			} else {
-				avg, err = weightedAvgCents(qty, avg, delta, value)
-				if err != nil {
-					return 0, 0, err
-				}
+			avg, err = weightedAvgCents(qty, avg, delta, value)
+			if err != nil {
+				return 0, 0, err
 			}
 			qty += delta
 		} else if delta < 0 {
 			qty += delta
 			if qty < 0 {
 				return 0, 0, fmt.Errorf("%w: weighted-average quantity went negative", ErrInsufficientStock)
-			}
-			if qty == 0 {
-				avg = 0
 			}
 		}
 	}
@@ -1522,8 +1546,8 @@ func loadItemLayers(txApp core.App, companyID, itemID string) ([]*core.Record, e
 	recs, err := txApp.FindRecordsByFilter(
 		CollectionStockLayers,
 		"company = {:company} && item = {:item}",
-		"layer_date,sequence_order,public_id",
-		5000,
+		"sequence_order,public_id",
+		0,
 		0,
 		dbx.Params{"company": companyID, "item": itemID},
 	)
@@ -1565,9 +1589,9 @@ func inventoryLedgerBalance(txApp core.App, companyID, asOf string) (int64, erro
 func companyCostingMethod(company *core.Record) (string, error) {
 	method := strings.TrimSpace(company.GetString("inventory_costing_method"))
 	switch method {
-	case "", costingFIFO:
+	case costingFIFO:
 		return costingFIFO, nil
-	case costingWeightedAverage:
+	case "", costingWeightedAverage:
 		return costingWeightedAverage, nil
 	default:
 		return "", fmt.Errorf("%w: unknown inventory costing method %q", ErrInvalidInventory, method)
@@ -1760,7 +1784,7 @@ func normalizeItemInput(input ItemInput) (normalizedItem, error) {
 		return normalizedItem{}, fmt.Errorf("%w: item name is required and must be 255 characters or fewer", ErrInvalidInventory)
 	}
 	if !validItemType(norm.itemType) {
-		return normalizedItem{}, fmt.Errorf("%w: type must be inventory, non_inventory, service, or bundle", ErrInvalidInventory)
+		return normalizedItem{}, fmt.Errorf("%w: type must be inventory, non_inventory, service, other_charge, or bundle", ErrInvalidInventory)
 	}
 	if utf8.RuneCountInString(norm.sku) > 100 || strings.ContainsAny(norm.sku, "\r\n\x00") {
 		return normalizedItem{}, fmt.Errorf("%w: sku must be 100 characters or fewer", ErrInvalidInventory)
@@ -1804,7 +1828,7 @@ func normalizeItemInput(input ItemInput) (normalizedItem, error) {
 
 func validItemType(value string) bool {
 	switch value {
-	case "inventory", "non_inventory", "service", "bundle":
+	case "inventory", "non_inventory", "service", "other_charge", "bundle":
 		return true
 	default:
 		return false
@@ -1813,10 +1837,27 @@ func validItemType(value string) bool {
 
 func validStockAdjustmentReason(value string) bool {
 	switch value {
-	case "opening_balance", "count_correction", "damage", "shrinkage", "other":
+	case "opening_balance", "shrinkage", "damage", "recount", "write_off", "other":
 		return true
 	default:
 		return false
+	}
+}
+
+func stockAdjustmentReasonLabel(reason string) string {
+	switch reason {
+	case "opening_balance":
+		return "Opening balance"
+	case "shrinkage":
+		return "Shrinkage"
+	case "damage":
+		return "Damage"
+	case "recount":
+		return "Recount"
+	case "write_off":
+		return "Write-off"
+	default:
+		return "Other"
 	}
 }
 
@@ -1928,10 +1969,11 @@ func itemInputMatches(rec *core.Record, norm normalizedItem, categoryRecID strin
 func itemCategoryResult(rec *core.Record) ItemCategoryResult {
 	publicID, _ := int64FromRecord(rec, "public_id")
 	return ItemCategoryResult{
-		ID:      publicID,
-		Name:    rec.GetString("name"),
-		Created: rec.GetDateTime("created").String(),
-		Updated: rec.GetDateTime("updated").String(),
+		ID:       publicID,
+		IsActive: rec.GetBool("is_active"),
+		Name:     rec.GetString("name"),
+		Created:  rec.GetDateTime("created").String(),
+		Updated:  rec.GetDateTime("updated").String(),
 	}
 }
 
@@ -2022,7 +2064,17 @@ func loadStockAdjustmentResult(txApp core.App, companyID string, rec *core.Recor
 		unit, _ := int64FromRecord(line, "unit_cost_cents")
 		value, _ := int64FromRecord(line, "value_cents")
 		order, _ := int64FromRecord(line, "line_order")
+		class, err := adjustmentDimensionPublicID(txApp, CollectionClassifications, companyID, line.GetString("class"))
+		if err != nil {
+			return StockAdjustmentResult{}, err
+		}
+		location, err := adjustmentDimensionPublicID(txApp, CollectionLocations, companyID, line.GetString("location"))
+		if err != nil {
+			return StockAdjustmentResult{}, err
+		}
 		lines = append(lines, StockAdjustmentLineResult{
+			ClassID:       class,
+			LocationID:    location,
 			ID:            lineID,
 			ItemID:        itemID,
 			QtyChange:     line.GetString("qty_change"),
@@ -2050,6 +2102,21 @@ func loadStockAdjustmentResult(txApp core.App, companyID string, rec *core.Recor
 		Created:        rec.GetDateTime("created").String(),
 		Updated:        rec.GetDateTime("updated").String(),
 	}, nil
+}
+
+func adjustmentDimensionPublicID(app core.App, collection, company, id string) (int64, error) {
+	if id == "" {
+		return 0, nil
+	}
+	rec, err := app.FindFirstRecordByFilter(collection, "company = {:company} && id = {:id}",
+		dbx.Params{"company": company, "id": id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return rec.GetInt64("public_id"), nil
 }
 
 func relationPublicID(txApp core.App, collection, recordID string) (int64, error) {
@@ -2193,16 +2260,15 @@ func addSafe(a, b int64) (int64, error) {
 }
 
 type inventoryPairKey struct {
-	asset  string
-	offset string
+	asset    string
+	offset   string
+	class    string
+	location string
 }
 
 func sortPairKeys(keys []inventoryPairKey) {
-	for i := 1; i < len(keys); i++ {
-		j := i
-		for j > 0 && (keys[j].asset < keys[j-1].asset || (keys[j].asset == keys[j-1].asset && keys[j].offset < keys[j-1].offset)) {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-			j--
-		}
-	}
+	slices.SortFunc(keys, func(a, b inventoryPairKey) int {
+		return cmp.Or(cmp.Compare(a.asset, b.asset), cmp.Compare(a.offset, b.offset),
+			cmp.Compare(a.class, b.class), cmp.Compare(a.location, b.location))
+	})
 }

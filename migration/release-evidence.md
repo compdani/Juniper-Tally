@@ -1566,3 +1566,7 @@ The field tables and the review corrections are in `migration/lane-notes/leftove
 ### Audit request details, draft audit rows, asset sources, stock movement details (2026-11-29)
 
 The sources, the review corrections and the differences that remain are in `migration/lane-notes/leftovers-k.md`. Rows written before this still verify, and older signed archives still restore. Auth change: saving a cheque can update the payee's address, after the person confirms it, only for staff who may edit that contact.
+
+### Parity check 1 fixes: sales, customers, inventory (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-1.md`; each fix, its test and the review corrections are in `migration/lane-notes/parity-fixes-1.md`. Deposits can pick customer receipts, stock adjustments have Laravel's reasons and keep class and location, and inventory costs in the order and with the rounding Laravel uses.

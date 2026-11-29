@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import type { DepositReceiptOption } from '@/banking/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -27,7 +28,6 @@ import {
   type DepositSummary,
   type DepositWritePayload,
   type ReportsApi,
-  type UndepositedSalesReceipt,
 } from '@/reports/api'
 
 const props = defineProps<{
@@ -85,10 +85,15 @@ const depositDate = ref(todayDateString())
 const depositMemo = ref('')
 const depositLines = ref<LineDraft[]>([blankLine()])
 const depositFormError = ref('')
-const undepositedSales = ref<UndepositedSalesReceipt[]>([])
-const selectedSales = ref<number[]>([])
+const undepositedReceipts = ref<DepositReceiptOption[]>([])
+const selectedReceipts = ref<string[]>([])
+const depositHomeCurrency = ref('')
+const foreignDepositBank = computed(() => {
+  const currency = accounts.value.find((row) => row.id === depositBank.value)?.currency_code
+  return Boolean(currency && depositHomeCurrency.value && currency !== depositHomeCurrency.value)
+})
 const depositPickerError = ref('')
-const selectedReceiptRows = computed(() => undepositedSales.value.filter((row) => selectedSales.value.includes(row.id)))
+const selectedReceiptRows = computed(() => undepositedReceipts.value.filter((row) => selectedReceipts.value.includes(`${row.source}:${row.id}`)))
 const manualDepositLines = computed(() => selectedReceiptRows.value.length > 0
   ? depositLines.value.filter((line) => line.account_id || line.description.trim() || line.amount.trim())
   : depositLines.value)
@@ -310,13 +315,17 @@ async function openDepositForm(): Promise<void> {
   depositLines.value = [blankLine()]
   depositFormError.value = ''
   depositFormOpen.value = true
-  selectedSales.value = []
-  undepositedSales.value = []
+  selectedReceipts.value = []
+  undepositedReceipts.value = []
   depositPickerError.value = ''
   const company = slug.value
   try {
-    const picker = await api.listUndepositedSalesReceipts?.(company)
-    if (company === slug.value && depositFormOpen.value) undepositedSales.value = picker?.items ?? []
+    const picker = await api.listDepositReceipts?.(company)
+    if (picker && company === slug.value && depositFormOpen.value) {
+      undepositedReceipts.value = picker.items
+      depositHomeCurrency.value = picker.company_currency_code
+      depositDate.value = picker.today
+    }
   } catch (err) {
     if (company === slug.value && depositFormOpen.value) depositPickerError.value = describe(err)
   }
@@ -348,6 +357,10 @@ function buildDepositPayload(): DepositWritePayload | null {
     depositFormError.value = t('bankingRequiredDate')
     return null
   }
+  if (foreignDepositBank.value && selectedReceiptRows.value.length) {
+    depositFormError.value = 'A foreign-currency deposit cannot batch Undeposited Funds receipts.'
+    return null
+  }
   const manualLines: DepositLineInput[] = []
   for (const line of manualDepositLines.value) {
     if (!line.account_id) {
@@ -365,9 +378,12 @@ function buildDepositPayload(): DepositWritePayload | null {
       amount_cents: cents,
     })
   }
-  const lines = [...selectedReceiptRows.value.map((row) => ({ sales_receipt_id: row.id })), ...manualLines]
+  const lines = [
+    ...selectedReceiptRows.value.map((row) => row.source === 'sales' ? { sales_receipt_id: row.id } : { customer_receipt_id: row.id }),
+    ...manualLines,
+  ]
   const total = depositTotal.value
-  if (!lines.length || total === null || total <= 0) {
+  if (!lines.length || total === null || total === 0) {
     depositFormError.value = t('bankingDepositPositiveTotal')
     return null
   }
@@ -786,12 +802,13 @@ onMounted(loadInitial)
           </div>
 
           <Notice kind="error" :message="depositPickerError" class="mt-4" />
-          <fieldset v-if="undepositedSales.length" class="mt-4 rounded-md border border-border p-3 text-sm">
-            <legend class="px-1 font-medium">Undeposited sales receipts</legend>
-            <label v-for="row in undepositedSales" :key="row.id" class="flex items-center gap-3 py-1">
-              <input v-model="selectedSales" type="checkbox" :value="row.id">
-              <span>{{ row.sales_receipt_no }} · {{ row.receipt_date }} · {{ row.contact_name || 'Cash sale' }}
+          <fieldset v-if="undepositedReceipts.length" class="mt-4 rounded-md border border-border p-3 text-sm">
+            <legend class="px-1 font-medium">Undeposited receipts</legend>
+            <label v-for="row in undepositedReceipts" :key="`${row.source}:${row.id}`" class="flex items-center gap-3 py-1">
+              <input v-model="selectedReceipts" type="checkbox" :value="`${row.source}:${row.id}`" :disabled="foreignDepositBank && !selectedReceipts.includes(`${row.source}:${row.id}`)">
+              <span>{{ row.receipt_no }} · {{ row.receipt_date }} · {{ row.contact_name || 'Cash sale' }}
                 <span v-if="row.payment_method"> · {{ row.payment_method }}</span>
+                <span v-if="row.reference"> · {{ row.reference }}</span>
               </span>
               <span class="ml-auto tabular-nums">{{ formatCents(row.amount_cents) }}</span>
             </label>

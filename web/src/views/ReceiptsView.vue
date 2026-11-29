@@ -163,7 +163,13 @@ function autoApply(): void {
   })
 }
 
+function applyPreferredPaymentMethod(): void {
+  const preferred = options.value?.customers.find((row) => row.id === customer.value)?.preferred_payment_method_id
+  if (preferred) method.value = preferred
+}
+
 function chooseCustomer(): void {
+  if (!editing.value) applyPreferredPaymentMethod()
   applyRows.value = buildApplyRows(receipt.value ?? undefined)
   autoApply()
 }
@@ -188,7 +194,9 @@ function loadForm(value: CustomerReceiptResult | null, opts: SalesDocumentOption
   number.value = value?.receipt_no ?? opts.next_receipt_number ?? ''
   date.value = value?.receipt_date ?? opts.today
   amount.value = value ? centsToDecimalString(value.amount_cents) : ''
-  deposit.value = value?.deposit_to_account_id ?? opts.deposit_accounts[0]?.id ?? null
+  deposit.value = value?.deposit_to_account_id
+    ?? opts.deposit_accounts.find((row) => row.active && row.subtype === 'undeposited_funds')?.id
+    ?? opts.deposit_accounts.find((row) => row.active && row.subtype === 'bank')?.id ?? null
   method.value = value?.payment_method_id ?? null
   reference.value = value?.reference ?? ''
   memo.value = value?.memo ?? ''
@@ -276,7 +284,9 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     if (!current && Number.isSafeInteger(invoiceID) && invoiceID > 0) {
       try {
         const invoice = await api.getInvoice(company, invoiceID)
+        if (cancelled) return
         customer.value = invoice.contact_id
+        applyPreferredPaymentMethod()
         amount.value = centsToDecimalString(balanceOf(invoice))
         if (!openInvoices.value.some((row) => row.id === invoice.id)) {
           openInvoices.value = [...openInvoices.value, invoice]
@@ -465,7 +475,7 @@ async function submitRefund(): Promise<void> {
         <table class="w-full text-left text-sm">
           <thead class="bg-muted"><tr>
             <th class="p-3">Date</th><th class="p-3">Receipt #</th><th class="p-3">Customer</th>
-            <th class="p-3 text-right">Amount</th><th class="p-3">Method</th><th class="p-3">Status</th>
+            <th class="p-3">Deposited to</th><th class="p-3 text-right">Amount</th><th class="p-3">Method</th><th class="p-3">Status</th>
           </tr></thead>
           <tbody>
             <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
@@ -476,6 +486,7 @@ async function submitRefund(): Promise<void> {
                 </RouterLink>
               </td>
               <td class="p-3">{{ row.contact_name }}</td>
+              <td class="p-3">{{ row.deposit_account_name }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.amount_cents) }}</td>
               <td class="p-3">{{ row.payment_method || paymentMethodName(row.payment_method_id) }}</td>
               <td class="p-3 capitalize">{{ row.status }}</td>

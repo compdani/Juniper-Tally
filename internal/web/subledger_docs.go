@@ -288,10 +288,21 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			params["status"] = status
 		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (receipt_no ~ {:search} || reference ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+			filter += " && (receipt_no ~ {:search}"
 			params["search"] = search
+			for i, id := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
+				key := fmt.Sprintf("qcontact%d", i)
+				filter += " || contact = {:" + key + "}"
+				params[key] = id
+			}
+			filter += ")"
 		}
-		records, err := e.App.FindRecordsByFilter(ledger.CollectionCustomerReceipts, filter, "-receipt_date,-public_id", 500, 0, params)
+		page := parseListPage(query)
+		total, err := countRecordsByFilter(e.App, ledger.CollectionCustomerReceipts, filter, params)
+		if err != nil {
+			return e.InternalServerError("Couldn't count receipts.", err)
+		}
+		records, err := e.App.FindRecordsByFilter(ledger.CollectionCustomerReceipts, filter, "-receipt_date,-public_id", page.Limit, page.Offset, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't load receipts.", err)
 		}
@@ -303,7 +314,7 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			}
 			items = append(items, customerReceiptRow(e.App, tenant.Company.Id, record, result))
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})
 	r.GET(base+"/customer-receipts/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
@@ -954,6 +965,7 @@ type invoiceOverpaymentRow struct {
 }
 
 type invoiceDetail struct {
+	ContactEmail string `json:"contact_email"`
 	ledger.InvoiceResult
 	ContactName     string                        `json:"contact_name"`
 	SalesRepName    string                        `json:"sales_rep_name,omitempty"`
@@ -981,6 +993,15 @@ func loadInvoiceDetail(e *core.RequestEvent, tenant *access.AuthorizedTenant, id
 		Overpayments:    []invoiceOverpaymentRow{},
 		PaymentSchedule: ledger.InvoicePaymentSchedule{Requests: []ledger.InvoicePaymentRequestResult{}},
 	}
+	contact, err := e.App.FindFirstRecordByFilter(ledger.CollectionContacts, "company = {:company} && id = {:contact} && deleted_at = ''",
+		dbx.Params{"company": tenant.Company.Id, "contact": record.GetString("contact")})
+	if err != nil && !isSQLNoRows(err) {
+		return invoiceDetail{}, err
+	}
+	if contact != nil {
+		detail.ContactEmail = contact.GetString("email")
+	}
+
 	if schedule, err := ledger.InvoicePaymentScheduleFor(e.App, record); err == nil {
 		detail.PaymentSchedule = schedule
 	}
@@ -1146,6 +1167,7 @@ func customerReceiptRow(app core.App, companyID string, record *core.Record, res
 		"receipt_no":            result.ReceiptNo,
 		"receipt_date":          result.ReceiptDate,
 		"deposit_to_account_id": result.DepositToAccountID,
+		"deposit_account_name":  relationDisplayName(app, companyID, ledger.CollectionAccounts, record.GetString("deposit_to_account")),
 		"payment_method_id":     result.PaymentMethodID,
 		"payment_method":        relationDisplayName(app, companyID, "payment_methods", record.GetString("payment_method")),
 		"reference":             result.Reference,

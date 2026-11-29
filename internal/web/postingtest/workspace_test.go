@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -400,6 +401,17 @@ func TestReminderWorklistSendSnoozeAndOptOut(t *testing.T) {
 		"status": "posted", "subtotal_cents": 10000, "tax_cents": 0, "total_cents": 10000,
 		"amount_paid_cents": 0,
 	})
+	invoice.Set("currency_code", "EUR")
+	if err := env.app.Save(invoice); err != nil {
+		t.Fatal(err)
+	}
+	if body := env.do(t, http.MethodGet, base, env.ownerTK, http.StatusOK).Body.String(); !strings.Contains(body, "250.00 EUR") {
+		t.Fatalf("worklist names the wrong currency: %s", body)
+	}
+	invoice.Set("currency_code", "")
+	if err := env.app.Save(invoice); err != nil {
+		t.Fatal(err)
+	}
 	_ = invoice
 	_ = otherInvoice
 
@@ -410,12 +422,14 @@ func TestReminderWorklistSendSnoozeAndOptOut(t *testing.T) {
 			InvoiceNo      string `json:"invoice_no"`
 			ReminderEmails bool   `json:"reminder_emails_enabled"`
 			TierID         string `json:"tier_id"`
+			Subject        string `json:"subject"`
+			Body           string `json:"body"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 1 || list.Items[0].InvoiceNo != "INV-REMIND-1" || !list.Items[0].ReminderEmails || list.Items[0].TierID == "" {
+	if len(list.Items) != 1 || list.Items[0].InvoiceNo != "INV-REMIND-1" || !list.Items[0].ReminderEmails || list.Items[0].TierID == "" || !strings.Contains(list.Items[0].Subject, "INV-REMIND-1") || strings.Contains(list.Items[0].Body, ":invoice") {
 		t.Fatalf("default worklist = %+v", list.Items)
 	}
 

@@ -183,6 +183,7 @@ const customerMessage = ref('')
 const formStyleID = ref<number | null>(null)
 const documentDiscountPct = ref('')
 const visibility = ref<InvoiceSettings | null>(null)
+const activeTemplates = computed(() => options.value?.invoice_templates?.filter((row) => row.is_active) ?? [])
 const templateID = ref<number | null>(null)
 const memo = ref('')
 const lines = ref<Line[]>([newLine()])
@@ -593,8 +594,8 @@ function blankLine(line: Line): boolean {
 }
 
 function applyTemplate(): void {
-  const template = options.value?.invoice_templates?.find((row) => row.id === templateID.value)
-  if (!template || editing.value) return
+  const template = activeTemplates.value.find((row) => row.id === templateID.value)
+  if (!template?.is_active || editing.value) return
   const additions: Line[] = template.lines.map((row) => ({
     key: ++nextKey,
     item_id: row.item_id || null,
@@ -625,11 +626,11 @@ function openSend(): void {
   sendOpen.value = true
   sendError.value = ''
   sendNotice.value = ''
-  sendTo.value = ''
+  sendTo.value = current.contact_email ?? ''
   sendCc.value = ''
   sendBcc.value = ''
   sendMessage.value = options.value?.email_default_message ?? ''
-  sendCcSelf.value = false
+  sendCcSelf.value = options.value?.email_cc_self ?? false
 }
 
 async function sendInvoice(): Promise<void> {
@@ -981,11 +982,11 @@ async function submitRefund(): Promise<void> {
             testid="invoice-new-customer"
             placeholder="Type a new customer name"
           />
-          <label v-if="!editing && showField('show_template') && options.show_template !== false && options.invoice_templates?.length" class="space-y-1 text-sm">
+          <label v-if="!editing && showField('show_template') && options.show_template !== false && activeTemplates.length" class="space-y-1 text-sm">
             Template
             <select v-model.number="templateID" data-testid="invoice-template-picker" :class="field" @change="applyTemplate">
               <option :value="null">No template</option>
-              <option v-for="row in options.invoice_templates" :key="row.id" :value="row.id" :disabled="!row.is_active">
+              <option v-for="row in activeTemplates" :key="row.id" :value="row.id">
                 {{ row.name }}<span v-if="!row.is_active"> (inactive)</span>
               </option>
             </select>

@@ -64,30 +64,10 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 	doc.LoadLogo(app, company)
 	doc.Recipient, doc.Address = DocumentContact(contact, "billing")
 	doc.RecipientLabel = "Statement For"
-	location, err := time.LoadLocation(company.GetString("timezone"))
-	if err != nil {
-		location = time.UTC
-	}
-	today := now.In(location).Format(time.DateOnly)
-	start, end := statementDate(query.Get("start")), statementDate(query.Get("end"))
 	activity := query.Get("type") == "activity"
-	if activity {
-		if start == "" {
-			start = today[:4] + "-01-01"
-		}
-	} else {
-		if asOf := statementDate(query.Get("as_of")); asOf != "" {
-			end = asOf
-		}
-		if query.Get("range") == "all" {
-			start = ""
-		}
-	}
-	if end == "" {
-		end = today
-	}
-	if start > end {
-		return doc, "", ledger.ErrInvalidDate
+	start, end, err := CustomerStatementPeriod(company, query, now, activity)
+	if err != nil {
+		return doc, "", err
 	}
 	if start != "" {
 		doc.AddDetail("From", DocumentDate(start))
@@ -141,11 +121,45 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 	return doc, filename, nil
 }
 
-func statementDate(value string) string {
-	if _, err := time.Parse(time.DateOnly, value); err == nil {
-		return value
+// CustomerStatementPeriod resolves the same dates for the preview, PDF and email.
+func CustomerStatementPeriod(company *core.Record, query url.Values, now time.Time, activity bool) (string, string, error) {
+	location, err := time.LoadLocation(company.GetString("timezone"))
+	if err != nil {
+		location = time.UTC
 	}
-	return ""
+	local := now.In(location)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	fiscalMonth := company.GetInt("fiscal_year_start_month")
+	if fiscalMonth < 1 || fiscalMonth > 12 {
+		fiscalMonth = 1
+	}
+	preset := strings.TrimSpace(query.Get("range"))
+	start := strings.TrimSpace(query.Get("start"))
+	end := strings.TrimSpace(query.Get("end"))
+	if !activity && query.Get("as_of") != "" {
+		end = strings.TrimSpace(query.Get("as_of"))
+	}
+	if preset == "" && start == "" {
+		preset = "all"
+		if activity {
+			preset = "this_fiscal_year_to_date"
+		}
+	}
+	if preset == "custom" && start == "" && end != "" {
+		date, err := parseDate(end)
+		if err != nil {
+			return "", "", err
+		}
+		start = time.Date(date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	}
+	from, to, err := rangeDates(preset, start, end, today, fiscalMonth)
+	if err != nil {
+		return "", "", err
+	}
+	if !activity && preset == "all" {
+		return "", to.Format(time.DateOnly), nil
+	}
+	return from.Format(time.DateOnly), to.Format(time.DateOnly), nil
 }
 
 func selectStatementColumns(doc *DocumentPDF, available []statementColumn, selected string) []statementColumn {

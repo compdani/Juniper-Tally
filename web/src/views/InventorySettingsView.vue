@@ -35,12 +35,12 @@ const cogsAccount = ref(0)
 
 const assetAccounts = computed(() =>
   [...accounts.value]
-    .filter((row) => row.active && row.subtype === 'inventory')
+    .filter((row) => row.id === assetAccount.value || (row.active && row.subtype === 'inventory'))
     .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
 )
 const cogsAccounts = computed(() =>
   [...accounts.value]
-    .filter((row) => row.active && (row.subtype === 'cost_of_goods_sold' || row.type === 'expense'))
+    .filter((row) => row.id === cogsAccount.value || (row.active && (row.subtype === 'cost_of_goods_sold' || row.subtype === 'expense')))
     .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
 )
 
@@ -70,7 +70,7 @@ async function save(): Promise<void> {
   saved.value = ''
   try {
     settings.value = await api.saveSettings(slug.value, {
-      costing_method: costingMethod.value,
+      ...(settings.value?.can_change_costing_method ? { costing_method: costingMethod.value } : {}),
       default_inventory_asset_account_id: assetAccount.value,
       default_cogs_account_id: cogsAccount.value,
     })

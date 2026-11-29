@@ -168,6 +168,24 @@ export interface DepositWritePayload {
   lines: (DepositReceiptLineInput | DepositCustomerReceiptLineInput | DepositAccountLineInput)[]
 }
 
+export interface DepositReceiptOption {
+  id: number
+  source: 'customer' | 'sales'
+  receipt_no: string
+  receipt_date: string
+  contact_name: string
+  payment_method: string
+  reference: string
+  amount_cents: number
+  included: boolean
+}
+
+export interface DepositReceiptOptions {
+  items: DepositReceiptOption[]
+  today: string
+  company_currency_code: string
+}
+
 export interface UndepositedSalesReceipt {
   id: number
   sales_receipt_no: string
@@ -195,6 +213,7 @@ export interface BankingApi {
   updateDeposit(slug: string, id: number, payload: DepositWritePayload, lease?: LeaseCredentials): Promise<DepositDetail>
   deleteDeposit(slug: string, id: number, lease?: LeaseCredentials): Promise<void>
   runDepositAction(slug: string, id: number, action: BankingAction, lease?: LeaseCredentials): Promise<DepositDetail>
+  listDepositReceipts(slug: string, deposit?: number): Promise<DepositReceiptOptions>
   listUndepositedSalesReceipts(slug: string): Promise<BankingListResponse<UndepositedSalesReceipt>>
 }
 
@@ -318,6 +337,10 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
     },
     runDepositAction(slug, id, action, lease) {
       return request<DepositDetail>(`${one(slug, 'deposits', id)}/actions/${action}`, { method: 'POST' }, lease)
+    },
+    listDepositReceipts(slug, deposit) {
+      const suffix = deposit ? `?deposit=${deposit}` : ''
+      return request<DepositReceiptOptions>(`${company(slug, 'deposits/undeposited-receipts')}${suffix}`)
     },
     listUndepositedSalesReceipts(slug) {
       return request<BankingListResponse<UndepositedSalesReceipt>>(`${company(slug, 'deposits/undeposited-sales-receipts')}`)

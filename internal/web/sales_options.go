@@ -31,11 +31,12 @@ type salesAccountOption struct {
 }
 
 type salesCustomerOption struct {
-	ID               int64  `json:"id"`
-	DisplayName      string `json:"display_name"`
-	Active           bool   `json:"active"`
-	DefaultTaxCodeID int64  `json:"default_tax_code_id,omitempty"`
-	DefaultTermsID   int64  `json:"default_terms_id,omitempty"`
+	ID                       int64  `json:"id"`
+	DisplayName              string `json:"display_name"`
+	Active                   bool   `json:"active"`
+	DefaultTaxCodeID         int64  `json:"default_tax_code_id,omitempty"`
+	DefaultTermsID           int64  `json:"default_terms_id,omitempty"`
+	PreferredPaymentMethodID int64  `json:"preferred_payment_method_id,omitempty"`
 }
 
 type salesItemOption struct {
@@ -79,6 +80,7 @@ type salesFormStyleOption struct {
 type salesOptions struct {
 	Today                string                         `json:"today"`
 	ShowTemplate         bool                           `json:"show_template"`
+	EmailCcSelf          bool                           `json:"email_cc_self"`
 	EmailDefaultMessage  string                         `json:"email_default_message"`
 	DefaultFormStyleID   int64                          `json:"default_form_style_id,omitempty"`
 	FormStyles           []salesFormStyleOption         `json:"form_styles"`
@@ -156,7 +158,9 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 	switch screen {
 	case "invoices":
-		options.EmailDefaultMessage = salesmail.InvoiceSettings(tenant.Company).DefaultMessage()
+		settings := salesmail.InvoiceSettings(tenant.Company)
+		options.EmailDefaultMessage = settings.DefaultMessage()
+		options.EmailCcSelf = settings.EmailCcSelf
 		next, err := ledger.PeekSequence(app, "company:"+tenant.Company.Id+":invoice_no")
 		if err != nil {
 			return options, err
@@ -184,7 +188,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 			}
 		}
 		templates, err := app.FindRecordsByFilter(ledger.CollectionInvoiceTemplates,
-			"company = {:company} && deleted_at = ''", "-is_active,name", 0, 0,
+			"company = {:company} && deleted_at = '' && is_active = true", "name", 0, 0,
 			dbx.Params{"company": tenant.Company.Id})
 		if err != nil && !isSQLNoRows(err) {
 			return options, err
@@ -218,11 +222,12 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 	for _, customer := range customers {
 		options.Customers = append(options.Customers, salesCustomerOption{
-			ID:               int64(customer.GetFloat("public_id")),
-			DisplayName:      customer.GetString("display_name"),
-			Active:           customer.GetBool("is_active"),
-			DefaultTaxCodeID: lookupCompanyRelationPublicID(app, tenant.Company.Id, "tax_codes", customer.GetString("default_tax_code")),
-			DefaultTermsID:   lookupCompanyRelationPublicID(app, tenant.Company.Id, "payment_terms", customer.GetString("default_terms")),
+			ID:                       int64(customer.GetFloat("public_id")),
+			DisplayName:              customer.GetString("display_name"),
+			Active:                   customer.GetBool("is_active"),
+			DefaultTaxCodeID:         lookupCompanyRelationPublicID(app, tenant.Company.Id, "tax_codes", customer.GetString("default_tax_code")),
+			DefaultTermsID:           lookupCompanyRelationPublicID(app, tenant.Company.Id, "payment_terms", customer.GetString("default_terms")),
+			PreferredPaymentMethodID: lookupCompanyRelationPublicID(app, tenant.Company.Id, "payment_methods", customer.GetString("preferred_payment_method")),
 		})
 	}
 

@@ -219,32 +219,40 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 	var p Parameters
 	if slices.Contains(allowed, "start") {
 		p.Preset = get("range")
-		preset, startMonth := p.Preset, fiscalMonth
-		if key == "reports.sales-tax" {
-			preset, startMonth = "this_fiscal_quarter_to_date", 1
-		}
-		if key == "reports.contact-statement" {
-			startMonth = 1
-		}
-		start := get("start")
-		if key == "reports.audit-log" && start == "" {
-			start = today.AddDate(0, 0, -30).Format(time.DateOnly)
-		}
-		from, to, err := rangeDates(preset, start, get("end"), today, startMonth)
-		if err != nil {
-			return Parameters{}, err
-		}
-		p.Start, p.End = from.Format(time.DateOnly), to.Format(time.DateOnly)
-		// Laravel's membership and fundraising pages default to the company's
-		// current calendar year rather than the fiscal year.
-		switch key {
-		case "reports.donations-by-donor", "reports.donations-by-fund", "reports.membership-revenue-by-level":
-			if get("range") == "" && get("start") == "" && get("end") == "" {
-				p.Start = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-				p.End = time.Date(today.Year(), time.December, 31, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		if key == "reports.contact-statement" && (get("type") == "open-invoices" || get("type") == "activity") {
+			p.Start, p.End, err = CustomerStatementPeriod(company, query, now, get("type") == "activity")
+			if err != nil {
+				return Parameters{}, err
+			}
+		} else {
+			preset, startMonth := p.Preset, fiscalMonth
+			if key == "reports.sales-tax" {
+				preset, startMonth = "this_fiscal_quarter_to_date", 1
+			}
+			if key == "reports.contact-statement" {
+				startMonth = 1
+			}
+			start := get("start")
+			if key == "reports.audit-log" && start == "" {
+				start = today.AddDate(0, 0, -30).Format(time.DateOnly)
+			}
+			from, to, err := rangeDates(preset, start, get("end"), today, startMonth)
+			if err != nil {
+				return Parameters{}, err
+			}
+			p.Start, p.End = from.Format(time.DateOnly), to.Format(time.DateOnly)
+			// Laravel's membership and fundraising pages default to the company's
+			// current calendar year rather than the fiscal year.
+			switch key {
+			case "reports.donations-by-donor", "reports.donations-by-fund", "reports.membership-revenue-by-level":
+				if get("range") == "" && get("start") == "" && get("end") == "" {
+					p.Start = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+					p.End = time.Date(today.Year(), time.December, 31, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+				}
 			}
 		}
 	}
+
 	if key == "payroll.reports.register" {
 		from, to, err := rangeDates("this_month", get("from"), get("to"), today, fiscalMonth)
 		if err != nil {

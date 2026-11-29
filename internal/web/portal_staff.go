@@ -49,9 +49,12 @@ type portalSendInput struct {
 
 type portalStatementSendInput struct {
 	portalSendInput
-	Start string `json:"start"`
-	End   string `json:"end"`
-	Type  string `json:"type"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+	Type    string `json:"type"`
+	Range   string `json:"range"`
+	Columns string `json:"cols"`
+	CcSelf  bool   `json:"cc_self"`
 }
 
 func registerPortalStaffRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, payments *stripe.Service) {
@@ -313,26 +316,6 @@ func sendStatementPortalEmail(e *core.RequestEvent, policy *access.Access) error
 	if len(input.Message) > 5000 {
 		return e.BadRequestError("Keep the message under 5,000 characters.", nil)
 	}
-	start, end := strings.TrimSpace(input.Start), strings.TrimSpace(input.End)
-	if start == "" && end == "" {
-		start, end, err = portalStatementRange(tenant.Company, url.Values{})
-		if err != nil {
-			return e.BadRequestError("Choose a valid statement date range.", nil)
-		}
-	} else {
-		if start == "" || end == "" {
-			return e.BadRequestError("Choose both a statement start and end date.", nil)
-		}
-		if _, parseErr := time.Parse(time.DateOnly, start); parseErr != nil {
-			return e.BadRequestError("Choose a valid statement start date.", nil)
-		}
-		if _, parseErr := time.Parse(time.DateOnly, end); parseErr != nil {
-			return e.BadRequestError("Choose a valid statement end date.", nil)
-		}
-		if start > end {
-			return e.BadRequestError("The statement end date must be on or after the start date.", nil)
-		}
-	}
 	to, err := portalRecipients(input.To, contact.GetString("email"))
 	if err != nil {
 		return e.BadRequestError("Enter a valid recipient email address.", nil)
@@ -343,6 +326,18 @@ func sendStatementPortalEmail(e *core.RequestEvent, policy *access.Access) error
 	cc, err := portalRecipients(input.Cc, "")
 	if err != nil {
 		return e.BadRequestError("Enter a valid CC email address.", nil)
+	}
+	if input.CcSelf {
+		self := strings.TrimSpace(tenant.Principal.Email)
+		present := false
+		for _, recipients := range [][]mail.Address{to, cc} {
+			for _, recipient := range recipients {
+				present = present || strings.EqualFold(recipient.Address, self)
+			}
+		}
+		if self != "" && !present {
+			cc = append(cc, mail.Address{Address: self})
+		}
 	}
 	bcc, err := portalRecipients(input.Bcc, "")
 	if err != nil {
@@ -355,13 +350,13 @@ func sendStatementPortalEmail(e *core.RequestEvent, policy *access.Access) error
 	if kind != "activity" && kind != "open" {
 		return e.BadRequestError("Choose the open invoices or account activity statement.", nil)
 	}
-	values := url.Values{"start": {start}, "end": {end}}
-	if kind == "activity" {
-		values.Set("type", "activity")
-	} else {
-		values.Set("as_of", end)
+	values := url.Values{"start": {input.Start}, "end": {input.End}, "range": {input.Range}, "cols": {input.Columns}, "type": {kind}}
+	now := time.Now()
+	start, end, err := reporting.CustomerStatementPeriod(tenant.Company, values, now, kind == "activity")
+	if err != nil {
+		return e.BadRequestError("Choose a valid statement date range.", nil)
 	}
-	doc, _, err := reporting.CustomerStatementDocument(e.Request.Context(), e.App, tenant, int64(contact.GetFloat("public_id")), values, time.Now())
+	doc, _, err := reporting.CustomerStatementDocument(e.Request.Context(), e.App, tenant, int64(contact.GetFloat("public_id")), values, now)
 	if err != nil {
 		return portalDocumentError(e, err)
 	}

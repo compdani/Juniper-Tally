@@ -352,12 +352,13 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
       <div v-if="visibleReceipts.length" class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-left text-sm">
           <thead class="bg-muted"><tr>
-            <th class="p-3">Receipt #</th><th class="p-3">Date</th><th class="p-3">Customer</th><th class="p-3">Status</th><th class="p-3 text-right">Total</th>
+            <th class="p-3">Receipt #</th><th class="p-3">Date</th><th class="p-3">Customer</th><th class="p-3">Deposited to</th><th class="p-3">Status</th><th class="p-3 text-right">Total</th>
           </tr></thead>
           <tbody>
             <tr v-for="row in visibleReceipts" :key="row.id" class="border-t border-border">
               <td class="p-3"><RouterLink class="text-primary hover:underline" :to="{ name: 'sales-receipts-show', params: { ...params, id: row.id } }">{{ row.sales_receipt_no }}</RouterLink></td>
               <td class="p-3">{{ row.receipt_date }}</td><td class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
+              <td class="p-3">{{ row.deposit_account_name }}</td>
               <td class="p-3 capitalize">{{ row.status }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }} {{ row.currency_code }}</td>
             </tr>

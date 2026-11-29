@@ -52,7 +52,7 @@ func TestInvoiceV1TrackedStockDraftAndPost(t *testing.T) {
 	}
 	unitCost := int64(225)
 	adjustment, err := svc.CreateStockAdjustment(ctx, actor, a.company.Id, ledger.StockAdjustmentInput{
-		AdjustmentDate: "2026-11-04", Reason: "count_correction",
+		AdjustmentDate: "2026-11-04", Reason: "recount",
 		Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "2", UnitCostCents: &unitCost}},
 	})
 	if err != nil {

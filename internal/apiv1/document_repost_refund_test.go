@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"net/http"
 	"strings"
 	"testing"
@@ -189,6 +190,12 @@ func TestReceiptRefundsCardChequeAndDuplicate(t *testing.T) {
 	customer := setupInvoiceBooks(t, a)
 	bank := a.bankRecAccount(a.company.Id, 1000, "1000", "Chequing", "asset", "bank", "debit", "")
 	undeposited := a.bankRecAccount(a.company.Id, 1200, "1200", "Undeposited", "asset", "undeposited_funds", "debit", "")
+	customer.Set("billing_line1", "45 Main Street")
+	customer.Set("billing_city", "Chicago")
+	customer.Set("billing_country", "us")
+	if err := a.app.Save(customer); err != nil {
+		t.Fatal(err)
+	}
 	contactID := int64(customer.GetInt("public_id"))
 
 	invoice := readData[invoiceResource](t, a.request(http.MethodPost, "/api/v1/invoices", invoices.Plaintext, "", invoiceBody("INV-REF", int(contactID), true), http.StatusCreated))
@@ -215,6 +222,19 @@ func TestReceiptRefundsCardChequeAndDuplicate(t *testing.T) {
 		t.Fatalf("early refund = %s", early.Body.String())
 	}
 
+	// A payroll cheque already used the first number on this account.
+	payroll, err := a.app.FindCollectionByNameOrId(ledger.CollectionPayrollCheques)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := core.NewRecord(payroll)
+	used.Set("company", a.company.Id)
+	used.Set("bank_account", bank.Id)
+	used.Set("cheque_no", "1001")
+	used.Set("public_id", 991)
+	if err := a.app.SaveNoValidate(used); err != nil {
+		t.Fatal(err)
+	}
 	keys := NewKeys(access.New())
 	principal, err := keys.AuthenticateAPIKey(context.Background(), a.app, receipts.Plaintext)
 	if err != nil {
@@ -226,6 +246,11 @@ func TestReceiptRefundsCardChequeAndDuplicate(t *testing.T) {
 	})
 	if err != nil || cheque.Kind != "cheque" || cheque.ChequeID == 0 {
 		t.Fatalf("cheque refund = %+v err=%v", cheque, err)
+	}
+	stored := bankingRecord(t, a, ledger.CollectionCheques, cheque.ChequeID)
+	if cheque.ChequeNo != "1002" || stored.GetString("payee_line1") != "45 Main Street" ||
+		stored.GetString("payee_city") != "Chicago" || stored.GetString("payee_country") != "US" {
+		t.Fatalf("refund cheque defaults: %+v %v", cheque, stored.PublicExport())
 	}
 	held := a.request(http.MethodPost, "/api/v1/invoices/"+itoa(invoice.ID)+"/refund", invoices.Plaintext, "",
 		`{"refunded_receipt_id":`+itoa(overpay.ID)+`,"refund_date":"2026-05-04","amount_cents":1,"deposit_to_account_id":`+itoa(int64(undeposited.GetInt("public_id")))+`}`,

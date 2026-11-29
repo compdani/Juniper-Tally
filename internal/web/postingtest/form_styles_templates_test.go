@@ -221,6 +221,10 @@ func TestStaffInvoiceTemplatesCRUDLeaseAndAccess(t *testing.T) {
 	}
 	env.doJSON(http.MethodGet, base+"/invoice-templates/"+strconv.FormatInt(template.ID, 10), "", customersTok, http.StatusNotFound)
 
+	// Inactive templates remain manageable, but never appear in the invoice picker.
+	readJSON[ledger.InvoiceTemplateResult](t, env.doJSON(http.MethodPost, base+"/invoice-templates",
+		`{"name":"Inactive package","is_active":false,"lines":[{"account_id":9914000,"quantity":"1","unit_price_cents":1}]}`,
+		customersTok, http.StatusCreated))
 	// The options payload the invoice screen reads carries the picker data.
 	options := env.doJSON(http.MethodGet, base+"/invoices/options", "", env.ownerTok, http.StatusOK)
 	if !strings.Contains(options.Body.String(), `"show_template":true`) ||

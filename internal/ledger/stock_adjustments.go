@@ -52,11 +52,14 @@ func (s *Service) DeleteDraftStockAdjustment(ctx context.Context, actor *access.
 	})
 }
 
-func stockAdjustmentOffset(book *accountBook, item, adjustment *core.Record) *core.Record {
+func stockAdjustmentOffset(book *accountBook, company, item, adjustment *core.Record) *core.Record {
 	if adjustment.GetString("reason") == "opening_balance" {
 		return book.openingBalanceEquity()
 	}
 	if id := item.GetString("cogs_account"); id != "" {
+		return book.byID[id]
+	}
+	if id := company.GetString("default_cogs_account"); id != "" {
 		return book.byID[id]
 	}
 	return book.systemBySubtype("cost_of_goods_sold")

@@ -3,6 +3,7 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,13 @@ func TestInventoryCategoriesAndItems(t *testing.T) {
 		t.Fatalf("missing item err = %v", err)
 	}
 
+	// Laravel treats an "Other charge" item as a flat sell-through line.
+	if otherCharge, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Freight", Type: "other_charge", Active: true, IncomeAccountID: publicID(t, income),
+	}); err != nil || otherCharge.Type != "other_charge" || otherCharge.TrackInventory {
+		t.Fatalf("other charge item = %+v, err=%v", otherCharge, err)
+	}
+
 	renamed, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
 		ID: created.ID, ExpectedUpdated: created.Updated,
 		Name: "Carriage Bolt", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
@@ -137,17 +145,111 @@ func TestInventoryCategoriesAndItems(t *testing.T) {
 	}
 }
 
+func TestInventoryDefaultsToWeightedAverageCosting(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9302400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	offset := env.insertAccount(t, env.company, 9305000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	item := mustInventoryItem(t, svc, env, asset)
+	post := func(qty string, unit int64) {
+		t.Helper()
+		cost := unit
+		draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+			AdjustmentDate: "2026-11-01", Reason: "recount",
+			Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: qty, UnitCostCents: &cost}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, draft.ID, publicID(t, offset)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("5", 100)
+	post("5", 300)
+	issue, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-02", Reason: "shrinkage",
+		Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "-5"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	posted, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, issue.ID, publicID(t, offset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if posted.Lines[0].ValueCents != -1000 {
+		t.Fatalf("default costing issue value = %d, want weighted average -1000", posted.Lines[0].ValueCents)
+	}
+}
+
+func TestInventoryCategoriesHonourParentAndActive(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+
+	parent, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{Name: "Wholesale"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := true
+	child, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{
+		Name: "Discontinued", ParentID: parent.ID, IsActive: &active,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.ParentID != parent.ID || !child.IsActive {
+		t.Fatalf("active child category = %+v", child)
+	}
+	inactive := false
+	archived, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{
+		Name: "Archive", ParentID: parent.ID, IsActive: &inactive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archived.ParentID != parent.ID || archived.IsActive {
+		t.Fatalf("inactive category = %+v", archived)
+	}
+	stored, err := env.app.FindFirstRecordByFilter(ledger.CollectionItemCategories,
+		"company = {:company} && public_id = {:id}", dbx.Params{"company": env.company.Id, "id": archived.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.GetString("parent") == "" || stored.GetBool("is_active") {
+		t.Fatalf("stored category parent=%q active=%v", stored.GetString("parent"), stored.GetBool("is_active"))
+	}
+	other := env.createCompany("Other categories", "other-categories", true)
+	foreignParent := core.NewRecord(env.collection(ledger.CollectionItemCategories))
+	foreignParent.Set("company", other.Id)
+	foreignParent.Set("public_id", 991)
+	foreignParent.Set("name", "Foreign parent")
+	foreignParent.Set("is_active", true)
+	env.save(foreignParent, "foreign parent category")
+	if _, err := svc.SaveItemCategory(ctx, env.actor, env.company.Id, ledger.ItemCategoryInput{
+		Name: "Cross company child", ParentID: foreignParent.GetInt64("public_id"),
+	}); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("cross-company parent error = %v", err)
+	}
+}
+
 func TestInventoryFIFOLayersVoidAndShortage(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
 	ctx := context.Background()
+	env.company.Set("inventory_costing_method", "fifo")
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
 	asset := env.insertAccount(t, env.company, 9201400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
 	offset := env.insertAccount(t, env.company, 9205000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
 	item := mustInventoryItem(t, svc, env, asset)
 
 	inbound, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
 		AdjustmentDate: "2026-11-01",
-		Reason:         "count_correction",
+		Reason:         "recount",
 		Notes:          "opening layers",
 		Lines: []ledger.StockAdjustmentLineInput{
 			{ItemID: item.ID, QtyChange: "5", UnitCostCents: inventoryCents(100)},
@@ -508,6 +610,10 @@ func TestInventoryBundleComponentsPostAgainstStock(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
 	ctx := context.Background()
+	env.company.Set("inventory_costing_method", "fifo")
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
 	asset := env.insertAccount(t, env.company, 9401400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
 	income := env.insertAccount(t, env.company, 9404000, "4000", "Sales", "income", "income", "credit", false)
 	stock := mustInventoryItem(t, svc, env, asset)
@@ -552,5 +658,181 @@ func TestInventoryBundleComponentsPostAgainstStock(t *testing.T) {
 	retained, err := ledger.LoadItemComponents(env.app, env.company.Id, native.Id)
 	if err != nil || len(retained) != 2 || retained[0].ItemID != stock.ID {
 		t.Fatalf("components after rejected edit: %+v, err=%v", retained, err)
+	}
+}
+
+func TestCostingUsesFIFOReceiptOrderAndWeightedFractionalCost(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9201400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	offset := env.insertAccount(t, env.company, 9205000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	for _, method := range []string{"fifo", "weighted_average"} {
+		t.Run(method, func(t *testing.T) {
+			env.company.Set("inventory_costing_method", method)
+			env.save(env.company, "costing method")
+			item, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+				Type: "inventory", TrackInventory: true, Name: method, SKU: method,
+				InventoryAssetAccountID: publicID(t, asset), COGSAccountID: publicID(t, offset), Active: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			post := func(date, qty string, unit *int64) ledger.StockAdjustmentResult {
+				t.Helper()
+				draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+					AdjustmentDate: date, Reason: "recount",
+					Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: qty, UnitCostCents: unit}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, draft.ID, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			if method == "fifo" {
+				post("2026-10-03", "0.5", inventoryCents(101))
+				post("2026-10-02", "0.5", inventoryCents(105))
+				if avg := itemByPublicID(t, env.app, env.company.Id, item.ID).GetInt64("avg_cost_cents"); avg != 103 {
+					t.Fatalf("unrounded FIFO average = %d, want 103", avg)
+				}
+				out := post("2026-10-04", "-0.5", nil)
+				if out.Lines[0].ValueCents != -51 {
+					t.Fatalf("FIFO issued backdated layer first: %+v", out.Lines[0])
+				}
+				return
+			}
+			post("2026-10-03", "0.5", inventoryCents(101))
+			// round(0.5 * 101) / 0.5 = 51 / 0.5 = 102 cents.
+			if avg := itemByPublicID(t, env.app, env.company.Id, item.ID).GetInt64("avg_cost_cents"); avg != 102 {
+				t.Fatalf("fractional weighted receipt average = %d, want 102", avg)
+			}
+			out := post("2026-10-04", "-0.5", nil)
+			if out.Lines[0].ValueCents != -51 {
+				t.Fatalf("weighted issue value: %+v", out.Lines[0])
+			}
+			if avg := itemByPublicID(t, env.app, env.company.Id, item.ID).GetInt64("avg_cost_cents"); avg != 102 {
+				t.Fatalf("weighted average after stock reaches zero = %d, want 102", avg)
+			}
+		})
+	}
+}
+
+func TestStockAdjustmentDimensionsSurvivePostingAndReversal(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9201400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	offset := env.insertAccount(t, env.company, 9205000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", false)
+	item := mustInventoryItem(t, svc, env, asset)
+	dimension := func(collection, company, name string, number int64) *core.Record {
+		t.Helper()
+		row := core.NewRecord(env.collection(collection))
+		row.Set("company", company)
+		row.Set("name", name)
+		row.Set("public_id", number)
+		row.Set("is_active", true)
+		env.save(row, name)
+		return row
+	}
+	class := dimension(ledger.CollectionClassifications, env.company.Id, "Warehouse", 261)
+	location := dimension(ledger.CollectionLocations, env.company.Id, "Chicago", 263)
+	foreign := env.createCompany("Unrelated", "unrelated-inventory-dimensions", true)
+	dimension(ledger.CollectionClassifications, foreign.Id, "Foreign class", 264)
+	input := ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-10-01", Reason: "write_off",
+		Lines: []ledger.StockAdjustmentLineInput{
+			{ItemID: item.ID, QtyChange: "2", UnitCostCents: inventoryCents(100), ClassID: 264, LocationID: 263},
+			{ItemID: item.ID, QtyChange: "3", UnitCostCents: inventoryCents(100)},
+		},
+	}
+	if _, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, input); !errors.Is(err, ledger.ErrInvalidInventory) {
+		t.Fatalf("foreign dimension error = %v", err)
+	}
+	input.Lines[0].ClassID = 261
+	draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Reason != "write_off" || draft.Lines[0].ClassID != 261 || draft.Lines[0].LocationID != 263 {
+		t.Fatalf("draft line did not round-trip: %+v", draft)
+	}
+	posted, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, draft.ID, publicID(t, offset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries, "company = {:company} && public_id = {:id}",
+		dbx.Params{"company": env.company.Id, "id": posted.JournalEntryID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(journal.GetString("memo"), "Write-off") {
+		t.Fatalf("adjustment memo = %q", journal.GetString("memo"))
+	}
+	checkLines := func(journalID string) {
+		t.Helper()
+		lines, err := env.app.FindRecordsByFilter(ledger.CollectionJournalLines, "company = {:company} && journal_entry = {:id}",
+			"", 0, 0, dbx.Params{"company": env.company.Id, "id": journalID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tagged := 0
+		for _, line := range lines {
+			if line.GetString("class") == class.Id && line.GetString("location") == location.Id {
+				tagged++
+			}
+		}
+		if len(lines) != 4 || tagged != 2 {
+			t.Fatalf("journal lines = %d, tagged = %d, want 4 and 2", len(lines), tagged)
+		}
+	}
+	checkLines(journal.Id)
+	if _, err := svc.VoidStockAdjustment(ctx, env.actor, env.company.Id, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := env.app.FindRecordById(ledger.CollectionJournalEntries, journal.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLines(reloaded.GetString("reversed_by_entry"))
+}
+
+// TestStockAdjustmentUsesTheCompanyCOGSDefault: with no account on the item and
+// none chosen, the company's default comes before the system account.
+func TestStockAdjustmentUsesTheCompanyCOGSDefault(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	ctx := context.Background()
+	asset := env.insertAccount(t, env.company, 9201400, "1400", "Inventory Asset", "asset", "inventory", "debit", true)
+	system := env.insertAccount(t, env.company, 9205000, "5000", "COGS", "expense", "cost_of_goods_sold", "debit", true)
+	chosen := env.insertAccount(t, env.company, 9205100, "5100", "Shrinkage", "expense", "cost_of_goods_sold", "debit", false)
+	company, err := env.app.FindRecordById("companies", env.company.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company.Set("default_cogs_account", chosen.Id)
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	item := mustInventoryItem(t, svc, env, asset)
+	draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-10-01", Reason: "recount",
+		Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "2", UnitCostCents: inventoryCents(100)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	posted, err := svc.PostStockAdjustment(ctx, env.actor, env.company.Id, draft.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for account, want := range map[string]int{chosen.Id: 1, system.Id: 0} {
+		count, err := env.app.CountRecords(ledger.CollectionJournalLines, dbx.HashExp{"company": env.company.Id, "account": account})
+		if err != nil || int(count) != want {
+			t.Fatalf("entry %d: lines on %s = %d, want %d (%v)", posted.JournalEntryID, account, count, want, err)
+		}
 	}
 }

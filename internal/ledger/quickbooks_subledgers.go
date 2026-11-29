@@ -44,7 +44,7 @@ const (
 	openingInventoryNotes = "Opening inventory balance — carried over from QuickBooks"
 	openingFixedAssetMemo = "Opening fixed asset register — carried over from QuickBooks"
 
-	validItemTypes = "inventory, non_inventory, service, bundle"
+	validItemTypes = "inventory, non_inventory, service, other_charge, bundle"
 )
 
 var positiveQtyPattern = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$`)
@@ -864,7 +864,7 @@ func deriveItemType(row quickbooks.ItemRow) (string, bool, string) {
 	}
 	if raw := strings.ToLower(strings.TrimSpace(row.Type)); raw != "" {
 		switch raw {
-		case "inventory", "non_inventory", "service", "bundle":
+		case "inventory", "non_inventory", "service", "other_charge", "bundle":
 			itemType = raw
 		default:
 			return "", false, fmt.Sprintf("Unknown type '%s'. Valid values: %s", raw, validItemTypes)

@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -21,18 +22,18 @@ func TestStockAdjustmentsV1CostingAndVoiding(t *testing.T) {
 	})
 	path := "/api/v1/stock-adjustments"
 	body := func(date, qty string, post bool) string {
-		return fmt.Sprintf(`{"post":%t,"adjustment_date":%q,"reason":"count_correction",
+		return fmt.Sprintf(`{"post":%t,"adjustment_date":%q,"reason":"recount",
 			"lines":[{"item_id":7,"qty_change":%s,"unit_cost_cents":125,"notes":"counted"}]}`, post, date, qty)
 	}
 	a.request(http.MethodPost, path, reader.Plaintext, "", body("2026-01-01", "10", false), http.StatusForbidden)
 	draft := readData[stockAdjustmentResource](t, a.request(http.MethodPost, path, writer.Plaintext, "", body("2026-01-01", "10", false), http.StatusCreated))
-	if draft.JournalEntryID != nil || draft.Lines[0].QtyChange != "10" || draft.Lines[0].Notes == nil {
+	if draft.JournalEntryID != nil || draft.Lines[0].QtyChange != "10.0000" || draft.Lines[0].Notes == nil {
 		t.Fatalf("draft = %+v", draft)
 	}
 	draftPath := path + "/" + itoa(draft.ID)
 	a.request(http.MethodPatch, draftPath, writer.Plaintext, "", body("2026-01-02", `"12"`, false), http.StatusOK)
 	posted := readData[stockAdjustmentResource](t, a.request(http.MethodPost, draftPath+"/post", writer.Plaintext, "", "", http.StatusOK))
-	if posted.JournalEntryID == nil || posted.Lines[0].QtyChange != "12" {
+	if posted.JournalEntryID == nil || posted.Lines[0].QtyChange != "12.0000" {
 		t.Fatalf("posted = %+v", posted)
 	}
 	checkStock := func(quantity string) {
@@ -50,6 +51,15 @@ func TestStockAdjustmentsV1CostingAndVoiding(t *testing.T) {
 	if !strings.Contains(filtered.Body.String(), issue.AdjustmentNo) || strings.Contains(filtered.Body.String(), draft.AdjustmentNo) {
 		t.Fatalf("filtered results: %s", filtered.Body)
 	}
+	var listed struct {
+		Items []stockAdjustmentResource `json:"data"`
+	}
+	if err := json.Unmarshal(filtered.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Items) != 1 || len(listed.Items[0].Lines) != 1 || listed.Items[0].Lines[0].QtyChange != "-3.0000" {
+		t.Fatalf("list eager-loads lines: %+v", listed.Items)
+	}
 	a.request(http.MethodGet, draftPath, reader.Plaintext, "", "", http.StatusOK)
 	a.request(http.MethodDelete, path+"/"+itoa(issue.ID), writer.Plaintext, "", "", http.StatusOK)
 	checkStock("12")
@@ -57,4 +67,16 @@ func TestStockAdjustmentsV1CostingAndVoiding(t *testing.T) {
 	checkStock("0")
 	unposted := readData[stockAdjustmentResource](t, a.request(http.MethodPost, path, writer.Plaintext, "", body("2026-01-04", "2", false), http.StatusCreated))
 	a.request(http.MethodDelete, path+"/"+itoa(unposted.ID), writer.Plaintext, "", "", http.StatusNoContent)
+
+	// Laravel's enum has recount and write_off; the old Go-only value is refused.
+	writeOff := readData[stockAdjustmentResource](t, a.request(http.MethodPost, path, writer.Plaintext, "",
+		`{"post":false,"adjustment_date":"2026-01-05","reason":"write_off","lines":[{"item_id":7,"qty_change":"-1","unit_cost_cents":0}]}`,
+		http.StatusCreated))
+	if writeOff.Reason != "write_off" {
+		t.Fatalf("write_off draft = %+v", writeOff)
+	}
+	a.request(http.MethodDelete, path+"/"+itoa(writeOff.ID), writer.Plaintext, "", "", http.StatusNoContent)
+	a.request(http.MethodPost, path, writer.Plaintext, "",
+		`{"post":false,"adjustment_date":"2026-01-05","reason":"count_correction","lines":[{"item_id":7,"qty_change":"1","unit_cost_cents":0}]}`,
+		http.StatusUnprocessableEntity)
 }

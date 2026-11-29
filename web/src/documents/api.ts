@@ -27,6 +27,7 @@ export type BillType = 'vendor' | 'employee_reimbursement'
 export type AgingKind = 'receivable' | 'payable'
 
 export interface InvoiceSummary {
+  contact_email?: string
   id: number
   /** Native record id used for the staff edit lease. */
   record_id?: string
@@ -264,6 +265,7 @@ export interface SalesReceiptWritePayload {
 }
 
 export interface SalesReceipt {
+  deposit_account_name?: string
   id: number
   record_id: string
   contact_id?: number
@@ -394,6 +396,7 @@ export interface SalesDocumentOptions {
   next_credit_memo_number?: string
   next_receipt_number?: string
   email_default_message?: string
+  email_cc_self?: boolean
   company_currency_code: string
   customers: {
     id: number
@@ -401,6 +404,7 @@ export interface SalesDocumentOptions {
     active: boolean
     default_tax_code_id?: number
     default_terms_id?: number
+    preferred_payment_method_id?: number
   }[]
   accounts: {
     id: number

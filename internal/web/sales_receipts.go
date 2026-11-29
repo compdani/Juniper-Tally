@@ -56,13 +56,17 @@ func registerSalesReceiptRoutes(r *router.Router[*core.RequestEvent], base strin
 			end = len(records)
 		}
 		records = records[start:end]
-		items := make([]ledger.SalesReceiptResult, 0, len(records))
+		type listRow struct {
+			ledger.SalesReceiptResult
+			DepositAccountName string `json:"deposit_account_name"`
+		}
+		items := make([]listRow, 0, len(records))
 		for _, record := range records {
 			item, err := ledger.ReadSalesReceipt(e.App, record, false)
 			if err != nil {
 				return documentAPIError(e, err)
 			}
-			items = append(items, item)
+			items = append(items, listRow{item, relationDisplayName(e.App, tenant.Company.Id, ledger.CollectionAccounts, record.GetString("deposit_to_account"))})
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})

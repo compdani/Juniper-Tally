@@ -36,7 +36,7 @@ function invoice(overrides: Partial<InvoiceSummary> = {}): InvoiceSummary {
 }
 
 const DRAFT = invoice()
-const POSTED = invoice({ id: 2, record_id: 'rec-2', invoice_no: 'INV-000002', status: 'posted' })
+const POSTED = invoice({ contact_email: 'buyer@client.test', id: 2, record_id: 'rec-2', invoice_no: 'INV-000002', status: 'posted' })
 const VOIDED = invoice({ id: 3, record_id: 'rec-3', invoice_no: 'INV-000003', status: 'voided' })
 
 function options(): SalesDocumentOptions {
@@ -62,6 +62,7 @@ function options(): SalesDocumentOptions {
 const DETAIL: InvoiceResult = {
   ...invoice({ id: 2, record_id: 'rec-2', invoice_no: 'INV-000002', status: 'paid', amount_paid_cents: 113000 }),
   contact_id: 9,
+  contact_email: 'buyer@client.test',
   sales_rep_id: 7,
   sales_rep_name: 'Sam Rep',
   terms_id: 5,
@@ -358,8 +359,12 @@ describe('InvoicesView', () => {
     ], { token: 'lease', version: '1' })
   })
 
-  it('hides the template and style pickers when the company has none', async () => {
+  it('hides inactive templates and the style picker when the company has none', async () => {
     const fake = makeFake()
+    fake.getSalesDocumentOptions.mockResolvedValueOnce({
+      ...options(),
+      invoice_templates: [{ id: 80, record_id: 'template-disabled', name: 'Inactive', is_active: false, lines: [] }],
+    })
     const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
     expect(wrapper.find('[data-testid="invoice-form-style"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="invoice-template-picker"]').exists()).toBe(false)
@@ -367,6 +372,7 @@ describe('InvoicesView', () => {
 
   it('sends the invoice from the show page with recipients and message', async () => {
     const fake = makeFake()
+    fake.getSalesDocumentOptions.mockResolvedValueOnce({ ...options(), email_cc_self: true })
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ sent: true }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
     }))
@@ -378,7 +384,8 @@ describe('InvoicesView', () => {
       expect((wrapper.get('[data-testid="send-invoice-message"]').element as HTMLTextAreaElement).value).toBe(
         'Please find your invoice attached.',
       )
-      await wrapper.get('[data-testid="send-invoice-to"]').setValue('buyer@client.test')
+      expect((wrapper.get('[data-testid="send-invoice-cc-self"]').element as HTMLInputElement).checked).toBe(true)
+      expect((wrapper.get('[data-testid="send-invoice-to"]').element as HTMLInputElement).value).toBe('buyer@client.test')
       await wrapper.get('[data-testid="send-invoice-cc"]').setValue('cc@client.test')
       await wrapper.get('[data-testid="send-invoice-bcc"]').setValue('bcc@client.test')
       await wrapper.get('[data-testid="send-invoice-message"]').setValue('Here you go.')

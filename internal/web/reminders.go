@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"strings"
@@ -46,6 +47,7 @@ type reminderRow struct {
 	Email           string `db:"email"`
 	ReminderEmails  bool   `db:"reminder_emails_enabled"`
 	DueDate         string `db:"due_date"`
+	CurrencyCode    string `db:"currency_code"`
 	BalanceCents    int64  `db:"balance_cents"`
 	TierID          string `db:"tier_id"`
 	TierOffsetDays  int    `db:"offset_days"`
@@ -95,14 +97,17 @@ func listReminders(e *core.RequestEvent, policy *access.Access) error {
 	}
 	asOf := today.Format(time.DateOnly)
 	items := make([]reminderItem, 0, len(rows))
+	brand := portalCompanyBrand(tenant.Company)
+	currency := tenant.Company.GetString("currency_code")
 	for _, row := range rows {
 		due, _ := time.Parse(time.DateOnly, row.DueDate)
 		days := int(today.Unix()/86400 - due.Unix()/86400)
+		render := maintenance.ReminderPlaceholders(row.InvoiceNo, row.BalanceCents, cmp.Or(row.CurrencyCode, currency), row.DueDate, brand)
 		items = append(items, reminderItem{
 			InvoiceID: row.InvoicePublicID, InvoiceNo: row.InvoiceNo, ContactID: row.ContactID,
 			ContactName: row.ContactName, Email: row.Email, ReminderEmails: row.ReminderEmails,
 			DueDate: row.DueDate, BalanceCents: row.BalanceCents, DaysOverdue: days,
-			TierID: row.TierID, TierOffsetDays: row.TierOffsetDays, Subject: row.Subject, Body: row.Body,
+			TierID: row.TierID, TierOffsetDays: row.TierOffsetDays, Subject: render.Replace(row.Subject), Body: render.Replace(row.Body),
 			LastReminderAt: row.LastReminderAt,
 		})
 	}
@@ -132,7 +137,7 @@ func loadDueReminders(e *core.RequestEvent, companyID string, today time.Time, i
 // invoice when the durable outbox already holds that (invoice, tier) reminder.
 const reminderDueQuery = `
 	WITH due AS (
-		SELECT i.id AS invoice_id, i.public_id AS invoice_public, i.invoice_no, i.due_date,
+		SELECT i.id AS invoice_id, i.public_id AS invoice_public, i.invoice_no, i.due_date, COALESCE(i.currency_code, '') AS currency_code,
 			CAST(i.total_cents AS INTEGER) - CAST(i.amount_paid_cents AS INTEGER)
 				- COALESCE(CAST(i.reconciled_cents AS INTEGER), 0) AS balance_cents,
 			c.public_id AS contact_id, c.display_name AS contact_name, COALESCE(c.email, '') AS email,
@@ -152,7 +157,7 @@ const reminderDueQuery = `
 		  AND ({:include} = 1 OR c.reminder_emails_enabled = 1)
 	)
 	SELECT due.invoice_id, due.invoice_no, due.invoice_public, due.contact_id, due.contact_name, due.email,
-		due.reminder_emails_enabled, due.due_date, due.balance_cents, due.tier_id,
+		due.reminder_emails_enabled, due.due_date, due.currency_code, due.balance_cents, due.tier_id,
 		t.offset_days, t.tier_order, t.subject, t.body,
 		COALESCE((
 			SELECT MAX(COALESCE(o.terminal_at, o.updated)) FROM ll_outbox o
@@ -163,7 +168,7 @@ const reminderDueQuery = `
 	WHERE due.tier_id IS NOT NULL
 	  AND NOT EXISTS (
 		SELECT 1 FROM ll_outbox o
-		WHERE o.kind = {:kind}
+		WHERE o.company = {:company} AND o.kind = {:kind}
 		  AND o.dedupe_key = 'invoice-reminder:' || due.invoice_id || ':' || due.tier_id
 	  )
 	ORDER BY due.due_date, due.invoice_no

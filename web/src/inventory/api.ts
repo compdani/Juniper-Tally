@@ -16,11 +16,12 @@ function companyBase(slug: string): string {
   return `${API_PREFIX}/${encodeURIComponent(slug)}`
 }
 
-export type ItemType = 'inventory' | 'non_inventory' | 'service' | 'bundle'
+export type ItemType = 'inventory' | 'non_inventory' | 'service' | 'other_charge' | 'bundle'
 
 export type StockAdjustmentReason =
   | 'opening_balance'
-  | 'count_correction'
+  | 'recount'
+  | 'write_off'
   | 'damage'
   | 'shrinkage'
   | 'other'
@@ -30,6 +31,8 @@ export type StockAdjustmentStatus = 'draft' | 'posted' | 'voided' | (string & {}
 export type CostingMethod = 'fifo' | 'weighted_average' | (string & {})
 
 export interface ItemCategoryResult {
+  parent_id?: number
+  is_active?: boolean
   id: number
   name: string
   created: string
@@ -42,6 +45,8 @@ export interface ItemCategoryListResponse {
 }
 
 export interface ItemCategorySavePayload {
+  parent_id?: number
+  is_active?: boolean
   name: string
 }
 
@@ -113,6 +118,8 @@ export interface ItemSavePayload {
 }
 
 export interface StockAdjustmentLineInput {
+  class_id?: number
+  location_id?: number
   item_id: number
   /** Signed decimal quantity, e.g. "12.5" or "-3". */
   qty_change: string
@@ -132,6 +139,8 @@ export interface StockAdjustmentPostPayload {
 }
 
 export interface StockAdjustmentLineResult {
+  class_id?: number
+  location_id?: number
   id: number
   item_id: number
   qty_change: string
@@ -203,12 +212,30 @@ export interface InventorySettings {
 }
 
 export interface InventorySettingsSave {
-  costing_method: CostingMethod
+  costing_method?: CostingMethod
   default_inventory_asset_account_id: number
   default_cogs_account_id: number
 }
 
+export interface ItemHistoryRow {
+  id: number
+  movement_date: string
+  source: string
+  source_id: number
+  qty_change: string
+  unit_cost_cents: number
+  value_cents: number
+  notes: string
+  reversal: boolean
+}
+
+export interface ItemHistoryPage {
+  items: ItemHistoryRow[]
+  meta: { page: number; per_page: number; total: number; total_pages: number }
+}
+
 export interface InventoryApi {
+  getItemHistory(slug: string, id: number, page: number, signal?: AbortSignal): Promise<ItemHistoryPage>
   listItemCategories(slug: string, opts?: ListInventoryOptions): Promise<ItemCategoryListResponse>
   listAllItemCategories(slug: string): Promise<ItemCategoryResult[]>
   createItemCategory(slug: string, payload: ItemCategorySavePayload): Promise<ItemCategoryResult>
@@ -432,6 +459,10 @@ export function createInventoryApi(options: InventoryApiOptions = {}): Inventory
         (row) => row.id,
         (after) => listStockAdjustments(slug, { limit: 100, after }),
       )
+    },
+
+    getItemHistory(slug, id, page, signal) {
+      return request<ItemHistoryPage>(`${companyBase(slug)}/inventory/items/${id}/history?page=${page}`, { signal })
     },
 
     getStockAdjustment(slug, id) {

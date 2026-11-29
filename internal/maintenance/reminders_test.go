@@ -21,6 +21,12 @@ func TestReminderTiersUseCompanyDayAndRecheckCustomerConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	company.Set("settings", map[string]any{"invoice_settings": map[string]any{
+		"email_cc_self": true, "email_from_address": "billing@example.test", "email_from_name": "Billing",
+	}})
+	if err := app.Save(company); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	actor, err := access.NewWorkerPrincipal(app, RecurringCompanyKind, "test-token", company.Id)
 	if err != nil {
@@ -99,14 +105,32 @@ func TestReminderTiersUseCompanyDayAndRecheckCustomerConsent(t *testing.T) {
 			t.Fatalf("unexpected reminder offset %d", offset)
 		}
 		message, eligible, err := service.reminderMessage(ctx, company.Id, payload)
-		if err != nil || !eligible || message.Recipient != "customer@example.test" ||
-			!strings.Contains(message.Text, "1,234.56 CAD") || !strings.Contains(message.Text, "/pay/reminder-books") {
+		if err != nil || !eligible || len(message.To) != 1 || message.To[0] != "customer@example.test" ||
+			len(message.Cc) != 1 || message.Cc[0] != "billing@example.test" || !strings.Contains(message.Text, "1,234.56 CAD") || !strings.Contains(message.Text, "/pay/reminder-books") {
 			t.Fatalf("message=%+v eligible=%t error=%v", message, eligible, err)
 		}
 		_, eligible, err = service.reminderMessage(ctx, "another-tenant", payload)
 		if err != nil || eligible {
 			t.Fatalf("cross-tenant eligibility=%t error=%v", eligible, err)
 		}
+	}
+	// A foreign invoice names its own currency, and no copy goes out when the
+	// company hasn't asked for one.
+	company.Set("settings", map[string]any{"invoice_settings": map[string]any{"email_from_address": "billing@example.test"}})
+	if err := app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DB().NewQuery("UPDATE invoices SET currency_code = 'EUR' WHERE company = {:company}").
+		Bind(dbx.Params{"company": company.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var foreign ReminderEmail
+	if err := json.Unmarshal([]byte(rows[0].GetString("payload")), &foreign); err != nil {
+		t.Fatal(err)
+	}
+	if message, eligible, err := service.reminderMessage(ctx, company.Id, foreign); err != nil || !eligible ||
+		len(message.Cc) != 0 || !strings.Contains(message.Text, "1,234.56 EUR") {
+		t.Fatalf("foreign message=%+v eligible=%t error=%v", message, eligible, err)
 	}
 	contact.Set("reminder_emails_enabled", false)
 	if err := app.Save(contact); err != nil {

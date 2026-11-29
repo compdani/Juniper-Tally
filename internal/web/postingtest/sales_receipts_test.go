@@ -111,7 +111,7 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 	}
 	unitCost := int64(320)
 	adjustment, err := env.service.CreateStockAdjustment(context.Background(), env.actor, env.company.Id, ledger.StockAdjustmentInput{
-		AdjustmentDate: "2026-11-01", Reason: "count_correction",
+		AdjustmentDate: "2026-11-01", Reason: "recount",
 		Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "2", UnitCostCents: &unitCost}},
 	})
 	if err != nil {
@@ -133,7 +133,8 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 	if got := env.receipt(http.MethodGet, path, "", empty, 200); got.Lines[0].LineDiscountPct != "10" {
 		t.Fatalf("persisted discount = %+v", got.Lines[0])
 	}
-	if got := env.do(http.MethodGet, "/sales-receipts?q=SR-000001&status=draft", "", editorToken, empty, 200); !strings.Contains(string(got), draft.SalesReceiptNo) {
+	if got := env.do(http.MethodGet, "/sales-receipts?q=SR-000001&status=draft", "", editorToken, empty, 200); !strings.Contains(string(got), draft.SalesReceiptNo) ||
+		!strings.Contains(string(got), `"deposit_account_name":"Undeposited Funds"`) {
 		t.Fatalf("draft missing from list: %s", got)
 	}
 	env.balance(env.uf, 0)

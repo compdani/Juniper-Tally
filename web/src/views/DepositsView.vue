@@ -20,7 +20,7 @@ import {
   type DepositLine,
   type DepositSummary,
   type DepositWritePayload,
-  type UndepositedSalesReceipt,
+  type DepositReceiptOption,
 } from '@/banking/api'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import type { EditLocksApi } from '@/editlock/api'
@@ -84,6 +84,7 @@ interface ReceiptRow {
   date: string
   contact: string
   payment: string
+  reference: string
   amountCents: number
   selected: boolean
 }
@@ -124,6 +125,7 @@ const receiptRows = ref<ReceiptRow[]>([])
 const receiptsLoading = ref(false)
 const receiptsError = ref('')
 const formError = ref('')
+const homeCurrency = ref('')
 
 const selectableAccounts = computed(() =>
   [...accounts.value].sort((a, b) =>
@@ -136,6 +138,10 @@ const bankOptions = computed(() =>
   selectableAccounts.value.filter((account) =>
     account.subtype === 'bank' && (account.active || account.id === formBank.value)),
 )
+const foreignBank = computed(() => {
+  const currency = accounts.value.find((row) => row.id === formBank.value)?.currency_code
+  return Boolean(currency && homeCurrency.value && currency !== homeCurrency.value)
+})
 const selectedReceipts = computed(() => receiptRows.value.filter((row) => row.selected))
 const manualTotal = computed(() => {
   let total = 0
@@ -256,9 +262,11 @@ async function loadReceipts(detail: DepositDetail | null): Promise<void> {
   receiptsError.value = ''
   const rows = new Map<string, ReceiptRow>()
   try {
-    const page = await api.listUndepositedSalesReceipts(slug.value)
+    const page = await api.listDepositReceipts(slug.value, detail?.id)
+    homeCurrency.value = page.company_currency_code
+    if (!detail) formDate.value = page.today
     for (const item of page.items) {
-      rows.set(`sales:${item.id}`, receiptRowFromPicker(item, false))
+      rows.set(`${item.source}:${item.id}`, receiptRowFromPicker(item))
     }
   } catch (err) {
     receiptsError.value = describe(err)
@@ -282,16 +290,17 @@ async function loadReceipts(detail: DepositDetail | null): Promise<void> {
   receiptsLoading.value = false
 }
 
-function receiptRowFromPicker(item: UndepositedSalesReceipt, selected: boolean): ReceiptRow {
+function receiptRowFromPicker(item: DepositReceiptOption): ReceiptRow {
   return {
-    source: 'sales',
+    source: item.source,
     id: item.id,
-    number: item.sales_receipt_no,
+    number: item.receipt_no,
     date: item.receipt_date,
     contact: item.contact_name,
     payment: item.payment_method,
     amountCents: item.amount_cents,
-    selected,
+    reference: item.reference,
+    selected: item.included,
   }
 }
 
@@ -303,6 +312,7 @@ function receiptRowFromLine(line: DepositLine, source: 'sales' | 'customer'): Re
     date: '',
     contact: contacts.value.find((row) => row.id === line.contact_id)?.display_name ?? '',
     payment: '',
+    reference: '',
     amountCents: line.amount_cents,
     selected: true,
   }
@@ -349,6 +359,14 @@ async function loadRoute(): Promise<void> {
     try {
       await loadDirectory()
       resetForm()
+      const sourceID = Number(route.query.from)
+      if (Number.isSafeInteger(sourceID) && sourceID > 0) {
+        try {
+          copyDeposit(await api.getDeposit(slug.value, sourceID))
+        } catch (err) {
+          if (!(err instanceof BankingApiError && err.status === 404)) throw err
+        }
+      }
       await loadReceipts(null)
     } catch (err) {
       loadError.value = describe(err)
@@ -414,13 +432,17 @@ function lineToDraft(line: DepositLine): ManualLine {
   }
 }
 
-function populateForm(detail: DepositDetail): void {
+function copyDeposit(detail: DepositDetail): void {
   formBank.value = detail.bank_account_id || null
-  formNumber.value = detail.deposit_no
-  formDate.value = detail.deposit_date
   formMemo.value = detail.memo
   const manual = detail.lines.filter((line) => !line.sales_receipt_id && !line.customer_receipt_id)
   formManualLines.value = manual.length ? manual.map(lineToDraft) : [blankLine()]
+}
+
+function populateForm(detail: DepositDetail): void {
+  copyDeposit(detail)
+  formNumber.value = detail.deposit_no
+  formDate.value = detail.deposit_date
   formError.value = ''
   void loadReceipts(detail)
 }
@@ -441,6 +463,10 @@ function buildPayload(post: boolean): DepositWritePayload | null {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate.value.trim())) {
     formError.value = t('depositsRequiredDate')
+    return null
+  }
+  if (foreignBank.value && selectedReceipts.value.length) {
+    formError.value = 'A foreign-currency deposit cannot batch Undeposited Funds receipts.'
     return null
   }
   const lines: DepositWritePayload['lines'] = selectedReceipts.value.map((row) =>
@@ -481,7 +507,7 @@ function buildPayload(post: boolean): DepositWritePayload | null {
     formError.value = t('depositsRequiredLines')
     return null
   }
-  if (formTotal.value <= 0) {
+  if (formTotal.value === 0) {
     formError.value = t('depositsZeroTotal')
     return null
   }
@@ -666,15 +692,17 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                   <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColNumber') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColFrom') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColPayment') }}</th>
+                  <th class="px-3 py-2 text-left">Reference</th>
                   <th class="px-3 py-2 text-right">{{ t('depositsReceiptsColAmount') }}</th>
                 </tr></thead>
                 <tbody class="divide-y divide-border">
                   <tr v-for="row in receiptRows" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
-                    <td class="px-3 py-2"><input v-model="row.selected" type="checkbox" :aria-label="row.number"></td>
+                    <td class="px-3 py-2"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
                     <td class="px-3 py-2">{{ row.date || '—' }}</td>
                     <td class="px-3 py-2 font-mono">{{ row.number }}</td>
                     <td class="px-3 py-2">{{ row.contact || '—' }}</td>
                     <td class="px-3 py-2">{{ row.payment || '—' }}</td>
+                    <td class="px-3 py-2">{{ row.reference || '—' }}</td>
                     <td class="px-3 py-2 text-right font-mono">{{ formatCents(row.amountCents) }}</td>
                   </tr>
                 </tbody>
@@ -765,6 +793,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
       <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</span>
         <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
+        <RouterLink :to="{ name: 'deposits-create', params: { company: slug }, query: { from: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-duplicate">Duplicate</RouterLink>
         <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
         <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-void" @click="runAction('void')">{{ t('depositsVoid') }}</button>
         <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-delete" @click="runAction('delete')">{{ t('depositsDelete') }}</button>

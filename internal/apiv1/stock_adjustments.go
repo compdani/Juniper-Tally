@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math/big"
 	"net/http"
+	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -51,21 +53,6 @@ type stockAdjustmentResource struct {
 	Lines          []stockAdjustmentLine `json:"lines"`
 }
 
-// stockAdjustmentListResource mirrors the Laravel index response, whose
-// resource wraps lines in whenLoaded('lines') and the controller does not eager
-// load them: the key is absent from list rows and present (possibly []) on show
-// and write responses.
-type stockAdjustmentListResource struct {
-	ID             int64   `json:"id"`
-	AdjustmentNo   string  `json:"adjustment_no"`
-	AdjustmentDate string  `json:"adjustment_date"`
-	Reason         string  `json:"reason"`
-	Notes          *string `json:"notes"`
-	JournalEntryID *int64  `json:"journal_entry_id"`
-	PostedAt       *string `json:"posted_at"`
-	VoidedAt       *string `json:"voided_at"`
-}
-
 func stockAdjustmentProjection(doc ledger.StockAdjustmentResult) (stockAdjustmentResource, error) {
 	posted, err := formatJournalTimestamp(doc.PostedAt)
 	if err != nil {
@@ -84,7 +71,7 @@ func stockAdjustmentProjection(doc ledger.StockAdjustmentResult) (stockAdjustmen
 		result.JournalEntryID = &doc.JournalEntryID
 	}
 	for i, line := range doc.Lines {
-		result.Lines[i] = stockAdjustmentLine{ID: line.ID, ItemID: line.ItemID, QtyChange: line.QtyChange,
+		result.Lines[i] = stockAdjustmentLine{ID: line.ID, ItemID: line.ItemID, QtyChange: itemQuantityText(line.QtyChange),
 			UnitCost: line.UnitCostCents, Notes: nullableText(line.Notes)}
 	}
 	return result, nil
@@ -107,20 +94,12 @@ func listStockAdjustments(e *core.RequestEvent, app core.App, tenant *access.Aut
 	return listNumberedCollection(e, app, tenant, numberedCollectionView{
 		table: ledger.CollectionStockAdjustments, date: "adjustment_date", number: "adjustment_no", reference: "notes",
 		sorts: map[string]string{"adjustment_date": "adjustment_date", "adjustment_no": "adjustment_no", "id": "public_id"},
-	}, func(tx core.App, row *core.Record) (stockAdjustmentListResource, error) {
+	}, func(tx core.App, row *core.Record) (stockAdjustmentResource, error) {
 		doc, err := ledger.ReadStockAdjustment(tx, row)
 		if err != nil {
-			return stockAdjustmentListResource{}, err
+			return stockAdjustmentResource{}, err
 		}
-		resource, err := stockAdjustmentProjection(doc)
-		if err != nil {
-			return stockAdjustmentListResource{}, err
-		}
-		return stockAdjustmentListResource{
-			ID: resource.ID, AdjustmentNo: resource.AdjustmentNo, AdjustmentDate: resource.AdjustmentDate,
-			Reason: resource.Reason, Notes: resource.Notes, JournalEntryID: resource.JournalEntryID,
-			PostedAt: resource.PostedAt, VoidedAt: resource.VoidedAt,
-		}, nil
+		return stockAdjustmentProjection(doc)
 	})
 }
 
@@ -144,45 +123,138 @@ func saveStockAdjustment(e *core.RequestEvent, app core.App, tenant *access.Auth
 		id, status = row.GetInt64("public_id"), http.StatusOK
 	}
 	var input struct {
-		Post   *bool  `json:"post"`
-		No     string `json:"adjustment_no"`
-		Date   string `json:"adjustment_date"`
-		Reason string `json:"reason"`
-		Notes  string `json:"notes"`
+		Post   json.RawMessage `json:"post"`
+		No     json.RawMessage `json:"adjustment_no"`
+		Date   json.RawMessage `json:"adjustment_date"`
+		Reason json.RawMessage `json:"reason"`
+		Notes  json.RawMessage `json:"notes"`
 		Lines  []struct {
-			ItemID int64           `json:"item_id"`
+			ItemID json.RawMessage `json:"item_id"`
 			Qty    json.RawMessage `json:"qty_change"`
-			Cost   *int64          `json:"unit_cost_cents"`
-			Notes  string          `json:"notes"`
+			Cost   json.RawMessage `json:"unit_cost_cents"`
+			Notes  json.RawMessage `json:"notes"`
 		} `json:"lines"`
 	}
-	if err := decodeBody(e, &input, true); err != nil {
-		return 0, nil, &validationError{map[string][]string{"body": {"Submit one valid stock adjustment."}}}
+	if err := decodeBody(e, &input, false); err != nil {
+		return 0, nil, invalidField("body", "Submit one valid stock adjustment.")
 	}
-	if utf8.RuneCountInString(input.Notes) > 2000 {
-		return 0, nil, &validationError{map[string][]string{"notes": {"The notes field must not exceed 2000 characters."}}}
-	}
-	stock := ledger.StockAdjustmentInput{ID: id, AdjustmentNo: input.No, AdjustmentDate: input.Date,
-		Reason: input.Reason, Notes: input.Notes, Lines: make([]ledger.StockAdjustmentLineInput, 0, len(input.Lines))}
-	for _, line := range input.Lines {
-		qty := strings.TrimSpace(string(line.Qty))
-		if strings.HasPrefix(qty, `"`) {
-			if err := json.Unmarshal(line.Qty, &qty); err != nil {
-				return 0, nil, &validationError{map[string][]string{"qty_change": {"Enter a signed quantity."}}}
+	fields := map[string][]string{}
+	stock := ledger.StockAdjustmentInput{ID: id, Lines: make([]ledger.StockAdjustmentLineInput, 0, len(input.Lines))}
+	post := true
+	if id == 0 {
+		var message string
+		stock.AdjustmentNo, message = itemText(input.No, "adjustment no", 40, len(input.No) > 0)
+		itemReject(fields, "adjustment_no", message)
+		if stock.AdjustmentNo != "" {
+			count, err := app.CountRecords(ledger.CollectionStockAdjustments,
+				dbx.HashExp{"company": tenant.Company.Id, "adjustment_no": stock.AdjustmentNo})
+			if err != nil {
+				return 0, nil, err
+			}
+			if count > 0 {
+				itemReject(fields, "adjustment_no", "The adjustment no has already been taken.")
 			}
 		}
-		if line.Cost != nil && (*line.Cost < 0 || *line.Cost > 999999999999) {
-			return 0, nil, &validationError{map[string][]string{"unit_cost_cents": {"Enter a valid unit cost."}}}
+		if value, set, ok := itemOptionalBool(input.Post); !ok || (!set && len(input.Post) > 0) {
+			itemReject(fields, "post", "The post field must be true or false.")
+		} else if set {
+			post = value
 		}
-		stock.Lines = append(stock.Lines, ledger.StockAdjustmentLineInput{ItemID: line.ItemID,
-			QtyChange: qty, UnitCostCents: line.Cost, Notes: line.Notes})
+	}
+	date, _, dateError := assetDate(input.Date, "adjustment date")
+	if date == "" && dateError == "" {
+		dateError = "The adjustment date field is required."
+	}
+	stock.AdjustmentDate = date
+	itemReject(fields, "adjustment_date", dateError)
+	var reasonError string
+	stock.Reason, reasonError = itemText(input.Reason, "reason", 40, false)
+	switch stock.Reason {
+	case "opening_balance", "shrinkage", "damage", "recount", "write_off", "other":
+	case "":
+		if reasonError != "" {
+			itemReject(fields, "reason", reasonError)
+		} else {
+			itemReject(fields, "reason", "The reason field is required.")
+		}
+	default:
+		itemReject(fields, "reason", "The selected reason is invalid.")
+	}
+	var message string
+	stock.Notes, message = itemText(input.Notes, "description", 2000, false)
+	if message != "" {
+		itemReject(fields, "notes", strings.Replace(message, "description", "notes", 1))
+	}
+	if len(input.Lines) < 1 || len(input.Lines) > 1000 {
+		itemReject(fields, "lines", "A stock adjustment needs between 1 and 1000 lines.")
+	}
+	for i, line := range input.Lines {
+		prefix := fmt.Sprintf("lines.%d.", i)
+		itemID, clear, ok := itemOptionalPublicID(line.ItemID)
+		switch {
+		case !ok:
+			itemReject(fields, prefix+"item_id", "The item id field must be an integer.")
+		case clear:
+			itemReject(fields, prefix+"item_id", "The item id field is required.")
+		default:
+			owned, err := itemOwnedID(app, ledger.CollectionItems, tenant.Company.Id, itemID, "track_inventory = true && deleted_at = ''")
+			if err != nil {
+				return 0, nil, err
+			}
+			if !owned {
+				itemReject(fields, prefix+"item_id", "The selected item id is invalid.")
+			}
+		}
+		qty, message := stockAdjustmentQuantity(line.Qty)
+		itemReject(fields, prefix+"qty_change", message)
+		cost, _, message := itemOptionalInteger(line.Cost, "unit cost cents", 0, 999999999999)
+		itemReject(fields, prefix+"unit_cost_cents", message)
+		notes, message := itemText(line.Notes, "description", 1000, false)
+		itemReject(fields, prefix+"notes", strings.Replace(message, "description", "notes", 1))
+		stock.Lines = append(stock.Lines, ledger.StockAdjustmentLineInput{
+			ItemID: itemID, QtyChange: qty, UnitCostCents: &cost, Notes: notes,
+		})
+	}
+	if len(fields) > 0 {
+		return 0, nil, &validationError{fields}
 	}
 	service := ledger.NewService(app, policy)
 	result, err := service.CreateStockAdjustment(e.Request.Context(), tenant.Principal, tenant.Company.Id, stock)
-	if err == nil && id == 0 && (input.Post == nil || *input.Post) {
+	if err == nil && id == 0 && post {
 		result, err = service.PostStockAdjustment(e.Request.Context(), tenant.Principal, tenant.Company.Id, result.ID, 0)
 	}
 	return respondStockAdjustment(status, result, err)
+}
+
+var stockQuantityNumber = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,2})?$`)
+
+func stockAdjustmentQuantity(raw json.RawMessage) (string, string) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return "", "The qty change field is required."
+	}
+	if strings.HasPrefix(text, `"`) {
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return "", "The qty change field must be a number."
+		}
+	}
+	text = strings.TrimSpace(text)
+	if len(text) > 64 || !stockQuantityNumber.MatchString(text) {
+		return "", "The qty change field must be a number."
+	}
+	rat, ok := new(big.Rat).SetString(text)
+	if !ok {
+		return "", "The qty change field must be a number."
+	}
+	scaled := new(big.Rat).Mul(rat, big.NewRat(itemQuantityScale, 1))
+	if !scaled.IsInt() || !scaled.Num().IsInt64() || scaled.Num().BitLen() > 54 {
+		return "", "The qty change is outside the supported range or precision."
+	}
+	qty := scaled.Num().Int64()
+	if qty == 0 || qty > 9999999999999999 || qty < -9999999999999999 {
+		return "", "The selected qty change is invalid."
+	}
+	return itemQuantityFromMicros(qty), ""
 }
 
 func postStockAdjustment(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, policy *access.Access) (int, any, error) {

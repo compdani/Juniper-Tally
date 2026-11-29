@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useCompanyFeatures } from '@/companies/features'
+import { referenceListsApi, type ClassificationRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
 import {
   accountingApi,
   centsToDecimalString,
@@ -41,6 +43,7 @@ const props = defineProps<{
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
   taxApi?: Pick<PayrollApi, 'listTaxCodes'>
   locks?: EditLocksApi
+  lists?: Pick<ReferenceListsApi, 'get'>
 }>()
 
 const api = props.api ?? inventoryApi
@@ -51,6 +54,12 @@ const { t } = useI18n()
 const route = useRoute()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const companyFeatures = useCompanyFeatures(slug)
+const trackClasses = computed(() => companyFeatures.features.value.features_classes === true)
+const trackLocations = computed(() => companyFeatures.features.value.features_locations === true)
+const classes = ref<ClassificationRow[]>([])
+const locations = ref<LocationRow[]>([])
+const reference = props.lists ?? referenceListsApi
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -73,12 +82,13 @@ const valuation = ref<InventoryValuationReport | null>(null)
 const valuationLoading = ref(false)
 const valuationError = ref('')
 
-const itemTypes: ItemType[] = ['inventory', 'non_inventory', 'service', 'bundle']
+const itemTypes: ItemType[] = ['service', 'non_inventory', 'other_charge', 'inventory', 'bundle']
 const reasons: StockAdjustmentReason[] = [
   'opening_balance',
-  'count_correction',
-  'damage',
   'shrinkage',
+  'damage',
+  'recount',
+  'write_off',
   'other',
 ]
 
@@ -106,7 +116,7 @@ const componentItemOptions = computed(() =>
 
 const adjustmentItems = computed(() =>
   [...items.value]
-    .filter((item) => item.track_inventory)
+    .filter((item) => item.track_inventory && item.active)
     .sort((a, b) => a.sku.localeCompare(b.sku) || a.name.localeCompare(b.name) || a.id - b.id),
 )
 
@@ -153,6 +163,8 @@ function typeLabel(type: string): string {
       return t('inventoryTypeNonInventory')
     case 'service':
       return t('inventoryTypeService')
+    case 'other_charge':
+      return t('inventoryTypeOtherCharge')
     case 'bundle':
       return t('inventoryTypeBundle')
     default:
@@ -164,8 +176,10 @@ function reasonLabel(reason: string): string {
   switch (reason) {
     case 'opening_balance':
       return t('inventoryReasonOpeningBalance')
-    case 'count_correction':
-      return t('inventoryReasonCountCorrection')
+    case 'recount':
+      return t('inventoryReasonRecount')
+    case 'write_off':
+      return t('inventoryReasonWriteOff')
     case 'damage':
       return t('inventoryReasonDamage')
     case 'shrinkage':
@@ -285,8 +299,7 @@ const editingItem = ref<ItemResult | null>(null)
 const formSku = ref('')
 const formName = ref('')
 const formDescription = ref('')
-const formType = ref<ItemType>('inventory')
-const formTrackInventory = ref(true)
+const formType = ref<ItemType>('service')
 const formCategory = ref<number | null>(null)
 const formIncomeAccount = ref<number | null>(null)
 const formExpenseAccount = ref<number | null>(null)
@@ -311,14 +324,18 @@ const lock = useServerEditLock({
 const pendingItem = ref<ItemResult | null>(null)
 
 const categoryName = ref('')
+const categoryParent = ref<number | null>(null)
+const categoryActive = ref(true)
+const activeCategories = computed(() => categories.value
+  .filter((row) => row.is_active !== false || row.id === formCategory.value)
+  .sort((a, b) => a.name.localeCompare(b.name)))
 const categoryError = ref('')
 
 function resetItemForm(): void {
   formSku.value = ''
   formName.value = ''
   formDescription.value = ''
-  formType.value = 'inventory'
-  formTrackInventory.value = true
+  formType.value = 'service'
   formCategory.value = null
   formIncomeAccount.value = null
   formExpenseAccount.value = null
@@ -362,7 +379,6 @@ async function openEditItem(item: ItemResult, leaseHeld = false): Promise<void> 
   formName.value = item.name
   formDescription.value = item.description
   formType.value = item.type
-  formTrackInventory.value = item.track_inventory
   formCategory.value = item.item_category_id || null
   formIncomeAccount.value = item.income_account_id || null
   formExpenseAccount.value = item.expense_account_id || null
@@ -422,7 +438,7 @@ function buildItemPayload(): ItemSavePayload | null {
     name,
     description: formDescription.value.trim(),
     type: formType.value,
-    track_inventory: formTrackInventory.value,
+    track_inventory: formType.value === 'inventory',
     default_price_cents: price,
     reorder_point: reorder,
     active: formActive.value,
@@ -524,8 +540,14 @@ async function addCategory(): Promise<void> {
     return
   }
   await perform(async () => {
-    const created = await api.createItemCategory(slug.value, { name })
+    const created = await api.createItemCategory(slug.value, {
+      name,
+      ...(categoryParent.value ? { parent_id: categoryParent.value } : {}),
+      ...(!categoryActive.value ? { is_active: false } : {}),
+    })
     categoryName.value = ''
+    categoryParent.value = null
+    categoryActive.value = true
     statusText.value = t('inventoryCategoryCreated', { name: created.name })
     await refreshCategories()
   })
@@ -538,18 +560,20 @@ interface AdjustmentLineDraft {
   item_id: number | null
   qty_change: string
   unit_cost: string
+  class_id: number | null
+  location_id: number | null
 }
 
 let nextLineKey = 0
 
 function newAdjustmentLine(): AdjustmentLineDraft {
   nextLineKey += 1
-  return { key: nextLineKey, item_id: null, qty_change: '', unit_cost: '' }
+  return { key: nextLineKey, item_id: null, qty_change: '', unit_cost: '', class_id: null, location_id: null }
 }
 
 const adjustmentFormOpen = ref(false)
 const adjustmentDate = ref(todayDateString())
-const adjustmentReason = ref<StockAdjustmentReason>('opening_balance')
+const adjustmentReason = ref<StockAdjustmentReason>('recount')
 const adjustmentNotes = ref('')
 const adjustmentLines = ref<AdjustmentLineDraft[]>([newAdjustmentLine()])
 const adjustmentError = ref('')
@@ -558,11 +582,25 @@ const postTarget = ref<StockAdjustmentResult | null>(null)
 const postOffsetAccount = ref<number | null>(null)
 const postError = ref('')
 
+async function loadAdjustmentDimensions(companySlug: string): Promise<void> {
+  await companyFeatures.load()
+  const [classList, locationList] = await Promise.all([
+    trackClasses.value ? reference.get<ClassificationRow>(companySlug, 'classifications') : undefined,
+    trackLocations.value ? reference.get<LocationRow>(companySlug, 'locations') : undefined,
+  ])
+  if (slug.value !== companySlug) return
+  classes.value = (classList?.items ?? []).filter((row) => row.is_active).sort((a, b) => a.name.localeCompare(b.name))
+  locations.value = (locationList?.items ?? []).filter((row) => row.is_active).sort((a, b) => a.name.localeCompare(b.name))
+}
+
 function openAdjustmentForm(): void {
+  classes.value = []
+  locations.value = []
+  void loadAdjustmentDimensions(slug.value).catch((err) => { adjustmentError.value = describe(err) })
   errorText.value = ''
   statusText.value = ''
   adjustmentDate.value = todayDateString()
-  adjustmentReason.value = 'opening_balance'
+  adjustmentReason.value = 'recount'
   adjustmentNotes.value = ''
   adjustmentLines.value = [newAdjustmentLine()]
   adjustmentError.value = ''
@@ -613,15 +651,19 @@ async function saveAdjustment(): Promise<void> {
       adjustmentError.value = t('inventoryAdjustmentRequiredQty', position)
       return
     }
+    const dimensions = {
+      ...(trackClasses.value && line.class_id ? { class_id: line.class_id } : {}),
+      ...(trackLocations.value && line.location_id ? { location_id: line.location_id } : {}),
+    }
     if (isPositiveQtyChange(qty)) {
-      const cost = parseDecimalToCents(line.unit_cost)
+      const cost = line.unit_cost.trim() === '' ? 0 : parseDecimalToCents(line.unit_cost)
       if (cost === null || cost < 0) {
         adjustmentError.value = t('inventoryAdjustmentRequiredCost', position)
         return
       }
-      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: cost })
+      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: cost, ...dimensions })
     } else {
-      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: null })
+      lines.push({ item_id: line.item_id, qty_change: qty, unit_cost_cents: null, ...dimensions })
     }
   }
   await perform(async () => {
@@ -637,18 +679,13 @@ async function saveAdjustment(): Promise<void> {
   })
 }
 
-function defaultOffsetAccount(): number | null {
-  const preferred =
-    activeAccounts.value.find((account) => account.type === 'expense') ?? activeAccounts.value[0]
-  return preferred?.id ?? null
-}
 
 function openPost(adjustment: StockAdjustmentResult): void {
   errorText.value = ''
   statusText.value = ''
   postError.value = ''
   postTarget.value = adjustment
-  postOffsetAccount.value = defaultOffsetAccount()
+  postOffsetAccount.value = null
 }
 
 function closePost(): void {
@@ -854,7 +891,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryCategoryNone') }}</option>
-              <option v-for="category in categories" :key="category.id" :value="category.id">
+              <option v-for="category in activeCategories" :key="category.id" :value="category.id">
                 {{ category.name }}
               </option>
             </select>
@@ -896,7 +933,7 @@ async function loadTaxCodes(): Promise<void> {
               inputmode="decimal"
             />
           </div>
-          <div>
+          <div v-if="formType === 'inventory'">
             <label class="text-sm font-medium" for="item-reorder">
               {{ t('inventoryReorderPoint') }}
             </label>
@@ -973,7 +1010,7 @@ async function loadTaxCodes(): Promise<void> {
               </option>
             </select>
           </div>
-          <div>
+          <div v-if="formType === 'inventory'">
             <label class="text-sm font-medium" for="item-asset-account">
               {{ t('inventoryInventoryAssetAccount') }}
             </label>
@@ -989,7 +1026,7 @@ async function loadTaxCodes(): Promise<void> {
               </option>
             </select>
           </div>
-          <div>
+          <div v-if="formType === 'inventory'">
             <label class="text-sm font-medium" for="item-cogs-account">
               {{ t('inventoryCogsAccount') }}
             </label>
@@ -1006,10 +1043,6 @@ async function loadTaxCodes(): Promise<void> {
             </select>
           </div>
           <div class="flex items-end gap-4 sm:col-span-2">
-            <label class="flex items-center gap-2 text-sm font-medium">
-              <input v-model="formTrackInventory" data-testid="item-track" type="checkbox" />
-              {{ t('inventoryTrackInventory') }}
-            </label>
             <label class="flex items-center gap-2 text-sm font-medium">
               <input v-model="formActive" data-testid="item-active" type="checkbox" />
               {{ t('inventoryActive') }}
@@ -1089,6 +1122,13 @@ async function loadTaxCodes(): Promise<void> {
               autocomplete="off"
             />
           </div>
+          <label class="text-sm font-medium">Parent category
+            <select v-model.number="categoryParent" data-testid="category-parent" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
+              <option :value="null">No parent</option>
+              <option v-for="row in activeCategories" :key="row.id" :value="row.id">{{ row.name }}</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2 py-2 text-sm"><input v-model="categoryActive" type="checkbox" data-testid="category-active" /> Active</label>
           <button
             type="submit"
             data-testid="add-category"
@@ -1112,6 +1152,8 @@ async function loadTaxCodes(): Promise<void> {
             class="rounded-full border border-border bg-muted px-3 py-1 text-sm"
           >
             {{ category.name }}
+            <span v-if="category.parent_id"> · {{ categories.find((row) => row.id === category.parent_id)?.name }}</span>
+            <span v-if="category.is_active === false"> · Inactive</span>
           </li>
         </ul>
       </form>
@@ -1321,6 +1363,20 @@ async function loadTaxCodes(): Promise<void> {
             <div v-else class="text-xs text-muted-foreground">
               {{ t('inventoryLineCostHint') }}
             </div>
+            <label v-if="trackClasses" class="text-xs font-medium">
+              Class
+              <select v-model.number="line.class_id" :data-testid="`line-class-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">No class</option>
+                <option v-for="row in classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+            <label v-if="trackLocations" class="text-xs font-medium">
+              Location
+              <select v-model.number="line.location_id" :data-testid="`line-location-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <option :value="null">No location</option>
+                <option v-for="row in locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
             <div>
               <button
                 type="button"

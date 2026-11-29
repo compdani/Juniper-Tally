@@ -153,6 +153,7 @@ function makeFake(detail = cheque()) {
     updateDeposit: vi.fn(),
     deleteDeposit: vi.fn(),
     runDepositAction: vi.fn(),
+    listDepositReceipts: vi.fn(),
     listUndepositedSalesReceipts: vi.fn(),
   } as unknown as BankingApi
   const accounts = {

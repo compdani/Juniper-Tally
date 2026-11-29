@@ -46,7 +46,7 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
 		"setup_completed_at": time.Now().UTC(),
 	})
-	saveJournalRouteRecord(t, app, "companies", map[string]any{
+	otherCompany := saveJournalRouteRecord(t, app, "companies", map[string]any{
 		"name": "Other Inventory", "slug": "other-inventory", "active": true,
 		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
 		"setup_completed_at": time.Now().UTC(),
@@ -142,6 +142,26 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ID != item.ID || page.Next != nil {
 		t.Fatalf("item page = %+v", page)
 	}
+	saveJournalRouteRecord(t, app, "items", map[string]any{
+		"company": otherCompany.Id, "public_id": 99, "name": "Foreign item", "type": "service", "is_active": true,
+	})
+	do(http.MethodGet, other+"/inventory/items/99/history", "", token, http.StatusNotFound)
+	var history struct {
+		Items []struct {
+			ID     int64  `json:"id"`
+			Source string `json:"source"`
+		} `json:"items"`
+		Meta struct {
+			Page  int `json:"page"`
+			Total int `json:"total"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(do(http.MethodGet, base+"/inventory/items/1/history", "", token, http.StatusOK).Body.Bytes(), &history); err != nil {
+		t.Fatal(err)
+	}
+	if len(history.Items) != 0 || history.Meta.Page != 1 || history.Meta.Total != 0 {
+		t.Fatalf("item history = %+v", history)
+	}
 	// Laravel's items page and SaveItem do not enforce a unique SKU (the column
 	// is only indexed for search), so a duplicate is saveable.
 	duplicate := decodeItem(t, do(http.MethodPost, base+"/items", `{
@@ -187,7 +207,7 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	}
 	var draft ledger.StockAdjustmentResult
 	if err := json.Unmarshal(do(http.MethodPost, base+"/stock-adjustments", `{
-		"adjustment_date":"2026-11-01","reason":"count_correction","notes":"count",
+		"adjustment_date":"2026-11-01","reason":"recount","notes":"count",
 		"lines":[{"item_id":1,"qty_change":"10","unit_cost_cents":250}]
 	}`, token, http.StatusCreated).Body.Bytes(), &draft); err != nil {
 		t.Fatal(err)
@@ -213,6 +233,23 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	if posted.Status != "posted" || posted.JournalEntryID == 0 || posted.Lines[0].ValueCents != 2500 {
 		t.Fatalf("posted = %+v", posted)
 	}
+	type historyRow struct {
+		Source   string `json:"source"`
+		SourceID int64  `json:"source_id"`
+		Quantity string `json:"qty_change"`
+		Notes    string `json:"notes"`
+		Reversal bool   `json:"reversal"`
+	}
+	var itemHistory struct {
+		Items []historyRow `json:"items"`
+	}
+	if err := json.Unmarshal(do(http.MethodGet, base+"/inventory/items/1/history", "", token, http.StatusOK).Body.Bytes(), &itemHistory); err != nil {
+		t.Fatal(err)
+	}
+	if len(itemHistory.Items) != 1 || itemHistory.Items[0].Source != "StockAdjustment" ||
+		itemHistory.Items[0].SourceID != draft.ID || itemHistory.Items[0].Quantity != "10" || itemHistory.Items[0].Notes != "count" {
+		t.Fatalf("item history = %+v", itemHistory.Items)
+	}
 	viewed := decodeAdjustment(t, do(http.MethodGet, base+"/stock-adjustments/1", "", token, http.StatusOK))
 	if viewed.Status != "posted" || viewed.Lines[0].QtyChange != "10" {
 		t.Fatalf("viewed = %+v", viewed)
@@ -236,6 +273,12 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	voided := decodeAdjustment(t, do(http.MethodPost, base+"/stock-adjustments/1/actions/void", ``, token, http.StatusOK))
 	if voided.Status != "voided" || voided.VoidedAt == "" {
 		t.Fatalf("voided = %+v", voided)
+	}
+	if err := json.Unmarshal(do(http.MethodGet, base+"/inventory/items/1/history", "", token, http.StatusOK).Body.Bytes(), &itemHistory); err != nil {
+		t.Fatal(err)
+	}
+	if len(itemHistory.Items) != 2 || !itemHistory.Items[0].Reversal || itemHistory.Items[0].Quantity != "-10" {
+		t.Fatalf("item history after void = %+v", itemHistory.Items)
 	}
 	if err := json.Unmarshal(do(http.MethodGet, base+"/reports/inventory-valuation?as_of="+time.Now().AddDate(0, 0, 2).Format(time.DateOnly), "", token, http.StatusOK).Body.Bytes(), &report); err != nil {
 		t.Fatal(err)

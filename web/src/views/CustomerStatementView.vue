@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { formatCents } from '@/accounting/api'
@@ -22,15 +22,37 @@ const contactId = computed(() => Number(route.params.id))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
-function isoToday(offsetDays = 0): string {
-  const date = new Date()
-  date.setDate(date.getDate() + offsetDays)
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const presets = {
+  custom: 'Custom',
+  this_month: 'This Month',
+  this_month_to_date: 'This Month-to-date',
+  this_fiscal_quarter: 'This Fiscal Quarter',
+  this_fiscal_quarter_to_date: 'This Fiscal Quarter-to-date',
+  this_fiscal_year: 'This Fiscal Year',
+  this_fiscal_year_to_date: 'This Fiscal Year-to-date',
+  last_month: 'Last Month',
+  last_fiscal_quarter: 'Last Fiscal Quarter',
+  last_fiscal_year: 'Last Fiscal Year',
+  last_fiscal_year_to_date: 'Last Fiscal Year-to-date',
+  all: 'All',
+}
+
+function defaultPreset(kind: 'open' | 'activity'): keyof typeof presets {
+  return kind === 'open' ? 'all' : 'this_fiscal_year_to_date'
 }
 
 const type = ref<'open' | 'activity'>('open')
-const start = ref(isoToday(-365))
-const end = ref(isoToday())
+const preset = ref<keyof typeof presets>('all')
+const start = ref('')
+const end = ref('')
+const dates = computed(() => {
+  const query: Record<string, string> = { range: preset.value }
+  if (preset.value === 'custom') {
+    query.start = start.value
+    query.end = end.value
+  }
+  return query
+})
 const tables = ref<ReportTable[]>([])
 const loading = ref(false)
 const loadError = ref('')
@@ -39,6 +61,7 @@ const errorText = ref('')
 const sending = ref(false)
 const toEmail = ref('')
 const ccEmail = ref('')
+const ccSelf = ref(false)
 const message = ref(t('statementMessage'))
 
 const statementColumns = ref<Record<string, string[]>>({
@@ -113,35 +136,36 @@ const visibleStatementColumns = computed(() => {
 
 const printPath = computed(
   () => {
-    const query = new URLSearchParams(
-      type.value === 'open'
-        ? { as_of: end.value, start: '' }
-        : { start: start.value, end: end.value, type: 'activity' },
-    )
+    const query = new URLSearchParams({ ...dates.value, type: type.value })
     query.set('cols', activeColumnKeys.value.length ? activeColumnKeys.value.join(',') : 'none')
     return `/api/lineledger/companies/${encodeURIComponent(slug.value)}/customers/${contactId.value}/statement/print?` + query.toString()
   },
 )
 const downloadPath = computed(() => printPath.value.replace('/statement/print', '/statement/download'))
 
-async function load(): Promise<void> {
+async function load(signal: AbortSignal): Promise<void> {
   loading.value = true
   loadError.value = ''
   errorText.value = ''
   try {
     const query: Record<string, string> = {
-      start: type.value === 'open' ? '' : start.value,
-      end: end.value,
+      ...dates.value,
       kind: 'ar',
       type: type.value === 'open' ? 'open-invoices' : 'activity',
     }
-    const report = await api.statement(slug.value, contactId.value, query)
+    const report = await api.statement(slug.value, contactId.value, query, signal)
+    if (signal.aborted) return
     tables.value = report.tables
+    if (preset.value !== 'custom') {
+      start.value = report.parameters?.start || (preset.value === 'all' ? '1970-01-01' : '')
+      end.value = report.parameters?.end ?? ''
+    }
   } catch (err) {
+    if (signal.aborted) return
     loadError.value =
       err instanceof ReportsApiError ? err.message : t('statementNoRows')
   } finally {
-    loading.value = false
+    if (!signal.aborted) loading.value = false
   }
 }
 
@@ -160,8 +184,9 @@ async function send(): Promise<void> {
         headers,
         body: JSON.stringify({
           type: type.value,
-          start: start.value,
-          end: end.value,
+          ...dates.value,
+          cols: activeColumnKeys.value.join(',') || 'none',
+          cc_self: ccSelf.value,
           to: toEmail.value.trim(),
           cc: ccEmail.value.trim(),
           message: message.value,
@@ -221,19 +246,30 @@ function totalLabel(totals: Record<string, unknown>): string {
   return type.value === 'open' ? t('statementTotalDue') : t('statementBalanceDue')
 }
 
-watch([type, start, end], () => {
-  void load()
-})
+watch(type, (kind, previous) => {
+  if (preset.value === defaultPreset(previous)) preset.value = defaultPreset(kind)
+}, { flush: 'sync' })
 
-watch(
-  () => route.fullPath,
-  () => {
-    void load()
-  },
-)
+watch(() => route.fullPath, () => {
+  type.value = route.query.type === 'activity' ? 'activity' : 'open'
+  const range = route.query.range
+  preset.value = typeof range === 'string' && range !== 'custom' && Object.hasOwn(presets, range)
+    ? range as keyof typeof presets
+    : defaultPreset(type.value)
+  if (typeof route.query.start === 'string' && typeof route.query.end === 'string') {
+    start.value = route.query.start
+    end.value = route.query.end
+    if (typeof range !== 'string' || range === 'custom') preset.value = 'custom'
+  }
+}, { immediate: true })
 
-onMounted(() => {
-  void load()
+watch([type, dates, slug, contactId], (_, __, onCleanup) => {
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  void load(request.signal)
+}, { immediate: true })
+
+watch(slug, () => {
   void invoiceSettingsApi
     .get(slug.value)
     .then((settings) => {
@@ -248,7 +284,7 @@ onMounted(() => {
     .catch(() => {
       // The picker keeps the registry defaults when settings cannot load.
     })
-})
+}, { immediate: true })
 </script>
 
 <template>
@@ -283,12 +319,18 @@ onMounted(() => {
         </select>
       </label>
       <label class="text-sm font-medium">
+        Date range
+        <select v-model="preset" data-testid="statement-range" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+          <option v-for="(label, key) in presets" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
+      <label class="text-sm font-medium">
         {{ t('statementFrom') }}
-        <input v-model="start" type="date" data-testid="statement-start" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" :disabled="type === 'open'" />
+        <input v-model="start" type="date" data-testid="statement-start" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" @input="preset = 'custom'" />
       </label>
       <label class="text-sm font-medium">
         {{ t('statementTo') }}
-        <input v-model="end" type="date" data-testid="statement-end" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+        <input v-model="end" type="date" data-testid="statement-end" @input="preset = 'custom'" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
       </label>
       <div class="flex items-end gap-2">
         <a :href="printPath" target="_blank" rel="noopener" class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium">{{ t('statementPrint') }}</a>
@@ -355,8 +397,9 @@ onMounted(() => {
     <form class="mt-8 max-w-2xl rounded-lg border border-border bg-card p-5" data-testid="statement-email" @submit.prevent="send">
       <h2 class="text-lg font-semibold">{{ t('statementEmail') }}</h2>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
-        <label class="text-sm font-medium">{{ t('statementToEmail') }}<input v-model="toEmail" type="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-        <label class="text-sm font-medium">{{ t('statementCcEmail') }}<input v-model="ccEmail" type="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
+        <label class="text-sm font-medium">{{ t('statementToEmail') }}<input v-model="toEmail" type="email" multiple class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
+        <label class="text-sm font-medium">{{ t('statementCcEmail') }}<input v-model="ccEmail" type="email" multiple class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
+        <label class="flex items-center gap-2 text-sm sm:col-span-2"><input v-model="ccSelf" type="checkbox" data-testid="statement-cc-self" />CC my business email</label>
         <label class="text-sm font-medium sm:col-span-2">{{ t('statementMessage') }}<textarea v-model="message" rows="3" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
       </div>
       <button type="submit" class="mt-4 inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="sending">

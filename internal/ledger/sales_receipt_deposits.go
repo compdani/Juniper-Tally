@@ -122,3 +122,58 @@ func UndepositedSalesReceipts(app core.App, company string) ([]UndepositedSalesR
 	`).Bind(dbx.Params{"company": company}).All(&rows)
 	return rows, err
 }
+
+type DepositReceiptOption struct {
+	ID            int64  `db:"public_id" json:"id"`
+	Source        string `db:"source" json:"source"`
+	Number        string `db:"receipt_no" json:"receipt_no"`
+	Date          string `db:"receipt_date" json:"receipt_date"`
+	Contact       string `db:"contact_name" json:"contact_name"`
+	PaymentMethod string `db:"payment_method" json:"payment_method"`
+	Reference     string `db:"reference" json:"reference"`
+	Amount        Cents  `db:"amount_cents" json:"amount_cents"`
+	Included      bool   `db:"included" json:"included"`
+}
+
+// DepositReceiptOptions lists the company's posted receipts held in its active
+// Undeposited Funds account. The deposit being edited can retain its receipts.
+func DepositReceiptOptions(app core.App, company string, depositID int64) ([]DepositReceiptOption, error) {
+	rows := make([]DepositReceiptOption, 0)
+	err := app.DB().NewQuery(`
+		WITH undeposited AS (
+			SELECT id FROM accounts
+			WHERE company = {:company} AND subtype = 'undeposited_funds' AND is_active = 1 AND deleted_at = ''
+			ORDER BY public_id LIMIT 1
+		), receipts AS (
+			SELECT 'customer' AS source, id, public_id, receipt_no, receipt_date, contact, payment_method, reference,
+				CASE WHEN currency_code = '' THEN amount_cents ELSE home_amount_cents END AS amount_cents
+			FROM customer_receipts
+			WHERE company = {:company} AND status = 'posted' AND deleted_at = ''
+				AND deposit_to_account = (SELECT id FROM undeposited)
+			UNION ALL
+			SELECT 'sales', id, public_id, sales_receipt_no, receipt_date, contact, payment_method, reference,
+				CASE WHEN currency_code = '' THEN total_cents ELSE home_total_cents END
+			FROM sales_receipts
+			WHERE company = {:company} AND status = 'posted' AND deleted_at = ''
+				AND deposit_to_account = (SELECT id FROM undeposited)
+		), held AS (
+			SELECT l.customer_receipt, l.sales_receipt, d.public_id AS deposit_id
+			FROM deposit_lines l JOIN deposits d ON d.id = l.deposit AND d.company = l.company
+			WHERE l.company = {:company} AND d.status IN ('draft', 'posted') AND d.deleted_at = ''
+		)
+		SELECT r.source, r.public_id, r.receipt_no, r.receipt_date, r.amount_cents, r.reference,
+			COALESCE(c.display_name, CASE r.source WHEN 'sales' THEN 'Cash sale' ELSE '—' END) AS contact_name,
+			COALESCE(m.name, '') AS payment_method, h.deposit_id IS NOT NULL AS included
+		FROM receipts r
+		LEFT JOIN contacts c ON c.id = r.contact AND c.company = {:company} AND c.deleted_at = ''
+		LEFT JOIN payment_methods m ON m.id = r.payment_method AND m.company = {:company}
+		LEFT JOIN held h ON h.deposit_id = {:deposit}
+			AND ((r.source = 'customer' AND h.customer_receipt = r.id) OR (r.source = 'sales' AND h.sales_receipt = r.id))
+		WHERE r.amount_cents != 0 AND NOT EXISTS (
+			SELECT 1 FROM held o WHERE o.deposit_id != {:deposit}
+				AND ((r.source = 'customer' AND o.customer_receipt = r.id) OR (r.source = 'sales' AND o.sales_receipt = r.id))
+		)
+		ORDER BY r.receipt_date, r.source, r.public_id
+	`).Bind(dbx.Params{"company": company, "deposit": depositID}).All(&rows)
+	return rows, err
+}

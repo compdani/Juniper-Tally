@@ -4,7 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { todayDateString, type AccountSummary } from '@/accounting/api'
+import { clearCompanyFeaturesCache } from '@/companies/features'
 import { en } from '@/i18n/en'
+import type { ReferenceListsApi } from '@/reference/api'
 import {
   InventoryApiError,
   type InventoryApi,
@@ -16,6 +18,8 @@ import InventoryView from './InventoryView.vue'
 
 afterEach(() => {
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  clearCompanyFeaturesCache()
 })
 
 function account(
@@ -206,7 +210,7 @@ function makeFake() {
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: Pick<ReferenceListsApi, 'get'> } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -222,6 +226,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     props: {
       api: fake.api,
       accounts: fake.accounts,
+      ...(options.lists ? { lists: options.lists } : {}),
       taxApi: {
         listTaxCodes: async () => ({
           items: [
@@ -293,6 +298,9 @@ describe('InventoryView', () => {
     const { wrapper } = await mountView(fake)
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
+    expect((wrapper.get('[data-testid="item-type"]').element as HTMLSelectElement).value).toBe('service')
+    expect(wrapper.get('[data-testid="item-type"]').text()).toContain('Other charge')
+    await wrapper.get('[data-testid="item-type"]').setValue('inventory')
     await wrapper.get('[data-testid="item-sku"]').setValue('SKU-99')
     await wrapper.get('[data-testid="item-name"]').setValue('Widget')
     await wrapper.get('[data-testid="item-description"]').setValue('A widget')
@@ -422,6 +430,22 @@ describe('InventoryView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Tools')
   })
 
+  it('saves a category with its parent and active flag', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="category-name"]').setValue('Fasteners')
+    await wrapper.get('[data-testid="category-parent"]').setValue('1')
+    await wrapper.get('[data-testid="category-active"]').setValue(false)
+    await wrapper.get('[data-testid="category-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.createItemCategory).toHaveBeenCalledWith('acme', {
+      name: 'Fasteners', parent_id: 1, is_active: false,
+    })
+  })
+
   it('creates a draft adjustment with dynamic lines and only asks for cost on increases', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -429,6 +453,7 @@ describe('InventoryView', () => {
     await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
     await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
 
+    expect((wrapper.get('[data-testid="adjustment-reason"]').element as HTMLSelectElement).value).toBe('recount')
     expect(wrapper.find('[data-testid="line-cost-0"]').exists()).toBe(false)
     await wrapper.get('[data-testid="line-item-0"]').setValue('2')
     await wrapper.get('[data-testid="line-qty-0"]').setValue('5')
@@ -442,7 +467,7 @@ describe('InventoryView', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="line-cost-1"]').exists()).toBe(false)
 
-    await wrapper.get('[data-testid="adjustment-reason"]').setValue('count_correction')
+    await wrapper.get('[data-testid="adjustment-reason"]').setValue('recount')
     await wrapper.get('[data-testid="adjustment-notes"]').setValue('Cycle count')
     await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
     await flushPromises()
@@ -450,7 +475,7 @@ describe('InventoryView', () => {
 
     expect(fake.createStockAdjustment).toHaveBeenCalledWith('acme', {
       adjustment_date: todayDateString(),
-      reason: 'count_correction',
+      reason: 'recount',
       notes: 'Cycle count',
       lines: [
         { item_id: 2, qty_change: '5', unit_cost_cents: 250 },
@@ -462,7 +487,39 @@ describe('InventoryView', () => {
     expect(wrapper.find('[data-testid="adjustment-form"]').exists()).toBe(false)
   })
 
-  it('requires a unit cost for a positive adjustment line', async () => {
+  it('sends class and location on adjustment lines when the features are enabled', async () => {
+    const fake = makeFake()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ features: { features_classes: true, features_locations: true } }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )))
+    const lists = {
+      get: vi.fn(async (_slug: string, kind: string) => ({
+        kind,
+        items: kind === 'classifications'
+          ? [{ id: 11, record_id: 'class-11', name: 'Warehouse', is_active: true }]
+          : [{ id: 12, record_id: 'loc-12', name: 'Chicago', is_active: true }],
+      })),
+    } as unknown as Pick<ReferenceListsApi, 'get'>
+    const { wrapper } = await mountView(fake, { lists })
+
+    await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+    await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="line-item-0"]').setValue('2')
+    await wrapper.get('[data-testid="line-qty-0"]').setValue('5')
+    await flushPromises()
+    await wrapper.get('[data-testid="line-class-0"]').setValue('11')
+    await wrapper.get('[data-testid="line-location-0"]').setValue('12')
+    await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createStockAdjustment).toHaveBeenCalledWith('acme', expect.objectContaining({
+      lines: [{ class_id: 11, item_id: 2, location_id: 12, qty_change: '5', unit_cost_cents: 0 }],
+    }))
+  })
+
+  it('defaults a positive adjustment without a unit cost to zero', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
@@ -473,9 +530,10 @@ describe('InventoryView', () => {
     await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
     await flushPromises()
 
-    expect(fake.createStockAdjustment).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Line 1')
-    expect(wrapper.get('[role="alert"]').text()).toContain('unit cost')
+    expect(fake.createStockAdjustment).toHaveBeenCalledWith('acme', expect.objectContaining({
+      reason: 'recount',
+      lines: [{ item_id: 2, qty_change: '5', unit_cost_cents: 0 }],
+    }))
   })
 
   it('posts a draft with an offset account and voids a posted adjustment', async () => {

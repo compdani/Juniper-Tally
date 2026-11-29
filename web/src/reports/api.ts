@@ -1,3 +1,4 @@
+import type { DepositReceiptOptions } from '@/banking/api'
 import { listAll } from '@/listAll'
 import { clientFor } from '@/auth/clients'
 
@@ -64,7 +65,7 @@ export interface DepositWritePayload {
   deposit_no?: string
   deposit_date: string
   memo?: string
-  lines: (DepositLineInput | { sales_receipt_id: number })[]
+  lines: (DepositLineInput | { sales_receipt_id: number } | { customer_receipt_id: number })[]
 }
 
 export interface DepositListResponse {
@@ -363,6 +364,7 @@ type ActionLease = { token: string; version: string }
 
 export interface ReportsApi {
   listDeposits(slug: string): Promise<DepositListResponse>
+  listDepositReceipts?(slug: string): Promise<DepositReceiptOptions>
   listUndepositedSalesReceipts?(slug: string): Promise<{ items: UndepositedSalesReceipt[] }>
   createDeposit(slug: string, payload: DepositWritePayload): Promise<DepositResult>
   runDepositAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<DepositResult>
@@ -478,6 +480,9 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
   }
 
   return {
+    listDepositReceipts(slug) {
+      return request(`${companyBase(slug)}/deposits/undeposited-receipts`)
+    },
     listUndepositedSalesReceipts(slug) {
       return request(`${companyBase(slug)}/deposits/undeposited-sales-receipts`)
     },

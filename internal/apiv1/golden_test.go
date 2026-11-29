@@ -305,12 +305,6 @@ var goldenResources = map[string]goldenSchema{
 			"status": "string", "posted_at": "ndatetime", "journal_entry_id": "nint",
 		},
 	},
-	"stock-adjustments-list": {
-		fields: map[string]string{
-			"id": "int", "adjustment_no": "string", "adjustment_date": "date", "reason": "string",
-			"notes": "nstr", "journal_entry_id": "nint", "posted_at": "ndatetime", "voided_at": "ndatetime",
-		},
-	},
 	"tax-returns-list": {
 		fields: map[string]string{
 			"id": "int", "tax_return_no": "string", "tax_agency_id": "int", "period_start": "date",
@@ -1102,13 +1096,13 @@ func TestV1GoldenResponsesForEveryOperation(t *testing.T) {
 
 	// ---- Stock adjustments ----------------------------------------------
 	stockBodyText := func(post bool) string {
-		return fmt.Sprintf(`{"post":%t,"adjustment_date":"2026-05-05","reason":"count_correction","notes":"Counted","lines":[{"item_id":%d,"qty_change":"5","unit_cost_cents":125,"notes":"counted"}]}`, post, itemID)
+		return fmt.Sprintf(`{"post":%t,"adjustment_date":"2026-05-05","reason":"recount","notes":"Counted","lines":[{"item_id":%d,"qty_change":"5","unit_cost_cents":125,"notes":"counted"}]}`, post, itemID)
 	}
 	stock := create("stock-adjustments", base+"/stock-adjustments", stockBodyText(false), "stock-adjustments.create")
 	stockID := goldenID(t, "stock-adjustments.create", stock)
 	stockPath := fmt.Sprintf("%s/stock-adjustments/%d", base, stockID)
 	read("stock-adjustments", stockPath, "stock-adjustments.show")
-	list("stock-adjustments-list", base+"/stock-adjustments?search=Counted&sort=adjustment_date&direction=desc", "stock-adjustments.list")
+	list("stock-adjustments", base+"/stock-adjustments?search=Counted&sort=adjustment_date&direction=desc", "stock-adjustments.list")
 	update("stock-adjustments", stockPath, stockBodyText(false), "stock-adjustments.update")
 	put("stock-adjustments", stockPath, stockBodyText(false), "stock-adjustments.put")
 	action("stock-adjustments", stockPath+"/post", "", "stock-adjustments.post")

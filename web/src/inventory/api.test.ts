@@ -269,7 +269,7 @@ describe('inventory API client', () => {
 
     await api.createStockAdjustment('acme', {
       adjustment_date: '2026-03-01',
-      reason: 'count_correction',
+      reason: 'recount',
       notes: 'Cycle count',
       lines: [
         { item_id: 2, qty_change: '5.5', unit_cost_cents: 250 },
@@ -282,7 +282,7 @@ describe('inventory API client', () => {
     expect(calls[0].headers.get('content-type')).toBe('application/json')
     expect(JSON.parse(String(calls[0].body))).toEqual({
       adjustment_date: '2026-03-01',
-      reason: 'count_correction',
+      reason: 'recount',
       notes: 'Cycle count',
       lines: [
         { item_id: 2, qty_change: '5.5', unit_cost_cents: 250 },

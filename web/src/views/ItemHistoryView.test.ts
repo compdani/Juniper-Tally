@@ -2,8 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { InventoryApi, ItemResult } from '@/inventory/api'
-import type { StaffReport, StaffReportApi } from '@/reports/staff'
+import type { ItemHistoryPage, ItemResult } from '@/inventory/api'
 import ItemHistoryView from './ItemHistoryView.vue'
 
 afterEach(() => {
@@ -32,30 +31,19 @@ const item: ItemResult = {
   updated: '',
 }
 
-const history: StaffReport = {
-  key: 'reports.inventory-movement',
-  currency: 'USD',
-  parameters: {},
-  tables: [{
-    key: 'movements',
-    columns: [
-      { key: 'date', label: 'Date', type: 'date' },
-      { key: 'kind', label: 'Type', type: 'text' },
-      { key: 'qty', label: 'Quantity Change', type: 'decimal' },
-      { key: 'value', label: 'Value', type: 'cents' },
-    ],
-    rows: [{ values: { date: '2026-02-01', kind: 'purchase_receipt', qty: '12.0000', value: 8700 } }],
+const history: ItemHistoryPage = {
+  items: [{
+    id: 13, movement_date: '2026-02-01', source: 'StockAdjustment', source_id: 9,
+    qty_change: '-12.0000', unit_cost_cents: 725, value_cents: -8700,
+    notes: 'Void of adjustment ADJ-9', reversal: true,
   }],
+  meta: { page: 1, per_page: 50, total: 51, total_pages: 2 },
 }
 
 function makeFake() {
-  const run = vi.fn(async () => history)
-  const getItem = vi.fn(async () => item)
   return {
-    run,
-    getItem,
-    api: { run } as unknown as Pick<StaffReportApi, 'run'>,
-    itemsApi: { getItem } as unknown as Pick<InventoryApi, 'getItem'>,
+    getItemHistory: vi.fn(async () => history),
+    getItem: vi.fn(async () => item),
   }
 }
 
@@ -70,7 +58,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
   await router.push('/acme/inventory/items/7')
   await router.isReady()
   const wrapper = mount(ItemHistoryView, {
-    props: { api: fake.api, itemsApi: fake.itemsApi },
+    props: { itemsApi: fake },
     global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
   })
   await flushPromises()
@@ -83,21 +71,26 @@ describe('ItemHistoryView', () => {
     const { wrapper } = await mountView(fake)
 
     expect(fake.getItem).toHaveBeenCalledWith('acme', 7)
-    expect(fake.run).toHaveBeenCalledWith('acme', 'reports.inventory-movement', { item: '7' }, expect.any(AbortSignal))
+    expect(fake.getItemHistory).toHaveBeenCalledWith('acme', 7, 1, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('Blue widget')
     expect(wrapper.text()).toContain('WIDGET-7')
     expect(wrapper.text()).toContain('12')
     expect(wrapper.text()).toContain('7.25/unit')
     const table = wrapper.get('[data-testid="item-history-table"]')
     expect(table.text()).toContain('2026-02-01')
-    expect(table.text()).toContain('purchase receipt')
+    expect(table.text()).toContain('StockAdjustment #9')
+    expect(table.text()).toContain('Reversal')
+    expect(table.text()).toContain('Void of adjustment ADJ-9')
+    await wrapper.findAll('button').find((button) => button.text() === 'Next')?.trigger('click')
+    await flushPromises()
+    expect(fake.getItemHistory).toHaveBeenLastCalledWith('acme', 7, 2, expect.any(AbortSignal))
     expect(table.text()).toContain('87.00')
   })
 
   it('shows the empty state when there are no movements', async () => {
     const fake = makeFake()
-    fake.run.mockResolvedValue({ ...history, tables: [{ ...history.tables[0], rows: [] }] })
+    fake.getItemHistory.mockResolvedValue({ ...history, items: [] })
     const { wrapper } = await mountView(fake)
-    expect(wrapper.get('[data-testid="item-history-empty"]').text()).toContain('No stock movements')
+    expect(wrapper.get('[data-testid="item-history-empty"]').text()).toContain('No movements yet')
   })
 })

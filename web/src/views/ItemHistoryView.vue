@@ -1,23 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import { inventoryApi, type InventoryApi, type ItemResult } from '@/inventory/api'
-import { reportMessage, staffReportApi, type ReportCell, type StaffReportApi, type StaffReport } from '@/reports/staff'
+import { inventoryApi, type InventoryApi, type ItemResult, type ItemHistoryPage } from '@/inventory/api'
 
-const props = defineProps<{
-  api?: Pick<StaffReportApi, 'run'>
-  itemsApi?: Pick<InventoryApi, 'getItem'>
-}>()
-const api = props.api ?? staffReportApi
+const props = defineProps<{ itemsApi?: Pick<InventoryApi, 'getItem' | 'getItemHistory'> }>()
 const itemsApi = props.itemsApi ?? inventoryApi
 const route = useRoute()
+const router = useRouter()
 const company = computed(() => String(route.params.company ?? ''))
-const itemId = computed(() => String(route.params.id ?? ''))
+const itemId = computed(() => Number(route.params.id))
+const page = computed(() => {
+  const number = Number(route.query.page)
+  return Number.isSafeInteger(number) && number > 0 ? number : 1
+})
 const item = ref<ItemResult>()
-const report = ref<StaffReport>()
+const history = ref<ItemHistoryPage>()
 const loading = ref(true)
 const error = ref('')
 
@@ -26,30 +26,30 @@ function quantity(value: string | undefined): string {
   return String(Number(value))
 }
 
-function cellText(value: ReportCell | undefined, type?: string): string {
-  if (value === null || value === undefined) return '—'
-  if (type === 'cents' && typeof value === 'number') return formatCents(value)
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  if (Array.isArray(value)) return value.join(', ')
-  return String(value)
+function changePage(page: number): void {
+  void router.push({ query: { ...route.query, page: String(page) } })
 }
 
-watch([company, itemId], async ([slug, id], _, onCleanup) => {
+watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
   if (!slug || !id) return
   loading.value = true
   error.value = ''
   try {
-    const [loaded, history] = await Promise.all([
-      itemsApi.getItem(slug, Number(id)),
-      api.run(slug, 'reports.inventory-movement', { item: id }, request.signal),
+    const [loaded, movements] = await Promise.all([
+      itemsApi.getItem(slug, id),
+      itemsApi.getItemHistory(slug, id, page, request.signal),
     ])
     if (request.signal.aborted) return
     item.value = loaded
-    report.value = history
+    history.value = movements
   } catch (err) {
-    if (!request.signal.aborted) error.value = reportMessage(err)
+    if (!request.signal.aborted) {
+      item.value = undefined
+      history.value = undefined
+      error.value = err instanceof Error ? err.message : 'Could not load item history.'
+    }
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -77,34 +77,39 @@ watch([company, itemId], async ([slug, id], _, onCleanup) => {
         </div>
       </div>
 
-      <p v-if="!report || report.tables.every((table) => table.rows.length === 0)" class="mt-6 text-sm text-muted-foreground" data-testid="item-history-empty">
-        No stock movements.
-      </p>
-      <section v-for="table in report?.tables ?? []" :key="table.key" class="mt-6">
-        <div class="overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="min-w-full whitespace-nowrap text-sm" data-testid="item-history-table">
-            <thead class="bg-muted text-left">
-              <tr>
-                <th v-for="column in table.columns" :key="column.key" scope="col" class="px-3 py-2 font-medium"
-                  :class="{ 'text-right': column.type === 'cents' || column.type === 'decimal' }">
-                  {{ column.label }}
-                </th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-border">
-              <tr v-for="(row, index) in table.rows" :key="index">
-                <td v-for="column in table.columns" :key="column.key" class="px-3 py-2"
-                  :class="{ 'text-right tabular-nums': column.type === 'cents' || column.type === 'decimal' }">
-                  <template v-if="column.key === 'kind' && typeof row.values[column.key] === 'string'">
-                    {{ String(row.values[column.key]).replace(/_/g, ' ') }}
-                  </template>
-                  <template v-else>{{ cellText(row.values[column.key], column.type) }}</template>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div v-if="history?.items.length" class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="min-w-full whitespace-nowrap text-sm" data-testid="item-history-table">
+          <thead class="bg-muted text-left">
+            <tr>
+              <th scope="col" class="px-3 py-2">Date</th>
+              <th scope="col" class="px-3 py-2">Source</th>
+              <th scope="col" class="px-3 py-2 text-right">Qty</th>
+              <th scope="col" class="px-3 py-2 text-right">Unit cost</th>
+              <th scope="col" class="px-3 py-2 text-right">Value</th>
+              <th scope="col" class="px-3 py-2">Notes</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="row in history.items" :key="row.id" :class="{ 'opacity-60': row.reversal }">
+              <td class="px-3 py-2">{{ row.movement_date }}</td>
+              <td class="px-3 py-2 text-muted-foreground">
+                {{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
+                <span v-if="row.reversal" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs">Reversal</span>
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums" :class="Number(row.qty_change) > 0 ? 'text-positive' : 'text-destructive'">{{ quantity(row.qty_change) }}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{{ formatCents(row.unit_cost_cents) }}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{{ formatCents(row.value_cents) }}</td>
+              <td class="px-3 py-2 text-muted-foreground">{{ row.notes }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="mt-6 text-sm text-muted-foreground" data-testid="item-history-empty">No movements yet.</p>
+      <div v-if="history && history.meta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" :disabled="page <= 1" class="rounded border border-border px-3 py-2 disabled:opacity-50" @click="changePage(page - 1)">Previous</button>
+        <span>Page {{ page }} of {{ history.meta.total_pages }}</span>
+        <button type="button" :disabled="page >= history.meta.total_pages" class="rounded border border-border px-3 py-2 disabled:opacity-50" @click="changePage(page + 1)">Next</button>
+      </div>
     </template>
   </AppShell>
 </template>

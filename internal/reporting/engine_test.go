@@ -56,3 +56,43 @@ func TestReportParameters(t *testing.T) {
 		t.Fatal("accepted invalid date")
 	}
 }
+
+func TestCustomerStatementPresetsUseCompanyDate(t *testing.T) {
+	companies := core.NewBaseCollection("companies")
+	companies.Fields.Add(&core.TextField{Name: "timezone"}, &core.NumberField{Name: "fiscal_year_start_month"})
+	company := core.NewRecord(companies)
+	company.Set("timezone", "America/Chicago")
+	company.Set("fiscal_year_start_month", 7)
+	now := time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, kind, start, end string
+	}{
+		{"", "open-invoices", "", "2026-11-30"},
+		{"", "activity", "2026-07-01", "2026-11-30"},
+		{"all", "open-invoices", "", "2026-11-30"},
+		{"all", "activity", "1970-01-01", "2026-11-30"},
+		{"this_month", "open-invoices", "2026-11-01", "2026-11-30"},
+		{"this_month_to_date", "open-invoices", "2026-11-01", "2026-11-30"},
+		{"this_fiscal_quarter", "open-invoices", "2026-10-01", "2026-12-31"},
+		{"this_fiscal_quarter_to_date", "open-invoices", "2026-10-01", "2026-11-30"},
+		{"this_fiscal_year", "open-invoices", "2026-07-01", "2027-06-30"},
+		{"this_fiscal_year_to_date", "activity", "2026-07-01", "2026-11-30"},
+		{"last_month", "activity", "2026-10-01", "2026-10-31"},
+		{"last_fiscal_quarter", "activity", "2026-07-01", "2026-09-30"},
+		{"last_fiscal_year", "activity", "2025-07-01", "2026-06-30"},
+		{"last_fiscal_year_to_date", "activity", "2025-07-01", "2025-11-30"},
+		{"custom", "open-invoices", "2026-10-04", "2026-10-19"},
+	} {
+		t.Run(tc.kind+"/"+tc.name, func(t *testing.T) {
+			query := url.Values{"type": {tc.kind}, "range": {tc.name}}
+			if tc.name == "custom" {
+				query.Set("start", tc.start)
+				query.Set("end", tc.end)
+			}
+			p, err := ParseParameters("reports.contact-statement", query, company, now)
+			if err != nil || p.Start != tc.start || p.End != tc.end {
+				t.Fatalf("period = %s to %s, want %s to %s (%v)", p.Start, p.End, tc.start, tc.end, err)
+			}
+		})
+	}
+}

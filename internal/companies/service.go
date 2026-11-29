@@ -629,6 +629,7 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 	record.Set("currency_code", norm.CurrencyCode)
 	record.Set("fiscal_year_start_month", norm.FiscalMonth)
 	record.Set("lock_mode", "block")
+	record.Set("inventory_costing_method", "weighted_average")
 	record.Set("timezone", norm.Timezone)
 	record.Set("industry", norm.Industry)
 	if norm.TaxNumber != "" {

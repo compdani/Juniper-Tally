@@ -55,9 +55,10 @@ describe('CustomerStatementView', () => {
   it('loads the account activity statement and links print/download', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)
+    expect(fake.statement).toHaveBeenCalledWith('acme', 9, expect.objectContaining({ type: 'open-invoices', range: 'all' }), expect.any(AbortSignal))
     await wrapper.get('[data-testid="statement-type"]').setValue('activity')
     await flushPromises()
-    expect(fake.statement).toHaveBeenCalledWith('acme', 9, expect.objectContaining({ type: 'activity' }))
+    expect(fake.statement).toHaveBeenCalledWith('acme', 9, expect.objectContaining({ type: 'activity', range: 'this_fiscal_year_to_date' }), expect.any(AbortSignal))
     expect(wrapper.text()).toContain('INV-1')
     expect(wrapper.text()).toContain('2/1/2026')
     expect(wrapper.text()).toContain('125.00')
@@ -67,17 +68,27 @@ describe('CustomerStatementView', () => {
   })
 
   it('emails the statement through the staff endpoint', async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ sent: true }), { status: 200 }))
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _request?: RequestInit) => new Response(JSON.stringify({ sent: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetch)
     const wrapper = await mountView(makeFake())
     const email = wrapper.get('[data-testid="statement-email"]')
     await email.get('input[type="email"]').setValue('billing@example.test')
+    await wrapper.get('[data-testid="statement-column-memo"]').setValue(false)
+    await wrapper.get('[data-testid="statement-column-po"]').setValue(true)
+    await wrapper.get('[data-testid="statement-start"]').setValue('2025-06-01')
+    await flushPromises()
+    await email.get('[data-testid="statement-cc-self"]').setValue(true)
     await email.trigger('submit')
     await flushPromises()
     expect(fetch).toHaveBeenCalledWith(
       '/api/lineledger/companies/acme/customers/9/statement/email',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({ method: 'POST', body: expect.any(String) }),
     )
+    const [, request] = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).endsWith('/statement/email'))!
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      range: 'custom', type: 'open', start: '2025-06-01', end: '2026-01-01',
+      cols: 'due_date,original,po', cc_self: true,
+    })
     expect(wrapper.text()).toContain('Statement emailed.')
     vi.unstubAllGlobals()
   })

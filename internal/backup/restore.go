@@ -352,10 +352,24 @@ func assignPublicIDs(ctx context.Context, tx core.App, table string, ids []int64
 	return tx.SaveWithContext(ctx, rec)
 }
 
+// remapRestoredValue translates enum values that Laravel-era or older Go
+// backups can still carry into the current collection vocabulary.
+func remapRestoredValue(table, field string, value any) any {
+	if table == "stock_adjustments" && field == "reason" && asString(value) == "count_correction" {
+		return "recount"
+	}
+	// Companies are stored with a costing method now. An archive without one
+	// comes from when that meant FIFO.
+	if table == "companies" && field == "inventory_costing_method" && asString(value) == "" {
+		return "fifo"
+	}
+	return value
+}
+
 func insertRow(ctx context.Context, tx core.App, t table, r row) error {
 	values := dbx.Params{}
 	for _, f := range t.columns {
-		value := r[f.name]
+		value := remapRestoredValue(t.name, f.name, r[f.name])
 		switch f.kind {
 		case "json":
 			raw, err := json.Marshal(value)

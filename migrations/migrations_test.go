@@ -190,9 +190,26 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795702150_payroll_wage_snapshot.go",
 		"1795702200_journal_audit_indexes.go",
 		"1795702201_combined_balance_sheet_sections.go",
+		"1795702250_inventory_types_and_reasons.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
+	}
+	for _, check := range []struct {
+		collection, field string
+		want              []string
+	}{
+		{"items", "type", []string{"inventory", "non_inventory", "service", "other_charge", "bundle"}},
+		{"stock_adjustments", "reason", []string{"opening_balance", "shrinkage", "damage", "recount", "write_off", "other"}},
+	} {
+		collection, err := app.FindCollectionByNameOrId(check.collection)
+		if err != nil {
+			t.Fatalf("find %s: %v", check.collection, err)
+		}
+		selectField, ok := collection.Fields.GetByName(check.field).(*core.SelectField)
+		if !ok || !slices.Equal(selectField.Values, check.want) {
+			t.Fatalf("%s.%s values = %v, want %v", check.collection, check.field, selectField.Values, check.want)
+		}
 	}
 
 	// Re-running migrations must be a clean no-op.
@@ -541,6 +558,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795702250_inventory_types_and_reasons.go",
 		"1795702201_combined_balance_sheet_sections.go",
 		"1795702200_journal_audit_indexes.go",
 		"1795702150_payroll_wage_snapshot.go",

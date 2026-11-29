@@ -33,6 +33,7 @@ var (
 
 // Settings is the subset of InvoiceSetting the sender reads.
 type Settings struct {
+	EmailCcSelf         bool
 	EmailFromAddress    string
 	EmailFromName       string
 	EmailDefaultMessage string
@@ -43,6 +44,7 @@ type Settings struct {
 func InvoiceSettings(company *core.Record) Settings {
 	var document struct {
 		InvoiceSettings struct {
+			EmailCcSelf         bool   `json:"email_cc_self"`
 			EmailFromAddress    string `json:"email_from_address"`
 			EmailFromName       string `json:"email_from_name"`
 			EmailDefaultMessage string `json:"email_default_message"`
@@ -50,6 +52,7 @@ func InvoiceSettings(company *core.Record) Settings {
 	}
 	_ = company.UnmarshalJSONField("settings", &document)
 	return Settings{
+		EmailCcSelf:         document.InvoiceSettings.EmailCcSelf,
 		EmailFromAddress:    strings.TrimSpace(document.InvoiceSettings.EmailFromAddress),
 		EmailFromName:       strings.TrimSpace(document.InvoiceSettings.EmailFromName),
 		EmailDefaultMessage: strings.TrimSpace(document.InvoiceSettings.EmailDefaultMessage),

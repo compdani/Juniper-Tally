@@ -1,6 +1,9 @@
 package web
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -23,11 +26,11 @@ type inventorySettingsResponse struct {
 
 func serveInventorySettings(e *core.RequestEvent, policy *access.Access) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	_, err := authorizeSectionRoute(e, policy, auth.SectionSettings)
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionSettings)
 	if err != nil {
 		return err
 	}
-	return e.JSON(http.StatusOK, inventorySettingsView(e.App, e.Request.PathValue("slug")))
+	return inventorySettingsResult(e, tenant.Company)
 }
 
 func saveInventorySettings(e *core.RequestEvent, policy *access.Access) error {
@@ -37,87 +40,88 @@ func saveInventorySettings(e *core.RequestEvent, policy *access.Access) error {
 		return err
 	}
 	var body struct {
-		CostingMethod             string `json:"costing_method"`
-		DefaultInventoryAccountID int64  `json:"default_inventory_asset_account_id"`
-		DefaultCOGSAccountID      int64  `json:"default_cogs_account_id"`
+		CostingMethod             json.RawMessage `json:"costing_method"`
+		DefaultInventoryAccountID int64           `json:"default_inventory_asset_account_id"`
+		DefaultCOGSAccountID      int64           `json:"default_cogs_account_id"`
 	}
 	if err := decodeStrictJSON(e, &body); err != nil {
 		return err
 	}
-	fields := map[string][]string{}
-	costing := strings.TrimSpace(body.CostingMethod)
-	if costing != "fifo" && costing != "weighted_average" {
-		fields["costing_method"] = []string{"Choose FIFO or weighted average."}
-	}
-	accounts := make(map[string]*core.Record, 2)
-	for field, id := range map[string]int64{
-		"default_inventory_asset_account_id": body.DefaultInventoryAccountID,
-		"default_cogs_account_id":            body.DefaultCOGSAccountID,
-	} {
-		if id == 0 {
-			continue
-		}
-		rec, err := e.App.FindFirstRecordByFilter("accounts",
-			"company = {:company} && public_id = {:id} && deleted_at = ''",
-			map[string]any{"company": tenant.Company.Id, "id": id})
-		if err != nil || rec == nil {
-			fields[field] = []string{"The selected account is invalid."}
-			continue
-		}
-		accounts[field] = rec
-	}
-	if len(fields) > 0 {
-		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
-			"message": "The given data was invalid.",
-			"errors":  fields,
-		})
-	}
-
+	var saved *core.Record
 	err = e.App.RunInTransaction(func(txApp core.App) error {
-		company, err := txApp.FindRecordById(auth.CollectionCompanies, tenant.Company.Id)
+		current, err := policy.AuthorizeSection(txApp, tenant.Principal, tenant.Company.GetString("slug"), auth.SectionSettings)
 		if err != nil {
 			return err
 		}
-		apply := func(relation string, rec *core.Record) {
-			if rec == nil {
-				company.Set(relation, "")
-				return
+		company := current.Company
+		changeable, err := inventoryCostingChangeable(txApp, company.Id)
+		if err != nil {
+			return err
+		}
+		fields := map[string][]string{}
+		if changeable {
+			var method string
+			if json.Unmarshal(body.CostingMethod, &method) != nil || (strings.TrimSpace(method) != "fifo" && strings.TrimSpace(method) != "weighted_average") {
+				fields["costing_method"] = []string{"Choose FIFO or weighted average."}
+			} else {
+				company.Set("inventory_costing_method", strings.TrimSpace(method))
 			}
-			company.Set(relation, rec.Id)
 		}
-		apply("default_inventory_asset_account", accounts["default_inventory_asset_account_id"])
-		apply("default_cogs_account", accounts["default_cogs_account_id"])
-		// Laravel excludes costing_method from validation and the payload once
-		// stock movements exist, so a change is ignored rather than refused.
-		if inventoryCostingChangeable(txApp, tenant.Company.Id) {
-			company.Set("inventory_costing_method", costing)
+		for _, account := range []struct {
+			field    string
+			relation string
+			id       int64
+		}{
+			{"default_inventory_asset_account_id", "default_inventory_asset_account", body.DefaultInventoryAccountID},
+			{"default_cogs_account_id", "default_cogs_account", body.DefaultCOGSAccountID},
+		} {
+			if account.id == 0 {
+				company.Set(account.relation, "")
+				continue
+			}
+			rec, err := txApp.FindFirstRecordByFilter(ledger.CollectionAccounts,
+				"company = {:company} && public_id = {:id} && deleted_at = ''",
+				map[string]any{"company": company.Id, "id": account.id})
+			if errors.Is(err, sql.ErrNoRows) {
+				fields[account.field] = []string{"The selected account is invalid."}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			company.Set(account.relation, rec.Id)
 		}
-		return txApp.Save(company)
+		if len(fields) > 0 {
+			return &ledger.V1FieldErrors{Fields: fields}
+		}
+		if err := txApp.Save(company); err != nil {
+			return err
+		}
+		saved = company
+		return nil
 	})
 	if err != nil {
-		return e.InternalServerError("Couldn't save the inventory settings.", err)
+		return documentAPIError(e, err)
 	}
-	return e.JSON(http.StatusOK, inventorySettingsView(e.App, e.Request.PathValue("slug")))
+	return inventorySettingsResult(e, saved)
 }
 
-func inventoryCostingChangeable(app core.App, companyID string) bool {
+func inventoryCostingChangeable(app core.App, companyID string) (bool, error) {
 	var count int
-	if err := app.DB().NewQuery(
+	err := app.DB().NewQuery(
 		"SELECT COUNT(*) FROM " + ledger.CollectionStockMovements + " WHERE company = {:company}",
-	).Bind(map[string]any{"company": companyID}).Row(&count); err != nil {
-		return false
-	}
-	return count == 0
+	).Bind(map[string]any{"company": companyID}).Row(&count)
+	return count == 0, err
 }
 
-func inventorySettingsView(app core.App, slug string) inventorySettingsResponse {
-	company, err := app.FindFirstRecordByFilter(auth.CollectionCompanies, "slug = {:slug}", map[string]any{"slug": slug})
+func inventorySettingsResult(e *core.RequestEvent, company *core.Record) error {
+	changeable, err := inventoryCostingChangeable(e.App, company.Id)
 	if err != nil {
-		return inventorySettingsResponse{}
+		return documentAPIError(e, err)
 	}
 	out := inventorySettingsResponse{
 		CostingMethod:          company.GetString("inventory_costing_method"),
-		CanChangeCostingMethod: inventoryCostingChangeable(app, company.Id),
+		CanChangeCostingMethod: changeable,
 	}
 	if out.CostingMethod == "" {
 		out.CostingMethod = "weighted_average"
@@ -127,13 +131,14 @@ func inventorySettingsView(app core.App, slug string) inventorySettingsResponse 
 		if id == "" {
 			return 0, ""
 		}
-		rec, err := app.FindRecordById("accounts", id)
-		if err != nil || rec.GetString("company") != company.Id {
+		rec, err := e.App.FindFirstRecordByFilter(ledger.CollectionAccounts, "company = {:company} && id = {:id} && deleted_at = ''",
+			map[string]any{"company": company.Id, "id": id})
+		if err != nil {
 			return 0, ""
 		}
 		return int64(rec.GetFloat("public_id")), rec.GetString("name")
 	}
 	out.DefaultInventoryAccountID, out.DefaultInventoryAccountName = project("default_inventory_asset_account")
 	out.DefaultCOGSAccountID, out.DefaultCOGSAccountName = project("default_cogs_account")
-	return out
+	return e.JSON(http.StatusOK, out)
 }

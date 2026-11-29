@@ -125,7 +125,7 @@ func seedIsolationCompany(t *testing.T, a *apiTest, chart goldenChart, key strin
 	ids["tax-return-payments"] = isolationID(t, a, key, "/api/v1/tax-return-payments",
 		fmt.Sprintf(`{"post":false,"tax_return_id":%d,"payment_date":"2026-06-03","direction":"outgoing","bank_account_id":%d,"net_amount_cents":10}`, ids["tax-returns"], chart.bank))
 	ids["stock-adjustments"] = isolationID(t, a, key, "/api/v1/stock-adjustments",
-		fmt.Sprintf(`{"post":false,"adjustment_date":"2026-05-05","reason":"count_correction","lines":[{"item_id":%d,"qty_change":"1","unit_cost_cents":100}]}`, ids["items"]))
+		fmt.Sprintf(`{"post":false,"adjustment_date":"2026-05-05","reason":"recount","lines":[{"item_id":%d,"qty_change":"1","unit_cost_cents":100}]}`, ids["items"]))
 	return ids
 }
 
@@ -424,7 +424,7 @@ func TestV1BodyIDsAnswerExactlyLikeMissingIDs(t *testing.T) {
 			return fmt.Sprintf(`{"contact_id":%d,"invoice_date":"2026-05-01","terms_id":%d,"lines":[{"account_id":%d,"quantity":"1","unit_price_cents":100}]}`, chart.customer, id, chart.income)
 		}, chartB.term},
 		{"stock-adjustments.lines.item_id", http.MethodPost, "/api/v1/stock-adjustments", func(id int64) string {
-			return fmt.Sprintf(`{"adjustment_date":"2026-05-05","reason":"count_correction","lines":[{"item_id":%d,"qty_change":"1","unit_cost_cents":10}]}`, id)
+			return fmt.Sprintf(`{"adjustment_date":"2026-05-05","reason":"recount","lines":[{"item_id":%d,"qty_change":"1","unit_cost_cents":10}]}`, id)
 		}, foreignIDs["items"]},
 	}
 	for _, probe := range probes {

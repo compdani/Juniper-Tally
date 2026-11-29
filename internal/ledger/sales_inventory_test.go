@@ -14,7 +14,7 @@ func seedSaleStock(t *testing.T, svc *ledger.Service, env *accountEnv, itemID, o
 	ctx := context.Background()
 	draft, err := svc.CreateStockAdjustment(ctx, env.actor, env.company.Id, ledger.StockAdjustmentInput{
 		AdjustmentDate: "2026-11-01",
-		Reason:         "count_correction",
+		Reason:         "recount",
 		Lines: []ledger.StockAdjustmentLineInput{
 			{ItemID: itemID, QtyChange: "5", UnitCostCents: inventoryCents(100)},
 			{ItemID: itemID, QtyChange: "5", UnitCostCents: inventoryCents(300)},

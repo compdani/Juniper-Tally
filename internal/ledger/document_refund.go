@@ -2,7 +2,10 @@ package ledger
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math/big"
+	"regexp"
 	"strings"
 	"time"
 
@@ -322,13 +325,14 @@ func createRefundChequeInTx(
 	}
 	chqNo := strings.TrimSpace(input.ChequeNo)
 	if chqNo == "" {
-		seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":cheque_no")
+		chqNo, err = nextRefundChequeNumber(txApp, tenant.Company.Id, bank.Id)
 		if err != nil {
 			return 0, "", err
 		}
-		chqNo = fmt.Sprintf("CHQ-%06d", seq)
 	}
-	contact, err := txApp.FindRecordById(CollectionContacts, contactID)
+	contact, err := txApp.FindFirstRecordByFilter(CollectionContacts,
+		"company = {:company} && id = {:contact} && deleted_at = ''",
+		dbx.Params{"company": tenant.Company.Id, "contact": contactID})
 	if err != nil {
 		return 0, "", err
 	}
@@ -340,6 +344,7 @@ func createRefundChequeInTx(
 	rec.Set("cheque_date", string(refundDate))
 	rec.Set("payee_contact", contactID)
 	rec.Set("payee_name", contact.GetString("display_name"))
+	applyChequePayeeAddress(rec, V1ChequeAddress{}, contact)
 	rec.Set("amount_cents", input.AmountCents)
 	rec.Set("memo", memo)
 	rec.Set("status", "draft")
@@ -371,6 +376,49 @@ func createRefundChequeInTx(
 		return 0, "", err
 	}
 	return pubID, chqNo, nil
+}
+
+var chequeNumberParts = regexp.MustCompile(`^(.*?)([0-9]+)([^0-9]*)$`)
+
+func incrementChequeNumber(number string) string {
+	parts := chequeNumberParts.FindStringSubmatch(number)
+	if len(parts) == 0 {
+		return ""
+	}
+	digits, _ := new(big.Int).SetString(parts[2], 10)
+	next := digits.Add(digits, big.NewInt(1)).String()
+	return parts[1] + strings.Repeat("0", max(0, len(parts[2])-len(next))) + next + parts[3]
+}
+
+func nextRefundChequeNumber(app core.App, company, bank string) (string, error) {
+	filter := "company = {:company} && bank_account = {:bank}"
+	params := dbx.Params{"company": company, "bank": bank}
+	recent, err := app.FindRecordsByFilter(CollectionCheques, filter, "-public_id", 50, 0, params)
+	if err != nil {
+		return "", err
+	}
+	number := "1001"
+	for _, cheque := range recent {
+		if next := incrementChequeNumber(cheque.GetString("cheque_no")); next != "" {
+			number = next
+			break
+		}
+	}
+	for range 1000 {
+		taken := false
+		for _, collection := range []string{CollectionCheques, CollectionPayrollCheques} {
+			count, err := app.CountRecords(collection, dbx.HashExp{"company": company, "bank_account": bank, "cheque_no": number})
+			if err != nil {
+				return "", err
+			}
+			taken = taken || count > 0
+		}
+		if !taken {
+			return number, nil
+		}
+		number = incrementChequeNumber(number)
+	}
+	return "", errors.New("could not find an available cheque number")
 }
 
 // repostPostedBillInTx rewrites a posted bill's journal after its lines change.

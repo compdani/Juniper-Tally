@@ -68,6 +68,17 @@ func RegisterInventoryRoutes(r *router.Router[*core.RequestEvent], policy *acces
 	r.PUT(inventorySettingsPath, func(e *core.RequestEvent) error {
 		return saveInventorySettings(e, policy)
 	})
+	r.GET(APIPrefix+"/companies/{slug}/inventory/items/{id}/history", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionInventory)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested item wasn't found.", nil)
+		}
+		return pagedItemHistory(e, tenant, id)
+	})
 	r.GET(APIPrefix+"/companies/{slug}/inventory/items/{id}/stock-history", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionInventory)
 		if err != nil {
@@ -264,10 +275,12 @@ func listItemCategories(e *core.RequestEvent, policy *access.Access) error {
 	}
 	items := make([]ledger.ItemCategoryResult, 0)
 	err = e.App.DB().NewQuery(`
-		SELECT public_id AS id, name, created, updated
-		FROM item_categories
-		WHERE company = {:company} AND public_id > {:after}
-		ORDER BY public_id
+		SELECT category.public_id AS id, category.name, category.created, category.updated, category.is_active,
+		       COALESCE(parent.public_id, 0) AS parent_id
+		FROM item_categories category
+		LEFT JOIN item_categories parent ON parent.id = category.parent AND parent.company = category.company
+		WHERE category.company = {:company} AND category.public_id > {:after}
+		ORDER BY category.public_id
 		LIMIT {:limit}
 	`).Bind(dbx.Params{
 		"company": tenant.Company.Id,
@@ -344,7 +357,7 @@ func listStockAdjustments(e *core.RequestEvent, policy *access.Access) error {
 		       COALESCE(journal.public_id, 0) AS journal_entry_id,
 		       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated
 		FROM stock_adjustments AS adjustment
-		LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry
+		LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry AND journal.company = adjustment.company
 		WHERE adjustment.company = {:company} AND adjustment.public_id > {:after}
 		ORDER BY adjustment.public_id
 		LIMIT {:limit}
@@ -376,41 +389,19 @@ func viewStockAdjustment(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.NotFoundError("The requested stock adjustment wasn't found.", nil)
 	}
-	rows := make([]stockAdjustmentListRow, 0, 1)
-	err = e.App.DB().NewQuery(`
-		SELECT adjustment.public_id AS id, adjustment.adjustment_no, adjustment.adjustment_date,
-		       adjustment.reason, adjustment.notes, adjustment.status,
-		       COALESCE(journal.public_id, 0) AS journal_entry_id,
-		       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated,
-		       adjustment.id AS record_id
-		FROM stock_adjustments AS adjustment
-		LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry
-		WHERE adjustment.company = {:company} AND adjustment.public_id = {:id}
-		LIMIT 1
-	`).Bind(dbx.Params{"company": tenant.Company.Id, "id": id}).WithContext(e.Request.Context()).All(&rows)
-	if err != nil {
-		return e.InternalServerError("Couldn't load the stock adjustment.", err)
-	}
-	if len(rows) == 0 {
+	record, err := e.App.FindFirstRecordByFilter(ledger.CollectionStockAdjustments,
+		"company = {:company} && public_id = {:id}", dbx.Params{"company": tenant.Company.Id, "id": id})
+	if isSQLNoRows(err) {
 		return e.NotFoundError("The requested stock adjustment wasn't found.", nil)
 	}
-	lines := make([]stockAdjustmentLineRow, 0)
-	err = e.App.DB().NewQuery(`
-		SELECT line.public_id AS id, item.public_id AS item_id, line.qty_change,
-		       line.unit_cost_cents, line.value_cents, line.line_order
-		FROM stock_adjustment_lines AS line
-		INNER JOIN items AS item ON item.id = line.item
-		WHERE line.company = {:company} AND line.stock_adjustment = {:adjustment}
-		ORDER BY line.line_order, line.public_id
-	`).Bind(dbx.Params{"company": tenant.Company.Id, "adjustment": rows[0].RecordID}).WithContext(e.Request.Context()).All(&lines)
 	if err != nil {
-		return e.InternalServerError("Couldn't load the stock adjustment lines.", err)
+		return inventoryAPIError(e, err)
 	}
-	mapped := make([]ledger.StockAdjustmentLineResult, len(lines))
-	for i, line := range lines {
-		mapped[i] = line.result()
+	result, err := ledger.ReadStockAdjustment(e.App, record)
+	if err != nil {
+		return inventoryAPIError(e, err)
 	}
-	return e.JSON(http.StatusOK, rows[0].result(mapped))
+	return e.JSON(http.StatusOK, result)
 }
 
 func inventoryPage(e *core.RequestEvent, policy *access.Access, section auth.Section) (*access.AuthorizedTenant, int64, int64, error) {
@@ -626,25 +617,5 @@ func (row stockAdjustmentListRow) result(lines []ledger.StockAdjustmentLineResul
 		Lines:          lines,
 		Created:        row.Created,
 		Updated:        row.Updated,
-	}
-}
-
-type stockAdjustmentLineRow struct {
-	ID            int64  `db:"id"`
-	ItemID        int64  `db:"item_id"`
-	QtyChange     string `db:"qty_change"`
-	UnitCostCents int64  `db:"unit_cost_cents"`
-	ValueCents    int64  `db:"value_cents"`
-	LineOrder     int    `db:"line_order"`
-}
-
-func (row stockAdjustmentLineRow) result() ledger.StockAdjustmentLineResult {
-	return ledger.StockAdjustmentLineResult{
-		ID:            row.ID,
-		ItemID:        row.ItemID,
-		QtyChange:     row.QtyChange,
-		UnitCostCents: row.UnitCostCents,
-		ValueCents:    row.ValueCents,
-		LineOrder:     row.LineOrder,
 	}
 }

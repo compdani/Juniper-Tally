@@ -44,11 +44,14 @@ function openInvoice(id: number, no: string, cents: number): InvoiceSummary {
 function options(): SalesDocumentOptions {
   return {
     today: todayDateString(), next_receipt_number: 'REC-000020', company_currency_code: 'USD',
-    customers: [{ id: 9, display_name: 'Acme Customer', active: true }],
+    customers: [{ id: 9, display_name: 'Acme Customer', active: true, preferred_payment_method_id: 2 }],
     accounts: [{ id: 1, code: '1000', name: 'Chequing', type: 'asset', subtype: 'bank', active: true }],
     items: [], tax_codes: [], terms: [], sales_reps: [],
     payment_methods: [{ id: 2, name: 'Visa' }],
-    deposit_accounts: [{ id: 1, code: '1000', name: 'Chequing', type: 'asset', subtype: 'bank', active: true }],
+    deposit_accounts: [
+      { id: 1, code: '1000', name: 'Chequing', type: 'asset', subtype: 'bank', active: true },
+      { id: 3, code: '1200', name: 'Undeposited Funds', type: 'asset', subtype: 'undeposited_funds', active: true },
+    ],
     classes: [], locations: [], funds: [],
   }
 }
@@ -129,7 +132,8 @@ describe('ReceiptsView', () => {
     expect(wrapper.text()).toContain('INV-000002')
     expect(wrapper.text()).toContain('INV-000003')
     await wrapper.get('[data-testid="receipt-amount"]').setValue('60.00')
-    await wrapper.get('[data-testid="receipt-method"]').setValue('2')
+    expect((wrapper.get('[data-testid="receipt-method"]').element as HTMLSelectElement).value).toBe('2')
+    expect((wrapper.get('[data-testid="receipt-account"]').element as HTMLSelectElement).value).toBe('3')
     const inputs = wrapper.findAll('[data-testid="apply-input"]')
     await inputs[0].setValue('30.00')
     await inputs[1].setValue('30.00')

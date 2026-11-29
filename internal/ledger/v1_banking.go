@@ -1146,7 +1146,8 @@ func applyChequePayeeAddress(rec *core.Record, address V1ChequeAddress, contact 
 	if country != "" {
 		country = strings.ToUpper(country)
 	}
-	if country != "" && len(country) != 2 {
+	// payee_country holds a two-letter code; a directory entry may hold a name.
+	if len(country) != 2 {
 		country = ""
 	}
 	rec.Set("payee_line1", part(address.Line1, "billing_line1"))
