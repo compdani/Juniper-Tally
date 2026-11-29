@@ -143,6 +143,7 @@ func run() error {
 		}
 		closeAssets = close
 
+		web.RegisterLegacyRedirects(se.Router)
 		web.RegisterSessionRoutes(se.Router, policy)
 		web.RegisterPeriodOverrideRoutes(se.Router, policy)
 		backupDownload := web.RegisterBackupRoutes(se.Router, policy, backupOperations)

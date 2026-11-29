@@ -1534,3 +1534,7 @@ All three kinds of cheque print at the points of `config/cheque.php`; the tests 
 
 - Retired: the five commands that repair data written by older Laravel versions, and `package.passport-device`.
 - Passkeys are not retired. They are a future feature, done after parity and setup.
+
+### Server tests for rows proven only by Vue tests (2026-11-29)
+
+96 rows have a live-server test each, and the manifest check refuses an implemented row that links only to a Vue test. The work found three defects: the purchase order and vendor credit lists always failed, the asset search read columns that do not exist, and two redirects worked only in the browser. 14 list rows went back to in progress with their difference. `migration/lane-notes/leftovers-e.md` has each row.

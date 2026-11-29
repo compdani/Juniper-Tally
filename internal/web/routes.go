@@ -46,6 +46,24 @@ func RegisterHealthRoutes(r *router.Router[*core.RequestEvent], liveness, readin
 		Bind(apis.SkipSuccessActivityLog())
 }
 
+// RegisterLegacyRedirects preserves Laravel's framework redirects that the
+// Vue router also performs client-side. Serving them from the Go router keeps
+// bookmarked /docs and /settings URLs working before the SPA loads.
+func RegisterLegacyRedirects(r *router.Router[*core.RequestEvent]) {
+	r.GET("/docs", legacyRedirect("/docs/getting-started")).
+		Bind(apis.SkipSuccessActivityLog())
+	r.GET("/settings", legacyRedirect("/settings/profile")).
+		Bind(apis.SkipSuccessActivityLog())
+}
+
+func legacyRedirect(target string) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		http.Redirect(e.Response, e.Request, target, http.StatusPermanentRedirect)
+		return nil
+	}
+}
+
 // RegisterSPA mounts the strict SPA handler as the router's GET catch-all. It
 // must be called after the application has confirmed that built assets exist.
 // Native PocketBase routes remain more specific and therefore still win.

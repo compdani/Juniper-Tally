@@ -24,7 +24,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 
 ## 0. Bookkeeping (do first and keep current)
 
-- [ ] Link server tests beside the Vue tests for the `web.*` manifest rows that cite only a mocked-API Vue test, and return a row to `in_progress` when it has none.
+- [x] Link server tests beside the Vue tests for the `web.*` manifest rows that cite only a mocked-API Vue test, and return a row to `in_progress` when it has none.
 - [x] Run `govulncheck ./cmd/lineledger` in CI (the `vulnerabilities` job of `migration-parity.yml`). Not yet run on GitHub.
 - [x] Show and edit the invoice `customer_message` (added by migration 1795700400 for MCP proposals) on the invoice screen and PDF, together with `ship_date`, `ship_via`, `fob` and `tracking_no`. An edit that omits the message preserves it, so a message set through MCP is not erased.
 - [x] Review each MCP read tool's query for company scope and soft deletes. `internal/web/postingtest/neighbour_test.go` copies a company's books into a second company and requires identical MCP and report answers; `foreign_records_test.go` gives an empty company another company's ids. `list-invoices` labels foreign amounts as home currency, as Laravel does.

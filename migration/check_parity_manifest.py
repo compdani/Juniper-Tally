@@ -190,6 +190,8 @@ def check_entry(
             report.error(ctx, "implemented/verified row requires tests.link")
         elif not path_exists(root, link):
             report.error(ctx, f"tests.link does not exist: {link}")
+        elif str(link).startswith("web/") or str(link).endswith((".test.ts", ".test.js", ".spec.ts")):
+            report.error(ctx, f"implemented/verified row must link a server test, not only a frontend test: {link}")
         if test_status != "passing":
             report.error(ctx, "implemented/verified row requires tests.status=passing")
     if status == "verified":

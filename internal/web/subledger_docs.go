@@ -640,16 +640,22 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		numberField = "bill_no"
 	case ledger.CollectionCreditMemos:
 		numberField = "credit_memo_no"
+	case ledger.CollectionAssets:
+		numberField = "asset_no"
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
-		filter += " && (" + numberField + " ~ {:search} || memo ~ {:search}"
 		params["search"] = search
-		for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
-			key := fmt.Sprintf("qcontact%d", i)
-			filter += " || contact = {:" + key + "}"
-			params[key] = contactID
+		if collection == ledger.CollectionAssets {
+			filter += " && (asset_no ~ {:search} || name ~ {:search})"
+		} else {
+			filter += " && (" + numberField + " ~ {:search} || memo ~ {:search}"
+			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
+				key := fmt.Sprintf("qcontact%d", i)
+				filter += " || contact = {:" + key + "}"
+				params[key] = contactID
+			}
+			filter += ")"
 		}
-		filter += ")"
 	}
 	page := parseListPage(query)
 	sort := "-public_id"

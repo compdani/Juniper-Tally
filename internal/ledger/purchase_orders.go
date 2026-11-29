@@ -153,7 +153,7 @@ func (s *Service) ListPurchaseOrders(ctx context.Context, actor *access.Principa
 		}
 		records, err := txApp.FindRecordsByFilter(
 			CollectionPurchaseOrders,
-			"company = {:company} && (deleted_at = '' OR deleted_at = NULL)",
+			"company = {:company} && deleted_at = ''",
 			"-public_id", 500, 0,
 			dbx.Params{"company": tenant.Company.Id},
 		)

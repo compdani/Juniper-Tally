@@ -117,7 +117,7 @@ func (s *Service) ListVendorCredits(ctx context.Context, actor *access.Principal
 		}
 		records, err := txApp.FindRecordsByFilter(
 			CollectionVendorCredits,
-			"company = {:company} && (deleted_at = '' OR deleted_at = NULL)",
+			"company = {:company} && deleted_at = ''",
 			"-public_id", 500, 0,
 			dbx.Params{"company": tenant.Company.Id},
 		)
