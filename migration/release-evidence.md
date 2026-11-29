@@ -1450,3 +1450,14 @@ Details, Laravel differences, auth changes and the worker's mutations are in `mi
 - Files can be dropped on the inbox, and an item whose reading failed can be reviewed.
 - Backups include folders and inbox items. Sharing follows the memberships that are restored, as in Laravel. The forwarding address is never exported. A restored unread document waits for review.
 - The category suggestion matches earlier bank descriptions by substring; Laravel also normalizes them. Open.
+
+### Employee portal password and REST API v1 (2026-11-28)
+
+Details are in `migration/lane-notes/employee-portal-password.md` and `migration/lane-notes/api-v1.md`. The review changed these points of the password work:
+
+- The sign-in compared the password while holding the database write lock, so a few requests from anyone could have stalled every write. It compares first and rechecks access and the stored password in the transaction.
+- Refused sign-ins were rolled back with their transaction and never reached the security log.
+- A token whose session could not be read counted as an unbound session. It is refused. Password tokens cannot be refreshed, and expired bindings are removed.
+- The compromised-password check of Laravel's production password rule is still missing for staff and portal passwords. It is on the checklist (item 12).
+
+Every API v1 operation was compared with its Laravel controller, request and resource. The ability, section, isolation, response-shape and OpenAPI tests enumerate the registered operations.

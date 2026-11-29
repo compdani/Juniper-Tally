@@ -3,18 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { createAudienceClients, resetClients, useClients } from '@/auth/clients'
+import { clientFor, createAudienceClients, resetClients, useClients } from '@/auth/clients'
 import type { PortalAudience } from '@/auth/constants'
 import { clearRememberedMe } from '@/auth/session'
 import { MemoryStorage } from '@/auth/session-store'
 import { installFetch, tokenWithExp } from '@/auth/testing'
 import { en } from '@/i18n/en'
-import type {
-  EmployeePayStub,
-  EmployeePortalDashboard,
-  EmployeeTimePage,
-  EmployeeTimeOffPage,
-  PortalApi,
+import {
+  PortalApiError,
+  type EmployeePayStub,
+  type EmployeePortalDashboard,
+  type EmployeeTimePage,
+  type EmployeeTimeOffPage,
+  type PortalApi,
 } from '@/portal/api'
 import PortalView from './PortalView.vue'
 
@@ -148,6 +149,7 @@ function makeFake(options: {
       billing_region: 'TX',
       billing_postal_code: '78701',
       billing_country: 'US',
+      has_password: false,
       version: 'version-read',
     })),
     updateEmployeeInfo: vi.fn(async (_slug: string, payload: Record<string, string>) => ({
@@ -156,7 +158,10 @@ function makeFake(options: {
       employee_no: 'E-12',
       job_title: 'Machinist',
       ...payload,
+      has_password: false,
     })),
+    employeePasswordSignIn: vi.fn(async () => ({ token: tokenWithExp(3600) })),
+    setEmployeePassword: vi.fn(async () => ({ token: tokenWithExp(3600), has_password: true })),
     employeeTime: vi.fn(async () => {
       if (options.time instanceof Error) throw options.time
       return options.time ?? TIME_PAGE
@@ -217,20 +222,22 @@ afterEach(() => {
 async function mountEmployeePortal(
   api: PortalApi,
   screen: 'dashboard' | 'info' | 'time' | 'time-off' = 'dashboard',
+  login = false,
 ) {
   meAudience = 'employee'
-  const routeName = screen === 'dashboard' ? 'employee-home' : `employee-${screen}`
+  const routeName = login ? 'employee-login' : screen === 'dashboard' ? 'employee-home' : `employee-${screen}`
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/my-pay/:company', name: 'employee-home', component: PortalView, props: { audience: 'employee', login: false } },
+      { path: '/my-pay/:company/login', name: 'employee-login', component: PortalView, props: { audience: 'employee', login: true } },
       { path: '/my-pay/:company/info', name: 'employee-info', component: PortalView, props: { audience: 'employee', login: false, screen: 'info' } },
       { path: '/my-pay/:company/time', name: 'employee-time', component: PortalView, props: { audience: 'employee', login: false, screen: 'time' } },
       { path: '/my-pay/:company/time-off', name: 'employee-time-off', component: PortalView, props: { audience: 'employee', login: false, screen: 'time-off' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
-  await router.push(routeName === 'employee-home' ? '/my-pay/acme' : `/my-pay/acme/${screen}`)
+  await router.push(routeName === 'employee-login' ? '/my-pay/acme/login' : routeName === 'employee-home' ? '/my-pay/acme' : `/my-pay/acme/${screen}`)
   await router.isReady()
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
@@ -239,7 +246,7 @@ async function mountEmployeePortal(
     login: boolean
     api: PortalApi
     screen?: 'dashboard' | 'info' | 'time' | 'time-off'
-  } = { audience: 'employee', login: false, api, ...(screen === 'dashboard' ? {} : { screen }) }
+  } = { audience: 'employee', login, api, ...(screen === 'dashboard' ? {} : { screen }) }
   const wrapper = mount(PortalView, {
     props,
     global: { plugins: [router, i18n] },
@@ -301,7 +308,7 @@ describe('employee portal self-service', () => {
 
     expect(fake.logoutEmployee).toHaveBeenCalledWith('acme')
     expect(wrapper.find('input[type="email"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Enter the email on file')
+    expect(wrapper.text()).toContain('work email and password')
   })
 
   it('loads and saves only the employee address fields', async () => {
@@ -320,6 +327,102 @@ describe('employee portal self-service', () => {
       expect.objectContaining({ billing_line1: '123 New Street', billing_city: 'Austin' }),
     )
     expect(wrapper.get('[data-testid="employee-info-saved"]').text()).toBe('Your info has been updated.')
+  })
+
+  it('signs in with the employee password form and never stores the password', async () => {
+    const fake = makeFake()
+    clientFor('employee').authStore.clear()
+    clearRememberedMe('employee')
+    // Mount without the fixed login prop: the test component is not re-created
+    // by the router, so a real redirect would only leave it loading.
+    const wrapper = await mountEmployeePortal(fake.api)
+
+    expect(wrapper.text()).toContain('View your pay statements & tax slips')
+    await wrapper.get('[data-test="employee-email"]').setValue('ada@example.test')
+    await wrapper.get('[data-test="employee-password"]').setValue('CorrectHorse9!')
+    await wrapper.get('[data-test="employee-password-form"]').trigger('submit')
+    for (let i = 0; i < 20; i++) {
+      await flushPromises()
+    }
+
+    expect(fake.employeePasswordSignIn).toHaveBeenCalledWith('acme', 'ada@example.test', 'CorrectHorse9!')
+    expect(clientFor('employee').authStore.token).not.toBe('')
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('CorrectHorse9!')
+    expect(window.location.href).not.toContain('CorrectHorse9!')
+    expect(wrapper.text()).toContain('Signed in as ada@example.test')
+  })
+
+  it('shows the server message for a refused employee password sign-in', async () => {
+    const fake = makeFake()
+    fake.employeePasswordSignIn.mockRejectedValueOnce(
+      new PortalApiError(401, 'These credentials do not match our records.'),
+    )
+    clientFor('employee').authStore.clear()
+    clearRememberedMe('employee')
+    const wrapper = await mountEmployeePortal(fake.api)
+
+    await wrapper.get('[data-test="employee-email"]').setValue('ada@example.test')
+    await wrapper.get('[data-test="employee-password"]').setValue('wrong-password')
+    await wrapper.get('[data-test="employee-password-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('These credentials do not match our records.')
+    expect(clientFor('employee').authStore.token).toBe('')
+  })
+
+  it('sets and changes the password from Account & security', async () => {
+    const first = makeFake()
+    const firstWrapper = await mountEmployeePortal(first.api, 'info')
+    expect(firstWrapper.text()).toContain('Account & security')
+    expect(firstWrapper.find('[data-testid="employee-password-current"]').exists()).toBe(false)
+    expect(firstWrapper.text()).toContain('Set password')
+    await firstWrapper.get('[data-testid="employee-password-new"]').setValue('CorrectHorse9!')
+    await firstWrapper.get('[data-testid="employee-password-confirmation"]').setValue('CorrectHorse9!')
+    await firstWrapper.get('[data-testid="employee-password-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(first.setEmployeePassword).toHaveBeenCalledWith('acme', {
+      current_password: '',
+      password: 'CorrectHorse9!',
+      password_confirmation: 'CorrectHorse9!',
+    })
+    expect(firstWrapper.get('[data-testid="employee-password-saved"]').text()).toBe('Your password has been saved.')
+    expect(clientFor('employee').authStore.token).not.toBe('')
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('CorrectHorse9!')
+  })
+
+  it('requires the current password in Account & security once one exists', async () => {
+    const fake = makeFake()
+    fake.employeeInfo.mockResolvedValueOnce({
+      name: 'Ada Employee',
+      email: 'ada@example.test',
+      employee_no: 'E-12',
+      job_title: 'Machinist',
+      billing_line1: '1 Old Street',
+      billing_line2: '',
+      billing_city: 'Austin',
+      billing_region: 'TX',
+      billing_postal_code: '78701',
+      billing_country: 'US',
+      has_password: true,
+      version: 'version-read',
+    })
+    fake.setEmployeePassword.mockRejectedValueOnce(
+      new PortalApiError(422, 'The given data was invalid.', {
+        message: 'The given data was invalid.',
+        errors: { current_password: ['The provided password does not match your current password.'] },
+      }),
+    )
+    const wrapper = await mountEmployeePortal(fake.api, 'info')
+    expect(wrapper.find('[data-testid="employee-password-current"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Change password')
+    await wrapper.get('[data-testid="employee-password-current"]').setValue('wrong')
+    await wrapper.get('[data-testid="employee-password-new"]').setValue('CorrectHorse9!')
+    await wrapper.get('[data-testid="employee-password-confirmation"]').setValue('CorrectHorse9!')
+    await wrapper.get('[data-testid="employee-password-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('The provided password does not match your current password.')
   })
 
   it('logs, lists and removes the employee own time entries', async () => {

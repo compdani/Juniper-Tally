@@ -2,10 +2,15 @@ package apiv1
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -416,4 +421,195 @@ func assertOpenAPIRefsResolve(t *testing.T, spec map[string]any) {
 			}
 		}
 	}
+}
+
+// TestOpenAPIResponseSchemasMatchGoldenResources proves the published document
+// describes every real response field: each golden schema (taken from the
+// Laravel Resources and asserted against live responses in golden_test.go) must
+// appear in the matching components.schemas entry, and the document may only add
+// fields that the port actually emits on a foreign-currency document.
+func TestOpenAPIResponseSchemasMatchGoldenResources(t *testing.T) {
+	r := newOpenAPITestRouter(t)
+	spec, err := buildOpenAPIDocument(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, _ := spec["components"].(map[string]any)
+	schemas, _ := components["schemas"].(map[string]any)
+
+	schemaNames := map[string]string{
+		"accounts": "Account", "asset-categories": "AssetCategory", "assets": "Asset",
+		"bank-reconciliations": "BankReconciliation", "bill-payments": "BillPayment", "bills": "Bill",
+		"cheques": "Cheque", "customers": "Contact", "vendors": "Contact", "employees": "Contact",
+		"credit-memos": "CreditMemo", "deposits": "Deposit", "invoices": "Invoice", "items": "Item",
+		"journal-entries": "JournalEntry", "payment-methods": "PaymentMethod", "payment-terms": "PaymentTerm",
+		"receipts": "Receipt", "sales-orders": "SalesOrder", "stock-adjustments": "StockAdjustment",
+		"tax-agencies": "TaxAgency", "tax-codes": "TaxCode", "tax-return-payments": "TaxReturnPayment",
+		"tax-returns": "TaxReturn", "transfers": "Transfer",
+	}
+	additive := map[string]map[string]bool{
+		"Receipt":     {"currency_code": true, "fx_rate": true, "funding_currency_code": true, "funding_amount_cents": true, "funding_fx_rate": true, "home_amount_cents": true},
+		"BillPayment": {"currency_code": true, "fx_rate": true, "funding_currency_code": true, "funding_amount_cents": true, "funding_fx_rate": true, "home_amount_cents": true},
+	}
+	for resource, schemaName := range schemaNames {
+		resource, schemaName := resource, schemaName
+		t.Run(resource, func(t *testing.T) {
+			golden, ok := goldenResources[resource]
+			if !ok {
+				t.Fatalf("no golden schema for %s", resource)
+			}
+			rawSchema, ok := schemas[schemaName].(map[string]any)
+			if !ok {
+				t.Fatalf("components.schemas.%s is missing", schemaName)
+			}
+			properties, ok := rawSchema["properties"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s has no properties object", schemaName)
+			}
+			for name := range golden.fields {
+				if _, ok := properties[name]; !ok {
+					t.Errorf("%s does not document response field %q", schemaName, name)
+				}
+			}
+			for name := range properties {
+				if _, ok := golden.fields[name]; ok {
+					continue
+				}
+				if additive[schemaName][name] {
+					continue
+				}
+				t.Errorf("%s documents %q, which no real company response contains", schemaName, name)
+			}
+		})
+	}
+
+	// The shared 423 example must be the real client-safe edit-lock sentence.
+	responses, _ := components["responses"].(map[string]any)
+	locked, _ := responses["Locked"].(map[string]any)
+	content, _ := locked["content"].(map[string]any)
+	media, _ := content["application/json"].(map[string]any)
+	example, _ := media["example"].(map[string]any)
+	message, _ := example["message"].(string)
+	if !strings.HasSuffix(message, " is being edited by someone else in LineLedger. Try again shortly.") ||
+		!strings.HasPrefix(message, "This ") {
+		t.Fatalf("Locked response example = %q, want a real edit-lock message", message)
+	}
+}
+
+// TestOpenAPIRequestFieldsMatchHandlers proves the published request schemas do
+// not advertise a field the Go decoder ignores, and do not omit a field it reads.
+// It reads the package's own struct tags with go/parser, so a handler change that
+// is not reflected in the contract fails here.
+func TestOpenAPIRequestFieldsMatchHandlers(t *testing.T) {
+	r := newOpenAPITestRouter(t)
+	spec, err := buildOpenAPIDocument(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, _ := spec["components"].(map[string]any)
+	schemas, _ := components["schemas"].(map[string]any)
+
+	structs := goJSONStructTags(t)
+	pairs := [][2]string{
+		{"AccountInput", "accountInput"},
+		{"ContactInput", "contactBody"},
+		{"SalesOrderInput", "salesOrderWrite"},
+		{"InvoiceInput", "invoiceWrite"},
+		{"ReceiptInput", "receiptWrite"},
+		{"CreditMemoInput", "creditMemoWrite"},
+		{"BillInput", "billWrite"},
+		{"BillPaymentInput", "billPaymentWrite"},
+		{"ChequeInput", "chequeSavePayload"},
+		{"DepositInput", "depositSavePayload"},
+		{"TransferInput", "transferWrite"},
+		{"BankReconciliationBeginInput", "bankReconciliationBeginPayload"},
+		{"BankReconciliationUpdateInput", "bankReconciliationUpdatePayload"},
+		{"JournalEntryInput", "journalSavePayload"},
+		{"AssetInput", "assetBody"},
+		{"AssetCategoryInput", "assetCategoryInput"},
+		{"ItemInput", "itemBody"},
+		{"PaymentTermInput", "paymentTermInput"},
+		{"PaymentMethodInput", "paymentMethodInput"},
+		{"TaxCodeInput", "taxCodeInput"},
+		{"TaxAgencyInput", "taxAgencyInput"},
+	}
+	for _, pair := range pairs {
+		pair := pair
+		t.Run(pair[0], func(t *testing.T) {
+			rawSchema, ok := schemas[pair[0]].(map[string]any)
+			if !ok {
+				t.Fatalf("components.schemas.%s is missing", pair[0])
+			}
+			properties, ok := rawSchema["properties"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s has no properties", pair[0])
+			}
+			tags, ok := structs[pair[1]]
+			if !ok {
+				t.Fatalf("Go struct %s was not found", pair[1])
+			}
+			documented := make(map[string]bool, len(properties))
+			for name := range properties {
+				documented[name] = true
+				if !tags[name] {
+					t.Errorf("%s documents %q, but %s does not decode it", pair[0], name, pair[1])
+				}
+			}
+			for name := range tags {
+				if !documented[name] {
+					t.Errorf("%s decodes %q, but %s does not document it", pair[1], name, pair[0])
+				}
+			}
+		})
+	}
+}
+
+func goJSONStructTags(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+	entries, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]bool{}
+	for _, name := range entries {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			typeSpec, ok := node.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			structure, ok := typeSpec.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			tags := map[string]bool{}
+			for _, field := range structure.Fields.List {
+				if field.Tag == nil {
+					continue
+				}
+				raw, err := strconv.Unquote(field.Tag.Value)
+				if err != nil {
+					continue
+				}
+				jsonTag, ok := reflect.StructTag(raw).Lookup("json")
+				if !ok {
+					continue
+				}
+				tag := strings.Split(jsonTag, ",")[0]
+				if tag == "" || tag == "-" {
+					continue
+				}
+				tags[tag] = true
+			}
+			out[typeSpec.Name.Name] = tags
+			return true
+		})
+	}
+	return out
 }

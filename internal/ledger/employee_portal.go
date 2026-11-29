@@ -142,6 +142,9 @@ type EmployeeInfoResult struct {
 	BillingRegion  string `json:"billing_region"`
 	BillingPostal  string `json:"billing_postal_code"`
 	BillingCountry string `json:"billing_country"`
+	// HasPassword reports whether this company enrollment has a portal password.
+	// The hash itself is never serialized.
+	HasPassword bool `json:"has_password"`
 	// Version is the contact's edit version when this was read. A save sends it
 	// back, so a staff edit made in between is not overwritten.
 	Version string `json:"version"`
@@ -160,7 +163,7 @@ type EmployeeInfoInput struct {
 	Version        string  `json:"version"`
 }
 
-func employeeInfoResult(contact, profile *core.Record) EmployeeInfoResult {
+func employeeInfoResult(contact, profile, link *core.Record) EmployeeInfoResult {
 	return EmployeeInfoResult{
 		Name:           contact.GetString("display_name"),
 		Email:          contact.GetString("email"),
@@ -172,6 +175,7 @@ func employeeInfoResult(contact, profile *core.Record) EmployeeInfoResult {
 		BillingRegion:  contact.GetString("billing_region"),
 		BillingPostal:  contact.GetString("billing_postal_code"),
 		BillingCountry: contact.GetString("billing_country"),
+		HasPassword:    auth.PortalPasswordHashSet(link),
 	}
 }
 
@@ -184,7 +188,7 @@ func (s *Service) EmployeeInfo(ctx context.Context, actor *access.Principal, com
 		if err != nil {
 			return err
 		}
-		out = employeeInfoResult(contact, profile)
+		out = employeeInfoResult(contact, profile, tenant.PortalLink)
 		out.Version, err = editlock.New(nil, nil).CurrentVersion(txApp, tenant.Company.Id, editlock.ResourceContacts, contact.Id)
 		return err
 	})
@@ -236,7 +240,7 @@ func (s *Service) UpdateOwnEmployeeInfo(ctx context.Context, actor *access.Princ
 			}
 		}
 		if len(changed) == 0 {
-			out = employeeInfoResult(contact, profile)
+			out = employeeInfoResult(contact, profile, tenant.PortalLink)
 			out.Version = version
 			return nil
 		}
@@ -249,7 +253,7 @@ func (s *Service) UpdateOwnEmployeeInfo(ctx context.Context, actor *access.Princ
 		if err := auth.RecordEmployeePortalInfoUpdated(txApp, tenant.Company.Id, actor.ActorID, contact.GetString("email"), strconv.FormatInt(int64(contact.GetFloat("public_id")), 10), changed, ip, userAgent); err != nil {
 			return err
 		}
-		out = employeeInfoResult(contact, profile)
+		out = employeeInfoResult(contact, profile, tenant.PortalLink)
 		out.Version, err = locks.CurrentVersion(txApp, tenant.Company.Id, editlock.ResourceContacts, contact.Id)
 		return err
 	})

@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -136,12 +137,15 @@ type accountInput struct {
 	Description      string          `json:"description"`
 	IsActive         json.RawMessage `json:"is_active"`
 	ParentID         json.RawMessage `json:"parent_id"`
-	CurrencyCode     *string         `json:"currency_code"`
+	CurrencyCode     json.RawMessage `json:"currency_code"`
 	CashFlowActivity json.RawMessage `json:"cash_flow_activity"`
 	DefaultTaxCodeID json.RawMessage `json:"default_tax_code_id"`
 	taxPresent       bool
 	taxClear         bool
 	taxID            int64
+	currencyPresent  bool
+	currencyClear    bool
+	currencyCode     string
 }
 
 func saveAccount(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, policy *access.Access) (int, any, error) {
@@ -179,7 +183,7 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 		return nil, invalidField("body", "Submit one valid JSON object.")
 	}
 
-	if err := body.validate(app); err != nil {
+	if err := body.validate(app, company); err != nil {
 		return nil, err
 	}
 	input.Code, input.Name, input.Subtype, input.Description = body.Code, body.Name, body.Subtype, body.Description
@@ -208,6 +212,12 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 		return nil, err
 	}
 
+	if body.currencyPresent {
+		if err := applyAccountCurrency(app, tenant, result, body); err != nil {
+			return nil, err
+		}
+	}
+
 	if body.CashFlowActivity != nil {
 		var requested string
 		if err := json.Unmarshal(body.CashFlowActivity, &requested); err != nil {
@@ -222,7 +232,7 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 	return envelope{Data: resource}, err
 }
 
-func (body *accountInput) validate(app core.App) error {
+func (body *accountInput) validate(app core.App, companyID string) error {
 	fields := make(map[string][]string)
 	required := []struct {
 		name, value string
@@ -258,9 +268,20 @@ func (body *accountInput) validate(app core.App) error {
 	if body.IsActive != nil && accountBoolean(body.IsActive) < 0 {
 		fields["is_active"] = []string{"The is active field must be true or false."}
 	}
-	// The current account save contract supports the core chart fields.
-	if body.CurrencyCode != nil {
-		fields["currency_code"] = []string{"Changing the account currency is unavailable."}
+	present, clear, code, formatOK := parseAccountCurrency(body.CurrencyCode)
+	if !formatOK {
+		fields["currency_code"] = []string{"The currency code field must be a string."}
+	} else if present && !clear {
+		enabled, err := enabledForeignCurrencyCodes(app, companyID)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(enabled, code) {
+			fields["currency_code"] = []string{"The selected currency code is invalid."}
+		}
+		body.currencyPresent, body.currencyClear, body.currencyCode = present, clear, code
+	} else {
+		body.currencyPresent, body.currencyClear, body.currencyCode = present, clear, code
 	}
 	if body.CashFlowActivity != nil {
 		var activity string
@@ -286,6 +307,92 @@ func (body *accountInput) validate(app core.App) error {
 		return &validationError{fields}
 	}
 	return nil
+}
+
+// parseAccountCurrency mirrors Laravel's nullable string rule for currency_code.
+// Omitted keeps the stored value; null and empty strings clear it; any other
+// string is uppercased and trimmed (prepareForValidation) before the enabled
+// foreign-currency list is checked.
+func parseAccountCurrency(raw json.RawMessage) (present, clear bool, code string, ok bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false, false, "", true
+	}
+	if bytes.Equal(trimmed, []byte("null")) {
+		return true, true, "", true
+	}
+	if trimmed[0] != '"' {
+		return true, false, "", false
+	}
+	var text string
+	if err := json.Unmarshal(trimmed, &text); err != nil {
+		return true, false, "", false
+	}
+	text = strings.ToUpper(strings.TrimSpace(text))
+	if text == "" {
+		return true, true, "", true
+	}
+	return true, false, text, true
+}
+
+// enabledForeignCurrencyCodes is Laravel's StoreAccountRequest list: active,
+// non-home company currencies, uppercased.
+func enabledForeignCurrencyCodes(app core.App, companyID string) ([]string, error) {
+	recs, err := app.FindRecordsByFilter(ledger.CollectionCompanyCurrencies,
+		"company = {:company} && is_home = false && is_active = true", "currency_code", 0, 0,
+		dbx.Params{"company": companyID})
+	if err != nil {
+		return nil, err
+	}
+	codes := make([]string, 0, len(recs))
+	for _, rec := range recs {
+		code := strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code")))
+		if code != "" {
+			codes = append(codes, code)
+		}
+	}
+	return codes, nil
+}
+
+// applyAccountCurrency ports SaveAccount's currency branch: only an active
+// multi-currency company's bank / credit-card account that has no journal lines
+// may carry a foreign currency. Anything else leaves the stored value alone,
+// exactly like the Laravel action.
+func applyAccountCurrency(app core.App, tenant *access.AuthorizedTenant, result ledger.AccountResult, body accountInput) error {
+	if !tenant.Company.GetBool("multicurrency_enabled") {
+		return nil
+	}
+	subtype := strings.TrimSpace(body.Subtype)
+	if subtype != "bank" && subtype != "credit_card" {
+		return nil
+	}
+	rec, err := accountRecord(app, tenant.Company.Id, result.ID)
+	if err != nil {
+		return err
+	}
+	var referenced int
+	err = app.DB().NewQuery(`SELECT 1 FROM journal_lines WHERE company = {:company} AND account = {:account} LIMIT 1`).
+		Bind(dbx.Params{"company": tenant.Company.Id, "account": rec.Id}).Row(&referenced)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	desired := ""
+	if !body.currencyClear {
+		desired = body.currencyCode
+	}
+	if rec.GetString("currency_code") == desired {
+		return nil
+	}
+	rec.Set("currency_code", desired)
+	updated := types.NowDateTime()
+	if last := rec.GetDateTime("updated"); updated.String() <= last.String() {
+		updated = last.Add(time.Millisecond)
+	}
+	rec.SetRaw("updated", updated)
+	return app.Save(rec)
 }
 
 // SaveAccount owns the chart fields. Apply this reporting override and its

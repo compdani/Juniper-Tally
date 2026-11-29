@@ -333,6 +333,14 @@ func Manifest() []CollectionPolicy {
 			Rationale:                  "Internal atomic single-use OTP/MFA challenge reservation store.",
 		},
 		{
+			Name:                       auth.CollectionPortalPasswordSessions,
+			Kind:                       core.CollectionTypeBase,
+			Mode:                       AccessLocked,
+			AllowRealtimeSubscriptions: false,
+			AllowNativeFileDownloads:   false,
+			Rationale:                  "Server-issued employee portal password session handles bound to one company; never exposed or natively writable.",
+		},
+		{
 			Name:                       auth.CollectionPortalContactLinks,
 			Kind:                       core.CollectionTypeBase,
 			Mode:                       AccessLocked,

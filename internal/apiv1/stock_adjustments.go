@@ -51,6 +51,21 @@ type stockAdjustmentResource struct {
 	Lines          []stockAdjustmentLine `json:"lines"`
 }
 
+// stockAdjustmentListResource mirrors the Laravel index response, whose
+// resource wraps lines in whenLoaded('lines') and the controller does not eager
+// load them: the key is absent from list rows and present (possibly []) on show
+// and write responses.
+type stockAdjustmentListResource struct {
+	ID             int64   `json:"id"`
+	AdjustmentNo   string  `json:"adjustment_no"`
+	AdjustmentDate string  `json:"adjustment_date"`
+	Reason         string  `json:"reason"`
+	Notes          *string `json:"notes"`
+	JournalEntryID *int64  `json:"journal_entry_id"`
+	PostedAt       *string `json:"posted_at"`
+	VoidedAt       *string `json:"voided_at"`
+}
+
 func stockAdjustmentProjection(doc ledger.StockAdjustmentResult) (stockAdjustmentResource, error) {
 	posted, err := formatJournalTimestamp(doc.PostedAt)
 	if err != nil {
@@ -92,12 +107,20 @@ func listStockAdjustments(e *core.RequestEvent, app core.App, tenant *access.Aut
 	return listNumberedCollection(e, app, tenant, numberedCollectionView{
 		table: ledger.CollectionStockAdjustments, date: "adjustment_date", number: "adjustment_no", reference: "notes",
 		sorts: map[string]string{"adjustment_date": "adjustment_date", "adjustment_no": "adjustment_no", "id": "public_id"},
-	}, func(tx core.App, row *core.Record) (stockAdjustmentResource, error) {
+	}, func(tx core.App, row *core.Record) (stockAdjustmentListResource, error) {
 		doc, err := ledger.ReadStockAdjustment(tx, row)
 		if err != nil {
-			return stockAdjustmentResource{}, err
+			return stockAdjustmentListResource{}, err
 		}
-		return stockAdjustmentProjection(doc)
+		resource, err := stockAdjustmentProjection(doc)
+		if err != nil {
+			return stockAdjustmentListResource{}, err
+		}
+		return stockAdjustmentListResource{
+			ID: resource.ID, AdjustmentNo: resource.AdjustmentNo, AdjustmentDate: resource.AdjustmentDate,
+			Reason: resource.Reason, Notes: resource.Notes, JournalEntryID: resource.JournalEntryID,
+			PostedAt: resource.PostedAt, VoidedAt: resource.VoidedAt,
+		}, nil
 	})
 }
 

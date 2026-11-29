@@ -319,6 +319,10 @@ const (
 	EventInboundEmailTokenRotated   = "inbound_email_token_rotated"
 )
 
+// EventEmployeePortalPasswordChanged is the employee self-service password
+// change event; the contact id and first-time flag live in metadata.
+const EventEmployeePortalPasswordChanged = "employee_portal_password_changed"
+
 // Sentinel errors returned by auth services.
 var (
 	ErrInvalidAudience           = errors.New("invalid portal audience")
@@ -347,6 +351,7 @@ var (
 	ErrLastOwner                 = errors.New("a company must keep at least one active owner")
 	ErrEmailAlreadyRegistered    = errors.New("an account already exists for this email address")
 	ErrWeakPassword              = errors.New("password does not meet the staff password policy")
+	ErrPasswordTooLong           = errors.New("password exceeds the 72-byte bcrypt limit")
 	ErrTermsNotAccepted          = errors.New("the terms of service and privacy policy must be accepted")
 	ErrPortalLinkAmbiguous       = errors.New("ambiguous portal contact link requires reconciliation")
 	ErrPortalAccessDenied        = errors.New("portal access denied")

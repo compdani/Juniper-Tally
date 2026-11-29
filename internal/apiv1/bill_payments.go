@@ -84,9 +84,9 @@ type billPaymentResource struct {
 	CurrencyCode        string                           `json:"currency_code,omitempty"`
 	FXRate              string                           `json:"fx_rate,omitempty"`
 	FundingCurrencyCode string                           `json:"funding_currency_code,omitempty"`
-	FundingAmountCents  int64                            `json:"funding_amount_cents,omitempty"`
+	FundingAmountCents  int64                            `json:"funding_amount_cents,omitzero"`
 	FundingFXRate       string                           `json:"funding_fx_rate,omitempty"`
-	HomeAmountCents     int64                            `json:"home_amount_cents,omitempty"`
+	HomeAmountCents     int64                            `json:"home_amount_cents,omitzero"`
 }
 
 type billPaymentRow struct {
@@ -112,7 +112,7 @@ type billPaymentRow struct {
 	HomeAmountCents     int64   `db:"home_amount_cents"`
 }
 
-func (row billPaymentRow) resource(apps []billPaymentApplicationResource) (billPaymentResource, error) {
+func (row billPaymentRow) resource(apps []billPaymentApplicationResource, homeCurrency string) (billPaymentResource, error) {
 	if apps == nil {
 		apps = []billPaymentApplicationResource{}
 	}
@@ -120,16 +120,22 @@ func (row billPaymentRow) resource(apps []billPaymentApplicationResource) (billP
 	if err != nil {
 		return billPaymentResource{}, err
 	}
-	return billPaymentResource{
-		CurrencyCode: row.CurrencyCode, FXRate: row.FXRate,
-		FundingCurrencyCode: row.FundingCurrencyCode, FundingAmountCents: row.FundingAmountCents,
-		FundingFXRate: row.FundingFXRate, HomeAmountCents: row.HomeAmountCents,
+	// The FX memo is additive to the Laravel resource and only carries
+	// information on a foreign-currency document; omit it on a home payment.
+	resource := billPaymentResource{
 		RecordID: row.RecordID, ID: row.ID, PaymentNo: row.PaymentNo, PaymentType: apiBillType(row.PaymentType),
 		ContactID: row.ContactID, PaymentDate: row.PaymentDate, PaidFromAccount: row.PaidFromAccount,
 		PaymentMethodID: row.PaymentMethodID, Reference: row.Reference, AmountCents: row.AmountCents,
 		Memo: row.Memo, Status: apiInvoiceStatus(row.Status), PostedAt: postedAt,
 		JournalEntryID: row.JournalEntryID, Applications: apps,
-	}, nil
+	}
+	if documentIsForeign(row.CurrencyCode, homeCurrency) {
+		resource.CurrencyCode, resource.FXRate, resource.HomeAmountCents = row.CurrencyCode, row.FXRate, row.HomeAmountCents
+	}
+	if documentIsForeign(row.FundingCurrencyCode, homeCurrency) {
+		resource.FundingCurrencyCode, resource.FundingAmountCents, resource.FundingFXRate = row.FundingCurrencyCode, row.FundingAmountCents, row.FundingFXRate
+	}
+	return resource, nil
 }
 
 func listBillPayments(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, _ *access.Access) (int, any, error) {
@@ -181,7 +187,7 @@ func listBillPayments(e *core.RequestEvent, app core.App, tenant *access.Authori
 		}
 		resources = make([]billPaymentResource, len(rows))
 		for i := range rows {
-			resources[i], err = rows[i].resource(apps[rows[i].RecordID])
+			resources[i], err = rows[i].resource(apps[rows[i].RecordID], tenant.Company.GetString("currency_code"))
 			if err != nil {
 				return err
 			}
@@ -363,7 +369,7 @@ func billPaymentByID(ctx context.Context, app core.App, companyID string, id int
 	if err != nil {
 		return billPaymentResource{}, err
 	}
-	return row.resource(apps[row.RecordID])
+	return row.resource(apps[row.RecordID], companyCurrency(app, companyID))
 }
 
 func billPaymentRecord(app core.App, companyID string, id int64) (*core.Record, error) {

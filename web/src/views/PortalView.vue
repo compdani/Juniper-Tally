@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { browserStorage, clientFor } from '@/auth/clients'
 import { isCompanySlug, OTP_LENGTH, type PortalAudience } from '@/auth/constants'
-import { companyBySlug, portalDecision, portalPath } from '@/auth/me'
+import { companyBySlug, fetchMe, portalDecision, portalPath } from '@/auth/me'
 import {
   clearActivePortalCompany,
   completePortalSignIn,
@@ -20,7 +20,7 @@ import AuthLayout from '@/components/AuthLayout.vue'
 import Notice from '@/components/Notice.vue'
 import { formatRemaining } from '@/format'
 import { failureMessageKey } from '@/i18n/failure'
-import { createPortalApi, type PortalApi } from '@/portal/api'
+import { createPortalApi, PortalApiError, type PortalApi } from '@/portal/api'
 import EmployeeInfoView from '@/portal/EmployeeInfoView.vue'
 import EmployeePortalDashboard from '@/portal/EmployeePortalDashboard.vue'
 import EmployeeTimeOffView from '@/portal/EmployeeTimeOffView.vue'
@@ -46,6 +46,9 @@ const mode = ref<'loading' | 'email' | 'code' | 'home' | 'switch' | 'denied' | '
 const email = ref('')
 const code = ref('')
 const pending = ref(false)
+const password = ref('')
+const passwordPending = ref(false)
+const passwordFailure = ref('')
 const failure = ref<AuthFailure | null>(null)
 const info = ref('')
 const challenge = ref<PortalChallenge | null>(null)
@@ -83,6 +86,8 @@ async function load(): Promise<void> {
   code.value = ''
   failure.value = null
   info.value = ''
+  passwordFailure.value = ''
+  password.value = ''
   mode.value = 'loading'
   if (!isCompanySlug(slug.value)) {
     await router.replace({ name: 'not-found' })
@@ -130,6 +135,8 @@ async function load(): Promise<void> {
 async function onEmail(): Promise<void> {
   failure.value = null
   info.value = ''
+  passwordFailure.value = ''
+  password.value = ''
   pending.value = true
   const current = generation
   const result = await requestPortalOtp(clientFor(props.audience), props.audience, email.value)
@@ -145,6 +152,71 @@ async function onEmail(): Promise<void> {
   info.value = t('portalSent')
   mode.value = 'code'
   startTimer()
+}
+
+async function onPassword(): Promise<void> {
+  if (props.audience !== 'employee') {
+    return
+  }
+  failure.value = null
+  info.value = ''
+  passwordFailure.value = ''
+  pending.value = true
+  passwordPending.value = true
+  const current = generation
+  try {
+    const result = await (props.api ?? createPortalApi('employee')).employeePasswordSignIn(
+      slug.value,
+      email.value,
+      password.value,
+    )
+    if (current !== generation) {
+      return
+    }
+    password.value = ''
+    const client = clientFor('employee')
+    client.authStore.save(result.token)
+    const session = await fetchMe(client)
+    if (current !== generation) {
+      return
+    }
+    if (session.audience !== 'employee') {
+      client.authStore.clear()
+      passwordFailure.value = t('employeeLoginError')
+      return
+    }
+    rememberMe(session)
+    me.value = session
+    const decision = portalDecision(session, slug.value, null)
+    if (decision === 'denied') {
+      mode.value = 'denied'
+      return
+    }
+    writeActivePortalCompany(browserStorage(), 'employee', slug.value)
+    if (props.login) {
+      const home = portalPath('employee', slug.value)
+      if (home) {
+        await router.replace(home)
+        return
+      }
+    }
+    mode.value = 'home'
+  } catch (err) {
+    if (current !== generation) {
+      return
+    }
+    password.value = ''
+    if (err instanceof PortalApiError && err.message) {
+      passwordFailure.value = err.message
+    } else {
+      passwordFailure.value = t('employeeLoginError')
+    }
+  } finally {
+    if (current === generation) {
+      pending.value = false
+      passwordPending.value = false
+    }
+  }
 }
 
 async function onCode(): Promise<void> {
@@ -195,6 +267,7 @@ async function onCode(): Promise<void> {
 
 async function onResend(): Promise<void> {
   failure.value = null
+  passwordFailure.value = ''
   pending.value = true
   const current = generation
   const result = await requestPortalOtp(clientFor(props.audience), props.audience, email.value)
@@ -246,6 +319,8 @@ async function onSignOut(): Promise<void> {
   me.value = null
   challenge.value = null
   code.value = ''
+  password.value = ''
+  passwordFailure.value = ''
   mode.value = 'email'
   stopTimer()
 }
@@ -255,6 +330,8 @@ function useDifferentEmail(): void {
   code.value = ''
   info.value = ''
   failure.value = null
+  passwordFailure.value = ''
+  password.value = ''
   mode.value = 'email'
   stopTimer()
 }
@@ -300,6 +377,35 @@ onBeforeUnmount(() => {
       <h1 class="text-xl font-semibold">{{ title }}</h1>
       <Notice kind="error" :message="t('sessionErrorBody')" />
       <button class="text-sm text-primary underline-offset-2 hover:underline" type="button" @click="load">{{ t('retry') }}</button>
+    </div>
+    <div v-else-if="mode === 'email' && audience === 'employee'" class="flex flex-col gap-4">
+      <div>
+        <h1 class="text-xl font-semibold">{{ t('employeeLoginHeading') }}</h1>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('employeeLoginIntro') }}</p>
+      </div>
+      <form class="flex flex-col gap-4" data-test="employee-password-form" @submit.prevent="onPassword">
+        <Notice kind="error" :message="passwordFailure || errorText" />
+        <div>
+          <label class="text-sm font-medium" for="portal-email">{{ t('email') }}</label>
+          <input id="portal-email" v-model="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="email" autocomplete="username" required autofocus data-test="employee-email" />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="employee-password">{{ t('password') }}</label>
+          <input id="employee-password" v-model="password" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="current-password" required data-test="employee-password" />
+        </div>
+        <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending || passwordPending" data-test="employee-password-submit">
+          {{ pending || passwordPending ? t('working') : t('signIn') }}
+        </button>
+      </form>
+      <div class="flex items-center gap-3 text-xs uppercase text-muted-foreground">
+        <span class="h-px flex-1 bg-border" />
+        {{ t('employeeLoginOr') }}
+        <span class="h-px flex-1 bg-border" />
+      </div>
+      <p class="text-sm text-muted-foreground">{{ t('employeeLoginForgot') }}</p>
+      <button class="inline-flex h-11 items-center justify-center rounded-md border border-border bg-card px-4 font-medium disabled:opacity-60" type="button" :disabled="pending" data-test="employee-login-code" @click="onEmail">
+        {{ pending ? t('working') : t('employeeLoginCode') }}
+      </button>
     </div>
     <form v-else-if="mode === 'email'" class="flex flex-col gap-4" @submit.prevent="onEmail">
       <div>

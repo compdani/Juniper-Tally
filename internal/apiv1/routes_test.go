@@ -100,7 +100,7 @@ func (a *apiTest) save(collection string, fields map[string]any) *core.Record {
 		rec.Set(name, value)
 	}
 	if err := a.app.Save(rec); err != nil {
-		a.t.Fatal(err)
+		a.t.Fatalf("save %s: %v", collection, err)
 	}
 	return rec
 }

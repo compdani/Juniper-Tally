@@ -143,14 +143,103 @@ func TestAccountDefaultTaxCodeRoundTripOmissionNullAndDelete(t *testing.T) {
 		t.Fatal("invalid tax code persisted an account")
 	}
 
-	currency := readValidation(t, a.request(http.MethodPost, accountsURL, writer.Plaintext, "",
-		`{"code":"1015","name":"USD Bank","subtype":"bank","currency_code":"USD"}`, 422))
-	if len(currency["currency_code"]) == 0 {
-		t.Fatalf("currency rejection changed: %+v", currency)
-	}
-
 	assertAudit(t, a.app, a.company.Id, "account.created", writer.ID, "key", writer.Plaintext, digest(writer.Plaintext))
 	assertAudit(t, a.app, a.company.Id, "account.updated", writer.ID, "key", writer.Plaintext, digest(writer.Plaintext))
+}
+
+// TestAccountCurrencyMatchesLaravelSaveAccount ports the currency branch of
+// App\Actions\Accounting\SaveAccount and the StoreAccountRequest rule list: a
+// lowercase code is uppercased before validation, only an active foreign
+// currency is accepted, only a multi-currency company's bank / credit-card
+// account with no journal lines stores it, and an ineligible save silently
+// keeps the stored value.
+func TestAccountCurrencyMatchesLaravelSaveAccount(t *testing.T) {
+	a := newAPITest(t)
+	writer := a.issue(a.path, a.token, `["accounts:write"]`)
+	reader := a.issue(a.path, a.token, `["accounts:read"]`)
+
+	// Without a currency row, any non-null code is refused and nothing is saved.
+	currency := readValidation(t, a.request(http.MethodPost, accountsURL, writer.Plaintext, "",
+		`{"code":"1015","name":"USD Bank","subtype":"bank","currency_code":"USD"}`, 422))
+	if len(currency["currency_code"]) == 0 || currency["currency_code"][0] != "The selected currency code is invalid." {
+		t.Fatalf("disabled currency error = %+v", currency)
+	}
+	if got := accountsByCode(t, a.app, a.company.Id, "1015"); len(got) != 0 {
+		t.Fatal("refused currency still created an account")
+	}
+
+	a.company.Set("multicurrency_enabled", true)
+	if err := a.app.Save(a.company); err != nil {
+		t.Fatal(err)
+	}
+	home := a.save("company_currencies", map[string]any{
+		"company": a.company.Id, "currency_code": "USD", "is_home": true, "is_active": true,
+	})
+	a.save("company_currencies", map[string]any{
+		"company": a.company.Id, "currency_code": "EUR", "is_home": false, "is_active": false,
+	})
+	a.save("company_currencies", map[string]any{
+		"company": a.company.Id, "currency_code": "GBP", "is_home": false, "is_active": true,
+	})
+	_ = home
+
+	// Lowercase is uppercased before the rule runs, exactly like
+	// prepareForValidation. The response keeps the stored code.
+	uk := readData[accountResource](t, a.request(http.MethodPost, accountsURL, writer.Plaintext, "",
+		`{"code":"1016","name":"GBP Bank","subtype":"bank","currency_code":"gbp"}`, 201))
+	if uk.CurrencyCode == nil || *uk.CurrencyCode != "GBP" {
+		t.Fatalf("currency was not uppercased and stored: %+v", uk)
+	}
+	// The home currency and inactive foreign currencies are not selectable.
+	for i, code := range []string{"USD", "EUR"} {
+		body := fmt.Sprintf(`{"code":"102%d","name":"Bad Bank","subtype":"bank","currency_code":%q}`, i, code)
+		errs := readValidation(t, a.request(http.MethodPost, accountsURL, writer.Plaintext, "", body, 422))
+		if len(errs["currency_code"]) == 0 {
+			t.Fatalf("%s was accepted: %+v", code, errs)
+		}
+	}
+	// A non-bank account is valid input but the action never stores a currency.
+	income := readData[accountResource](t, a.request(http.MethodPost, accountsURL, writer.Plaintext, "",
+		`{"code":"7815","name":"Consulting","subtype":"income","currency_code":"GBP"}`, 201))
+	if income.CurrencyCode != nil {
+		t.Fatalf("income account stored a currency: %+v", income)
+	}
+	// Null and an empty string both validate and clear an eligible account.
+	cleared := readData[accountResource](t, a.request(http.MethodPatch, fmt.Sprintf("%s/%d", accountsURL, uk.ID), writer.Plaintext, "",
+		`{"code":"1016","name":"GBP Bank","subtype":"bank","currency_code":null}`, 200))
+	if cleared.CurrencyCode != nil {
+		t.Fatalf("null did not clear the currency: %+v", cleared)
+	}
+	blank := readData[accountResource](t, a.request(http.MethodPut, fmt.Sprintf("%s/%d", accountsURL, uk.ID), writer.Plaintext, "",
+		`{"code":"1016","name":"GBP Bank","subtype":"bank","currency_code":""}`, 200))
+	if blank.CurrencyCode != nil {
+		t.Fatalf("blank string did not clear the currency: %+v", blank)
+	}
+	restored := readData[accountResource](t, a.request(http.MethodPatch, fmt.Sprintf("%s/%d", accountsURL, uk.ID), writer.Plaintext, "",
+		`{"code":"1016","name":"GBP Bank","subtype":"bank","currency_code":"GBP"}`, 200))
+	if restored.CurrencyCode == nil || *restored.CurrencyCode != "GBP" {
+		t.Fatalf("currency was not restored: %+v", restored)
+	}
+
+	// A posted journal line freezes the currency: Laravel's currencyEligible
+	// returns false and SaveAccount simply does not assign the field.
+	credit := a.journalAccount(a.company.Id, 3102, "4010", "Other Sales", "income", "income", "credit", "")
+	journal := a.issue(a.path, a.token, `["journal-entries:write"]`)
+	freeze := fmt.Sprintf(`{"entry_date":"2026-05-20","memo":"Currency freeze","lines":[
+		{"account_id":%d,"debit_cents":1000,"credit_cents":0,"currency_code":"GBP","fx_rate":"1","foreign_debit_cents":1000},
+		{"account_id":%d,"debit_cents":0,"credit_cents":1000}
+	]}`, uk.ID, int64(credit.GetInt("public_id")))
+	a.request(http.MethodPost, journalEntriesURL, journal.Plaintext, "", freeze, 201)
+	frozen := readData[accountResource](t, a.request(http.MethodPatch, fmt.Sprintf("%s/%d", accountsURL, uk.ID), writer.Plaintext, "",
+		`{"code":"1016","name":"GBP Bank","subtype":"bank","currency_code":null}`, 200))
+	if frozen.CurrencyCode == nil || *frozen.CurrencyCode != "GBP" {
+		t.Fatalf("transacted account lost its currency: %+v", frozen)
+	}
+	// The relation survives a read and the list projection.
+	shown := readData[accountResource](t, a.request(http.MethodGet, fmt.Sprintf("%s/%d", accountsURL, uk.ID), reader.Plaintext, "", "", 200))
+	if shown.CurrencyCode == nil || *shown.CurrencyCode != "GBP" {
+		t.Fatalf("show lost the currency: %+v", shown)
+	}
 }
 
 func TestAccountDefaultTaxCodeRollsBackWithTheAccountWrite(t *testing.T) {

@@ -93,9 +93,9 @@ type receiptResource struct {
 	CurrencyCode        string                       `json:"currency_code,omitempty"`
 	FXRate              string                       `json:"fx_rate,omitempty"`
 	FundingCurrencyCode string                       `json:"funding_currency_code,omitempty"`
-	FundingAmountCents  int64                        `json:"funding_amount_cents,omitempty"`
+	FundingAmountCents  int64                        `json:"funding_amount_cents,omitzero"`
 	FundingFXRate       string                       `json:"funding_fx_rate,omitempty"`
-	HomeAmountCents     int64                        `json:"home_amount_cents,omitempty"`
+	HomeAmountCents     int64                        `json:"home_amount_cents,omitzero"`
 }
 
 type receiptRow struct {
@@ -123,7 +123,7 @@ type receiptRow struct {
 	HomeAmountCents     int64   `db:"home_amount_cents"`
 }
 
-func (row receiptRow) resource(apps []receiptApplicationResource, refunded int64) (receiptResource, error) {
+func (row receiptRow) resource(apps []receiptApplicationResource, refunded int64, homeCurrency string) (receiptResource, error) {
 	if apps == nil {
 		apps = []receiptApplicationResource{}
 	}
@@ -145,10 +145,10 @@ func (row receiptRow) resource(apps []receiptApplicationResource, refunded int64
 		}
 		shownRefunded = refunded
 	}
-	return receiptResource{
-		CurrencyCode: row.CurrencyCode, FXRate: row.FXRate,
-		FundingCurrencyCode: row.FundingCurrencyCode, FundingAmountCents: row.FundingAmountCents,
-		FundingFXRate: row.FundingFXRate, HomeAmountCents: row.HomeAmountCents,
+	// The FX memo is additive to the Laravel resource and only carries
+	// information on a foreign-currency document; omit it entirely on a home
+	// receipt so that response keeps Laravel's exact key set.
+	resource := receiptResource{
 		RecordID: row.RecordID, ID: row.ID, ReceiptNo: row.ReceiptNo, ContactID: row.ContactID,
 		ReceiptDate: row.ReceiptDate, DepositToAccountID: row.DepositToAccountID,
 		PaymentMethodID: row.PaymentMethodID, Reference: row.Reference, AmountCents: row.AmountCents,
@@ -156,7 +156,31 @@ func (row receiptRow) resource(apps []receiptApplicationResource, refunded int64
 		CreditMemoID: row.CreditMemoID, RefundedReceiptID: row.RefundedReceiptID, FromInvoiceID: row.FromInvoiceID,
 		Status: apiInvoiceStatus(row.Status), PostedAt: postedAt, JournalEntryID: row.JournalEntryID,
 		Applications: apps,
-	}, nil
+	}
+	if documentIsForeign(row.CurrencyCode, homeCurrency) {
+		resource.CurrencyCode, resource.FXRate, resource.HomeAmountCents = row.CurrencyCode, row.FXRate, row.HomeAmountCents
+	}
+	if documentIsForeign(row.FundingCurrencyCode, homeCurrency) {
+		resource.FundingCurrencyCode, resource.FundingAmountCents, resource.FundingFXRate = row.FundingCurrencyCode, row.FundingAmountCents, row.FundingFXRate
+	}
+	return resource, nil
+}
+
+func companyCurrency(app core.App, companyID string) string {
+	rec, err := app.FindRecordById("companies", companyID)
+	if err != nil {
+		return ""
+	}
+	return rec.GetString("currency_code")
+}
+
+func documentIsForeign(code, homeCurrency string) bool {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	home := strings.ToUpper(strings.TrimSpace(homeCurrency))
+	if home == "" {
+		home = "USD"
+	}
+	return code != "" && code != home
 }
 
 func listReceipts(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, _ *access.Access) (int, any, error) {
@@ -211,7 +235,7 @@ func listReceipts(e *core.RequestEvent, app core.App, tenant *access.AuthorizedT
 		}
 		resources = make([]receiptResource, len(rows))
 		for i := range rows {
-			resources[i], err = rows[i].resource(apps[rows[i].RecordID], refunded[rows[i].RecordID])
+			resources[i], err = rows[i].resource(apps[rows[i].RecordID], refunded[rows[i].RecordID], tenant.Company.GetString("currency_code"))
 			if err != nil {
 				return err
 			}
@@ -399,7 +423,7 @@ func receiptByID(ctx context.Context, app core.App, companyID string, id int64) 
 	if err != nil {
 		return receiptResource{}, err
 	}
-	return row.resource(apps[row.RecordID], refunded[row.RecordID])
+	return row.resource(apps[row.RecordID], refunded[row.RecordID], companyCurrency(app, companyID))
 }
 
 func refundedCentsByReceipt(ctx context.Context, app core.App, companyID string, receiptIDs []string) (map[string]int64, error) {

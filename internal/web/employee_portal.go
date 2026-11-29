@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/mail"
+	"strconv"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -68,6 +70,12 @@ func registerEmployeePortalRoutes(r *router.Router[*core.RequestEvent], policy *
 	})
 	r.POST(employeePortalBase+"/logout", func(e *core.RequestEvent) error {
 		return employeePortalLogout(e, policy)
+	})
+	r.POST(employeePortalBase+"/password-sign-in", func(e *core.RequestEvent) error {
+		return employeePortalPasswordSignIn(e, service)
+	})
+	r.PUT(employeePortalBase+"/password", func(e *core.RequestEvent) error {
+		return employeePortalSetPassword(e, policy, service)
 	})
 }
 
@@ -249,6 +257,90 @@ func employeePortalPayStubPDF(e *core.RequestEvent, policy *access.Access, servi
 	}
 	doc, filename := reporting.EmployeePayStubDocument(e.App, tenant.Company, stub)
 	return portalStreamPDF(e, doc, filename, "inline")
+}
+
+// employeePortalPasswordSignIn is the employee password form. It is anonymous:
+// the company and mailbox are resolved server-side and every credential refusal
+// returns the same 401 body after the same bcrypt work.
+func employeePortalPasswordSignIn(e *core.RequestEvent, service *ledger.Service) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	email := strings.TrimSpace(body.Email)
+	if email == "" {
+		return validationError(e, "email", "The email field is required.")
+	}
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || !strings.EqualFold(parsed.Address, email) {
+		return validationError(e, "email", "The email field must be a valid email address.")
+	}
+	if body.Password == "" {
+		return validationError(e, "password", "The password field is required.")
+	}
+
+	token, err := service.EmployeePortalPasswordSignIn(
+		e.Request.Context(), e.Request.PathValue("slug"), email, body.Password,
+		e.RealIP(), e.Request.UserAgent())
+	if err != nil {
+		return employeePortalPasswordError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"token": token})
+}
+
+// employeePortalSetPassword sets the first password or changes an existing one
+// for the signed-in employee's company enrollment. A change signs out the
+// account's other sessions and returns a fresh session for this company.
+func employeePortalSetPassword(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
+	tenant, err := authorizePortal(e, policy, access.ActorEmployee)
+	if err != nil {
+		return err
+	}
+	var input ledger.EmployeePortalPasswordInput
+	if err := decodeStrictJSON(e, &input); err != nil {
+		return err
+	}
+	result, err := service.SetOwnPortalPassword(
+		e.Request.Context(), tenant.Principal, tenant.Company.Id, input,
+		e.RealIP(), e.Request.UserAgent())
+	if err != nil {
+		return employeePortalPasswordError(e, err)
+	}
+	return e.JSON(http.StatusOK, result)
+}
+
+// employeePortalPasswordError maps the password refusals. A credential failure
+// is deliberately identical for every cause; throttling is the only distinct
+// outcome and carries Laravel's retry message.
+func employeePortalPasswordError(e *core.RequestEvent, err error) error {
+	var throttled *ledger.PortalPasswordThrottledError
+	if errors.As(err, &throttled) {
+		seconds := int(throttled.RetryAfter.Seconds()) + 1
+		if seconds < 1 {
+			seconds = 1
+		}
+		e.Response.Header().Set("Retry-After", strconv.Itoa(seconds))
+		return e.JSON(http.StatusTooManyRequests, map[string]any{
+			"message": "Too many attempts. Please try again in " + strconv.Itoa(seconds) + " seconds.",
+		})
+	}
+	var validation *ledger.PortalPasswordValidationError
+	if errors.As(err, &validation) {
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "The given data was invalid.",
+			"errors":  validation.Fields,
+		})
+	}
+	if errors.Is(err, ledger.ErrPortalPasswordCredentials) {
+		return e.JSON(http.StatusUnauthorized, map[string]any{
+			"message": "These credentials do not match our records.",
+		})
+	}
+	return access.ToAPIError(e, err)
 }
 
 // employeePortalLogout ends the employee portal session server-side by rotating

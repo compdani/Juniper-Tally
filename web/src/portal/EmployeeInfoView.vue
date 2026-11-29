@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { clientFor } from '@/auth/clients'
 import {
   createPortalApi,
   PortalApiError,
@@ -31,6 +32,13 @@ const form = ref<EmployeeInfoPayload>({
   billing_country: 'US',
   version: '',
 })
+const currentPassword = ref('')
+const newPassword = ref('')
+const confirmPassword = ref('')
+const savingPassword = ref(false)
+const passwordError = ref('')
+const passwordNotice = ref('')
+const passwordFieldErrors = ref<Record<string, string>>({})
 let generation = 0
 
 async function load(): Promise<void> {
@@ -79,6 +87,58 @@ async function save(): Promise<void> {
   } finally {
     saving.value = false
   }
+}
+
+async function savePassword(): Promise<void> {
+  savingPassword.value = true
+  passwordError.value = ''
+  passwordNotice.value = ''
+  passwordFieldErrors.value = {}
+  try {
+    const result = await api.value.setEmployeePassword(props.slug, {
+      current_password: currentPassword.value,
+      password: newPassword.value,
+      password_confirmation: confirmPassword.value,
+    })
+    if (result.token) {
+      clientFor('employee').authStore.save(result.token)
+    }
+    if (info.value) {
+      info.value = { ...info.value, has_password: result.has_password }
+    }
+    currentPassword.value = ''
+    newPassword.value = ''
+    confirmPassword.value = ''
+    passwordNotice.value = t('employeePasswordSaved')
+  } catch (err) {
+    const fields = passwordFieldMessages(err)
+    passwordFieldErrors.value = fields
+    if (Object.keys(fields).length === 0) {
+      passwordError.value = err instanceof PortalApiError && err.message && err.message !== 'network'
+        ? err.message
+        : t('employeePasswordSaveError')
+    }
+  } finally {
+    savingPassword.value = false
+  }
+}
+
+function passwordFieldMessages(err: unknown): Record<string, string> {
+  if (!(err instanceof PortalApiError) || !err.payload || typeof err.payload !== 'object') {
+    return {}
+  }
+  const errors = (err.payload as { errors?: unknown }).errors
+  if (!errors || typeof errors !== 'object') {
+    return {}
+  }
+  const result: Record<string, string> = {}
+  for (const field of ['current_password', 'password']) {
+    const list = (errors as Record<string, unknown>)[field]
+    if (Array.isArray(list) && typeof list[0] === 'string') {
+      result[field] = list[0]
+    }
+  }
+  return result
 }
 
 onMounted(load)
@@ -143,6 +203,40 @@ watch(() => props.slug, load)
         <button class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="saving" data-testid="employee-info-save">
           {{ saving ? t('working') : t('employeeSaveChanges') }}
         </button>
+      </div>
+    </form>
+
+    <form v-if="info" class="flex max-w-2xl flex-col gap-5" data-testid="employee-password-form" @submit.prevent="savePassword">
+      <div class="rounded-lg border border-border bg-card p-4">
+        <h2 class="text-lg font-semibold">{{ t('employeeAccountSecurity') }}</h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ info.has_password ? t('employeePasswordChangeIntro') : t('employeePasswordSetIntro') }}
+        </p>
+        <div class="mt-3 flex flex-col gap-3">
+          <label v-if="info.has_password" class="text-sm">
+            <span class="font-medium">{{ t('employeeCurrentPassword') }}</span>
+            <input v-model="currentPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="current-password" data-testid="employee-password-current" />
+            <span v-if="passwordFieldErrors.current_password" class="mt-1 block text-xs text-destructive" role="alert">{{ passwordFieldErrors.current_password }}</span>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="text-sm">
+              <span class="font-medium">{{ t('employeeNewPassword') }}</span>
+              <input v-model="newPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="new-password" data-testid="employee-password-new" />
+            </label>
+            <label class="text-sm">
+              <span class="font-medium">{{ t('employeeConfirmNewPassword') }}</span>
+              <input v-model="confirmPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="new-password" data-testid="employee-password-confirmation" />
+            </label>
+          </div>
+          <span v-if="passwordFieldErrors.password" class="text-xs text-destructive" role="alert">{{ passwordFieldErrors.password }}</span>
+          <p v-if="passwordError" class="rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm" role="alert" data-testid="employee-password-error">{{ passwordError }}</p>
+          <p v-if="passwordNotice" class="rounded-md border border-border bg-card px-3 py-2 text-sm" role="status" data-testid="employee-password-saved">{{ passwordNotice }}</p>
+          <div class="flex justify-end">
+            <button class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="savingPassword" data-testid="employee-password-save">
+              {{ savingPassword ? t('working') : (info.has_password ? t('employeeChangePassword') : t('employeeSetPassword')) }}
+            </button>
+          </div>
+        </div>
       </div>
     </form>
   </section>

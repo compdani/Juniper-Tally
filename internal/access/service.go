@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -98,7 +99,30 @@ func (a *Access) AuthenticateRequest(app core.App, e *core.RequestEvent) (*Princ
 	if app == nil {
 		app = e.App
 	}
-	return a.ResolvePrincipal(app, e.Auth)
+	principal, err := a.ResolvePrincipal(app, e.Auth)
+	if err != nil {
+		return nil, err
+	}
+	if principal.IsPortal() {
+		boundCompany, err := auth.PortalPasswordSessionCompany(
+			app, rawBearerToken(e), principal.ActorID, time.Now().UTC())
+		if err != nil {
+			return nil, ErrUnauthenticated
+		}
+		principal.PasswordSessionCompanyID = boundCompany
+	}
+	return principal, nil
+}
+
+func rawBearerToken(e *core.RequestEvent) string {
+	if e == nil || e.Request == nil {
+		return ""
+	}
+	value := strings.TrimSpace(e.Request.Header.Get("Authorization"))
+	if scheme, rest, ok := strings.Cut(value, " "); ok && strings.EqualFold(scheme, "Bearer") {
+		return strings.TrimSpace(rest)
+	}
+	return value
 }
 
 // ResolvePrincipal reloads authRecord live from app and verifies audience-specific
@@ -481,6 +505,16 @@ func (a *Access) AllowedCompanies(app core.App, p *Principal) ([]MeCompany, erro
 			Name string `db:"name"`
 		}
 		var rows []row
+		boundClause := ""
+		params := dbx.Params{
+			"audience":  string(audience),
+			"accountId": p.ActorID,
+			"status":    auth.PortalLinkActive,
+		}
+		if p.PasswordSessionCompanyID != "" {
+			boundClause = " AND l.company = {:boundCompany}"
+			params["boundCompany"] = p.PasswordSessionCompanyID
+		}
 		err := app.DB().NewQuery(`
 			SELECT c.id, c.slug, c.name
 			FROM ` + auth.CollectionPortalContactLinks + ` l
@@ -490,13 +524,9 @@ func (a *Access) AllowedCompanies(app core.App, p *Principal) ([]MeCompany, erro
 			  AND l.` + accountField + ` = {:accountId}
 			  AND l.status = {:status}
 			  AND c.active = 1
-			  AND c.deleted_at = ''
+			  AND c.deleted_at = ''` + boundClause + `
 			ORDER BY LOWER(c.name) ASC, c.slug ASC, c.id ASC
-		`).Bind(dbx.Params{
-			"audience":  string(audience),
-			"accountId": p.ActorID,
-			"status":    auth.PortalLinkActive,
-		}).All(&rows)
+		`).Bind(params).All(&rows)
 		if err != nil {
 			return nil, err
 		}
@@ -669,6 +699,9 @@ func (a *Access) authorizePortalCompany(
 
 	company, err := findCompany(app)
 	if err != nil || !auth.IsCompanyActive(company) {
+		return nil, ErrAccessDenied
+	}
+	if p.PasswordSessionCompanyID != "" && p.PasswordSessionCompanyID != company.Id {
 		return nil, ErrAccessDenied
 	}
 

@@ -152,6 +152,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701100_document_folders.go",
 		"1795701101_inbox_items.go",
 		"1795701102_inbound_email.go",
+		"1795701250_employee_portal_password.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -285,6 +286,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"companies",
 		"company_members",
 		"ll_auth_challenge_reservations",
+		"ll_portal_password_sessions",
 		"portal_contact_links",
 		"company_invitations",
 		"legal_acceptances",
@@ -419,6 +421,30 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	assertHasIndexContaining(t, resCol, "idx_ll_auth_res_otp_id")
 	assertHasIndexContaining(t, resCol, "idx_ll_auth_res_mfa_id")
 
+	// Migration 1795701250 adds the per-company employee portal password hash
+	// (hidden from every API response) and its company-bound session table.
+	portalLinks, err := app.FindCollectionByNameOrId("portal_contact_links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	passwordField, ok := portalLinks.Fields.GetByName("portal_password_hash").(*core.TextField)
+	if !ok || passwordField == nil || !passwordField.Hidden {
+		t.Fatalf("portal_contact_links.portal_password_hash must be a hidden TextField, got %#v", portalLinks.Fields.GetByName("portal_password_hash"))
+	}
+	passwordSessions, err := app.FindCollectionByNameOrId("ll_portal_password_sessions")
+	if err != nil {
+		t.Fatalf("find ll_portal_password_sessions: %v", err)
+	}
+	if passwordSessions.ListRule != nil || passwordSessions.ViewRule != nil || passwordSessions.CreateRule != nil ||
+		passwordSessions.UpdateRule != nil || passwordSessions.DeleteRule != nil {
+		t.Fatal("ll_portal_password_sessions API rules must stay locked")
+	}
+	sessionField, ok := passwordSessions.Fields.GetByName("session_hash").(*core.TextField)
+	if !ok || sessionField == nil || !sessionField.Hidden {
+		t.Fatalf("ll_portal_password_sessions.session_hash must be a hidden TextField, got %#v", passwordSessions.Fields.GetByName("session_hash"))
+	}
+	assertHasIndexContaining(t, passwordSessions, "idx_ll_portal_password_sessions_hash")
+
 	// Verify public registration defaults to closed in site_settings and that
 	// users.CreateRule declaratively enforces it (even with another setting enabled).
 	regSetting, err := app.FindFirstRecordByFilter("site_settings", "key = 'registrations_enabled'")
@@ -468,6 +494,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795701250_employee_portal_password.go",
 		"1795701102_inbound_email.go",
 		"1795701101_inbox_items.go",
 		"1795701100_document_folders.go",

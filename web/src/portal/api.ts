@@ -165,7 +165,23 @@ export interface EmployeeInfo {
   billing_region: string
   billing_postal_code: string
   billing_country: string
+  has_password: boolean
   version: string
+}
+
+export interface EmployeePasswordSignInResponse {
+  token: string
+}
+
+export interface EmployeePasswordPayload {
+  current_password: string
+  password: string
+  password_confirmation: string
+}
+
+export interface EmployeePasswordChangeResponse {
+  token: string
+  has_password: boolean
 }
 
 export interface EmployeeInfoPayload {
@@ -319,6 +335,8 @@ export interface PortalApi {
   employeeDashboard(slug: string): Promise<EmployeePortalDashboard>
   employeeInfo(slug: string): Promise<EmployeeInfo>
   updateEmployeeInfo(slug: string, payload: EmployeeInfoPayload): Promise<EmployeeInfo>
+  employeePasswordSignIn(slug: string, email: string, password: string): Promise<EmployeePasswordSignInResponse>
+  setEmployeePassword(slug: string, payload: EmployeePasswordPayload): Promise<EmployeePasswordChangeResponse>
   employeeTime(slug: string): Promise<EmployeeTimePage>
   createEmployeeTime(slug: string, payload: EmployeeTimeEntryPayload): Promise<EmployeeTimeEntry>
   updateEmployeeTime(slug: string, id: number | string, payload: EmployeeTimeEntryPayload): Promise<EmployeeTimeEntry>
@@ -479,6 +497,22 @@ export function createPortalApi(
 
     updateEmployeeInfo(slug, payload) {
       return requestJSON<EmployeeInfo>('PUT', portalPath('employee', slug, 'info'), payload)
+    },
+
+    employeePasswordSignIn(slug, email, password) {
+      return requestJSON<EmployeePasswordSignInResponse>(
+        'POST',
+        portalPath('employee', slug, 'password-sign-in'),
+        { email, password },
+      )
+    },
+
+    setEmployeePassword(slug, payload) {
+      return requestJSON<EmployeePasswordChangeResponse>(
+        'PUT',
+        portalPath('employee', slug, 'password'),
+        payload,
+      )
     },
 
     employeeTime(slug) {

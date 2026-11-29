@@ -191,6 +191,16 @@ func LogoutOtherSessions(app core.App, collectionName, recordID, reason string) 
 	return token, nil
 }
 
+// RotateAuthRecordTokensTx invalidates every auth token for a record by rotating
+// its tokenKey and clears pending OTP/MFA challenges. The caller must provide an
+// active transaction; password changes use it to sign out every other session.
+func RotateAuthRecordTokensTx(txApp core.App, collectionName, recordID, reason string) (*core.Record, error) {
+	if !isAppAuthCollection(collectionName) {
+		return nil, fmt.Errorf("unsupported auth collection %q", collectionName)
+	}
+	return rotateAuthTokens(txApp, collectionName, recordID, reason)
+}
+
 func rotateAuthTokens(txApp core.App, collectionName, recordID, reason string) (*core.Record, error) {
 	rec, err := txApp.FindRecordById(collectionName, recordID)
 	if err != nil {

@@ -88,6 +88,11 @@ type Principal struct {
 	JobName     string
 	LeaseToken  string
 
+	// PasswordSessionCompanyID is set only for an employee-portal token issued
+	// by the password sign-in route. That session may open only this company;
+	// emailed-code sessions leave it empty and keep multi-company access.
+	PasswordSessionCompanyID string
+
 	liveVerified bool
 }
 
