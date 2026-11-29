@@ -245,62 +245,56 @@ func TestBillTimeConcurrentRequestsStampEachEntryAtMostOnce(t *testing.T) {
 	}
 }
 
-func TestInvoiceDeleteAndVoidKeepLaravelTimeStamp(t *testing.T) {
+// Deleting a draft or voiding a posted invoice makes its time billable again.
+// Editing keeps it billed. Another invoice's time is untouched.
+func TestInvoiceDeleteAndVoidReleaseTheirTime(t *testing.T) {
 	env, svc := payrollBillingService(t)
 	ctx := context.Background()
 	income := env.insertAccount(t, env.company, 9954300, "4030", "Stamp Revenue", "income", "income", "credit", false)
 	employee := payrollTestEmployee(t, env, svc, "Stamped Sam")
 	customer := payrollTestCustomer(t, env, svc, "Stamp Co")
+	otherCustomer := payrollTestCustomer(t, env, svc, "Other Co")
 	itemID := payrollBillingItem(t, env, svc, 9955003, 10000, income.GetInt64("public_id"))
-
 	entry := payrollBillingEntry(t, env, svc, employee.ID, customer.ID, itemID, nil, "", "2026-07-01")
-	draft, err := svc.CreateInvoiceFromTimeEntries(ctx, env.actor, env.company.Id, customer.ID)
-	if err != nil {
-		t.Fatal(err)
+	other := payrollBillingEntry(t, env, svc, employee.ID, otherCustomer.ID, itemID, nil, "", "2026-07-01")
+	bill := func(customerID int64) ledger.InvoiceResult {
+		t.Helper()
+		invoice, err := svc.CreateInvoiceFromTimeEntries(ctx, env.actor, env.company.Id, customerID)
+		if err != nil || len(invoice.Lines) != 1 {
+			t.Fatalf("bill = %+v, %v", invoice, err)
+		}
+		return invoice
 	}
-	// Laravel soft-deletes the draft; the FK's nullOnDelete never fires, so the
-	// entry keeps its stamp and cannot be billed again.
+	billed := func(id int64) int64 {
+		t.Helper()
+		rows, err := svc.ListTimeEntries(ctx, env.actor, env.company.Id, ledger.TimeEntryFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ID == id && row.InvoiceID != nil {
+				return *row.InvoiceID
+			}
+		}
+		return 0
+	}
+	kept := bill(otherCustomer.ID)
+	draft := bill(customer.ID)
 	if err := svc.DeleteDraftInvoice(ctx, env.actor, env.company.Id, draft.ID); err != nil {
 		t.Fatal(err)
 	}
-	stamped, err := svc.ListTimeEntries(ctx, env.actor, env.company.Id, ledger.TimeEntryFilter{})
-	if err != nil || len(stamped) != 1 || stamped[0].InvoiceID == nil || *stamped[0].InvoiceID != draft.ID {
-		t.Fatalf("stamp after draft delete = %+v, %v", stamped, err)
+	if billed(entry.ID) != 0 {
+		t.Fatal("deleting the draft kept its time billed")
 	}
-	if _, err := svc.CreateInvoiceFromTimeEntries(ctx, env.actor, env.company.Id, customer.ID); !errors.Is(err, ledger.ErrInvalidDocument) {
-		t.Fatalf("re-bill deleted draft error = %v", err)
-	}
-
-	// Voiding a posted invoice also keeps the stamp, exactly as Laravel's
-	// soft-delete-plus-status model does.
-	entry2 := payrollBillingEntry(t, env, svc, employee.ID, customer.ID, itemID, nil, "", "2026-07-02")
-	_ = entry
-	invoice, err := svc.CreateInvoiceFromTimeEntries(ctx, env.actor, env.company.Id, customer.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Editing the invoice's lines does not replace the invoice or release the
-	// stamp; the entry still points at the same draft.
-	edited, err := svc.SaveInvoice(ctx, env.actor, env.company.Id, ledger.InvoiceInput{
+	invoice := bill(customer.ID)
+	if _, err := svc.SaveInvoice(ctx, env.actor, env.company.Id, ledger.InvoiceInput{
 		ID: invoice.ID, ContactID: customer.ID, InvoiceDate: invoice.InvoiceDate,
-		Lines: []ledger.DocumentLineInput{{
-			AccountID: income.GetInt64("public_id"), Description: "Edited", Quantity: "1", UnitPriceCents: 5000,
-		}},
-	})
-	if err != nil {
+		Lines: []ledger.DocumentLineInput{{AccountID: income.GetInt64("public_id"), Description: "Edited", Quantity: "1", UnitPriceCents: 5000}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if edited.ID != invoice.ID {
-		t.Fatalf("invoice edit replaced the invoice: %d -> %d", invoice.ID, edited.ID)
-	}
-	stamped, err = svc.ListTimeEntries(ctx, env.actor, env.company.Id, ledger.TimeEntryFilter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range stamped {
-		if row.ID == entry2.ID && (row.InvoiceID == nil || *row.InvoiceID != invoice.ID) {
-			t.Fatalf("stamp after edit = %+v", row)
-		}
+	if billed(entry.ID) != invoice.ID {
+		t.Fatal("editing the invoice released its time")
 	}
 	if _, err := svc.PostInvoice(ctx, env.actor, env.company.Id, invoice.ID); err != nil {
 		t.Fatal(err)
@@ -308,14 +302,13 @@ func TestInvoiceDeleteAndVoidKeepLaravelTimeStamp(t *testing.T) {
 	if _, err := svc.VoidInvoice(ctx, env.actor, env.company.Id, invoice.ID); err != nil {
 		t.Fatal(err)
 	}
-	stamped, err = svc.ListTimeEntries(ctx, env.actor, env.company.Id, ledger.TimeEntryFilter{})
-	if err != nil {
-		t.Fatal(err)
+	if billed(entry.ID) != 0 || billed(other.ID) != kept.ID {
+		t.Fatal("voiding released the wrong time")
 	}
-	for _, row := range stamped {
-		if row.ID == entry2.ID && (row.InvoiceID == nil || *row.InvoiceID != invoice.ID) {
-			t.Fatalf("stamp after void = %+v", row)
-		}
+	bill(customer.ID)
+	history, err := svc.ListTimeEntryHistory(ctx, env.actor, env.company.Id, entry.ID)
+	if err != nil || len(history) != 3 {
+		t.Fatalf("history = %+v, %v", history, err)
 	}
 }
 

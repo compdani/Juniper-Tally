@@ -667,6 +667,9 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 		if err := txApp.Save(inv); err != nil {
 			return fmt.Errorf("mark invoice voided: %w", err)
 		}
+		if err := releaseInvoiceTime(txApp, tenant, inv, nowUTC); err != nil {
+			return err
+		}
 		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.voided", "invoice", inv.Id, map[string]any{
 			"invoice_no": inv.GetString("invoice_no"),
 		}); err != nil {
@@ -706,6 +709,9 @@ func (s *Service) DeleteDraftInvoice(ctx context.Context, actor *access.Principa
 		if err := writeDocumentAuditRow(txApp, tenant, time.Now().UTC(), "invoice.deleted", "invoice", inv.Id, map[string]any{
 			"invoice_no": inv.GetString("invoice_no"),
 		}); err != nil {
+			return err
+		}
+		if err := releaseInvoiceTime(txApp, tenant, inv, time.Now().UTC()); err != nil {
 			return err
 		}
 		inv.Set("deleted_at", time.Now().UTC())

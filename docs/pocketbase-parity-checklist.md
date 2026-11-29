@@ -172,7 +172,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [x] Time: bill approved time onto an invoice, the per-entry history panel, time-off request notifications, the designated approver, per-employee policy assignment, and the payroll settings screen (weekly overtime threshold).
 - [ ] The payroll pages have no module switch. Laravel gates them with `usesPayroll()`, which is Canada-only there.
 - [ ] Invoice lines have no service date, so time billed onto an invoice loses the date worked that Laravel prints.
-- [ ] Decide: deleting a draft invoice or voiding one leaves the time billed on it stamped, as in Laravel, so those hours can never be billed again.
+- [x] Deleting a draft invoice or voiding one releases the time billed on it, unlike Laravel (owner decision 2026-11-28).
 - [ ] US payroll (federal/state withholding, FICA, W-2) — after parity.
 - [ ] After parity: make the company accounting basis (`settings.accounting_basis`, set in company setup and settings; Laravel has no such setting) the default cash/accrual basis for reports, still overridable per report.
 

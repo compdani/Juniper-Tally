@@ -198,3 +198,26 @@ func invoiceDefaultIncomeAccountID(txApp core.App, companyID string) int64 {
 	}
 	return row.PublicID
 }
+
+// releaseInvoiceTime makes the time billed on a deleted or voided invoice
+// billable again. Laravel leaves it stamped, so those hours could never be
+// billed (owner decision 2026-11-28).
+func releaseInvoiceTime(txApp core.App, tenant *access.AuthorizedTenant, invoice *core.Record, nowUTC time.Time) error {
+	entries, err := txApp.FindRecordsByFilter(CollectionTimeEntries, "company = {:company} && invoice = {:invoice}", "public_id", 0, 0,
+		dbx.Params{"company": tenant.Company.Id, "invoice": invoice.Id})
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		entry.Set("invoice", "")
+		if err := txApp.Save(entry); err != nil {
+			return err
+		}
+		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, auditActionTimeEntryUpdated, auditResourceTimeEntry, entry.Id, map[string]any{
+			"changes": map[string]any{"invoice_id": map[string]any{"from": invoice.GetInt64("public_id"), "to": nil}},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
