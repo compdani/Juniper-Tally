@@ -1383,3 +1383,8 @@ The final Go suite, focused race checks for the ledger, web routes and migration
 - The settings draft kept across the two-factor step-up is restored only over the settings it was typed against, within 30 minutes, and then removed.
 - The two-factor test covered 9 of the 14 settings routes. It covers all 14. Laravel needs only the Payroll section to bill time onto an invoice, confirmed in `routes/web.php` and the page.
 - Livewire actions on Laravel's company settings page do not recheck the step-up. The port rechecks every route, which is stricter.
+
+### Billed time released, tax-and-filing retired (2026-11-28)
+
+- Deleting a draft invoice or voiding an invoice makes the time billed on it billable again, with a history row on each entry. Editing keeps it billed, and another invoice's time is untouched. Laravel leaves the stamp, so those hours could never be billed again. This is a deliberate difference (owner decision 2026-11-28). Removing either call, or widening the release to other invoices, fails `TestInvoiceDeleteAndVoidReleaseTheirTime`.
+- `web.settings.tax-and-filing` is retired under the US-only decision: Laravel answers 404 unless the company supports `CraTaxFiling`. The sales-tax return pages stay, because US companies use them.
