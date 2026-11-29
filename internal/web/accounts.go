@@ -96,6 +96,7 @@ type accountSummary struct {
 	Balance     ledger.Cents `db:"balance_cents" json:"balance_cents"`
 	Currency    string       `db:"currency_code" json:"currency_code,omitempty"`
 	DefaultTax  int64        `db:"default_tax_code_id" json:"default_tax_code_id"`
+	Activity    string       `db:"cash_flow_activity" json:"cash_flow_activity,omitempty"`
 	Updated     string       `db:"updated" json:"updated"`
 }
 
@@ -127,6 +128,7 @@ func listAccounts(e *core.RequestEvent, policy *access.Access) error {
 		       account.code, account.name, account.type, account.subtype, account.normal_balance,
 		       account.description, account.is_active AS active, account.is_system AS system,
 		       account.balance_cents, account.currency_code,
+		       COALESCE(NULLIF(account.cash_flow_activity, ''), '') AS cash_flow_activity,
 		       COALESCE(tax.public_id, 0) AS default_tax_code_id, account.updated
 		FROM accounts AS account
 		LEFT JOIN accounts AS parent

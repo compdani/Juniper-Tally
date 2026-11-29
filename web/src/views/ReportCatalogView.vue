@@ -30,7 +30,9 @@ const visible = computed(() => {
 })
 
 function destination(report: CatalogReport): string | undefined {
-  if (!report.available || ['reports.management', 'report-groups.index'].includes(report.key)) return
+  if (!report.available) return
+  if (report.key === 'reports.management') return `/${company.value}/reports/management`
+  if (report.key === 'report-groups.index') return '/settings/report-groups'
   if (report.key === 'tax-returns.index') return `/${company.value}/tax`
   return report.companyScoped ? `/${company.value}${report.path}` : report.path
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,6 +77,38 @@ func TestStaffReportExportsPreserveAmountsAndText(t *testing.T) {
 	formula, err := workbook.GetCellFormula(sheet, "A2")
 	if err != nil || formula != "" {
 		t.Fatalf("XLSX stored formula %q, err=%v", formula, err)
+	}
+}
+
+func TestStaffReportExportsCarryHandComputedMoney(t *testing.T) {
+	env := newReportTest(t)
+	replayReportJournal(t, env)
+	// 2025 Sales (4000): 50,000 + 52,500 + 55,000 + 57,500 cents = 215,000
+	// cents; Advertising (6000) is 61,000 cents, so net income is 154,000.
+	csvBody := env.get(t, "/income-statement/export/csv?start=2025-01-01&end=2025-12-31", http.StatusOK)
+	if !strings.Contains(string(csvBody), "Sales") || !strings.Contains(string(csvBody), "2150.00") {
+		t.Fatalf("income CSV lacks the hand-computed 2,150.00: %s", csvBody)
+	}
+	xlsx := env.get(t, "/income-statement/export/xlsx?start=2025-01-01&end=2025-12-31", http.StatusOK)
+	workbook, err := excelize.OpenReader(bytes.NewReader(xlsx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workbook.Close()
+	found := false
+	for _, sheet := range workbook.GetSheetList() {
+		rows, err := workbook.GetRows(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cells := range rows {
+			if slices.Contains(cells, "2,150.00") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("income XLSX lacks the hand-computed 2,150.00")
 	}
 }
 

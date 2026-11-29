@@ -1,0 +1,312 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import {
+  reportGroupMessage,
+  reportGroupsApi,
+  type CombinedReportApi,
+  type CombinedSection,
+  type ReportGroup,
+} from '@/reports/groups'
+
+interface CombinedLine {
+  name: string
+  type: string
+  subtype?: string
+  cash_flow_activity?: string
+  accounts?: Array<{ company: string; account: number }>
+}
+
+const props = defineProps<{
+  statement: 'income-statement' | 'balance-sheet' | 'cash-flow'
+  api?: CombinedReportApi
+}>()
+const api = props.api ?? reportGroupsApi
+const route = useRoute()
+const company = computed(() => String(route.params.company ?? ''))
+const groupId = computed(() => String(route.params.group ?? ''))
+
+const group = ref<ReportGroup>()
+const lines = ref<CombinedLine[]>([])
+const sections = ref<CombinedSection[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const error = ref('')
+const status = ref('')
+const canEdit = ref(true)
+const newNames = ref<Record<string, string>>({})
+
+const anchorLabels: Record<string, string> = {
+  income: 'Income',
+  cogs: 'Cost of Goods Sold',
+  expense: 'Expenses',
+  assets: 'Assets',
+  liabilities: 'Liabilities',
+  equity: 'Equity',
+  operating: 'Operating Activities',
+  investing: 'Investing Activities',
+  financing: 'Financing Activities',
+}
+const anchorOrder: Record<string, string[]> = {
+  'income-statement': ['income', 'cogs', 'expense'],
+  'balance-sheet': ['assets', 'liabilities', 'equity'],
+  'cash-flow': ['operating', 'investing', 'financing'],
+}
+
+const title = computed(() => {
+  switch (props.statement) {
+    case 'income-statement': return 'Combined Income Statement sections'
+    case 'balance-sheet': return 'Combined Balance Sheet sections'
+    default: return 'Combined Cash Flow sections'
+  }
+})
+
+function lineBucket(line: CombinedLine): string {
+  if (props.statement === 'income-statement') {
+    if (line.subtype === 'cost_of_goods_sold' || line.subtype === 'cogs') return 'cogs'
+    if (line.type === 'income') return 'income'
+    if (line.type === 'expense') return 'expense'
+    return ''
+  }
+  if (props.statement === 'balance-sheet') {
+    if (line.type === 'asset') return 'assets'
+    if (line.type === 'liability') return 'liabilities'
+    if (line.type === 'equity') return 'equity'
+    return ''
+  }
+  if (line.subtype === 'bank' || line.type === 'income' || line.type === 'expense') return ''
+  if (line.cash_flow_activity) return line.cash_flow_activity
+  if (line.subtype === 'fixed_asset' || line.subtype === 'other_asset') return 'investing'
+  if ([
+    'long_term_liability', 'other_liability', 'equity', 'retained_earnings',
+    'unrestricted_net_assets', 'restricted_net_assets', 'endowment_net_assets',
+  ].includes(line.subtype ?? '')) return 'financing'
+  if (line.type === 'asset' || line.type === 'liability') return 'operating'
+  if (line.type === 'equity') return 'financing'
+  return ''
+}
+
+const lineIndexes = computed(() => lines.value.map((line, index) => ({ line, index })))
+const anchors = computed(() => {
+  const present = new Set(lineIndexes.value.map(({ line }) => lineBucket(line)).filter(Boolean))
+  return anchorOrder[props.statement].filter((anchor) => present.has(anchor))
+})
+
+function sectionsFor(anchor: string): CombinedSection[] {
+  return sections.value.filter((section) => section.bucket === anchor)
+}
+
+function assignedLines(): Set<number> {
+  const ids = new Set<number>()
+  for (const section of sections.value) {
+    for (const line of section.lines) ids.add(line)
+  }
+  return ids
+}
+
+function unassignedFor(anchor: string): Array<{ line: CombinedLine; index: number }> {
+  const assigned = assignedLines()
+  return lineIndexes.value.filter(({ line, index }) => lineBucket(line) === anchor && !assigned.has(index))
+}
+
+function sectionLines(section: CombinedSection): Array<{ line: CombinedLine; index: number }> {
+  return section.lines
+    .map((index) => lineIndexes.value[index])
+    .filter((entry): entry is { line: CombinedLine; index: number } => Boolean(entry))
+}
+
+function createSection(anchor: string): void {
+  const name = (newNames.value[anchor] ?? '').trim()
+  if (!name) {
+    error.value = 'Enter a section name.'
+    return
+  }
+  if (sectionsFor(anchor).some((section) => section.name === name)) {
+    error.value = 'This group already has a section with that name.'
+    return
+  }
+  sections.value.push({ name, bucket: anchor, lines: [] })
+  newNames.value[anchor] = ''
+  status.value = 'Section added. Save to keep it.'
+}
+
+function removeSection(index: number): void {
+  sections.value.splice(index, 1)
+  status.value = 'Section removed; its lines are unassigned until you save.'
+}
+
+function moveLine(index: number, target: string): void {
+  for (const section of sections.value) {
+    section.lines = section.lines.filter((line) => line !== index)
+  }
+  if (target) {
+    const section = sections.value.find((entry) => entry.name === target && entry.bucket === lineBucket(lines.value[index]))
+    section?.lines.push(index)
+  }
+  status.value = 'Assignment changed. Save to keep it.'
+}
+
+async function saveSections(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  status.value = ''
+  try {
+    const response = await api.saveSections(groupId.value, props.statement, sections.value)
+    sections.value = response.items
+    status.value = 'Section mapping saved.'
+  } catch (err) {
+    error.value = reportGroupMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function moveActivity(index: number, activity: string): Promise<void> {
+  if (!group.value || activity === '') return
+  busy.value = true
+  error.value = ''
+  status.value = ''
+  try {
+    const updated = lines.value.map((line, lineIndex) =>
+      lineIndex === index ? { ...line, cash_flow_activity: activity } : line,
+    )
+    const storedSections = (group.value.settings as { sections?: Record<string, CombinedSection[]> }).sections ?? {}
+    const cleaned: Record<string, CombinedSection[]> = {}
+    for (const [key, list] of Object.entries(storedSections)) {
+      cleaned[key] = list.map((section) => ({ ...section, lines: section.lines.filter((line) => line !== index) }))
+    }
+    const response = await api.update(groupId.value, {
+      name: group.value.name,
+      companies: group.value.companies,
+      settings: { ...group.value.settings, lines: updated, sections: cleaned },
+      ...(group.value.updated ? { updated: group.value.updated } : {}),
+    })
+    group.value = response
+    const settings = response.settings as { lines?: CombinedLine[] }
+    lines.value = settings.lines ?? updated
+    for (const section of sections.value) {
+      section.lines = section.lines.filter((line) => line !== index)
+    }
+    const current = await api.sections(groupId.value, props.statement)
+    sections.value = current.items
+    status.value = 'Activity changed; the line left its old section.'
+  } catch (err) {
+    error.value = reportGroupMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) => {
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  if (!id) return
+  loading.value = true
+  error.value = ''
+  try {
+    const [loaded, sectionRows] = await Promise.all([
+      api.get(id, request.signal),
+      api.sections(id, props.statement, request.signal),
+    ])
+    if (request.signal.aborted) return
+    group.value = loaded
+    const settings = loaded.settings as { lines?: CombinedLine[] }
+    lines.value = settings.lines ?? []
+    sections.value = sectionRows.items
+    canEdit.value = sectionRows.can_edit
+  } catch (err) {
+    if (!request.signal.aborted) error.value = reportGroupMessage(err)
+  } finally {
+    if (!request.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold">{{ title }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ group?.name }} · Group combined lines into custom sections with their own subtotal.</p>
+      </div>
+      <div class="flex gap-2">
+        <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="text-sm font-medium text-primary hover:underline">Back to report</RouterLink>
+        <button v-if="canEdit" type="button" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="combined-sections-save" @click="saveSections">
+          Save sections
+        </button>
+      </div>
+    </div>
+
+    <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+    <Notice v-else-if="status" class="mt-4" kind="status" :message="status" />
+    <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading combined sections…</p>
+
+    <template v-else>
+      <section v-for="anchor in anchors" :key="anchor" class="mt-8" :data-testid="`combined-anchor-${anchor}`">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <h2 class="text-lg font-semibold">{{ anchorLabels[anchor] ?? anchor }}</h2>
+          <form v-if="canEdit" class="flex items-end gap-2" :data-testid="`combined-section-form-${anchor}`" @submit.prevent="createSection(anchor)">
+            <label class="grid gap-1 text-sm font-medium">
+              New section
+              <input v-model="newNames[anchor]" maxlength="255" class="rounded-md border border-border bg-card px-3 py-1.5" :data-testid="`combined-new-section-${anchor}`" />
+            </label>
+            <button type="submit" class="rounded-md border border-border bg-card px-3 py-1.5 text-sm" :data-testid="`combined-add-section-${anchor}`">Add</button>
+          </form>
+        </div>
+
+        <div v-for="section in sectionsFor(anchor)" :key="section.name" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`combined-section-${anchor}-${section.name}`">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">{{ section.name }}</span>
+            <button v-if="canEdit" type="button" class="text-sm text-destructive hover:underline" :data-testid="`combined-remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
+              Remove
+            </button>
+          </div>
+          <p v-if="sectionLines(section).length === 0" class="mt-1 text-sm text-muted-foreground">No lines yet; move one below.</p>
+          <ul v-else class="mt-2 divide-y divide-border">
+            <li v-for="entry in sectionLines(section)" :key="entry.index" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`combined-assigned-${entry.index}`">
+              <span class="min-w-40">{{ entry.line.name }}</span>
+              <select class="rounded-md border border-border bg-background px-2 py-1" :value="section.name" :disabled="!canEdit" :data-testid="`combined-move-${entry.index}`"
+                @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
+                <option :value="section.name">{{ section.name }}</option>
+                <option value="">Unassigned</option>
+                <option v-for="candidate in sectionsFor(anchor).filter((item) => item.name !== section.name)" :key="candidate.name" :value="candidate.name">{{ candidate.name }}</option>
+              </select>
+              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1" :value="entry.line.cash_flow_activity ?? ''"
+                :disabled="!canEdit" :data-testid="`combined-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
+                <option value="">Default activity</option>
+                <option value="operating">Operating</option>
+                <option value="investing">Investing</option>
+                <option value="financing">Financing</option>
+              </select>
+            </li>
+          </ul>
+        </div>
+
+        <div class="mt-3 rounded-lg border border-dashed border-border p-3" :data-testid="`combined-unassigned-${anchor}`">
+          <p class="text-sm font-medium">Unassigned</p>
+          <p v-if="unassignedFor(anchor).length === 0" class="mt-1 text-sm text-muted-foreground">Every line has a section.</p>
+          <ul v-else class="mt-2 divide-y divide-border">
+            <li v-for="entry in unassignedFor(anchor)" :key="entry.index" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`combined-unassigned-line-${entry.index}`">
+              <span class="min-w-40">{{ entry.line.name }}</span>
+              <select class="rounded-md border border-border bg-background px-2 py-1" value="" :disabled="!canEdit" :data-testid="`combined-assign-${entry.index}`"
+                @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
+                <option value="">Unassigned</option>
+                <option v-for="section in sectionsFor(anchor)" :key="section.name" :value="section.name">{{ section.name }}</option>
+              </select>
+              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1" :value="entry.line.cash_flow_activity ?? ''"
+                :disabled="!canEdit" :data-testid="`combined-unassigned-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
+                <option value="">Default activity</option>
+                <option value="operating">Operating</option>
+                <option value="investing">Investing</option>
+                <option value="financing">Financing</option>
+              </select>
+            </li>
+          </ul>
+        </div>
+      </section>
+      <p v-if="anchors.length === 0" class="mt-6 text-sm text-muted-foreground">This group has no combined lines to group yet.</p>
+    </template>
+  </AppShell>
+</template>

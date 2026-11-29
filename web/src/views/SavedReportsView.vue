@@ -88,6 +88,33 @@ function groupLabel(id: string): string {
   return groups.value.find((group) => group.id === id)?.name ?? id
 }
 
+function groupExportable(group: SavedReportRow): boolean {
+  return reports.value.some((report) =>
+    report.group === group.id &&
+    catalog.value.find((entry) => entry.key === report.report_key)?.printable,
+  )
+}
+
+async function downloadGroup(group: SavedReportRow): Promise<void> {
+  busy.value = true
+  error.value = ''
+  status.value = ''
+  try {
+    const file = await api.downloadGroup(company.value, group.id)
+    const url = URL.createObjectURL(file.blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = file.name
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    status.value = `Downloaded ${file.name}.`
+  } catch (err) {
+    error.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
 function savedReportLabel(id?: string): string {
   if (!id) return ''
   return reports.value.find((row) => row.id === id)?.name ?? id
@@ -500,9 +527,14 @@ watch(company, load, { immediate: true })
         <ul v-if="groups.length" class="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
           <li v-for="group in groups" :key="group.id" class="flex items-center justify-between px-4 py-3 text-sm" data-testid="saved-group-row">
             <span class="font-medium">{{ group.name }}</span>
-            <button type="button" class="text-destructive hover:underline" :data-testid="`saved-group-delete-${group.id}`" @click="deleteGroup(group)">
-              Delete
-            </button>
+            <span class="flex items-center gap-3">
+              <button v-if="groupExportable(group)" type="button" :disabled="busy" class="text-primary hover:underline disabled:opacity-60" :data-testid="`saved-group-download-${group.id}`" @click="downloadGroup(group)">
+                Download ZIP
+              </button>
+              <button type="button" class="text-destructive hover:underline" :data-testid="`saved-group-delete-${group.id}`" @click="deleteGroup(group)">
+                Delete
+              </button>
+            </span>
           </li>
         </ul>
         <p v-else class="mt-3 text-sm text-muted-foreground">No saved report groups yet.</p>

@@ -82,6 +82,43 @@ func SaveStatementSections(ctx context.Context, app core.App, company, statement
 	return app.Save(record)
 }
 
+// DefaultCashFlowActivity is Laravel's CashFlowBucket::forValues. It returns
+// "" for cash and profit-and-loss accounts, which are not their own activity
+// line and may not be reclassified.
+func DefaultCashFlowActivity(accountType, subtype string) string {
+	if subtype == "bank" || accountType == "income" || accountType == "expense" {
+		return ""
+	}
+	switch subtype {
+	case "fixed_asset", "other_asset":
+		return "investing"
+	case "long_term_liability", "other_liability", "equity", "retained_earnings",
+		"unrestricted_net_assets", "restricted_net_assets", "endowment_net_assets":
+		return "financing"
+	}
+	switch accountType {
+	case "asset", "liability":
+		return "operating"
+	case "equity":
+		return "financing"
+	}
+	return ""
+}
+
+// NormalizedCashFlowActivity validates a per-account override. It returns ""
+// for accounts that are not their own activity line and for unknown values.
+func NormalizedCashFlowActivity(accountType, subtype, activity string) string {
+	if DefaultCashFlowActivity(accountType, subtype) == "" {
+		return ""
+	}
+	switch activity {
+	case "", "operating", "investing", "financing":
+		return activity
+	default:
+		return ""
+	}
+}
+
 func sectionAnchor(statement string, account statementAccount) string {
 	if statement == "balance-sheet" {
 		switch account.Type {

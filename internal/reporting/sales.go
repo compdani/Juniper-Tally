@@ -518,6 +518,7 @@ func documentDrill(slug string, journalID int64) map[string]Drill {
 func OpenPurchaseOrders(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 	type row struct {
 		ID           int64        `db:"doc_id"`
+		RecordID     string       `db:"record_id"`
 		PONo         string       `db:"po_no"`
 		Vendor       string       `db:"vendor"`
 		PODate       string       `db:"po_date"`
@@ -529,7 +530,7 @@ func OpenPurchaseOrders(ctx context.Context, app core.App, tenant *access.Author
 	}
 	var rows []row
 	err := app.DB().NewQuery(`
-		SELECT po.public_id AS doc_id, po.po_no, COALESCE(c.display_name, '') AS vendor,
+		SELECT po.id AS record_id, po.public_id AS doc_id, po.po_no, COALESCE(c.display_name, '') AS vendor,
 			po.po_date, po.expected_date, po.status,
 			CAST(po.subtotal_cents AS INTEGER) AS subtotal,
 			CAST(po.tax_cents AS INTEGER) AS tax,
@@ -537,7 +538,7 @@ func OpenPurchaseOrders(ctx context.Context, app core.App, tenant *access.Author
 		FROM purchase_orders po
 		LEFT JOIN contacts c ON c.id = po.contact AND c.company = po.company
 		WHERE po.company = {:company}
-		  AND po.status IN ('open', 'partial')
+		  AND po.status = 'open'
 		  AND (po.deleted_at = '' OR po.deleted_at IS NULL)
 		ORDER BY po.po_date DESC, po.public_id DESC`).
 		Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(ctx).All(&rows)
@@ -548,18 +549,23 @@ func OpenPurchaseOrders(ctx context.Context, app core.App, tenant *access.Author
 		Column{"po_no", "PO #", Text}, Column{"vendor", "Vendor", Text},
 		Column{"po_date", "Date", Date}, Column{"expected_date", "Expected", Date},
 		Column{"status", "Status", Text}, Column{"total", "Total", Cents})
-	var total ledger.Cents
 	for _, r := range rows {
-		table.Rows = append(table.Rows, Row{Values: map[string]any{
-			"id": r.ID, "po_no": r.PONo, "vendor": r.Vendor, "po_date": r.PODate,
-			"expected_date": r.ExpectedDate, "status": r.Status,
-			"subtotal": r.Subtotal, "tax": r.Tax, "total": r.Total,
-		}})
-		total, err = total.Add(r.Total)
+		order, err := app.FindRecordById("purchase_orders", r.RecordID)
 		if err != nil {
 			return nil, err
 		}
+		effective, err := ledger.EffectivePurchaseOrderStatusOf(app, tenant.Company.Id, order)
+		if err != nil {
+			return nil, err
+		}
+		if effective != "open" && effective != "partial" {
+			continue
+		}
+		table.Rows = append(table.Rows, Row{Values: map[string]any{
+			"id": r.ID, "po_no": r.PONo, "vendor": r.Vendor, "po_date": r.PODate,
+			"expected_date": r.ExpectedDate, "status": effective,
+			"subtotal": r.Subtotal, "tax": r.Tax, "total": r.Total,
+		}})
 	}
-	table.Totals = map[string]any{"total": total, "count": len(rows)}
 	return []Table{table}, nil
 }

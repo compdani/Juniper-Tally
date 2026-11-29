@@ -976,6 +976,7 @@ export const en = {
 
   reportsTitle: 'Reports',
   reportsMemorizedTitle: 'Saved reports',
+  reportsManagementTitle: 'Management reports',
   budgetsTitle: 'Budgets',
   budgetsSubtitle: 'Set monthly account targets and track them against actuals.',
   budgetsNew: 'New budget',

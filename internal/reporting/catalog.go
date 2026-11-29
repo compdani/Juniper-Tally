@@ -26,6 +26,7 @@ type Definition struct {
 	URL           string   `json:"url,omitempty"`
 	Parameters    []string `json:"parameters,omitempty"`
 	Available     bool     `json:"available"`
+	Printable     bool     `json:"printable"`
 }
 
 type Category struct {
@@ -104,6 +105,7 @@ func Catalog(app core.App, tenant *access.AuthorizedTenant, apiPrefix string, av
 			}
 			definition.Parameters = reportParameters(definition.Key)
 			definition.Available = available(definition.Key)
+			definition.Printable = Printable(definition.Key)
 			visible.Reports = append(visible.Reports, definition)
 		}
 		if len(visible.Reports) != 0 {

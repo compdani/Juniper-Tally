@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/web"
+	"github.com/xuri/excelize/v2"
 )
 
 func (env reportTest) request(t *testing.T, method, path string, input any, want int, target any) []byte {
@@ -158,9 +160,53 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 	var result reporting.Result
 	dateRange := "?start=2026-01-01&end=2026-12-31"
 	shared.request(t, http.MethodGet, base+"/income-statement"+dateRange, nil, http.StatusOK, &result)
-	if first := result.Tables[0]; first.Label != "Product sales" || first.Rows[0].Values["total"] != float64(279) {
+	if first := result.Tables[0]; first.Label != "Product sales" || first.Rows[0].Values["total"] != float64(279) ||
+		first.Totals["total"] != float64(279) || first.Totals["company_"+env.company.Id] != float64(123) {
 		t.Fatalf("combined income differs: %+v", first)
 	}
+	// Both member companies' figures are present and distinct: the fixture
+	// posts 123 and 156 cents of sales, which sum to 279 cents.
+	row := result.Tables[0].Rows[0].Values
+	if row["company_"+env.company.Id] != float64(123) || row["company_"+other.Id] != float64(156) {
+		t.Fatalf("combined company columns = %v", row)
+	}
+	csvBody := shared.request(t, http.MethodGet, base+"/income-statement/export/csv"+dateRange, nil, http.StatusOK, nil)
+	if !strings.Contains(string(csvBody), "2.79") {
+		t.Fatalf("combined CSV lacks the 2.79 total: %s", csvBody)
+	}
+	xlsxBody := shared.request(t, http.MethodGet, base+"/income-statement/export/xlsx"+dateRange, nil, http.StatusOK, nil)
+	workbook, err := excelize.OpenReader(bytes.NewReader(xlsxBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, sheet := range workbook.GetSheetList() {
+		rows, err := workbook.GetRows(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cells := range rows {
+			if slices.Contains(cells, "2.79") {
+				found = true
+			}
+		}
+	}
+	workbook.Close()
+	if !found {
+		t.Fatal("combined XLSX lacks the 2.79 total")
+	}
+	// Combined reports also render through the single existing PDF renderer.
+	pdfBody := shared.request(t, http.MethodGet, base+"/income-statement/export/pdf"+dateRange, nil, http.StatusOK, nil)
+	if !bytes.HasPrefix(pdfBody, []byte("%PDF")) {
+		t.Fatalf("combined PDF is not a PDF: %.40q", pdfBody)
+	}
+	trialBody := shared.request(t, http.MethodGet, base+"/trial-balance/export/csv?as_of=2026-12-31", nil, http.StatusOK, nil)
+	if !strings.Contains(string(trialBody), "2.79") {
+		t.Fatalf("combined trial balance CSV lacks 2.79: %s", trialBody)
+	}
+	shared.request(t, http.MethodGet, base+"/cash-flow/sections", nil, http.StatusOK, nil)
+	env.request(t, http.MethodPut, base+"/cash-flow/sections",
+		[]reporting.CombinedSection{{Name: "Owner activity", Bucket: "financing", Lines: []int{1}}}, http.StatusBadRequest, nil)
 	for _, report := range []struct{ key, rangeQuery, metric string }{
 		{"balance-sheet", "?as_of=2026-12-31", "total_le"},
 		{"cash-flow", dateRange, "cash_ending"},
@@ -192,6 +238,96 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 		t.Fatalf("revoked group visible in catalog: %s", body)
 	}
 	env.request(t, http.MethodDelete, settings+"/"+group.ID, nil, http.StatusNoContent, nil)
+}
+
+func TestStaffCashFlowActivityReclassificationMovesSections(t *testing.T) {
+	env := newReportTest(t)
+	accounts := replayReportJournal(t, env)
+	base := "/companies/report-fixture/reports"
+	// 3100 Owner Contributions is equity: its default cash-flow activity is
+	// financing. Put it in a custom financing section first.
+	sections := []reporting.StatementSection{{Name: "Owner capital", Anchor: "financing", Accounts: []int64{accounts["3100"]}}}
+	env.request(t, http.MethodPut, base+"/cash-flow/sections", sections, http.StatusOK, nil)
+	var result reporting.Result
+	path := "/cash-flow?start=2023-01-01&end=2025-12-31"
+	if err := json.Unmarshal(env.get(t, path, http.StatusOK), &result); err != nil {
+		t.Fatal(err)
+	}
+	if table := reportTable(result, "financing_section_1"); table == nil || len(table.Rows) != 1 ||
+		table.Rows[0].Values["code"] != "3100" {
+		t.Fatalf("owner contributions not in its financing section: %+v", result.Tables)
+	}
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["3100"], "activity": "operating"}, http.StatusOK, nil)
+	var sectionsOut struct {
+		Items []reporting.StatementSection `json:"items"`
+	}
+	if err := json.Unmarshal(env.get(t, "/cash-flow/sections", http.StatusOK), &sectionsOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(sectionsOut.Items) != 1 || len(sectionsOut.Items[0].Accounts) != 0 {
+		t.Fatalf("reclassified account stayed in its section: %+v", sectionsOut.Items)
+	}
+	if err := json.Unmarshal(env.get(t, path, http.StatusOK), &result); err != nil {
+		t.Fatal(err)
+	}
+	if table := reportTable(result, "financing_section_1"); table != nil && len(table.Rows) != 0 {
+		t.Fatalf("section still renders the moved account: %+v", table)
+	}
+	operating := reportTable(result, "operating")
+	if operating == nil || !tableHasCode(operating, "3100") {
+		t.Fatalf("reclassified account is not under operating: %+v", result.Tables)
+	}
+	// Only balance-sheet, non-bank accounts may move; unknown accounts 404.
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["1000"], "activity": "operating"}, http.StatusBadRequest, nil)
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["6000"], "activity": "operating"}, http.StatusBadRequest, nil)
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": 999999, "activity": "operating"}, http.StatusNotFound, nil)
+	otherCompany := saveJournalRouteRecord(t, env.app, "companies", map[string]any{
+		"name": "Other sections company", "slug": "other-sections", "active": true, "address_country": "US",
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1, "setup_completed_at": time.Now().UTC(),
+	})
+	saveJournalRouteRecord(t, env.app, "accounts", map[string]any{
+		"company": otherCompany.Id, "public_id": 9000, "code": "3100", "name": "Their equity",
+		"type": "equity", "subtype": "equity", "normal_balance": "credit", "is_active": true,
+	})
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": 9000, "activity": "operating"}, http.StatusNotFound, nil)
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["1100"], "activity": "elsewhere"}, http.StatusBadRequest, nil)
+	env.member.Set("role", auth.RoleCustom)
+	env.member.Set("sections", []string{string(auth.SectionReports)})
+	if err := env.app.Save(env.member); err != nil {
+		t.Fatal(err)
+	}
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["1100"], "activity": "operating"}, http.StatusOK, nil)
+	env.member.Set("sections", []string{})
+	if err := env.app.Save(env.member); err != nil {
+		t.Fatal(err)
+	}
+	env.request(t, http.MethodPut, base+"/cash-flow/activity",
+		map[string]any{"account": accounts["1100"], "activity": "operating"}, http.StatusForbidden, nil)
+}
+
+func reportTable(result reporting.Result, key string) *reporting.Table {
+	for i := range result.Tables {
+		if result.Tables[i].Key == key {
+			return &result.Tables[i]
+		}
+	}
+	return nil
+}
+
+func tableHasCode(table *reporting.Table, code string) bool {
+	for _, row := range table.Rows {
+		if row.Values["code"] == code {
+			return true
+		}
+	}
+	return false
 }
 
 func TestStaffStatementSectionsPreserveTotals(t *testing.T) {

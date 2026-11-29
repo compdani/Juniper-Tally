@@ -74,6 +74,11 @@ import ReportGroupsView from '@/views/ReportGroupsView.vue'
 import ReportViewer from '@/views/ReportViewer.vue'
 import ReportPrintView from '@/views/ReportPrintView.vue'
 import SavedReportsView from '@/views/SavedReportsView.vue'
+import CombinedReportView from '@/views/CombinedReportView.vue'
+import CombinedSectionsView from '@/views/CombinedSectionsView.vue'
+import ManagementReportsView from '@/views/ManagementReportsView.vue'
+import ReportSectionsView from '@/views/ReportSectionsView.vue'
+import ItemHistoryView from '@/views/ItemHistoryView.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -418,6 +423,29 @@ export const routes: RouteRecordRaw[] = [
     component: ReportGroupsView,
     meta: { audience: 'staff', title: 'reportGroupEditTitle' },
   },
+  ...[
+    { path: 'income-statement', report: 'income-statement', name: 'combined-income-statement' },
+    { path: 'balance-sheet', report: 'balance-sheet', name: 'combined-balance-sheet' },
+    { path: 'cash-flow', report: 'cash-flow', name: 'combined-cash-flow' },
+    { path: 'trial-balance', report: 'trial-balance', name: 'combined-trial-balance' },
+  ].map(({ path, report, name }): RouteRecordRaw => ({
+    path: `/:company/report-groups/:group/${path}`,
+    name,
+    component: CombinedReportView,
+    props: { report },
+    meta: { audience: 'staff', title: 'reportGroupsTitle' },
+  })),
+  ...[
+    { path: 'income-statement', statement: 'income-statement', name: 'combined-income-statement-sections' },
+    { path: 'balance-sheet', statement: 'balance-sheet', name: 'combined-balance-sheet-sections' },
+    { path: 'cash-flow', statement: 'cash-flow', name: 'combined-cash-flow-sections' },
+  ].map(({ path, statement, name }): RouteRecordRaw => ({
+    path: `/:company/report-groups/:group/${path}/sections`,
+    name,
+    component: CombinedSectionsView,
+    props: { statement },
+    meta: { audience: 'staff', title: 'reportGroupsTitle' },
+  })),
   {
     path: '/:company/customers/:id/statement',
     name: 'customer-statement-page',
@@ -577,6 +605,12 @@ export const routes: RouteRecordRaw[] = [
     path: '/:company/inventory',
     name: 'inventory',
     component: InventoryView,
+    meta: { audience: 'staff', title: 'inventoryTitle' },
+  },
+  {
+    path: '/:company/inventory/items/:id',
+    name: 'inventory-item-history',
+    component: ItemHistoryView,
     meta: { audience: 'staff', title: 'inventoryTitle' },
   },
   {
@@ -1336,6 +1370,23 @@ export const routes: RouteRecordRaw[] = [
     component: SavedReportsView,
     meta: { audience: 'staff', title: 'reportsMemorizedTitle' },
   },
+  {
+    path: '/:company/reports/management',
+    name: 'reports-management',
+    component: ManagementReportsView,
+    meta: { audience: 'staff', title: 'reportsManagementTitle' },
+  },
+  ...[
+    { path: 'income-statement', statement: 'income-statement', name: 'report-sections-income' },
+    { path: 'balance-sheet', statement: 'balance-sheet', name: 'report-sections-balance' },
+    { path: 'cash-flow', statement: 'cash-flow', name: 'report-sections-cash' },
+  ].map(({ path, statement, name }): RouteRecordRaw => ({
+    path: `/:company/reports/${path}/sections`,
+    name,
+    component: ReportSectionsView,
+    props: { statement },
+    meta: { audience: 'staff', title: 'reportsTitle' },
+  })),
   {
     path: '/:company/reports/aging',
     name: 'reports-aging',

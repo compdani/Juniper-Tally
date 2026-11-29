@@ -10,8 +10,8 @@ import ReportViewer from './ReportViewer.vue'
 const categories: ReportCategory[] = [{
   label: 'Company & Financial',
   reports: [
-    { key: 'reports.trial-balance', label: 'Trial Balance', description: 'Review account balances.', path: '/reports/trial-balance', companyScoped: true, available: true },
-    { key: 'reports.open-purchase-orders', label: 'Open Purchase Orders', description: '', path: '/reports/open-purchase-orders', companyScoped: true, available: false },
+    { key: 'reports.trial-balance', label: 'Trial Balance', description: 'Review account balances.', path: '/reports/trial-balance', companyScoped: true, available: true, printable: true },
+    { key: 'reports.open-purchase-orders', label: 'Open Purchase Orders', description: '', path: '/reports/open-purchase-orders', companyScoped: true, available: false, printable: false },
   ],
 }]
 
@@ -40,6 +40,7 @@ function fakeApi(): StaffReportApi {
     run: vi.fn().mockResolvedValue(result),
     export: vi.fn().mockResolvedValue({ blob: new Blob(['csv']), name: 'trial-balance.csv' }),
     print: vi.fn(),
+    verifyAudit: vi.fn().mockResolvedValue({ company_id: 'c1', ok: true, checked_rows: 2, first_sequence: 1, last_sequence: 2, tip_hash: 'a'.repeat(64) }),
   }
 }
 
@@ -121,6 +122,38 @@ describe('staff reports', () => {
     ]) {
       expect(router.resolve(path).name).toBe(name)
     }
+  })
+
+  it('links the three statements to their sections editor', async () => {
+    const router = await routeTo('/acme/reports/income-statement')
+    const api = fakeApi()
+    const wrapper = mount(ReportViewer, {
+      props: { api, report: 'income-statement' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="report-sections-link"]').attributes('href')).toBe('/acme/reports/income-statement/sections')
+    wrapper.unmount()
+  })
+
+  it('verifies the audit chain from the owner audit report', async () => {
+    const router = await routeTo('/acme/reports/audit-log')
+    const api = fakeApi()
+    api.run = vi.fn().mockResolvedValue({
+      ...result,
+      key: 'reports.audit-log',
+      tables: [{ key: 'accounting', columns: [{ key: 'sequence', label: '#', type: 'integer' }], rows: [{ values: { sequence: 1 } }] }],
+    })
+    const wrapper = mount(ReportViewer, {
+      props: { api, report: 'audit-log' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="verify-chain"]').trigger('click')
+    await flushPromises()
+    expect(api.verifyAudit).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="audit-status"]').text()).toContain('Chain intact (2 rows)')
+    wrapper.unmount()
   })
 
   it('requests authenticated export and inline PDF files with the active filters', async () => {

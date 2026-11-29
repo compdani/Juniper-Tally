@@ -1478,3 +1478,11 @@ Details, Laravel differences and auth changes are in `migration/lane-notes/admin
 ### Bills, payments, assets, banking and tax pages, first part (2026-11-28)
 
 The screens and routes are merged from `migration/lane-notes/bills-assets-banking.md`. The review found one test for all the new routes and two mutations, so rows proven only by that test stay in progress until the follow-up round. The notes' claim that every new route is in the isolation loop is wrong: the loop covers seven lists. A held or lost edit lease on a tax return is answered as such. Open: lease on tax payments, transfer pairing tests, the split dialog, bulk categorize and pay bills, the statement import job, reconciliation exports, saved account preference and the cheque gaps.
+
+### Reports, management packages and bundles (2026-11-29)
+
+Details are in `migration/lane-notes/reports.md`. The management package PDF and the memorized group ZIP are no longer blocked. The review changed these points:
+
+- `reports:send-scheduled --sync` sent before it recorded anything, so the server running at the same time could send the same email. It queues and advances in one transaction, claims each email before sending, and leaves one it could not send for the server to retry.
+- The list of contents ran off the page, and its page numbers shifted, when it needed a second page.
+- The cover logo used its pixel height as millimetres.

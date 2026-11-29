@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -191,11 +192,16 @@ func TestScheduledReportEmailDedupeAttachmentsAndRevocation(t *testing.T) {
 
 func assertScheduledReportAttachments(t *testing.T, content string) {
 	t.Helper()
+	assertScheduledReportAttachmentsFrom(t, content, "reports@example.test")
+}
+
+func assertScheduledReportAttachmentsFrom(t *testing.T, content, replyTo string) {
+	t.Helper()
 	message, err := mail.ReadMessage(strings.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(message.Header.Get("Reply-To"), "reports@example.test") {
+	if !strings.Contains(message.Header.Get("Reply-To"), replyTo) {
 		t.Fatalf("unexpected reply-to %q", message.Header.Get("Reply-To"))
 	}
 	kind, params, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
@@ -215,6 +221,163 @@ func assertScheduledReportAttachments(t *testing.T, content string) {
 		if err != nil || len(data) == 0 || suffix == ".xlsx" && !strings.HasPrefix(string(data), "PK") {
 			t.Fatalf("invalid %s attachment: %v", suffix, err)
 		}
+	}
+}
+
+func TestScheduledReportEmailSyncSendsInlineAndAdvancesOnce(t *testing.T) {
+	app := maintenanceApp(t)
+	service := New(app, Settings{})
+	insert := func(table string, values map[string]any) *core.Record {
+		t.Helper()
+		col, err := app.FindCollectionByNameOrId(table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := core.NewRecord(col)
+		for key, value := range values {
+			record.Set(key, value)
+		}
+		if err := app.Save(record); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		return record
+	}
+	company := insert("companies", map[string]any{
+		"name": "Sync Books", "slug": "sync-books", "timezone": "UTC", "currency_code": "USD",
+		"address_country": "US", "active": true, "setup_completed_at": time.Now(), "fiscal_year_start_month": 1,
+	})
+	user := insert("users", map[string]any{
+		"email": "sync@example.test", "password": "ReportTest!99999", "active": true, "verified": true, "name": "Sync Owner",
+	})
+	insert("company_members", map[string]any{"user": user.Id, "company": company.Id, "role": "owner", "active": true})
+	for _, doc := range access.New().Options().RequiredLegalDocs {
+		insert("legal_acceptances", map[string]any{"user": user.Id, "document_key": doc.Key, "version": doc.Version, "accepted_at": time.Now()})
+	}
+	group := insert("memorized_report_groups", map[string]any{"company": company.Id, "user": user.Id, "name": "Sync group"})
+	report := insert("memorized_reports", map[string]any{
+		"company": company.Id, "user": user.Id, "name": "Monthly income", "group": group.Id,
+		"report_key": "reports.income-statement", "settings": url.Values{"range": {"this_month"}},
+	})
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	schedule := insert(ReportEmailScheduleCollection, map[string]any{
+		"company": company.Id, "user": user.Id, "report": report.Id, "frequency": "monthly", "day_anchor": "day_of_month",
+		"end_type": "never", "start_date": yesterday, "next_run_date": yesterday, "revision": 1, "day_of_month": 28,
+		"recipients": []string{"owner-recipient@example.test"}, "attach_xlsx": true, "is_active": true,
+	})
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Settings().SMTP.Enabled = true
+	app.Settings().SMTP.Host = host
+	app.Settings().SMTP.Port, _ = strconv.Atoi(port)
+	app.Settings().Meta.SenderAddress = "sender@example.test"
+	messages := make(chan string, 4)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		fmt.Fprint(conn, "220 localhost\r\n")
+		scanner := bufio.NewScanner(conn)
+		for scanner.Scan() {
+			if scanner.Text() != "DATA" {
+				fmt.Fprint(conn, "250 ok\r\n")
+				continue
+			}
+			fmt.Fprint(conn, "354 Send message\r\n")
+			var body strings.Builder
+			for scanner.Scan() {
+				if scanner.Text() == "." {
+					fmt.Fprint(conn, "250 accepted\r\n")
+					messages <- body.String()
+					return
+				}
+				body.WriteString(scanner.Text() + "\r\n")
+			}
+		}
+	}()
+	sent, err := service.SendDueReportEmailsNow(context.Background(), company.Id)
+	if err != nil || sent != 1 {
+		t.Fatalf("sync send = %d, %v", sent, err)
+	}
+	select {
+	case content := <-messages:
+		assertScheduledReportAttachmentsFrom(t, content, "sync@example.test")
+	case <-time.After(5 * time.Second):
+		t.Fatal("sync report email never reached SMTP")
+	}
+	saved, err := app.FindRecordById(ReportEmailScheduleCollection, schedule.Id)
+	if err != nil || saved.GetInt("occurrences_generated") != 1 || saved.GetString("next_run_date") <= yesterday {
+		t.Fatalf("schedule did not advance exactly once: %v, %v", saved, err)
+	}
+	if sent, err := service.SendDueReportEmailsNow(context.Background(), company.Id); err != nil || sent != 0 {
+		t.Fatalf("second sync sent again: %d, %v", sent, err)
+	}
+}
+
+// The command and the server working on the same schedule queue one email, and
+// an email the command could not send stays queued for the server.
+func TestScheduledReportEmailSyncSharesTheQueue(t *testing.T) {
+	app := maintenanceApp(t)
+	service := New(app, Settings{})
+	insert := func(table string, values map[string]any) *core.Record {
+		t.Helper()
+		col, err := app.FindCollectionByNameOrId(table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := core.NewRecord(col)
+		for key, value := range values {
+			record.Set(key, value)
+		}
+		if err := app.Save(record); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		return record
+	}
+	company := insert("companies", map[string]any{"name": "Race Books", "slug": "race-books", "timezone": "UTC", "currency_code": "USD",
+		"address_country": "US", "active": true, "setup_completed_at": time.Now(), "fiscal_year_start_month": 1})
+	user := insert("users", map[string]any{"email": "race@example.test", "password": "ReportTest!99999", "active": true, "verified": true, "name": "Owner"})
+	insert("company_members", map[string]any{"user": user.Id, "company": company.Id, "role": "owner", "active": true})
+	for _, doc := range access.New().Options().RequiredLegalDocs {
+		insert("legal_acceptances", map[string]any{"user": user.Id, "document_key": doc.Key, "version": doc.Version, "accepted_at": time.Now()})
+	}
+	report := insert("memorized_reports", map[string]any{"company": company.Id, "user": user.Id, "name": "Income",
+		"report_key": "reports.income-statement", "settings": url.Values{"range": {"this_month"}}})
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	schedule := insert(ReportEmailScheduleCollection, map[string]any{"company": company.Id, "user": user.Id, "report": report.Id,
+		"frequency": "monthly", "day_anchor": "day_of_month", "end_type": "never", "start_date": yesterday, "next_run_date": yesterday,
+		"revision": 1, "day_of_month": 28, "recipients": []string{"to@example.test"}, "is_active": true})
+
+	// SMTP is off, so nothing can be sent.
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if sent, _ := service.SendDueReportEmailsNow(context.Background(), company.Id); sent != 0 {
+				t.Errorf("%d emails reported as sent without a mail server", sent)
+			}
+		})
+	}
+	wg.Wait()
+	rows, err := app.FindRecordsByFilter(string(jobs.Outbox), "kind = {:kind}", "", 0, 0, dbx.Params{"kind": ReportEmailKind})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("%d queued emails, %v", len(rows), err)
+	}
+	if state := rows[0].GetString("status") + rows[0].GetString("delivery_state"); strings.Contains(state, "delivered") {
+		t.Fatalf("an unsent email is %s", state)
+	}
+	saved, err := app.FindRecordById(ReportEmailScheduleCollection, schedule.Id)
+	if err != nil || saved.GetInt("occurrences_generated") != 1 {
+		t.Fatalf("occurrences = %d, %v", saved.GetInt("occurrences_generated"), err)
 	}
 }
 

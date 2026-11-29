@@ -141,7 +141,8 @@ func positiveEnv(name string) int {
 }
 
 func newReportEmailCommand(app *pocketbase.PocketBase) *cobra.Command {
-	return &cobra.Command{
+	var sync bool
+	command := &cobra.Command{
 		Use: "reports:send-scheduled [company]", Short: "Queue due scheduled report emails",
 		Args: cobra.MaximumNArgs(1), SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -158,6 +159,19 @@ func newReportEmailCommand(app *pocketbase.PocketBase) *cobra.Command {
 			if len(companies) == 0 {
 				return errors.New("no matching active company")
 			}
+			if sync {
+				service := New(app, Settings{})
+				var failures []error
+				for _, company := range companies {
+					sent, err := service.SendDueReportEmailsNow(cmd.Context(), company.Id)
+					if err != nil {
+						failures = append(failures, fmt.Errorf("%s: %w", company.GetString("slug"), err))
+						continue
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: sent %d report email(s)\n", company.GetString("slug"), sent)
+				}
+				return errors.Join(failures...)
+			}
 			window := jobs.Window{Start: time.Now().UTC()}
 			return app.RunInTransaction(func(tx core.App) error {
 				for _, company := range companies {
@@ -173,6 +187,8 @@ func newReportEmailCommand(app *pocketbase.PocketBase) *cobra.Command {
 			})
 		},
 	}
+	command.Flags().BoolVar(&sync, "sync", false, "Send inline instead of dispatching a queued job per company")
+	return command
 }
 
 func newPayrollBackfillCommand(app *pocketbase.PocketBase) *cobra.Command {

@@ -112,27 +112,73 @@ type mailAttachment struct {
 }
 
 func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, delivery mailDelivery, authorize func(core.App) (bool, error)) error {
+	message, addresses, from, err := s.composeMail(delivery)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	client, closeClient, err := connectSMTP(ctx, s.app.Settings().SMTP)
+	if err != nil {
+		return err
+	}
+	defer closeClient()
+	if err := client.Mail(from); err != nil {
+		return err
+	}
+	for _, recipient := range addresses {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
+	}
+	data, err := client.Data()
+	if err != nil {
+		return err
+	}
+	// Persist the attempt before writing the message. If acknowledgement
+	// is lost after DATA, the receiver may already have accepted it.
+	if err := lease.BeginDeliveryIf(authorize); err != nil {
+		return err
+	}
+	if _, err := data.Write(message); err != nil {
+		return err
+	}
+	if err := data.Close(); err != nil {
+		return err
+	}
+	return lease.RecordDelivery("smtp-accepted")
+}
+
+// composeMail validates one delivery and renders its MIME message.
+func (s *Service) composeMail(delivery mailDelivery) ([]byte, []string, string, error) {
 	if delivery.Subject == "" || strings.ContainsAny(delivery.Subject, "\r\n") {
-		return jobs.ErrPermanent
+		return nil, nil, "", jobs.ErrPermanent
 	}
 	settings := s.app.Settings()
 	if !settings.SMTP.Enabled {
-		return errors.New("SMTP is disabled")
+		return nil, nil, "", errors.New("SMTP is disabled")
 	}
 	from, err := mail.ParseAddress(settings.Meta.SenderAddress)
 	if err != nil {
-		return jobs.ErrPermanent
+		return nil, nil, "", jobs.ErrPermanent
 	}
 	if len(delivery.To) == 0 {
-		return jobs.ErrPermanent
+		return nil, nil, "", jobs.ErrPermanent
 	}
 	addresses, to := make([]string, 0, len(delivery.To)), make([]string, 0, len(delivery.To))
 	for _, recipient := range delivery.To {
 		address, err := mail.ParseAddress(recipient)
 		if err != nil {
-			return jobs.ErrPermanent
+			return nil, nil, "", jobs.ErrPermanent
 		}
 		addresses, to = append(addresses, address.Address), append(to, address.String())
+	}
+	for _, recipient := range append(append([]string{}, delivery.Cc...), delivery.Bcc...) {
+		address, err := mail.ParseAddress(recipient)
+		if err != nil {
+			return nil, nil, "", jobs.ErrPermanent
+		}
+		addresses = append(addresses, address.Address)
 	}
 	from.Name = settings.Meta.SenderName
 	if delivery.SenderName != "" {
@@ -150,51 +196,16 @@ func (s *Service) deliverMail(ctx context.Context, lease *jobs.Lease, delivery m
 	if delivery.ReplyTo != "" {
 		address, err := mail.ParseAddress(delivery.ReplyTo)
 		if err != nil {
-			return jobs.ErrPermanent
+			return nil, nil, "", jobs.ErrPermanent
 		}
 		fmt.Fprintf(&message, "Reply-To: %s\r\n", address.String())
 	}
 	if len(delivery.Attachments) == 0 {
 		fmt.Fprintf(&message, "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", delivery.Text)
 	} else if err := writeAttachments(&message, delivery.Text, delivery.Attachments); err != nil {
-		return err
+		return nil, nil, "", err
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	client, closeClient, err := connectSMTP(ctx, settings.SMTP)
-	if err != nil {
-		return err
-	}
-	defer closeClient()
-	if err := client.Mail(from.Address); err != nil {
-		return err
-	}
-	for _, recipient := range append(append(append([]string{}, addresses...), delivery.Cc...), delivery.Bcc...) {
-		address, err := mail.ParseAddress(recipient)
-		if err != nil {
-			return jobs.ErrPermanent
-		}
-		if err := client.Rcpt(address.Address); err != nil {
-			return err
-		}
-	}
-	data, err := client.Data()
-	if err != nil {
-		return err
-	}
-	// Persist the attempt before writing the message. If acknowledgement
-	// is lost after DATA, the receiver may already have accepted it.
-	if err := lease.BeginDeliveryIf(authorize); err != nil {
-		return err
-	}
-	if _, err := data.Write(message.Bytes()); err != nil {
-		return err
-	}
-	if err := data.Close(); err != nil {
-		return err
-	}
-	return lease.RecordDelivery("smtp-accepted")
+	return message.Bytes(), addresses, from.Address, nil
 }
 
 func writeAttachments(message *bytes.Buffer, text string, attachments []mailAttachment) error {

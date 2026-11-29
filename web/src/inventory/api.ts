@@ -188,6 +188,7 @@ export interface InventoryApi {
   createItemCategory(slug: string, payload: ItemCategorySavePayload): Promise<ItemCategoryResult>
   listItems(slug: string, opts?: ListInventoryOptions): Promise<ItemListResponse>
   listAllItems(slug: string): Promise<ItemResult[]>
+  getItem(slug: string, id: number): Promise<ItemResult>
   createItem(slug: string, payload: ItemSavePayload): Promise<ItemResult>
   updateItem(slug: string, id: number, payload: ItemSavePayload): Promise<ItemResult>
   listStockAdjustments(
@@ -382,6 +383,10 @@ export function createInventoryApi(options: InventoryApiOptions = {}): Inventory
       return listAll<ItemResult>((row) => row.id, (after) =>
         listItems(slug, { limit: 100, after }),
       )
+    },
+
+    getItem(slug, id) {
+      return request<ItemResult>(itemPath(slug, id))
     },
 
     createItem(slug, payload) {

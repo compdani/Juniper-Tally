@@ -1083,7 +1083,7 @@ func documentAPIError(e *core.RequestEvent, err error) error {
 		return e.Error(http.StatusConflict, "The request key was already used for a different operation.", nil)
 	case errors.Is(err, ledger.ErrInvalidDocument), errors.Is(err, ledger.ErrInvalidCommand), errors.Is(err, ledger.ErrInvalidDate), errors.Is(err, ledger.ErrAmountRange), errors.Is(err, ledger.ErrUnbalanced):
 		return e.BadRequestError(err.Error(), nil)
-	case errors.Is(err, ledger.ErrDocumentNotFound), errors.Is(err, ledger.ErrJournalNotFound):
+	case errors.Is(err, ledger.ErrDocumentNotFound), errors.Is(err, ledger.ErrJournalNotFound), errors.Is(err, ledger.ErrItemNotFound):
 		return e.NotFoundError("The requested document wasn't found.", nil)
 	case errors.Is(err, ledger.ErrDocumentConflict), errors.Is(err, ledger.ErrJournalConflict):
 		return e.Error(http.StatusConflict, err.Error(), nil)

@@ -19,6 +19,7 @@ const props = defineProps<{
 const api = props.api ?? reportGroupsApi
 const route = useRoute()
 const router = useRouter()
+const company = computed(() => String(route.params.company ?? cachedMe('staff')?.current_company ?? ''))
 
 const companyOptions = computed<CompanyMembership[]>(() => props.companies ?? cachedMe('staff')?.companies ?? [])
 const editingId = computed(() => (typeof route.params.group === 'string' ? route.params.group : ''))
@@ -37,6 +38,7 @@ const form = reactive({
   updated: '',
 })
 const originalCompanies = ref<string[]>([])
+const canEdit = ref(true)
 
 function resetForm(): void {
   form.name = ''
@@ -44,6 +46,7 @@ function resetForm(): void {
   form.settings = {}
   form.updated = ''
   originalCompanies.value = []
+  canEdit.value = true
 }
 
 function sameCompanies(left: string[], right: string[]): boolean {
@@ -83,6 +86,7 @@ async function loadGroup(): Promise<void> {
     form.settings = group.settings ?? {}
     form.updated = group.updated ?? ''
     originalCompanies.value = [...group.companies]
+    canEdit.value = group.can_edit !== false
   } catch (err) {
     error.value = describe(err)
   } finally {
@@ -190,10 +194,18 @@ watch([isEdit, editingId], load, { immediate: true })
             </p>
           </div>
           <div class="flex items-center gap-2 text-sm">
-            <RouterLink :to="{ name: 'report-groups-edit', params: { group: group.id } }" class="text-primary hover:underline" :data-testid="`report-group-edit-${group.id}`">
+            <template v-if="company">
+              <RouterLink :to="`/${company}/report-groups/${group.id}/income-statement`" class="text-primary hover:underline" :data-testid="`report-group-income-${group.id}`">
+                Income Statement
+              </RouterLink>
+              <RouterLink :to="`/${company}/report-groups/${group.id}/balance-sheet`" class="text-primary hover:underline">
+                Balance Sheet
+              </RouterLink>
+            </template>
+            <RouterLink v-if="group.can_edit !== false" :to="{ name: 'report-groups-edit', params: { group: group.id } }" class="text-primary hover:underline" :data-testid="`report-group-edit-${group.id}`">
               Edit
             </RouterLink>
-            <button type="button" class="text-destructive hover:underline" :data-testid="`report-group-delete-${group.id}`" @click="removeGroup(group.id)">
+            <button v-if="group.can_edit !== false" type="button" class="text-destructive hover:underline" :data-testid="`report-group-delete-${group.id}`" @click="removeGroup(group.id)">
               Delete
             </button>
           </div>
@@ -232,6 +244,7 @@ watch([isEdit, editingId], load, { immediate: true })
 
     <template v-else>
       <section class="mt-6 rounded-lg border border-border bg-card p-4">
+        <p v-if="!canEdit" class="mb-3 text-sm text-muted-foreground" data-testid="report-group-readonly">You can view this combined group, but only its creator can edit it.</p>
         <form class="grid gap-3" data-testid="report-group-form" @submit.prevent="save">
           <label class="grid gap-1 text-sm font-medium">
             Group name
@@ -250,10 +263,10 @@ watch([isEdit, editingId], load, { immediate: true })
             </label>
           </fieldset>
           <div class="flex flex-wrap gap-2">
-            <button type="submit" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="report-group-save">
+            <button v-if="canEdit" type="submit" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="report-group-save">
               Save changes
             </button>
-            <button type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="report-group-delete-current" @click="removeGroup(editingId)">
+            <button v-if="canEdit" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="report-group-delete-current" @click="removeGroup(editingId)">
               Delete group
             </button>
           </div>

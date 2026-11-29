@@ -32,6 +32,7 @@ export interface AccountSummary {
   balance_cents: number
   currency_code?: string
   default_tax_code_id?: number
+  cash_flow_activity?: string
   updated: string
 }
 

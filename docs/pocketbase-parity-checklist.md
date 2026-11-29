@@ -202,8 +202,8 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Laravel golden comparisons for nonprofit statement presentation, forecast detail and the audit log.
 - [x] Inline PDF printing for available reports in the Laravel print registry (`web.reports.print`).
 - [x] Saved report, report group and report email schedule screens (`web.reports.memorized`, `web.report-groups.index`, `web.report-groups.edit`): memorized-report list/create/edit/delete with favourites and group membership, saved group create/delete, schedule create/edit/delete with send history, and combined report group list/create/edit/delete with company membership.
-- [ ] Complete management package screens and the remaining specialized report controls (`web.reports.management`, `web.reports.*`).
-- [ ] Download management packages as PDF and memorized groups as ZIP (`export.management-package-pdf`, `export.memorized-group-zip`).
+- [x] Complete management package screens and the remaining specialized report controls (`web.reports.management`, `web.reports.*`).
+- [x] Download management packages as PDF and memorized groups as ZIP (`export.management-package-pdf`, `export.memorized-group-zip`).
 - [x] Scheduled report email for saved reports and groups, with live owner access, CSV/XLSX attachments and durable send history (`job.*.reports.send-scheduled`).
 - [x] Staff PDFs for invoices, credit memos, estimates, sales orders, sales receipts, customer receipts, bills, reimbursements, bill payments, bill-payment checks, purchase orders, vendor credits, and checks (`export.document-*`).
 - [x] Customer statement print and downloads for open invoices and activity (`export.statement-customer-*-pdf`).

@@ -58,14 +58,15 @@ function makeFake() {
     updateSchedule,
     removeSchedule,
     history,
+    downloadGroup: vi.fn(async () => ({ blob: new Blob(['zip']), name: 'board-pack-reports-2026-01-01.zip' })),
   } as unknown as SavedReportsApi
   const catalogApi = {
     catalog: vi.fn(async () => ({
       categories: [{
         label: 'Company & Financial',
         reports: [
-          { key: 'reports.trial-balance', label: 'Trial Balance', description: '', path: '/reports/trial-balance', companyScoped: true, available: true },
-          { key: 'reports.sales-by-item', label: 'Sales by Item', description: '', path: '/reports/sales-by-item', companyScoped: true, available: true },
+          { key: 'reports.trial-balance', label: 'Trial Balance', description: '', path: '/reports/trial-balance', companyScoped: true, available: true, printable: true },
+          { key: 'reports.sales-by-item', label: 'Sales by Item', description: '', path: '/reports/sales-by-item', companyScoped: true, available: true, printable: false },
         ],
       }],
     })),
@@ -104,6 +105,16 @@ describe('SavedReportsView', () => {
     expect(wrapper.text()).toContain('2026-02-01')
     expect(fake.api.list).toHaveBeenCalledWith('acme', 'memorized')
     expect(fake.api.listSchedules).toHaveBeenCalledWith('acme')
+  })
+
+  it('downloads a printable saved report group as a ZIP', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await wrapper.get('[data-testid="saved-group-download-g1"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.downloadGroup).toHaveBeenCalledWith('acme', 'g1')
+    expect(wrapper.text()).toContain('Downloaded board-pack-reports-2026-01-01.zip')
   })
 
   it('creates a saved report with its query parameters', async () => {

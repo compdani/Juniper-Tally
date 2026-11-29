@@ -130,6 +130,14 @@ func (s *Service) queueReportEmails(tx core.App, companyID, scheduleID string, a
 			return err
 		}
 	}
+	return advanceReportEmailSchedule(tx, schedule, today)
+}
+
+// advanceReportEmailSchedule records one generated occurrence and hops the
+// next run date past today, applying the schedule's end rule. Missed runs send
+// once, never once per missed day.
+func advanceReportEmailSchedule(tx core.App, schedule *core.Record, today string) error {
+	on := schedule.GetString("next_run_date")
 	next, err := time.Parse(time.DateOnly, on)
 	if err != nil {
 		return err
@@ -249,18 +257,64 @@ func scheduledReportQuery(report *core.Record) (url.Values, error) {
 	return query, nil
 }
 
+// SendDueReportEmailsNow is the `reports:send-scheduled --sync` path. It queues
+// the due emails and advances their schedules in one transaction, like the
+// worker, and then sends what is queued. Each email is claimed before it is
+// sent, so the server running at the same time cannot send it as well, and one
+// that could not be sent stays queued for the server to retry.
+func (s *Service) SendDueReportEmailsNow(ctx context.Context, companyID string) (int, error) {
+	company, err := s.app.FindRecordById("companies", companyID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil || !company.GetBool("active") || company.GetString("deleted_at") != "" {
+		return 0, err
+	}
+	at := time.Now()
+	today, err := reportEmailDate(company, at)
+	if err != nil {
+		return 0, err
+	}
+	schedules, err := s.app.FindRecordsByFilter(ReportEmailScheduleCollection,
+		"company = {:company} && is_active = true && next_run_date != '' && next_run_date <= {:today}", "id", 0, 0,
+		dbx.Params{"company": companyID, "today": today})
+	if err != nil {
+		return 0, err
+	}
+	var failures []error
+	for _, schedule := range schedules {
+		if err := s.app.RunInTransaction(func(tx core.App) error {
+			return s.queueReportEmails(tx, companyID, schedule.Id, at)
+		}); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	sent := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return sent, errors.Join(append(failures, err)...)
+		}
+		found, err := jobs.RunOne(ctx, s.app, jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport})
+		if err != nil {
+			failures = append(failures, err)
+		}
+		if !found {
+			return sent, errors.Join(failures...)
+		}
+		if err == nil {
+			sent++
+		}
+	}
+}
+
 func (s *Service) sendScheduledReport(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
 	var target ScheduledReportEmail
 	if err := json.Unmarshal(work.Payload, &target); err != nil || target.Schedule == "" || target.Report == "" || target.Revision < 1 {
 		return jobs.ErrPermanent
 	}
-	var alert Alert
-	var recipients []string
-	var replyTo string
-	var includeXLSX bool
-	var result reporting.Result
-	var reportUpdated string
+	var delivery mailDelivery
+	var reportUpdated, replyTo string
 	at := time.Now()
 	read := func(tx core.App, render bool) (bool, error) {
 		schedule, err := tx.FindRecordById(ReportEmailScheduleCollection, target.Schedule)
@@ -291,29 +345,9 @@ func (s *Service) sendScheduledReport(ctx context.Context, lease *jobs.Lease) er
 			if !render {
 				return report.GetString("updated") == reportUpdated && actor.Email == replyTo, nil
 			}
-			reportUpdated = report.GetString("updated")
-			key := report.GetString("report_key")
-			query, err := scheduledReportQuery(report)
-			if err != nil {
-				return false, err
-			}
-			result, err = s.reportEngine.RunInTx(ctx, tx, actor, work.CompanyID, key, query, at, true)
-			if err != nil {
-				return false, err
-			}
-			if err := json.Unmarshal([]byte(schedule.GetString("recipients")), &recipients); err != nil {
-				return false, jobs.ErrPermanent
-			}
-			alert.Subject = schedule.GetString("subject")
-			if alert.Subject == "" {
-				alert.Subject = reporting.Label(key)
-			}
-			alert.Text = schedule.GetString("body")
-			if alert.Text == "" {
-				alert.Text = "Attached is your scheduled " + reporting.Label(key) + " report."
-			}
-			replyTo, includeXLSX = actor.Email, schedule.GetBool("attach_xlsx")
-			return true, nil
+			reportUpdated, replyTo = report.GetString("updated"), actor.Email
+			delivery, err = s.scheduledReportMail(ctx, tx, actor, schedule, report, at)
+			return err == nil, err
 		}
 		return false, nil
 	}
@@ -328,21 +362,47 @@ func (s *Service) sendScheduledReport(ctx context.Context, lease *jobs.Lease) er
 	if !eligible {
 		return jobs.ErrCancelled
 	}
+	return s.deliverMail(ctx, lease, delivery, func(tx core.App) (bool, error) {
+		return read(tx, false)
+	})
+}
+
+// scheduledReportMail renders one memorized report for a schedule and builds
+// the CSV/XLSX attachment message. The caller re-checks the owner's live access
+// immediately before delivery.
+func (s *Service) scheduledReportMail(ctx context.Context, tx core.App, actor *access.Principal, schedule, report *core.Record, at time.Time) (mailDelivery, error) {
+	key := report.GetString("report_key")
+	query, err := scheduledReportQuery(report)
+	if err != nil {
+		return mailDelivery{}, err
+	}
+	result, err := s.reportEngine.RunInTx(ctx, tx, actor, schedule.GetString("company"), key, query, at, true)
+	if err != nil {
+		return mailDelivery{}, err
+	}
+	var recipients []string
+	if err := json.Unmarshal([]byte(schedule.GetString("recipients")), &recipients); err != nil {
+		return mailDelivery{}, jobs.ErrPermanent
+	}
+	subject := schedule.GetString("subject")
+	if subject == "" {
+		subject = reporting.Label(key)
+	}
+	text := schedule.GetString("body")
+	if text == "" {
+		text = "Attached is your scheduled " + reporting.Label(key) + " report."
+	}
 	name := strings.TrimPrefix(result.Key, "reports.")
 	var csv, xlsx bytes.Buffer
 	if err := reporting.ExportCSV(&csv, []reporting.Result{result}); err != nil {
-		return err
+		return mailDelivery{}, err
 	}
 	attachments := []mailAttachment{{name + ".csv", "text/csv; charset=utf-8", csv.Bytes()}}
-	if includeXLSX {
+	if schedule.GetBool("attach_xlsx") {
 		if err := reporting.ExportXLSX(&xlsx, []reporting.Result{result}); err != nil {
-			return err
+			return mailDelivery{}, err
 		}
 		attachments = append(attachments, mailAttachment{name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx.Bytes()})
 	}
-	return s.deliverMail(ctx, lease, mailDelivery{
-		To: recipients, Subject: alert.Subject, Text: alert.Text, ReplyTo: replyTo, Attachments: attachments,
-	}, func(tx core.App) (bool, error) {
-		return read(tx, false)
-	})
+	return mailDelivery{To: recipients, Subject: subject, Text: text, ReplyTo: actor.Email, Attachments: attachments}, nil
 }

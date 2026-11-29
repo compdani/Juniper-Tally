@@ -24,6 +24,9 @@ const error = ref('')
 const fileError = ref('')
 const loading = ref(true)
 const exporting = ref(false)
+const verifying = ref(false)
+const auditStatus = ref('')
+const auditDetail = ref('')
 const reconciling = ref(false)
 const reconciliationStatus = ref('')
 let identified = ''
@@ -72,7 +75,12 @@ watch(() => [route.fullPath, key.value] as const, async (_, __, onCleanup) => {
     }
     for (const name of definition.value.parameters) form.value[name] ??= ''
     const next = await api.run(slug, report, query, request.signal)
-    if (!request.signal.aborted) result.value = next
+    if (!request.signal.aborted) {
+      result.value = next
+      for (const name of ['start', 'end', 'as_of'] as const) {
+        if (!form.value[name] && next.parameters[name]) form.value[name] = next.parameters[name]
+      }
+    }
   } catch (err) {
     if (!request.signal.aborted) error.value = reportMessage(err)
   } finally {
@@ -135,6 +143,23 @@ const activePeriod = computed(() => {
   return ''
 })
 
+async function verifyChain(): Promise<void> {
+  verifying.value = true
+  auditStatus.value = ''
+  auditDetail.value = ''
+  fileError.value = ''
+  try {
+    const report = await api.verifyAudit(company.value)
+    auditStatus.value = report.ok ? `Chain intact (${report.checked_rows} rows)` : 'Chain broken'
+    auditDetail.value = report.ok ? '' : (report.issues ?? []).map((issue) => `${issue.code} at #${issue.sequence}`).join(', ')
+  } catch (err) {
+    auditStatus.value = ''
+    fileError.value = reportMessage(err)
+  } finally {
+    verifying.value = false
+  }
+}
+
 async function download(format: 'csv' | 'xlsx'): Promise<void> {
   const request = new AbortController()
   exportRequest = request
@@ -185,14 +210,21 @@ function totalText(key: string, value: ReportCell) {
         </p>
       </div>
       <div v-if="result" class="flex flex-wrap gap-2">
+        <button v-if="key === 'reports.audit-log'" type="button" :disabled="verifying"
+          class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" data-testid="verify-chain" @click="verifyChain">
+          Verify chain
+        </button>
+        <span v-if="auditStatus" class="self-center rounded-md bg-muted px-3 py-2 text-sm" data-testid="audit-status">
+          {{ auditStatus }}<template v-if="auditDetail"> — {{ auditDetail }}</template>
+        </span>
         <button v-if="key === 'reports.open-invoices' || key === 'reports.open-bills'" type="button" :disabled="reconciling"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="reconcileSettled">
           Close settled balances
         </button>
-        <button type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('csv')">
+        <button v-if="key !== 'reports.audit-log'" type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('csv')">
           Export CSV
         </button>
-        <button type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('xlsx')">
+        <button v-if="key !== 'reports.audit-log'" type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('xlsx')">
           Export XLSX
         </button>
         <RouterLink
@@ -200,6 +232,12 @@ function totalText(key: string, value: ReportCell) {
           :to="{ name: 'report-print', params: { company, reportKey: key }, query: route.query }"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm"
         >Print PDF</RouterLink>
+        <RouterLink
+          v-if="['reports.income-statement', 'reports.balance-sheet', 'reports.cash-flow'].includes(key)"
+          :to="`/${company}/reports/${key.replace('reports.', '')}/sections`"
+          class="rounded-md border border-border bg-card px-3 py-2 text-sm"
+          data-testid="report-sections-link"
+        >Sections</RouterLink>
       </div>
     </div>
 

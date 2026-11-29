@@ -94,7 +94,7 @@ func workLoop(ctx context.Context, app core.App, handlers []Handler, cursor *ato
 				continue
 			}
 			if lease != nil {
-				runHandler(ctx, lease, h)
+				_ = runHandler(ctx, lease, h)
 				delay = 0
 				break
 			}
@@ -103,7 +103,19 @@ func workLoop(ctx context.Context, app core.App, handlers []Handler, cursor *ato
 	}
 }
 
-func runHandler(parent context.Context, lease *Lease, h Handler) {
+// RunOne claims one due item of this kind and runs it, for a command that does
+// the work itself instead of leaving it to the server. The claim is the same, so
+// the server cannot run the item as well. It reports whether there was one and
+// whether the handler succeeded.
+func RunOne(ctx context.Context, app core.App, h Handler) (found bool, err error) {
+	lease, err := claim(app, h.Queue, h.Kind, time.Now, leaseDuration, h.Serial)
+	if err != nil || lease == nil {
+		return false, err
+	}
+	return true, runHandler(ctx, lease, h)
+}
+
+func runHandler(parent context.Context, lease *Lease, h Handler) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	renewed := make(chan struct{})
@@ -126,9 +138,11 @@ func runHandler(parent context.Context, lease *Lease, h Handler) {
 	err := invoke(ctx, lease, h)
 	cancel()
 	<-renewed
-	if err := lease.finish(err); err != nil {
+	if finishErr := lease.finish(err); finishErr != nil {
 		lease.app.Logger().Error("durable completion failed", "queue", h.Queue, "kind", h.Kind, "work_id", lease.id)
+		return errors.Join(err, finishErr)
 	}
+	return err
 }
 
 func invoke(ctx context.Context, lease *Lease, h Handler) (err error) {

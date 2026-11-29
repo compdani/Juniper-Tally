@@ -9,6 +9,17 @@ export interface CatalogReport {
   path: string
   companyScoped: boolean
   available: boolean
+  printable: boolean
+}
+
+export interface AuditVerification {
+  company_id: string
+  ok: boolean
+  checked_rows: number
+  first_sequence: number
+  last_sequence: number
+  tip_hash: string
+  issues?: Array<{ code: string; sequence: number; message: string }>
 }
 
 export interface ReportCategory {
@@ -75,6 +86,7 @@ export interface StaffReportApi {
   run(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
   export(company: string, key: string, query: ReportQuery, format: 'csv' | 'xlsx', signal?: AbortSignal): Promise<ReportFile>
   print(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<ReportFile>
+  verifyAudit(company: string, signal?: AbortSignal): Promise<AuditVerification>
 }
 
 export function createStaffReportApi(
@@ -122,6 +134,8 @@ export function createStaffReportApi(
       file(`${runPath(company, key)}/export/${format}`, query, `${key}.${format}`, signal),
     print: (company, key, query, signal) =>
       file(`${base(company)}/print/${encodeURIComponent(key)}`, query, `${key}.pdf`, signal),
+    verifyAudit: (company, signal) =>
+      json<AuditVerification>(`${base(company)}/audit-log/verify`, {}, signal),
   }
 }
 

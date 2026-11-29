@@ -1,5 +1,6 @@
 import { clientFor } from '@/auth/clients'
 import { ReportsApiError } from './api'
+import type { ReportFile, ReportQuery, StaffReport } from './staff'
 
 /**
  * Combined report groups (cross-company). Mirrors internal/web/report_groups.go
@@ -7,6 +8,7 @@ import { ReportsApiError } from './api'
  */
 
 const API_PREFIX = '/api/lineledger/settings/report-groups'
+const REPORT_PREFIX = '/api/lineledger/report-groups'
 
 export interface ReportGroup {
   id: string
@@ -14,6 +16,7 @@ export interface ReportGroup {
   currency_code?: string
   companies: string[]
   settings: Record<string, unknown>
+  can_edit?: boolean
   updated?: string
 }
 
@@ -24,13 +27,25 @@ export interface ReportGroupPayload {
   updated?: string
 }
 
-export interface ReportGroupsApi {
+export interface CombinedSection {
+  name: string
+  bucket: string
+  lines: number[]
+}
+
+export interface CombinedReportApi {
   list(signal?: AbortSignal): Promise<{ items: ReportGroup[] }>
   get(id: string, signal?: AbortSignal): Promise<ReportGroup>
   create(payload: ReportGroupPayload, signal?: AbortSignal): Promise<ReportGroup>
   update(id: string, payload: ReportGroupPayload, signal?: AbortSignal): Promise<ReportGroup>
   remove(id: string, signal?: AbortSignal): Promise<void>
+  report(id: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
+  export(id: string, key: string, query: ReportQuery, format: 'csv' | 'xlsx' | 'pdf', signal?: AbortSignal): Promise<ReportFile>
+  sections(id: string, key: string, signal?: AbortSignal): Promise<{ items: CombinedSection[]; can_edit: boolean }>
+  saveSections(id: string, key: string, sections: CombinedSection[], signal?: AbortSignal): Promise<{ items: CombinedSection[]; can_edit: boolean }>
 }
+
+export type ReportGroupsApi = CombinedReportApi
 
 export function createReportGroupsApi(
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
@@ -64,6 +79,31 @@ export function createReportGroupsApi(
     return (await request(method, path, body, signal)).json()
   }
 
+  function reportPath(id: string, key: string): string {
+    return `${REPORT_PREFIX}/${encodeURIComponent(id)}/${encodeURIComponent(key)}`
+  }
+
+  async function file(path: string, query: ReportQuery, fallback: string, signal?: AbortSignal): Promise<ReportFile> {
+    const params = new URLSearchParams(query).toString()
+    const headers = new Headers({ Accept: '*/*' })
+    const bearer = token()
+    if (bearer) headers.set('Authorization', `Bearer ${bearer}`)
+    let response: Response
+    try {
+      response = await fetchImpl(params ? `${path}?${params}` : path, { headers, signal })
+    } catch (error) {
+      if (signal?.aborted) throw error
+      throw new ReportsApiError(0, 'Could not reach LineLedger.')
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null)
+      throw new ReportsApiError(response.status, payload?.message || 'Could not export this report.', payload)
+    }
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const name = /filename="?([a-z0-9._-]+)/i.exec(disposition)?.[1] ?? fallback
+    return { blob: await response.blob(), name }
+  }
+
   return {
     list: (signal) => json('GET', API_PREFIX, undefined, signal),
     get: (id, signal) => json('GET', `${API_PREFIX}/${encodeURIComponent(id)}/edit`, undefined, signal),
@@ -72,6 +112,15 @@ export function createReportGroupsApi(
     remove: async (id, signal) => {
       await request('DELETE', `${API_PREFIX}/${encodeURIComponent(id)}`, undefined, signal)
     },
+    report: (id, key, query, signal) => {
+      const params = new URLSearchParams(query).toString()
+      return json('GET', params ? `${reportPath(id, key)}?${params}` : reportPath(id, key), undefined, signal)
+    },
+    export: (id, key, query, format, signal) =>
+      file(`${reportPath(id, key)}/export/${format}`, query, `${key}.${format}`, signal),
+    sections: (id, key, signal) => json('GET', `${reportPath(id, key)}/sections`, undefined, signal),
+    saveSections: (id, key, sections, signal) =>
+      json('PUT', `${reportPath(id, key)}/sections`, sections, signal),
   }
 }
 

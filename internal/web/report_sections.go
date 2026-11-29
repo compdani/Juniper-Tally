@@ -11,6 +11,7 @@ import (
 )
 
 func registerStatementSectionRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, base string) {
+	registerCashFlowActivityRoute(r, policy, base)
 	for _, statement := range []string{"income-statement", "balance-sheet", "cash-flow"} {
 		path := base + "/" + statement + "/sections"
 		for _, method := range []string{http.MethodGet, http.MethodPut} {

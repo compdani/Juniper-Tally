@@ -843,6 +843,14 @@ func lineRecordIDsFromPurchase(lines []purchaseOrderStoredLine) []string {
 	return ids
 }
 
+// EffectivePurchaseOrderStatusOf projects one purchase order's derived status
+// (open, partial, closed or cancelled) from its stored status and the quantity
+// billed against each line. Reporting uses it so fully received orders are not
+// listed as open.
+func EffectivePurchaseOrderStatusOf(txApp core.App, companyID string, order *core.Record) (string, error) {
+	return purchaseOrderEffectiveInTx(txApp, companyID, order)
+}
+
 func purchaseOrderEffectiveInTx(txApp core.App, companyID string, order *core.Record) (string, error) {
 	lines, err := loadPurchaseOrderLinesInTx(txApp, companyID, order.Id)
 	if err != nil {

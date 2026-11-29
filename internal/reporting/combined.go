@@ -337,14 +337,43 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 	for _, bucket := range buckets {
 		for i, section := range settings.Sections[key] {
 			if section.Bucket == bucket {
-				result.Tables = append(result.Tables, *tableByKey[fmt.Sprintf("%s_%d", bucket, i+1)])
+				table := *tableByKey[fmt.Sprintf("%s_%d", bucket, i+1)]
+				if err := combinedTableTotals(&table); err != nil {
+					return Result{}, err
+				}
+				result.Tables = append(result.Tables, table)
 			}
 		}
-		result.Tables = append(result.Tables, *tableByKey[bucket])
+		table := *tableByKey[bucket]
+		if err := combinedTableTotals(&table); err != nil {
+			return Result{}, err
+		}
+		result.Tables = append(result.Tables, table)
 	}
 	summary, err := combinedSummary(key, columns, buckets, metric, p.Prior != nil)
 	result.Tables = append(result.Tables, summary)
 	return result, err
+}
+
+// combinedTableTotals sums each money column of one combined table so section
+// subtotals and bucket totals match Laravel's presentation.
+func combinedTableTotals(table *Table) error {
+	totals := make(map[string]any, len(table.Columns))
+	for _, column := range table.Columns[1:] {
+		var amount ledger.Cents
+		for _, row := range table.Rows {
+			value, _ := row.Values[column.Key].(ledger.Cents)
+			var err error
+			if amount, err = amount.Add(value); err != nil {
+				return err
+			}
+		}
+		totals[column.Key] = amount
+	}
+	if len(table.Rows) > 0 && table.Totals == nil {
+		table.Totals = totals
+	}
+	return nil
 }
 
 func combinedSummary(key string, columns []Column, buckets []string, metric func(string) combinedColumns, compare bool) (Table, error) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,6 +84,7 @@ func savedReportHandler(policy *access.Access, engine *reporting.Engine, collect
 		if err != nil {
 			return err
 		}
+		format := e.Request.PathValue("format")
 		var input savedReport
 		method := e.Request.Method
 		if method == http.MethodPost || method == http.MethodPut {
@@ -152,6 +154,10 @@ func savedReportHandler(policy *access.Access, engine *reporting.Engine, collect
 			}
 			switch {
 			case run:
+				if format == "zip" && collection == memorizedGroups {
+					result, err = buildMemorizedGroupZIP(e, tx, tenant, engine, record, time.Now())
+					return err
+				}
 				result, err = runSavedReports(e, tx, tenant, engine, record)
 				return err
 			case method == http.MethodGet:
@@ -180,12 +186,21 @@ func savedReportHandler(policy *access.Access, engine *reporting.Engine, collect
 		if status == http.StatusNoContent {
 			return e.NoContent(status)
 		}
-		if format := e.Request.PathValue("format"); format != "" {
+		if format != "" {
 			switch bundle := result.(type) {
+			case zipBundle:
+				return streamZipBundle(e, bundle)
 			case reporting.Result:
+				if format == "pdf" {
+					company, err := e.App.FindRecordById("companies", tenant.Company.Id)
+					if err != nil {
+						return err
+					}
+					return streamReportPDF(e, company.GetString("name"), bundle)
+				}
 				return sendReportExport(e, format, strings.TrimPrefix(bundle.Key, "reports."), bundle)
 			case reportBundle:
-				return sendReportExport(e, format, strings.ReplaceAll(collection, "_", "-"), bundle.Items...)
+				return exportSavedBundle(e, e.App, tenant, engine, collection, bundle, format)
 			}
 		}
 		return e.JSON(status, result)
@@ -225,9 +240,12 @@ func setSavedReport(e *core.RequestEvent, tx core.App, tenant *access.Authorized
 		if settings.Preset == "" {
 			settings.Preset = "last_month"
 		}
+		if !reporting.ValidPackagePreset(settings.Preset) ||
+			!slices.Contains([]string{"", "off", "prior_period", "prior_year"}, settings.Compare) {
+			return ledger.ErrInvalidDocument
+		}
 		now := time.Now()
-		query := url.Values{"range": {settings.Preset}, "compare": {settings.Compare}}
-		if _, err := reporting.ParseParameters("reports.income-statement", query, tenant.Company, now); err != nil {
+		if _, err := reporting.PackagePeriod(tenant.Company, settings.Preset, now); err != nil {
 			return err
 		}
 		for _, item := range settings.Items {
@@ -300,8 +318,8 @@ func runSavedReports(e *core.RequestEvent, tx core.App, tenant *access.Authorize
 		if err := json.Unmarshal([]byte(record.GetString("settings")), &settings); err != nil {
 			return nil, err
 		}
-		query := url.Values{"range": {settings.Preset}, "compare": {settings.Compare}}
-		period, err := reporting.ParseParameters("reports.income-statement", query, tenant.Company, now)
+		preset := reporting.PackagePreset(settings.Preset)
+		period, err := reporting.PackagePeriod(tenant.Company, preset, now)
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +329,7 @@ func runSavedReports(e *core.RequestEvent, tx core.App, tenant *access.Authorize
 			if query == nil {
 				query = url.Values{}
 			}
-			query.Set("range", settings.Preset)
+			query.Set("range", preset)
 			query.Set("start", period.Start)
 			query.Set("end", period.End)
 			query.Set("as_of", period.End)

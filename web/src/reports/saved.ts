@@ -1,5 +1,6 @@
 import { clientFor } from '@/auth/clients'
 import { ReportsApiError } from './api'
+import type { ReportFile } from './staff'
 
 /**
  * Saved (memorized) reports, saved report groups, favourites and report email
@@ -92,6 +93,7 @@ export interface SavedReportsApi {
   updateSchedule(company: string, id: string, payload: SchedulePayload, signal?: AbortSignal): Promise<ReportEmailSchedule>
   removeSchedule(company: string, id: string, signal?: AbortSignal): Promise<void>
   history(company: string, id: string, signal?: AbortSignal): Promise<{ items: ReportEmailHistoryRow[]; limit: number }>
+  downloadGroup(company: string, id: string, signal?: AbortSignal): Promise<ReportFile>
 }
 
 export function createSavedReportsApi(
@@ -145,6 +147,17 @@ export function createSavedReportsApi(
     },
     history: (company, id, signal) =>
       json('GET', `${base(company)}/email-schedules/${encodeURIComponent(id)}/history`, undefined, signal),
+    downloadGroup: async (company, id, signal) => {
+      const response = await request(
+        'GET',
+        `${base(company)}/memorized-groups/${encodeURIComponent(id)}/export/zip`,
+        undefined,
+        signal,
+      )
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const name = /filename="?([a-z0-9._-]+)/i.exec(disposition)?.[1] ?? 'memorized-reports.zip'
+      return { blob: await response.blob(), name }
+    },
   }
 }
 

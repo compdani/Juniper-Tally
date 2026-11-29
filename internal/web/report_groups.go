@@ -22,6 +22,7 @@ type reportGroup struct {
 	Currency  string                     `json:"currency_code,omitempty"`
 	Companies []string                   `json:"companies"`
 	Settings  reporting.CombinedSettings `json:"settings"`
+	CanEdit   bool                       `json:"can_edit"`
 	Updated   string                     `json:"updated,omitempty"`
 }
 
@@ -71,6 +72,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 		}
 		var result any
 		status := http.StatusOK
+		pdfCompanyID := ""
 		err = e.App.RunInTransaction(func(tx core.App) error {
 			groupID := e.Request.PathValue("group")
 			if groupID == "" && method == http.MethodGet {
@@ -154,6 +156,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			if err != nil {
 				return err
 			}
+			group.CanEdit = owns
 			if sections {
 				if method == http.MethodPut {
 					if group.Settings.Sections == nil {
@@ -176,6 +179,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 				return nil
 			}
 			groupCompany := core.NewRecord(companies[0].Company.Collection())
+			pdfCompanyID = companies[0].Company.Id
 			companiesByID := slices.Clone(companies)
 			slices.SortFunc(companiesByID, func(a, b *access.AuthorizedTenant) int {
 				return strings.Compare(a.Company.GetString("name"), b.Company.GetString("name"))
@@ -185,6 +189,17 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			query := e.Request.URL.Query()
 			if key == "cash-flow" || key == "balance-sheet" {
 				query.Del("compare")
+			}
+			// Laravel's combined pages default to the current calendar year to
+			// date, not the fiscal year the single-company statements use.
+			if key == "income-statement" || key == "cash-flow" {
+				today := ledger.CompanyToday(companiesByID[0].Company)
+				if query.Get("start") == "" && query.Get("range") == "" {
+					query.Set("start", string(today)[:4]+"-01-01")
+				}
+				if query.Get("end") == "" {
+					query.Set("end", string(today))
+				}
 			}
 			params, err := reporting.ParseParameters(paramKey, query, groupCompany, time.Now())
 			if err != nil {
@@ -201,6 +216,13 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			return e.NoContent(status)
 		}
 		if format := e.Request.PathValue("format"); format != "" {
+			if format == "pdf" {
+				company, err := e.App.FindRecordById("companies", pdfCompanyID)
+				if err != nil {
+					return err
+				}
+				return streamReportPDF(e, company.GetString("name"), result.(reporting.Result))
+			}
 			return sendReportExport(e, format, "combined-"+key, result.(reporting.Result))
 		}
 		return e.JSON(status, result)
@@ -236,6 +258,7 @@ func listReportGroups(app core.App, policy *access.Access, actor *access.Princip
 		if err != nil {
 			return nil, err
 		}
+		group.CanEdit = record.GetString("user") == actor.ActorID
 		items = append(items, group)
 	}
 	return items, nil
