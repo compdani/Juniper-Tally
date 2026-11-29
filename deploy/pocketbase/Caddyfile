@@ -86,12 +86,12 @@
 			-Access-Control-Expose-Headers
 			-Access-Control-Max-Age
 
-			# Starting policy for the Vue SPA. Keep script-src free of
-			# 'unsafe-inline' and 'unsafe-eval'; adjust only for a reviewed
-			# frontend dependency. The operator Dashboard is deliberately
-			# outside this policy because PocketBase's built-in UI owns its own
-			# asset and inline-script requirements.
-			Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
+			# The Go server sets the policy of the SPA shell, because it adds
+			# Cloudflare's origins when Turnstile is configured. Every other
+			# response gets this one ("?" sets it only when absent). Keep
+			# script-src free of 'unsafe-inline' and 'unsafe-eval'. The operator
+			# Dashboard is deliberately outside this policy.
+			?Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
 			-Server
 		}
 

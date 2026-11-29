@@ -458,8 +458,11 @@ func listOrValue(table string) *jsonRule {
 
 func auditFieldRules(resource string) map[string]*jsonRule {
 	rules := map[string]*jsonRule{
-		"id":                   literalRule(),
-		"public_id":            literalRule(),
+		"id":        literalRule(),
+		"public_id": literalRule(),
+		// ll_jobs rows are installation-local operational state and are never
+		// restored, so a historical replay job id is kept as text.
+		"job_id":               literalRule(),
 		"record_id":            literalRule(),
 		"account_id":           refPublicRule("accounts"),
 		"bank_account_id":      refPublicRule("accounts"),

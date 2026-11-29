@@ -43,7 +43,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Embed the Vue build in the production binary instead of serving it with `--webDir` (item 10).
 - [x] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
 - [x] Add a logout-all endpoint and require recent auth for privileged commands (item 12).
-- [ ] Optional Turnstile. (Compromised-password screening of staff and portal passwords is done.)
+- [x] Optional Turnstile. (Compromised-password screening of staff and portal passwords is done.)
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
 - [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
@@ -68,7 +68,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [ ] Finish source-linked edit parity.
 - [x] Add operator export and verification of off-database audit-chain checkpoints and checks for reversal links and residual foreign units.
 - [x] Detect cross-contact or cross-company payment applications and inconsistent durable work leases.
-- [ ] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
+- [x] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
 - [x] Regional seeding: US company creation seeds the full `AmericanDefaults` chart, the minimal posting core for QuickBooks imports, payment terms, payment methods, the State Department of Revenue agency and the TAX/EX codes, with a Laravel-captured golden comparing every row (`company-defaults-us.json`).
 - [x] Reference data: account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
 - [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
@@ -227,20 +227,20 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] **REST v1:** finish the remaining 33 operations listed in sections 4–10. Then run the black-box response comparison against Laravel and replace the shared section gate with a gate per API-key ability (`fixtures.api-v1`).
 - [x] **MCP:** both servers on API-key and OAuth transports (Fosite with PKCE), 20 read tools, 5 propose/confirm write tools, 7 resources and 4 prompts. Writes need both operator and company opt-in (`mcp.*`; `fixtures.mcp`; `package.passport-oauth`, `package.passport-device`, `package.mcp-transport-paths`).
 - [x] **Durable jobs and outbox framework:** lock `ll_jobs`, `ll_job_runs`, `ll_outbox` and `ll_ingress_events` and add dedupe, fenced leases, attempts, delivery receipts and missed-window catch-up.
-- [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
+- [x] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
 - [x] Operator email alerts for failed jobs and the security monitor.
 - [x] **Stripe Connect:** owner onboarding and disconnect, signed webhooks with durable receipts, USD portal Checkout and ledger posting (`web.settings.stripe.*`, `web.stripe.*`, `web.portal.pay`).
 - [x] The setup wizard asks for industry, presets Laravel's recommended modules, offers the standard/copy/minimal chart and review, and collects the sales-tax choice.
-- [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
+- [x] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.
 - [x] **Tenant bundle commands and screens:** owner backup and download, verified staff restore from the picker and setup wizard, fenced export and restore jobs, and the daily expiration job. Downloads recheck the company, permissions, and both expiry dates. See the tenant bundle section in [release evidence](../migration/release-evidence.md).
 - [x] **Tenant restore coverage:** signed PocketBase bundles round-trip a company that uses every feature, and it can continue working after the restore. Restore refuses Laravel ZIPs before import.
 - [ ] **Operator CLI:** audit verify, controlled repairs and backfills, storage check, app upgrade, and manual job replay (28 `job.command.*` rows; `export.tenant-backup-zip`, `export.tenant-restore`; `fixtures.tenant-bundle`).
-- [ ] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
+- [x] Contract and retry drills: duplicate and out-of-order provider events, killing workers mid-claim, and ambiguous SMTP results (item 56).
 
 ## 14. QuickBooks onboarding (Phase 5, items 60–67)
 
 - [ ] Wire company creation into the wizard ("Start fresh" or "Import from QuickBooks").
-- [ ] Finish the remaining comparison cases and the production-scale and interrupted-retry fixture (`fixtures.large-qb-import`).
+- [x] Finish the remaining comparison cases and the production-scale and interrupted-retry fixture (`fixtures.large-qb-import`).
 
 ## 15. Reference fixtures still to build (item 01)
 

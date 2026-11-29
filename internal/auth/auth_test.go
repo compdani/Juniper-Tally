@@ -1401,11 +1401,17 @@ func TestNativeVerificationPasswordResetAndEmailChange(t *testing.T) {
 
 func TestSignupClosedByDefaultAndControlledOpen(t *testing.T) {
 	env := newTestEnv(t, auth.Options{
-		TurnstileVerifier: func(_ context.Context, token, _ string) error {
-			if token != "valid-turnstile-token" {
-				return errors.New("bad turnstile token")
-			}
-			return nil
+		Turnstile: &auth.TurnstilePolicy{
+			Enabled: true,
+			Verify: func(_ context.Context, token, _ string, failOpen bool) error {
+				if token != "valid-turnstile-token" {
+					if failOpen {
+						t.Fatal("registration must fail closed")
+					}
+					return errors.New("bad turnstile token")
+				}
+				return nil
+			},
 		},
 		RequireLegalAcceptance: true,
 		LegalTermsVersion:      "2026-01",

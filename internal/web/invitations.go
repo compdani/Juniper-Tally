@@ -71,6 +71,8 @@ func registerInvitation(e *core.RequestEvent) error {
 		Password        string `json:"password"`
 		PasswordConfirm string `json:"password_confirm"`
 		Terms           bool   `json:"terms"`
+		// Read by the Turnstile middleware before this handler.
+		TurnstileToken string `json:"turnstileToken"`
 	}
 	if err := decodeStrictJSON(e, &input); err != nil {
 		return err

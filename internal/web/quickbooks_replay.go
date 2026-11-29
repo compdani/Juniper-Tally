@@ -2,11 +2,14 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -21,6 +24,10 @@ const (
 // RegisterQuickBooksReplay mounts the full-history General Ledger replay preview
 // and commit routes accepting one or more QuickBooks Journal CSV or native IIF
 // files plus an optional Account Listing CSV for type hints.
+//
+// A commit stages the source files and enqueues the one durable replay handler;
+// it never parses or posts the ledger in the request cycle. Preview stays
+// synchronous because it writes nothing.
 func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.POST(quickBooksReplayPath, func(e *core.RequestEvent) error {
 		mode := e.Request.PathValue("mode")
@@ -60,6 +67,7 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 
 		var totalRead int64
 		payloads := make([][]byte, 0, len(fileHeaders))
+		names := make([]string, 0, len(fileHeaders))
 		for _, fh := range fileHeaders {
 			f, err := fh.Open()
 			if err != nil {
@@ -75,6 +83,57 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 				return e.BadRequestError("Combined upload size exceeds 50 MB.", nil)
 			}
 			payloads = append(payloads, data)
+			names = append(names, fh.Filename)
+		}
+
+		var accountTypes []byte
+		var accountTypesName string
+		if tf, header, err := e.Request.FormFile("account_types_file"); err == nil {
+			data, readErr := io.ReadAll(io.LimitReader(tf, quickBooksChartMaxUpload))
+			_ = tf.Close()
+			if readErr == nil {
+				accountTypes = data
+				accountTypesName = header.Filename
+			}
+		}
+
+		if mode == "commit" {
+			run, err := service.StartOrResumeQuickBooksMigration(e.Request.Context(), tenant.Principal, tenant.Company.Id, "", "")
+			if err != nil {
+				return quickBooksWizardError(e, err)
+			}
+			uploadIDs := make([]string, 0, len(payloads))
+			for i, data := range payloads {
+				rec, err := stageQuickBooksReplayFile(e.App, tenant, run.ID, "general_ledger", names[i], data)
+				if err != nil {
+					return e.InternalServerError("Failed to persist staged upload.", err)
+				}
+				uploadIDs = append(uploadIDs, rec.Id)
+			}
+			accountTypesID := ""
+			if len(accountTypes) > 0 {
+				step := "general_ledger"
+				if autoCreate && format != "iif" {
+					step = "chart_of_accounts"
+				}
+				rec, err := stageQuickBooksReplayFile(e.App, tenant, run.ID, step, accountTypesName, accountTypes)
+				if err != nil {
+					return e.InternalServerError("Failed to persist staged account listing.", err)
+				}
+				accountTypesID = rec.Id
+			}
+			job, err := service.EnqueueQuickBooksReplayJob(e.Request.Context(), tenant.Principal, tenant.Company.Id, ledger.QuickBooksReplayJobPayload{
+				UploadIDs:            uploadIDs,
+				AccountTypesUploadID: accountTypesID,
+				SourceFormat:         format,
+				AutoCreateAccounts:   autoCreate,
+				LinkContactNames:     linkContacts,
+				ReconstructDocuments: reconstructDocs,
+			})
+			if err != nil {
+				return quickBooksJobError(e, err)
+			}
+			return e.JSON(http.StatusAccepted, job)
 		}
 
 		hints := quickbooks.TypeHints{
@@ -92,13 +151,9 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 						}
 					}
 				}
-			} else if tf, _, err := e.Request.FormFile("account_types_file"); err == nil {
-				data, readErr := io.ReadAll(io.LimitReader(tf, quickBooksChartMaxUpload))
-				_ = tf.Close()
-				if readErr == nil {
-					if parsedHints, err := quickbooks.ParseTypeHints(bytes.NewReader(data)); err == nil {
-						hints = parsedHints
-					}
+			} else if len(accountTypes) > 0 {
+				if parsedHints, err := quickbooks.ParseTypeHints(bytes.NewReader(accountTypes)); err == nil {
+					hints = parsedHints
 				}
 			}
 		}
@@ -117,24 +172,44 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 			}
 		}
 
-		opts := ledger.QuickBooksReplayOptions{
+		result, err := service.PreviewQuickBooksReplay(e.Request.Context(), tenant.Principal, tenant.Company.Id, sources, ledger.QuickBooksReplayOptions{
 			AutoCreateAccounts:   autoCreate,
 			LinkContactNames:     linkContacts,
 			ReconstructDocuments: reconstructDocs,
 			TypeHints:            hints,
-		}
-
-		var result ledger.QuickBooksReplayResult
-		if mode == "preview" {
-			result, err = service.PreviewQuickBooksReplay(e.Request.Context(), tenant.Principal, tenant.Company.Id, sources, opts)
-		} else {
-			result, err = service.CommitQuickBooksReplay(e.Request.Context(), tenant.Principal, tenant.Company.Id, sources, opts)
-		}
+		})
 		if err != nil {
 			return access.ToAPIError(e, err)
 		}
 		return e.JSON(http.StatusOK, result)
 	})
+}
+
+func stageQuickBooksReplayFile(app core.App, tenant *access.AuthorizedTenant, runID, step, filename string, data []byte) (*core.Record, error) {
+	sum := sha256.Sum256(data)
+	pbFile, err := filesystem.NewFileFromBytes(data, filename)
+	if err != nil {
+		return nil, err
+	}
+	col, err := app.FindCollectionByNameOrId(ledger.CollectionQuickBooksUploads)
+	if err != nil {
+		return nil, err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("company", tenant.Company.Id)
+	rec.Set("run", runID)
+	rec.Set("step", step)
+	rec.Set("filename", filename)
+	rec.Set("sha256", hex.EncodeToString(sum[:]))
+	rec.Set("size_bytes", int64(len(data)))
+	rec.Set("file", pbFile)
+	if tenant.Principal.Kind == access.ActorStaff {
+		rec.Set("uploaded_by", tenant.Principal.ActorID)
+	}
+	if err := app.Save(rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
 }
 
 func parseFormBoolDefault(raw string, fallback bool) bool {

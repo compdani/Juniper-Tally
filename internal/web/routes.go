@@ -68,7 +68,13 @@ func legacyRedirect(target string) func(*core.RequestEvent) error {
 // must be called after the application has confirmed that built assets exist.
 // Native PocketBase routes remain more specific and therefore still win.
 func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS, companyActions ...func(*core.RequestEvent) error) error {
-	handler, err := NewSPAHandler(fsys)
+	return RegisterSPAWithCSP(r, fsys, "", companyActions...)
+}
+
+// RegisterSPAWithCSP mounts the SPA with the given Content-Security-Policy on
+// the application shell.
+func RegisterSPAWithCSP(r *router.Router[*core.RequestEvent], fsys fs.FS, csp string, companyActions ...func(*core.RequestEvent) error) error {
+	handler, err := NewSPAHandlerWithCSP(fsys, csp)
 	if err != nil {
 		return err
 	}

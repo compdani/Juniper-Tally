@@ -10,6 +10,7 @@ export interface StaffRegistrationPayload {
   password: string
   passwordConfirm: string
   terms: boolean
+  turnstileToken?: string
 }
 
 export type StaffRegistrationResult =
@@ -29,6 +30,7 @@ export async function registerStaffAccount(
         password: payload.password,
         passwordConfirm: payload.passwordConfirm,
         terms: payload.terms,
+        ...(payload.turnstileToken ? { turnstileToken: payload.turnstileToken } : {}),
       },
     })
   } catch (err) {

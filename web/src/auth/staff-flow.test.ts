@@ -68,6 +68,28 @@ describe('staff password then OTP', () => {
     }
   })
 
+  it('sends the Turnstile token in the password request body', async () => {
+    const { client } = testClient('staff')
+    const seen: CapturedCall[] = []
+    const fetchMock = installFetch((call) => {
+      seen.push(call)
+      if (call.url.endsWith(`/api/collections/${STAFF_COLLECTION}/auth-with-password`)) {
+        return { status: 401, json: { mfaId: 'mfa-1', message: 'An authentication attempt failed.' } }
+      }
+      return { status: 200, json: { otpId: 'otp-1' } }
+    })
+    try {
+      await startStaffSignIn(client, 'ada@example.test', 'CorrectHorse1!', Date.now(), 'challenge-token')
+      expect(seen.find((call) => call.url.endsWith('/auth-with-password'))?.body).toEqual({
+        identity: 'ada@example.test',
+        password: 'CorrectHorse1!',
+        turnstileToken: 'challenge-token',
+      })
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
   it('shows a failed password as invalid credentials', async () => {
     const { client } = testClient('staff')
     const fetchMock = installFetch(() => ({ status: 400, json: { message: 'Failed to authenticate.' } }))

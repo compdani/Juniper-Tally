@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -20,15 +19,12 @@ import (
 	"github.com/compdani/lineledger/internal/project"
 )
 
-// TurnstileVerifier validates a Cloudflare Turnstile response token when
-// configured for public staff signup.
-type TurnstileVerifier func(ctx context.Context, token, remoteIP string) error
-
 // Options configures optional signup boundary checks for RegisterWithOptions.
 type Options struct {
-	// TurnstileVerifier, when non-nil, verifies the "turnstileToken" or
-	// "cf-turnstile-response" field on public staff signups.
-	TurnstileVerifier TurnstileVerifier
+	// Turnstile, when active, verifies the "turnstileToken" or
+	// "cf-turnstile-response" field on signup, login and password-reset
+	// requests. A nil policy is inert.
+	Turnstile *TurnstilePolicy
 
 	// RequireLegalAcceptance rejects public staff signups unless the request
 	// body includes "terms": true.
@@ -57,7 +53,7 @@ func Register(app core.App) {
 func RegisterWithOptions(app core.App, opts Options) {
 	SetPasswordScreener(PasswordScreenerFromEnv())
 	registerEmailNormalizationHooks(app)
-	registerPasswordAuthHooks(app)
+	registerPasswordAuthHooks(app, opts)
 	registerOTPRequestHooks(app)
 	registerOTPAuthHooks(app)
 	registerAuthRefreshHooks(app)
@@ -67,6 +63,12 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerCollectionLifetimeRotationHook(app)
 	registerStaffSessionHooks(app)
 	registerReservationCleanupCron(app)
+	if opts.Turnstile.Active() {
+		app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+			e.Router.BindFunc(opts.Turnstile.FormMiddleware)
+			return e.Next()
+		})
+	}
 }
 
 func registerEmailNormalizationHooks(app core.App) {
@@ -84,10 +86,21 @@ func registerEmailNormalizationHooks(app core.App) {
 	})
 }
 
-func registerPasswordAuthHooks(app core.App) {
+func registerPasswordAuthHooks(app core.App, opts Options) {
 	// Staff password authentication is strictly the first MFA factor.
 	// Superusers are intentionally excluded.
 	app.OnRecordAuthWithPasswordRequest(CollectionUsers).BindFunc(func(e *core.RecordAuthWithPasswordRequestEvent) error {
+		if err := opts.Turnstile.Check(e.Request.Context(), TurnstileLogin, e.RequestEvent); err != nil {
+			recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
+				Event:           EventLoginFailed,
+				ActorCollection: CollectionUsers,
+				ActorID:         recordID(e.Record),
+				UserID:          recordID(e.Record),
+				AttemptedEmail:  NormalizeEmail(e.Identity),
+				Metadata:        map[string]any{"reason": "turnstile_failed"},
+			})
+			return e.BadRequestError("Verification challenge failed.", err)
+		}
 		mfaID, mismatch := extractMFAID(e.RequestEvent)
 		if mismatch || mfaID != "" {
 			recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
@@ -515,24 +528,14 @@ func registerSignupHooks(app core.App, opts Options) {
 			}
 		}
 
-		if opts.TurnstileVerifier != nil {
-			token, _ := info.Body["turnstileToken"].(string)
-			if token == "" {
-				token, _ = info.Body["cf-turnstile-response"].(string)
-			}
-			token = strings.TrimSpace(token)
-			if token == "" {
-				return e.BadRequestError("Verification challenge is required.", nil)
-			}
-			if err := opts.TurnstileVerifier(e.Request.Context(), token, e.RealIP()); err != nil {
-				recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
-					Event:           EventSignupBlocked,
-					ActorCollection: CollectionUsers,
-					AttemptedEmail:  NormalizeEmail(e.Record.Email()),
-					Metadata:        map[string]any{"reason": "turnstile_failed"},
-				})
-				return e.BadRequestError("Verification challenge failed.", err)
-			}
+		if err := opts.Turnstile.Check(e.Request.Context(), TurnstileRegister, e.RequestEvent); err != nil {
+			recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
+				Event:           EventSignupBlocked,
+				ActorCollection: CollectionUsers,
+				AttemptedEmail:  NormalizeEmail(e.Record.Email()),
+				Metadata:        map[string]any{"reason": "turnstile_failed"},
+			})
+			return e.BadRequestError("Verification challenge failed.", err)
 		}
 
 		termsAccepted := isTruthyBool(info.Body["terms"])

@@ -171,6 +171,40 @@ func TestOverdueReceivablesFiguresMatchLaravel(t *testing.T) {
 	}
 }
 
+func TestOverdueReceivablesTotalIncludesGLReconcilingRows(t *testing.T) {
+	today := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	f := newFigureFixture(t, today)
+	company := f.company("overdue-reconcile", nil)
+	contactID := f.nextID()
+	f.exec(`INSERT INTO contacts (id, public_id, company, display_name, is_customer, is_vendor, is_active, deleted_at, created, updated)
+		VALUES ({:id}, 7, {:company}, 'Reconciled Customer', 1, 0, 1, '', {:now}, {:now})`,
+		dbx.Params{"id": contactID, "company": company.Id, "now": f.now()})
+	ar := f.account(company, 100, "1100", "asset", "accounts_receivable", "debit", 0)
+	income := f.account(company, 200, "4000", "income", "income", "credit", 0)
+
+	// The open document says 65,000; the contact's GL control balance is 70,000.
+	// The aging summary folds the 5,000 reconciling amount into Current, so
+	// Laravel's total_ar_cents is 70,000, not the invoice sum.
+	f.invoice(company, "INV-REC", "2026-07-01", "2026-11-19", "posted", 65_000, 0, 0, dbx.Params{"contact": contactID})
+	// A document with no contact shares the zero bucket with the unattributed
+	// catch-all only if the catch-all is not given its own key.
+	f.invoice(company, "INV-NO-CONTACT", "2026-07-01", "2026-11-19", "posted", 20_000, 0, 0, nil)
+	entryID := f.entry(company, "JE-REC", "2026-07-01")
+	f.exec(`INSERT INTO journal_lines (id, public_id, company, journal_entry, account, contact, entry_date, debit_cents, credit_cents, is_posted, line_order, created, updated)
+		VALUES ({:id}, 9001, {:company}, {:entry}, {:account}, {:contact}, '2026-07-01', 70000, 0, 1, 0, {:now}, {:now})`,
+		dbx.Params{"id": f.nextID(), "company": company.Id, "entry": entryID, "account": ar, "contact": contactID, "now": f.now()})
+	f.exec(`INSERT INTO journal_lines (id, public_id, company, journal_entry, account, entry_date, debit_cents, credit_cents, is_posted, line_order, created, updated)
+		VALUES ({:id}, 9002, {:company}, {:entry}, {:account}, '2026-07-01', 0, 70000, 1, 1, {:now}, {:now})`,
+		dbx.Params{"id": f.nextID(), "company": company.Id, "entry": entryID, "account": income, "now": f.now()})
+
+	candidate := detectOne(t, f.app, company, overdueReceivables{}, today)
+	requireFact(t, candidate, "invoice_count", int64(2))
+	requireFact(t, candidate, "overdue_cents", int64(85_000))
+	requireFact(t, candidate, "over90_cents", int64(0))
+	requireFact(t, candidate, "total_ar_cents", int64(90_000))
+	requireFact(t, candidate, "total_ar_display", "$900")
+}
+
 func TestBillsDueSoonFiguresMatchLaravel(t *testing.T) {
 	today := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
 	f := newFigureFixture(t, today)

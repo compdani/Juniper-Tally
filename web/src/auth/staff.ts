@@ -13,15 +13,19 @@ export async function startStaffSignIn(
   email: string,
   password: string,
   now = Date.now(),
+  turnstileToken = '',
 ): Promise<StaffStartResult> {
   const identity = normalizeEmail(email)
   if (!identity || !password) {
     return { ok: false, failure: { code: 'validation', status: 400, message: '' } }
   }
+  // The SDK merges options.body over its default body, so repeat the two
+  // credentials when adding the challenge token.
+  const options = turnstileToken ? { body: { identity, password, turnstileToken } } : undefined
 
   let mfaId = ''
   try {
-    await client.collection(STAFF_COLLECTION).authWithPassword(identity, password)
+    await client.collection(STAFF_COLLECTION).authWithPassword(identity, password, options)
     client.authStore.clear()
     return { ok: false, failure: { code: 'mfa_missing', status: 200, message: '' } }
   } catch (err) {

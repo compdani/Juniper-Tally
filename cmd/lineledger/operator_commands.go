@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -89,7 +91,7 @@ func newAuditVerifyCommand(app core.App) *cobra.Command {
 				return nil
 			}
 			if !noAlert {
-				queueVerificationAlert(app, command, "Ledger integrity alert: audit chain", issues)
+				queueVerificationAlert(app, command, "LineLedger: ledger integrity check failed", issues)
 			}
 			return errors.New("Audit chain integrity check FAILED.")
 		},
@@ -143,6 +145,16 @@ func newIntegrityCheckCommand(app core.App) *cobra.Command {
 						return err
 					}
 				}
+				auditReport, auditErr := audit.Verify(app, company.Id)
+				if auditErr != nil {
+					return auditErr
+				}
+				if !auditReport.OK {
+					report.Issues = append([]ledger.IntegrityIssue{{
+						Code:    ledger.IssueAuditHashChain,
+						Message: "Audit hash chain failed verification (run `audit:verify " + company.Id + " --full` for detail).",
+					}}, report.Issues...)
+				}
 				fmt.Fprintf(command.OutOrStdout(), "Company %s — %d issue(s).\n", company.Id, len(report.Issues))
 				for _, issue := range report.Issues {
 					line := fmt.Sprintf("%s: %s", issue.Code, issue.Message)
@@ -155,7 +167,7 @@ func newIntegrityCheckCommand(app core.App) *cobra.Command {
 				return nil
 			}
 			if !noAlert {
-				queueVerificationAlert(app, command, "Ledger integrity check failed", issues)
+				queueVerificationAlert(app, command, "LineLedger: ledger integrity check failed", issues)
 			}
 			return errors.New("Ledger integrity check FAILED.")
 		},
@@ -221,9 +233,30 @@ func fixIntegrityCaches(tx core.App, issues []ledger.IntegrityIssue) error {
 }
 
 func queueVerificationAlert(app core.App, command *cobra.Command, subject string, issues map[string][]string) {
-	recipient := strings.TrimSpace(envValue("OPS_ALERT_EMAIL"))
+	// Laravel's services.ledger_integrity.alert_email: the dedicated address,
+	// then the exchange-rate operator address, then active site admins.
+	recipient := strings.TrimSpace(envValue("LEDGER_INTEGRITY_ALERT_EMAIL"))
 	if recipient == "" {
-		fmt.Fprintln(command.OutOrStdout(), "No alert email configured (OPS_ALERT_EMAIL); skipping email.")
+		recipient = strings.TrimSpace(envValue("EXCHANGE_RATE_HEALTH_ALERT_EMAIL"))
+	}
+	recipients := []string{}
+	if recipient != "" {
+		recipients = append(recipients, recipient)
+	} else {
+		admins, err := app.FindRecordsByFilter("users",
+			"site_admin = true && active = true && verified = true && disabled_at = ''", "created", 0, 0)
+		if err != nil {
+			fmt.Fprintf(command.OutOrStdout(), "Could not load site admins for the alert: %v\n", err)
+			return
+		}
+		for _, admin := range admins {
+			if email := strings.TrimSpace(admin.Email()); email != "" {
+				recipients = append(recipients, email)
+			}
+		}
+	}
+	if len(recipients) == 0 {
+		fmt.Fprintln(command.OutOrStdout(), "No alert email configured and no active site admin; skipping email.")
 		return
 	}
 	var body strings.Builder
@@ -234,19 +267,30 @@ func queueVerificationAlert(app core.App, command *cobra.Command, subject string
 		}
 	}
 	err := app.RunInTransaction(func(tx core.App) error {
-		_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
-			Kind: maintenance.OperatorMailKind,
-			DedupeKey: "operator-alert:" + time.Now().UTC().Format("2006-01-02") + ":" +
-				maintenanceSubjectKey(subject),
-			Payload: maintenance.Alert{Recipient: recipient, Subject: subject, Text: body.String()},
-		})
-		return err
+		for _, recipient := range recipients {
+			_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
+				Kind: maintenance.OperatorMailKind,
+				DedupeKey: "operator-alert:" + time.Now().UTC().Format("2006-01-02") + ":" +
+					maintenanceSubjectKey(subject) + ":email:" + maintenanceRecipientKey(recipient),
+				Payload:     maintenance.Alert{Recipient: recipient, Subject: subject, Text: body.String(), MaxAttempts: 1},
+				MaxAttempts: 1,
+			})
+			if err != nil && !errors.Is(err, jobs.ErrDedupeConflict) {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		fmt.Fprintf(command.OutOrStdout(), "Could not queue the alert email: %v\n", err)
 		return
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Alert queued to %s.\n", recipient)
+	fmt.Fprintf(command.OutOrStdout(), "Alert queued to %s.\n", strings.Join(recipients, ", "))
+}
+
+func maintenanceRecipientKey(email string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	return hex.EncodeToString(sum[:8])
 }
 
 func maintenanceSubjectKey(subject string) string {

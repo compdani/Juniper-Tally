@@ -9,6 +9,7 @@ import {
 } from '@/auth/registration'
 import AuthLayout from '@/components/AuthLayout.vue'
 import Notice from '@/components/Notice.vue'
+import TurnstileWidget from '@/components/TurnstileWidget.vue'
 
 const props = defineProps<{
   register?: (client: ReturnType<typeof clientFor>, payload: StaffRegistrationPayload) => Promise<StaffRegistrationResult>
@@ -28,6 +29,8 @@ const saving = ref(false)
 const done = ref(false)
 const error = ref('')
 const fields = ref<Record<string, string>>({})
+const turnstileToken = ref('')
+const turnstile = ref<InstanceType<typeof TurnstileWidget> | null>(null)
 
 function fieldError(field: string): string {
   return fields.value[field] ?? ''
@@ -44,7 +47,9 @@ async function createAccount(): Promise<void> {
       password: form.password,
       passwordConfirm: form.passwordConfirm,
       terms: form.terms,
+      turnstileToken: turnstileToken.value || undefined,
     })
+    turnstile.value?.reset()
     if (!result.ok) {
       fields.value = result.fields
       error.value = result.failure.code === 'forbidden' ? t('registrationClosed') : t('validation')
@@ -97,6 +102,7 @@ async function createAccount(): Promise<void> {
           </span>
         </label>
         <span v-if="fieldError('terms')" class="text-sm text-destructive">{{ fieldError('terms') }}</span>
+        <TurnstileWidget ref="turnstile" action="register" @update:token="turnstileToken = $event" />
         <button type="submit" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" :disabled="saving" data-testid="registration-submit">
           {{ saving ? t('working') : t('registrationCreate') }}
         </button>

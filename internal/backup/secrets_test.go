@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,6 +63,76 @@ func TestBackupEncryptedTaxFieldsRoundTripAndWrongKeyRollback(t *testing.T) {
 	plain, err := payroll.DecryptTaxID(dest.EncryptionEnv(), restored.ID, p.GetString("contact"), p.GetString("tax_id_encrypted"))
 	if must(t, plain, err) != personalTaxID || p.GetString("contact") == profile.GetString("contact") {
 		t.Fatal("tax identity was not re-encrypted for the destination contact")
+	}
+}
+
+func TestRetentionInventoryMatchesLaravel(t *testing.T) {
+	if PruneKind != "backups:prune-expired" {
+		t.Fatalf("backup prune command = %q, want Laravel's backups:prune-expired", PruneKind)
+	}
+	if retention != 7*24*time.Hour {
+		t.Fatalf("backup retention = %s, want the queued exporter's seven days", retention)
+	}
+}
+
+func TestExpiredBackupRetentionKeepsRowAndDeletesArchive(t *testing.T) {
+	f := richCompany(t)
+	ops := NewOperations(f.app, testPolicy, "")
+	if err := os.MkdirAll(ops.dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldArchive := filepath.Join(ops.dir(), "bundle-expired")
+	if err := os.WriteFile(oldArchive, []byte("old customer ledger"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	liveArchive := filepath.Join(ops.dir(), "bundle-live")
+	if err := os.WriteFile(liveArchive, []byte("current customer ledger"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	expired := saveFixture(t, f.app, Collection, map[string]any{
+		"company": f.company.Id, "requester": f.owner.Id, "kind": "export", "state": "ready",
+		"archive": "bundle-expired", "archive_sha256": "abc", "expires_at": now.Add(-time.Hour),
+	})
+	live := saveFixture(t, f.app, Collection, map[string]any{
+		"company": f.company.Id, "requester": f.owner.Id, "kind": "export", "state": "ready",
+		"archive": "bundle-live", "archive_sha256": "def", "expires_at": now.Add(7 * 24 * time.Hour),
+	})
+	if err := ops.Prune(now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Laravel deletes the ZIP, clears the archive columns and marks the row
+	// Expired; the row itself stays as the request audit trail.
+	reloaded, err := f.app.FindRecordById(Collection, expired.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.GetString("state") != "expired" || reloaded.GetString("archive") != "" ||
+		reloaded.GetString("archive_sha256") != "" {
+		t.Fatalf("pruned backup row = %#v", reloaded)
+	}
+	if _, err := os.Stat(oldArchive); !os.IsNotExist(err) {
+		t.Fatalf("expired archive survived retention: %v", err)
+	}
+	untouched, err := f.app.FindRecordById(Collection, live.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if untouched.GetString("state") != "ready" || untouched.GetString("archive") != "bundle-live" {
+		t.Fatalf("unexpired backup changed: %#v", untouched)
+	}
+	if _, err := os.Stat(liveArchive); err != nil {
+		t.Fatalf("unexpired archive was removed: %v", err)
+	}
+
+	// A second sweep is idempotent and does not touch the kept row again.
+	if err := ops.Prune(now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.app.FindRecordById(Collection, expired.Id)
+	if err != nil || again.GetString("state") != "expired" {
+		t.Fatalf("repeat prune = %#v, err=%v", again, err)
 	}
 }
 

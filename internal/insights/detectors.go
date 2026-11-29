@@ -125,35 +125,30 @@ func (overdueReceivables) Detect(app core.App, company *core.Record, today time.
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if row.Count < 1 || row.Overdue < 10_000 || row.Oldest == "" {
+	if row.Count < 1 || row.Oldest == "" {
 		return nil, nil
 	}
-	var totalAR int64
-	if err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0)), 0)
-		FROM invoices
-		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
-		  AND total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) > 0
-	`).Bind(bind(company)).Row(&totalAR); err != nil {
+	// Laravel's detector takes overdue, 90+ and total AR from the aging
+	// summary, not a direct invoice sum: that folds each contact's GL
+	// reconciling amount into Current and keeps the total tied to the AR
+	// control account.
+	totals, err := reporting.OpenDocumentAgingTotals(context.Background(), app, company.Id, today.Format(time.DateOnly), true, true)
+	if err != nil {
 		return nil, err
 	}
-	var over90 int64
-	if err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0)), 0)
-		FROM invoices
-		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
-		  AND due_date < {:cutoff}
-		  AND total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) > 0
-	`).Bind(dbx.Params{"company": company.Id, "cutoff": today.AddDate(0, 0, -90).Format(time.DateOnly)}).Row(&over90); err != nil {
-		return nil, err
+	overdue := int64(totals.B1To30 + totals.B31To60 + totals.B61To90 + totals.B90Plus)
+	if overdue < 10_000 {
+		return nil, nil
 	}
+	over90 := int64(totals.B90Plus)
+	totalAR := int64(totals.Total)
 	oldest, _ := time.Parse(time.DateOnly, row.Oldest)
 	oldestDays := int(today.Sub(oldest).Hours() / 24)
 	score := 70
 	if over90 > 0 {
 		score += 10
 	}
-	if row.Overdue*100 > totalAR*25 {
+	if overdue*100 > totalAR*25 {
 		score += 10
 	}
 	memberDues := false
@@ -167,9 +162,9 @@ func (overdueReceivables) Detect(app core.App, company *core.Record, today time.
 		`).Bind(params).Row(&dues)
 		memberDues = dues*2 >= row.Count
 	}
-	headline := fmt.Sprintf("%d invoice is overdue — %s outstanding", row.Count, formatWhole(company, row.Overdue))
+	headline := fmt.Sprintf("%d invoice is overdue — %s outstanding", row.Count, formatWhole(company, overdue))
 	if row.Count != 1 {
-		headline = fmt.Sprintf("%d invoices are overdue — %s outstanding", row.Count, formatWhole(company, row.Overdue))
+		headline = fmt.Sprintf("%d invoices are overdue — %s outstanding", row.Count, formatWhole(company, overdue))
 	}
 	body := fmt.Sprintf("The oldest is %d days past due. A friendly payment reminder usually does the trick.", oldestDays)
 	if memberDues {
@@ -178,7 +173,7 @@ func (overdueReceivables) Detect(app core.App, company *core.Record, today time.
 	return []Candidate{{
 		Key: "overdue-receivables", Category: CategoryHygiene, Score: minInt(score, 90),
 		Facts: map[string]any{
-			"overdue_cents": row.Overdue, "overdue_display": formatWhole(company, row.Overdue),
+			"overdue_cents": overdue, "overdue_display": formatWhole(company, overdue),
 			"invoice_count": row.Count, "oldest_days_overdue": oldestDays,
 			"over90_cents": over90, "over90_display": formatWhole(company, over90),
 			"total_ar_cents": totalAR, "total_ar_display": formatWhole(company, totalAR),

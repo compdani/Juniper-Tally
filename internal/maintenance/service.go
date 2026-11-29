@@ -98,6 +98,9 @@ func (s *Service) Bind(additional ...jobs.Handler) error {
 		}
 		return e.Next()
 	})
+	if err := jobs.ObserveTerminalFailures(s.app, s.scheduledTaskFailed); err != nil {
+		return err
+	}
 	handlers := []jobs.Handler{
 		{Queue: jobs.Job, Kind: stripe.ApplyKind, Run: s.applyStripeEvent},
 		{Queue: jobs.Outbox, Kind: stripe.BrokenMailKind, Run: s.sendStripeBroken},

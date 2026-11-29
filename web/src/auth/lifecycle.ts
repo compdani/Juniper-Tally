@@ -37,8 +37,16 @@ export async function requestStaffVerification(client: PocketBase, email: string
   return requestEmail(email, (identity) => client.collection(STAFF_COLLECTION).requestVerification(identity))
 }
 
-export async function requestStaffPasswordReset(client: PocketBase, email: string): Promise<LifecycleResult> {
-  return requestEmail(email, (identity) => client.collection(STAFF_COLLECTION).requestPasswordReset(identity))
+export async function requestStaffPasswordReset(
+  client: PocketBase,
+  email: string,
+  turnstileToken = '',
+): Promise<LifecycleResult> {
+  return requestEmail(email, (identity) =>
+    client
+      .collection(STAFF_COLLECTION)
+      .requestPasswordReset(identity, turnstileToken ? { turnstileToken } : undefined),
+  )
 }
 
 export async function requestStaffEmailChange(client: PocketBase, email: string): Promise<LifecycleResult> {

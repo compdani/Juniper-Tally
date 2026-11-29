@@ -1542,3 +1542,7 @@ All three kinds of cheque print at the points of `config/cheque.php`; the tests 
 ### Onboarding, payroll pages, statement preview, override on every form (2026-11-29)
 
 See `migration/lane-notes/leftovers-f.md`. Its leftovers showed features with a table in the schema map that the port does not have (invoice payment requests, automatic customer credits, the company two-factor rule, the duplicate bill warning). `migration/laravel_column_audit.py` lists every Laravel column without a field of that name; a lane resolves each one.
+
+### QuickBooks replay in the job pool, Turnstile, mail, integrity (2026-11-29)
+
+Details and the review corrections (two ways around the challenge, a dropped content security policy) are in `migration/lane-notes/leftovers-d.md`. Auth change: with Turnstile configured, signup, invitation signup, staff login and password reset need its token, as in Laravel.

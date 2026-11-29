@@ -23,7 +23,35 @@ export interface QuickBooksStepResult {
   skipped?: boolean
   skipped_at?: string
   file_sha256?: string
+  status?: 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+  progress?: number
+  job_id?: string
+  message?: string
+  errors?: Diagnostic[]
+  warnings?: Diagnostic[]
   [key: string]: unknown
+}
+
+export type QuickBooksJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'canceled'
+
+/** Durable replay row polled by the wizard; result is the finished replay. */
+export interface QuickBooksJob {
+  id: string
+  run_id: string
+  kind: string
+  status: QuickBooksJobStatus
+  fencing_token: number
+  progress_total: number
+  progress_done: number
+  attempts: number
+  max_attempts: number
+  last_error?: string
+  result?: QuickBooksReplayResult
+  started_at?: string
+  completed_at?: string
+  canceled_at?: string
+  created: string
+  updated: string
 }
 
 /** Serialized run state from ledger.QuickBooksMigrationRun. */
@@ -235,6 +263,12 @@ export interface QuickBooksApi {
     mode: QuickBooksUploadMode,
     opts: GeneralLedgerUploadOptions,
   ): Promise<QuickBooksReplayResult>
+  startGeneralLedgerReplay(
+    slug: string,
+    opts: GeneralLedgerUploadOptions,
+  ): Promise<QuickBooksJob>
+  getReplayJob(slug: string, id: string): Promise<QuickBooksJob>
+  cancelReplayJob(slug: string, id: string): Promise<QuickBooksJob>
   uploadTrialBalance(
     slug: string,
     mode: QuickBooksUploadMode,
@@ -274,6 +308,21 @@ const API_PREFIX = '/api/lineledger/companies'
 
 function companyBase(slug: string): string {
   return `${API_PREFIX}/${encodeURIComponent(slug)}/import-from-quickbooks`
+}
+
+function generalLedgerForm(opts: GeneralLedgerUploadOptions): FormData {
+  const form = new FormData()
+  for (const file of opts.files) {
+    form.append('files', file)
+  }
+  if (opts.accountTypesFile) {
+    form.append('account_types_file', opts.accountTypesFile)
+  }
+  form.append('source_format', opts.sourceFormat ?? 'csv')
+  form.append('auto_create_accounts', opts.autoCreateAccounts ? '1' : '0')
+  form.append('link_contact_names', opts.linkContactNames === false ? '0' : '1')
+  form.append('reconstruct_documents', opts.reconstructDocuments ? '1' : '0')
+  return form
 }
 
 export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBooksApi {
@@ -381,21 +430,30 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
     },
 
     uploadGeneralLedger(slug, mode, opts) {
-      const form = new FormData()
-      for (const file of opts.files) {
-        form.append('files', file)
-      }
-      if (opts.accountTypesFile) {
-        form.append('account_types_file', opts.accountTypesFile)
-      }
-      form.append('source_format', opts.sourceFormat ?? 'csv')
-      form.append('auto_create_accounts', opts.autoCreateAccounts ? '1' : '0')
-      form.append('link_contact_names', opts.linkContactNames === false ? '0' : '1')
-      form.append('reconstruct_documents', opts.reconstructDocuments ? '1' : '0')
       return request<QuickBooksReplayResult>(`${companyBase(slug)}/general-ledger/${mode}`, {
         method: 'POST',
-        body: form,
+        body: generalLedgerForm(opts),
       })
+    },
+
+    startGeneralLedgerReplay(slug, opts) {
+      return request<QuickBooksJob>(`${companyBase(slug)}/general-ledger/commit`, {
+        method: 'POST',
+        body: generalLedgerForm(opts),
+      })
+    },
+
+    getReplayJob(slug, id) {
+      return request<QuickBooksJob>(
+        `${companyBase(slug)}/general-ledger/jobs/${encodeURIComponent(id)}`,
+      )
+    },
+
+    cancelReplayJob(slug, id) {
+      return request<QuickBooksJob>(
+        `${companyBase(slug)}/general-ledger/jobs/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST' },
+      )
     },
 
     uploadTrialBalance(slug, mode, conversionDate, file) {

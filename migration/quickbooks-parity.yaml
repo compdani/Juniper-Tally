@@ -317,10 +317,15 @@ cases:
     status: verified
     go_test: internal/ledger/quickbooks_replay_test.go#TestQuickBooksReplayJournalCSVMatchesGoldenOracle
   - id: history.queued_retry
-    expected: Persist transactional progress, resume across interruptions, and prevent duplicate posting when replay or a worker retries.
+    expected: Run the replay in the one durable worker pool, persist transactional progress, resume after a real lease expiry, and prevent duplicate posting when replay or a worker retries.
     stage: replay
     status: verified
-    go_test: internal/ledger/quickbooks_replay_test.go#TestQuickBooksReplayInterruptedResumeAndAuth
+    go_test: internal/ledger/quickbooks_worker_test.go#TestQuickBooksLargeImportProductionScaleAndInterruptedRetry
+  - id: history.queued_cancel
+    expected: Keep a queued replay from running, stop a running one before its next commit, leave the run and staged files restartable, and never leave a job running.
+    stage: replay
+    status: verified
+    go_test: internal/ledger/quickbooks_worker_test.go#TestQuickBooksRunningReplayCancelLeavesResumableState
   - id: history.status_and_lock
     expected: Keep valid partial commits, fail zero-success attempts with errors, accept clean duplicate-only replay, and reject replay into locked books.
     stage: replay

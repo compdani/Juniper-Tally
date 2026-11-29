@@ -34,6 +34,27 @@ type Lease struct {
 	now   func() time.Time
 }
 
+const failureObserverKey = "llTerminalFailureObserver"
+
+// TerminalFailure is called inside the same transaction that moves a durable
+// job to its terminal failed state. It is for operator alerting; a failure to
+// record the alert must not change the work outcome.
+type TerminalFailure func(tx core.App, work Work) error
+
+// ObserveTerminalFailures registers one process-wide observer for terminal job
+// failures. It is separate from Bind because an application has one worker pool
+// and one failure-alert path.
+func ObserveTerminalFailures(app core.App, observer TerminalFailure) error {
+	if app == nil || observer == nil {
+		return errors.New("durable failure observer requires an app and a callback")
+	}
+	if app.Store().Has(failureObserverKey) {
+		return errors.New("a durable failure observer is already registered")
+	}
+	app.Store().Set(failureObserverKey, observer)
+	return nil
+}
+
 func (l *Lease) Work() Work {
 	w := l.work
 	w.Payload = append(json.RawMessage(nil), w.Payload...)
@@ -174,6 +195,29 @@ func (l *Lease) withRecord(fn func(core.App, *core.Record, time.Time) error) err
 	})
 }
 
+// Check verifies inside the caller's write transaction that this lease still
+// owns the work row. Long handlers use it before each commit so a worker whose
+// lease expired or was replaced cannot keep writing.
+func (l *Lease) Check(tx core.App) error {
+	if tx == nil {
+		return ErrLeaseLost
+	}
+	rec, err := tx.FindRecordById(string(l.queue), l.id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	now := l.now().UTC()
+	if rec.GetString(l.queue.stateField()) != l.queue.active() ||
+		rec.GetString("lease_token") != l.token ||
+		!rec.GetDateTime("lease_deadline").Time().After(now) {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
 // Transaction runs an idempotent business mutation while this lease owns the
 // write transaction. Keep provider calls outside the callback.
 func (l *Lease) Transaction(fn func(core.App) error) error {
@@ -268,7 +312,17 @@ func (l *Lease) finish(workErr error) error {
 		if err := closeRun(tx, l.token, now, runState, reason); err != nil {
 			return err
 		}
-		return saveState(tx, rec, l.queue, state, reason, now)
+		if err := saveState(tx, rec, l.queue, state, reason, now); err != nil {
+			return err
+		}
+		if state == "failed" && l.queue == Job {
+			if observer, ok := l.app.Store().Get(failureObserverKey).(TerminalFailure); ok {
+				if err := observer(tx, l.work); err != nil {
+					l.app.Logger().Error("durable failure observer failed", "kind", l.work.Kind, "error", err)
+				}
+			}
+		}
+		return nil
 	})
 }
 

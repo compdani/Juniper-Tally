@@ -35,6 +35,7 @@ export interface InvitationRegistrationPayload {
   password: string
   passwordConfirm: string
   terms: boolean
+  turnstileToken?: string
 }
 
 export class InvitationApiError extends Error {
@@ -117,6 +118,7 @@ export function createInvitationApi(options: InvitationApiOptions = {}): Invitat
             password: payload.password,
             password_confirm: payload.passwordConfirm,
             terms: payload.terms,
+            ...(payload.turnstileToken ? { turnstileToken: payload.turnstileToken } : {}),
           } as unknown as BodyInit,
         },
       )

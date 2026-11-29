@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
@@ -12,6 +12,7 @@ import {
   type AccountSummary,
   type QuickBooksApi,
   type QuickBooksChartResult,
+  type QuickBooksJob,
   type QuickBooksMode,
   type QuickBooksReplayResult,
   type QuickBooksRun,
@@ -77,6 +78,13 @@ const statusText = ref('')
 const abandonConfirm = ref(false)
 const rollbackConfirm = ref(false)
 const lockAtHistoryStart = ref(false)
+const replayJob = ref<QuickBooksJob | null>(null)
+const replayJobId = ref('')
+let replayTimer = 0
+
+const replayRunning = computed(
+  () => replayJob.value?.status === 'queued' || replayJob.value?.status === 'running',
+)
 
 const setup = reactive({
   mode: 'opening_balance' as QuickBooksMode,
@@ -233,11 +241,135 @@ async function load(): Promise<void> {
         step: stepLabel(currentStepKey(loaded)),
       })
     }
+    resumeReplay(loaded)
   } catch (err) {
     loadError.value = describe(err)
   } finally {
     loading.value = false
   }
+}
+
+/** Resume polling after a reload from the run's stored general-ledger step. */
+function resumeReplay(loaded: QuickBooksRun): void {
+  const step = loaded.step_results?.general_ledger
+  const jobID = typeof step?.job_id === 'string' ? step.job_id : ''
+  if (!jobID) {
+    return
+  }
+  if (step?.status === 'queued' || step?.status === 'running') {
+    replayJobId.value = jobID
+    statusText.value = t('quickbooksReplayProgress', {
+      done: typeof step.progress === 'number' ? step.progress : 0,
+      total: '…',
+    })
+    scheduleReplayPoll(0)
+    return
+  }
+  if (step?.status === 'failed' && typeof step.message === 'string') {
+    errorText.value = step.message
+  }
+}
+
+function stopReplayPoll(): void {
+  if (replayTimer) {
+    window.clearTimeout(replayTimer)
+    replayTimer = 0
+  }
+}
+
+function scheduleReplayPoll(delay = 1500): void {
+  stopReplayPoll()
+  if (!replayJobId.value) {
+    return
+  }
+  replayTimer = window.setTimeout(() => {
+    void pollReplay()
+  }, delay)
+}
+
+async function pollReplay(): Promise<void> {
+  const id = replayJobId.value
+  if (!id) {
+    return
+  }
+  try {
+    const job = await api.getReplayJob(slug.value, id)
+    replayJob.value = job
+    if (job.status === 'queued' || job.status === 'running') {
+      statusText.value = t('quickbooksReplayProgress', {
+        done: job.progress_done,
+        total: job.progress_total || '…',
+      })
+      scheduleReplayPoll()
+      return
+    }
+    stopReplayPoll()
+    const state = uiFor('general_ledger')
+    if (job.status === 'completed') {
+      if (job.result) {
+        state.committed = normalizePreview(job.result)
+      }
+      await refreshRun()
+      statusText.value = t('quickbooksCommitted', { step: stepLabel('general_ledger') })
+    } else if (job.status === 'failed') {
+      errorText.value = job.last_error || t('quickbooksReplayFailed')
+      await refreshRun()
+    } else {
+      statusText.value = t('quickbooksReplayCanceled')
+      state.committed = null
+      state.preview = null
+      await refreshRun()
+    }
+  } catch (err) {
+    stopReplayPoll()
+    errorText.value = describe(err)
+  }
+}
+
+async function refreshRun(): Promise<void> {
+  const next = await api.startOrResumeRun(slug.value)
+  run.value = next
+  seedSetup(next)
+}
+
+async function cancelReplay(): Promise<void> {
+  const id = replayJobId.value
+  if (!id) {
+    return
+  }
+  try {
+    replayJob.value = await api.cancelReplayJob(slug.value, id)
+    stopReplayPoll()
+    statusText.value = t('quickbooksReplayCanceled')
+    const state = uiFor('general_ledger')
+    state.committed = null
+    state.preview = null
+    await refreshRun()
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
+async function startReplay(): Promise<void> {
+  const state = uiFor('general_ledger')
+  const first = state.files[0]
+  if (!first) {
+    throw new QuickBooksApiError(0, t('quickbooksFileRequired'))
+  }
+  stopReplayPoll()
+  replayJob.value = null
+  const job = await api.startGeneralLedgerReplay(slug.value, {
+    files: state.files,
+    accountTypesFile: state.accountTypesFile,
+    sourceFormat: setup.sourceFormat,
+    autoCreateAccounts: setup.autoCreateAccounts,
+    linkContactNames: setup.linkContactNames,
+    reconstructDocuments: setup.reconstructDocuments,
+  })
+  replayJobId.value = job.id
+  replayJob.value = job
+  statusText.value = t('quickbooksReplayProgress', { done: 0, total: '…' })
+  scheduleReplayPoll(0)
 }
 
 async function selectStep(step: string): Promise<void> {
@@ -406,6 +538,10 @@ async function upload(mode: 'preview' | 'commit'): Promise<void> {
     return
   }
   await perform(async () => {
+    if (mode === 'commit' && step === 'general_ledger') {
+      await startReplay()
+      return
+    }
     const result = normalizePreview(await uploadResult(step, mode))
     state.preview = result
     if (mode === 'commit') {
@@ -482,6 +618,7 @@ function candidateLabel(account: AccountSummary): string {
 }
 
 onMounted(load)
+onBeforeUnmount(stopReplayPoll)
 </script>
 
 <template>
@@ -859,6 +996,31 @@ onMounted(load)
               {{ t('quickbooksFirstFileNote', { count: currentUi.files.length }) }}
             </p>
 
+            <div
+              v-if="active === 'general_ledger' && (replayRunning || replayJob?.status === 'failed')"
+              class="rounded-md border border-border bg-muted px-3 py-3 text-sm"
+              data-testid="replay-panel"
+            >
+              <p v-if="replayRunning" class="font-medium">
+                {{ t('quickbooksReplayProgress', {
+                  done: replayJob?.progress_done ?? 0,
+                  total: replayJob?.progress_total || '…',
+                }) }}
+              </p>
+              <p v-else class="font-medium text-destructive">
+                {{ replayJob?.last_error || t('quickbooksReplayFailed') }}
+              </p>
+              <button
+                v-if="replayRunning"
+                type="button"
+                data-testid="replay-cancel"
+                class="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+                @click="cancelReplay"
+              >
+                {{ t('quickbooksReplayCancel') }}
+              </button>
+            </div>
+
             <div class="flex flex-wrap gap-2">
               <button
                 type="submit"
@@ -872,7 +1034,7 @@ onMounted(load)
                 type="button"
                 data-testid="commit"
                 class="inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-medium text-primary disabled:opacity-60"
-                :disabled="busy || !canUpload"
+                :disabled="busy || !canUpload || replayRunning"
                 @click="commitUpload"
               >
                 {{ t('quickbooksCommit') }}

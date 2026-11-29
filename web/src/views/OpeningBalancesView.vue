@@ -311,6 +311,16 @@ function removeItem(item: Item) {
         </form>
         <div class="grid gap-3 sm:grid-cols-3">
           <div class="rounded-md border p-3">
+            <h2 class="font-semibold">Draft trial balance</h2>
+            <p>Targets debit {{ formatCents(total('debit_cents')) }}</p>
+            <p>Targets credit {{ formatCents(total('credit_cents')) }}</p>
+            <p>Imbalance {{ formatCents(total('debit_cents') - total('credit_cents')) }}</p>
+          </div>
+          <div class="rounded-md border p-3">
+            <h2 class="font-semibold">Unexplained balance</h2>
+            <p>{{ formatCents(equity ? equity.actual_cents - equity.debit_cents + equity.credit_cents : 0) }}</p>
+          </div>
+          <div class="rounded-md border p-3">
             <h2 class="font-semibold">Receivables</h2>
             <p>Target {{ formatCents(controlValue('accounts_receivable', false)) }}</p>
             <p>Opening detail {{ formatCents(workspace.receivables_detail_cents) }}</p>

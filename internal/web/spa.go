@@ -24,6 +24,7 @@ var staticAssetPrefixes = []string{"assets", "static", "fonts"}
 
 type spaHandler struct {
 	fsys fs.FS
+	csp  string
 }
 
 // NewSPAHandler builds a strict single-page-application handler from an
@@ -31,6 +32,13 @@ type spaHandler struct {
 // extensionless GET/HEAD paths receive index.html; API, operator, and static
 // asset paths never do.
 func NewSPAHandler(fsys fs.FS) (http.Handler, error) {
+	return NewSPAHandlerWithCSP(fsys, "")
+}
+
+// NewSPAHandlerWithCSP is NewSPAHandler plus a Content-Security-Policy header
+// on the application shell. The CSP is supplied by the server so optional
+// integrations such as Turnstile can appear in it only when configured.
+func NewSPAHandlerWithCSP(fsys fs.FS, csp string) (http.Handler, error) {
 	if fsys == nil {
 		return nil, errors.New("web: nil SPA filesystem")
 	}
@@ -43,7 +51,7 @@ func NewSPAHandler(fsys fs.FS) (http.Handler, error) {
 		return nil, errors.New("web: SPA index is not a regular file")
 	}
 
-	return &spaHandler{fsys: fsys}, nil
+	return &spaHandler{fsys: fsys, csp: strings.TrimSpace(csp)}, nil
 }
 
 func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +152,9 @@ func (h *spaHandler) writeFile(w http.ResponseWriter, r *http.Request, name stri
 	defer f.Close()
 
 	w.Header().Set("Cache-Control", cacheControl(name))
+	if h.csp != "" && (name == indexFile || strings.HasSuffix(strings.ToLower(name), ".html")) {
+		w.Header().Set("Content-Security-Policy", h.csp)
+	}
 
 	if seeker, ok := f.(io.ReadSeeker); ok {
 		http.ServeContent(w, r, name, info.ModTime(), seeker)

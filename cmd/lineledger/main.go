@@ -27,6 +27,7 @@ import (
 	"github.com/compdani/lineledger/internal/maintenance"
 	"github.com/compdani/lineledger/internal/mcp"
 	"github.com/compdani/lineledger/internal/ops"
+	"github.com/compdani/lineledger/internal/project"
 	"github.com/compdani/lineledger/internal/proof"
 	"github.com/compdani/lineledger/internal/scheduler"
 	"github.com/compdani/lineledger/internal/stripe"
@@ -50,7 +51,13 @@ func run() error {
 	app := pocketbase.NewWithConfig(pocketbase.Config{})
 	scheduler.BindClock(app)
 	app.RootCmd.Version = buildVersion
-	auth.Register(app)
+	turnstile := auth.TurnstileFromEnv()
+	auth.RegisterWithOptions(app, auth.Options{
+		Turnstile:              turnstile,
+		RequireLegalAcceptance: true,
+		LegalTermsVersion:      project.TermsVersion,
+		LegalPrivacyVersion:    project.PrivacyVersion,
+	})
 	policy := access.New()
 	policy.Register(app)
 	editlock.Register(app, policy)
@@ -84,7 +91,9 @@ func run() error {
 	})
 	maintenanceService.ExtraHandlers = adminService.Hooks()
 	insightService := insights.New(app)
-	if err := maintenanceService.Bind(append(backupOperations.Handlers(), insightService.Handlers()...)...); err != nil {
+	handlers := append(backupOperations.Handlers(), insightService.Handlers()...)
+	handlers = append(handlers, journals.QuickBooksHandlers()...)
+	if err := maintenanceService.Bind(handlers...); err != nil {
 		return err
 	}
 	maintenance.RegisterOperatorCommands(app, maintenanceService)
@@ -168,6 +177,7 @@ func run() error {
 				web.DataVersionCheck(se.App, migrations.IdentityDataVersion))...),
 		)
 		web.RegisterCSPReportRoutes(se.Router)
+		web.RegisterPublicConfigRoutes(se.Router, turnstile)
 		insights.RegisterRoutes(se.Router, policy, insightService)
 		proof.RegisterRoutes(se.Router, policy)
 		maintenanceService.RegisterRoutes(se.Router)
@@ -222,7 +232,7 @@ func run() error {
 				"No built web assets found; serving APIs only.",
 				"webDir", webDir,
 			)
-		} else if err := web.RegisterSPA(se.Router, assets, stripeConnect, backupDownload); err != nil {
+		} else if err := web.RegisterSPAWithCSP(se.Router, assets, web.ContentSecurityPolicy(turnstile), stripeConnect, backupDownload); err != nil {
 			return fmt.Errorf("register SPA routes: %w", err)
 		}
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	"github.com/spf13/cobra"
@@ -101,6 +102,16 @@ func verifyUpgradeIntegrity(command *cobra.Command, app core.App, companyID stri
 		report, err := ledger.CheckIntegrity(command.Context(), app, company.Id)
 		if err != nil {
 			return err
+		}
+		auditReport, err := audit.Verify(app, company.Id)
+		if err != nil {
+			return err
+		}
+		if !auditReport.OK {
+			report.Issues = append([]ledger.IntegrityIssue{{
+				Code:    ledger.IssueAuditHashChain,
+				Message: "Audit hash chain failed verification (run `audit:verify " + company.Id + " --full` for detail).",
+			}}, report.Issues...)
 		}
 		if !report.OK {
 			failures++

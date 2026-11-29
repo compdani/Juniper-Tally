@@ -9,6 +9,7 @@ import {
   type ControlAccountsState,
   type QuickBooksApi,
   type QuickBooksChartResult,
+  type QuickBooksJob,
   type QuickBooksReplayResult,
   type QuickBooksRun,
   type QuickBooksSetupPayload,
@@ -93,6 +94,23 @@ const REPLAY_PREVIEW: QuickBooksReplayResult = {
   },
 }
 
+function job(id: string, status: QuickBooksJob['status'], done = 0, total = 0): QuickBooksJob {
+  return {
+    id,
+    run_id: 'run-1',
+    kind: 'quickbooks_full_history_replay',
+    status,
+    fencing_token: 0,
+    progress_total: total,
+    progress_done: done,
+    attempts: status === 'queued' ? 0 : 1,
+    max_attempts: 3,
+    last_error: '',
+    created: '2026-01-01T00:00:00Z',
+    updated: '2026-01-01T00:00:00Z',
+  }
+}
+
 function account(id: number, code: string, name: string, subtype: string) {
   return {
     id,
@@ -144,6 +162,7 @@ interface FakeOptions {
   chart?: QuickBooksChartResult
   replay?: QuickBooksReplayResult
   control?: ControlAccountsState
+  replayJobs?: QuickBooksJob[]
 }
 
 function makeFakeApi(options: FakeOptions = {}) {
@@ -151,6 +170,14 @@ function makeFakeApi(options: FakeOptions = {}) {
   const chart = options.chart ?? CHART_PREVIEW
   const replay = options.replay ?? REPLAY_PREVIEW
   const control = options.control ?? controlState()
+  const replayJobs = [...(options.replayJobs ?? [])]
+  let replayJobIndex = 0
+  function nextReplayJob(): QuickBooksJob {
+    const index = Math.min(replayJobIndex, replayJobs.length - 1)
+    const next = replayJobs[index]
+    replayJobIndex++
+    return clone(next ?? job('job-1', 'completed'))
+  }
 
   function commit(step: string): QuickBooksRun {
     state = {
@@ -254,6 +281,15 @@ function makeFakeApi(options: FakeOptions = {}) {
       }
       return clone(replay)
     }),
+
+    startGeneralLedgerReplay: vi.fn(async () => {
+      commit('general_ledger')
+      return nextReplayJob()
+    }),
+
+    getReplayJob: vi.fn(async () => nextReplayJob()),
+
+    cancelReplayJob: vi.fn(async () => clone(job('job-1', 'canceled'))),
 
     uploadTrialBalance: vi.fn(async () => ({
       is_dry_run: true,
@@ -529,6 +565,55 @@ describe('QuickBooksImportView', () => {
       'Preview shows the first selected file only.',
     )
     expect(wrapper.get('[data-testid="preview-panel"]').text()).toContain('Transactions')
+  })
+
+  it('starts, polls and cancels a general-ledger replay job', async () => {
+    const completedResult = { ...REPLAY_PREVIEW, is_dry_run: false }
+    const fake = makeFakeApi({
+      run: { mode: 'full_history', current_step: 6 },
+      replayJobs: [
+        job('job-9', 'queued', 0, 10),
+        job('job-9', 'running', 4, 10),
+        { ...job('job-9', 'completed', 10, 10), result: completedResult },
+      ],
+    })
+    const { wrapper } = await mountView(fake.api, '/acme/import-from-quickbooks?mode=full_history')
+    await selectFiles(wrapper.get<HTMLInputElement>('#upload-file'), [
+      new File(['a'], 'jan.csv', { type: 'text/csv' }),
+    ])
+
+    await wrapper.get('[data-testid="commit"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.startGeneralLedgerReplay).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="replay-panel"]').text()).toContain('of 10')
+
+    expect(fake.api.getReplayJob).toHaveBeenCalledWith('acme', 'job-9')
+    expect(wrapper.get('[data-testid="replay-panel"]').text()).toContain('4 of 10')
+    expect(wrapper.find('[data-testid="replay-cancel"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="replay-cancel"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.cancelReplayJob).toHaveBeenCalledWith('acme', 'job-9')
+    expect(wrapper.text()).toContain('Replay canceled')
+  })
+
+  it('resumes polling a replay after a page reload', async () => {
+    const completedResult = { ...REPLAY_PREVIEW, is_dry_run: false }
+    const fake = makeFakeApi({
+      run: {
+        mode: 'full_history',
+        current_step: 6,
+        step_results: { general_ledger: { status: 'running', job_id: 'job-7', progress: 3 } },
+      },
+      replayJobs: [{ ...job('job-7', 'completed', 10, 10), result: completedResult }],
+    })
+    const { wrapper } = await mountView(fake.api, '/acme/import-from-quickbooks?mode=full_history')
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await flushPromises()
+    expect(fake.api.getReplayJob).toHaveBeenCalledWith('acme', 'job-7')
+    expect(wrapper.text()).toContain('General ledger committed.')
+    expect(wrapper.find('[data-testid="replay-panel"]').exists()).toBe(false)
   })
 
   it('finalizes full history open by default and locks only when asked', async () => {

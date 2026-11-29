@@ -65,6 +65,40 @@ func TestAuditVerifyCommandReportsTheChain(t *testing.T) {
 	}
 }
 
+func TestIntegrityCheckIncludesTheAuditHashChain(t *testing.T) {
+	app, company := operatorTestApp(t)
+	if err := app.RunInTransaction(func(tx core.App) error {
+		return audit.Append(tx, audit.Event{
+			CompanyID: company.Id, ActorCollection: "users", ActorID: "fixture",
+			Action: "account.created", ResourceType: "account", ResourceID: "fixture-account",
+			OccurredAt: time.Now().UTC(), Payload: map[string]any{"code": "1000"},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// This app is disposable; lift the append-only trigger only to forge the
+	// tamper an operator would otherwise need database access to perform.
+	if _, err := app.DB().NewQuery("DROP TRIGGER IF EXISTS " + audit.TriggerNoUpdate).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DB().NewQuery(
+		"UPDATE ll_audit_rows SET payload = '{\"code\":\"9999\"}' WHERE company = {:company}",
+	).Bind(map[string]any{"company": company.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	command := newIntegrityCheckCommand(app)
+	var output, diagnostics bytes.Buffer
+	command.SetOut(&output)
+	command.SetErr(&diagnostics)
+	command.SetArgs([]string{company.GetString("slug"), "--no-alert"})
+	if err := command.Execute(); err == nil {
+		t.Fatal("tampered audit chain did not fail integrity:check")
+	}
+	if !strings.Contains(diagnostics.String(), "Audit hash chain failed verification") {
+		t.Fatalf("integrity diagnostics = %q", diagnostics.String())
+	}
+}
+
 func TestIntegrityCheckFixRepairsBalanceCache(t *testing.T) {
 	app, company := operatorTestApp(t)
 	accounts, err := app.FindCollectionByNameOrId(ledger.CollectionAccounts)

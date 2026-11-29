@@ -51,7 +51,7 @@ func (s *Service) sendStripeBroken(ctx context.Context, lease *jobs.Lease) error
 	if err != nil {
 		return err
 	}
-	link := strings.TrimRight(s.app.Settings().Meta.AppURL, "/") + "/" + url.PathEscape(owner.Slug) + "/settings/company"
+	link := strings.TrimRight(s.app.Settings().Meta.AppURL, "/") + "/settings/companies/" + url.PathEscape(owner.Slug)
 	return s.deliverMail(ctx, lease, mailDelivery{
 		To:      []string{owner.Email},
 		Subject: "Action needed: reconnect Stripe to keep accepting card payments",

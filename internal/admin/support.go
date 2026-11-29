@@ -367,9 +367,9 @@ func (s *Service) notifyAdmins(tx core.App, ticket *core.Record, messageID strin
 	if err != nil {
 		return err
 	}
-	subject := "New reply on ticket — " + ticket.GetString("subject")
+	subject := fmt.Sprintf("New reply on ticket #%s — %s", ticket.Id, ticket.GetString("subject"))
 	if isNew {
-		subject = "New support ticket (" + supportTypes[ticket.GetString("type")] + ")"
+		subject = fmt.Sprintf("New support ticket #%s (%s)", ticket.Id, supportTypes[ticket.GetString("type")])
 	}
 	text := fmt.Sprintf("Ticket: %s\nFrom: %s <%s>\n\n", ticket.GetString("subject"), owner.GetString("name"), owner.Email())
 	message, err := tx.FindRecordById(CollectionSupportMessages, messageID)

@@ -12,6 +12,7 @@ import { completeStaffSignIn, resendStaffOtp, startStaffSignIn } from '@/auth/st
 import type { AuthFailure, Me, StaffChallenge } from '@/auth/types'
 import Notice from '@/components/Notice.vue'
 import AuthLayout from '@/components/AuthLayout.vue'
+import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import { formatRemaining } from '@/format'
 import { failureMessageKey } from '@/i18n/failure'
 import { consentRequest } from '@/oauth/api'
@@ -31,6 +32,8 @@ const info = ref('')
 const challenge = ref<StaffChallenge | null>(null)
 const now = ref(Date.now())
 const codeInput = ref<HTMLInputElement | null>(null)
+const turnstileToken = ref('')
+const turnstile = ref<InstanceType<typeof TurnstileWidget> | null>(null)
 let timer = 0
 
 const notice = computed(() => (route.query.notice === 'unavailable' ? t('forbidden') : ''))
@@ -72,8 +75,9 @@ async function onPassword(): Promise<void> {
   failure.value = null
   info.value = ''
   pending.value = true
-  const result = await startStaffSignIn(client, email.value, password.value)
+  const result = await startStaffSignIn(client, email.value, password.value, Date.now(), turnstileToken.value)
   pending.value = false
+  turnstile.value?.reset()
   if (!result.ok) {
     failure.value = result.failure
     if (result.challenge?.mfaId) {
@@ -225,6 +229,7 @@ onBeforeUnmount(stopTimer)
           data-test="staff-login-password"
         />
       </div>
+      <TurnstileWidget ref="turnstile" action="login" @update:token="turnstileToken = $event" />
       <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending" data-test="staff-login-submit">
         {{ pending ? t('working') : t('signIn') }}
       </button>

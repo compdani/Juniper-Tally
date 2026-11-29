@@ -222,6 +222,33 @@ describe('QuickBooks API client', () => {
     expect(form.get('reconstruct_documents')).toBe('0')
   })
 
+  it('starts, polls and cancels the durable replay job', async () => {
+    const job = { id: 'job-1', status: 'queued', progress_done: 0, progress_total: 10 }
+    const { api, calls } = client((call) => {
+      if (call.url.endsWith('/cancel')) {
+        return jsonResponse({ ...job, status: 'canceled' })
+      }
+      if (call.url.endsWith('/jobs/job-1')) {
+        return jsonResponse({ ...job, status: 'running', progress_done: 4, progress_total: 10 })
+      }
+      return jsonResponse(job, 202)
+    })
+
+    await api.startGeneralLedgerReplay('acme', {
+      files: [new File(['a'], 'jan.csv', { type: 'text/csv' })],
+    })
+    expect(calls[0].url).toBe(`${BASE}/general-ledger/commit`)
+    expect(calls[0].method).toBe('POST')
+
+    await expect(api.getReplayJob('acme', 'job-1')).resolves.toMatchObject({ status: 'running', progress_done: 4 })
+    expect(calls[1].url).toBe(`${BASE}/general-ledger/jobs/job-1`)
+    expect(calls[1].method).toBe('GET')
+
+    await expect(api.cancelReplayJob('acme', 'job-1')).resolves.toMatchObject({ status: 'canceled' })
+    expect(calls[2].url).toBe(`${BASE}/general-ledger/jobs/job-1/cancel`)
+    expect(calls[2].method).toBe('POST')
+  })
+
   it('uploads a trial balance with its conversion date', async () => {
     const { api, calls } = client(() => jsonResponse({ is_dry_run: true, preview_rows: [], errors: [] }))
 

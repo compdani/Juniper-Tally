@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -26,6 +28,45 @@ type Alert struct {
 	Check       string    `json:"check,omitempty"`
 	WindowStart time.Time `json:"window_start,omitempty"`
 	WindowEnd   time.Time `json:"window_end,omitempty"`
+	// MaxAttempts matches Laravel's queue rule for this message. Infrastructure
+	// alarms are sent inline there and must not retry through a broken queue.
+	MaxAttempts int `json:"max_attempts,omitempty"`
+}
+
+// scheduledTaskFailed is Laravel's SchedulerFailureAlert::for(): a cron-style
+// durable schedule that reaches terminal failure emails ops immediately and
+// does not retry, because the queue may be part of the failure.
+func (s *Service) scheduledTaskFailed(tx core.App, work jobs.Work) error {
+	if !strings.HasPrefix(work.DedupeKey, "cron:") {
+		return nil
+	}
+	command := strings.Replace(work.Kind, ".", ":", 1)
+	recipients, err := s.alertRecipients(s.OpsAlertEmail)
+	if err != nil {
+		return err
+	}
+	subject := "LineLedger: scheduled task failed — " + command
+	text := "The scheduled command `" + command + "` did not complete successfully.\n\n" +
+		"Check the scheduler and worker on the app server."
+	for _, recipient := range recipients {
+		item := Alert{
+			Recipient:     recipient.Email,
+			Subject:       subject,
+			Text:          text,
+			SiteAdminOnly: recipient.SiteAdmin,
+			MaxAttempts:   1,
+		}
+		if _, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
+			CompanyID:   work.CompanyID,
+			Kind:        OperatorMailKind,
+			DedupeKey:   "scheduled-task-failed:" + work.ID + "-" + strconv.Itoa(work.Attempt) + ":email:" + hashEmail(recipient.Email),
+			Payload:     item,
+			MaxAttempts: 1,
+		}); err != nil && !errors.Is(err, jobs.ErrDedupeConflict) {
+			return err
+		}
+	}
+	return nil
 }
 
 // SendAlertMail exposes the outbox SMTP delivery path to the support desk so
@@ -46,16 +87,19 @@ func (s *Service) alert(lease *jobs.Lease, payload Alert) error {
 		item.SiteAdminOnly = recipient.SiteAdmin
 		if err := lease.Transaction(func(tx core.App) error {
 			_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
-				Kind:      OperatorMailKind,
-				DedupeKey: alertDedupeKey(lease.Work().DedupeKey, recipient.Email),
-				Payload:   item,
+				Kind:        OperatorMailKind,
+				DedupeKey:   alertDedupeKey(lease.Work().DedupeKey, recipient.Email),
+				Payload:     item,
+				MaxAttempts: item.MaxAttempts,
 			})
 			return err
 		}); err != nil && !errors.Is(err, jobs.ErrDedupeConflict) {
 			return err
 		}
 	}
-	return jobs.ErrPermanent
+	// The alert itself is now durable; completing this fan-out job is success,
+	// not a failure (a failure would also trip the scheduled-task alarm).
+	return nil
 }
 
 type alertRecipient struct {
@@ -112,9 +156,10 @@ func (s *Service) checkRates(ctx context.Context, lease *jobs.Lease) error {
 		return err
 	}
 	return s.alert(lease, Alert{
-		Recipient: s.FXAlertEmail,
-		Subject:   "LineLedger: exchange rates are stale",
-		Text:      report.Reason,
+		Recipient:   s.FXAlertEmail,
+		Subject:     "LineLedger: exchange rates are stale",
+		Text:        report.Reason + "\n\nView FX health: " + strings.TrimRight(s.app.Settings().Meta.AppURL, "/") + "/health/fx",
+		MaxAttempts: 1,
 	})
 }
 
@@ -133,6 +178,7 @@ func (s *Service) scanFailedJobs(ctx context.Context, lease *jobs.Lease) error {
 		Text: fmt.Sprintf("%d jobs or outbound deliveries reached terminal failure in the window ending %s.",
 			total, window.Start.Format(time.RFC3339)),
 		Check: "failed_jobs", WindowStart: window.Start.Add(-s.FailedJobsWindow), WindowEnd: window.Start,
+		MaxAttempts: 1,
 	})
 }
 
@@ -188,6 +234,7 @@ func (s *Service) scanSecurity(ctx context.Context, lease *jobs.Lease) error {
 			"Window ending %s. Failed-login IP groups %d, attempted-address groups %d, lockouts %d, key revocations %d, role escalations %d.",
 			window.Start.Format(time.RFC3339), result.IPSpikes, result.EmailSpikes, result.Lockouts, result.Revocations, result.Escalations),
 		Check: "security", WindowStart: window.Start.Add(-s.SecurityWindow), WindowEnd: window.Start,
+		MaxAttempts: 1,
 	})
 }
 
@@ -281,6 +328,9 @@ func (s *Service) RunFailedJobsMonitor(ctx context.Context, at time.Time, window
 }
 
 func (s *Service) enqueueManualAlert(payload Alert, kind string, start time.Time) error {
+	if payload.MaxAttempts <= 0 {
+		payload.MaxAttempts = 1
+	}
 	recipients, err := s.alertRecipients(payload.Recipient)
 	if err != nil {
 		return err
@@ -291,9 +341,10 @@ func (s *Service) enqueueManualAlert(payload Alert, kind string, start time.Time
 			item.Recipient = recipient.Email
 			item.SiteAdminOnly = recipient.SiteAdmin
 			_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
-				Kind:      OperatorMailKind,
-				DedupeKey: kind + ":" + start.Format(time.RFC3339) + ":email:" + hashEmail(recipient.Email),
-				Payload:   item,
+				Kind:        OperatorMailKind,
+				DedupeKey:   kind + ":" + start.Format(time.RFC3339) + ":email:" + hashEmail(recipient.Email),
+				Payload:     item,
+				MaxAttempts: item.MaxAttempts,
 			})
 			if err != nil && !errors.Is(err, jobs.ErrDedupeConflict) {
 				return err

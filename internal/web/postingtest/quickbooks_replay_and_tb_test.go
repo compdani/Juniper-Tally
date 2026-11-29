@@ -2,6 +2,7 @@ package postingtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -37,7 +39,9 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := ledger.NewService(app, policy)
+	web.RegisterQuickBooksWizard(router, policy, service)
 	web.RegisterQuickBooksReplay(router, policy, service)
+	web.RegisterQuickBooksJobs(router, policy, service)
 	web.RegisterQuickBooksTrialBalance(router, policy, service)
 	mux, err := router.BuildMux()
 	if err != nil {
@@ -179,6 +183,13 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 	}
 
 	const glBase = web.APIPrefix + "/companies/qb-replay-http/import-from-quickbooks/general-ledger/"
+	req := httptest.NewRequest(http.MethodGet, web.APIPrefix+"/companies/qb-replay-http/import-from-quickbooks/run?mode=full_history", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res = httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("start full-history run: %d %s", res.Code, res.Body)
+	}
 	iifAcc := fixture("full-history-iif", "accounts.iif")
 	iif2024 := fixture("full-history-iif", "transactions-2024.iif")
 	iif2025 := fixture("full-history-iif", "transactions-2025.iif")
@@ -193,9 +204,31 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 		{"files", "accounts.iif", iifAcc},
 		{"files", "transactions-2024.iif", iif2024},
 		{"files", "transactions-2025.iif", iif2025},
-	}, http.StatusOK)
+	}, http.StatusAccepted)
+	var queued ledger.QuickBooksJobView
+	if err := json.Unmarshal(res.Body.Bytes(), &queued); err != nil || queued.Status != ledger.JobStatusQueued {
+		t.Fatalf("IIF HTTP enqueue = %+v, err=%v", queued, err)
+	}
+	found, err := jobs.RunOne(context.Background(), app, service.QuickBooksHandlers()[0])
+	if err != nil || !found {
+		t.Fatalf("IIF durable replay: found=%v err=%v", found, err)
+	}
 	var glRes ledger.QuickBooksReplayResult
-	if err := json.Unmarshal(res.Body.Bytes(), &glRes); err != nil {
+	getReq := httptest.NewRequest(http.MethodGet, glBase+"jobs/"+queued.ID, nil)
+	getReq.Header.Set("Authorization", "Bearer "+token)
+	getRes := httptest.NewRecorder()
+	mux.ServeHTTP(getRes, getReq)
+	if getRes.Code != http.StatusOK {
+		t.Fatalf("poll IIF replay: %d %s", getRes.Code, getRes.Body)
+	}
+	var finished ledger.QuickBooksJobView
+	if err := json.Unmarshal(getRes.Body.Bytes(), &finished); err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != ledger.JobStatusCompleted {
+		t.Fatalf("IIF replay job = %+v", finished)
+	}
+	if err := json.Unmarshal(finished.Result, &glRes); err != nil {
 		t.Fatal(err)
 	}
 	if glRes.DryRun || !glRes.OK() || glRes.Summary.Committed != 10 {

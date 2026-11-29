@@ -63,7 +63,7 @@ func TestStripeMailDeliversOwnerNoticeAndPaymentReceipt(t *testing.T) {
 		}
 	}
 	for _, fragment := range []string{
-		owner.Email(), "reconnect Stripe", "/recurring-books/settings/company",
+		owner.Email(), "reconnect Stripe", "/settings/companies/recurring-books",
 		contact.GetString("email"), "100.00 USD", "REC-STRIPE", "/pay/recurring-books",
 	} {
 		if !strings.Contains(delivered.String(), fragment) {

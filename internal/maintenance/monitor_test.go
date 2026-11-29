@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +165,60 @@ func TestFailedJobAlertFallsBackAndRechecksAtSend(t *testing.T) {
 			t.Fatalf("alert state = %q", row.GetString("state"))
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestScheduledTaskFailureEmailsOpsInlineWithoutRetry(t *testing.T) {
+	app := maintenanceApp(t)
+	service := New(app, Settings{OpsAlertEmail: "ops@example.test"})
+	if err := service.Bind(); err != nil {
+		t.Fatal(err)
+	}
+	handler := jobs.Handler{Queue: jobs.Job, Kind: "recurring.generate", Run: func(context.Context, *jobs.Lease) error {
+		return errors.New("boom")
+	}}
+	if _, err := jobs.Enqueue(app, jobs.Job, jobs.Intent{
+		Kind: "recurring.generate", DedupeKey: "cron:recurring.generate:2026-11-29T02:00:00Z", MaxAttempts: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := jobs.RunOne(context.Background(), app, handler); err == nil || !found {
+		t.Fatalf("run scheduled work: found=%v err=%v", found, err)
+	}
+	alerts, err := app.FindRecordsByFilter(string(jobs.Outbox), "kind = {:kind}", "", 0, 0, dbx.Params{"kind": OperatorMailKind})
+	if err != nil || len(alerts) != 1 {
+		t.Fatalf("scheduled failure alerts = %d, err=%v", len(alerts), err)
+	}
+	if alerts[0].GetInt("max_attempts") != 1 {
+		t.Fatalf("alert retry rule = %d, want one inline attempt", alerts[0].GetInt("max_attempts"))
+	}
+	payload := alerts[0].GetString("payload")
+	for _, want := range []string{
+		`"recipient":"ops@example.test"`,
+		`"subject":"LineLedger: scheduled task failed — recurring:generate"`,
+		"The scheduled command `recurring:generate` did not complete successfully.",
+	} {
+		if !strings.Contains(payload, want) {
+			t.Fatalf("alert payload %s missing %q", payload, want)
+		}
+	}
+
+	// A user-facing queued job is covered by the hourly failed-jobs digest, not
+	// this immediate scheduled-task alert.
+	if _, err := jobs.Enqueue(app, jobs.Job, jobs.Intent{
+		Kind: "invoice.reminder", DedupeKey: "invoice-reminder:1:1", MaxAttempts: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	userHandler := jobs.Handler{Queue: jobs.Job, Kind: "invoice.reminder", Run: func(context.Context, *jobs.Lease) error {
+		return errors.New("smtp down")
+	}}
+	if found, err := jobs.RunOne(context.Background(), app, userHandler); err == nil || !found {
+		t.Fatalf("run user work: found=%v err=%v", found, err)
+	}
+	after, err := app.FindRecordsByFilter(string(jobs.Outbox), "kind = {:kind}", "", 0, 0, dbx.Params{"kind": OperatorMailKind})
+	if err != nil || len(after) != 1 {
+		t.Fatalf("user-facing failure added a scheduled-task alert: %d, %v", len(after), err)
 	}
 }
 

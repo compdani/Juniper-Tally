@@ -22,6 +22,7 @@ type invoiceMailData struct {
 	Slug        string `db:"slug"`
 	Currency    string `db:"currency"`
 	Number      string `db:"invoice_no"`
+	InvoiceID   int64  `db:"invoice_id"`
 	DueDate     string `db:"due_date"`
 	Balance     int64  `db:"balance"`
 	Recipient   string `db:"email"`
@@ -36,7 +37,7 @@ const invoiceMailJoin = `
 		AND contact.deleted_at = '' AND trim(contact.email) != ''
 `
 const invoiceMailColumns = `c.name AS company_name, c.slug, COALESCE(NULLIF(i.currency_code, ''), c.currency_code) AS currency,
-	i.invoice_no, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, trim(contact.email) AS email`
+	i.invoice_no, i.public_id AS invoice_id, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, trim(contact.email) AS email`
 
 func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
@@ -74,7 +75,8 @@ func (s *Service) reminderMessage(ctx context.Context, company string, payload R
 	amount := centsForEmail(invoice.Balance) + " " + invoice.Currency
 	replace := strings.NewReplacer(":invoice", invoice.Number, ":amount", amount, ":due", invoice.DueDate, ":company", invoice.CompanyName)
 	body := replace.Replace(invoice.Body) + "\n\n" +
-		fmt.Sprintf("Invoice %s — %s outstanding, due %s.\n%s", invoice.Number, amount, invoice.DueDate, s.customerPortalURL(invoice.Slug))
+		fmt.Sprintf("Invoice %s — %s outstanding, due %s.\n%s", invoice.Number, amount, invoice.DueDate,
+			s.customerPortalURL(invoice.Slug)+"/invoices/"+strconv.FormatInt(invoice.InvoiceID, 10))
 	return Alert{Recipient: invoice.Recipient, Subject: replace.Replace(invoice.Subject), Text: body}, true, nil
 }
 

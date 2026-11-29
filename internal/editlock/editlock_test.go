@@ -585,6 +585,21 @@ func TestExpiryIdleReleaseAndSameHolderRetake(t *testing.T) {
 	}
 }
 
+func TestRetentionConfigMatchesLaravelDefaultsAndOverrides(t *testing.T) {
+	t.Setenv("EDIT_LOCKS_PRUNE_AFTER_DAYS", "")
+	cfg := editlock.LoadConfig()
+	if cfg.PruneAfter != 7*24*time.Hour {
+		t.Fatalf("default edit-lock retention = %s, want Laravel's 7 days", cfg.PruneAfter)
+	}
+	t.Setenv("EDIT_LOCKS_PRUNE_AFTER_DAYS", "14")
+	if cfg = editlock.LoadConfig(); cfg.PruneAfter != 14*24*time.Hour {
+		t.Fatalf("EDIT_LOCKS_PRUNE_AFTER_DAYS override = %s, want 14 days", cfg.PruneAfter)
+	}
+	if editlock.PruneExpression != "0 0 * * *" || editlock.PruneJobID != "ll_prune_edit_locks" {
+		t.Fatalf("prune schedule = %s/%s, want Laravel's daily midnight job", editlock.PruneJobID, editlock.PruneExpression)
+	}
+}
+
 func TestPruneRegistrationCatchesUpAndKeepsLiveLeases(t *testing.T) {
 	t.Setenv("EDIT_LOCKS_PRUNE_AFTER_DAYS", "2")
 	e := newEnv(t)

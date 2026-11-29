@@ -13,6 +13,9 @@ import (
 const (
 	IssuePaymentCacheMismatch IssueCode = "payment_cache_mismatch"
 	IssuePaymentOverApplied   IssueCode = "payment_over_applied"
+	IssueReceiptOverRefunded  IssueCode = "receipt_over_refunded"
+	IssueControlAccountTax    IssueCode = "control_account_tax"
+	IssueAuditHashChain       IssueCode = "audit_hash_chain_invalid"
 )
 
 // paymentCacheMismatch is one document whose cached paid amount disagrees with
@@ -86,7 +89,84 @@ func paymentCacheIssues(ctx context.Context, tx core.App, company string) ([]Int
 			return nil, err
 		}
 	}
+	err := queryRows(ctx, tx, `
+		SELECT r.id, r.public_id, r.receipt_no,
+		       r.amount_cents, COALESCE(a.applied, 0) AS applied,
+		       COALESCE(rc.refunded, 0) + COALESCE(rq.refunded, 0) AS refunded
+		FROM customer_receipts r
+		LEFT JOIN (
+			SELECT customer_receipt, SUM(CAST(amount_cents AS INTEGER)) AS applied
+			FROM receipt_applications GROUP BY customer_receipt
+		) a ON a.customer_receipt = r.id
+		LEFT JOIN (
+			SELECT refunded_receipt, SUM(-CAST(amount_cents AS INTEGER)) AS refunded
+			FROM customer_receipts
+			WHERE company = {:company} AND refunded_receipt != ''
+			  AND status != 'voided' AND COALESCE(deleted_at, '') = ''
+			GROUP BY refunded_receipt
+		) rc ON rc.refunded_receipt = r.id
+		LEFT JOIN (
+			SELECT refunded_receipt, SUM(CAST(amount_cents AS INTEGER)) AS refunded
+			FROM cheques
+			WHERE company = {:company} AND refunded_receipt != ''
+			  AND status != 'voided' AND COALESCE(deleted_at, '') = ''
+			GROUP BY refunded_receipt
+		) rq ON rq.refunded_receipt = r.id
+		WHERE r.company = {:company} AND COALESCE(r.deleted_at, '') = ''
+		  AND r.status != 'voided'
+		  AND (rc.refunded IS NOT NULL OR rq.refunded IS NOT NULL)
+		  AND COALESCE(a.applied, 0) + COALESCE(rc.refunded, 0) + COALESCE(rq.refunded, 0) > r.amount_cents
+		ORDER BY r.public_id`, dbx.Params{"company": company}, func(rows *sql.Rows) error {
+		var id, number string
+		var publicID, amount, applied, refunded int64
+		if err := rows.Scan(&id, &publicID, &number, &amount, &applied, &refunded); err != nil {
+			return err
+		}
+		issues = append(issues, IntegrityIssue{
+			Code: IssueReceiptOverRefunded,
+			Records: []RecordRef{{
+				Collection: CollectionCustomerReceipts, ID: id, PublicID: publicID,
+			}},
+			Message: fmt.Sprintf("receipt %s has %d applied and %d refunded against an amount of %d — more refunded than it left unapplied. Remove a refund or an application to resolve it",
+				number, applied, refunded, amount),
+			ActualCents: int64Ptr(applied + refunded), ExpectedCents: int64Ptr(amount),
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	return issues, nil
+}
+
+// controlAccountTaxIssues is Laravel's checkControlAccountTax: a live cheque
+// line that carries sales tax on an AR/AP control account double-counts the tax
+// already inside that balance. Report only; saving the cheque again strips it.
+func controlAccountTaxIssues(ctx context.Context, tx core.App, company string) ([]IntegrityIssue, error) {
+	var issues []IntegrityIssue
+	err := queryRows(ctx, tx, `
+		SELECT DISTINCT c.id, c.public_id, c.cheque_no
+		FROM cheque_lines cl
+		JOIN cheques c ON c.id = cl.cheque AND c.company = cl.company
+		JOIN accounts a ON a.id = cl.account AND a.company = cl.company
+		WHERE c.company = {:company} AND COALESCE(c.deleted_at, '') = ''
+		  AND c.journal_entry != '' AND c.status != 'voided'
+		  AND a.subtype IN ('accounts_receivable', 'accounts_payable')
+		  AND (cl.tax_cents != 0 OR cl.secondary_tax_cents != 0)
+		ORDER BY c.public_id`, dbx.Params{"company": company}, func(rows *sql.Rows) error {
+		var id, number string
+		var publicID int64
+		if err := rows.Scan(&id, &publicID, &number); err != nil {
+			return err
+		}
+		issues = append(issues, IntegrityIssue{
+			Code:    IssueControlAccountTax,
+			Records: []RecordRef{{Collection: CollectionCheques, ID: id, PublicID: publicID}},
+			Message: fmt.Sprintf("Cheque %s (id %d) carries sales tax on an Accounts Receivable / Payable line, which double-counts the tax already in that balance. Open it and save it to strip the tax and repost", number, publicID),
+		})
+		return nil
+	})
+	return issues, err
 }
 
 // RepairPaidCache stores the live paid amount and the status that follows from

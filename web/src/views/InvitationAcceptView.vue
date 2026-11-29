@@ -6,6 +6,7 @@ import { clientFor } from '@/auth/clients'
 import { validateSession } from '@/auth/session'
 import { tokenAcceptable } from '@/auth/session-store'
 import AuthLayout from '@/components/AuthLayout.vue'
+import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import Notice from '@/components/Notice.vue'
 import {
   invitationApi,
@@ -33,6 +34,8 @@ const submitting = ref(false)
 const signedInEmail = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
 const registered = ref(false)
+const turnstileToken = ref('')
+const turnstile = ref<InstanceType<typeof TurnstileWidget> | null>(null)
 
 const form = reactive({
   name: '',
@@ -112,6 +115,7 @@ async function register(): Promise<void> {
       password: form.password,
       passwordConfirm: form.passwordConfirm,
       terms: form.terms,
+      ...(turnstileToken.value ? { turnstileToken: turnstileToken.value } : {}),
     })
     actionStatus.value = t('invitationRegistered')
     registered.value = true
@@ -119,6 +123,7 @@ async function register(): Promise<void> {
     form.passwordConfirm = ''
     form.terms = false
   } catch (err) {
+    turnstile.value?.reset()
     if (err instanceof InvitationApiError && err.status === 403) {
       actionError.value = t('registrationClosed')
     } else if (err instanceof InvitationApiError && err.status === 422) {
@@ -206,6 +211,7 @@ function invitationErrorText(err: unknown): string {
               </span>
             </label>
             <span v-if="fieldError('terms')" class="text-sm text-destructive">{{ fieldError('terms') }}</span>
+            <TurnstileWidget ref="turnstile" action="register" @update:token="turnstileToken = $event" />
             <button type="submit" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" :disabled="submitting" data-testid="invitation-register">
               {{ submitting ? t('working') : t('invitationCreateAccount') }}
             </button>

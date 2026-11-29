@@ -128,5 +128,10 @@ func subledgerIntegrityIssues(ctx context.Context, tx core.App, company string) 
 		return nil, err
 	}
 	issues = append(issues, paymentIssues...)
+	taxIssues, err := controlAccountTaxIssues(ctx, tx, company)
+	if err != nil {
+		return nil, err
+	}
+	issues = append(issues, taxIssues...)
 	return issues, nil
 }

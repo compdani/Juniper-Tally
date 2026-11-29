@@ -196,6 +196,74 @@ func renameDrill(drill map[string]Drill, key string) map[string]Drill {
 	return nil
 }
 
+// AgingTotals is the summary arrow of OpenDocumentAgingBuilder::summary(),
+// including its per-contact GL reconciling rows and unattributed catch-all.
+type AgingTotals struct {
+	Current ledger.Cents
+	B1To30  ledger.Cents
+	B31To60 ledger.Cents
+	B61To90 ledger.Cents
+	B90Plus ledger.Cents
+	Total   ledger.Cents
+}
+
+// OpenDocumentAgingTotals runs the same aging arithmetic as the AR/AP aging
+// report and returns only the totals. The insights card uses this so its
+// total_ar_cents matches Laravel's OpenDocumentAgingBuilder total, including
+// ledger reconciling rows that have no open document.
+func OpenDocumentAgingTotals(ctx context.Context, app core.App, companyID, asOf string, receivable, owingOnly bool) (AgingTotals, error) {
+	company, err := app.FindRecordById("companies", companyID)
+	if err != nil {
+		return AgingTotals{}, err
+	}
+	docs, err := outstandingDocuments(ctx, app, companyID, asOf, receivable)
+	if err != nil {
+		return AgingTotals{}, err
+	}
+	controls, err := controlBalances(ctx, app, companyID, asOf, receivable)
+	if err != nil {
+		return AgingTotals{}, err
+	}
+	contacts, err := agingByContact(docs, controls, company.GetString("currency_code"), receivable)
+	if err != nil {
+		return AgingTotals{}, err
+	}
+	var totals AgingTotals
+	for id, contact := range contacts {
+		if contact.total == 0 || (owingOnly && contact.total < 0) {
+			delete(contacts, id)
+			continue
+		}
+		totals.Current, err = totals.Current.Add(contact.amounts[0])
+		if err != nil {
+			return AgingTotals{}, err
+		}
+		totals.B1To30, err = totals.B1To30.Add(contact.amounts[1])
+		if err != nil {
+			return AgingTotals{}, err
+		}
+		totals.B31To60, err = totals.B31To60.Add(contact.amounts[2])
+		if err != nil {
+			return AgingTotals{}, err
+		}
+		totals.B61To90, err = totals.B61To90.Add(contact.amounts[3])
+		if err != nil {
+			return AgingTotals{}, err
+		}
+		totals.B90Plus, err = totals.B90Plus.Add(contact.amounts[4])
+		if err != nil {
+			return AgingTotals{}, err
+		}
+		totals.Total, err = totals.Total.Add(contact.total)
+		if err != nil {
+			return AgingTotals{}, err
+		}
+	}
+	return totals, nil
+}
+
+const unattributedContactID int64 = -1
+
 var agingKeys = [...]string{"current", "b1_30", "b31_60", "b61_90", "b90_plus"}
 var agingLabels = [...]string{"Current", "1–30 days", "31–60 days", "61–90 days", "90+ days"}
 
@@ -310,7 +378,9 @@ func agingByContact(docs []outstandingDocument, controls []controlBalance, curre
 		if receivable {
 			label = "(Unattributed AR — no customer)"
 		}
-		contacts[0] = &contactAging{name: label, amounts: [len(agingKeys)]ledger.Cents{remaining}, total: remaining, adjustment: remaining}
+		// A distinct key keeps the catch-all from overwriting real documents
+		// that have no contact, which also use id 0.
+		contacts[unattributedContactID] = &contactAging{name: label, amounts: [len(agingKeys)]ledger.Cents{remaining}, total: remaining, adjustment: remaining}
 	}
 	return contacts, nil
 }
@@ -337,7 +407,7 @@ func agingSummary(contacts map[int64]*contactAging, slug string, p Parameters, r
 			}
 			totals[column.Key] = next
 		}
-		if id != 0 {
+		if id > 0 {
 			path := "/reports/ap-aging"
 			if receivable {
 				path = "/reports/ar-aging"

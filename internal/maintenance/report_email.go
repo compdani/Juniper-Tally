@@ -386,7 +386,15 @@ func (s *Service) scheduledReportMail(ctx context.Context, tx core.App, actor *a
 	}
 	subject := schedule.GetString("subject")
 	if subject == "" {
-		subject = reporting.Label(key)
+		company, err := s.app.FindRecordById("companies", schedule.GetString("company"))
+		if err != nil {
+			return mailDelivery{}, err
+		}
+		brand := strings.TrimSpace(company.GetString("brand_name"))
+		if brand == "" {
+			brand = strings.TrimSpace(company.GetString("name"))
+		}
+		subject = reporting.Label(key) + " from " + brand
 	}
 	text := schedule.GetString("body")
 	if text == "" {
