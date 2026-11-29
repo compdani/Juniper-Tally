@@ -291,3 +291,41 @@ func TestSalesReceiptForeignRateAndRounding(t *testing.T) {
 	env.balance(env.income, 0)
 	env.balance(otherIncome, 0)
 }
+
+func TestConcurrentSalesReceiptsGetDistinctNumbers(t *testing.T) {
+	env := newSalesReceiptTest(t)
+	const workers = 6
+	numbers := make(chan string, workers)
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			receipt, err := env.service.SaveSalesReceipt(context.Background(), env.actor, env.company.Id, ledger.SalesReceiptInput{
+				ReceiptDate:        "2026-11-05",
+				DepositToAccountID: 1201,
+				Lines: []ledger.SalesReceiptLineInput{{
+					DocumentLineInput: ledger.DocumentLineInput{AccountID: 4001, Quantity: "1", UnitPriceCents: 1000},
+				}},
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+			numbers <- receipt.SalesReceiptNo
+		}()
+	}
+	seen := map[string]bool{}
+	for i := 0; i < workers; i++ {
+		select {
+		case err := <-errs:
+			t.Fatalf("concurrent receipt: %v", err)
+		case number := <-numbers:
+			if number == "" || seen[number] {
+				t.Fatalf("duplicate or empty receipt number %q (seen %v)", number, seen)
+			}
+			seen[number] = true
+		}
+	}
+	if len(seen) != workers {
+		t.Fatalf("receipt numbers = %v", seen)
+	}
+}

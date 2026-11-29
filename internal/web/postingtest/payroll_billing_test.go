@@ -71,6 +71,11 @@ func TestTimeEntryBillHistoryAndProfileOptionsRoutes(t *testing.T) {
 	if line["description"] != "Consulting" || line["quantity"] != "2.5" || line["unit_price_cents"].(float64) != 12000 {
 		t.Fatalf("invoice line = %+v", line)
 	}
+	// Laravel prints the date worked on the invoice line; time billing copies
+	// the entry's date_worked into service_date.
+	if line["service_date"] != "2025-06-02" {
+		t.Fatalf("billed service_date = %v, want 2025-06-02", line["service_date"])
+	}
 	entries := payrollDo(t, mux, http.MethodGet, "/api/lineledger/companies/juniper-co/payroll/time-entries", "", payrollToken, http.StatusOK, nil)
 	var list struct {
 		Items []map[string]any `json:"items"`

@@ -182,7 +182,7 @@ func LogoutOtherSessions(app core.App, collectionName, recordID, reason string) 
 		if err != nil {
 			return err
 		}
-		token, err = rec.NewAuthToken()
+		token, err = NewStaffSessionToken(rec)
 		return err
 	})
 	if err != nil {

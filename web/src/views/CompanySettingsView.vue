@@ -97,6 +97,7 @@ const form = reactive({
   employees: false,
   inventory: false,
   fixedAssets: false,
+  payroll: true,
   estimates: false,
   salesOrders: false,
   purchaseOrders: false,
@@ -284,6 +285,7 @@ function applySettings(next: CompanySettings): void {
   form.employees = next.features_employees ?? false
   form.inventory = next.features_inventory ?? false
   form.fixedAssets = next.features_fixed_assets ?? false
+  form.payroll = next.features_payroll ?? true
   form.estimates = next.features_estimates ?? false
   form.salesOrders = next.features_sales_orders ?? false
   form.purchaseOrders = next.features_purchase_orders ?? false
@@ -419,6 +421,7 @@ async function save(): Promise<void> {
         ...(form.employees !== (settings.value.features_employees ?? false) ? { features_employees: form.employees } : {}),
         ...(form.inventory !== (settings.value.features_inventory ?? false) ? { features_inventory: form.inventory } : {}),
         ...(form.fixedAssets !== (settings.value.features_fixed_assets ?? false) ? { features_fixed_assets: form.fixedAssets } : {}),
+        ...(form.payroll !== (settings.value.features_payroll ?? true) ? { features_payroll: form.payroll } : {}),
         ...(form.estimates !== (settings.value.features_estimates ?? false) ? { features_estimates: form.estimates } : {}),
         ...(form.salesOrders !== (settings.value.features_sales_orders ?? false) ? { features_sales_orders: form.salesOrders } : {}),
         ...(form.purchaseOrders !== (settings.value.features_purchase_orders ?? false) ? { features_purchase_orders: form.purchaseOrders } : {}),
@@ -906,6 +909,9 @@ onMounted(() => {
           </label>
           <label class="flex items-center gap-2">
             <input v-model="form.fixedAssets" data-testid="settings-features-fixed-assets" type="checkbox" /> Fixed assets — Track capital assets and depreciation.
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="form.payroll" data-testid="settings-features-payroll" type="checkbox" /> Payroll — Track employees, pay runs and paid time off.
           </label>
           <label class="flex items-center gap-2">
             <input v-model="form.estimates" data-testid="settings-features-estimates" type="checkbox" /> Estimates — Send customer estimates and convert them to invoices.

@@ -47,6 +47,7 @@ interface Line {
   item_id: number | null
   account_id: number | null
   description: string
+  service_date: string
   quantity: string
   unit_price: string
   tax: string
@@ -66,6 +67,7 @@ function newLine(): Line {
     item_id: null,
     account_id: null,
     description: '',
+    service_date: '',
     quantity: '1',
     unit_price: '',
     tax: '',
@@ -287,6 +289,7 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
     item_id: line.item_id || null,
     account_id: line.account_id || null,
     description: line.description,
+    service_date: line.service_date ?? '',
     quantity: line.quantity,
     unit_price: centsToDecimalString(line.unit_price_cents),
     tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
@@ -368,6 +371,7 @@ function payload() {
     bodyLines.push({
       account_id: line.account_id,
       description: line.description.trim(),
+      ...(line.service_date.trim() ? { service_date: line.service_date.trim() } : {}),
       quantity: line.quantity.trim(),
       unit_price_cents: unit,
       line_tax_cents: line.tax_code_id || line.secondary_tax_code_id ? 0 : amounts.tax,
@@ -419,6 +423,7 @@ function applyTemplate(): void {
     item_id: row.item_id || null,
     account_id: row.account_id || null,
     description: row.description ?? '',
+    service_date: '',
     quantity: trimQuantity(row.quantity),
     unit_price: centsToDecimalString(row.unit_price_cents),
     tax: '',
@@ -848,6 +853,9 @@ async function submitRefund(): Promise<void> {
             <label class="text-sm sm:col-span-2">Description
               <input v-model="line.description" data-testid="invoice-line-description" :class="field">
             </label>
+            <label class="text-sm">Service date
+              <input v-model="line.service_date" type="date" data-testid="invoice-line-service-date" :class="field">
+            </label>
             <label class="text-sm">Quantity
               <input v-model="line.quantity" data-testid="invoice-line-quantity" inputmode="decimal" :class="field">
             </label>
@@ -942,13 +950,14 @@ async function submitRefund(): Promise<void> {
       <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-left text-sm">
           <thead class="bg-muted"><tr>
-            <th class="p-3">Description</th><th class="p-3">Account</th>
+            <th class="p-3">Description</th><th class="p-3">Service date</th><th class="p-3">Account</th>
             <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
             <th class="p-3 text-right">Tax</th><th class="p-3 text-right">Total</th>
           </tr></thead>
           <tbody>
             <tr v-for="line in invoice.lines" :key="line.id" class="border-t border-border">
               <td class="p-3">{{ line.description }}</td>
+              <td class="p-3">{{ line.service_date || '—' }}</td>
               <td class="p-3">{{ accountName(line.account_id) }}</td>
               <td class="p-3 text-right">{{ line.quantity }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>

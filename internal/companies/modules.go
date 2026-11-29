@@ -19,10 +19,12 @@ const (
 	FeatureMembership        = "features_membership"
 	FeatureFundraising       = "features_fundraising"
 	FeatureFunds             = "features_funds"
+	FeaturePayroll           = "features_payroll"
 )
 
 // ModuleFeatureKeys is the ordered switch list of Laravel's companies.edit
-// Features section, excluding the Canada-only payroll flag.
+// Features section. Payroll is included because the US port ships the payroll
+// module and gates its navigation and routes with the same switch.
 var ModuleFeatureKeys = []string{
 	FeatureEmployees,
 	FeatureInventory,
@@ -37,6 +39,7 @@ var ModuleFeatureKeys = []string{
 	FeatureBudgets,
 	FeatureMembership,
 	FeatureFundraising,
+	FeaturePayroll,
 }
 
 // defaultModuleFeatures are Laravel's migration defaults for a company created
@@ -56,6 +59,7 @@ var defaultModuleFeatures = map[string]bool{
 	FeatureMembership:        false,
 	FeatureFundraising:       false,
 	FeatureFunds:             false,
+	FeaturePayroll:           true,
 }
 
 // DefaultModuleFeatures returns a copy of Laravel's migration defaults.

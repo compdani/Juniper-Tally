@@ -81,69 +81,94 @@ var contactDirectoryAuthOptions = access.CompanyAuthOptions{
 // once it has invoices, bills, receipts, or bill payments on the books; an
 // update that supplies a new code then keeps the stored one.
 type ContactInput struct {
-	ID                 int64   `json:"id"`
-	ExpectedUpdated    string  `json:"expected_updated"`
-	DisplayName        string  `json:"display_name"`
-	CompanyName        string  `json:"company_name"`
-	FirstName          string  `json:"first_name"`
-	LastName           string  `json:"last_name"`
-	Email              string  `json:"email"`
-	Phone              string  `json:"phone"`
-	TaxNumber          string  `json:"tax_number"`
-	IsCustomer         bool    `json:"is_customer"`
-	IsVendor           bool    `json:"is_vendor"`
-	Track1099          *bool   `json:"track_1099,omitempty"`
-	IsEmployee         bool    `json:"is_employee"`
-	BillingLine1       string  `json:"billing_line1"`
-	BillingLine2       string  `json:"billing_line2"`
-	BillingCity        string  `json:"billing_city"`
-	BillingRegion      string  `json:"billing_region"`
-	BillingPostalCode  string  `json:"billing_postal_code"`
-	BillingCountry     string  `json:"billing_country"`
-	ShippingLine1      string  `json:"shipping_line1"`
-	ShippingLine2      string  `json:"shipping_line2"`
-	ShippingCity       string  `json:"shipping_city"`
-	ShippingRegion     string  `json:"shipping_region"`
-	ShippingPostalCode string  `json:"shipping_postal_code"`
-	ShippingCountry    string  `json:"shipping_country"`
-	Notes              string  `json:"notes"`
-	Active             bool    `json:"active"`
-	CurrencyCode       *string `json:"currency_code,omitempty"`
+	// A pointer field that is absent is left as it is.
+	ID                       int64   `json:"id"`
+	ExpectedUpdated          string  `json:"expected_updated"`
+	DisplayName              string  `json:"display_name"`
+	CompanyName              string  `json:"company_name"`
+	FirstName                string  `json:"first_name"`
+	LastName                 string  `json:"last_name"`
+	JobTitle                 *string `json:"job_title,omitempty"`
+	Email                    string  `json:"email"`
+	Phone                    string  `json:"phone"`
+	Mobile                   *string `json:"mobile,omitempty"`
+	AccountNo                *string `json:"account_no,omitempty"`
+	TaxNumber                string  `json:"tax_number"`
+	DefaultTermsID           *int64  `json:"default_terms_id,omitempty"`
+	DefaultTaxCodeID         *int64  `json:"default_tax_code_id,omitempty"`
+	PreferredPaymentMethodID *int64  `json:"preferred_payment_method_id,omitempty"`
+	DefaultExpenseAccountID  *int64  `json:"default_expense_account_id,omitempty"`
+	CreditLimitCents         *Cents  `json:"credit_limit_cents,omitempty"`
+	Locale                   *string `json:"locale,omitempty"`
+	ParentID                 *int64  `json:"parent_id,omitempty"`
+	InvoiceEmailsEnabled     *bool   `json:"invoice_emails_enabled,omitempty"`
+	ReminderEmailsEnabled    *bool   `json:"reminder_emails_enabled,omitempty"`
+	IsCustomer               bool    `json:"is_customer"`
+	IsVendor                 bool    `json:"is_vendor"`
+	Track1099                *bool   `json:"track_1099,omitempty"`
+	IsEmployee               bool    `json:"is_employee"`
+	BillingLine1             string  `json:"billing_line1"`
+	BillingLine2             string  `json:"billing_line2"`
+	BillingCity              string  `json:"billing_city"`
+	BillingRegion            string  `json:"billing_region"`
+	BillingPostalCode        string  `json:"billing_postal_code"`
+	BillingCountry           string  `json:"billing_country"`
+	ShippingLine1            string  `json:"shipping_line1"`
+	ShippingLine2            string  `json:"shipping_line2"`
+	ShippingCity             string  `json:"shipping_city"`
+	ShippingRegion           string  `json:"shipping_region"`
+	ShippingPostalCode       string  `json:"shipping_postal_code"`
+	ShippingCountry          string  `json:"shipping_country"`
+	Notes                    string  `json:"notes"`
+	Active                   bool    `json:"active"`
+	CurrencyCode             *string `json:"currency_code,omitempty"`
 }
 
 // ContactResult is the contact projection returned after a successful save.
 // ID is the public numeric id. Updated is the native timestamp callers send
 // back as ExpectedUpdated.
 type ContactResult struct {
-	ID                 int64  `json:"id"`
-	DisplayName        string `json:"display_name"`
-	CompanyName        string `json:"company_name"`
-	FirstName          string `json:"first_name"`
-	LastName           string `json:"last_name"`
-	Email              string `json:"email"`
-	Phone              string `json:"phone"`
-	TaxNumber          string `json:"tax_number"`
-	IsCustomer         bool   `json:"is_customer"`
-	IsVendor           bool   `json:"is_vendor"`
-	Track1099          bool   `json:"track_1099"`
-	IsEmployee         bool   `json:"is_employee"`
-	BillingLine1       string `json:"billing_line1"`
-	BillingLine2       string `json:"billing_line2"`
-	BillingCity        string `json:"billing_city"`
-	BillingRegion      string `json:"billing_region"`
-	BillingPostalCode  string `json:"billing_postal_code"`
-	BillingCountry     string `json:"billing_country"`
-	ShippingLine1      string `json:"shipping_line1"`
-	ShippingLine2      string `json:"shipping_line2"`
-	ShippingCity       string `json:"shipping_city"`
-	ShippingRegion     string `json:"shipping_region"`
-	ShippingPostalCode string `json:"shipping_postal_code"`
-	ShippingCountry    string `json:"shipping_country"`
-	Notes              string `json:"notes"`
-	Active             bool   `json:"active"`
-	CurrencyCode       string `json:"currency_code"`
-	Updated            string `json:"updated"`
-	Created            string `json:"created"`
+	ID                       int64  `json:"id"`
+	DisplayName              string `json:"display_name"`
+	CompanyName              string `json:"company_name"`
+	FirstName                string `json:"first_name"`
+	LastName                 string `json:"last_name"`
+	JobTitle                 string `json:"job_title"`
+	Email                    string `json:"email"`
+	Phone                    string `json:"phone"`
+	Mobile                   string `json:"mobile"`
+	AccountNo                string `json:"account_no"`
+	TaxNumber                string `json:"tax_number"`
+	DefaultTermsID           int64  `json:"default_terms_id"`
+	DefaultTaxCodeID         int64  `json:"default_tax_code_id"`
+	PreferredPaymentMethodID int64  `json:"preferred_payment_method_id"`
+	DefaultExpenseAccountID  int64  `json:"default_expense_account_id"`
+	CreditLimitCents         *Cents `json:"credit_limit_cents,omitempty"`
+	Locale                   string `json:"locale"`
+	ParentID                 int64  `json:"parent_id"`
+	InvoiceEmailsEnabled     bool   `json:"invoice_emails_enabled"`
+	ReminderEmailsEnabled    bool   `json:"reminder_emails_enabled"`
+	IsCustomer               bool   `json:"is_customer"`
+	IsVendor                 bool   `json:"is_vendor"`
+	Track1099                bool   `json:"track_1099"`
+	IsEmployee               bool   `json:"is_employee"`
+	BillingLine1             string `json:"billing_line1"`
+	BillingLine2             string `json:"billing_line2"`
+	BillingCity              string `json:"billing_city"`
+	BillingRegion            string `json:"billing_region"`
+	BillingPostalCode        string `json:"billing_postal_code"`
+	BillingCountry           string `json:"billing_country"`
+	ShippingLine1            string `json:"shipping_line1"`
+	ShippingLine2            string `json:"shipping_line2"`
+	ShippingCity             string `json:"shipping_city"`
+	ShippingRegion           string `json:"shipping_region"`
+	ShippingPostalCode       string `json:"shipping_postal_code"`
+	ShippingCountry          string `json:"shipping_country"`
+	Notes                    string `json:"notes"`
+	Active                   bool   `json:"active"`
+	CurrencyCode             string `json:"currency_code"`
+	Updated                  string `json:"updated"`
+	Created                  string `json:"created"`
 }
 
 // ContactMergeResult reports a completed contact merge. SourceID and Target.ID
@@ -164,35 +189,48 @@ var (
 )
 
 type normalizedContact struct {
-	id                 int64
-	expectedUpdated    string
-	displayName        string
-	companyName        string
-	firstName          string
-	lastName           string
-	email              string
-	phone              string
-	taxNumber          string
-	isCustomer         bool
-	isVendor           bool
-	track1099          *bool
-	isEmployee         bool
-	billingLine1       string
-	billingLine2       string
-	billingCity        string
-	billingRegion      string
-	billingPostalCode  string
-	billingCountry     string
-	shippingLine1      string
-	shippingLine2      string
-	shippingCity       string
-	shippingRegion     string
-	shippingPostalCode string
-	shippingCountry    string
-	notes              string
-	active             bool
-	currencySet        bool
-	currencyCode       string
+	id                       int64
+	expectedUpdated          string
+	displayName              string
+	companyName              string
+	firstName                string
+	lastName                 string
+	jobTitle                 *string
+	email                    string
+	phone                    string
+	mobile                   *string
+	accountNo                *string
+	defaultTermsRecordID     *string
+	defaultTaxRecordID       *string
+	preferredPaymentRecordID *string
+	defaultExpenseRecordID   *string
+	creditLimitCents         *Cents
+	locale                   *string
+	parentRecordID           *string
+	parentID                 int64
+	invoiceEmailsEnabled     *bool
+	reminderEmailsEnabled    *bool
+	taxNumber                string
+	isCustomer               bool
+	isVendor                 bool
+	track1099                *bool
+	isEmployee               bool
+	billingLine1             string
+	billingLine2             string
+	billingCity              string
+	billingRegion            string
+	billingPostalCode        string
+	billingCountry           string
+	shippingLine1            string
+	shippingLine2            string
+	shippingCity             string
+	shippingRegion           string
+	shippingPostalCode       string
+	shippingCountry          string
+	notes                    string
+	active                   bool
+	currencySet              bool
+	currencyCode             string
 }
 
 // contactReferenceColumn is one same-company column repointed by MergeContact.
@@ -205,6 +243,7 @@ type contactReferenceColumn struct {
 
 func contactReferenceColumns() []contactReferenceColumn {
 	return []contactReferenceColumn{
+		{"contacts", "parent"},
 		{"journal_lines", "contact"},
 		{"invoices", "contact"},
 		{"invoices", "sales_rep"},
@@ -357,6 +396,9 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	if err != nil {
 		return ContactResult{}, err
 	}
+	if err := resolveContactProfileRelations(txApp, tenant.Company.Id, input, &norm); err != nil {
+		return ContactResult{}, err
+	}
 	if !norm.isVendor || tenant.Company.GetString("address_country") != "US" {
 		disabled := false
 		norm.track1099 = &disabled
@@ -415,7 +457,7 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 		}
 	}
 	if contactInputMatches(rec, norm) {
-		return contactResult(rec)
+		return contactResult(txApp, rec)
 	}
 	if !accountUpdatedMatches(rec, norm.expectedUpdated) {
 		return ContactResult{}, fmt.Errorf("%w: stale contact update", ErrContactConflict)
@@ -436,7 +478,7 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	}); err != nil {
 		return ContactResult{}, err
 	}
-	return contactResult(rec)
+	return contactResult(txApp, rec)
 }
 
 func createContact(txApp core.App, actor *access.Principal, companyID string, norm normalizedContact, nowUTC time.Time) (ContactResult, error) {
@@ -463,7 +505,7 @@ func createContact(txApp core.App, actor *access.Principal, companyID string, no
 	}); err != nil {
 		return ContactResult{}, err
 	}
-	return contactResult(rec)
+	return contactResult(txApp, rec)
 }
 
 func (s *Service) mergeContactInTx(txApp core.App, actor *access.Principal, companyID string, sourcePublicID, targetPublicID int64) (ContactMergeResult, error) {
@@ -545,7 +587,7 @@ func (s *Service) mergeContactInTx(txApp core.App, actor *access.Principal, comp
 		}
 	}
 
-	result, err := contactResult(target)
+	result, err := contactResult(txApp, target)
 	if err != nil {
 		return ContactMergeResult{}, err
 	}
@@ -673,33 +715,41 @@ func normalizeContactInput(input ContactInput) (normalizedContact, error) {
 	}
 
 	norm := normalizedContact{
-		id:                 input.ID,
-		expectedUpdated:    strings.TrimSpace(input.ExpectedUpdated),
-		displayName:        strings.TrimSpace(input.DisplayName),
-		companyName:        strings.TrimSpace(input.CompanyName),
-		firstName:          strings.TrimSpace(input.FirstName),
-		lastName:           strings.TrimSpace(input.LastName),
-		email:              strings.TrimSpace(input.Email),
-		phone:              strings.TrimSpace(input.Phone),
-		taxNumber:          strings.TrimSpace(input.TaxNumber),
-		isCustomer:         input.IsCustomer,
-		isVendor:           input.IsVendor,
-		track1099:          input.Track1099,
-		isEmployee:         input.IsEmployee,
-		billingLine1:       strings.TrimSpace(input.BillingLine1),
-		billingLine2:       strings.TrimSpace(input.BillingLine2),
-		billingCity:        strings.TrimSpace(input.BillingCity),
-		billingRegion:      strings.TrimSpace(input.BillingRegion),
-		billingPostalCode:  strings.TrimSpace(input.BillingPostalCode),
-		billingCountry:     strings.TrimSpace(input.BillingCountry),
-		shippingLine1:      strings.TrimSpace(input.ShippingLine1),
-		shippingLine2:      strings.TrimSpace(input.ShippingLine2),
-		shippingCity:       strings.TrimSpace(input.ShippingCity),
-		shippingRegion:     strings.TrimSpace(input.ShippingRegion),
-		shippingPostalCode: strings.TrimSpace(input.ShippingPostalCode),
-		shippingCountry:    strings.TrimSpace(input.ShippingCountry),
-		notes:              strings.TrimSpace(input.Notes),
-		active:             input.Active,
+		id:                    input.ID,
+		expectedUpdated:       strings.TrimSpace(input.ExpectedUpdated),
+		displayName:           strings.TrimSpace(input.DisplayName),
+		companyName:           strings.TrimSpace(input.CompanyName),
+		firstName:             strings.TrimSpace(input.FirstName),
+		lastName:              strings.TrimSpace(input.LastName),
+		jobTitle:              trimmed(input.JobTitle),
+		email:                 strings.TrimSpace(input.Email),
+		phone:                 strings.TrimSpace(input.Phone),
+		mobile:                trimmed(input.Mobile),
+		accountNo:             trimmed(input.AccountNo),
+		creditLimitCents:      input.CreditLimitCents,
+		locale:                trimmed(input.Locale),
+		parentID:              derefID(input.ParentID),
+		invoiceEmailsEnabled:  input.InvoiceEmailsEnabled,
+		reminderEmailsEnabled: input.ReminderEmailsEnabled,
+		taxNumber:             strings.TrimSpace(input.TaxNumber),
+		isCustomer:            input.IsCustomer,
+		isVendor:              input.IsVendor,
+		track1099:             input.Track1099,
+		isEmployee:            input.IsEmployee,
+		billingLine1:          strings.TrimSpace(input.BillingLine1),
+		billingLine2:          strings.TrimSpace(input.BillingLine2),
+		billingCity:           strings.TrimSpace(input.BillingCity),
+		billingRegion:         strings.TrimSpace(input.BillingRegion),
+		billingPostalCode:     strings.TrimSpace(input.BillingPostalCode),
+		billingCountry:        strings.TrimSpace(input.BillingCountry),
+		shippingLine1:         strings.TrimSpace(input.ShippingLine1),
+		shippingLine2:         strings.TrimSpace(input.ShippingLine2),
+		shippingCity:          strings.TrimSpace(input.ShippingCity),
+		shippingRegion:        strings.TrimSpace(input.ShippingRegion),
+		shippingPostalCode:    strings.TrimSpace(input.ShippingPostalCode),
+		shippingCountry:       strings.TrimSpace(input.ShippingCountry),
+		notes:                 strings.TrimSpace(input.Notes),
+		active:                input.Active,
 	}
 	if input.CurrencyCode != nil {
 		norm.currencySet = true
@@ -724,8 +774,12 @@ func normalizeContactInput(input ContactInput) (normalizedContact, error) {
 		{norm.companyName, maxContactNameRunes, "company name", false},
 		{norm.firstName, maxContactPersonRunes, "first name", false},
 		{norm.lastName, maxContactPersonRunes, "last name", false},
+		{deref(norm.jobTitle), maxContactNameRunes, "job title", false},
 		{norm.email, maxContactEmailRunes, "email", false},
 		{norm.phone, maxContactPhoneRunes, "phone", false},
+		{deref(norm.mobile), maxContactPhoneRunes, "mobile", false},
+		{deref(norm.accountNo), 100, "account number", false},
+		{deref(norm.locale), 8, "locale", false},
 		{norm.taxNumber, maxContactTaxRunes, "tax number", false},
 		{norm.billingLine1, maxContactLineRunes, "billing line 1", false},
 		{norm.billingLine2, maxContactLineRunes, "billing line 2", false},
@@ -746,6 +800,18 @@ func normalizeContactInput(input ContactInput) (normalizedContact, error) {
 		if err := validateContactText(check.value, check.max, check.label, check.newlines); err != nil {
 			return normalizedContact{}, err
 		}
+	}
+	if locale := deref(norm.locale); locale != "" && locale != "en" {
+		return normalizedContact{}, fmt.Errorf("%w: locale must be en", ErrInvalidContact)
+	}
+	if norm.creditLimitCents != nil && (*norm.creditLimitCents < 0 || int64(*norm.creditLimitCents) > MaxSafeCents) {
+		return normalizedContact{}, fmt.Errorf("%w: credit limit is out of range", ErrInvalidContact)
+	}
+	if norm.parentID < 0 || norm.parentID > MaxSafeCents {
+		return normalizedContact{}, fmt.Errorf("%w: parent id is out of range", ErrInvalidContact)
+	}
+	if norm.id != 0 && norm.parentID == norm.id {
+		return normalizedContact{}, fmt.Errorf("%w: a customer cannot be its own parent", ErrInvalidContact)
 	}
 	return norm, nil
 }
@@ -791,33 +857,81 @@ func contactDeleted(rec *core.Record) bool {
 	return !rec.GetDateTime("deleted_at").IsZero()
 }
 
+// contactInputMatches reports whether saving would change nothing. It applies
+// the save to a copy and compares every field, so a field added later cannot be
+// forgotten here.
 func contactInputMatches(rec *core.Record, norm normalizedContact) bool {
-	return strings.TrimSpace(rec.GetString("display_name")) == norm.displayName &&
-		strings.TrimSpace(rec.GetString("company_name")) == norm.companyName &&
-		strings.TrimSpace(rec.GetString("first_name")) == norm.firstName &&
-		strings.TrimSpace(rec.GetString("last_name")) == norm.lastName &&
-		strings.TrimSpace(rec.GetString("email")) == norm.email &&
-		strings.TrimSpace(rec.GetString("phone")) == norm.phone &&
-		strings.TrimSpace(rec.GetString("tax_number")) == norm.taxNumber &&
-		rec.GetBool("is_customer") == norm.isCustomer &&
-		rec.GetBool("is_vendor") == norm.isVendor &&
-		(norm.track1099 == nil || rec.GetBool("track_1099") == *norm.track1099) &&
-		rec.GetBool("is_employee") == norm.isEmployee &&
-		strings.TrimSpace(rec.GetString("billing_line1")) == norm.billingLine1 &&
-		strings.TrimSpace(rec.GetString("billing_line2")) == norm.billingLine2 &&
-		strings.TrimSpace(rec.GetString("billing_city")) == norm.billingCity &&
-		strings.TrimSpace(rec.GetString("billing_region")) == norm.billingRegion &&
-		strings.TrimSpace(rec.GetString("billing_postal_code")) == norm.billingPostalCode &&
-		strings.TrimSpace(rec.GetString("billing_country")) == norm.billingCountry &&
-		strings.TrimSpace(rec.GetString("shipping_line1")) == norm.shippingLine1 &&
-		strings.TrimSpace(rec.GetString("shipping_line2")) == norm.shippingLine2 &&
-		strings.TrimSpace(rec.GetString("shipping_city")) == norm.shippingCity &&
-		strings.TrimSpace(rec.GetString("shipping_region")) == norm.shippingRegion &&
-		strings.TrimSpace(rec.GetString("shipping_postal_code")) == norm.shippingPostalCode &&
-		strings.TrimSpace(rec.GetString("shipping_country")) == norm.shippingCountry &&
-		strings.TrimSpace(rec.GetString("notes")) == norm.notes &&
-		rec.GetBool("is_active") == norm.active &&
-		(!norm.currencySet || strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))) == norm.currencyCode)
+	after := rec.Clone()
+	applyContactMutation(after, norm)
+	for _, field := range rec.Collection().Fields {
+		if fmt.Sprint(rec.Get(field.GetName())) != fmt.Sprint(after.Get(field.GetName())) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveContactProfileRelations validates every optional relation against the
+// same company and stores the native record ids used by applyContactMutation.
+// A soft-deleted or foreign row is invalid, never silently cleared.
+func resolveContactProfileRelations(txApp core.App, companyID string, input ContactInput, norm *normalizedContact) error {
+	resolve := func(collection string, id *int64, label string) (*string, error) {
+		empty := ""
+		if id == nil {
+			return nil, nil
+		}
+		if *id == 0 {
+			return &empty, nil
+		}
+		rec, err := txApp.FindFirstRecordByFilter(collection,
+			"company = {:company} && public_id = {:id}",
+			dbx.Params{"company": companyID, "id": *id})
+		if err != nil || rec == nil || rec.Collection().Fields.GetByName("deleted_at") != nil && rec.GetString("deleted_at") != "" {
+			return nil, fmt.Errorf("%w: %s was not found", ErrInvalidContact, label)
+		}
+		return &rec.Id, nil
+	}
+	var err error
+	if norm.defaultTermsRecordID, err = resolve("payment_terms", input.DefaultTermsID, "default terms"); err != nil {
+		return err
+	}
+	if norm.defaultTaxRecordID, err = resolve(CollectionTaxCodes, input.DefaultTaxCodeID, "default tax code"); err != nil {
+		return err
+	}
+	if norm.preferredPaymentRecordID, err = resolve("payment_methods", input.PreferredPaymentMethodID, "preferred payment method"); err != nil {
+		return err
+	}
+	if norm.defaultExpenseRecordID, err = resolve(CollectionAccounts, input.DefaultExpenseAccountID, "default expense account"); err != nil {
+		return err
+	}
+	if input.ParentID != nil && *input.ParentID == 0 {
+		none := ""
+		norm.parentRecordID = &none
+	}
+	if input.ParentID != nil && *input.ParentID != 0 {
+		parent, err := findCompanyContact(txApp, companyID, *input.ParentID, false)
+		if err != nil {
+			return err
+		}
+		if parent == nil || !parent.GetBool("is_customer") {
+			return fmt.Errorf("%w: parent customer was not found", ErrInvalidContact)
+		}
+		// A customer cannot end up above itself.
+		for up, steps := parent, 0; up != nil && input.ID != 0; steps++ {
+			if up.GetInt64("public_id") == input.ID || steps > 100 {
+				return fmt.Errorf("%w: a customer cannot be its own parent", ErrInvalidContact)
+			}
+			next := up.GetString("parent")
+			if next == "" {
+				break
+			}
+			if up, err = txApp.FindRecordById(CollectionContacts, next); err != nil {
+				break
+			}
+		}
+		norm.parentRecordID = &parent.Id
+	}
+	return nil
 }
 
 func applyContactMutation(rec *core.Record, norm normalizedContact) {
@@ -825,8 +939,44 @@ func applyContactMutation(rec *core.Record, norm normalizedContact) {
 	rec.Set("company_name", norm.companyName)
 	rec.Set("first_name", norm.firstName)
 	rec.Set("last_name", norm.lastName)
+	if norm.jobTitle != nil {
+		rec.Set("job_title", *norm.jobTitle)
+	}
 	rec.Set("email", norm.email)
 	rec.Set("phone", norm.phone)
+	if norm.mobile != nil {
+		rec.Set("mobile", *norm.mobile)
+	}
+	if norm.accountNo != nil {
+		rec.Set("account_no", *norm.accountNo)
+	}
+	if norm.locale != nil {
+		rec.Set("locale", *norm.locale)
+	}
+	if norm.parentRecordID != nil {
+		rec.Set("parent", *norm.parentRecordID)
+	}
+	if norm.defaultTermsRecordID != nil {
+		rec.Set("default_terms", *norm.defaultTermsRecordID)
+	}
+	if norm.defaultTaxRecordID != nil {
+		rec.Set("default_tax_code", *norm.defaultTaxRecordID)
+	}
+	if norm.preferredPaymentRecordID != nil {
+		rec.Set("preferred_payment_method", *norm.preferredPaymentRecordID)
+	}
+	if norm.defaultExpenseRecordID != nil {
+		rec.Set("default_expense_account", *norm.defaultExpenseRecordID)
+	}
+	if norm.creditLimitCents != nil {
+		rec.Set("credit_limit_cents", int64(*norm.creditLimitCents))
+	}
+	if norm.invoiceEmailsEnabled != nil {
+		rec.Set("invoice_emails_enabled", *norm.invoiceEmailsEnabled)
+	}
+	if norm.reminderEmailsEnabled != nil {
+		rec.Set("reminder_emails_enabled", *norm.reminderEmailsEnabled)
+	}
 	rec.Set("tax_number", norm.taxNumber)
 	rec.Set("is_customer", norm.isCustomer)
 	rec.Set("is_vendor", norm.isVendor)
@@ -984,41 +1134,83 @@ func countContactColumn(txApp core.App, ref contactReferenceColumn, companyID, c
 	return n, nil
 }
 
-func contactResult(rec *core.Record) (ContactResult, error) {
+func trimmed(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	text := strings.TrimSpace(*value)
+	return &text
+}
+
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func derefID(value *int64) int64 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+func contactCreditLimit(rec *core.Record) *Cents {
+	if rec == nil || rec.Collection() == nil || rec.Collection().Fields.GetByName("credit_limit_cents") == nil {
+		return nil
+	}
+	value := Cents(rec.GetInt64("credit_limit_cents"))
+	return &value
+}
+
+func contactResult(txApp core.App, rec *core.Record) (ContactResult, error) {
 	publicID, err := int64FromRecord(rec, "public_id")
 	if err != nil {
 		return ContactResult{}, fmt.Errorf("read contact public id: %w", err)
 	}
 	return ContactResult{
-		ID:                 publicID,
-		DisplayName:        rec.GetString("display_name"),
-		CompanyName:        rec.GetString("company_name"),
-		FirstName:          rec.GetString("first_name"),
-		LastName:           rec.GetString("last_name"),
-		Email:              rec.GetString("email"),
-		Phone:              rec.GetString("phone"),
-		TaxNumber:          rec.GetString("tax_number"),
-		IsCustomer:         rec.GetBool("is_customer"),
-		IsVendor:           rec.GetBool("is_vendor"),
-		Track1099:          rec.GetBool("track_1099"),
-		IsEmployee:         rec.GetBool("is_employee"),
-		BillingLine1:       rec.GetString("billing_line1"),
-		BillingLine2:       rec.GetString("billing_line2"),
-		BillingCity:        rec.GetString("billing_city"),
-		BillingRegion:      rec.GetString("billing_region"),
-		BillingPostalCode:  rec.GetString("billing_postal_code"),
-		BillingCountry:     rec.GetString("billing_country"),
-		ShippingLine1:      rec.GetString("shipping_line1"),
-		ShippingLine2:      rec.GetString("shipping_line2"),
-		ShippingCity:       rec.GetString("shipping_city"),
-		ShippingRegion:     rec.GetString("shipping_region"),
-		ShippingPostalCode: rec.GetString("shipping_postal_code"),
-		ShippingCountry:    rec.GetString("shipping_country"),
-		Notes:              rec.GetString("notes"),
-		Active:             rec.GetBool("is_active"),
-		CurrencyCode:       strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))),
-		Updated:            rec.GetDateTime("updated").String(),
-		Created:            rec.GetDateTime("created").String(),
+		ID:                       publicID,
+		DisplayName:              rec.GetString("display_name"),
+		CompanyName:              rec.GetString("company_name"),
+		FirstName:                rec.GetString("first_name"),
+		LastName:                 rec.GetString("last_name"),
+		JobTitle:                 rec.GetString("job_title"),
+		Email:                    rec.GetString("email"),
+		Phone:                    rec.GetString("phone"),
+		Mobile:                   rec.GetString("mobile"),
+		AccountNo:                rec.GetString("account_no"),
+		TaxNumber:                rec.GetString("tax_number"),
+		DefaultTermsID:           lookupRecordPublicID(txApp, "payment_terms", rec.GetString("default_terms")),
+		DefaultTaxCodeID:         lookupRecordPublicID(txApp, CollectionTaxCodes, rec.GetString("default_tax_code")),
+		PreferredPaymentMethodID: lookupRecordPublicID(txApp, "payment_methods", rec.GetString("preferred_payment_method")),
+		DefaultExpenseAccountID:  lookupRecordPublicID(txApp, CollectionAccounts, rec.GetString("default_expense_account")),
+		CreditLimitCents:         contactCreditLimit(rec),
+		Locale:                   rec.GetString("locale"),
+		ParentID:                 lookupRecordPublicID(txApp, CollectionContacts, rec.GetString("parent")),
+		InvoiceEmailsEnabled:     rec.GetBool("invoice_emails_enabled"),
+		ReminderEmailsEnabled:    rec.GetBool("reminder_emails_enabled"),
+		IsCustomer:               rec.GetBool("is_customer"),
+		IsVendor:                 rec.GetBool("is_vendor"),
+		Track1099:                rec.GetBool("track_1099"),
+		IsEmployee:               rec.GetBool("is_employee"),
+		BillingLine1:             rec.GetString("billing_line1"),
+		BillingLine2:             rec.GetString("billing_line2"),
+		BillingCity:              rec.GetString("billing_city"),
+		BillingRegion:            rec.GetString("billing_region"),
+		BillingPostalCode:        rec.GetString("billing_postal_code"),
+		BillingCountry:           rec.GetString("billing_country"),
+		ShippingLine1:            rec.GetString("shipping_line1"),
+		ShippingLine2:            rec.GetString("shipping_line2"),
+		ShippingCity:             rec.GetString("shipping_city"),
+		ShippingRegion:           rec.GetString("shipping_region"),
+		ShippingPostalCode:       rec.GetString("shipping_postal_code"),
+		ShippingCountry:          rec.GetString("shipping_country"),
+		Notes:                    rec.GetString("notes"),
+		Active:                   rec.GetBool("is_active"),
+		CurrencyCode:             strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))),
+		Updated:                  rec.GetDateTime("updated").String(),
+		Created:                  rec.GetDateTime("created").String(),
 	}, nil
 }
 

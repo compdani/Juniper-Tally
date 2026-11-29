@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import SettingsNav from '@/components/SettingsNav.vue'
+import {
+  inventoryApi,
+  type CostingMethod,
+  type InventoryApi,
+  type InventorySettings,
+} from '@/inventory/api'
+
+const props = defineProps<{
+  api?: InventoryApi
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
+}>()
+const api = props.api ?? inventoryApi
+const ledger = props.accounts ?? accountingApi
+const { t } = useI18n()
+const route = useRoute()
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+
+const settings = ref<InventorySettings | null>(null)
+const accounts = ref<AccountSummary[]>([])
+const loading = ref(true)
+const saving = ref(false)
+const error = ref('')
+const saved = ref('')
+const costingMethod = ref<CostingMethod>('weighted_average')
+const assetAccount = ref(0)
+const cogsAccount = ref(0)
+
+const assetAccounts = computed(() =>
+  [...accounts.value]
+    .filter((row) => row.active && row.subtype === 'inventory')
+    .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
+)
+const cogsAccounts = computed(() =>
+  [...accounts.value]
+    .filter((row) => row.active && (row.subtype === 'cost_of_goods_sold' || row.type === 'expense'))
+    .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
+)
+
+function accountLabel(row: AccountSummary): string {
+  return `${row.code} — ${row.name}`
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = ''
+  try {
+    settings.value = await api.getSettings(slug.value)
+    costingMethod.value = settings.value.costing_method
+    assetAccount.value = settings.value.default_inventory_asset_account_id
+    cogsAccount.value = settings.value.default_cogs_account_id
+    accounts.value = await ledger.listAllAccounts(slug.value)
+  } catch {
+    error.value = t('inventorySettingsLoadFailed')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function save(): Promise<void> {
+  saving.value = true
+  error.value = ''
+  saved.value = ''
+  try {
+    settings.value = await api.saveSettings(slug.value, {
+      costing_method: costingMethod.value,
+      default_inventory_asset_account_id: assetAccount.value,
+      default_cogs_account_id: cogsAccount.value,
+    })
+    costingMethod.value = settings.value.costing_method
+    saved.value = t('settingsSaved')
+  } catch {
+    error.value = t('settingsSaveFailed')
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <AppShell>
+    <SettingsNav />
+    <h1 class="text-2xl font-semibold">{{ t('inventorySettingsTitle') }}</h1>
+    <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('inventorySettingsIntro') }}</p>
+
+    <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+    <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />
+    <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
+
+    <form v-if="!loading && settings" class="mt-6 max-w-2xl space-y-6" data-testid="inventory-settings-form" @submit.prevent="save">
+      <div>
+        <label class="text-sm font-medium" for="inventory-costing">{{ t('inventoryCostingMethod') }}</label>
+        <select
+          id="inventory-costing"
+          v-model="costingMethod"
+          data-testid="inventory-costing"
+          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          :disabled="!settings.can_change_costing_method"
+        >
+          <option value="weighted_average">{{ t('inventoryCostingWeightedAverage') }}</option>
+          <option value="fifo">{{ t('inventoryCostingFifo') }}</option>
+        </select>
+        <p v-if="!settings.can_change_costing_method" class="mt-1 text-xs text-amber-700">
+          {{ t('inventoryCostingLocked') }}
+        </p>
+        <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('inventoryCostingHint') }}</p>
+      </div>
+
+      <div>
+        <label class="text-sm font-medium" for="inventory-default-asset">{{ t('inventoryDefaultAssetAccount') }}</label>
+        <select
+          id="inventory-default-asset"
+          v-model.number="assetAccount"
+          data-testid="inventory-default-asset"
+          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+        >
+          <option :value="0">{{ t('inventoryAccountNone') }}</option>
+          <option v-for="row in assetAccounts" :key="row.id" :value="row.id">{{ accountLabel(row) }}</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="text-sm font-medium" for="inventory-default-cogs">{{ t('inventoryDefaultCogsAccount') }}</label>
+        <select
+          id="inventory-default-cogs"
+          v-model.number="cogsAccount"
+          data-testid="inventory-default-cogs"
+          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+        >
+          <option :value="0">{{ t('inventoryAccountNone') }}</option>
+          <option v-for="row in cogsAccounts" :key="row.id" :value="row.id">{{ accountLabel(row) }}</option>
+        </select>
+      </div>
+
+      <button
+        type="submit"
+        data-testid="inventory-settings-save"
+        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        :disabled="saving"
+      >
+        {{ saving ? t('working') : t('save') }}
+      </button>
+    </form>
+  </AppShell>
+</template>

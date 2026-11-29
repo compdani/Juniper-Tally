@@ -180,6 +180,7 @@ describe('InvoicesView', () => {
     await wrapper.get('[data-testid="invoice-line-description"]').setValue('Adjusted')
     await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
     await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('100.00')
+    await wrapper.get('[data-testid="invoice-line-service-date"]').setValue('2026-01-15')
     await wrapper.get('[data-testid="invoice-line-markup-pct"]').setValue('5')
     await wrapper.get('[data-testid="invoice-line-discount-pct"]').setValue('10')
     await wrapper.get('[data-testid="invoice-line-class"]').setValue('11')
@@ -199,6 +200,7 @@ describe('InvoicesView', () => {
     expect(payload.lines).toEqual([expect.objectContaining({
       account_id: 3,
       description: 'Adjusted',
+      service_date: '2026-01-15',
       quantity: '1',
       unit_price_cents: 10000,
       line_discount_pct: '10',

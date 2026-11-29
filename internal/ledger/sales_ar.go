@@ -93,6 +93,7 @@ var receiptAuthOptions = access.CompanyAuthOptions{
 type DocumentLineInput struct {
 	AccountID                 int64  `json:"account_id"`
 	Description               string `json:"description"`
+	ServiceDate               string `json:"service_date,omitempty"`
 	Quantity                  string `json:"quantity"`
 	UnitPriceCents            Cents  `json:"unit_price_cents"`
 	LineTaxCents              Cents  `json:"line_tax_cents"`
@@ -132,6 +133,7 @@ type DocumentLineResult struct {
 	SecondaryTaxCents  Cents  `json:"secondary_tax_cents,omitempty"`
 	LineTotalCents     Cents  `json:"line_total_cents"`
 	LineOrder          int    `json:"line_order"`
+	ServiceDate        string `json:"service_date,omitempty"`
 }
 
 // InvoiceInput creates (ID==0) or updates a draft invoice (ID>0).
@@ -284,10 +286,10 @@ type CustomerReceiptResult struct {
 }
 
 type validatedDocLine struct {
-	salesReceiptLine   SalesReceiptLineDetails
 	account            *core.Record
 	accountPubID       int64
 	description        string
+	serviceDate        string
 	quantity           string
 	unitPrice          Cents
 	lineSubtotal       Cents
@@ -1916,10 +1918,15 @@ func validateCreditMemoLinesInTx(txApp core.App, companyID string, inputs []Docu
 		if utf8.RuneCountInString(desc) > maxLongTextBytes {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d description too long", ErrInvalidDocument, i+1)
 		}
+		serviceDate, err := normalizeOptionalServiceDate(ln.ServiceDate)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d service_date must be a date", ErrInvalidDocument, i+1)
+		}
 		out = append(out, validatedDocLine{
 			account:          acc,
 			accountPubID:     ln.AccountID,
 			description:      desc,
+			serviceDate:      serviceDate,
 			quantity:         canonical,
 			unitPrice:        ln.UnitPriceCents,
 			lineSubtotal:     lineSub,
@@ -1995,6 +2002,18 @@ func resolveDocumentDimensions(txApp core.App, companyID string, ln DocumentLine
 	return out, nil
 }
 
+func normalizeOptionalServiceDate(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", nil
+	}
+	parsed, err := ParseDateOnly(value)
+	if err != nil {
+		return "", err
+	}
+	return string(parsed), nil
+}
+
 func validateDocLinesInTx(txApp core.App, companyID string, inputs []DocumentLineInput, invoice bool) ([]validatedDocLine, Cents, Cents, Cents, error) {
 	return validateDocLineTotals(txApp, companyID, inputs, invoice, false)
 }
@@ -2054,10 +2073,15 @@ func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLi
 		if utf8.RuneCountInString(desc) > maxLongTextBytes {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d description too long", ErrInvalidDocument, i+1)
 		}
+		serviceDate, err := normalizeOptionalServiceDate(ln.ServiceDate)
+		if err != nil {
+			return nil, 0, 0, 0, fmt.Errorf("%w: line %d service_date must be a date", ErrInvalidDocument, i+1)
+		}
 		out = append(out, validatedDocLine{
 			account:          acc,
 			accountPubID:     ln.AccountID,
 			description:      desc,
+			serviceDate:      serviceDate,
 			quantity:         qtyStr,
 			unitPrice:        ln.UnitPriceCents,
 			lineSubtotal:     lineSub,
@@ -2109,6 +2133,9 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		rec.Set(parentField, parentID)
 		rec.Set("account", ln.account.Id)
 		rec.Set("description", ln.description)
+		if col.Fields.GetByName("service_date") != nil {
+			rec.Set("service_date", ln.serviceDate)
+		}
 		rec.Set("quantity", ln.quantity)
 		rec.Set("unit_price_cents", int64(ln.unitPrice))
 		rec.Set("line_subtotal_cents", int64(ln.lineSubtotal))
@@ -2126,9 +2153,6 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 		}
 		if col.Fields.GetByName("line_markup_pct") != nil && ln.markupPct != "" {
 			rec.Set("line_markup_pct", ln.markupPct)
-		}
-		if collection == CollectionSalesReceiptLines {
-			rec.Set("service_date", ln.salesReceiptLine.ServiceDate)
 		}
 		if col.Fields.GetByName("item") != nil && ln.itemRecordID != "" {
 			rec.Set("item", ln.itemRecordID)
@@ -2167,6 +2191,7 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 			LineTaxCents:      ln.lineTax,
 			LineTotalCents:    ln.lineTotal,
 			LineOrder:         ln.lineOrder,
+			ServiceDate:       ln.serviceDate,
 		})
 	}
 	return res, nil
@@ -2502,6 +2527,7 @@ func projectDocumentLine(txApp core.App, r *core.Record) DocumentLineResult {
 		LineMarkupCents:    Cents(r.GetInt64("line_markup_cents")),
 		LineMarkupPct:      r.GetString("line_markup_pct"),
 		Description:        r.GetString("description"),
+		ServiceDate:        r.GetString("service_date"),
 		Quantity:           r.GetString("quantity"),
 		UnitPriceCents:     Cents(int64(r.GetFloat("unit_price_cents"))),
 		LineSubtotalCents:  Cents(int64(r.GetFloat("line_subtotal_cents"))),

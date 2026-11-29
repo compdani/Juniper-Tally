@@ -64,6 +64,23 @@ export interface SecurityInfo {
   email: string
 }
 
+export interface StaffSession {
+  id: string
+  ip: string
+  user_agent: string
+  last_seen: string
+  created: string
+  current: boolean
+}
+
+export interface ProfileInfo {
+  name: string
+  email: string
+  locale: string
+  available_locales: string[]
+  email_change_verified: boolean
+}
+
 export class SettingsApiError extends Error {
   readonly status: number
   readonly code: string
@@ -86,6 +103,10 @@ export interface SettingsApi {
   getLegal(): Promise<LegalDocumentRow[]>
   getSecurity(): Promise<SecurityInfo>
   changePassword(currentPassword: string, password: string, confirmation: string): Promise<string>
+  listSessions(): Promise<StaffSession[]>
+  revokeSession(id: string): Promise<void>
+  getProfile(): Promise<ProfileInfo>
+  saveProfile(name: string, locale: string): Promise<ProfileInfo>
   twoFactorStatus(): Promise<TwoFactorState>
   confirmTwoFactor(otpId: string, code: string): Promise<void>
 }
@@ -169,6 +190,24 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
         } as unknown as BodyInit,
       })
       return response.token
+    },
+    async listSessions() {
+      const response = await request<{ sessions: StaffSession[] }>(`${API_PREFIX}/settings/security/sessions`)
+      return response.sessions ?? []
+    },
+    revokeSession(id) {
+      return request<void>(`${API_PREFIX}/settings/security/sessions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      })
+    },
+    getProfile() {
+      return request<ProfileInfo>(`${API_PREFIX}/settings/profile`)
+    },
+    saveProfile(name, locale) {
+      return request<ProfileInfo>(`${API_PREFIX}/settings/profile`, {
+        method: 'PUT',
+        body: { name, locale } as unknown as BodyInit,
+      })
     },
     twoFactorStatus() {
       return request<TwoFactorState>(`${API_PREFIX}/auth/two-factor/status`)

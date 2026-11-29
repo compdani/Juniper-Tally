@@ -50,6 +50,7 @@ export interface InvoiceSummary {
 export interface DocumentLineInput {
   account_id: number
   description: string
+  service_date?: string
   quantity: string
   unit_price_cents: number
   line_tax_cents: number
@@ -72,6 +73,7 @@ export interface DocumentLineResult {
   tax_code_id?: number
   secondary_tax_code_id?: number
   description: string
+  service_date?: string
   quantity: string
   unit_price_cents: number
   line_subtotal_cents: number

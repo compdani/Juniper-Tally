@@ -51,6 +51,20 @@ const canBackUp = () => {
         {{ t('invoiceSettingsTitle') }}
       </RouterLink>
       <RouterLink
+        :to="{ name: 'settings-other-names', params: { company: companySlug() } }"
+        class="underline-offset-2 hover:underline"
+        :class="route.name === 'settings-other-names' ? 'font-semibold text-primary' : 'text-muted-foreground'"
+      >
+        {{ t('otherNamesTitle') }}
+      </RouterLink>
+      <RouterLink
+        :to="{ name: 'settings-inventory', params: { company: companySlug() } }"
+        class="underline-offset-2 hover:underline"
+        :class="route.name === 'settings-inventory' ? 'font-semibold text-primary' : 'text-muted-foreground'"
+      >
+        {{ t('inventorySettingsTitle') }}
+      </RouterLink>
+      <RouterLink
         :to="{ name: 'settings-payroll', params: { company: companySlug() } }"
         class="underline-offset-2 hover:underline"
         :class="route.name === 'settings-payroll' ? 'font-semibold text-primary' : 'text-muted-foreground'"

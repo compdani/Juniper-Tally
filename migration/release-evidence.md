@@ -1498,3 +1498,14 @@ Details are in `migration/lane-notes/insights-proof-commands.md`. The review cha
 - `audit:verify` and `integrity:check` have Laravel's names. A command run again on the same day works again instead of doing nothing.
 - Open: the insight card on the dashboard, the durable QuickBooks replay job, and the rest of `integrity:check --fix`.
 - For the owner: passkeys (`package.passkeys`), and five commands that only repair data written by older Laravel versions (`backup:repair-encrypted-columns`, `banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `currency:backfill-reversal-memos`, `migration:backfill-contact-links`).
+
+### Contacts, lists, inventory settings and device sessions (2026-11-29)
+
+Details are in the lane's file under `migration/lane-notes/`. The review changed these points:
+
+- A revoked device got back in by leaving out `Bearer` or by changing the part of the token its fingerprint covered. The fingerprint is of the signed session id, and the token is read the way PocketBase reads it.
+- Changing the password left the other devices in the list.
+- Saving a contact through a client that does not know the new fields cleared them, a change to only a new field was treated as a repeat and ignored, and a contact could be its own ancestor.
+- The public API accepted the staff page's `payable_account_name`. It does not.
+- The compromised-password check applies to staff and portal passwords.
+- Left for the next round: separate customer, vendor and employee pages, opening balance on create, period override, account merge, statement columns, the second invoice layout, and the other items in the lane notes.

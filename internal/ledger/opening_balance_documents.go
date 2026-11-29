@@ -184,37 +184,32 @@ func nextOpeningDocumentNumber(tx core.App, company string, kind openingDocument
 		return "", err
 	}
 	field := kind.numberField()
+	stem, width, suffix := prefix+"-", 6, ""
+	custom := false
 	if len(records) != 0 {
 		last := records[0].GetString(field)
 		parts := openingNumberParts.FindStringSubmatch(last)
 		if !openingSystemNumber.MatchString(last) && len(parts) != 0 {
-			stem, digits, suffix := parts[1], parts[2], parts[3]
-			var highest int64
-			for _, record := range records {
-				match := openingNumberParts.FindStringSubmatch(record.GetString(field))
-				if len(match) != 0 && match[1] == stem && match[3] == suffix {
-					n, err := strconv.ParseInt(match[2], 10, 64)
-					if err != nil {
-						return "", ErrAmountRange
-					}
-					highest = max(highest, n)
-				}
-			}
-			next, err := addInt64Checked(highest, 1)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("%s%0*d%s", stem, len(digits), next, suffix), nil
+			stem, suffix, custom = parts[1], parts[3], true
+			width = len(parts[2])
 		}
 	}
-	stem := prefix + "-"
 	var highest int64
 	for _, record := range records {
 		number := record.GetString(field)
-		if !strings.HasPrefix(number, stem) {
-			continue
+		var digits string
+		if custom {
+			match := openingNumberParts.FindStringSubmatch(number)
+			if len(match) == 0 || match[1] != stem || match[3] != suffix {
+				continue
+			}
+			digits = match[2]
+		} else {
+			if !strings.HasPrefix(number, stem) {
+				continue
+			}
+			digits = openingNumberDigits.FindString(strings.TrimPrefix(number, stem))
 		}
-		digits := openingNumberDigits.FindString(strings.TrimPrefix(number, stem))
 		if digits == "" {
 			continue
 		}
@@ -224,11 +219,28 @@ func nextOpeningDocumentNumber(tx core.App, company string, kind openingDocument
 		}
 		highest = max(highest, n)
 	}
-	next, err := addInt64Checked(highest, 1)
-	if err != nil {
-		return "", err
+	scope := "company:" + company + ":" + kind.kind + "_no"
+	if custom {
+		scope += ":" + stem + "|" + suffix + "|" + strconv.Itoa(width)
 	}
-	return fmt.Sprintf("%s%06d", stem, next), nil
+	for attempt := 0; attempt < 20; attempt++ {
+		seq, err := NextSequenceAtLeast(tx, scope, highest)
+		if err != nil {
+			return "", err
+		}
+		number := fmt.Sprintf("%s%0*d%s", stem, width, seq, suffix)
+		exists, err := tx.FindFirstRecordByFilter(kind.collection,
+			"company = {:company} && "+field+" = {:number}",
+			dbx.Params{"company": company, "number": number})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if exists == nil {
+			return number, nil
+		}
+		highest = seq
+	}
+	return "", fmt.Errorf("%w: could not allocate a free document number", ErrDocumentConflict)
 }
 
 func newOpeningDocument(tx core.App, company string, kind openingDocumentKind, date DateOnly) (*core.Record, error) {

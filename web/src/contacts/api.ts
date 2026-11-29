@@ -24,9 +24,22 @@ export interface ContactRecord {
   company_name: string
   first_name: string
   last_name: string
+  job_title?: string
   email: string
   phone: string
+  mobile?: string
+  account_no?: string
   tax_number: string
+  default_terms_id?: number
+  default_tax_code_id?: number
+  preferred_payment_method_id?: number
+  default_expense_account_id?: number
+  credit_limit_cents?: number
+  locale?: string
+  parent_id?: number
+  parent_name?: string
+  invoice_emails_enabled?: boolean
+  reminder_emails_enabled?: boolean
   is_customer: boolean
   is_vendor: boolean
   track_1099?: boolean
@@ -64,9 +77,21 @@ export interface ContactSavePayload {
   company_name: string
   first_name: string
   last_name: string
+  job_title?: string
   email: string
   phone: string
+  mobile?: string
+  account_no?: string
   tax_number: string
+  default_terms_id?: number
+  default_tax_code_id?: number
+  preferred_payment_method_id?: number
+  default_expense_account_id?: number
+  credit_limit_cents?: number
+  locale?: string
+  parent_id?: number
+  invoice_emails_enabled?: boolean
+  reminder_emails_enabled?: boolean
   is_customer: boolean
   is_vendor: boolean
   track_1099?: boolean

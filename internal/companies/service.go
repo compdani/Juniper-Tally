@@ -88,6 +88,7 @@ type CreateInput struct {
 	FeaturesEmployees         *bool     `json:"features_employees,omitempty"`
 	FeaturesInventory         *bool     `json:"features_inventory,omitempty"`
 	FeaturesFixedAssets       *bool     `json:"features_fixed_assets,omitempty"`
+	FeaturesPayroll           *bool     `json:"features_payroll,omitempty"`
 	FeaturesEstimates         *bool     `json:"features_estimates,omitempty"`
 	FeaturesSalesOrders       *bool     `json:"features_sales_orders,omitempty"`
 	FeaturesPurchaseOrders    *bool     `json:"features_purchase_orders,omitempty"`
@@ -134,6 +135,7 @@ type Settings struct {
 	FeaturesEmployees         bool            `json:"features_employees"`
 	FeaturesInventory         bool            `json:"features_inventory"`
 	FeaturesFixedAssets       bool            `json:"features_fixed_assets"`
+	FeaturesPayroll           bool            `json:"features_payroll"`
 	FeaturesEstimates         bool            `json:"features_estimates"`
 	FeaturesSalesOrders       bool            `json:"features_sales_orders"`
 	FeaturesPurchaseOrders    bool            `json:"features_purchase_orders"`
@@ -172,6 +174,7 @@ type UpdateInput struct {
 	FeaturesEmployees         *bool   `json:"features_employees"`
 	FeaturesInventory         *bool   `json:"features_inventory"`
 	FeaturesFixedAssets       *bool   `json:"features_fixed_assets"`
+	FeaturesPayroll           *bool   `json:"features_payroll"`
 	FeaturesEstimates         *bool   `json:"features_estimates"`
 	FeaturesSalesOrders       *bool   `json:"features_sales_orders"`
 	FeaturesPurchaseOrders    *bool   `json:"features_purchase_orders"`
@@ -549,6 +552,7 @@ func normalizeCreate(input CreateInput) (normalizedCreate, *ValidationError) {
 		FeatureEmployees:         input.FeaturesEmployees,
 		FeatureInventory:         input.FeaturesInventory,
 		FeatureFixedAssets:       input.FeaturesFixedAssets,
+		FeaturePayroll:           input.FeaturesPayroll,
 		FeatureEstimates:         input.FeaturesEstimates,
 		FeatureSalesOrders:       input.FeaturesSalesOrders,
 		FeaturePurchaseOrders:    input.FeaturesPurchaseOrders,
@@ -1142,6 +1146,7 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 		FeatureEmployees:         input.FeaturesEmployees,
 		FeatureInventory:         input.FeaturesInventory,
 		FeatureFixedAssets:       input.FeaturesFixedAssets,
+		FeaturePayroll:           input.FeaturesPayroll,
 		FeatureEstimates:         input.FeaturesEstimates,
 		FeatureSalesOrders:       input.FeaturesSalesOrders,
 		FeaturePurchaseOrders:    input.FeaturesPurchaseOrders,
@@ -1204,6 +1209,7 @@ func companySettingsView(app core.App, company *core.Record) Settings {
 		FeaturesEmployees:         company.GetBool(FeatureEmployees),
 		FeaturesInventory:         company.GetBool(FeatureInventory),
 		FeaturesFixedAssets:       company.GetBool(FeatureFixedAssets),
+		FeaturesPayroll:           company.GetBool(FeaturePayroll),
 		FeaturesEstimates:         company.GetBool(FeatureEstimates),
 		FeaturesSalesOrders:       company.GetBool(FeatureSalesOrders),
 		FeaturesPurchaseOrders:    company.GetBool(FeaturePurchaseOrders),

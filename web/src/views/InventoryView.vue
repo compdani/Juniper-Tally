@@ -100,6 +100,10 @@ const expenseAccounts = computed(() =>
 const assetAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.type === 'asset'),
 )
+const componentItemOptions = computed(() =>
+  items.value.filter((row) => row.active && row.type !== 'bundle' && row.id !== editingItem.value?.id),
+)
+
 const adjustmentItems = computed(() =>
   [...items.value]
     .filter((item) => item.track_inventory)
@@ -293,6 +297,9 @@ const formReorder = ref('')
 const formActive = ref(true)
 const formTaxCode = ref(0)
 const formSecondaryTaxCode = ref(0)
+const formComponents = ref<Array<{ component_item_id: number | null; quantity: string }>>([])
+const formOpeningQty = ref('')
+const formOpeningCost = ref('')
 const taxCodes = ref<TaxCodeResult[]>([])
 const itemFormError = ref('')
 const lock = useServerEditLock({
@@ -322,6 +329,9 @@ function resetItemForm(): void {
   formActive.value = true
   formTaxCode.value = 0
   formSecondaryTaxCode.value = 0
+  formComponents.value = []
+  formOpeningQty.value = ''
+  formOpeningCost.value = ''
   itemFormError.value = ''
 }
 
@@ -363,6 +373,10 @@ async function openEditItem(item: ItemResult, leaseHeld = false): Promise<void> 
   formActive.value = item.active
   formTaxCode.value = item.default_tax_code_id ?? 0
   formSecondaryTaxCode.value = item.default_secondary_tax_code_id ?? 0
+  formComponents.value = (item.components ?? []).map((row) => ({
+    component_item_id: row.component_item_id,
+    quantity: row.quantity,
+  }))
   itemFormOpen.value = true
 }
 
@@ -429,6 +443,29 @@ function buildItemPayload(): ItemSavePayload | null {
   }
   if (formCogsAccount.value) {
     payload.cogs_account_id = formCogsAccount.value
+  }
+  if (formType.value === 'bundle') {
+    payload.components = formComponents.value
+      .filter((row) => row.component_item_id)
+      .map((row) => ({
+        component_item_id: row.component_item_id as number,
+        quantity: row.quantity.trim() || '1',
+      }))
+    if (payload.components.length === 0) {
+      itemFormError.value = t('inventoryBundleNeedsComponent')
+      return null
+    }
+  }
+  if (formType.value === 'inventory' && (!editingItem.value || !editingItem.value.track_inventory)) {
+    if (formOpeningQty.value.trim() !== '') payload.opening_qty = formOpeningQty.value.trim()
+    if (formOpeningCost.value.trim() !== '') {
+      const cents = parseDecimalToCents(formOpeningCost.value)
+      if (cents === null || cents < 0) {
+        itemFormError.value = t('inventoryInvalidAmount')
+        return null
+      }
+      payload.opening_cost_cents = cents
+    }
   }
   return payload
 }
@@ -978,6 +1015,38 @@ async function loadTaxCodes(): Promise<void> {
               {{ t('inventoryActive') }}
             </label>
           </div>
+        </div>
+        <div v-if="formType === 'bundle'" class="mt-5 rounded-md border border-border p-4" data-testid="item-components">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-semibold">{{ t('inventoryBundleComponents') }}</h4>
+            <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="add-component" @click="formComponents.push({ component_item_id: null, quantity: '1' })">
+              {{ t('inventoryAddComponent') }}
+            </button>
+          </div>
+          <div v-for="(row, index) in formComponents" :key="index" class="mt-2 flex items-end gap-2">
+            <label class="flex-1 text-sm">
+              {{ t('inventoryComponentItem') }}
+              <select v-model.number="row.component_item_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="component-item">
+                <option :value="null">{{ t('inventoryAccountNone') }}</option>
+                <option v-for="option in componentItemOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+              </select>
+            </label>
+            <label class="w-24 text-sm">
+              {{ t('inventoryQty') }}
+              <input v-model="row.quantity" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="component-qty" />
+            </label>
+            <button type="button" class="pb-2 text-sm" @click="formComponents.splice(index, 1)">×</button>
+          </div>
+        </div>
+        <div v-if="formType === 'inventory' && (!editingItem || !editingItem.track_inventory)" class="mt-5 grid gap-4 sm:grid-cols-2" data-testid="item-opening">
+          <label class="text-sm">
+            {{ t('inventoryOpeningQty') }}
+            <input v-model="formOpeningQty" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="opening-qty" />
+          </label>
+          <label class="text-sm">
+            {{ t('inventoryOpeningCost') }}
+            <input v-model="formOpeningCost" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="opening-cost" />
+          </label>
         </div>
         <div class="mt-5 flex flex-wrap gap-2">
           <button

@@ -66,6 +66,12 @@ func logoutAll(e *core.RequestEvent, policy *access.Access, limiter *cspReportLi
 			}
 		}
 	}
+	if err := auth.RotateStaffSessionToken(e.App, oldToken, token); err != nil {
+		return e.InternalServerError("Couldn't update the session registry.", err)
+	}
+	if err := auth.RevokeOtherStaffSessions(e.App, user.Id, token, user.Id); err != nil {
+		return e.InternalServerError("Couldn't sign out every other session.", err)
+	}
 	return e.JSON(http.StatusOK, map[string]any{"token": token})
 }
 

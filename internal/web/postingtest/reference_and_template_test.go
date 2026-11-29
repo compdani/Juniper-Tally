@@ -299,6 +299,27 @@ func TestReferenceListStaffWritesReuseV1ValidationAndLease(t *testing.T) {
 	if !strings.Contains(asset.Body.String(), `"name":"Vehicles"`) {
 		t.Fatalf("unexpected asset category: %s", asset.Body)
 	}
+
+	// Laravel's SaveTaxAgency creates the Tax Payable account when the staff
+	// form leaves the payable account blank; the v1 API still requires it.
+	agency := f.do(t, http.MethodPost, base+"/tax-agencies",
+		`{"name":"Washington Department of Revenue","registration_number":"","payable_account_name":"WA Sales Tax Payable"}`, nil, http.StatusCreated)
+	if !strings.Contains(agency.Body.String(), `"name":"Washington Department of Revenue"`) {
+		t.Fatalf("unexpected tax agency: %s", agency.Body)
+	}
+	company, err := f.app.FindFirstRecordByFilter("companies", "slug = 'template-fixture'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdAccount, err := f.app.FindFirstRecordByFilter("accounts",
+		"company = {:company} && name = {:name}",
+		map[string]any{"company": company.Id, "name": "WA Sales Tax Payable"})
+	if err != nil || createdAccount.GetString("subtype") != "tax_payable" {
+		t.Fatalf("auto-created payable account = %v, err=%v", createdAccount, err)
+	}
+	if createdAccount.GetString("code") != "2210" {
+		t.Fatalf("auto-created payable code = %q, want 2210", createdAccount.GetString("code"))
+	}
 }
 
 func TestReferenceListStaffWritesAreTenantScopedAndLeaseGuarded(t *testing.T) {

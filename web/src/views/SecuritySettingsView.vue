@@ -12,6 +12,7 @@ import {
   SettingsApiError,
   type SecurityInfo,
   type SettingsApi,
+  type StaffSession,
 } from '@/settings/api'
 
 const props = defineProps<{ api?: SettingsApi }>()
@@ -29,6 +30,10 @@ const form = reactive({ currentPassword: '', password: '', confirmation: '' })
 const logoutPassword = ref('')
 const logoutError = ref('')
 const logoutDone = ref(false)
+const sessions = ref<StaffSession[]>([])
+const sessionError = ref('')
+const sessionStatus = ref('')
+const revokingId = ref('')
 
 onMounted(load)
 
@@ -37,6 +42,7 @@ async function load(): Promise<void> {
   loadError.value = ''
   try {
     security.value = await api.getSecurity()
+    sessions.value = await api.listSessions()
   } catch (err) {
     if (err instanceof SettingsApiError && err.status === 403 && err.code === 'recent_auth_required') {
       await router.replace({ name: 'two-factor-reconfirm', query: { from: '/settings/security' } })
@@ -46,6 +52,25 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+async function revokeSession(session: StaffSession): Promise<void> {
+  sessionError.value = ''
+  sessionStatus.value = ''
+  revokingId.value = session.id
+  try {
+    await api.revokeSession(session.id)
+    sessions.value = sessions.value.filter((row) => row.id !== session.id)
+    sessionStatus.value = t('settingsSessionsRevoked')
+  } catch {
+    sessionError.value = t('settingsSessionsFailed')
+  } finally {
+    revokingId.value = ''
+  }
+}
+
+function sessionLabel(session: StaffSession): string {
+  return session.user_agent || t('settingsSessionsUnknownDevice')
 }
 
 async function changePassword(): Promise<void> {
@@ -129,6 +154,31 @@ async function signOutOthers(): Promise<void> {
       <section class="mt-10 max-w-lg border-t border-border pt-6" data-testid="sessions-section">
         <h2 class="text-lg font-semibold">{{ t('settingsBrowserSessions') }}</h2>
         <p class="mt-1 text-sm text-muted-foreground">{{ t('settingsBrowserSessionsHint') }}</p>
+        <Notice v-if="sessionError" class="mt-3" kind="error" :message="sessionError" />
+        <Notice v-if="sessionStatus" class="mt-3" kind="status" :message="sessionStatus" />
+        <ul v-if="sessions.length > 0" class="mt-4 divide-y divide-border rounded-md border border-border" data-testid="session-list">
+          <li v-for="session in sessions" :key="session.id" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+            <div>
+              <p class="font-medium">{{ sessionLabel(session) }}</p>
+              <p class="text-xs text-muted-foreground">
+                {{ session.ip }}
+                <span v-if="session.last_seen"> · {{ t('settingsSessionsLastSeen', { when: session.last_seen }) }}</span>
+              </p>
+            </div>
+            <span v-if="session.current" class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('settingsSessionsCurrent') }}</span>
+            <button
+              v-else
+              type="button"
+              class="rounded-md border border-border px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              data-testid="session-revoke"
+              :disabled="revokingId === session.id"
+              @click="revokeSession(session)"
+            >
+              {{ revokingId === session.id ? t('settingsSessionsRevoking') : t('settingsSessionsRevoke') }}
+            </button>
+          </li>
+        </ul>
+        <p v-else class="mt-3 text-sm text-muted-foreground" data-testid="session-empty">{{ t('settingsSessionsEmpty') }}</p>
         <Notice v-if="logoutError" class="mt-3" kind="error" :message="logoutError" />
         <Notice v-if="logoutDone" class="mt-3" kind="status" :message="t('logoutOthersDone')" />
         <form class="mt-4 flex flex-col gap-3" data-testid="logout-others-form" @submit.prevent="signOutOthers">

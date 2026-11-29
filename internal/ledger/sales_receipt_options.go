@@ -130,6 +130,6 @@ func LoadSalesReceiptOptions(ctx context.Context, app core.App, company *core.Re
 		}
 	}
 	var err error
-	options.NextNumber, err = nextSalesReceiptNumber(app, company.Id)
+	options.NextNumber, err = nextSalesReceiptNumber(app, company.Id, true)
 	return options, err
 }

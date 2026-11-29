@@ -449,9 +449,6 @@ func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyI
 	}
 	nowUTC := time.Now().UTC()
 	if norm.id == 0 {
-		if err := ensureSKUAvailable(txApp, tenant.Company.Id, norm.sku, ""); err != nil {
-			return ItemResult{}, err
-		}
 		created, err := createItem(txApp, tenant, norm, categoryRecID, accounts, nowUTC)
 		if err != nil {
 			return ItemResult{}, err
@@ -477,9 +474,6 @@ func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyI
 	}
 	if rec == nil {
 		return ItemResult{}, fmt.Errorf("%w: item %d", ErrItemNotFound, norm.id)
-	}
-	if err := ensureSKUAvailable(txApp, tenant.Company.Id, norm.sku, rec.Id); err != nil {
-		return ItemResult{}, err
 	}
 	if input.Components == nil && itemInputMatches(rec, norm, categoryRecID, accounts) {
 		return itemResult(txApp, rec)
@@ -1824,29 +1818,6 @@ func itemCategoryNameTaken(txApp core.App, companyID, name string) (bool, error)
 		return false, fmt.Errorf("check item category name: %w", err)
 	}
 	return count > 0, nil
-}
-
-func ensureSKUAvailable(txApp core.App, companyID, sku, exceptID string) error {
-	if sku == "" {
-		return nil
-	}
-	recs, err := txApp.FindRecordsByFilter(
-		CollectionItems,
-		"company = {:company} && sku = {:sku} && deleted_at = ''",
-		"public_id",
-		5,
-		0,
-		dbx.Params{"company": companyID, "sku": sku},
-	)
-	if err != nil {
-		return fmt.Errorf("check item sku: %w", err)
-	}
-	for _, rec := range recs {
-		if rec.Id != exceptID {
-			return fmt.Errorf("%w: sku %s already exists", ErrInventoryConflict, sku)
-		}
-	}
-	return nil
 }
 
 func findCompanyItem(txApp core.App, companyID string, publicID int64) (*core.Record, error) {

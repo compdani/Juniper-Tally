@@ -87,6 +87,66 @@ func NextSequence(txApp core.App, scope string) (int64, error) {
 	return next, nil
 }
 
+// NextSequenceAtLeast allocates the next value for scope, never returning a
+// value lower than minimum+1. It seeds a missing scope at minimum so a document
+// series that predates the allocator (or continues a custom number format)
+// keeps climbing from the highest number already in use.
+func NextSequenceAtLeast(txApp core.App, scope string, minimum int64) (int64, error) {
+	if minimum < 0 {
+		minimum = 0
+	}
+	if txApp == nil {
+		return 0, fmt.Errorf("%w: transaction app is required", ErrInvalidCommand)
+	}
+	scope = strings.TrimSpace(scope)
+	if scope == "" || utf8.RuneCountInString(scope) > maxSequenceScopeRunes {
+		return 0, fmt.Errorf("%w: invalid sequence scope %q", ErrInvalidCommand, scope)
+	}
+
+	rec, err := txApp.FindFirstRecordByFilter(
+		CollectionSequences,
+		"scope = {:scope}",
+		dbx.Params{"scope": scope},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		col, colErr := txApp.FindCollectionByNameOrId(CollectionSequences)
+		if colErr != nil {
+			return 0, fmt.Errorf("load %s collection: %w", CollectionSequences, colErr)
+		}
+		value := max(minimum, 0) + 1
+		newRec := core.NewRecord(col)
+		newRec.Set("scope", scope)
+		newRec.Set("value", value)
+		if saveErr := txApp.Save(newRec); saveErr != nil {
+			if isUniqueConstraintError(saveErr) {
+				return 0, fmt.Errorf("%w: sequence %q init race: %w", errRetryableTxRace, scope, saveErr)
+			}
+			return 0, fmt.Errorf("create sequence %q: %w", scope, saveErr)
+		}
+		return value, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("lookup sequence %q: %w", scope, err)
+	}
+
+	current, err := int64FromRecord(rec, "value")
+	if err != nil {
+		return 0, fmt.Errorf("read sequence %q value: %w", scope, err)
+	}
+	if current < minimum {
+		current = minimum
+	}
+	if current < 0 || current >= MaxSafeCents {
+		return 0, fmt.Errorf("sequence %q exhausted: %w", scope, ErrAmountRange)
+	}
+	next := current + 1
+	rec.Set("value", next)
+	if err := txApp.Save(rec); err != nil {
+		return 0, fmt.Errorf("advance sequence %q: %w", scope, err)
+	}
+	return next, nil
+}
+
 // PeekSequence returns the value NextSequence would allocate without advancing
 // it. Staff forms use it to prefill the next document number; the save still
 // allocates the authoritative value inside its transaction.

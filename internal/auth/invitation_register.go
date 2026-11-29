@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/mail"
@@ -40,6 +41,12 @@ type InvitationRegistrationResult struct {
 // legal-acceptance gates while treating possession of the emailed invitation
 // token as mailbox proof, so the new account starts verified.
 func RegisterInvitationUser(app core.App, rawToken string, in InvitationRegistrationInput) (*InvitationRegistrationResult, error) {
+	return RegisterInvitationUserContext(context.Background(), app, rawToken, in)
+}
+
+// RegisterInvitationUserContext is RegisterInvitationUser with the caller's
+// request context so the optional compromised-password check is cancellable.
+func RegisterInvitationUserContext(ctx context.Context, app core.App, rawToken string, in InvitationRegistrationInput) (*InvitationRegistrationResult, error) {
 	enabled, err := RegistrationsEnabled(app)
 	if err != nil {
 		return nil, err
@@ -59,7 +66,7 @@ func RegisterInvitationUser(app core.App, rawToken string, in InvitationRegistra
 	if in.Password != in.PasswordConfirm {
 		return nil, ErrPasswordMismatch
 	}
-	if err := ValidateStaffPassword(in.Password); err != nil {
+	if err := ValidateNewStaffPassword(ctx, in.Password); err != nil {
 		return nil, err
 	}
 	if !in.Terms {

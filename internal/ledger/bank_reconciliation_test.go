@@ -3,6 +3,7 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,6 +244,44 @@ func TestBankReconciliationFullLifecycleAndJournalLocks(t *testing.T) {
 		EntryID: *rec.ServiceChargeEntryID,
 	}); !errors.Is(err, ledger.ErrV1SourceLinked) {
 		t.Fatalf("expected service charge entry void to fail as source-linked, got %v", err)
+	}
+
+	// The one source-linked kind the general journal may edit: a reconciliation
+	// adjustment keeps its accounts and amounts, but its header date and memo can
+	// be corrected. The reconciliation's stored adjustment date follows.
+	scEntry, err := env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries,
+		"company = {:c} && public_id = {:id}", dbx.Params{"c": env.company.Id, "id": *rec.ServiceChargeEntryID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scLinesBefore, err := env.app.FindRecordsByFilter(ledger.CollectionJournalLines, "journal_entry = {:e}", "", 0, 0, dbx.Params{"e": scEntry.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Execute(ctx, env.actor, env.company.Id, ledger.Command{
+		Action:   ledger.ActionUpdate,
+		EntryID:  *rec.ServiceChargeEntryID,
+		Revision: int64(scEntry.GetFloat("revision")),
+		Date:     "2026-04-15",
+		Memo:     "Corrected bank fee date",
+	}); err != nil {
+		t.Fatalf("edit reconciliation adjustment header: %v", err)
+	}
+	updatedSC, err := env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries,
+		"company = {:c} && id = {:id}", dbx.Params{"c": env.company.Id, "id": scEntry.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(updatedSC.GetString("entry_date"), "2026-04-15") || updatedSC.GetString("memo") != "Corrected bank fee date" {
+		t.Fatalf("updated adjustment header = date %q memo %q", updatedSC.GetString("entry_date"), updatedSC.GetString("memo"))
+	}
+	scLinesAfter, err := env.app.FindRecordsByFilter(ledger.CollectionJournalLines, "journal_entry = {:e}", "", 0, 0, dbx.Params{"e": scEntry.Id})
+	if err != nil || len(scLinesAfter) != len(scLinesBefore) {
+		t.Fatalf("adjustment lines changed: before=%d after=%d err=%v", len(scLinesBefore), len(scLinesAfter), err)
+	}
+	freshRec, err := svc.GetBankReconciliation(ctx, env.actor, env.company.Id, rec.ID)
+	if err != nil || !strings.HasPrefix(freshRec.ServiceChargeDate, "2026-04-15") {
+		t.Fatalf("reconciliation service charge date = %q, err=%v", freshRec.ServiceChargeDate, err)
 	}
 
 	// Attempting to mark a journal line from bank2 on bank1's reconciliation fails.

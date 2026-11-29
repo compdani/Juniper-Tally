@@ -287,7 +287,7 @@ func TestCompanyModuleSwitchesGateNavigation(t *testing.T) {
 	// Direct company creation uses Laravel's migration defaults.
 	settings := env.doJSON(t, http.MethodGet, settingsPath, "", http.StatusOK)
 	for _, key := range []string{"features_employees", "features_inventory", "features_fixed_assets",
-		"features_estimates", "features_sales_orders", "features_purchase_orders",
+		"features_payroll", "features_estimates", "features_sales_orders", "features_purchase_orders",
 		"features_recurring_invoices", "features_recurring_bills", "features_budgets"} {
 		if settings[key] != true {
 			t.Fatalf("%s default = %#v, want true", key, settings[key])
@@ -324,6 +324,7 @@ func TestCompanyModuleSwitchesGateNavigation(t *testing.T) {
 		{"features_recurring_invoices", "sales.recurring_invoices"},
 		{"features_recurring_bills", "purchases.recurring_bills"},
 		{"features_budgets", "reports.budgets"},
+		{"features_payroll", "payroll.overview"},
 	}
 	for _, tc := range cases {
 		off := env.doJSON(t, http.MethodPut, settingsPath,
@@ -339,6 +340,16 @@ func TestCompanyModuleSwitchesGateNavigation(t *testing.T) {
 			t.Fatalf("%s missing after switching %s on", tc.navKey, tc.feature)
 		}
 	}
+
+	// Payroll is a real server section: switching it off refuses its routes, not
+	// only its navigation entry.
+	off := env.doJSON(t, http.MethodPut, settingsPath,
+		fmt.Sprintf(`{"features_payroll":false,"expected_updated":"%s"}`, updated), http.StatusOK)
+	updated = off["updated"].(string)
+	env.doJSON(t, http.MethodGet, "/api/lineledger/companies/"+slug+"/payroll/profile-options", "", http.StatusNotFound)
+	on := env.doJSON(t, http.MethodPut, settingsPath,
+		fmt.Sprintf(`{"features_payroll":true,"expected_updated":"%s"}`, updated), http.StatusOK)
+	updated = on["updated"].(string)
 
 	// The feature read endpoint mirrors the switches for presentation-only gates.
 	features := env.doJSON(t, http.MethodGet, "/api/lineledger/companies/"+slug+"/features", "", http.StatusOK)

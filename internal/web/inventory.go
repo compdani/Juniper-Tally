@@ -62,6 +62,12 @@ func RegisterInventoryRoutes(r *router.Router[*core.RequestEvent], policy *acces
 	r.GET(inventoryValuationPath, func(e *core.RequestEvent) error {
 		return inventoryValuation(e, policy, service)
 	})
+	r.GET(inventorySettingsPath, func(e *core.RequestEvent) error {
+		return serveInventorySettings(e, policy)
+	})
+	r.PUT(inventorySettingsPath, func(e *core.RequestEvent) error {
+		return saveInventorySettings(e, policy)
+	})
 	r.GET(APIPrefix+"/companies/{slug}/inventory/items/{id}/stock-history", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionInventory)
 		if err != nil {

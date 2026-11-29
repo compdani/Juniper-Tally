@@ -139,7 +139,7 @@ func persistStaffReferenceList(
 	case "payment-methods":
 		return persistPaymentMethod(e, app, tenant, existing)
 	case "tax-agencies":
-		return persistTaxAgency(e, app, tenant, existing)
+		return persistTaxAgency(e, app, tenant, existing, true)
 	case "tax-codes":
 		return persistTaxCode(e, app, tenant, existing)
 	case "asset-categories":

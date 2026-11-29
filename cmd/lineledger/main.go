@@ -175,7 +175,7 @@ func run() error {
 		web.RegisterRecurringJournalRoutes(se.Router, policy)
 		web.RegisterRecurringDocumentRoutes(se.Router, policy)
 		web.RegisterAccountRoutes(se.Router, policy, journals)
-		web.RegisterContactRoutes(se.Router, policy, journals)
+		web.RegisterContactDirectoryRoutes(se.Router, policy, journals)
 		web.RegisterInventoryRoutes(se.Router, policy, journals)
 		web.RegisterSubledgerDocumentRoutes(se.Router, policy, journals)
 		web.RegisterBillPaymentPageRoutes(se.Router, policy, journals)

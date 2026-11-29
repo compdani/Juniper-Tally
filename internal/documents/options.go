@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/bankstatement"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -451,14 +453,37 @@ func (s *Service) accountFromDescription(companyID, description string) *int64 {
 	if description == "" {
 		return nil
 	}
+	// Laravel matches deterministic history by normalized description first,
+	// then by the same merchant key (StatementSuggestionPipeline ->
+	// CategorySuggester). SQLite cannot apply the normalizer, so compare the
+	// most recent categorized statement lines in Go.
+	normalized := bankstatement.NormalizeDescription(description)
+	merchantKey := ledger.BankStatementMerchantKey(description)
 	lines, err := s.app.FindRecordsByFilter("bank_statement_lines",
-		"company = {:company} && match_status = 'created' && suggested_account != '' && description ~ {:description}",
-		"-txn_date,-id", 1, 0, dbx.Params{"company": companyID, "description": description})
+		"company = {:company} && match_status = 'created' && suggested_account != ''",
+		"-txn_date,-id", 500, 0, dbx.Params{"company": companyID})
 	if err != nil || len(lines) == 0 {
 		return nil
 	}
-	line := lines[0]
-	account, err := s.app.FindRecordById("accounts", line.GetString("suggested_account"))
+	var matched *core.Record
+	for _, line := range lines {
+		if bankstatement.NormalizeDescription(line.GetString("description")) == normalized {
+			matched = line
+			break
+		}
+	}
+	if matched == nil && ledger.IsUsableBankStatementMerchantKey(merchantKey) {
+		for _, line := range lines {
+			if ledger.BankStatementMerchantKey(line.GetString("description")) == merchantKey {
+				matched = line
+				break
+			}
+		}
+	}
+	if matched == nil {
+		return nil
+	}
+	account, err := s.app.FindRecordById("accounts", matched.GetString("suggested_account"))
 	if err != nil || account.GetString("company") != companyID || !selectableItemAccount(account) {
 		return nil
 	}

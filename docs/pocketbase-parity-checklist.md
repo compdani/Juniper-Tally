@@ -43,14 +43,14 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Embed the Vue build in the production binary instead of serving it with `--webDir` (item 10).
 - [x] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
 - [x] Add a logout-all endpoint and require recent auth for privileged commands (item 12).
-- [ ] Configure production compromised-password screening and optional Turnstile (item 12).
+- [ ] Optional Turnstile. (Compromised-password screening of staff and portal passwords is done.)
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
 - [ ] Add API-key, integration and worker authenticators for the remaining services (item 13).
 - [x] Company creation and setup: `/welcome` and `/companies/new` create a US company through `POST /api/lineledger/companies`, seed the Laravel US chart, payment methods, payment terms and sales tax atomically, make the creator owner, and route a QuickBooks onboarding company into the import wizard. A user with no company lands on `/welcome`, and a member is sent back to the picker.
 - [x] Setup wizard remaining steps: the US eight-step wizard asks for industry with Laravel's recommended-module preset, offers the standard, copy-from-a-membership and minimal chart choices with a live locked-system-account preview, and collects the sales-tax toggle and tax number. Copying authorises the source through live memberships only, never exposes a company the actor cannot open, and creation rebuilds the selection inside one transaction (`web.companies.setup`, `web.welcome.create-company`).
 - [x] Organizations list, switch and owner delete: `/settings/companies` lists live memberships, `/companies/{company}/switch` remembers `users.current_company` and records `company_switched`, and the settings danger zone soft-deletes after an exact-name check. Memberships, invitations and API credentials survive, and the caller moves to the alphabetically first remaining company (`web.companies.index`, `web.companies.switch`, `web.companies.edit`).
 - [x] The whole company settings page is behind the two-factor step-up (`2fa.confirm`): settings read/write and delete, members, invitations and branding all recheck a fresh confirmation after live membership and role. A non-member still gets the uniform 404. The Vue page preserves unsaved input in session storage, sends the person to `/two-factor-confirm`, and returns them to the same tab; the confirmation window's expiry is tested. The emailed step-up is never accepted where Laravel requires a password (`TestTwoFactorCodeIsNotAPassword`).
-- [ ] Give the calculator and Escape preferences their shell effect, and list and revoke individual sessions.
+- [ ] Escape on a changed form asks before leaving. (Signed-in devices can be listed and revoked.)
 - [x] Personal settings: browser-local theme, calculator mode and Escape preference (`web.appearance.edit`), per-user/per-company sidebar hiding (`web.navigation.edit`), legal acceptance history (`web.legal.edit`), and the step-up-gated security page with password change and other-session revocation (`web.security.edit`, `web.two-factor.reconfirm`, `web.two-factor.reconfirm.store`).
 - [x] CSV import templates for the chart, items, item categories and all ten QuickBooks steps, with Laravel's exact headers and US-only example rows (`web.accounts.template`, `web.lists.template`, `web.migration.template`, `export.import-template-csv`).
 - [x] Personal settings shell: appearance/theme (calculator mode and Escape are stored; the Vue calculator/Escape handlers are not built), per-user sidebar, legal history, the step-up-gated security page (password change and sign-out-others), the organizations list and switch. API-key management UI, passkey enrolment and TOTP enable/disable are not offered under the native email-MFA auth decision; individual session revocation is likewise unavailable with stateless native tokens. Public registration and invitation acceptance are delivered.
@@ -171,8 +171,8 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [x] Payroll posting account backfill.
 - [x] Keep employee tax IDs encrypted at rest and out of logs.
 - [x] Time: bill approved time onto an invoice, the per-entry history panel, time-off request notifications, the designated approver, per-employee policy assignment, and the payroll settings screen (weekly overtime threshold).
-- [ ] The payroll pages have no module switch. Laravel gates them with `usesPayroll()`, which is Canada-only there.
-- [ ] Invoice lines have no service date, so time billed onto an invoice loses the date worked that Laravel prints.
+- [x] The payroll pages follow the company payroll switch (`features_payroll`).
+- [x] Invoice lines keep a service date, and time billed onto an invoice carries the date worked.
 - [x] Deleting a draft invoice or voiding one releases the time billed on it, unlike Laravel (owner decision 2026-11-28).
 - [ ] US payroll (federal/state withholding, FICA, W-2) — after parity.
 - [ ] After parity: make the company accounting basis (`settings.accounting_basis`, set in company setup and settings; Laravel has no such setting) the default cash/accrual basis for reports, still overridable per report.
@@ -209,7 +209,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Customer statement print and downloads for open invoices and activity (`export.statement-customer-*-pdf`).
 - [ ] Export coverage for pending reports and the remaining PDF types (`export.report-*`, payroll and portal documents).
 - [x] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
-- [ ] Inbox category suggestions: normalized descriptions and merchant keys, as in Laravel.
+- [x] Inbox category suggestions: normalized descriptions and merchant keys, as in Laravel.
 - [x] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
 
 ## 12. Portals, public pages and completion (item 40)

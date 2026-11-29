@@ -341,6 +341,14 @@ func Manifest() []CollectionPolicy {
 			Rationale:                  "Server-issued employee portal password session handles bound to one company; never exposed or natively writable.",
 		},
 		{
+			Name:                       auth.CollectionStaffSessions,
+			Kind:                       core.CollectionTypeBase,
+			Mode:                       AccessLocked,
+			AllowRealtimeSubscriptions: false,
+			AllowNativeFileDownloads:   false,
+			Rationale:                  "Server-only staff session registry keyed by a one-way token fingerprint; individual revocation is enforced on every request by the auth guard.",
+		},
+		{
 			Name:                       auth.CollectionPortalContactLinks,
 			Kind:                       core.CollectionTypeBase,
 			Mode:                       AccessLocked,

@@ -165,7 +165,7 @@ type taxAgencyWrite struct {
 
 func saveTaxAgency(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, _ *access.Access) (int, any, error) {
 	if e.Request.Method == http.MethodPost {
-		return persistTaxAgency(e, app, tenant, nil)
+		return persistTaxAgency(e, app, tenant, nil, false)
 	}
 	id, err := taxAgencyID(e.Request.PathValue("id"))
 	if err != nil {
@@ -181,20 +181,32 @@ func saveTaxAgency(e *core.RequestEvent, app core.App, tenant *access.Authorized
 	var data any
 	err = editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceTaxAgencies, existing.Id, func() error {
 		var writeErr error
-		status, data, writeErr = persistTaxAgency(e, app, tenant, existing)
+		status, data, writeErr = persistTaxAgency(e, app, tenant, existing, false)
 		return writeErr
 	})
 	return status, data, err
 }
 
-func persistTaxAgency(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, existing *core.Record) (int, any, error) {
+func persistTaxAgency(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, existing *core.Record, staff bool) (int, any, error) {
 	status := http.StatusCreated
 	if existing != nil {
 		status = http.StatusOK
 	}
 
 	var body taxAgencyInput
-	if err := decodeBody(e, &body, false); err != nil {
+	// Only the staff page may leave the account to be created.
+	var page struct {
+		taxAgencyInput
+		PayableAccountName string `json:"payable_account_name"`
+	}
+	var decodeErr error
+	if staff {
+		decodeErr = decodeBody(e, &page, false)
+		body = page.taxAgencyInput
+	} else {
+		decodeErr = decodeBody(e, &body, false)
+	}
+	if err := decodeErr; err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) && typeErr.Field != "" {
 			return 0, nil, invalidField(typeErr.Field, "The field has an invalid value.")
@@ -206,7 +218,7 @@ func persistTaxAgency(e *core.RequestEvent, app core.App, tenant *access.Authori
 	if existing != nil {
 		exclude = existing.Id
 	}
-	write, err := resolveTaxAgency(app, tenant.Company.Id, &body, exclude)
+	write, err := resolveTaxAgency(app, tenant.Company.Id, &body, exclude, !(staff && existing == nil))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -234,6 +246,13 @@ func persistTaxAgency(e *core.RequestEvent, app core.App, tenant *access.Authori
 		rec.Set("company", tenant.Company.Id)
 	}
 
+	if write.account == nil && existing == nil && staff {
+		created, err := createTaxPayableAccount(app, tenant.Company.Id, write.name, page.PayableAccountName)
+		if err != nil {
+			return 0, nil, err
+		}
+		write.account = created
+	}
 	rec.Set("name", write.name)
 	// Laravel's SaveTaxAgency always writes registration_number, so an absent
 	// value on update clears it to null just like an explicit null.
@@ -267,7 +286,68 @@ func persistTaxAgency(e *core.RequestEvent, app core.App, tenant *access.Authori
 	return status, envelope{Data: resource}, nil
 }
 
-func resolveTaxAgency(app core.App, companyID string, body *taxAgencyInput, excludeRecordID string) (taxAgencyWrite, error) {
+// createTaxPayableAccount mirrors Laravel SaveTaxAgency: a new authority saved
+// without a payable account gets one in the 22xx liability band, named after
+// the authority (or the catalog's suggested account name).
+func createTaxPayableAccount(app core.App, companyID, agencyName, requestedName string) (*core.Record, error) {
+	name := strings.TrimSpace(requestedName)
+	if name == "" {
+		name = agencyName + " Payable"
+	}
+	used := map[string]bool{}
+	rows, err := app.FindRecordsByFilter(ledger.CollectionAccounts, "company = {:company}", "code", 0, 0, dbx.Params{"company": companyID})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		used[row.GetString("code")] = true
+	}
+	code := ""
+	for candidate := 2210; candidate <= 2290; candidate += 10 {
+		value := strconv.Itoa(candidate)
+		if !used[value] {
+			code = value
+			break
+		}
+	}
+	if code == "" {
+		for candidate := 2211; candidate <= 2299; candidate++ {
+			value := strconv.Itoa(candidate)
+			if !used[value] {
+				code = value
+				break
+			}
+		}
+	}
+	if code == "" {
+		return nil, fmt.Errorf("no free tax payable account code")
+	}
+	publicID, err := ledger.NextSequence(app, ledger.SequenceScopePublicAccounts)
+	if err != nil {
+		return nil, err
+	}
+	col, err := app.FindCollectionByNameOrId(ledger.CollectionAccounts)
+	if err != nil {
+		return nil, err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("public_id", publicID)
+	rec.Set("company", companyID)
+	rec.Set("code", code)
+	rec.Set("name", name)
+	rec.Set("type", "liability")
+	rec.Set("subtype", "tax_payable")
+	rec.Set("normal_balance", "credit")
+	rec.Set("is_active", true)
+	rec.Set("is_system", false)
+	rec.Set("balance_cents", 0)
+	if err := app.Save(rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+func resolveTaxAgency(app core.App, companyID string, body *taxAgencyInput, excludeRecordID string, requireAccount bool) (taxAgencyWrite, error) {
 	fields := make(map[string][]string)
 	write := taxAgencyWrite{name: strings.TrimSpace(body.Name)}
 
@@ -295,9 +375,12 @@ func resolveTaxAgency(app core.App, companyID string, body *taxAgencyInput, excl
 	// Laravel's Rule::exists does not restrict the account type, so neither do
 	// we; soft-deleted accounts are treated as absent like the accounts resource.
 	accountID, valid := taxAgencyAccountID(body.PayableAccountID)
-	if !valid {
-		fields["payable_account_id"] = []string{"The selected payable account id is invalid."}
-	} else {
+	switch {
+	case !valid:
+		if requireAccount {
+			fields["payable_account_id"] = []string{"The selected payable account id is invalid."}
+		}
+	case accountID != 0:
 		account, err := app.FindFirstRecordByFilter(ledger.CollectionAccounts,
 			"company = {:company} && public_id = {:id} && deleted_at = ''",
 			dbx.Params{"company": companyID, "id": accountID})
@@ -309,6 +392,9 @@ func resolveTaxAgency(app core.App, companyID string, body *taxAgencyInput, excl
 		} else {
 			write.account = account
 		}
+	}
+	if write.account == nil && requireAccount && valid && accountID == 0 {
+		fields["payable_account_id"] = []string{"The selected payable account id is invalid."}
 	}
 
 	if active, set, valid := taxAgencyOptionalBool(body.IsActive); !valid {

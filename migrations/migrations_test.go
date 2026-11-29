@@ -156,6 +156,12 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701250_employee_portal_password.go",
 		"1795701400_daily_insights.go",
 		"1795701401_recurring_soft_deletes.go",
+		"1795701450_staff_sessions.go",
+		"1795701451_invoice_line_service_date.go",
+		"1795701452_payroll_module_switch.go",
+		"1795701453_inventory_default_accounts.go",
+		"1795701454_other_names.go",
+		"1795701455_contact_profile_fields.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -498,6 +504,12 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795701455_contact_profile_fields.go",
+		"1795701454_other_names.go",
+		"1795701453_inventory_default_accounts.go",
+		"1795701452_payroll_module_switch.go",
+		"1795701451_invoice_line_service_date.go",
+		"1795701450_staff_sessions.go",
 		"1795701401_recurring_soft_deletes.go",
 		"1795701400_daily_insights.go",
 		"1795701250_employee_portal_password.go",

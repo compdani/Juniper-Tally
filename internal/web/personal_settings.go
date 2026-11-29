@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -19,10 +20,12 @@ import (
 
 const (
 	appearancePath         = APIPrefix + "/settings/appearance"
+	profileSettingsPath    = APIPrefix + "/settings/profile"
 	navigationSettingsPath = APIPrefix + "/settings/navigation"
 	legalSettingsPath      = APIPrefix + "/settings/legal"
 	securitySettingsPath   = APIPrefix + "/settings/security"
 	securityPasswordPath   = APIPrefix + "/settings/security/password"
+	securitySessionsPath   = APIPrefix + "/settings/security/sessions"
 	twoFactorStatusPath    = APIPrefix + "/auth/two-factor/status"
 	twoFactorConfirmPath   = APIPrefix + "/auth/two-factor/confirm"
 )
@@ -36,6 +39,12 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 	})
 	r.PUT(appearancePath, func(e *core.RequestEvent) error {
 		return saveAppearance(e, policy, service)
+	})
+	r.GET(profileSettingsPath, func(e *core.RequestEvent) error {
+		return serveProfileSettings(e, policy)
+	})
+	r.PUT(profileSettingsPath, func(e *core.RequestEvent) error {
+		return saveProfileSettings(e, policy)
 	})
 	r.GET(navigationSettingsPath, func(e *core.RequestEvent) error {
 		return serveNavigationSettings(e, policy)
@@ -53,6 +62,12 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 	r.PUT(securityPasswordPath, func(e *core.RequestEvent) error {
 		return changePassword(e, policy, passwordLimiter)
 	})
+	r.GET(securitySessionsPath, func(e *core.RequestEvent) error {
+		return listStaffSessions(e, policy)
+	})
+	r.DELETE(securitySessionsPath+"/{id}", func(e *core.RequestEvent) error {
+		return revokeStaffSession(e, policy)
+	})
 	r.GET(twoFactorStatusPath, func(e *core.RequestEvent) error {
 		return serveTwoFactorStatus(e, policy)
 	})
@@ -61,6 +76,81 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 	r.POST(twoFactorConfirmPath, func(e *core.RequestEvent) error {
 		return confirmTwoFactor(e, policy, limiter)
 	})
+}
+
+func serveProfileSettings(e *core.RequestEvent, policy *access.Access) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if actor.Kind != access.ActorStaff {
+		return e.ForbiddenError("Only staff accounts can edit this profile.", nil)
+	}
+	user, err := e.App.FindRecordById(auth.CollectionUsers, actor.ActorID)
+	if err != nil {
+		return e.UnauthorizedError("Authentication is required.", nil)
+	}
+	return e.JSON(http.StatusOK, profileResponse(user))
+}
+
+func saveProfileSettings(e *core.RequestEvent, policy *access.Access) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if actor.Kind != access.ActorStaff {
+		return e.ForbiddenError("Only staff accounts can edit this profile.", nil)
+	}
+	var body struct {
+		Name   string `json:"name"`
+		Locale string `json:"locale"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	fields := map[string][]string{}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		fields["name"] = []string{"The name field is required."}
+	} else if utf8.RuneCountInString(name) > 255 {
+		fields["name"] = []string{"The name field must not be greater than 255 characters."}
+	}
+	locale := strings.TrimSpace(body.Locale)
+	if locale != "" && locale != "en" {
+		fields["locale"] = []string{"The selected locale is invalid."}
+	}
+	if len(fields) > 0 {
+		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+			"message": "The given data was invalid.",
+			"errors":  fields,
+		})
+	}
+	var updated *core.Record
+	err = e.App.RunInTransaction(func(txApp core.App) error {
+		user, err := txApp.FindRecordById(auth.CollectionUsers, actor.ActorID)
+		if err != nil {
+			return err
+		}
+		user.Set("name", name)
+		updated = user
+		return txApp.Save(user)
+	})
+	if err != nil {
+		return e.InternalServerError("Couldn't update the profile.", err)
+	}
+	return e.JSON(http.StatusOK, profileResponse(updated))
+}
+
+func profileResponse(user *core.Record) map[string]any {
+	return map[string]any{
+		"name":                  user.GetString("name"),
+		"email":                 user.Email(),
+		"locale":                "en",
+		"available_locales":     []string{"en"},
+		"email_change_verified": true,
+	}
 }
 
 func serveAppearance(e *core.RequestEvent, policy *access.Access, service *companies.Service) error {
@@ -342,6 +432,38 @@ func serveSecuritySettings(e *core.RequestEvent, policy *access.Access) error {
 	})
 }
 
+func listStaffSessions(e *core.RequestEvent, policy *access.Access) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	_, user, err := privilegedSecurityUser(e, policy)
+	if err != nil {
+		return err
+	}
+	sessions, err := auth.ListStaffSessions(e.App, user.Id, bearerToken(e))
+	if err != nil {
+		return e.InternalServerError("Couldn't load the signed-in devices.", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+func revokeStaffSession(e *core.RequestEvent, policy *access.Access) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	_, user, err := privilegedSecurityUser(e, policy)
+	if err != nil {
+		return err
+	}
+	err = auth.RevokeStaffSession(e.App, user.Id, strings.TrimSpace(e.Request.PathValue("id")), user.Id, bearerToken(e))
+	switch {
+	case err == nil:
+		return e.NoContent(http.StatusNoContent)
+	case errors.Is(err, auth.ErrSessionNotFound):
+		return e.NotFoundError("The requested session wasn't found.", nil)
+	case errors.Is(err, auth.ErrTokenInvalid):
+		return e.BadRequestError("The session you are using can't be revoked here. Sign out instead.", nil)
+	default:
+		return e.InternalServerError("Couldn't revoke the session.", err)
+	}
+}
+
 func privilegedSecurityUser(e *core.RequestEvent, policy *access.Access) (*access.Principal, *core.Record, error) {
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
@@ -402,8 +524,12 @@ func changePassword(e *core.RequestEvent, policy *access.Access, limiter *cspRep
 		fields["password"] = []string{"The password field is required."}
 	} else if body.Password != body.PasswordConfirmation {
 		fields["password"] = []string{"The password field confirmation does not match."}
-	} else if err := auth.ValidateStaffPassword(body.Password); err != nil {
-		fields["password"] = []string{auth.PasswordPolicyMessage}
+	} else if err := auth.ValidateNewStaffPassword(e.Request.Context(), body.Password); err != nil {
+		if errors.Is(err, auth.ErrCompromisedPassword) {
+			fields["password"] = []string{auth.CompromisedPasswordMessage}
+		} else {
+			fields["password"] = []string{auth.PasswordPolicyMessage}
+		}
 	}
 	if len(fields) > 0 {
 		return e.JSON(http.StatusUnprocessableEntity, map[string]any{
@@ -429,7 +555,7 @@ func changePassword(e *core.RequestEvent, policy *access.Access, limiter *cspRep
 	if err != nil {
 		return e.InternalServerError("Couldn't reload the account.", err)
 	}
-	token, err := fresh.NewAuthToken()
+	token, err := auth.NewStaffSessionToken(fresh)
 	if err != nil {
 		return e.InternalServerError("Couldn't refresh the session.", err)
 	}
@@ -438,6 +564,12 @@ func changePassword(e *core.RequestEvent, policy *access.Access, limiter *cspRep
 	// session stamp.
 	if err := auth.RecordStaffTwoFactorConfirmed(e.App, fresh, token, twoFactorAt); err != nil {
 		return e.InternalServerError("Couldn't confirm the continuing session.", err)
+	}
+	if err := auth.RotateStaffSessionToken(e.App, bearerToken(e), token); err != nil {
+		return e.InternalServerError("Couldn't update the session registry.", err)
+	}
+	if err := auth.RevokeOtherStaffSessions(e.App, fresh.Id, token, fresh.Id); err != nil {
+		return e.InternalServerError("Couldn't update the session registry.", err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"token": token})
 }

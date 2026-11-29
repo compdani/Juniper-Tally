@@ -548,6 +548,8 @@ func memberAdminError(e *core.RequestEvent, err error) error {
 		return validationError(e, "password", "The password confirmation does not match.")
 	case errors.Is(err, auth.ErrWeakPassword):
 		return validationError(e, "password", auth.PasswordPolicyMessage)
+	case errors.Is(err, auth.ErrCompromisedPassword):
+		return validationError(e, "password", auth.CompromisedPasswordMessage)
 	case errors.Is(err, auth.ErrTermsNotAccepted):
 		return validationError(e, "terms", "You must accept the Terms of Service and Privacy Policy.")
 	case errors.Is(err, auth.ErrEmailAlreadyRegistered):

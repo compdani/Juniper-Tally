@@ -592,9 +592,19 @@ async function loadTaxCodes(): Promise<void> {
                 :data-testid="`account-row-${row.account.id}`"
                 :data-depth="row.depth"
               >
-                <td class="px-3 py-2 font-mono">{{ row.account.code }}</td>
+                <td class="px-3 py-2 font-mono">
+                  <RouterLink
+                    :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
+                    class="hover:underline"
+                    data-testid="account-ledger-link"
+                  >{{ row.account.code }}</RouterLink>
+                </td>
                 <td class="px-3 py-2">
-                  <span :style="{ paddingLeft: `${row.depth}rem` }">{{ row.account.name }}</span>
+                  <RouterLink
+                    :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
+                    class="hover:underline"
+                    :style="{ paddingLeft: `${row.depth}rem` }"
+                  >{{ row.account.name }}</RouterLink>
                 </td>
                 <td class="px-3 py-2">{{ typeLabel(row.account.type) }}</td>
                 <td class="px-3 py-2">{{ subtypeLabel(row.account.subtype) }}</td>

@@ -85,10 +85,12 @@ func TestInventoryCategoriesAndItems(t *testing.T) {
 		created.DefaultPriceCents != 1250 || created.ReorderPoint != "2.5" || created.Updated == "" {
 		t.Fatalf("item = %+v", created)
 	}
-	if _, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
+	// Laravel allows duplicate SKUs; the column is only indexed for search.
+	duplicate, err := svc.SaveItem(ctx, env.actor, env.company.Id, ledger.ItemInput{
 		Name: "Second", SKU: "B-1", Type: "inventory", TrackInventory: true, Active: true,
-	}); !errors.Is(err, ledger.ErrInventoryConflict) {
-		t.Fatalf("duplicate sku err = %v", err)
+	})
+	if err != nil || duplicate.ID == created.ID || duplicate.SKU != "B-1" {
+		t.Fatalf("duplicate sku item = %+v err = %v", duplicate, err)
 	}
 	if _, err := svc.SaveItem(ctx, env.otherActor, env.company.Id, ledger.ItemInput{
 		ID: created.ID, ExpectedUpdated: created.Updated, Name: "Hijack", Type: "service", Active: true,

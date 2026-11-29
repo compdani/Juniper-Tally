@@ -156,6 +156,7 @@ export interface CompanySettings extends CompanyView {
   features_employees?: boolean
   features_inventory?: boolean
   features_fixed_assets?: boolean
+  features_payroll?: boolean
   features_estimates?: boolean
   features_sales_orders?: boolean
   features_purchase_orders?: boolean
@@ -205,6 +206,7 @@ export interface CreateCompanyPayload {
   features_employees?: boolean
   features_inventory?: boolean
   features_fixed_assets?: boolean
+  features_payroll?: boolean
   features_estimates?: boolean
   features_sales_orders?: boolean
   features_purchase_orders?: boolean
@@ -232,6 +234,7 @@ export interface UpdateCompanySettingsPayload {
   features_employees?: boolean
   features_inventory?: boolean
   features_fixed_assets?: boolean
+  features_payroll?: boolean
   features_estimates?: boolean
   features_sales_orders?: boolean
   features_purchase_orders?: boolean

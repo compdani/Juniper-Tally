@@ -61,6 +61,11 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 		"type": "expense", "subtype": "cost_of_goods_sold", "normal_balance": "debit",
 		"is_active": true, "is_system": false, "balance_cents": 0,
 	})
+	saveJournalRouteRecord(t, app, "accounts", map[string]any{
+		"company": company.Id, "public_id": 4000, "code": "4000", "name": "Sales",
+		"type": "income", "subtype": "income", "normal_balance": "credit",
+		"is_active": true, "is_system": false, "balance_cents": 0,
+	})
 	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
 		"name": "Inventory Owner", "email": "inventory-owner@example.test", "password": "Example!12345",
 		"verified": true, "active": true,
@@ -137,6 +142,15 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ID != item.ID || page.Next != nil {
 		t.Fatalf("item page = %+v", page)
 	}
+	// Laravel's items page and SaveItem do not enforce a unique SKU (the column
+	// is only indexed for search), so a duplicate is saveable.
+	duplicate := decodeItem(t, do(http.MethodPost, base+"/items", `{
+		"name":"Bolt Copy","sku":"B-1","type":"service","active":true,
+		"income_account_id":1400,"default_price_cents":250
+	}`, token, http.StatusCreated))
+	if duplicate.ID == item.ID || duplicate.SKU != "B-1" || duplicate.Name != "Bolt Copy" {
+		t.Fatalf("duplicate-SKU item = %+v", duplicate)
+	}
 	updated := decodeItem(t, do(http.MethodPut, base+"/items/1", `{
 		"name":"Hex Bolt","sku":"B-1","type":"inventory","track_inventory":true,"active":true,
 		"item_category_id":1,"inventory_asset_account_id":1400,"cogs_account_id":5000,
@@ -150,6 +164,27 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 		"expected_updated":"`+item.Updated+`"
 	}`, token, http.StatusConflict)
 
+	settingsURL := base + "/settings/inventory"
+	var invSettings struct {
+		CostingMethod          string `json:"costing_method"`
+		CanChangeCostingMethod bool   `json:"can_change_costing_method"`
+		AssetAccountID         int64  `json:"default_inventory_asset_account_id"`
+		COGSAccountID          int64  `json:"default_cogs_account_id"`
+	}
+	if err := json.Unmarshal(do(http.MethodGet, settingsURL, "", token, http.StatusOK).Body.Bytes(), &invSettings); err != nil {
+		t.Fatal(err)
+	}
+	if invSettings.CostingMethod != "weighted_average" || !invSettings.CanChangeCostingMethod || invSettings.AssetAccountID != 0 {
+		t.Fatalf("initial inventory settings = %+v", invSettings)
+	}
+	if err := json.Unmarshal(do(http.MethodPut, settingsURL, `{
+		"costing_method":"weighted_average","default_inventory_asset_account_id":1400,"default_cogs_account_id":5000
+	}`, token, http.StatusOK).Body.Bytes(), &invSettings); err != nil {
+		t.Fatal(err)
+	}
+	if invSettings.AssetAccountID != 1400 || invSettings.COGSAccountID != 5000 {
+		t.Fatalf("saved inventory settings = %+v", invSettings)
+	}
 	var draft ledger.StockAdjustmentResult
 	if err := json.Unmarshal(do(http.MethodPost, base+"/stock-adjustments", `{
 		"adjustment_date":"2026-11-01","reason":"count_correction","notes":"count",
@@ -207,6 +242,17 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	}
 	if report.DifferenceCents != 0 || report.TotalValuationCents != 0 || report.LedgerInventoryBalanceCents != 0 {
 		t.Fatalf("voided valuation = %+v", report)
+	}
+
+	// Once a stock movement exists the costing method is locked and a submitted
+	// change is ignored, exactly like Laravel's form.
+	if err := json.Unmarshal(do(http.MethodPut, settingsURL, `{
+		"costing_method":"fifo","default_inventory_asset_account_id":1400,"default_cogs_account_id":5000
+	}`, token, http.StatusOK).Body.Bytes(), &invSettings); err != nil {
+		t.Fatal(err)
+	}
+	if invSettings.CostingMethod != "weighted_average" || invSettings.CanChangeCostingMethod {
+		t.Fatalf("locked inventory settings = %+v", invSettings)
 	}
 
 	member.Set("active", false)

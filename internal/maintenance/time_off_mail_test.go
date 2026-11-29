@@ -37,6 +37,7 @@ func newTimeOffMailFixture(t *testing.T) *timeOffMailFixture {
 	company.Set("timezone", "UTC")
 	company.Set("active", true)
 	company.Set("setup_completed_at", time.Now().UTC())
+	company.Set("features_payroll", true)
 	company.Set("brand_name", "Notice Brand")
 	if err := app.Save(company); err != nil {
 		t.Fatal(err)

@@ -51,6 +51,7 @@ func newCompanyTestEnv(t *testing.T) *companyTestEnv {
 	web.RegisterInvitationRoutes(router, policy)
 	journals := ledger.NewService(app, policy)
 	web.RegisterAccountRoutes(router, policy, journals)
+	web.RegisterPayrollRoutes(router, policy, journals)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)

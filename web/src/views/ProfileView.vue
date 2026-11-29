@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { clientFor } from '@/auth/clients'
 import { requestStaffEmailChange } from '@/auth/lifecycle'
-import { cachedMe, logoutOtherDevices } from '@/auth/session'
+import { cachedMe, logoutOtherDevices, rememberMe } from '@/auth/session'
 import type { AuthFailure } from '@/auth/types'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { failureMessageKey } from '@/i18n/failure'
+import { settingsApi } from '@/settings/api'
 
 const { t } = useI18n()
 const me = cachedMe('staff')
+const name = ref(me?.name ?? '')
+const profilePending = ref(false)
+const profileDone = ref(false)
+const profileError = ref('')
 const email = ref('')
 const pending = ref(false)
 const done = ref(false)
@@ -19,6 +24,37 @@ const logoutPassword = ref('')
 const logoutPending = ref(false)
 const logoutDone = ref(false)
 const logoutFailure = ref<AuthFailure | null>(null)
+
+onMounted(async () => {
+  try {
+    const profile = await settingsApi.getProfile()
+    name.value = profile.name
+  } catch {
+    // The cached session name remains editable.
+  }
+})
+
+async function onSaveProfile(): Promise<void> {
+  profileError.value = ''
+  profileDone.value = false
+  if (!name.value.trim()) {
+    profileError.value = t('profileNameRequired')
+    return
+  }
+  profilePending.value = true
+  try {
+    const profile = await settingsApi.saveProfile(name.value.trim(), 'en')
+    profileDone.value = true
+    const current = cachedMe('staff')
+    if (current) {
+      rememberMe({ ...current, name: profile.name })
+    }
+  } catch {
+    profileError.value = t('profileSaveFailed')
+  } finally {
+    profilePending.value = false
+  }
+}
 
 async function onSubmit(): Promise<void> {
   failure.value = null
@@ -54,7 +90,24 @@ async function onLogoutOthers(): Promise<void> {
     <h1 class="text-2xl font-semibold">{{ t('profileTitle') }}</h1>
     <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
     <p class="mt-2 max-w-xl text-sm text-muted-foreground">{{ t('profileIntro') }}</p>
-    <form class="mt-6 flex max-w-md flex-col gap-4" @submit.prevent="onSubmit">
+    <form class="mt-6 flex max-w-md flex-col gap-4" data-testid="profile-name-form" @submit.prevent="onSaveProfile">
+      <Notice v-if="profileError" kind="error" :message="profileError" />
+      <Notice v-if="profileDone" kind="status" :message="t('profileSaved')" />
+      <div>
+        <label class="text-sm font-medium" for="profile-name">{{ t('profileName') }}</label>
+        <input id="profile-name" v-model="name" data-testid="profile-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="text" autocomplete="name" required />
+      </div>
+      <div>
+        <label class="text-sm font-medium" for="profile-language">{{ t('profileLanguage') }}</label>
+        <select id="profile-language" data-testid="profile-language" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" disabled>
+          <option value="en">{{ t('profileLanguageEnglish') }}</option>
+        </select>
+      </div>
+      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="profilePending">
+        {{ profilePending ? t('working') : t('save') }}
+      </button>
+    </form>
+    <form class="mt-8 flex max-w-md flex-col gap-4" @submit.prevent="onSubmit">
       <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
       <Notice v-if="done" kind="status" :message="t('profileSent')" />
       <div>

@@ -66,8 +66,16 @@ export interface ItemResult {
   active: boolean
   default_tax_code_id?: number
   default_secondary_tax_code_id?: number
+  components?: ItemComponent[]
   created: string
   updated: string
+}
+
+export interface ItemComponent {
+  component_item_id: number
+  quantity: string
+  name?: string
+  track_inventory?: boolean
 }
 
 export interface ItemListResponse {
@@ -99,6 +107,9 @@ export interface ItemSavePayload {
   default_tax_code_id?: number
   /** Zero clears the optional secondary default tax code. */
   default_secondary_tax_code_id?: number
+  components?: Array<{ component_item_id: number; quantity: string }>
+  opening_qty?: string
+  opening_cost_cents?: number
 }
 
 export interface StockAdjustmentLineInput {
@@ -182,6 +193,21 @@ export interface ListInventoryOptions {
   after?: number
 }
 
+export interface InventorySettings {
+  costing_method: CostingMethod
+  can_change_costing_method: boolean
+  default_inventory_asset_account_id: number
+  default_inventory_asset_account_name?: string
+  default_cogs_account_id: number
+  default_cogs_account_name?: string
+}
+
+export interface InventorySettingsSave {
+  costing_method: CostingMethod
+  default_inventory_asset_account_id: number
+  default_cogs_account_id: number
+}
+
 export interface InventoryApi {
   listItemCategories(slug: string, opts?: ListInventoryOptions): Promise<ItemCategoryListResponse>
   listAllItemCategories(slug: string): Promise<ItemCategoryResult[]>
@@ -208,6 +234,8 @@ export interface InventoryApi {
   ): Promise<StockAdjustmentResult>
   voidStockAdjustment(slug: string, id: number): Promise<StockAdjustmentResult>
   getInventoryValuation(slug: string, asOf: string): Promise<InventoryValuationReport>
+  getSettings(slug: string): Promise<InventorySettings>
+  saveSettings(slug: string, payload: InventorySettingsSave): Promise<InventorySettings>
 }
 
 export interface InventoryApiOptions {
@@ -431,6 +459,15 @@ export function createInventoryApi(options: InventoryApiOptions = {}): Inventory
       return request<InventoryValuationReport>(
         `${companyBase(slug)}/reports/inventory-valuation?${query.toString()}`,
       )
+    },
+    getSettings(slug) {
+      return request<InventorySettings>(`${companyBase(slug)}/settings/inventory`)
+    },
+    saveSettings(slug, payload) {
+      return request<InventorySettings>(`${companyBase(slug)}/settings/inventory`, {
+        method: 'PUT',
+        body: payload as unknown as BodyInit,
+      })
     },
   }
 }

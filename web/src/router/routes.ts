@@ -17,6 +17,8 @@ import FinancialStatementsView from '@/views/FinancialStatementsView.vue'
 import ExpensesView from '@/views/ExpensesView.vue'
 import FixedAssetsView from '@/views/FixedAssetsView.vue'
 import InvoiceSettingsView from '@/views/InvoiceSettingsView.vue'
+import InventorySettingsView from '@/views/InventorySettingsView.vue'
+import OtherNamesView from '@/views/OtherNamesView.vue'
 import PayrollSettingsView from '@/views/PayrollSettingsView.vue'
 import CompanyPickerView from '@/views/CompanyPickerView.vue'
 import CompanySettingsView from '@/views/CompanySettingsView.vue'
@@ -388,6 +390,18 @@ export const routes: RouteRecordRaw[] = [
     name: 'settings-invoices',
     component: InvoiceSettingsView,
     meta: { audience: 'staff', title: 'invoiceSettingsTitle' },
+  },
+  {
+    path: '/:company/settings/inventory',
+    name: 'settings-inventory',
+    component: InventorySettingsView,
+    meta: { audience: 'staff', title: 'inventorySettingsTitle' },
+  },
+  {
+    path: '/:company/settings/lists/other-names',
+    name: 'settings-other-names',
+    component: OtherNamesView,
+    meta: { audience: 'staff', title: 'otherNamesTitle' },
   },
   {
     path: '/:company/settings/payroll',

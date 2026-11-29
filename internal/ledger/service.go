@@ -334,6 +334,18 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 		return Result{}, err
 	}
 
+	// A source-linked reconciliation adjustment is header-only; check that
+	// before the manual-line validator so a header edit need not resend lines.
+	if preEntry, preErr := findJournalEntryByPublicID(txApp, tenant.Company.Id, cmd.EntryID); preErr == nil && isSourceLinked(preEntry) {
+		preRevision, revErr := checkRevision(preEntry, cmd.Revision)
+		if revErr == nil {
+			if preEntry.GetString("source_kind") != BankReconciliationSourceKind {
+				return Result{}, fmt.Errorf("%w: source-linked journal entry cannot be edited manually", ErrJournalConflict)
+			}
+			return s.handleLinkedJournalHeaderUpdate(txApp, tenant, cmd, preEntry, preRevision, newDate, requestedEntryNo, nowUTC)
+		}
+	}
+
 	validatedLines, err := validateLineInputs(cmd.Lines)
 	if err != nil {
 		return Result{}, err
@@ -474,6 +486,135 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 	}
 
 	return res, nil
+}
+
+// handleLinkedJournalHeaderUpdate mirrors Laravel's UpdateJournalEntryHeader
+// for the one source-linked kind the general journal may edit: the bank
+// reconciliation service-charge and interest adjustments. Date, number and memo
+// may change; the amounts and accounts belong to the reconciliation and are
+// kept exactly as posted. A date move is refused by the period lock, must not
+// touch a completed reconciliation, and is mirrored onto the reconciliation's
+// adjustment date.
+func (s *Service) handleLinkedJournalHeaderUpdate(
+	txApp core.App,
+	tenant *access.AuthorizedTenant,
+	cmd Command,
+	entry *core.Record,
+	currentRevision int64,
+	newDate DateOnly,
+	requestedEntryNo string,
+	nowUTC time.Time,
+) (Result, error) {
+	if isVoided(entry) {
+		return Result{}, fmt.Errorf("%w: voided journal entry cannot be edited", ErrJournalConflict)
+	}
+	existingLines, err := loadJournalLines(txApp, tenant.Company.Id, entry.Id)
+	if err != nil {
+		return Result{}, err
+	}
+	if cmd.Date == "" {
+		return Result{}, fmt.Errorf("%w: date is required", ErrInvalidCommand)
+	}
+	wasPosted := entry.GetBool("is_posted")
+	var warnCheck warningCheckResult
+	if wasPosted {
+		oldDate, err := ParseDateOnly(strings.TrimSpace(entry.GetString("entry_date")))
+		if err != nil {
+			return Result{}, fmt.Errorf("existing entry_date invalid: %w", err)
+		}
+		warnCheck, err = checkPeriodDates(tenant.Company, []DateOnly{oldDate, newDate}, cmd.ConfirmWarnings)
+		if err != nil {
+			return Result{}, err
+		}
+		if oldDate != newDate {
+			// Laravel refuses only lines a completed reconciliation has ticked;
+			// the adjustment's own cleared bank line stays with its reconciliation.
+			if err := ensureLinesNotReconciled(txApp, tenant.Company.Id, existingLines); err != nil {
+				return Result{}, err
+			}
+		}
+	}
+
+	entryNo := entry.GetString("entry_no")
+	if requestedEntryNo != "" && requestedEntryNo != entryNo {
+		taken, err := isEntryNoTaken(txApp, tenant.Company.Id, requestedEntryNo, entry.Id)
+		if err != nil {
+			return Result{}, err
+		}
+		if taken {
+			return Result{}, fmt.Errorf("%w: entry number %q already exists", ErrJournalConflict, requestedEntryNo)
+		}
+		entryNo = requestedEntryNo
+	}
+
+	oldAccounts := loadAccountsForSnapshotBestEffort(txApp, tenant.Company.Id, existingLines)
+	beforeSnap := snapshotJournalEntry(entry, existingLines, oldAccounts)
+
+	newRevision := currentRevision + 1
+	entry.Set("entry_no", entryNo)
+	entry.Set("entry_date", string(newDate))
+	entry.Set("memo", cmd.Memo)
+	entry.Set("revision", newRevision)
+	if err := txApp.Save(entry); err != nil {
+		if isUniqueConstraintError(err) {
+			return Result{}, fmt.Errorf("%w: %v", ErrJournalConflict, err)
+		}
+		return Result{}, fmt.Errorf("update journal entry: %w", err)
+	}
+	// Laravel's JournalEntry saved hook copies the new header date to its lines.
+	if _, err := txApp.DB().NewQuery(
+		"UPDATE journal_lines SET entry_date = {:date} WHERE journal_entry = {:entry}",
+	).Bind(dbx.Params{"date": string(newDate), "entry": entry.Id}).Execute(); err != nil {
+		return Result{}, fmt.Errorf("sync linked journal line dates: %w", err)
+	}
+	if entry.GetString("source_kind") == BankReconciliationSourceKind {
+		if err := syncBankReconciliationAdjustmentDate(txApp, tenant.Company.Id, entry, newDate); err != nil {
+			return Result{}, err
+		}
+	}
+
+	afterSnap := snapshotJournalEntry(entry, existingLines, oldAccounts)
+	auditPayload := map[string]any{"before": beforeSnap, "after": afterSnap}
+	attachWarningAudit(auditPayload, warnCheck)
+	if err := writeAuditRow(txApp, tenant, nowUTC, auditActionUpdated, entry.Id, auditPayload); err != nil {
+		return Result{}, err
+	}
+
+	res := Result{EntryID: cmd.EntryID, EntryNo: entryNo, Revision: newRevision, Posted: wasPosted}
+	dedupeKey := fmt.Sprintf("%s:%s:%d:r%d", auditActionUpdated, tenant.Company.Id, cmd.EntryID, newRevision)
+	if err := writeOutboxRow(txApp, tenant, nowUTC, auditActionUpdated, dedupeKey, entry, res, newDate); err != nil {
+		return Result{}, err
+	}
+	return res, nil
+}
+
+// syncBankReconciliationAdjustmentDate moves the reconciliation's stored
+// service-charge or interest date with its journal entry, as Laravel's
+// BankReconciliationService::syncAdjustmentEntry does.
+func syncBankReconciliationAdjustmentDate(txApp core.App, companyID string, entry *core.Record, date DateOnly) error {
+	sourcePublicID := entry.GetInt64("source_public_id")
+	if sourcePublicID <= 0 {
+		return nil
+	}
+	rec, err := txApp.FindFirstRecordByFilter("bank_reconciliations",
+		"company = {:company} && public_id = {:id}",
+		dbx.Params{"company": companyID, "id": sourcePublicID})
+	if err != nil || rec == nil {
+		return nil
+	}
+	changed := false
+	if rec.GetString("service_charge_entry") == entry.Id {
+		rec.Set("service_charge_date", string(date))
+		changed = true
+	}
+	if rec.GetString("interest_earned_entry") == entry.Id {
+		rec.Set("interest_earned_date", string(date))
+		changed = true
+	}
+	if changed {
+		return txApp.Save(rec)
+	}
+	return nil
 }
 
 func (s *Service) handlePost(txApp core.App, tenant *access.AuthorizedTenant, cmd Command, nowUTC time.Time) (Result, error) {

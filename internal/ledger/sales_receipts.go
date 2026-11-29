@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,18 +28,12 @@ var salesReceiptAuth = access.CompanyAuthOptions{
 	AllSections:      []auth.Section{auth.SectionCustomers},
 }
 
-type SalesReceiptLineDetails struct {
-	ServiceDate string `json:"service_date,omitempty"`
-}
-
 type SalesReceiptLineInput struct {
 	DocumentLineInput
-	SalesReceiptLineDetails
 }
 
 type SalesReceiptLineResult struct {
 	DocumentLineResult
-	SalesReceiptLineDetails
 }
 
 type SalesReceiptInput struct {
@@ -219,7 +213,8 @@ var (
 
 // Continue the latest receipt's custom number format, otherwise use the
 // highest SR sequence. Deleted draft numbers remain taken.
-func nextSalesReceiptNumber(app core.App, company string) (string, error) {
+func nextSalesReceiptNumber(app core.App, company string, previewOnly ...bool) (string, error) {
+	preview := len(previewOnly) > 0 && previewOnly[0]
 	var numbers []struct {
 		Number string `db:"sales_receipt_no"`
 	}
@@ -239,7 +234,7 @@ func nextSalesReceiptNumber(app core.App, company string) (string, error) {
 			prefix, suffix, width = parts[1], parts[3], len(parts[2])
 		}
 	}
-	var highest big.Int
+	var highest int64
 	for _, row := range numbers {
 		var digits string
 		if custom {
@@ -255,17 +250,46 @@ func nextSalesReceiptNumber(app core.App, company string) (string, error) {
 			}
 			digits = parts[1]
 		}
-		value, _ := new(big.Int).SetString(digits, 10)
-		if value.Cmp(&highest) > 0 {
-			highest.Set(value)
+		value, parseErr := strconv.ParseInt(digits, 10, 64)
+		if parseErr == nil && value > highest {
+			highest = value
 		}
 	}
-	next := highest.Add(&highest, big.NewInt(1)).String()
-	number := prefix + strings.Repeat("0", max(0, width-len(next))) + next + suffix
-	if utf8.RuneCountInString(number) > 40 {
-		return "", fmt.Errorf("%w: enter a custom sales receipt number of at most 40 characters", ErrInvalidDocument)
+	// Allocate from the shared per-company sequence so two concurrent saves
+	// cannot read the same highest number and mint the same receipt. The scope
+	// includes a custom prefix/suffix/width so two formats never share a counter.
+	scope := "company:" + company + ":sales_receipt_no"
+	if custom {
+		scope += ":" + prefix + "|" + suffix + "|" + strconv.Itoa(width)
 	}
-	return number, nil
+	for attempt := 0; attempt < 20; attempt++ {
+		var seq int64
+		if preview {
+			seq = highest + 1
+		} else {
+			var err error
+			seq, err = NextSequenceAtLeast(app, scope, highest)
+			if err != nil {
+				return "", err
+			}
+		}
+		digits := strconv.FormatInt(seq, 10)
+		number := prefix + strings.Repeat("0", max(0, width-len(digits))) + digits + suffix
+		if utf8.RuneCountInString(number) > 40 {
+			return "", fmt.Errorf("%w: enter a custom sales receipt number of at most 40 characters", ErrInvalidDocument)
+		}
+		exists, err := app.FindFirstRecordByFilter("sales_receipts",
+			"company = {:company} && sales_receipt_no = {:number}",
+			dbx.Params{"company": company, "number": number})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if exists == nil {
+			return number, nil
+		}
+		highest = seq
+	}
+	return "", fmt.Errorf("%w: could not allocate a free sales receipt number", ErrDocumentConflict)
 }
 
 func prepareSalesReceiptLines(app core.App, company string, inputs []SalesReceiptLineInput) ([]validatedDocLine, Cents, Cents, error) {
@@ -289,13 +313,6 @@ func prepareSalesReceiptLines(app core.App, company string, inputs []SalesReceip
 	var subtotal, tax Cents
 	for i := range lines {
 		line, input := &lines[i], inputs[i]
-		details := input.SalesReceiptLineDetails
-		if details.ServiceDate != "" {
-			if _, err := ParseDateOnly(details.ServiceDate); err != nil {
-				return nil, 0, 0, fmt.Errorf("%w: line %d has an invalid service date", ErrInvalidDocument, i+1)
-			}
-		}
-		line.salesReceiptLine = details
 		// Sales receipts already carried a discount before the shared line
 		// helper did; it now uses the same TaxCalculator math as the other
 		// sales documents.
@@ -401,9 +418,6 @@ func ReadSalesReceipt(app core.App, record *core.Record, withLines bool) (SalesR
 		for _, line := range lines {
 			result.Lines = append(result.Lines, SalesReceiptLineResult{
 				DocumentLineResult: projectDocumentLine(app, line),
-				SalesReceiptLineDetails: SalesReceiptLineDetails{
-					ServiceDate: line.GetString("service_date"),
-				},
 			})
 		}
 	}

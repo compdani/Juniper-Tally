@@ -37,6 +37,7 @@ func TestContactHTTPRoutes(t *testing.T) {
 	}
 	service := ledger.NewService(app, policy)
 	web.RegisterContactRoutes(router, policy, service)
+	web.RegisterOtherNameRoutes(router, policy, service)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +122,7 @@ func TestContactHTTPRoutes(t *testing.T) {
 	if acme.ID != 1 || beta.ID != 2 || gamma.ID != 3 || !acme.IsCustomer || !beta.IsVendor || gamma.Active {
 		t.Fatalf("created contacts acme=%+v beta=%+v gamma=%+v", acme, beta, gamma)
 	}
+	do(http.MethodPost, base, `{"display_name":"Self Parent","is_customer":true,"parent_id":99,"active":true}`, token, http.StatusBadRequest)
 
 	var page struct {
 		Items []ledger.ContactResult `json:"items"`
@@ -160,6 +162,37 @@ func TestContactHTTPRoutes(t *testing.T) {
 	}
 	if len(page.Items) != 1 || page.Items[0].ID != acme.ID || page.Items[0].BillingCity != "Toronto" {
 		t.Fatalf("search = %s", res.Body)
+	}
+	profile := decodeContact(do(http.MethodPost, base, `{
+		"display_name":"Acme Downtown","is_customer":true,"active":true,
+		"job_title":"Controller","mobile":"555-0100","credit_limit_cents":250000,
+		"locale":"en","parent_id":1,"invoice_emails_enabled":true,"reminder_emails_enabled":true
+	}`, token, http.StatusCreated))
+	if profile.JobTitle != "Controller" || profile.Mobile != "555-0100" || profile.CreditLimitCents == nil ||
+		*profile.CreditLimitCents != 250000 || profile.Locale != "en" || profile.ParentID != 1 ||
+		!profile.InvoiceEmailsEnabled || !profile.ReminderEmailsEnabled {
+		t.Fatalf("profile fields = %+v", profile)
+	}
+	// The form does not send every field. What a save leaves out stays, and an
+	// explicit empty value clears.
+	path := base + "/" + jsonID(profile.ID)
+	if _, err := app.DB().NewQuery("UPDATE contacts SET account_no = 'A-7' WHERE public_id = {:id}").Bind(dbx.Params{"id": profile.ID}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	kept := decodeContact(do(http.MethodPut, path, `{"display_name":"Acme Uptown","is_customer":true,"active":true,"expected_updated":"`+profile.Updated+`"}`, token, http.StatusOK))
+	if kept.DisplayName != "Acme Uptown" || kept.JobTitle != "Controller" || kept.Mobile != "555-0100" || kept.AccountNo != "A-7" ||
+		kept.Locale != "en" || kept.ParentID != 1 || *kept.CreditLimitCents != 250000 || !kept.InvoiceEmailsEnabled {
+		t.Fatalf("a save without the fields changed them: %+v", kept)
+	}
+	// Contact 1 is above this one, so it cannot also be below it.
+	above, err := app.FindFirstRecordByFilter(ledger.CollectionContacts, "public_id = 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(http.MethodPut, base+"/1", `{"display_name":"Loop","is_customer":true,"active":true,"parent_id":`+jsonID(profile.ID)+`,"expected_updated":"`+above.GetDateTime("updated").String()+`"}`, token, http.StatusBadRequest)
+	cleared := decodeContact(do(http.MethodPut, path, `{"display_name":"Acme Uptown","is_customer":true,"active":true,"job_title":"","parent_id":0,"expected_updated":"`+kept.Updated+`"}`, token, http.StatusOK))
+	if cleared.JobTitle != "" || cleared.ParentID != 0 || cleared.Mobile != "555-0100" {
+		t.Fatalf("cleared = %+v", cleared)
 	}
 
 	viewed := decodeContact(do(http.MethodGet, base+"/1", "", token, http.StatusOK))
@@ -230,6 +263,48 @@ func TestContactHTTPRoutes(t *testing.T) {
 	}
 	_ = other
 
+	// Settings -> Lists -> Other names: a one-time payee that holds no directory
+	// role, can be renamed, warns on a duplicate name, and converts one way.
+	const otherNames = web.APIPrefix + "/companies/contacts-co/other-names"
+	var otherName ledger.OtherNameResult
+	if err := json.Unmarshal(do(http.MethodPost, otherNames, `{"display_name":"One-Time Payee","notes":"cheque payee","active":true}`, token, http.StatusCreated).Body.Bytes(), &otherName); err != nil {
+		t.Fatal(err)
+	}
+	if otherName.ID == 0 || otherName.DisplayName != "One-Time Payee" {
+		t.Fatalf("other name = %+v", otherName)
+	}
+	duplicate := decodeOtherName(t, do(http.MethodPost, otherNames, `{"display_name":"One-Time Payee","active":true}`, token, http.StatusCreated))
+	if !duplicate.DuplicateNameWarning {
+		t.Fatalf("duplicate name warning = %+v", duplicate)
+	}
+	renamed := decodeOtherName(t, do(http.MethodPut, otherNames+"/"+jsonID(otherName.ID), `{"display_name":"Renamed Payee","notes":"","active":false,"expected_updated":"`+otherName.Updated+`"}`, token, http.StatusOK))
+	if renamed.DisplayName != "Renamed Payee" || renamed.Active {
+		t.Fatalf("renamed other name = %+v", renamed)
+	}
+	// A contact that only holds a directory role is not editable from this list.
+	if err := json.Unmarshal(do(http.MethodGet, otherNames, "", token, http.StatusOK).Body.Bytes(), &struct {
+		Items []ledger.OtherNameResult `json:"items"`
+	}{}); err != nil {
+		t.Fatal(err)
+	}
+	converted := decodeOtherName(t, do(http.MethodPost, otherNames+"/"+jsonID(otherName.ID)+"/actions/convert", `{"role":"is_vendor"}`, token, http.StatusOK))
+	if converted.DisplayName != "Renamed Payee" {
+		t.Fatalf("converted other name = %+v", converted)
+	}
+	var remaining struct {
+		Items []ledger.OtherNameResult `json:"items"`
+	}
+	if err := json.Unmarshal(do(http.MethodGet, otherNames, "", token, http.StatusOK).Body.Bytes(), &remaining); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range remaining.Items {
+		if row.ID == otherName.ID {
+			t.Fatalf("converted other name still listed: %+v", remaining.Items)
+		}
+	}
+	decodeOtherName(t, do(http.MethodPost, otherNames+"/"+jsonID(duplicate.ID)+"/actions/convert", `{"role":"is_customer"}`, token, http.StatusOK))
+	do(http.MethodPut, otherNames+"/"+jsonID(duplicate.ID), `{"display_name":"Nope","active":true}`, token, http.StatusNotFound)
+
 	member.Set("active", false)
 	if err := app.Save(member); err != nil {
 		t.Fatal(err)
@@ -239,6 +314,15 @@ func TestContactHTTPRoutes(t *testing.T) {
 	do(http.MethodPost, base, `{"display_name":"After Revoke","is_customer":true,"active":true}`, token, http.StatusNotFound)
 	do(http.MethodPut, base+"/1", `{"display_name":"After Revoke","is_customer":true,"active":true,"expected_updated":"`+updated.Updated+`"}`, token, http.StatusNotFound)
 	do(http.MethodPost, base+"/2/actions/merge", `{"target_id":1}`, token, http.StatusNotFound)
+}
+
+func decodeOtherName(t *testing.T, res *httptest.ResponseRecorder) ledger.OtherNameResult {
+	t.Helper()
+	var out ledger.OtherNameResult
+	if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode other name: %v: %s", err, res.Body)
+	}
+	return out
 }
 
 func TestContactHTTPCurrency(t *testing.T) {

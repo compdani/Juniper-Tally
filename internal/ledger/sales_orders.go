@@ -31,6 +31,7 @@ var salesOrderAuthOptions = access.CompanyAuthOptions{
 type SalesOrderLineInput struct {
 	AccountID          int64  `json:"account_id"`
 	Description        string `json:"description"`
+	ServiceDate        string `json:"service_date,omitempty"`
 	Quantity           string `json:"quantity"`
 	UnitPriceCents     Cents  `json:"unit_price_cents"`
 	ItemID             int64  `json:"item_id,omitempty"`
@@ -63,6 +64,7 @@ type SalesOrderLineResult struct {
 	ID             int64  `json:"id"`
 	RecordID       string `json:"-"`
 	Description    string `json:"description"`
+	ServiceDate    string `json:"service_date,omitempty"`
 	Quantity       string `json:"quantity"`
 	UnitPriceCents Cents  `json:"unit_price_cents"`
 	AccountID      int64  `json:"account_id"`
@@ -238,7 +240,7 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 				return err
 			}
 			docLines = append(docLines, DocumentLineInput{
-				AccountID: ln.AccountID, Description: ln.Description,
+				AccountID: ln.AccountID, Description: ln.Description, ServiceDate: ln.ServiceDate,
 				Quantity: qty, UnitPriceCents: ln.UnitPriceCents, LineTaxCents: combined,
 				ClassID: ln.ClassID, LocationID: ln.LocationID, FundID: ln.FundID,
 				LineDiscountCents: ln.LineDiscountCents, LineDiscountPct: ln.LineDiscountPct,
@@ -511,7 +513,7 @@ func (s *Service) FulfillSalesOrder(ctx context.Context, actor *access.Principal
 				return fmt.Errorf("%w: cannot invoice more than the outstanding quantity for a line", ErrInvalidDocument)
 			}
 			docLines = append(docLines, DocumentLineInput{
-				AccountID: ln.accountPublicID, Description: ln.description,
+				AccountID: ln.accountPublicID, Description: ln.description, ServiceDate: ln.serviceDate,
 				Quantity: qty, UnitPriceCents: ln.unitPrice, LineTaxCents: Cents(ln.lineTax + ln.secondaryTax),
 				ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
 				LineDiscountCents: ln.discountCents, LineDiscountPct: ln.discountPct,
@@ -681,6 +683,7 @@ type salesOrderStoredLine struct {
 	publicID         int64
 	accountPublicID  int64
 	description      string
+	serviceDate      string
 	quantity         string
 	unitPrice        Cents
 	lineSubtotal     Cents
@@ -744,6 +747,7 @@ func loadSalesOrderLinesInTx(txApp core.App, companyID, orderID string) ([]sales
 			publicID:         int64(rec.GetFloat("public_id")),
 			accountPublicID:  int64(acc.GetFloat("public_id")),
 			description:      rec.GetString("description"),
+			serviceDate:      rec.GetString("service_date"),
 			quantity:         rec.GetString("quantity"),
 			unitPrice:        Cents(rec.GetFloat("unit_price_cents")),
 			lineSubtotal:     Cents(rec.GetFloat("line_subtotal_cents")),
@@ -813,7 +817,7 @@ func loadSalesOrderResultInTx(txApp core.App, companyID string, rec *core.Record
 	projected := make([]SalesOrderLineResult, 0, len(lines))
 	for _, ln := range lines {
 		projected = append(projected, SalesOrderLineResult{
-			ID: ln.publicID, RecordID: ln.recordID, Description: ln.description,
+			ID: ln.publicID, RecordID: ln.recordID, Description: ln.description, ServiceDate: ln.serviceDate,
 			Quantity: ln.quantity, UnitPriceCents: ln.unitPrice, AccountID: ln.accountPublicID,
 			LineSubtotal: ln.lineSubtotal, LineTax: Cents(ln.lineTax), LineTotal: ln.lineSubtotal + Cents(ln.lineTax),
 			ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,

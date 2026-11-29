@@ -55,6 +55,7 @@ func Register(app core.App) {
 //
 // Superuser authentication (_superusers) is kept separate and unaffected.
 func RegisterWithOptions(app core.App, opts Options) {
+	SetPasswordScreener(PasswordScreenerFromEnv())
 	registerEmailNormalizationHooks(app)
 	registerPasswordAuthHooks(app)
 	registerOTPRequestHooks(app)
@@ -64,6 +65,7 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerAccountLifecycleHooks(app)
 	registerDeactivationHook(app)
 	registerCollectionLifetimeRotationHook(app)
+	registerStaffSessionHooks(app)
 	registerReservationCleanupCron(app)
 }
 
@@ -578,7 +580,10 @@ func validateStaffPassword(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to read password.", err)
 	}
 	password, _ := info.Body["password"].(string)
-	if err := ValidateStaffPassword(password); err != nil {
+	if err := ValidateNewStaffPassword(e.Request.Context(), password); err != nil {
+		if errors.Is(err, ErrCompromisedPassword) {
+			return e.BadRequestError(CompromisedPasswordMessage, nil)
+		}
 		return e.BadRequestError(PasswordPolicyMessage, nil)
 	}
 	return nil

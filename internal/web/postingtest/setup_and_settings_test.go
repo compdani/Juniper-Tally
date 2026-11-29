@@ -46,6 +46,7 @@ func newPersonalEnv(t *testing.T) *personalEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	router.BindFunc(auth.StaffSessionRevocationGuard)
 	service := companies.New(app, policy)
 	web.RegisterCompanyRoutes(router, policy, service)
 	web.RegisterPersonalSettingsRoutes(router, policy, service)
@@ -118,6 +119,100 @@ func (env *personalEnv) addStaff(t *testing.T, companyID, email, role string, se
 	t.Helper()
 	user, token := addCompanyStaff(t, &companyTestEnv{app: env.app}, companyID, email, role, sections)
 	return user, token
+}
+
+func TestStaffSessionListAndSingleSessionRevocation(t *testing.T) {
+	env := newPersonalEnv(t)
+	owner, err := env.app.FindRecordById(auth.CollectionUsers, env.owner.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := auth.NewStaffSessionToken(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := auth.NewStaffSessionToken(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{first, second} {
+		if err := auth.RecordStaffSession(env.app, owner.Id, token, "TestBrowser/1.0", "198.51.100.9"); err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.RecordStaffTwoFactorConfirmed(env.app, owner, token, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	list := env.json(t, http.MethodGet, web.APIPrefix+"/settings/security/sessions", "", first, http.StatusOK)
+	rows, _ := list["sessions"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("sessions = %v, want 2", list["sessions"])
+	}
+	var otherID string
+	current := 0
+	for _, raw := range rows {
+		row, _ := raw.(map[string]any)
+		if row["current"] == true {
+			current++
+		} else if id, _ := row["id"].(string); id != "" {
+			otherID = id
+		}
+	}
+	if current != 1 || otherID == "" {
+		t.Fatalf("sessions = %v, want one current and one revocable", list["sessions"])
+	}
+	env.do(t, http.MethodDelete, web.APIPrefix+"/settings/security/sessions/"+otherID, "", first, http.StatusNoContent)
+	env.do(t, http.MethodGet, web.APIPrefix+"/settings/legal", "", second, http.StatusUnauthorized)
+	env.do(t, http.MethodGet, web.APIPrefix+"/settings/legal", "", first, http.StatusOK)
+	// The scheme is optional in PocketBase, and the last character of a signature
+	// has bits that do not count. Neither brings the session back.
+	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	at := strings.IndexByte(letters, second[len(second)-1])
+	for _, header := range []string{second, "bearer " + second, "Bearer " + second[:len(second)-1] + string(letters[at^1]), second[:len(second)-1] + string(letters[at^1])} {
+		request := httptest.NewRequest(http.MethodGet, web.APIPrefix+"/settings/legal", nil)
+		request.Header.Set("Authorization", header)
+		response := httptest.NewRecorder()
+		env.mux.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("a signed-out session answered %d", response.Code)
+		}
+	}
+	// Activity is stored as a time the rest of the system can read.
+	if _, err := env.app.DB().NewQuery("UPDATE staff_sessions SET last_seen = '2020-01-01 00:00:00.000Z' WHERE revoked_at = ''").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	env.do(t, http.MethodGet, web.APIPrefix+"/settings/legal", "", first, http.StatusOK)
+	seen, err := env.app.FindFirstRecordByFilter(auth.CollectionStaffSessions, "user = {:u} && revoked_at = ''", map[string]any{"u": owner.Id})
+	if err != nil || time.Since(seen.GetDateTime("last_seen").Time()).Abs() > time.Minute {
+		t.Fatalf("last seen = %v, %v", seen.GetDateTime("last_seen"), err)
+	}
+
+	// Another user's session row is never revocable through this endpoint.
+	otherUser, _ := env.addStaff(t, env.company.Id, "other.sessions@example.test", string(auth.RoleAccountant), nil)
+	otherToken, err := auth.NewStaffSessionToken(otherUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.RecordStaffSession(env.app, otherUser.Id, otherToken, "Other/1.0", "198.51.100.10"); err != nil {
+		t.Fatal(err)
+	}
+	otherSessions, err := env.app.FindRecordsByFilter(auth.CollectionStaffSessions, "user = {:u}", "", 0, 0, map[string]any{"u": otherUser.Id})
+	if err != nil || len(otherSessions) != 1 {
+		t.Fatalf("other session rows = %d, err=%v", len(otherSessions), err)
+	}
+	env.do(t, http.MethodDelete, web.APIPrefix+"/settings/security/sessions/"+otherSessions[0].Id, "", first, http.StatusNotFound)
+	env.do(t, http.MethodGet, web.APIPrefix+"/settings/legal", "", otherToken, http.StatusOK)
+
+	// The current session cannot be revoked here.
+	var currentID string
+	for _, raw := range list["sessions"].([]any) {
+		row, _ := raw.(map[string]any)
+		if row["current"] == true {
+			currentID, _ = row["id"].(string)
+		}
+	}
+	env.do(t, http.MethodDelete, web.APIPrefix+"/settings/security/sessions/"+currentID, "", first, http.StatusBadRequest)
 }
 
 func strList(t *testing.T, value any) []string {
@@ -423,6 +518,7 @@ func TestCompanyListSwitchAndDeleteAuthorization(t *testing.T) {
 	if switched["next"] != "/alpha-books/dashboard" {
 		t.Fatalf("switch next = %#v", switched["next"])
 	}
+
 	user, err := env.app.FindRecordById("users", env.owner.Id)
 	if err != nil {
 		t.Fatal(err)
@@ -493,6 +589,25 @@ func TestCompanyListSwitchAndDeleteAuthorization(t *testing.T) {
 		t.Fatalf("deleting the current company did not fall back to the remaining company: %q", user.GetString("current_company"))
 	}
 	_ = admin
+}
+
+func TestProfileSettingsSaveNameAndEnglishOnly(t *testing.T) {
+	env := newPersonalEnv(t)
+	env.do(t, http.MethodGet, web.APIPrefix+"/settings/profile", "", "", http.StatusUnauthorized)
+	profile := env.json(t, http.MethodGet, web.APIPrefix+"/settings/profile", "", env.token, http.StatusOK)
+	if profile["email"] != env.owner.Email() || profile["name"] != env.owner.GetString("name") || profile["locale"] != "en" {
+		t.Fatalf("profile = %#v", profile)
+	}
+	saved := env.json(t, http.MethodPut, web.APIPrefix+"/settings/profile", `{"name":"Renamed Owner","locale":"en"}`, env.token, http.StatusOK)
+	if saved["name"] != "Renamed Owner" {
+		t.Fatalf("saved profile = %#v", saved)
+	}
+	user, err := env.app.FindRecordById("users", env.owner.Id)
+	if err != nil || user.GetString("name") != "Renamed Owner" {
+		t.Fatalf("stored name = %q, err=%v", user.GetString("name"), err)
+	}
+	env.do(t, http.MethodPut, web.APIPrefix+"/settings/profile", `{"name":"","locale":"fr"}`, env.token, http.StatusUnprocessableEntity)
+	env.do(t, http.MethodPut, web.APIPrefix+"/settings/profile", `{"name":"Owner","locale":"fr"}`, env.token, http.StatusUnprocessableEntity)
 }
 
 func TestAppearanceSavesBothPreferencesAndRejectsUnknownMode(t *testing.T) {

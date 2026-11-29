@@ -94,6 +94,7 @@ func newBankRecTestEnv(t *testing.T) *bankRecTestEnv {
 		"features_classes":            true,
 		"features_locations":          true,
 		"features_budgets":            true,
+		"features_payroll":            true,
 	})
 	env.owner, env.ownerTok = env.createStaffMember(env.company, "Alice Owner", "alice@example.test", auth.RoleOwner, nil)
 	actor, err := env.policy.ResolvePrincipal(env.app, env.owner)

@@ -47,6 +47,14 @@ func RegisterContactRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	})
 }
 
+// RegisterContactDirectoryRoutes mounts the shared contact directory plus the
+// Other names list. Callers that only need the directory may use
+// RegisterContactRoutes; cmd/lineledger registers both through this wrapper.
+func RegisterContactDirectoryRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+	RegisterContactRoutes(r, policy, service)
+	RegisterOtherNameRoutes(r, policy, service)
+}
+
 func saveContact(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {
 	tenant, err := authorizeContactRoute(e, policy, contactHTTPSections...)
 	if err != nil {
@@ -124,36 +132,49 @@ func mergeContact(e *core.RequestEvent, policy *access.Access, service *ledger.S
 }
 
 type contactListItem struct {
-	ID                 int64  `db:"id" json:"id"`
-	RecordID           string `db:"record_id" json:"record_id"`
-	DisplayName        string `db:"display_name" json:"display_name"`
-	CompanyName        string `db:"company_name" json:"company_name"`
-	FirstName          string `db:"first_name" json:"first_name"`
-	LastName           string `db:"last_name" json:"last_name"`
-	Email              string `db:"email" json:"email"`
-	Phone              string `db:"phone" json:"phone"`
-	TaxNumber          string `db:"tax_number" json:"tax_number"`
-	IsCustomer         bool   `db:"is_customer" json:"is_customer"`
-	IsVendor           bool   `db:"is_vendor" json:"is_vendor"`
-	Track1099          bool   `db:"track_1099" json:"track_1099"`
-	IsEmployee         bool   `db:"is_employee" json:"is_employee"`
-	BillingLine1       string `db:"billing_line1" json:"billing_line1"`
-	BillingLine2       string `db:"billing_line2" json:"billing_line2"`
-	BillingCity        string `db:"billing_city" json:"billing_city"`
-	BillingRegion      string `db:"billing_region" json:"billing_region"`
-	BillingPostalCode  string `db:"billing_postal_code" json:"billing_postal_code"`
-	BillingCountry     string `db:"billing_country" json:"billing_country"`
-	ShippingLine1      string `db:"shipping_line1" json:"shipping_line1"`
-	ShippingLine2      string `db:"shipping_line2" json:"shipping_line2"`
-	ShippingCity       string `db:"shipping_city" json:"shipping_city"`
-	ShippingRegion     string `db:"shipping_region" json:"shipping_region"`
-	ShippingPostalCode string `db:"shipping_postal_code" json:"shipping_postal_code"`
-	ShippingCountry    string `db:"shipping_country" json:"shipping_country"`
-	Notes              string `db:"notes" json:"notes"`
-	Active             bool   `db:"active" json:"active"`
-	CurrencyCode       string `db:"currency_code" json:"currency_code"`
-	Created            string `db:"created" json:"created"`
-	Updated            string `db:"updated" json:"updated"`
+	ID                       int64  `db:"id" json:"id"`
+	RecordID                 string `db:"record_id" json:"record_id"`
+	DisplayName              string `db:"display_name" json:"display_name"`
+	CompanyName              string `db:"company_name" json:"company_name"`
+	FirstName                string `db:"first_name" json:"first_name"`
+	LastName                 string `db:"last_name" json:"last_name"`
+	JobTitle                 string `db:"job_title" json:"job_title"`
+	Email                    string `db:"email" json:"email"`
+	Phone                    string `db:"phone" json:"phone"`
+	Mobile                   string `db:"mobile" json:"mobile"`
+	AccountNo                string `db:"account_no" json:"account_no"`
+	TaxNumber                string `db:"tax_number" json:"tax_number"`
+	DefaultTermsID           int64  `db:"default_terms_id" json:"default_terms_id"`
+	DefaultTaxCodeID         int64  `db:"default_tax_code_id" json:"default_tax_code_id"`
+	PreferredPaymentMethodID int64  `db:"preferred_payment_method_id" json:"preferred_payment_method_id"`
+	DefaultExpenseAccountID  int64  `db:"default_expense_account_id" json:"default_expense_account_id"`
+	CreditLimitCents         int64  `db:"credit_limit_cents" json:"credit_limit_cents"`
+	Locale                   string `db:"locale" json:"locale"`
+	ParentID                 int64  `db:"parent_id" json:"parent_id"`
+	ParentName               string `db:"parent_name" json:"parent_name"`
+	InvoiceEmailsEnabled     bool   `db:"invoice_emails_enabled" json:"invoice_emails_enabled"`
+	ReminderEmailsEnabled    bool   `db:"reminder_emails_enabled" json:"reminder_emails_enabled"`
+	IsCustomer               bool   `db:"is_customer" json:"is_customer"`
+	IsVendor                 bool   `db:"is_vendor" json:"is_vendor"`
+	Track1099                bool   `db:"track_1099" json:"track_1099"`
+	IsEmployee               bool   `db:"is_employee" json:"is_employee"`
+	BillingLine1             string `db:"billing_line1" json:"billing_line1"`
+	BillingLine2             string `db:"billing_line2" json:"billing_line2"`
+	BillingCity              string `db:"billing_city" json:"billing_city"`
+	BillingRegion            string `db:"billing_region" json:"billing_region"`
+	BillingPostalCode        string `db:"billing_postal_code" json:"billing_postal_code"`
+	BillingCountry           string `db:"billing_country" json:"billing_country"`
+	ShippingLine1            string `db:"shipping_line1" json:"shipping_line1"`
+	ShippingLine2            string `db:"shipping_line2" json:"shipping_line2"`
+	ShippingCity             string `db:"shipping_city" json:"shipping_city"`
+	ShippingRegion           string `db:"shipping_region" json:"shipping_region"`
+	ShippingPostalCode       string `db:"shipping_postal_code" json:"shipping_postal_code"`
+	ShippingCountry          string `db:"shipping_country" json:"shipping_country"`
+	Notes                    string `db:"notes" json:"notes"`
+	Active                   bool   `db:"active" json:"active"`
+	CurrencyCode             string `db:"currency_code" json:"currency_code"`
+	Created                  string `db:"created" json:"created"`
+	Updated                  string `db:"updated" json:"updated"`
 }
 
 func listContacts(e *core.RequestEvent, policy *access.Access) error {
@@ -208,11 +229,19 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 	}
 	sqlText := `
 		SELECT public_id AS id, id AS record_id, display_name, company_name, first_name, last_name,
-		       email, phone, tax_number, is_customer, is_vendor, is_employee, track_1099,
+		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, track_1099,
 		       billing_line1, billing_line2, billing_city, billing_region,
 		       billing_postal_code, billing_country, shipping_line1, shipping_line2,
 		       shipping_city, shipping_region, shipping_postal_code, shipping_country,
-		       notes, is_active AS active, currency_code, created, updated
+		       notes, is_active AS active, currency_code, credit_limit_cents, locale,
+		       invoice_emails_enabled, reminder_emails_enabled,
+		       COALESCE((SELECT public_id FROM payment_terms WHERE payment_terms.id = contacts.default_terms), 0) AS default_terms_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = contacts.default_tax_code), 0) AS default_tax_code_id,
+		       COALESCE((SELECT public_id FROM payment_methods WHERE payment_methods.id = contacts.preferred_payment_method), 0) AS preferred_payment_method_id,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = contacts.default_expense_account), 0) AS default_expense_account_id,
+		       COALESCE((SELECT public_id FROM contacts AS parent WHERE parent.id = contacts.parent), 0) AS parent_id,
+		       COALESCE((SELECT display_name FROM contacts AS parent WHERE parent.id = contacts.parent), '') AS parent_name,
+		       created, updated
 		FROM contacts
 		WHERE company = {:company} AND deleted_at = ''
 		  AND public_id > {:after}
@@ -282,11 +311,19 @@ func viewContact(e *core.RequestEvent, policy *access.Access) error {
 	items := make([]contactListItem, 0, 1)
 	err = e.App.DB().NewQuery(`
 		SELECT public_id AS id, id AS record_id, display_name, company_name, first_name, last_name,
-		       email, phone, tax_number, is_customer, is_vendor, is_employee, track_1099,
+		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, track_1099,
 		       billing_line1, billing_line2, billing_city, billing_region,
 		       billing_postal_code, billing_country, shipping_line1, shipping_line2,
 		       shipping_city, shipping_region, shipping_postal_code, shipping_country,
-		       notes, is_active AS active, currency_code, created, updated
+		       notes, is_active AS active, currency_code, credit_limit_cents, locale,
+		       invoice_emails_enabled, reminder_emails_enabled,
+		       COALESCE((SELECT public_id FROM payment_terms WHERE payment_terms.id = contacts.default_terms), 0) AS default_terms_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = contacts.default_tax_code), 0) AS default_tax_code_id,
+		       COALESCE((SELECT public_id FROM payment_methods WHERE payment_methods.id = contacts.preferred_payment_method), 0) AS preferred_payment_method_id,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = contacts.default_expense_account), 0) AS default_expense_account_id,
+		       COALESCE((SELECT public_id FROM contacts AS parent WHERE parent.id = contacts.parent), 0) AS parent_id,
+		       COALESCE((SELECT display_name FROM contacts AS parent WHERE parent.id = contacts.parent), '') AS parent_name,
+		       created, updated
 		FROM contacts
 		WHERE company = {:company} AND deleted_at = '' AND public_id = {:id}
 		  AND ` + visibility + `

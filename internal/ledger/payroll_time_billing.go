@@ -122,10 +122,15 @@ func (s *Service) CreateInvoiceFromTimeEntries(ctx context.Context, actor *acces
 				quantity = strconv.FormatFloat(value, 'f', -1, 64)
 			}
 
+			entryDate := strings.TrimSpace(entry.GetString("date_worked"))
+			if len(entryDate) > 10 {
+				entryDate = entryDate[:10]
+			}
 			lines = append(lines, DocumentLineInput{
 				AccountID:          accountID,
 				ItemID:             itemID,
 				Description:        description,
+				ServiceDate:        entryDate,
 				Quantity:           quantity,
 				UnitPriceCents:     Cents(unitPrice),
 				LineDiscountCents:  0,

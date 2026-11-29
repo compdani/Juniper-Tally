@@ -14,6 +14,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -248,6 +249,14 @@ func saveJournalRouteRecord(t *testing.T, app core.App, collection string, field
 	}
 	record := core.NewRecord(col)
 	record.Load(fields)
+	// Test fixtures bypass companies.Service, which writes the migration
+	// defaults. Payroll is on by default in the US port; without this every
+	// seeded company would look as if an admin had switched payroll off.
+	if collection == "companies" && col.Fields.GetByName(companies.FeaturePayroll) != nil {
+		if _, set := fields[companies.FeaturePayroll]; !set {
+			record.Set(companies.FeaturePayroll, true)
+		}
+	}
 	if err := app.Save(record); err != nil {
 		t.Fatalf("seed %s: %v", collection, err)
 	}

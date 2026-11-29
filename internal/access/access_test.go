@@ -221,6 +221,10 @@ func (e *testEnv) createCompany(name, slug string, active, setupComplete bool) *
 	rec.Set("active", active)
 	rec.Set("currency_code", "CAD")
 	rec.Set("organization_type", "for_profit")
+	// Payroll is on by default in the US port; the switch exists per company.
+	if col.Fields.GetByName("features_payroll") != nil {
+		rec.Set("features_payroll", true)
+	}
 	if setupComplete {
 		rec.Set("setup_completed_at", time.Now().UTC())
 	}

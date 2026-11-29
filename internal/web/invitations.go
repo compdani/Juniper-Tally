@@ -75,7 +75,7 @@ func registerInvitation(e *core.RequestEvent) error {
 	if err := decodeStrictJSON(e, &input); err != nil {
 		return err
 	}
-	result, err := auth.RegisterInvitationUser(e.App, e.Request.PathValue("token"), auth.InvitationRegistrationInput{
+	result, err := auth.RegisterInvitationUserContext(e.Request.Context(), e.App, e.Request.PathValue("token"), auth.InvitationRegistrationInput{
 		Name:            input.Name,
 		Email:           input.Email,
 		Password:        input.Password,

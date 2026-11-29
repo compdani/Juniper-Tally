@@ -129,6 +129,18 @@ func SectionEnabled(app core.App, company *core.Record, section auth.Section) (b
 		return true, nil
 	}
 
+	// The US port carries Laravel's per-company features_payroll switch even
+	// though Laravel only offers payroll in Canada. A switched-off module hides
+	// navigation and refuses its routes; the data stays intact.
+	if section == auth.SectionPayroll && company != nil &&
+		company.Collection() != nil &&
+		company.Collection().Fields.GetByName("features_payroll") != nil &&
+		!company.GetBool("features_payroll") &&
+		(company.Collection().Fields.GetByName("payroll_admin_enabled_at") == nil ||
+			company.GetDateTime("payroll_admin_enabled_at").IsZero()) {
+		return false, nil
+	}
+
 	disabled, err := DisabledSections(app)
 	if err != nil {
 		return false, err

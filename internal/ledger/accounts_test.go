@@ -401,6 +401,7 @@ func (e *accountEnv) createCompany(name, slug string, setup bool) *core.Record {
 	record.Set("organization_type", "for_profit")
 	record.Set("fiscal_year_start_month", 1)
 	record.Set("timezone", "America/Toronto")
+	record.Set("features_payroll", true)
 	if setup {
 		record.Set("setup_completed_at", time.Now().UTC())
 	}

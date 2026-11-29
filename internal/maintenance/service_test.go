@@ -180,6 +180,7 @@ func makeForeignCompany(t *testing.T, app core.App, slug string) {
 	company.Set("timezone", "America/Toronto")
 	company.Set("active", true)
 	company.Set("multicurrency_enabled", true)
+	company.Set("features_payroll", true)
 	if err := app.Save(company); err != nil {
 		t.Fatal(err)
 	}

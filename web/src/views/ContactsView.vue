@@ -25,6 +25,7 @@ import {
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import PortalStaffPanel from '@/portal/PortalStaffPanel.vue'
+import { centsToDecimalString, parseDecimalToCents } from '@/accounting/api'
 
 const props = defineProps<{
   api?: ContactsApi
@@ -81,8 +82,16 @@ interface ContactFormState {
   companyName: string
   firstName: string
   lastName: string
+  jobTitle: string
   email: string
   phone: string
+  mobile: string
+  accountNo: string
+  creditLimit: string
+  locale: string
+  parentId: number | null
+  invoiceEmailsEnabled: boolean
+  reminderEmailsEnabled: boolean
   taxNumber: string
   isCustomer: boolean
   isVendor: boolean
@@ -111,8 +120,16 @@ function blankForm(): ContactFormState {
     companyName: '',
     firstName: '',
     lastName: '',
+    jobTitle: '',
     email: '',
     phone: '',
+    mobile: '',
+    accountNo: '',
+    creditLimit: '',
+    locale: '',
+    parentId: null,
+    invoiceEmailsEnabled: false,
+    reminderEmailsEnabled: false,
     taxNumber: '',
     isCustomer: false,
     isVendor: false,
@@ -174,6 +191,12 @@ const mergeResult = ref<ContactMergeResult | null>(null)
 const mergeError = ref('')
 const mergeLoading = ref(false)
 const mergeBusy = ref(false)
+
+const parentOptions = computed(() =>
+  contacts.value
+    .filter((row) => row.is_customer && row.active && !row.parent_id && row.id !== editing.value?.id)
+    .sort((a, b) => a.display_name.localeCompare(b.display_name)),
+)
 
 const mergeTargetOptions = computed(() => {
   const source = mergeSource.value
@@ -338,8 +361,16 @@ async function openEdit(contact: ContactRecord, leaseHeld = false): Promise<void
     companyName: contact.company_name,
     firstName: contact.first_name,
     lastName: contact.last_name,
+    jobTitle: contact.job_title ?? '',
     email: contact.email,
     phone: contact.phone,
+    mobile: contact.mobile ?? '',
+    accountNo: contact.account_no ?? '',
+    creditLimit: contact.credit_limit_cents ? centsToDecimalString(contact.credit_limit_cents) : '',
+    locale: contact.locale ?? '',
+    parentId: contact.parent_id || null,
+    invoiceEmailsEnabled: contact.invoice_emails_enabled ?? false,
+    reminderEmailsEnabled: contact.reminder_emails_enabled ?? false,
     taxNumber: contact.tax_number,
     isCustomer: contact.is_customer,
     isVendor: contact.is_vendor,
@@ -392,8 +423,16 @@ function buildPayload(): ContactSavePayload {
     company_name: form.companyName.trim(),
     first_name: form.firstName.trim(),
     last_name: form.lastName.trim(),
+    job_title: form.jobTitle.trim(),
     email: form.email.trim(),
     phone: form.phone.trim(),
+    mobile: form.mobile.trim(),
+    account_no: form.accountNo.trim(),
+    ...(form.creditLimit.trim() ? { credit_limit_cents: parseDecimalToCents(form.creditLimit) ?? 0 } : {}),
+    locale: form.locale,
+    ...(form.parentId ? { parent_id: form.parentId } : {}),
+    invoice_emails_enabled: form.invoiceEmailsEnabled,
+    reminder_emails_enabled: form.reminderEmailsEnabled,
     tax_number: form.taxNumber.trim(),
     is_customer: form.isCustomer,
     is_vendor: form.isVendor,
@@ -700,6 +739,17 @@ async function loadCurrencies(): Promise<void> {
           />
         </div>
         <div>
+          <label class="text-sm font-medium" for="contact-job-title">{{ t('contactsJobTitle') }}</label>
+          <input
+            id="contact-job-title"
+            v-model="form.jobTitle"
+            data-testid="contact-job-title"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div>
           <label class="text-sm font-medium" for="contact-email">{{ t('contactsEmail') }}</label>
           <input
             id="contact-email"
@@ -719,6 +769,75 @@ async function loadCurrencies(): Promise<void> {
             autocomplete="off"
           />
         </div>
+        <div>
+          <label class="text-sm font-medium" for="contact-mobile">{{ t('contactsMobile') }}</label>
+          <input
+            id="contact-mobile"
+            v-model="form.mobile"
+            data-testid="contact-mobile"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="tel"
+            autocomplete="off"
+          />
+        </div>
+        <div v-if="form.isVendor">
+          <label class="text-sm font-medium" for="contact-account-no">{{ t('contactsAccountNo') }}</label>
+          <input
+            id="contact-account-no"
+            v-model="form.accountNo"
+            data-testid="contact-account-no"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+            autocomplete="off"
+          />
+        </div>
+        <div v-if="form.isCustomer">
+          <label class="text-sm font-medium" for="contact-credit-limit">{{ t('contactsCreditLimit') }}</label>
+          <input
+            id="contact-credit-limit"
+            v-model="form.creditLimit"
+            data-testid="contact-credit-limit"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            type="text"
+            inputmode="decimal"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="contact-locale">{{ t('contactsLocale') }}</label>
+          <select
+            id="contact-locale"
+            v-model="form.locale"
+            data-testid="contact-locale"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option value="">{{ t('contactsLocaleDefault') }}</option>
+            <option value="en">{{ t('contactsLocaleEnglish') }}</option>
+          </select>
+        </div>
+        <div v-if="form.isCustomer">
+          <label class="text-sm font-medium" for="contact-parent">{{ t('contactsParent') }}</label>
+          <select
+            id="contact-parent"
+            v-model.number="form.parentId"
+            data-testid="contact-parent"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('contactsParentNone') }}</option>
+            <option v-for="row in parentOptions" :key="row.id" :value="row.id">{{ row.display_name }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div v-if="form.isCustomer" class="mt-4 space-y-2 rounded-md border border-border p-4">
+        <p class="text-sm font-medium">{{ t('contactsEmailPreferences') }}</p>
+        <label class="flex items-center gap-2 text-sm">
+          <input v-model="form.invoiceEmailsEnabled" data-testid="contact-invoice-emails" type="checkbox" />
+          {{ t('contactsInvoiceEmails') }}
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input v-model="form.reminderEmailsEnabled" data-testid="contact-reminder-emails" type="checkbox" />
+          {{ t('contactsReminderEmails') }}
+        </label>
       </div>
 
       <fieldset class="mt-5">

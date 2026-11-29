@@ -1,0 +1,130 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+
+	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
+)
+
+const otherNamesPath = APIPrefix + "/companies/{slug}/other-names"
+
+// RegisterOtherNameRoutes exposes Settings -> Lists -> Other names. The list
+// belongs to the Lists section; converting to a directory role additionally
+// requires the destination section.
+func RegisterOtherNameRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+	r.GET(otherNamesPath, func(e *core.RequestEvent) error {
+		return listOtherNames(e, policy, service)
+	})
+	r.POST(otherNamesPath, func(e *core.RequestEvent) error {
+		return saveOtherName(e, policy, service, true)
+	})
+	r.PUT(otherNamesPath+"/{id}", func(e *core.RequestEvent) error {
+		return saveOtherName(e, policy, service, false)
+	})
+	r.POST(otherNamesPath+"/{id}/actions/convert", func(e *core.RequestEvent) error {
+		return convertOtherName(e, policy, service)
+	})
+}
+
+func otherNameTenant(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	if policy == nil {
+		return nil, e.InternalServerError("Other-name routes are not configured.", nil)
+	}
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	var denied error
+	for _, section := range []auth.Section{auth.SectionLists, auth.SectionSettings} {
+		tenant, authErr := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), section)
+		if authErr == nil {
+			return tenant, nil
+		}
+		denied = authErr
+	}
+	if denied == nil {
+		denied = access.ErrSectionForbidden
+	}
+	return nil, access.ToAPIError(e, denied)
+}
+
+func listOtherNames(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
+	tenant, err := otherNameTenant(e, policy)
+	if err != nil {
+		return err
+	}
+	rows, err := service.ListOtherNames(e.Request.Context(), tenant.Principal, tenant.Company.Id)
+	if err != nil {
+		return otherNameError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": rows})
+}
+
+func saveOtherName(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {
+	tenant, err := otherNameTenant(e, policy)
+	if err != nil {
+		return err
+	}
+	var input ledger.OtherNameInput
+	if err := decodeStrictJSON(e, &input); err != nil {
+		return err
+	}
+	if input.ID != 0 {
+		return e.BadRequestError("Submit one valid other name without a body ID.", nil)
+	}
+	status := http.StatusCreated
+	if !create {
+		input.ID, err = positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested other name wasn't found.", nil)
+		}
+		status = http.StatusOK
+	}
+	result, err := service.SaveOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	if err != nil {
+		return otherNameError(e, err)
+	}
+	return e.JSON(status, result)
+}
+
+func convertOtherName(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
+	tenant, err := otherNameTenant(e, policy)
+	if err != nil {
+		return err
+	}
+	id, err := positivePublicID(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested other name wasn't found.", nil)
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	result, err := service.ConvertOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, body.Role)
+	if err != nil {
+		return otherNameError(e, err)
+	}
+	return e.JSON(http.StatusOK, result)
+}
+
+func otherNameError(e *core.RequestEvent, err error) error {
+	switch {
+	case errors.Is(err, ledger.ErrContactNotFound):
+		return e.NotFoundError("The requested other name wasn't found.", nil)
+	case errors.Is(err, ledger.ErrInvalidContact):
+		return e.BadRequestError("The other name contains invalid fields.", nil)
+	case errors.Is(err, ledger.ErrContactConflict):
+		return e.Error(http.StatusConflict, "The other name changed. Reload it and try again.", nil)
+	default:
+		return access.ToAPIError(e, err)
+	}
+}

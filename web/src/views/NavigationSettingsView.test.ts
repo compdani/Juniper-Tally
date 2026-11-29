@@ -40,6 +40,10 @@ function makeApi(initial: NavigationSettings = base) {
     getLegal: vi.fn(),
     getSecurity: vi.fn(),
     changePassword: vi.fn(),
+    listSessions: vi.fn(async () => []),
+    revokeSession: vi.fn(),
+    getProfile: vi.fn(),
+    saveProfile: vi.fn(),
     twoFactorStatus: vi.fn(),
     confirmTwoFactor: vi.fn(),
   }

@@ -8,6 +8,7 @@ import { MemoryStorage } from '@/auth/session-store'
 import { authRecord, tokenWithExp } from '@/auth/testing'
 import { en } from '@/i18n/en'
 import type { Navigation, SearchResponse, WorkspaceApi } from '@/workspace/api'
+import type { Appearance, SettingsApi } from '@/settings/api'
 import AppShell from './AppShell.vue'
 
 afterEach(() => {
@@ -59,7 +60,25 @@ function makeFake(nav: Navigation = NAV) {
   return { api, navigation, search }
 }
 
-async function mountShell(fake: ReturnType<typeof makeFake>) {
+function shellSettings(appearance: Appearance = { calculator_mode: 'standard', escape_goes_back: true }): SettingsApi {
+  return {
+    getAppearance: vi.fn(async () => appearance),
+    saveAppearance: vi.fn(),
+    getNavigation: vi.fn(),
+    saveNavigation: vi.fn(),
+    getLegal: vi.fn(async () => []),
+    getSecurity: vi.fn(),
+    changePassword: vi.fn(),
+    listSessions: vi.fn(async () => []),
+    revokeSession: vi.fn(),
+    getProfile: vi.fn(),
+    saveProfile: vi.fn(),
+    twoFactorStatus: vi.fn(),
+    confirmTwoFactor: vi.fn(),
+  } as unknown as SettingsApi
+}
+
+async function mountShell(fake: ReturnType<typeof makeFake>, appearance?: Appearance) {
   const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
   clients.staff.authStore.save(tokenWithExp(60), authRecord())
   useClients(clients)
@@ -76,12 +95,12 @@ async function mountShell(fake: ReturnType<typeof makeFake>) {
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(AppShell, {
-    props: { workspaceApi: fake.api },
+    props: { workspaceApi: fake.api, settings: shellSettings(appearance) },
     global: { plugins: [router, i18n] },
     slots: { default: '<p>Body</p>' },
   })
   await flushPromises()
-  return { wrapper }
+  return { wrapper, router }
 }
 
 describe('AppShell navigation and search', () => {
@@ -131,4 +150,28 @@ describe('AppShell navigation and search', () => {
     await flushPromises()
     expect(fake.search).not.toHaveBeenCalled()
   })
+  it('opens the sidebar calculator and honours the adding-machine total', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountShell(fake, { calculator_mode: 'adding_machine', escape_goes_back: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="calculator-dialog"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="calculator-trigger"]').trigger('click')
+    expect(wrapper.get('[data-testid="calculator-dialog"]').text()).toContain('Calculator')
+    expect(wrapper.find('[data-testid="calculator-total"]').exists()).toBe(true)
+  })
+
+  it('Escape goes back when the preference is on', async () => {
+    const fake = makeFake()
+    const { router } = await mountShell(fake, { calculator_mode: 'standard', escape_goes_back: true })
+    await flushPromises()
+    await router.push('/acme/reminders')
+    await flushPromises()
+    const back = vi.spyOn(router, 'back')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(back).toHaveBeenCalled()
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/acme/dashboard')
+  })
+
 })

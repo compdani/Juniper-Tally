@@ -325,6 +325,27 @@ describe('InventoryView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Widget')
   })
 
+  it('saves bundle components and opening quantity', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await wrapper.get('[data-testid="item-name"]').setValue('Starter Kit')
+    await wrapper.get('[data-testid="item-type"]').setValue('bundle')
+    await flushPromises()
+    await wrapper.get('[data-testid="add-component"]').trigger('click')
+    await wrapper.get('[data-testid="component-item"]').setValue('2')
+    await wrapper.get('[data-testid="component-qty"]').setValue('3')
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.createItem).toHaveBeenCalledWith('acme', expect.objectContaining({
+      name: 'Starter Kit',
+      type: 'bundle',
+      components: [{ component_item_id: 2, quantity: '3' }],
+    }))
+  })
+
   it('edits an item with its expected_updated timestamp and reloads the catalog', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
