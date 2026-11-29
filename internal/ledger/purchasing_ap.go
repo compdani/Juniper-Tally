@@ -180,7 +180,7 @@ type BillPaymentResult struct {
 
 // SaveBill creates or updates a draft bill and its lines in one transaction.
 func (s *Service) SaveBill(ctx context.Context, actor *access.Principal, companyID string, input BillInput) (BillResult, error) {
-	return s.saveBill(ctx, actor, companyID, input, purchasingAPAuthOptions, "BILL", "")
+	return s.saveBill(ctx, actor, companyID, input, purchasingAPAuthOptions, "BILL", "", false)
 }
 
 // SaveReimbursement creates or updates a draft employee reimbursement, gated by
@@ -189,10 +189,10 @@ func (s *Service) SaveReimbursement(ctx context.Context, actor *access.Principal
 	if normalizedBillType(input.BillType) != "employee_reimbursement" {
 		return BillResult{}, fmt.Errorf("%w: a reimbursement must have bill_type employee_reimbursement", ErrInvalidDocument)
 	}
-	return s.saveBill(ctx, actor, companyID, input, reimbursementAuthOptions, "REIM", "employee_reimbursement")
+	return s.saveBill(ctx, actor, companyID, input, reimbursementAuthOptions, "REIM", "employee_reimbursement", false)
 }
 
-func (s *Service) saveBill(ctx context.Context, actor *access.Principal, companyID string, input BillInput, authOptions access.CompanyAuthOptions, numberPrefix, requiredBillType string) (BillResult, error) {
+func (s *Service) saveBill(ctx context.Context, actor *access.Principal, companyID string, input BillInput, authOptions access.CompanyAuthOptions, numberPrefix, requiredBillType string, skipReimbursementSection bool) (BillResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return BillResult{}, access.ErrInvalidActor
 	}
@@ -208,8 +208,10 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 			return err
 		}
 
-		if err := s.requireReimbursementAccess(txApp, tenant, normalizedBillType(input.BillType)); err != nil {
-			return err
+		if !skipReimbursementSection {
+			if err := s.requireReimbursementAccess(txApp, tenant, normalizedBillType(input.BillType)); err != nil {
+				return err
+			}
 		}
 		idemKey, reqHash, replayed, found, err := checkV1Idempotency[BillResult](
 			txApp,
@@ -272,8 +274,10 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 			if requiredBillType != "" && rec.GetString("bill_type") != requiredBillType {
 				return ErrDocumentNotFound
 			}
-			if err := s.requireReimbursementAccess(txApp, tenant, rec.GetString("bill_type")); err != nil {
-				return ErrDocumentNotFound
+			if !skipReimbursementSection {
+				if err := s.requireReimbursementAccess(txApp, tenant, rec.GetString("bill_type")); err != nil {
+					return ErrDocumentNotFound
+				}
 			}
 			switch rec.GetString("status") {
 			case "draft", "posted", "partial", "paid":

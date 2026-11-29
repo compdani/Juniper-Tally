@@ -1243,11 +1243,13 @@ func canonicalBillSavePayload(input BillInput) canonicalBillSaveInput {
 			qty = "1.0000"
 		}
 		lines[i] = DocumentLineInput{
-			AccountID:      ln.AccountID,
-			Description:    strings.TrimSpace(ln.Description),
-			Quantity:       qty,
-			UnitPriceCents: ln.UnitPriceCents,
-			LineTaxCents:   ln.LineTaxCents,
+			AccountID:        ln.AccountID,
+			Description:      strings.TrimSpace(ln.Description),
+			Quantity:         qty,
+			UnitPriceCents:   ln.UnitPriceCents,
+			LineTaxCents:     ln.LineTaxCents,
+			TaxOverrideCents: ln.TaxOverrideCents, SecondaryTaxOverrideCents: ln.SecondaryTaxOverrideCents,
+			TaxCodeID: ln.TaxCodeID, SecondaryTaxCodeID: ln.SecondaryTaxCodeID,
 		}
 	}
 	return canonicalBillSaveInput{

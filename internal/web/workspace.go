@@ -647,6 +647,19 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		}
 		groups = append(groups, navigationGroup{Key: "accounting", Label: "Accounting", Items: accountingItems})
 	}
+	if workspace.can(auth.SectionDocuments) || workspace.can(auth.SectionInbox) {
+		documentItems := []navigationItem{}
+		if workspace.can(auth.SectionDocuments) {
+			documentItems = append(documentItems,
+				navigationItem{Key: "documents.repository", Label: "Documents", Path: "/" + slug + "/documents"},
+				navigationItem{Key: "documents.attachments", Label: "Attachment index", Path: "/" + slug + "/documents/attached"},
+			)
+		}
+		if workspace.can(auth.SectionInbox) {
+			documentItems = append(documentItems, navigationItem{Key: "documents.inbox", Label: "Inbox", Path: "/" + slug + "/inbox"})
+		}
+		groups = append(groups, navigationGroup{Key: "documents", Label: "Documents", Items: documentItems})
+	}
 	if workspace.can(auth.SectionReports) {
 		reportItems := []navigationItem{
 			{Key: "reports.all_reports", Label: "All Reports", Path: "/" + slug + "/reports"},

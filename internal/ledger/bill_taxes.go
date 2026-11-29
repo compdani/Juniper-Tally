@@ -28,11 +28,23 @@ func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, l
 			if err != nil {
 				return 0, 0, 0, err
 			}
+			if input.TaxOverrideCents != nil {
+				if _, err := NewCents(int64(*input.TaxOverrideCents)); err != nil {
+					return 0, 0, 0, fmt.Errorf("%w: line %d: the tax override is out of range", ErrInvalidDocument, i+1)
+				}
+				line.lineTax = *input.TaxOverrideCents
+			}
 		}
 		if input.SecondaryTaxCodeID != 0 {
 			line.secondaryTaxRecord, line.secondaryTax, err = resolveBillLineTax(tx, company, input.SecondaryTaxCodeID, line.lineSubtotal)
 			if err != nil {
 				return 0, 0, 0, err
+			}
+			if input.SecondaryTaxOverrideCents != nil {
+				if _, err := NewCents(int64(*input.SecondaryTaxOverrideCents)); err != nil {
+					return 0, 0, 0, fmt.Errorf("%w: line %d: the tax override is out of range", ErrInvalidDocument, i+1)
+				}
+				line.secondaryTax = *input.SecondaryTaxOverrideCents
 			}
 		}
 		lineTax, err := line.lineTax.Add(line.secondaryTax)

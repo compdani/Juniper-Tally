@@ -20,7 +20,7 @@ var resourceTables = map[string]string{
 	"cheque": "cheques", "class": "classifications", "classification": "classifications",
 	"company": "companies", "company_currency": "company_currencies", "contact": "contacts",
 	"credit_memo": "credit_memos", "customer_receipt": "customer_receipts",
-	"data_migration_run": "data_migration_runs", "deposit": "deposits", "donation": "donations",
+	"data_migration_run": "data_migration_runs", "deposit": "deposits", "document_folder": "document_folders", "inbox_item": "inbox_items", "donation": "donations",
 	"employee_payroll_profile": "employee_payroll_profiles", "estimate": "estimates",
 	"exchange_rate": "exchange_rates", "expense": "expenses", "form_style": "form_styles",
 	"fund": "funds", "grant": "grants", "grant_recognition": "grant_recognitions",
@@ -68,6 +68,20 @@ type remapper struct {
 	allIDs       map[string]string
 	recordPublic map[string]int64
 	users        map[string]string
+	// skippedMembers are new IDs of memberships that are not restored.
+	skippedMembers map[string]bool
+}
+
+func (m *remapper) restoredMember(id string) bool {
+	if id == "" || m.skippedMembers[id] {
+		return false
+	}
+	for _, restored := range m.ids["company_members"] {
+		if restored == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *remapper) record(target, old string, required bool) (string, error) {
@@ -235,6 +249,35 @@ func (m *remapper) changeRow(t table, r row) error {
 			} else if id := m.public[target][old]; id > 0 {
 				r["resource_id"] = strconv.FormatInt(id, 10)
 			}
+		}
+	case "document_folders":
+		// Sharing follows the memberships that are restored. A dropped creator
+		// leaves the folder to owners and admins, as in Laravel.
+		if m.skippedMembers[asString(r["created_by_member"])] {
+			r["created_by_member"] = ""
+		}
+		viewers := []any{}
+		if list, ok := r["viewer_members"].([]any); ok {
+			for _, id := range list {
+				if id := asString(id); m.restoredMember(id) {
+					viewers = append(viewers, id)
+				}
+			}
+		}
+		r["viewer_members"] = viewers
+	case "inbox_items":
+		if old := numberString(r["promoted_document_id"]); old != "" {
+			kind := asString(r["promoted_document_type"])
+			target := map[string]string{"bill": "bills", "reimbursement": "bills", "expense": "expenses", "bank": "expenses"}[kind]
+			id, err := m.publicID(target, old)
+			if err != nil {
+				return err
+			}
+			r["promoted_document_id"] = id
+		}
+		// Reading starts again only when someone asks for it.
+		if status := r["status"]; status == "pending" || status == "processing" {
+			r["status"] = "needs_review"
 		}
 	case "report_email_schedules":
 		if old := asString(r["group"]); old != "" {

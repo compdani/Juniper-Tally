@@ -202,6 +202,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'settingsNavigation' },
   },
   {
+    path: '/settings/inbox-email',
+    name: 'settings-inbox-email',
+    component: () => import('@/views/InboxEmailSettingsView.vue'),
+    meta: { audience: 'staff', title: 'inboxEmailHeading' },
+  },
+  {
     path: '/settings/legal',
     name: 'legal-settings',
     component: () => import('@/views/LegalSettingsView.vue'),
@@ -228,6 +234,36 @@ export const routes: RouteRecordRaw[] = [
     name: 'profile',
     component: ProfileView,
     meta: { audience: 'staff', title: 'profileTitle' },
+  },
+  {
+    path: '/:company/documents',
+    name: 'documents',
+    component: () => import('@/views/DocumentsView.vue'),
+    meta: { audience: 'staff', title: 'documentsHeading' },
+  },
+  {
+    path: '/:company/documents/attached',
+    name: 'documents-attached',
+    component: () => import('@/views/AttachmentIndexView.vue'),
+    meta: { audience: 'staff', title: 'attachmentIndexHeading' },
+  },
+  {
+    path: '/:company/documents/folders/:id',
+    name: 'documents-folder',
+    component: () => import('@/views/DocumentFolderView.vue'),
+    meta: { audience: 'staff', title: 'documentsHeading' },
+  },
+  {
+    path: '/:company/inbox',
+    name: 'inbox',
+    component: () => import('@/views/InboxView.vue'),
+    meta: { audience: 'staff', title: 'inboxHeading' },
+  },
+  {
+    path: '/:company/inbox/:id',
+    name: 'inbox-item',
+    component: () => import('@/views/InboxItemView.vue'),
+    meta: { audience: 'staff', title: 'inboxReviewHeading' },
   },
   {
     path: '/:company/dashboard',

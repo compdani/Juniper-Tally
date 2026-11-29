@@ -42,6 +42,25 @@ var attachmentExtensionMIME = map[string]string{
 	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	"xls":  "application/vnd.ms-excel",
 	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	// The document repository accepts Laravel's wider Office/text list.
+	"csv":  "text/csv",
+	"txt":  "text/plain",
+	"ppt":  "application/vnd.ms-powerpoint",
+	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"odt":  "application/vnd.oasis.opendocument.text",
+	"ods":  "application/vnd.oasis.opendocument.spreadsheet",
+}
+
+// attachmentRepositoryExtensions is AttachmentService::DOCUMENT_EXTENSIONS.
+var attachmentRepositoryExtensions = map[string]bool{
+	"pdf": true, "png": true, "jpg": true, "jpeg": true, "webp": true, "gif": true,
+	"doc": true, "docx": true, "xls": true, "xlsx": true,
+	"csv": true, "txt": true, "ppt": true, "pptx": true, "odt": true, "ods": true,
+}
+
+var attachmentDefaultExtensions = map[string]bool{
+	"pdf": true, "png": true, "jpg": true, "jpeg": true, "webp": true, "gif": true,
+	"doc": true, "docx": true, "xls": true, "xlsx": true,
 }
 
 type attachmentDocumentSpec struct {
@@ -72,6 +91,8 @@ var attachmentDocuments = map[string]attachmentDocumentSpec{
 	"deposit":             {collection: "deposits", section: auth.SectionBanking},
 	"journal_entry":       {collection: "journal_entries", section: auth.SectionAccounting},
 	"bank_reconciliation": {collection: "bank_reconciliations", section: auth.SectionBanking},
+	"document_folder":     {collection: "document_folders", section: auth.SectionDocuments},
+	"inbox_item":          {collection: "inbox_items", section: auth.SectionInbox},
 }
 
 type attachmentItem struct {
@@ -132,9 +153,11 @@ func listAttachmentRecords(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
-	if _, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID); err != nil {
+	parent, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID)
+	if err != nil {
 		return attachmentParentError(e, err)
-	} else if err := requireAttachmentSection(e, policy, tenant, section, false); err != nil {
+	}
+	if err := requireAttachmentParentAccess(e, policy, tenant, documentKey, parent, section, false, false); err != nil {
 		return err
 	}
 
@@ -165,13 +188,15 @@ func uploadAttachmentRecords(e *core.RequestEvent, policy *access.Access) error 
 	if err != nil {
 		return err
 	}
-	if _, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID); err != nil {
+	parent, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID)
+	if err != nil {
 		return attachmentParentError(e, err)
-	} else if err := requireAttachmentSection(e, policy, tenant, section, false); err != nil {
+	}
+	if err := requireAttachmentParentAccess(e, policy, tenant, documentKey, parent, section, true, false); err != nil {
 		return err
 	}
 
-	files, err := readAttachmentUpload(e)
+	files, err := readAttachmentUpload(e, documentKey == "document_folder")
 	if err != nil {
 		return attachmentValidationResponse(e, err)
 	}
@@ -244,9 +269,11 @@ func downloadAttachmentRecord(e *core.RequestEvent, policy *access.Access) error
 		return attachmentParentError(e, err)
 	}
 	documentID := int64(record.GetFloat("attachable_id"))
-	if _, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID); err != nil {
+	parent, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID)
+	if err != nil {
 		return attachmentParentError(e, err)
-	} else if err := requireAttachmentSection(e, policy, tenant, section, true); err != nil {
+	}
+	if err := requireAttachmentParentAccess(e, policy, tenant, record.GetString("attachable_type"), parent, section, false, true); err != nil {
 		return err
 	}
 
@@ -266,13 +293,27 @@ func downloadAttachmentRecord(e *core.RequestEvent, policy *access.Access) error
 	defer reader.Close()
 
 	filename := attachmentFilename(record.GetString("original_filename"))
+	mime := attachmentResponseMIME(record.GetString("mime_type"))
+	disposition := "attachment"
+	if e.Request.URL.Query().Get("inline") == "1" && inlineAttachmentMIME(mime) {
+		disposition = "inline"
+	}
 	e.Response.Header().Set("Cache-Control", "no-store")
 	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
-	e.Response.Header().Set("Content-Type", attachmentResponseMIME(record.GetString("mime_type")))
-	e.Response.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	e.Response.Header().Set("Content-Type", mime)
+	e.Response.Header().Set("Content-Disposition", disposition+`; filename="`+filename+`"`)
 	e.Response.WriteHeader(http.StatusOK)
 	_, err = io.Copy(e.Response, reader)
 	return err
+}
+
+func inlineAttachmentMIME(mime string) bool {
+	switch mime {
+	case "application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp":
+		return true
+	default:
+		return false
+	}
 }
 
 func deleteAttachmentRecord(e *core.RequestEvent, policy *access.Access) error {
@@ -285,9 +326,11 @@ func deleteAttachmentRecord(e *core.RequestEvent, policy *access.Access) error {
 		return attachmentParentError(e, err)
 	}
 	documentID := int64(record.GetFloat("attachable_id"))
-	if _, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID); err != nil {
+	parent, section, err := findAttachmentParent(e.App, tenant.Company.Id, document, documentID)
+	if err != nil {
 		return attachmentParentError(e, err)
-	} else if err := requireAttachmentSection(e, policy, tenant, section, false); err != nil {
+	}
+	if err := requireAttachmentParentAccess(e, policy, tenant, record.GetString("attachable_type"), parent, section, true, false); err != nil {
 		return err
 	}
 
@@ -401,6 +444,39 @@ func findAttachmentRecord(app core.App, companyID, id string) (*core.Record, att
 	return record, document, nil
 }
 
+func requireAttachmentParentAccess(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant, documentKey string, parent *core.Record, section auth.Section, write, allowDocuments bool) error {
+	if documentKey == "document_folder" {
+		if tenant.Membership == nil {
+			return e.ForbiddenError("You do not have access to this folder.", nil)
+		}
+		if _, err := policy.AuthorizeSection(e.App, tenant.Principal, tenant.Company.GetString("slug"), auth.SectionDocuments); err != nil {
+			return access.ToAPIError(e, err)
+		}
+		role := auth.CompanyRole(tenant.Membership.GetString("role"))
+		creator := tenant.Membership.Id != "" && parent.GetString("created_by_member") == tenant.Membership.Id
+		manage := role == auth.RoleOwner || role == auth.RoleAdmin || creator
+		if write {
+			if !manage {
+				return e.ForbiddenError("You do not have access to this folder.", nil)
+			}
+			return nil
+		}
+		if role == auth.RoleOwner || role == auth.RoleAdmin || creator {
+			return nil
+		}
+		var viewers []string
+		if err := parent.UnmarshalJSONField("viewer_members", &viewers); err == nil {
+			for _, id := range viewers {
+				if id == tenant.Membership.Id {
+					return nil
+				}
+			}
+		}
+		return e.ForbiddenError("You do not have access to this folder.", nil)
+	}
+	return requireAttachmentSection(e, policy, tenant, section, allowDocuments)
+}
+
 func requireAttachmentSection(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant, section auth.Section, allowDocuments bool) error {
 	_, err := policy.AuthorizeSection(e.App, tenant.Principal, tenant.Company.GetString("slug"), section)
 	if err == nil {
@@ -414,7 +490,7 @@ func requireAttachmentSection(e *core.RequestEvent, policy *access.Access, tenan
 	return access.ToAPIError(e, err)
 }
 
-func readAttachmentUpload(e *core.RequestEvent) ([]preparedAttachment, error) {
+func readAttachmentUpload(e *core.RequestEvent, repository bool) ([]preparedAttachment, error) {
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, attachmentMaxRequestBytes)
 	if err := e.Request.ParseMultipartForm(16 << 20); err != nil {
 		return nil, &attachmentValidationError{Field: "files", Message: "Choose a supported file up to 10 MB."}
@@ -440,11 +516,15 @@ func readAttachmentUpload(e *core.RequestEvent) ([]preparedAttachment, error) {
 	for _, header := range headers {
 		filename := sanitizeAttachmentFilename(header.Filename)
 		extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
+		allowed := attachmentDefaultExtensions
+		if repository {
+			allowed = attachmentRepositoryExtensions
+		}
 		canonical, ok := attachmentExtensionMIME[extension]
-		if !ok {
+		if !ok || !allowed[extension] {
 			return nil, &attachmentValidationError{
 				Field:   "files",
-				Message: "The file must be a file of type: pdf, png, jpg, jpeg, webp, gif, doc, docx, xls, xlsx.",
+				Message: "The file must be a file of type: " + strings.Join(attachmentExtensionNames(allowed), ", ") + ".",
 			}
 		}
 		file, err := header.Open()
@@ -510,9 +590,17 @@ func attachmentMIMEFor(extension, canonical string, data []byte) (string, error)
 		if !bytes.HasPrefix(data, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}) {
 			return "", errors.New("not an OLE document")
 		}
-	case "docx", "xlsx":
+	case "docx", "xlsx", "pptx":
 		if err := validateOfficeArchive(extension, data); err != nil {
 			return "", err
+		}
+	case "odt", "ods":
+		if err := validateOpenDocument(extension, data); err != nil {
+			return "", err
+		}
+	case "csv", "txt":
+		if bytes.IndexByte(data, 0) >= 0 {
+			return "", errors.New("not a text document")
 		}
 	default:
 		return "", errors.New("unsupported extension")
@@ -539,12 +627,56 @@ func validateOfficeArchive(extension string, data []byte) error {
 			if extension == "xlsx" {
 				hasDocument = true
 			}
+		case "ppt/presentation.xml":
+			if extension == "pptx" {
+				hasDocument = true
+			}
 		}
 	}
 	if !hasContentTypes || !hasDocument {
 		return errors.New("not an Office Open XML document of the requested kind")
 	}
 	return nil
+}
+
+func validateOpenDocument(extension string, data []byte) error {
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	want := "application/vnd.oasis.opendocument.text"
+	if extension == "ods" {
+		want = "application/vnd.oasis.opendocument.spreadsheet"
+	}
+	for _, file := range reader.File {
+		if file.Name != "mimetype" {
+			continue
+		}
+		reader, err := file.Open()
+		if err != nil {
+			return err
+		}
+		content, readErr := io.ReadAll(io.LimitReader(reader, 256))
+		_ = reader.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if strings.TrimSpace(string(content)) != want {
+			return errors.New("not an OpenDocument file of the requested kind")
+		}
+		return nil
+	}
+	return errors.New("not an OpenDocument file")
+}
+
+func attachmentExtensionNames(allowed map[string]bool) []string {
+	names := make([]string, 0, len(allowed))
+	for _, name := range []string{"pdf", "png", "jpg", "jpeg", "webp", "gif", "doc", "docx", "xls", "xlsx", "csv", "txt", "ppt", "pptx", "odt", "ods"} {
+		if allowed[name] {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func sanitizeAttachmentFilename(name string) string {

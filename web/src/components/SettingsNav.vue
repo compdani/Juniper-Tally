@@ -11,6 +11,7 @@ const personal = [
   { name: 'profile', label: 'profile' },
   { name: 'security-settings', label: 'settingsSecurity' },
   { name: 'settings-companies', label: 'companies' },
+  { name: 'settings-inbox-email', label: 'inboxEmailHeading' },
   { name: 'report-groups-index', label: 'reportGroupsTitle' },
   { name: 'appearance-settings', label: 'settingsAppearance' },
   { name: 'navigation-settings', label: 'settingsNavigation' },

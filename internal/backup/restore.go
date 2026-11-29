@@ -242,7 +242,7 @@ func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *
 		return nil, err
 	}
 	m := &remapper{oldCompany: a.manifest.Company, importer: importer, users: users,
-		ids: map[string]map[string]string{}, public: map[string]map[string]int64{}, allIDs: map[string]string{}, recordPublic: map[string]int64{}}
+		ids: map[string]map[string]string{}, public: map[string]map[string]int64{}, allIDs: map[string]string{}, recordPublic: map[string]int64{}, skippedMembers: map[string]bool{}}
 	for _, name := range slices.Sorted(maps.Keys(tables)) {
 		t := tables[name]
 		ids, public := map[string]string{}, map[string]int64{}
@@ -256,6 +256,13 @@ func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *
 			}
 			id := security.RandomStringWithAlphabet(15, "abcdefghijklmnopqrstuvwxyz0123456789")
 			ids[old] = id
+			if name == "company_members" {
+				// An unmatched user falls back to the importer, who gets one owner
+				// membership of their own.
+				if user := users[asString(r["user"])]; user == "" || user == importer {
+					m.skippedMembers[id] = true
+				}
+			}
 			if _, ambiguous := m.allIDs[old]; ambiguous {
 				m.allIDs[old] = ""
 			} else {

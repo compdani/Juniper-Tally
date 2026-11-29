@@ -115,6 +115,8 @@ func possibleScalarReference(name string) bool {
 // typed reference keys; imported statement data and column mappings are
 // opaque user/source values, with credential-shaped fields filtered.
 var documentFields = map[string]bool{
+	"document_folders.viewer_members":                 true,
+	"inbox_items.extracted":                           true,
 	"companies.settings":                              true,
 	"ll_audit_rows.payload":                           true,
 	"data_migration_runs.step_results":                true,
@@ -149,6 +151,7 @@ var scalarReferences = map[string]string{
 	"ll_audit_rows.resource_id":             "Remap using resource_type or detach historical missing records.",
 	"journal_entries.source_public_id":      "Remap using source_kind.",
 	"journal_entries.source_external_id":    "Remap the asset depreciation key. Keep QuickBooks source hashes.",
+	"inbox_items.promoted_document_id":      "Remap using promoted_document_type.",
 	"stock_layers.source_id":                "Remap using source_kind.",
 	"stock_movements.source_id":             "Remap using source_kind.",
 	"ll_recurring_occurrences.schedule_id":  "Remap using schedule_kind.",

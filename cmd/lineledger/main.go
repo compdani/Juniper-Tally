@@ -18,6 +18,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/backup"
 	"github.com/compdani/lineledger/internal/companies"
+	"github.com/compdani/lineledger/internal/documents"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -51,6 +52,7 @@ func run() error {
 	policy.Register(app)
 	editlock.Register(app, policy)
 	journals := ledger.NewService(app, policy)
+	documentService := documents.New(app, policy, journals, documents.ConfigFromEnv())
 	ops.RegisterOperatorCLI(app)
 	maintenance.RegisterCLI(app)
 	backupTrust := os.Getenv("LINELEDGER_BACKUP_TRUSTED_KEYS")
@@ -69,6 +71,7 @@ func run() error {
 		SecurityKeyRevocations: positiveEnvInt("SECURITY_ALERT_API_KEY_REVOCATION_THRESHOLD"),
 		SecurityWindow:         time.Duration(positiveEnvInt("SECURITY_ALERT_WINDOW_MINUTES")) * time.Minute,
 		FailedJobsWindow:       time.Duration(positiveEnvInt("OPS_FAILED_JOBS_WINDOW_MINUTES")) * time.Minute,
+		Inbox:                  documentService,
 	})
 	if err := maintenanceService.Bind(backupOperations.Handlers()...); err != nil {
 		return err
@@ -133,6 +136,10 @@ func run() error {
 		web.RegisterInvitationRoutes(se.Router, policy)
 		web.RegisterProtectedFileRoutes(se.Router, policy)
 		web.RegisterAttachmentRoutes(se.Router, policy)
+		web.RegisterDocumentRoutes(se.Router, policy, documentService)
+		web.RegisterInboxRoutes(se.Router, policy, documentService)
+		web.RegisterInboundEmailRoutes(se.Router, documentService)
+		web.RegisterInboxEmailSettingsRoutes(se.Router, policy, documentService)
 		web.RegisterHealthRoutes(
 			se.Router,
 			web.NewLivenessHandler(buildVersion),

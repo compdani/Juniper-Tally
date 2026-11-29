@@ -1435,3 +1435,18 @@ Verification exited 0 for `gofmt -l cmd internal migrations` (empty output), `go
 - A company over 100 MiB, or with a table over 64 MiB, could not be exported at all. Rows are now compressed and archives may reach 4 GiB. The web upload stays at 100 MiB, as in Laravel, and `backup:import --sync` restores larger ones. This replaces the 100 MiB export limit described above.
 - One user could stage any number of uploads, each kept for a week. The limit is three. A second export request returns the one in progress; Laravel queues another.
 - Mutations: eight of the backup limits and eighteen of the portal fixes each failed a test.
+
+### Documents and inbox round (2026-11-28)
+
+Details, Laravel differences, auth changes and the worker's mutations are in `migration/lane-notes/documents-inbox.md`. The review changed these points:
+
+- Promotion is one transaction: the claim, the bill or expense, the attachment and the item commit together. Two reviewers choosing different document types used to create two documents, and a crash could leave a document behind that another user would create again. The idempotency key and the separate claim described in the notes are gone.
+- A receipt read that finished late could reopen an item already promoted or dismissed. It now changes only an item still being read. A promoted item can no longer be dismissed.
+- A deposit could be matched as a payment. Zero lines are skipped and the read date is the default, as in Laravel.
+- Inbound mail is refused for a suspended or deleted company and from a disabled or unverified user.
+- A folder's creator who loses the Documents section loses the folder's files.
+- The inbox settings saved the whole company row and could undo another change made meanwhile.
+- Tax overrides are range-checked and part of the bill's idempotency payload.
+- Files can be dropped on the inbox, and an item whose reading failed can be reviewed.
+- Backups include folders and inbox items. Sharing follows the memberships that are restored, as in Laravel. The forwarding address is never exported. A restored unread document waits for review.
+- The category suggestion matches earlier bank descriptions by substring; Laravel also normalizes them. Open.

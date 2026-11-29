@@ -235,6 +235,7 @@ func contactReferenceColumns() []contactReferenceColumn {
 		{"time_entries", "customer"},
 		{"time_off_requests", "contact"},
 		{"bank_statement_lines", "suggested_contact"},
+		{"inbox_items", "suggested_contact"},
 		{"bank_rules", "action_contact"},
 	}
 }

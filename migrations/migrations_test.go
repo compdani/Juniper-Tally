@@ -149,6 +149,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795700900_opening_balances.go",
 		"1795700950_payroll_profile_settings.go",
 		"1795701000_tenant_backups.go",
+		"1795701100_document_folders.go",
+		"1795701101_inbox_items.go",
+		"1795701102_inbound_email.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -465,6 +468,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795701102_inbound_email.go",
+		"1795701101_inbox_items.go",
+		"1795701100_document_folders.go",
 		"1795701000_tenant_backups.go",
 		"1795700950_payroll_profile_settings.go",
 		"1795700900_opening_balances.go",

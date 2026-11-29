@@ -315,6 +315,8 @@ const (
 	EventPortalLinkReconciliation   = "portal_link_reconciliation"
 	EventEmployeePortalInfoUpdated  = "employee_portal_info_updated"
 	EventEmployeePortalLoggedOut    = "employee_portal_logged_out"
+	EventInboundEmailSettingChanged = "inbound_email_setting_changed"
+	EventInboundEmailTokenRotated   = "inbound_email_token_rotated"
 )
 
 // Sentinel errors returned by auth services.

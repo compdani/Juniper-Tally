@@ -91,21 +91,23 @@ var receiptAuthOptions = access.CompanyAuthOptions{
 
 // DocumentLineInput is one sales/purchase document line submitted by a caller.
 type DocumentLineInput struct {
-	AccountID          int64  `json:"account_id"`
-	Description        string `json:"description"`
-	Quantity           string `json:"quantity"`
-	UnitPriceCents     Cents  `json:"unit_price_cents"`
-	LineTaxCents       Cents  `json:"line_tax_cents"`
-	ItemID             int64  `json:"item_id,omitempty"`
-	TaxCodeID          int64  `json:"tax_code_id,omitempty"`
-	SecondaryTaxCodeID int64  `json:"secondary_tax_code_id,omitempty"`
-	ClassID            int64  `json:"class_id,omitempty"`
-	LocationID         int64  `json:"location_id,omitempty"`
-	FundID             int64  `json:"fund_id,omitempty"`
-	LineDiscountCents  Cents  `json:"line_discount_cents,omitempty"`
-	LineDiscountPct    string `json:"line_discount_pct,omitempty"`
-	LineMarkupCents    Cents  `json:"line_markup_cents,omitempty"`
-	LineMarkupPct      string `json:"line_markup_pct,omitempty"`
+	AccountID                 int64  `json:"account_id"`
+	Description               string `json:"description"`
+	Quantity                  string `json:"quantity"`
+	UnitPriceCents            Cents  `json:"unit_price_cents"`
+	LineTaxCents              Cents  `json:"line_tax_cents"`
+	TaxOverrideCents          *Cents `json:"tax_override_cents,omitempty"`
+	SecondaryTaxOverrideCents *Cents `json:"secondary_tax_override_cents,omitempty"`
+	ItemID                    int64  `json:"item_id,omitempty"`
+	TaxCodeID                 int64  `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID        int64  `json:"secondary_tax_code_id,omitempty"`
+	ClassID                   int64  `json:"class_id,omitempty"`
+	LocationID                int64  `json:"location_id,omitempty"`
+	FundID                    int64  `json:"fund_id,omitempty"`
+	LineDiscountCents         Cents  `json:"line_discount_cents,omitempty"`
+	LineDiscountPct           string `json:"line_discount_pct,omitempty"`
+	LineMarkupCents           Cents  `json:"line_markup_cents,omitempty"`
+	LineMarkupPct             string `json:"line_markup_pct,omitempty"`
 }
 
 // DocumentLineResult is the persisted projection of one document line.

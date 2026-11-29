@@ -24,3 +24,36 @@ func RecordCompanySwitched(app core.App, user *core.Record, fromSlug, toSlug str
 		},
 	})
 }
+
+// RecordInboundEmailSettingChanged stores Laravel's
+// inbound_email_setting_changed security event.
+func RecordInboundEmailSettingChanged(app core.App, user *core.Record, companyID string, enabled bool) error {
+	if app == nil || user == nil || user.Collection() == nil || user.Collection().Name != CollectionUsers {
+		return ErrTokenInvalid
+	}
+	return saveSecurityEvent(app, nil, securityEventInput{
+		Event:           EventInboundEmailSettingChanged,
+		ActorCollection: CollectionUsers,
+		ActorID:         user.Id,
+		UserID:          user.Id,
+		AttemptedEmail:  user.Email(),
+		CompanyID:       companyID,
+		Metadata:        map[string]any{"enabled": enabled},
+	})
+}
+
+// RecordInboundEmailTokenRotated stores Laravel's
+// inbound_email_token_rotated security event. The token itself is never logged.
+func RecordInboundEmailTokenRotated(app core.App, user *core.Record, companyID string) error {
+	if app == nil || user == nil || user.Collection() == nil || user.Collection().Name != CollectionUsers {
+		return ErrTokenInvalid
+	}
+	return saveSecurityEvent(app, nil, securityEventInput{
+		Event:           EventInboundEmailTokenRotated,
+		ActorCollection: CollectionUsers,
+		ActorID:         user.Id,
+		UserID:          user.Id,
+		AttemptedEmail:  user.Email(),
+		CompanyID:       companyID,
+	})
+}

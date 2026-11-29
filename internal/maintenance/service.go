@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/documents"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
@@ -35,6 +36,7 @@ type Settings struct {
 	SecurityKeyRevocations int
 	SecurityWindow         time.Duration
 	FailedJobsWindow       time.Duration
+	Inbox                  *documents.Service
 }
 
 type Service struct {
@@ -94,30 +96,33 @@ func (s *Service) Bind(additional ...jobs.Handler) error {
 		return e.Next()
 	})
 	handlers := []jobs.Handler{
-		jobs.Handler{Queue: jobs.Job, Kind: stripe.ApplyKind, Run: s.applyStripeEvent},
-		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.BrokenMailKind, Run: s.sendStripeBroken},
-		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.ReceiptMailKind, Run: s.sendStripeReceipt},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RatesFetchKind, Run: s.fetchRates},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RecurringKind, Run: s.fanOutRecurring},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RecurringCompanyKind, Run: s.recurringForCompany},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReminderKind, Run: s.fanOutReminders},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReminderCompanyKind, Run: s.remindersForCompany},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: DepreciationKind, Run: s.fanOutDepreciation},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: DepreciationCompanyKind, Run: s.depreciationForCompany},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: TimeOffKind, Run: s.fanOutTimeOff},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: TimeOffCompanyKind, Run: s.timeOffForCompany},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: RatesHealthKind, Run: s.checkRates},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: SecurityKind, Run: s.scanSecurity},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: FailedJobsKind, Run: s.scanFailedJobs},
-		jobs.Handler{Queue: jobs.Outbox, Kind: OperatorMailKind, Run: s.sendAlert},
-		jobs.Handler{Queue: jobs.Outbox, Kind: ReminderEmailKind, Run: s.sendReminder},
-		jobs.Handler{Queue: jobs.Outbox, Kind: InvoiceEmailKind, Run: s.sendRecurringInvoice},
-		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffSubmittedOutboxKind, Run: s.sendTimeOffSubmitted},
-		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffAwaitingOutboxKind, Run: s.sendTimeOffAwaitingConfirmation},
-		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffDecidedOutboxKind, Run: s.sendTimeOffDecided},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
-		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
-		jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},
+		{Queue: jobs.Job, Kind: stripe.ApplyKind, Run: s.applyStripeEvent},
+		{Queue: jobs.Outbox, Kind: stripe.BrokenMailKind, Run: s.sendStripeBroken},
+		{Queue: jobs.Outbox, Kind: stripe.ReceiptMailKind, Run: s.sendStripeReceipt},
+		{Queue: jobs.Job, Serial: true, Kind: RatesFetchKind, Run: s.fetchRates},
+		{Queue: jobs.Job, Serial: true, Kind: RecurringKind, Run: s.fanOutRecurring},
+		{Queue: jobs.Job, Serial: true, Kind: RecurringCompanyKind, Run: s.recurringForCompany},
+		{Queue: jobs.Job, Serial: true, Kind: ReminderKind, Run: s.fanOutReminders},
+		{Queue: jobs.Job, Serial: true, Kind: ReminderCompanyKind, Run: s.remindersForCompany},
+		{Queue: jobs.Job, Serial: true, Kind: DepreciationKind, Run: s.fanOutDepreciation},
+		{Queue: jobs.Job, Serial: true, Kind: DepreciationCompanyKind, Run: s.depreciationForCompany},
+		{Queue: jobs.Job, Serial: true, Kind: TimeOffKind, Run: s.fanOutTimeOff},
+		{Queue: jobs.Job, Serial: true, Kind: TimeOffCompanyKind, Run: s.timeOffForCompany},
+		{Queue: jobs.Job, Serial: true, Kind: RatesHealthKind, Run: s.checkRates},
+		{Queue: jobs.Job, Serial: true, Kind: SecurityKind, Run: s.scanSecurity},
+		{Queue: jobs.Job, Serial: true, Kind: FailedJobsKind, Run: s.scanFailedJobs},
+		{Queue: jobs.Outbox, Kind: OperatorMailKind, Run: s.sendAlert},
+		{Queue: jobs.Outbox, Kind: ReminderEmailKind, Run: s.sendReminder},
+		{Queue: jobs.Outbox, Kind: InvoiceEmailKind, Run: s.sendRecurringInvoice},
+		{Queue: jobs.Outbox, Kind: ledger.TimeOffSubmittedOutboxKind, Run: s.sendTimeOffSubmitted},
+		{Queue: jobs.Outbox, Kind: ledger.TimeOffAwaitingOutboxKind, Run: s.sendTimeOffAwaitingConfirmation},
+		{Queue: jobs.Outbox, Kind: ledger.TimeOffDecidedOutboxKind, Run: s.sendTimeOffDecided},
+		{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
+		{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
+		{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},
+	}
+	if s.Inbox != nil {
+		handlers = append(handlers, s.Inbox.RegisterJob())
 	}
 	return jobs.Bind(s.app, 2, append(handlers, additional...)...)
 }

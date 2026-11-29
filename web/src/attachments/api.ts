@@ -30,6 +30,8 @@ export type AttachmentDocumentType =
   | 'deposit'
   | 'journal_entry'
   | 'bank_reconciliation'
+  | 'document_folder'
+  | 'inbox_item'
 
 export interface AttachmentItem {
   id: string

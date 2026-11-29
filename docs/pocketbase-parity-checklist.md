@@ -208,7 +208,8 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Staff PDFs for invoices, credit memos, estimates, sales orders, sales receipts, customer receipts, bills, reimbursements, bill payments, bill-payment checks, purchase orders, vendor credits, and checks (`export.document-*`).
 - [x] Customer statement print and downloads for open invoices and activity (`export.statement-customer-*-pdf`).
 - [ ] Export coverage for pending reports and the remaining PDF types (`export.report-*`, payroll and portal documents).
-- [ ] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
+- [x] Document folders, the inbox with OCR, review and promotion, and inbound email (`web.documents.*`, `web.inbox*`, `web.inbound-email.*`; `job.queued.process-inbox-item`).
+- [ ] Inbox category suggestions: normalized descriptions and merchant keys, as in Laravel.
 - [ ] Proof downloads and verification pages (`export.proof-evidence-zip`, `web.verification.*`, `job.command.proof.generate`).
 
 ## 12. Portals, public pages and completion (item 40)

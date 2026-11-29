@@ -420,6 +420,16 @@ func (s *Service) SaveExpense(
 	companyID string,
 	input ExpenseInput,
 ) (ExpenseResult, error) {
+	return s.saveExpense(ctx, actor, companyID, input, expenseWriteAuthOptions)
+}
+
+func (s *Service) saveExpense(
+	ctx context.Context,
+	actor *access.Principal,
+	companyID string,
+	input ExpenseInput,
+	authOptions access.CompanyAuthOptions,
+) (ExpenseResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return ExpenseResult{}, access.ErrInvalidActor
 	}
@@ -430,7 +440,7 @@ func (s *Service) SaveExpense(
 	var out ExpenseResult
 	err := s.runV1Tx(ctx, func(txApp core.App) error {
 		out = ExpenseResult{}
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, expenseWriteAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
 		}

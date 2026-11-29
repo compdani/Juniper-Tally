@@ -538,3 +538,84 @@ func assertRemappedInvoiceAudit(app core.App, company string, invoice *core.Reco
 	}
 	return nil
 }
+
+// Folder sharing follows the memberships that are restored. A promoted inbox
+// item points at the restored document, and the forwarding address stays behind.
+func TestBackupRestoresFoldersAndInbox(t *testing.T) {
+	f := richCompany(t)
+	members, err := f.app.FindRecordsByFilter("company_members", "company = {:c}", "", 0, 0, dbx.Params{"c": f.company.Id})
+	check(t, err)
+	var owner, kept string
+	for _, m := range members {
+		if m.GetString("user") == f.owner.Id {
+			owner = m.Id
+		} else if m.GetString("user") == f.auditUser.Id {
+			kept = m.Id
+		}
+	}
+	if owner == "" || kept == "" {
+		t.Fatal("fixture memberships")
+	}
+	folder := saveFixture(t, f.app, "document_folders", map[string]any{"company": f.company.Id, "public_id": 41, "name": "Shared",
+		"created_by_member": owner, "viewer_members": []string{owner, kept}})
+	saveFixture(t, f.app, "document_folders", map[string]any{"company": f.company.Id, "public_id": 42, "name": "Child", "parent_folder": folder.Id, "created_by_member": kept})
+	bill := saveFixture(t, f.app, "bills", map[string]any{"company": f.company.Id, "public_id": 990001, "contact": mustFirst(t, f.app, "contacts", f.company.Id).Id,
+		"bill_type": "vendor", "bill_no": "B-INBOX", "bill_date": "2026-01-01", "due_date": "2026-01-01", "status": "draft"})
+	account := mustFirst(t, f.app, "accounts", f.company.Id)
+	saveFixture(t, f.app, "inbox_items", map[string]any{"company": f.company.Id, "public_id": 43, "source": "upload", "status": "promoted",
+		"promoted_document_type": "reimbursement", "promoted_document_id": bill.GetInt64("public_id"),
+		"extracted": map[string]any{"vendor": "V", "suggested_account_id": account.GetInt64("public_id")}})
+	saveFixture(t, f.app, "inbox_items", map[string]any{"company": f.company.Id, "public_id": 44, "source": "email", "status": "pending"})
+	f.company.Set("inbound_email_token", "forwarding-credential")
+	f.company.Set("inbound_email_enabled", true)
+	check(t, f.app.Save(f.company))
+
+	bundle, keys := writeExport(t, f.app, f.company.Id)
+	raw, err := os.ReadFile(bundle)
+	check(t, err)
+	_, entries := readPackage(t, bundle)
+	for _, entry := range entries {
+		var b bytes.Buffer
+		check(t, entry.write(&b))
+		if bytes.Contains(b.Bytes(), []byte("forwarding-credential")) || bytes.Contains(raw, []byte("forwarding-credential")) {
+			t.Fatal("the forwarding address was exported")
+		}
+	}
+	// The source owner imports it, so the old owner membership is not restored.
+	created, err := Restore(t.Context(), f.app, bundle, keys, f.owner.Id)
+	check(t, err)
+	find := func(table, filter string) *core.Record {
+		t.Helper()
+		rec, err := f.app.FindFirstRecordByFilter(table, "company = {:c} && "+filter, dbx.Params{"c": created.ID})
+		return must(t, rec, err)
+	}
+	newKept := find("company_members", "user = '"+f.auditUser.Id+"'")
+	parent, child := find("document_folders", "name = 'Shared'"), find("document_folders", "name = 'Child'")
+	var viewers []string
+	check(t, parent.UnmarshalJSONField("viewer_members", &viewers))
+	if parent.GetString("created_by_member") != "" || !reflect.DeepEqual(viewers, []string{newKept.Id}) ||
+		child.GetString("parent_folder") != parent.Id || child.GetString("created_by_member") != newKept.Id {
+		t.Fatalf("folders = %v %v", parent, child)
+	}
+	item := find("inbox_items", "status = 'promoted'")
+	newAccount := find("accounts", "code = '"+account.GetString("code")+"'")
+	if item.GetInt64("promoted_document_id") != find("bills", "bill_no = 'B-INBOX'").GetInt64("public_id") ||
+		!strings.Contains(item.GetString("extracted"), fmt.Sprintf(`"suggested_account_id":%d`, newAccount.GetInt64("public_id"))) {
+		t.Fatalf("item = %v", item)
+	}
+	if find("inbox_items", "source = 'email'").GetString("status") != "needs_review" {
+		t.Fatal("a pending read was restored as pending")
+	}
+	rec, err := f.app.FindRecordById("companies", created.ID)
+	if must(t, rec, err).GetString("inbound_email_token") != "" || rec.GetBool("inbound_email_enabled") {
+		t.Fatal("inbound email was restored")
+	}
+	// The restored company can itself be exported.
+	writeExport(t, f.app, created.ID)
+}
+
+func mustFirst(t *testing.T, app core.App, table, company string) *core.Record {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter(table, "company = {:c}", dbx.Params{"c": company})
+	return must(t, rec, err)
+}

@@ -88,6 +88,12 @@ func NewServiceWithTaxCalculator(app core.App, authorizer *access.Access, calcul
 	}
 }
 
+// WithApp runs this service inside the caller's transaction, so its writes
+// commit or roll back with the caller's.
+func (s *Service) WithApp(tx core.App) *Service {
+	return &Service{taxCalculator: s.taxCalculator, app: tx, authorizer: s.authorizer}
+}
+
 // Execute runs one manual journal lifecycle command atomically inside a single
 // database transaction with live SectionAccounting authorization, revision and
 // idempotency enforcement, period lock/warning and clearing guards, account
