@@ -30,6 +30,7 @@ type MeResponse struct {
 	Audience         string          `json:"audience"`
 	Companies        []MeCompany     `json:"companies"`
 	CurrentCompany   string          `json:"current_company,omitempty"`
+	SiteAdmin        bool            `json:"site_admin,omitempty"`
 	OutstandingLegal []legalDocument `json:"outstandingLegal,omitempty"`
 }
 
@@ -107,6 +108,7 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 		Audience:         string(principal.Kind),
 		Companies:        companies,
 		CurrentCompany:   currentCompany,
+		SiteAdmin:        principal.IsSiteAdmin(),
 		OutstandingLegal: outstanding,
 	})
 }

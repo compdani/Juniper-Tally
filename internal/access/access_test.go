@@ -450,7 +450,7 @@ func TestMeEndpointAudiencesRevocationAndIsolation(t *testing.T) {
 
 		raw := res.json(t)
 		keys := sortedMapKeys(raw)
-		wantKeys := []string{"audience", "companies", "email", "id", "locale", "name", "outstandingLegal"}
+		wantKeys := []string{"audience", "companies", "email", "id", "locale", "name", "outstandingLegal", "site_admin"}
 		if !slices.Equal(keys, wantKeys) {
 			t.Fatalf("/me top-level keys = %v, want %v", keys, wantKeys)
 		}

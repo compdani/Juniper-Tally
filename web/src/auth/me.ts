@@ -34,6 +34,7 @@ export function parseMe(value: unknown): Me {
     audience,
     companies: row.companies.map(parseCompany),
     ...(typeof row.current_company === 'string' && row.current_company ? { current_company: row.current_company } : {}),
+    ...(row.site_admin === true ? { site_admin: true } : {}),
     ...(row.outstandingLegal === undefined ? {} : { outstandingLegal: parseLegalDocuments(row.outstandingLegal) }),
   }
 }

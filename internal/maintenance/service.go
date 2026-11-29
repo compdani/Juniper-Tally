@@ -37,6 +37,9 @@ type Settings struct {
 	SecurityWindow         time.Duration
 	FailedJobsWindow       time.Duration
 	Inbox                  *documents.Service
+	// ExtraHandlers lets another package (the support desk) register durable
+	// outbox handlers on this service's single worker pool.
+	ExtraHandlers []jobs.Handler
 }
 
 type Service struct {
@@ -124,6 +127,7 @@ func (s *Service) Bind(additional ...jobs.Handler) error {
 	if s.Inbox != nil {
 		handlers = append(handlers, s.Inbox.RegisterJob())
 	}
+	handlers = append(handlers, s.ExtraHandlers...)
 	return jobs.Bind(s.app, 2, append(handlers, additional...)...)
 }
 

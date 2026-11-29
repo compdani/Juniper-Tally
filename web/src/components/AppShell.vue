@@ -129,6 +129,8 @@ onMounted(loadNavigation)
           <RouterLink :to="dashboardPath" class="underline-offset-2 hover:underline">{{ t('dashboard') }}</RouterLink>
           <RouterLink to="/companies" class="underline-offset-2 hover:underline">{{ t('companies') }}</RouterLink>
           <RouterLink to="/docs/getting-started" class="underline-offset-2 hover:underline">{{ t('docsTitle') }}</RouterLink>
+          <RouterLink to="/support" class="underline-offset-2 hover:underline" data-testid="support-link">{{ t('supportTitle') }}</RouterLink>
+          <RouterLink v-if="me?.site_admin" to="/admin" class="underline-offset-2 hover:underline" data-testid="admin-link">{{ t('adminPortal') }}</RouterLink>
           <RouterLink to="/settings/profile" class="underline-offset-2 hover:underline">{{ t('profile') }}</RouterLink>
           <RouterLink to="/settings/security" class="underline-offset-2 hover:underline">{{ t('settingsSecurity') }}</RouterLink>
           <RouterLink to="/settings/appearance" class="underline-offset-2 hover:underline">{{ t('settingsAppearance') }}</RouterLink>

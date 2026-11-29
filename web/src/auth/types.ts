@@ -22,6 +22,7 @@ export interface Me {
   audience: Audience
   companies: CompanyMembership[]
   current_company?: string
+  site_admin?: boolean
   outstandingLegal?: LegalDocument[]
 }
 

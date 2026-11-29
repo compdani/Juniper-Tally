@@ -1461,3 +1461,16 @@ Details are in `migration/lane-notes/employee-portal-password.md` and `migration
 - The compromised-password check of Laravel's production password rule is still missing for staff and portal passwords. It is on the checklist (item 12).
 
 Every API v1 operation was compared with its Laravel controller, request and resource. The ability, section, isolation, response-shape and OpenAPI tests enumerate the registered operations.
+
+### Site administration and support (2026-11-28)
+
+Details, Laravel differences and auth changes are in `migration/lane-notes/admin-support.md`. The review changed these points:
+
+- The console opened with an emailed code. It asks for the password, as Laravel's `password.confirm` does, and an emailed code never replaces it.
+- The last-admin checks ran before their transaction, so two admins could remove each other. They are part of it. Changing the last admin's email address is refused, because the new address would have to be verified first. Both are stricter than Laravel.
+- `admin:provision` kept the password, sessions and keys of whoever had already registered the address. It replaces them, checks the password policy, and reads the password from standard input or `LINELEDGER_ADMIN_PASSWORD` instead of an argument.
+- A purge was refused for any company with an audit chain, and missed some stored files. It removes the company's chain, sequences, files and backup bundles, and nothing of any other company. The append-only guard is lifted only inside the transaction. This replaces the limit in the notes.
+- Times written by disable were in a form the rest of the system could not read.
+- A support message and its notifications commit together.
+- Deliberate difference: the first person to register does not become the site admin, as in Laravel. The operator runs `admin:provision`.
+- The site admin's payroll grant is not part of a company backup.

@@ -152,6 +152,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795701100_document_folders.go",
 		"1795701101_inbox_items.go",
 		"1795701102_inbound_email.go",
+		"1795701200_admin_support.go",
 		"1795701250_employee_portal_password.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
@@ -495,6 +496,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	}
 	if !slices.Equal(revertedPhase4, []string{
 		"1795701250_employee_portal_password.go",
+		"1795701200_admin_support.go",
 		"1795701102_inbound_email.go",
 		"1795701101_inbox_items.go",
 		"1795701100_document_folders.go",

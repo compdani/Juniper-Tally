@@ -19,7 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/jobs"
 )
 
@@ -28,7 +30,65 @@ func (s *Service) sendAlert(ctx context.Context, lease *jobs.Lease) error {
 	if err := json.Unmarshal(lease.Work().Payload, &alert); err != nil {
 		return jobs.ErrPermanent
 	}
+	return s.sendAlertMail(ctx, lease, alert)
+}
+
+// sendAlertMail rechecks the alert condition and recipient eligibility inside
+// the same lease that delivers it. A job that already recovered, a window that
+// aged out, or a site admin who lost the flag is marked delivered with a
+// reason instead of emailing a stale page.
+func (s *Service) sendAlertMail(ctx context.Context, lease *jobs.Lease, alert Alert) error {
+	if alert.Check != "" {
+		present, err := s.alertCondition(ctx, alert)
+		if err != nil {
+			return err
+		}
+		if !present {
+			return lease.RecordDelivery("rechecked:clear")
+		}
+	}
+	if alert.SiteAdminOnly {
+		admin, err := s.app.FindFirstRecordByFilter(auth.CollectionUsers,
+			"email = {:email} && site_admin = true && active = true && verified = true && disabled_at = ''",
+			dbx.Params{"email": alert.Recipient})
+		if err != nil || admin == nil {
+			return lease.RecordDelivery("rechecked:ineligible")
+		}
+	}
+	if !s.app.Settings().SMTP.Enabled {
+		// Laravel's log mailer records instead of failing when no server is
+		// configured. Keep only routing metadata out of the log.
+		s.app.Logger().Info("mail logged (SMTP is not configured)",
+			"recipient", alert.Recipient, "subject", alert.Subject)
+		return lease.RecordDelivery("logged")
+	}
 	return s.sendMail(ctx, lease, alert)
+}
+
+func (s *Service) alertCondition(ctx context.Context, alert Alert) (bool, error) {
+	start := alert.WindowStart
+	end := alert.WindowEnd
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	if start.IsZero() || !end.After(start) {
+		return true, nil
+	}
+	window := jobs.Window{Start: end}
+	lookback := end.Sub(start)
+	switch alert.Check {
+	case "failed_jobs":
+		total, err := s.failedJobsCountWithin(ctx, window, lookback)
+		return total > 0, err
+	case "security":
+		result, err := s.securityFindingsWithin(ctx, window, lookback)
+		if err != nil {
+			return false, err
+		}
+		return result.total() > 0 || result.Revocations >= s.SecurityKeyRevocations, nil
+	default:
+		return true, nil
+	}
 }
 
 // mailDelivery is one composed customer or operator message, including every

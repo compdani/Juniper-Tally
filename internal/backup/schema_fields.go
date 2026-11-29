@@ -126,17 +126,20 @@ var excludedTables = map[string]string{
 	"mcp_write_proposals":         "Executable proposals are installation-local.",
 	"portal_contact_links":        "Portal identity and enrollment grants are installation-local.",
 	"security_events":             "Installation security telemetry including login and token metadata.",
+	"support_tickets":             "Support conversations belong to the user and the installation.",
 	"user_preferences":            "Private preferences, including cross-company current selection.",
 	"ll_portal_password_sessions": "Password sign-in session handles are installation-local bearer state.",
 }
 
 var excludedFields = map[string]map[string]string{
 	"companies": {
-		"inbound_email_token":    "The forwarding address is a credential of the source installation.",
-		"inbound_email_enabled":  "Inbound email is switched on again with a new address.",
-		"stripe_account_id":      "Stripe connection is installation-local.",
-		"stripe_connected_at":    "Stripe connection is installation-local.",
-		"stripe_disconnected_at": "Stripe connection is installation-local.",
+		"inbound_email_token":      "The forwarding address is a credential of the source installation.",
+		"inbound_email_enabled":    "Inbound email is switched on again with a new address.",
+		"payroll_admin_enabled_at": "A site admin of the source installation granted this.",
+		"payroll_admin_enabled_by": "A site admin of the source installation granted this.",
+		"stripe_account_id":        "Stripe connection is installation-local.",
+		"stripe_connected_at":      "Stripe connection is installation-local.",
+		"stripe_disconnected_at":   "Stripe connection is installation-local.",
 	},
 	"customer_receipts": {
 		"stripe_payment_intent_id": "External payment identity is tied to the source Stripe account.",

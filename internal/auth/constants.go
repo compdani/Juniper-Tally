@@ -302,6 +302,7 @@ const (
 	EventTokenKeyRotated            = "token_key_rotated"
 	EventUserDisabled               = "user_disabled"
 	EventUserEnabled                = "user_enabled"
+	EventUserUpdatedByAdmin         = "user_updated_by_admin"
 	EventCompanySwitched            = "company_switched"
 	EventCompanyMemberInvited       = "company_member_invited"
 	EventCompanyInvitationCancelled = "company_invitation_cancelled"

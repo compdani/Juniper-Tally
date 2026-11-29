@@ -109,6 +109,17 @@ describe('canonical routes', () => {
       '/my-pay/:company/time-off',
       '/settings/profile',
       '/docs/:slug',
+      '/support',
+      '/support/:id',
+      '/admin',
+      '/admin/security',
+      '/admin/settings',
+      '/admin/mail',
+      '/admin/users',
+      '/admin/support',
+      '/admin/support/:id',
+      '/admin/companies',
+      '/admin/companies/:id',
     ]) {
       expect(paths).toContain(path)
     }

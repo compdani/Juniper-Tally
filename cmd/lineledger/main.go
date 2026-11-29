@@ -14,6 +14,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/plugins/migratecmd"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/admin"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/backup"
@@ -58,6 +59,7 @@ func run() error {
 	backupTrust := os.Getenv("LINELEDGER_BACKUP_TRUSTED_KEYS")
 	backupOperations := backup.NewOperations(app, policy, backupTrust)
 	registerBackupCLI(app, backupOperations, backupTrust)
+	admin.RegisterCLI(app)
 
 	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
@@ -73,6 +75,12 @@ func run() error {
 		FailedJobsWindow:       time.Duration(positiveEnvInt("OPS_FAILED_JOBS_WINDOW_MINUTES")) * time.Minute,
 		Inbox:                  documentService,
 	})
+	supportEnabled := os.Getenv("SUPPORT_ENABLED") == "" || (os.Getenv("SUPPORT_ENABLED") != "0" && os.Getenv("SUPPORT_ENABLED") != "false")
+	adminService := admin.New(app, policy, admin.Settings{
+		SupportEnabled: &supportEnabled,
+		Mailer:         maintenanceService,
+	})
+	maintenanceService.ExtraHandlers = adminService.Hooks()
 	if err := maintenanceService.Bind(backupOperations.Handlers()...); err != nil {
 		return err
 	}
@@ -148,6 +156,7 @@ func run() error {
 		)
 		web.RegisterCSPReportRoutes(se.Router)
 		maintenanceService.RegisterRoutes(se.Router)
+		admin.RegisterRoutes(se.Router, adminService)
 		web.RegisterJournalRoutes(se.Router, policy, journals)
 		web.RegisterJournalEntryTemplateRoutes(se.Router, policy, journals)
 		web.RegisterRecurringJournalRoutes(se.Router, policy)

@@ -333,6 +333,11 @@ func (s *Operations) path(name string) string {
 	return filepath.Join(s.dir(), name)
 }
 
+// ArchivePath is where an operation's bundle is stored.
+func ArchivePath(app core.App, operation *core.Record) string {
+	return (&Operations{app: app}).path(operation.GetString("archive"))
+}
+
 func (s *Operations) removeArchive(name string) error {
 	if path := s.path(name); path != "" {
 		if err := os.Remove(path); !errors.Is(err, os.ErrNotExist) {

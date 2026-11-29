@@ -41,7 +41,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 ## 1. Platform and identity (Phase 1 gate, items 10–16)
 
 - [x] Embed the Vue build in the production binary instead of serving it with `--webDir` (item 10).
-- [ ] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
+- [x] Wire initial site-admin provisioning, invitation commands and portal enrollment to the contact schema (item 11).
 - [x] Add a logout-all endpoint and require recent auth for privileged commands (item 12).
 - [ ] Configure production compromised-password screening and optional Turnstile (item 12).
 - [ ] Add native reference projections, per-company jurisdiction rules and protected-file routes (item 13).
@@ -89,7 +89,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Recurring journal screens (`web.recurring-journal.*`): list, create (including copy from a journal-entry template), edit, show, pause/resume and delete.
 - [ ] Account history/register.
 - [x] Manual opening-balance workspace (`web.opening-balances.*`, 7 routes). The owner can set the as-of date, edit trial balance targets and opening receivables, payables, checks and deposits, preview CSVs, and finalize or reopen the workspace. Bank reconciliation receives the posted opening lines.
-- [ ] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
+- [x] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
 - [x] Budgets (`web.budgets.*`): list, create, edit and delete with class/location scope, prior-year-actuals and copy seeding, duplicate, and the staff edit lease (`web/src/views/BudgetsView.vue`).
 
 ## 4. Inventory (item 32)
@@ -227,7 +227,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [ ] **MCP:** both servers on API-key and OAuth transports (Fosite with PKCE), 20 read tools, 5 propose/confirm write tools, 7 resources and 4 prompts. Writes need both operator and company opt-in (`mcp.*`; `fixtures.mcp`; `package.passport-oauth`, `package.passport-device`, `package.mcp-transport-paths`).
 - [x] **Durable jobs and outbox framework:** lock `ll_jobs`, `ll_job_runs`, `ll_outbox` and `ll_ingress_events` and add dedupe, fenced leases, attempts, delivery receipts and missed-window catch-up.
 - [ ] Finish porting the 13 schedules and 10 queued jobs (`job.*`; `fixtures.jobs`). Durable FX fetch and health, security and failed-job scans, and depreciation draft generation are running.
-- [ ] Operator email alerts for failed jobs and the security monitor.
+- [x] Operator email alerts for failed jobs and the security monitor.
 - [x] **Stripe Connect:** owner onboarding and disconnect, signed webhooks with durable receipts, USD portal Checkout and ledger posting (`web.settings.stripe.*`, `web.stripe.*`, `web.portal.pay`).
 - [x] The setup wizard asks for industry, presets Laravel's recommended modules, offers the standard/copy/minimal chart and review, and collects the sales-tax choice.
 - [ ] **Mail:** PocketBase MailClient for all product email, with original English subjects and links. Inbound email webhook.

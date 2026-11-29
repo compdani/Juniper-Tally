@@ -3,6 +3,8 @@ package maintenance
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -64,7 +66,78 @@ func RegisterCLI(app *pocketbase.PocketBase) {
 		},
 	}
 	command.Flags().StringVar(&date, "date", "", "company-local date (YYYY-MM-DD)")
-	app.RootCmd.AddCommand(command, newPayrollBackfillCommand(app), newReportEmailCommand(app))
+	app.RootCmd.AddCommand(command, newPayrollBackfillCommand(app), newReportEmailCommand(app),
+		newSecurityMonitorCommand(app), newFailedJobsMonitorCommand(app))
+}
+
+func newSecurityMonitorCommand(app *pocketbase.PocketBase) *cobra.Command {
+	var window int
+	var noAlert bool
+	command := &cobra.Command{
+		Use:   "security:monitor",
+		Short: "Scan the security log for anomalies and alert ops",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service := New(app, Settings{
+				SecurityAlertEmail:     os.Getenv("SECURITY_ALERT_EMAIL"),
+				SecurityFailedLogins:   positiveEnv("SECURITY_ALERT_FAILED_LOGIN_THRESHOLD"),
+				SecurityKeyRevocations: positiveEnv("SECURITY_ALERT_API_KEY_REVOCATION_THRESHOLD"),
+			})
+			lookback := time.Duration(window) * time.Minute
+			result, err := service.RunSecurityMonitor(cmd.Context(), time.Now(), lookback, !noAlert)
+			if err != nil {
+				return err
+			}
+			if result.total() == 0 && result.Revocations < service.SecurityKeyRevocations {
+				fmt.Fprintln(cmd.OutOrStdout(), "No security anomalies in the window.")
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Failed-login IP groups %d, attempted-address groups %d, lockouts %d, key revocations %d, role escalations %d.\n",
+				result.IPSpikes, result.EmailSpikes, result.Lockouts, result.Revocations, result.Escalations)
+			return errors.New("security anomalies detected")
+		},
+	}
+	command.Flags().IntVar(&window, "window", 60, "look-back window in minutes")
+	command.Flags().BoolVar(&noAlert, "no-alert", false, "report anomalies without queueing an email")
+	return command
+}
+
+func newFailedJobsMonitorCommand(app *pocketbase.PocketBase) *cobra.Command {
+	var window int
+	var noAlert bool
+	command := &cobra.Command{
+		Use:   "ops:monitor-failed-jobs",
+		Short: "Report queued jobs that failed in the recent window and alert ops",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service := New(app, Settings{
+				OpsAlertEmail:    os.Getenv("OPS_ALERT_EMAIL"),
+				FailedJobsWindow: time.Duration(window) * time.Minute,
+			})
+			lookback := time.Duration(window) * time.Minute
+			total, err := service.RunFailedJobsMonitor(cmd.Context(), time.Now(), lookback, !noAlert)
+			if err != nil {
+				return err
+			}
+			if total == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "No failed jobs in the window.")
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%d failed job(s) in the window.\n", total)
+			return fmt.Errorf("%d failed job(s) detected", total)
+		},
+	}
+	command.Flags().IntVar(&window, "window", 60, "look-back window in minutes")
+	command.Flags().BoolVar(&noAlert, "no-alert", false, "report failures without queueing an email")
+	return command
+}
+
+func positiveEnv(name string) int {
+	value, err := strconv.Atoi(os.Getenv(name))
+	if err != nil || value <= 0 {
+		return 0
+	}
+	return value
 }
 
 func newReportEmailCommand(app *pocketbase.PocketBase) *cobra.Command {
