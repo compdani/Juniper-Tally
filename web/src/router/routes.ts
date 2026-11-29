@@ -481,6 +481,27 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'statementTitle' },
   },
   {
+    path: '/:company/customers',
+    name: 'customers',
+    component: ContactsView,
+    props: { initialRole: 'customer' },
+    meta: { audience: 'staff', title: 'customersTitle' },
+  },
+  {
+    path: '/:company/vendors',
+    name: 'vendors',
+    component: ContactsView,
+    props: { initialRole: 'vendor' },
+    meta: { audience: 'staff', title: 'vendorsTitle' },
+  },
+  {
+    path: '/:company/employees',
+    name: 'employees',
+    component: ContactsView,
+    props: { initialRole: 'employee' },
+    meta: { audience: 'staff', title: 'employeesTitle' },
+  },
+  {
     path: '/:company/contacts',
     alias: '/:company/contacts/:contact?',
     name: 'contacts',

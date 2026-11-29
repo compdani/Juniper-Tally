@@ -118,6 +118,7 @@ function makeFake() {
     listAllAccounts: vi.fn(async () => [account(1, '1000', 'Cash'), account(2, '4000', 'Revenue', 'income')]),
     createAccount: vi.fn(async () => account(1, '1000', 'Cash')),
     updateAccount: vi.fn(async () => account(1, '1000', 'Cash')),
+    mergeAccount: vi.fn(async () => ({ survivor: account(1, '1000', 'Cash'), loser_id: 2, moved: {} })),
     listJournals,
     getJournal: vi.fn(async (_slug: string, id: number) => {
       const detail = details.get(id)

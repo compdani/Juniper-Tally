@@ -298,7 +298,7 @@ phase2:
   data_version: {value: 1, changed: false, reason: "IdentityDataVersion stays the Phase 1 bootstrap marker. A bump also requires 1795700001 and cmd/lineledger/main.go."}
   company_fields:
     lock_date: {kind: iso_date_text, required: false, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", note: "Optional books-closed-through date. Laravel stores this as a date column."}
-    warn_date: {kind: iso_date_text, required: false, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", note: "Optional warning boundary. Not a Laravel column; lock_mode remains deferred."}
+    warn_date: {kind: iso_date_text, required: false, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", note: "Optional warning boundary. Not a Laravel column; Laravel's lock_mode switch is stored on companies and checked with lock_date."}
   deferred_relations:
     - accounts.report_section
     - accounts.default_tax_code

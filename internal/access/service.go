@@ -111,6 +111,9 @@ func (a *Access) AuthenticateRequest(app core.App, e *core.RequestEvent) (*Princ
 		}
 		principal.PasswordSessionCompanyID = boundCompany
 	}
+	if decide, ok := e.Get(PeriodLockKey).(func(core.App, *core.Record, auth.CompanyRole, string) error); ok && principal.IsStaff() {
+		principal.PeriodLock = decide
+	}
 	return principal, nil
 }
 
@@ -659,6 +662,10 @@ func (a *Access) authorizeStaffCompany(
 	scoped.Role = role
 	scoped.Sections = auth.EffectiveSections(role, membership.GetStringSlice("sections"))
 
+	scoped.PeriodLock = p.PeriodLock
+	if decide := scoped.PeriodLock; decide != nil {
+		company.SetRaw(PeriodLockKey, func(date string) error { return decide(app, company, role, date) })
+	}
 	return &AuthorizedTenant{
 		Principal:  scoped,
 		Company:    company,

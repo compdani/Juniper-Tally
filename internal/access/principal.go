@@ -93,8 +93,16 @@ type Principal struct {
 	// emailed-code sessions leave it empty and keep multi-company access.
 	PasswordSessionCompanyID string
 
+	// PeriodLock decides whether one interactive request may write a date in
+	// the company's closed period. API keys, AI apps and workers never have it.
+	PeriodLock func(app core.App, company *core.Record, role auth.CompanyRole, date string) error
+
 	liveVerified bool
 }
+
+// PeriodLockKey is where an authorized company record carries the request's
+// closed-period decision, bound to the transaction it was loaded in.
+const PeriodLockKey = "@periodLock"
 
 // IsVerified reports whether p was constructed through live verification and
 // carries a valid actor kind and non-empty identifier.

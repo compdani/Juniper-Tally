@@ -333,6 +333,7 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 		"timezone":"America/Los_Angeles",
 		"accounting_basis":"cash",
 		"lock_date":"2026-01-31",
+		"lock_mode":"warn",
 		"warn_date":"2026-02-28",
 		"expected_updated":"`+updated+`"
 	}`, http.StatusOK)
@@ -341,7 +342,7 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 	}
 	if saved["region"] != "OR" || saved["fiscal_year_start_month"] != float64(7) ||
 		saved["accounting_basis"] != "cash" || saved["lock_date"] != "2026-01-31" ||
-		saved["warn_date"] != "2026-02-28" {
+		saved["lock_mode"] != "warn" || saved["warn_date"] != "2026-02-28" {
 		t.Fatalf("saved settings = %#v", saved)
 	}
 
@@ -355,6 +356,25 @@ func TestCompanySettingsReadUpdateOwnerAndStaleGuard(t *testing.T) {
 	}`, http.StatusConflict)
 	if stale["message"] == nil {
 		t.Fatalf("stale response = %#v", stale)
+	}
+
+	badMode := env.doJSON(t, http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/settings", `{
+		"lock_mode":"sometimes","expected_updated":"`+saved["updated"].(string)+`"
+	}`, http.StatusUnprocessableEntity)
+	if fields, ok := badMode["errors"].(map[string]any); !ok || fields["lock_mode"] == nil {
+		t.Fatalf("lock mode validation = %#v", badMode)
+	}
+
+	// Changing the close-the-books behaviour is recorded on the audit trail.
+	auditRows, err := env.app.FindRecordsByFilter("ll_audit_rows",
+		"company = {:company} && action = 'period.lock_changed'", "", 0, 0,
+		map[string]any{"company": created["id"].(string)})
+	if err != nil || len(auditRows) != 1 {
+		t.Fatalf("period.lock_changed rows = %d err=%v", len(auditRows), err)
+	}
+	if !strings.Contains(auditRows[0].GetString("payload"), `"mode_to":"warn"`) ||
+		!strings.Contains(auditRows[0].GetString("payload"), `"mode_from":"block"`) {
+		t.Fatalf("lock audit payload = %s", auditRows[0].GetString("payload"))
 	}
 
 	badWarn := env.doJSON(t, http.MethodPut, "/api/lineledger/companies/cedar-ridge-holdings/settings", `{

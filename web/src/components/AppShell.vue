@@ -48,6 +48,11 @@ const calculatorLast = ref(0)
 
 const calculatorTotalVisible = computed(() => calculatorMode.value === 'adding_machine')
 
+// A form the person has typed into asks before Escape leaves the page. The
+// flag clears on navigation; modal and search fields never set it.
+const formDirty = ref(false)
+let shellInteracted = false
+
 function calculatorReset(): void {
   calculatorDisplay.value = '0'
   calculatorTape.value = []
@@ -171,6 +176,23 @@ async function loadShellPreferences(): Promise<void> {
   }
 }
 
+function tracksShellEdits(el: EventTarget | null): boolean {
+  return el instanceof Element
+    && el.closest('form') !== null
+    && el.closest('dialog') === null
+    && !el.matches('input[type="search"]')
+}
+
+function onShellPointer(): void {
+  shellInteracted = true
+}
+
+function onShellEdit(event: Event): void {
+  if (shellInteracted && tracksShellEdits(event.target)) {
+    formDirty.value = true
+  }
+}
+
 function onShellKeydown(event: KeyboardEvent): void {
   if ((event.key !== 'Escape' && event.key !== 'Esc') || !escapeGoesBack.value) {
     return
@@ -185,6 +207,15 @@ function onShellKeydown(event: KeyboardEvent): void {
   if (target instanceof HTMLInputElement && target.type === 'search' && target.value !== '') {
     return
   }
+  if (formDirty.value) {
+    const message = t('shellUnsavedChanges')
+    const confirm = window.confirm
+    if (typeof confirm === 'function' && !confirm.call(window, message)) {
+      event.preventDefault()
+      return
+    }
+    formDirty.value = false
+  }
   const before = window.location.pathname + window.location.search
   window.setTimeout(() => {
     if (window.location.pathname + window.location.search === before) {
@@ -193,13 +224,29 @@ function onShellKeydown(event: KeyboardEvent): void {
   }, 0)
 }
 
+watch(
+  () => route.fullPath,
+  () => {
+    formDirty.value = false
+    shellInteracted = false
+  },
+)
+
 onMounted(() => {
   void loadShellPreferences()
   window.addEventListener('keydown', onShellKeydown, true)
+  document.addEventListener('keydown', onShellPointer, true)
+  document.addEventListener('pointerdown', onShellPointer, true)
+  document.addEventListener('input', onShellEdit, true)
+  document.addEventListener('change', onShellEdit, true)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShellKeydown, true)
+  document.removeEventListener('keydown', onShellPointer, true)
+  document.removeEventListener('pointerdown', onShellPointer, true)
+  document.removeEventListener('input', onShellEdit, true)
+  document.removeEventListener('change', onShellEdit, true)
 })
 
 async function onSwitchCompany(event: Event): Promise<void> {

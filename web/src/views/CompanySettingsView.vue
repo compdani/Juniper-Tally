@@ -89,6 +89,7 @@ const form = reactive({
   timezone: '',
   basis: 'accrual' as AccountingBasis,
   lockDate: '',
+  lockMode: 'block',
   warnDate: '',
   chequeOffsetX: null as number | null,
   chequeOffsetY: null as number | null,
@@ -279,6 +280,7 @@ function applySettings(next: CompanySettings): void {
   form.timezone = next.timezone
   form.basis = next.accounting_basis
   form.lockDate = next.lock_date
+  form.lockMode = next.lock_mode || 'block'
   form.warnDate = next.warn_date
   form.chequeOffsetX = next.cheque_offset_x ?? null
   form.chequeOffsetY = next.cheque_offset_y ?? null
@@ -417,6 +419,7 @@ async function save(): Promise<void> {
         timezone: form.timezone,
         accounting_basis: form.basis,
         lock_date: form.lockDate,
+        lock_mode: form.lockMode,
         warn_date: form.warnDate,
         ...(form.chequeOffsetX !== (settings.value?.cheque_offset_x ?? null) ? { cheque_offset_x: form.chequeOffsetX } : {}),
         ...(form.chequeOffsetY !== (settings.value?.cheque_offset_y ?? null) ? { cheque_offset_y: form.chequeOffsetY } : {}),
@@ -880,6 +883,14 @@ onMounted(() => {
               {{ t('companySettingsLockDate') }}
               <input v-model="form.lockDate" data-testid="settings-lock-date" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
               <span v-if="errorFor('lock_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('lock_date') }}</span>
+            </label>
+            <label class="block text-sm">
+              {{ t('companySettingsLockMode') }}
+              <select v-model="form.lockMode" data-testid="settings-lock-mode" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+                <option value="block">{{ t('companySettingsLockModeBlock') }}</option>
+                <option value="warn">{{ t('companySettingsLockModeWarn') }}</option>
+              </select>
+              <span v-if="errorFor('lock_mode')" class="mt-1 block text-sm text-destructive">{{ errorFor('lock_mode') }}</span>
             </label>
             <label class="block text-sm">
               {{ t('companySettingsWarnDate') }}

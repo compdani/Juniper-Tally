@@ -54,6 +54,8 @@ const form = reactive({
   emailFromAddress: '',
   emailDefaultMessage: '',
   paymentInstructions: '',
+  statementOpenKeys: ['memo', 'due_date', 'original'] as string[],
+  statementActivityKeys: ['type', 'memo'] as string[],
 })
 
 const canWrite = computed(() => settings.value?.can_edit !== false && !lock.blocked.value)
@@ -85,6 +87,8 @@ function apply(next: InvoiceSettings): void {
   form.emailFromAddress = next.email_from_address
   form.emailDefaultMessage = next.email_default_message
   form.paymentInstructions = next.payment_instructions
+  form.statementOpenKeys = next.statement_columns?.['open-invoices'] ?? ['memo', 'due_date', 'original']
+  form.statementActivityKeys = next.statement_columns?.activity ?? ['type', 'memo']
 }
 
 async function load(): Promise<void> {
@@ -137,6 +141,10 @@ async function save(): Promise<void> {
         email_from_address: form.emailFromAddress,
         email_default_message: form.emailDefaultMessage,
         payment_instructions: form.paymentInstructions,
+        statement_columns: {
+          'open-invoices': form.statementOpenKeys,
+          activity: form.statementActivityKeys,
+        },
         expected_updated: settings.value.updated,
       },
       lock.credentials.value,
@@ -276,6 +284,39 @@ onMounted(() => {
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsPaymentInstructionsHint') }}</span>
             <span v-if="errorFor('payment_instructions')" class="mt-1 block text-sm text-destructive">{{ errorFor('payment_instructions') }}</span>
           </label>
+        </fieldset>
+
+        <fieldset class="space-y-3 rounded-lg border border-border p-4" data-testid="statement-columns">
+          <legend class="px-1 text-sm font-medium">{{ t('invoiceSettingsStatementColumns') }}</legend>
+          <p class="text-xs text-muted-foreground">{{ t('invoiceSettingsStatementColumnsHint') }}</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p class="text-sm font-medium">{{ t('invoiceSettingsStatementOpen') }}</p>
+              <label v-for="column in [
+                { key: 'po', label: 'invoiceSettingsColumnPo' },
+                { key: 'memo', label: 'invoiceSettingsColumnMemo' },
+                { key: 'terms', label: 'invoiceSettingsColumnTerms' },
+                { key: 'due_date', label: 'invoiceSettingsColumnDueDate' },
+                { key: 'days_past_due', label: 'invoiceSettingsColumnDaysPastDue' },
+                { key: 'original', label: 'invoiceSettingsColumnOriginal' },
+                { key: 'paid', label: 'invoiceSettingsColumnPaid' },
+              ]" :key="column.key" class="mt-2 flex items-center gap-2 text-sm">
+                <input v-model="form.statementOpenKeys" type="checkbox" :value="column.key" :data-testid="`statement-open-${column.key}`" />
+                {{ t(column.label) }}
+              </label>
+            </div>
+            <div>
+              <p class="text-sm font-medium">{{ t('invoiceSettingsStatementActivity') }}</p>
+              <label v-for="column in [
+                { key: 'type', label: 'invoiceSettingsColumnType' },
+                { key: 'po', label: 'invoiceSettingsColumnPo' },
+                { key: 'memo', label: 'invoiceSettingsColumnMemo' },
+              ]" :key="column.key" class="mt-2 flex items-center gap-2 text-sm">
+                <input v-model="form.statementActivityKeys" type="checkbox" :value="column.key" :data-testid="`statement-activity-${column.key}`" />
+                {{ t(column.label) }}
+              </label>
+            </div>
+          </div>
         </fieldset>
 
         <div class="flex items-center justify-end">

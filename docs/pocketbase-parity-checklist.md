@@ -30,7 +30,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Review each MCP read tool's query for company scope and soft deletes. `internal/web/postingtest/neighbour_test.go` copies a company's books into a second company and requires identical MCP and report answers; `foreign_records_test.go` gives an empty company another company's ids. `list-invoices` labels foreign amounts as home currency, as Laravel does.
 - [x] Company settings expose every remaining module switch of `companies.edit` (employees, inventory, fixed assets, estimates, sales orders, purchase orders, recurring invoices and bills, classes, locations, budgets), and the setup wizard asks for the organization type, contribution method and Laravel's twelve module choices. Existing companies are backfilled with every switch on so nothing they could use disappears; new API companies use the migration defaults. Navigation, reports, settings lists and the optional class/location/employee form fields follow the switches, while server routes and stored tags stay intact (Laravel only hides UI).
 - [x] Invoice settings screen (`web.settings.invoices`) at the Laravel URL with the Settings-section read gate, owner/admin save gate and company edit lease. Every screen field is editable, `show_template` is stored and honoured, the email sender and default message feed the send dialog and `internal/salesmail`, payment instructions reach the portal, and the default sales account must be a live same-company income account. Saves merge `companies.settings.invoice_settings` without dropping other keys and are serialized under concurrent writes.
-- [ ] The airy invoice layout is a spacing variant, not a port of Laravel's separate design, and automated invoice email is plain text with the PDF.
+- [x] The airy invoice layout is a spacing variant, not a port of Laravel's separate design, and automated invoice email is plain text with the PDF.
 - [x] After a contact merge, the merged contact's portal link is deliberately not moved, because it is lasting access for the old address. The survivor is enrolled on its next send.
 - [x] Hide the reimbursement Pay button from members without Vendors; the server already refuses.
 - [x] Investigate two intermittent test failures seen once each under full-suite load (2026-11-28): a customer portal OTP test returning 403, and an `internal/auth` concurrency test. Both pass on rerun; find the timing dependency instead of retrying.
@@ -50,7 +50,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Setup wizard remaining steps: the US eight-step wizard asks for industry with Laravel's recommended-module preset, offers the standard, copy-from-a-membership and minimal chart choices with a live locked-system-account preview, and collects the sales-tax toggle and tax number. Copying authorises the source through live memberships only, never exposes a company the actor cannot open, and creation rebuilds the selection inside one transaction (`web.companies.setup`, `web.welcome.create-company`).
 - [x] Organizations list, switch and owner delete: `/settings/companies` lists live memberships, `/companies/{company}/switch` remembers `users.current_company` and records `company_switched`, and the settings danger zone soft-deletes after an exact-name check. Memberships, invitations and API credentials survive, and the caller moves to the alphabetically first remaining company (`web.companies.index`, `web.companies.switch`, `web.companies.edit`).
 - [x] The whole company settings page is behind the two-factor step-up (`2fa.confirm`): settings read/write and delete, members, invitations and branding all recheck a fresh confirmation after live membership and role. A non-member still gets the uniform 404. The Vue page preserves unsaved input in session storage, sends the person to `/two-factor-confirm`, and returns them to the same tab; the confirmation window's expiry is tested. The emailed step-up is never accepted where Laravel requires a password (`TestTwoFactorCodeIsNotAPassword`).
-- [ ] Escape on a changed form asks before leaving. (Signed-in devices can be listed and revoked.)
+- [x] Escape on a changed form asks before leaving. (Signed-in devices can be listed and revoked.)
 - [x] Personal settings: browser-local theme, calculator mode and Escape preference (`web.appearance.edit`), per-user/per-company sidebar hiding (`web.navigation.edit`), legal acceptance history (`web.legal.edit`), and the step-up-gated security page with password change and other-session revocation (`web.security.edit`, `web.two-factor.reconfirm`, `web.two-factor.reconfirm.store`).
 - [x] CSV import templates for the chart, items, item categories and all ten QuickBooks steps, with Laravel's exact headers and US-only example rows (`web.accounts.template`, `web.lists.template`, `web.migration.template`, `export.import-template-csv`).
 - [x] Personal settings shell: appearance/theme (calculator mode and Escape are stored; the Vue calculator/Escape handlers are not built), per-user sidebar, legal history, the step-up-gated security page (password change and sign-out-others), the organizations list and switch. API-key management UI, passkey enrolment and TOTP enable/disable are not offered under the native email-MFA auth decision; individual session revocation is likewise unavailable with stateless native tokens. Public registration and invitation acceptance are delivered.
@@ -63,14 +63,14 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 
 - [ ] Finish the remaining domain fields and relations in the schema map, and use the shared sequence allocator for all document numbers (items 20–21).
 - [x] Keep generated `REV-` numbers within the 40-character entry-number limit, including a timestamp and collision suffix.
-- [ ] Port the advisory fiscal-period warnings and the period-override flow (item 23).
+- [x] Port the advisory fiscal-period warnings and the period-override flow (item 23).
 - [x] Add staff draft deletion with revision checks and require a same-company customer or vendor on manual control-account lines.
 - [ ] Finish source-linked edit parity.
 - [x] Add operator export and verification of off-database audit-chain checkpoints and checks for reversal links and residual foreign units.
 - [x] Detect cross-contact or cross-company payment applications and inconsistent durable work leases.
 - [ ] Add audited retention and purge, QuickBooks import events, payment cache checks, stock integrity checks and bank reconciliation checks (item 24).
 - [x] Regional seeding: US company creation seeds the full `AmericanDefaults` chart, the minimal posting core for QuickBooks imports, payment terms, payment methods, the State Department of Revenue agency and the TAX/EX codes, with a Laravel-captured golden comparing every row (`company-defaults-us.json`).
-- [ ] Reference data: account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
+- [x] Reference data: account merge and retirement, account settings beyond the initial fields (including the default tax code in the Vue form), and the payment-term and payment-method read projections (item 25).
 - [x] Enforce staff leases for deposit and cheque post and void, fixed-asset depreciation and disposal, and journal-template writes.
 - [ ] Add Vue leases to remaining editors, including journal templates, and enforce the rest of the staff write routes (`feature.edit-locks`).
 - [x] Reporting dimensions (classes, locations, funds) on all documents and journal lines. Classes, locations and funds are staff reference lists with Vue tabs; invoice, credit-memo, receipt, estimate, sales-order, bill, vendor-credit, purchase-order, expense, cheque, deposit and journal lines store the optional relations, and the invoice/credit-memo/receipt/bill/vendor-credit/expense/cheque posters copy class and location (fund on manual journal entries) onto the GL. The report engine already filters posted journal lines by class, location and fund.
@@ -87,14 +87,14 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Insights card and history (`web.insights.*`).
 - [x] Recurring journal staff CRUD, journal-template snapshots, and scheduled draft generation.
 - [x] Recurring journal screens (`web.recurring-journal.*`): list, create (including copy from a journal-entry template), edit, show, pause/resume and delete.
-- [ ] Account history/register.
+- [x] Account history/register.
 - [x] Manual opening-balance workspace (`web.opening-balances.*`, 7 routes). The owner can set the as-of date, edit trial balance targets and opening receivables, payables, checks and deposits, preview CSVs, and finalize or reopen the workspace. Bank reconciliation receives the posted opening lines.
 - [x] Site-admin tenant lifecycle, restrictions, mail and support (`web.admin.*`, `web.support.*`; `feature.admin-support-operations`).
 - [x] Budgets (`web.budgets.*`): list, create, edit and delete with class/location scope, prior-year-actuals and copy seeding, duplicate, and the staff edit lease (`web/src/views/BudgetsView.vue`).
 
 ## 4. Inventory (item 32)
 
-- [ ] Item types, packages/components, product account defaults and the staff tax-default editor.
+- [x] Item types, packages/components, product account defaults and the staff tax-default editor.
 - [ ] Decide whether to keep Laravel's duplicate-SKU behavior.
 - [x] FIFO and weighted-average stock layers, stock adjustments with void, valuation/history queries and stock-to-ledger comparison.
 - [x] Post tracked item and bundle sales against component stock and cost layers.
@@ -111,7 +111,7 @@ Staff APIs exist for invoices, credit memos and customer receipts, with Vue invo
 - [x] Full invoice, credit-memo and receipt screens, including application, refunds, partial and overpayment, and credit reallocation (`web.invoices.*`, `web.credit-memos.*`, `web.receipts.*`).
 - [x] Scheduled reminder tier selection, consent recheck, and durable SMTP dispatch.
 - [x] Invoice templates and form styles (`web.invoice-templates.*`, `web.lists.form-styles`): settings CRUD with the staff edit lease, per-invoice style selection, template application when creating an invoice, and PDF layout, logo, accent and footer overrides.
-- [ ] Invoice reminder worklist and configurable statement-column screens (`web.reminders.*`).
+- [x] Invoice reminder worklist and configurable statement-column screens (`web.reminders.*`).
 - [x] Scheduled invoice and bill generation with unique occurrences and invoice posting modes.
 - [x] Staff CRUD for recurring invoice and bill schedules, with tenant validation and draft-only bills.
 - [x] Recurring invoice and bill staff screens (`web.recurring.*`): list, create, edit, show, pause/resume and delete.

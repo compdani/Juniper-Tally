@@ -58,8 +58,9 @@ func TestContactLockNounAndRoleSections(t *testing.T) {
 		t.Fatal("contacts are not one staff section")
 	}
 	sections, ok := editlock.RequiredStaffSections(editlock.ResourceContacts)
-	if !ok || len(sections) != 3 || sections[0] != auth.SectionCustomers ||
-		sections[1] != auth.SectionVendors || sections[2] != auth.SectionEmployees {
+	if !ok || len(sections) != 5 || sections[0] != auth.SectionCustomers ||
+		sections[1] != auth.SectionVendors || sections[2] != auth.SectionEmployees ||
+		sections[3] != auth.SectionLists || sections[4] != auth.SectionSettings {
 		t.Fatalf("contact sections = %v ok=%v", sections, ok)
 	}
 	if editlock.Noun(editlock.ResourceContacts) != "contact" {

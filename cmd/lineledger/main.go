@@ -144,6 +144,7 @@ func run() error {
 		closeAssets = close
 
 		web.RegisterSessionRoutes(se.Router, policy)
+		web.RegisterPeriodOverrideRoutes(se.Router, policy)
 		backupDownload := web.RegisterBackupRoutes(se.Router, policy, backupOperations)
 		web.RegisterWorkspaceRoutes(se.Router, policy)
 		web.RegisterGlobalSearchRoute(se.Router, policy)

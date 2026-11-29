@@ -1521,3 +1521,7 @@ Details, remaining differences and the review corrections are in `migration/lane
 ### Insight card, currencies, integrity, coverage lists (2026-11-29)
 
 Details and the review corrections are in `migration/lane-notes/leftovers-b.md`. The lane left items open and lists them; a follow-up round finishes them.
+
+### Contacts pages, account merge, closed-period override, lists and sales layouts (2026-11-29)
+
+Details and the review corrections are in `migration/lane-notes/leftovers-a.md`. Auth change: the closed-period override asks an owner or admin for the password, as in Laravel.

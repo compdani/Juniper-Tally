@@ -24,6 +24,7 @@ export type ReferenceListKind =
   | 'item-categories'
   | 'asset-categories'
   | 'items'
+  | 'tax-authorities'
 
 export interface PaymentTermRow {
   id: number
@@ -67,6 +68,9 @@ export interface ItemCategoryRow {
   id: number
   record_id: string
   name: string
+  parent_id: number
+  parent_name: string
+  is_active: boolean
 }
 
 export interface ClassificationRow {
@@ -104,6 +108,12 @@ export interface AssetCategoryRow {
   default_depreciation_expense_account_id: number
   default_useful_life_months: number
   is_active: boolean
+}
+
+export interface TaxAuthorityRow {
+  key: string
+  name: string
+  account_name: string
 }
 
 export interface ItemRow {

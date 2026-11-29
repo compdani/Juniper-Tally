@@ -55,47 +55,48 @@ func (o *OptionalInt64) UnmarshalJSON(data []byte) error {
 // InvoiceSettingsInput is the settings.invoices save body. Nil fields keep
 // their stored value, so a partial API save never drops a sibling setting.
 type InvoiceSettingsInput struct {
-	DefaultSalesAccountID OptionalInt64 `json:"default_sales_account_id"`
-	ShowLogo              *bool         `json:"show_logo"`
-	ShowCompanyInfo       *bool         `json:"show_company_info"`
-	ShowCompanyName       *bool         `json:"show_company_name"`
-	ShowLegalName         *bool         `json:"show_legal_name"`
-	ShowCompanyAddress    *bool         `json:"show_company_address"`
-	ShowCompanyPhone      *bool         `json:"show_company_phone"`
-	ShowCompanyEmail      *bool         `json:"show_company_email"`
-	ShowCompanyWebsite    *bool         `json:"show_company_website"`
-	ShowTaxNumber         *bool         `json:"show_tax_number"`
-	ShowItemColumn        *bool         `json:"show_item_column"`
-	ShowQtyColumn         *bool         `json:"show_qty_column"`
-	ShowTaxColumn         *bool         `json:"show_tax_column"`
-	ShowTerms             *bool         `json:"show_terms"`
-	ShowTemplate          *bool         `json:"show_template"`
-	ShowSalesRep          *bool         `json:"show_sales_rep"`
-	ShowCustomerPO        *bool         `json:"show_customer_po"`
-	ShowShipDate          *bool         `json:"show_ship_date"`
-	ShowShipVia           *bool         `json:"show_ship_via"`
-	ShowFOB               *bool         `json:"show_fob"`
-	ShowTrackingNo        *bool         `json:"show_tracking_no"`
-	ShowMemo              *bool         `json:"show_memo"`
-	ShowCustomerMessage   *bool         `json:"show_customer_message"`
-	ShowServiceDateColumn *bool         `json:"show_service_date_column"`
-	HideZeroQtyLines      *bool         `json:"hide_zero_qty_lines"`
-	ShowAccountColumn     *bool         `json:"show_account_column"`
-	ShowUnitColumn        *bool         `json:"show_unit_column"`
-	ShowDiscountColumn    *bool         `json:"show_discount_column"`
-	ShowMarkupColumn      *bool         `json:"show_markup_column"`
-	ShowClassColumn       *bool         `json:"show_class_column"`
-	ShowLocationColumn    *bool         `json:"show_location_column"`
-	ShowDocumentDiscount  *bool         `json:"show_document_discount"`
-	ShowPaymentSchedule   *bool         `json:"show_payment_schedule"`
-	EmailCCSelf           *bool         `json:"email_cc_self"`
-	FooterMessage         *string       `json:"footer_message"`
-	EmailFromAddress      *string       `json:"email_from_address"`
-	EmailFromName         *string       `json:"email_from_name"`
-	EmailDefaultMessage   *string       `json:"email_default_message"`
-	PaymentInstructions   *string       `json:"payment_instructions"`
-	TaxNumber             *string       `json:"tax_number"`
-	ExpectedUpdated       string        `json:"expected_updated"`
+	DefaultSalesAccountID OptionalInt64       `json:"default_sales_account_id"`
+	ShowLogo              *bool               `json:"show_logo"`
+	ShowCompanyInfo       *bool               `json:"show_company_info"`
+	ShowCompanyName       *bool               `json:"show_company_name"`
+	ShowLegalName         *bool               `json:"show_legal_name"`
+	ShowCompanyAddress    *bool               `json:"show_company_address"`
+	ShowCompanyPhone      *bool               `json:"show_company_phone"`
+	ShowCompanyEmail      *bool               `json:"show_company_email"`
+	ShowCompanyWebsite    *bool               `json:"show_company_website"`
+	ShowTaxNumber         *bool               `json:"show_tax_number"`
+	ShowItemColumn        *bool               `json:"show_item_column"`
+	ShowQtyColumn         *bool               `json:"show_qty_column"`
+	ShowTaxColumn         *bool               `json:"show_tax_column"`
+	ShowTerms             *bool               `json:"show_terms"`
+	ShowTemplate          *bool               `json:"show_template"`
+	ShowSalesRep          *bool               `json:"show_sales_rep"`
+	ShowCustomerPO        *bool               `json:"show_customer_po"`
+	ShowShipDate          *bool               `json:"show_ship_date"`
+	ShowShipVia           *bool               `json:"show_ship_via"`
+	ShowFOB               *bool               `json:"show_fob"`
+	ShowTrackingNo        *bool               `json:"show_tracking_no"`
+	ShowMemo              *bool               `json:"show_memo"`
+	ShowCustomerMessage   *bool               `json:"show_customer_message"`
+	ShowServiceDateColumn *bool               `json:"show_service_date_column"`
+	HideZeroQtyLines      *bool               `json:"hide_zero_qty_lines"`
+	ShowAccountColumn     *bool               `json:"show_account_column"`
+	ShowUnitColumn        *bool               `json:"show_unit_column"`
+	ShowDiscountColumn    *bool               `json:"show_discount_column"`
+	ShowMarkupColumn      *bool               `json:"show_markup_column"`
+	ShowClassColumn       *bool               `json:"show_class_column"`
+	ShowLocationColumn    *bool               `json:"show_location_column"`
+	ShowDocumentDiscount  *bool               `json:"show_document_discount"`
+	ShowPaymentSchedule   *bool               `json:"show_payment_schedule"`
+	EmailCCSelf           *bool               `json:"email_cc_self"`
+	FooterMessage         *string             `json:"footer_message"`
+	EmailFromAddress      *string             `json:"email_from_address"`
+	EmailFromName         *string             `json:"email_from_name"`
+	EmailDefaultMessage   *string             `json:"email_default_message"`
+	PaymentInstructions   *string             `json:"payment_instructions"`
+	TaxNumber             *string             `json:"tax_number"`
+	StatementColumns      map[string][]string `json:"statement_columns"`
+	ExpectedUpdated       string              `json:"expected_updated"`
 }
 
 // InvoiceSalesAccount is one active income account offered as the default.
@@ -152,6 +153,7 @@ type InvoiceSettings struct {
 	EmailDefaultMessage   string                `json:"email_default_message"`
 	PaymentInstructions   string                `json:"payment_instructions"`
 	TaxNumber             string                `json:"tax_number"`
+	StatementColumns      map[string][]string   `json:"statement_columns"`
 	SalesAccounts         []InvoiceSalesAccount `json:"sales_accounts"`
 }
 
@@ -338,6 +340,61 @@ func (s *Service) validateInvoiceSettings(txApp core.App, company *core.Record, 
 	return validation
 }
 
+// Optional customer-statement columns, mirroring App\Support\Reporting\
+// StatementColumns. Fixed columns are never stored; an unknown key is dropped.
+var statementColumnKeys = map[string][]string{
+	"open-invoices": {"po", "memo", "terms", "due_date", "days_past_due", "original", "paid"},
+	"activity":      {"type", "po", "memo"},
+}
+
+func sanitizeStatementColumns(raw map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(statementColumnKeys))
+	for kind, allowed := range statementColumnKeys {
+		keys, present := raw[kind]
+		if !present {
+			continue
+		}
+		seen := make(map[string]bool, len(keys))
+		clean := make([]string, 0, len(keys))
+		for _, key := range allowed {
+			for _, requested := range keys {
+				if requested == key && !seen[key] {
+					seen[key] = true
+					clean = append(clean, key)
+				}
+			}
+		}
+		out[kind] = clean
+	}
+	return out
+}
+
+func statementColumnsSetting(merged map[string]any) map[string][]string {
+	if typed, ok := merged["statement_columns"].(map[string][]string); ok {
+		return sanitizeStatementColumns(typed)
+	}
+	raw, ok := merged["statement_columns"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	values := make(map[string][]string, len(raw))
+	for kind, value := range raw {
+		list, ok := value.([]any)
+		if !ok {
+			if stringsList, ok := value.([]string); ok {
+				values[kind] = stringsList
+			}
+			continue
+		}
+		for _, item := range list {
+			if text, ok := item.(string); ok {
+				values[kind] = append(values[kind], text)
+			}
+		}
+	}
+	return sanitizeStatementColumns(values)
+}
+
 func invoiceSettingsDocument(company *core.Record) map[string]any {
 	document := map[string]any{}
 	if company == nil || company.Collection() == nil || company.Collection().Fields.GetByName("settings") == nil {
@@ -384,6 +441,9 @@ func mergeInvoiceSettings(stored map[string]any, input InvoiceSettingsInput) map
 		} else {
 			merged["default_sales_account_id"] = *input.DefaultSalesAccountID.Value
 		}
+	}
+	if input.StatementColumns != nil {
+		merged["statement_columns"] = sanitizeStatementColumns(input.StatementColumns)
 	}
 	return merged
 }
@@ -480,6 +540,7 @@ func invoiceSettingsView(app core.App, company *core.Record) (InvoiceSettings, e
 		EmailDefaultMessage:   stringSetting(merged, "email_default_message"),
 		PaymentInstructions:   stringSetting(merged, "payment_instructions"),
 		TaxNumber:             company.GetString("tax_number"),
+		StatementColumns:      statementColumnsSetting(merged),
 		SalesAccounts:         []InvoiceSalesAccount{},
 	}
 	accounts, err := app.FindRecordsByFilter("accounts",

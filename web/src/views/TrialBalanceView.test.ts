@@ -50,6 +50,7 @@ function makeFake(report: TrialBalanceReport = BALANCED) {
     listAllAccounts: vi.fn(async () => [stubAccount()]),
     createAccount: vi.fn(async () => stubAccount()),
     updateAccount: vi.fn(async () => stubAccount()),
+    mergeAccount: vi.fn(async () => ({ survivor: stubAccount(), loser_id: 2, moved: {} })),
     listJournals: vi.fn(async () => ({ items: [], next_before: null })),
     getJournal: vi.fn(async () => ({
       id: 1,

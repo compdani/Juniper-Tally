@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter } from 'vue-router'
+import PeriodLockDialog from '@/components/PeriodLockDialog.vue'
 import ProjectNotice from '@/components/ProjectNotice.vue'
 
 const { t } = useI18n()
@@ -17,4 +18,5 @@ void router.isReady().then(() => {
   <p v-if="!ready" role="status" class="p-6 text-sm">{{ t('loading') }}</p>
   <RouterView v-else />
   <ProjectNotice />
+  <PeriodLockDialog />
 </template>

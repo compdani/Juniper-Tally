@@ -46,10 +46,11 @@ const (
 	ResourceFunds           = "funds"
 	// ResourceContacts is the shared Contact lease. Customers, vendors, and
 	// employees are role views of one row, so they take and block one lock.
-	ResourceContacts = "contacts"
-	ResourceDeposits = "deposits"
-	ResourceCheques  = "cheques"
-	ResourceItems    = "items"
+	ResourceContacts       = "contacts"
+	ResourceDeposits       = "deposits"
+	ResourceCheques        = "cheques"
+	ResourceItems          = "items"
+	ResourceItemCategories = "item_categories"
 	// ResourceAssets is the fixed-asset record lease. The v1 AssetController
 	// update and destroy routes take it; create does not.
 	ResourceAssets = "assets"
@@ -196,6 +197,7 @@ func SupportedResources() []string {
 		ResourceTimeOffPolicies,
 		ResourceBankStatementImports,
 		ResourceTaxReturnPayments,
+		ResourceItemCategories,
 	}
 }
 
@@ -204,7 +206,7 @@ func Supports(resource string) bool {
 	switch resource {
 	case ResourceAccounts, ResourceJournalEntries, ResourceAssetCategories,
 		ResourcePaymentTerms, ResourcePaymentMethods, ResourceTaxAgencies, ResourceTaxCodes,
-		ResourceContacts, ResourceDeposits, ResourceCheques, ResourceItems, ResourceAssets,
+		ResourceContacts, ResourceDeposits, ResourceCheques, ResourceItems, ResourceItemCategories, ResourceAssets,
 		ResourceExpenses, ResourceInvoices, ResourceCreditMemos, ResourceSalesReceipts,
 		ResourceCustomerReceipts, ResourceSalesOrders, ResourceBills,
 		ResourceBillPayments, ResourceTransfers, ResourceJournalTemplates, ResourceTaxReturns,
@@ -257,6 +259,8 @@ func Noun(resource string) string {
 		return "cheque"
 	case ResourceItems:
 		return "item"
+	case ResourceItemCategories:
+		return "item category"
 	case ResourceAssets:
 		return "asset"
 	case ResourceExpenses:
@@ -342,6 +346,8 @@ func RequiredWriteScope(resource string) (string, bool) {
 		return "cheques:write", true
 	case ResourceItems:
 		return "items:write", true
+	case ResourceItemCategories:
+		return "", false
 	case ResourceAssets:
 		return "assets:write", true
 	case ResourceInvoices:
@@ -415,7 +421,7 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 		// document_kind to one of these.
 		return []auth.Section{auth.SectionCustomers, auth.SectionVendors}, true
 	case ResourceAssetCategories, ResourcePaymentTerms, ResourcePaymentMethods,
-		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems,
+		ResourceTaxAgencies, ResourceTaxCodes, ResourceItems, ResourceItemCategories,
 		ResourceClassifications, ResourceLocations, ResourceFunds,
 		ResourceFormStyles:
 		return []auth.Section{auth.SectionLists}, true
@@ -438,7 +444,7 @@ func RequiredStaffSections(resource string) ([]auth.Section, bool) {
 	case ResourceBudgets:
 		return []auth.Section{auth.SectionReports}, true
 	case ResourceContacts:
-		return []auth.Section{auth.SectionCustomers, auth.SectionVendors, auth.SectionEmployees}, true
+		return []auth.Section{auth.SectionCustomers, auth.SectionVendors, auth.SectionEmployees, auth.SectionLists, auth.SectionSettings}, true
 	case ResourceDeposits, ResourceCheques:
 		return []auth.Section{auth.SectionBanking, auth.SectionAccounting}, true
 	default:

@@ -10,7 +10,6 @@ import Notice from '@/components/Notice.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
-import { inventoryApi, type InventoryApi } from '@/inventory/api'
 import {
   referenceListsApi,
   ReferenceListsApiError,
@@ -26,6 +25,7 @@ import {
   type ReferenceListPayload,
   type ReferenceListsApi,
   type TaxAgencyRow,
+  type TaxAuthorityRow,
   type TaxCodeRow,
 } from '@/reference/api'
 
@@ -45,11 +45,9 @@ const props = defineProps<{
   api?: ReferenceListsApi
   locks?: EditLocksApi
   accountsApi?: AccountingApi
-  inventory?: InventoryApi
 }>()
 const api = props.api ?? referenceListsApi
 const accountsApi = props.accountsApi ?? accountingApi
-const inventory = props.inventory ?? inventoryApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -81,6 +79,7 @@ const lockResources: Partial<Record<ReferenceListKind, string>> = {
   classifications: 'classifications',
   locations: 'locations',
   funds: 'funds',
+  'item-categories': 'item_categories',
 }
 
 function initialKind(): ReferenceListKind {
@@ -125,6 +124,33 @@ interface DisplayRow {
   fundType: string
   status: string
 }
+
+const authorities = ref<TaxAuthorityRow[]>([])
+const authorityKey = ref('')
+
+async function loadAuthorities(): Promise<void> {
+  try {
+    const response = await api.get<TaxAuthorityRow>(slug.value, 'tax-authorities')
+    authorities.value = response.items
+  } catch {
+    authorities.value = []
+  }
+}
+
+function applyAuthority(): void {
+  const entry = authorities.value.find((row) => row.key === authorityKey.value)
+  if (!entry) {
+    return
+  }
+  form.name = entry.name
+  form.accountName = entry.account_name
+}
+
+const categoryOptions = computed(() =>
+  rows.value
+    .filter((row): row is ItemCategoryRow => 'parent_id' in row)
+    .filter((row) => row.id !== form.id),
+)
 
 const agencies = ref<TaxAgencyRow[]>([])
 const agencyName = computed(() => new Map(agencies.value.map((a) => [a.id, a.name])))
@@ -258,6 +284,8 @@ interface EditorState {
   expenseAccountId: number
   usefulLife: number
   fundType: 'general' | 'restricted' | 'endowment'
+  parentId: number
+  accountName: string
 }
 
 const editorOpen = ref(false)
@@ -287,13 +315,12 @@ const form = reactive<EditorState>({
   expenseAccountId: 0,
   usefulLife: 0,
   fundType: 'restricted',
+  parentId: 0,
+  accountName: '',
 })
 
-// Items are managed on the inventory screen. Item categories can be created
-// here but have no staff update route yet (the native collection has no parent
-// or active field), so the editor must not offer an edit that would create a
-// duplicate row.
-const canEdit = computed(() => active.value !== 'items' && active.value !== 'item-categories')
+// Items are managed on the inventory screen.
+const canEdit = computed(() => active.value !== 'items')
 const editorTitle = computed(() => {
   if (editing.value) {
     return t('listsFormEditTitle')
@@ -322,6 +349,8 @@ function resetForm(): void {
   form.expenseAccountId = 0
   form.usefulLife = 0
   form.fundType = 'restricted'
+  form.parentId = 0
+  form.accountName = ''
   formError.value = ''
   fieldErrors.value = {}
 }
@@ -338,6 +367,10 @@ async function openCreate(): Promise<void> {
   await loadAccounts()
   resetForm()
   editing.value = null
+  authorityKey.value = ''
+  if (active.value === 'tax-agencies') {
+    await loadAuthorities()
+  }
   editorOpen.value = true
 }
 
@@ -357,6 +390,9 @@ async function openEdit(row: Row): Promise<void> {
   await loadAccounts()
   if (active.value === 'tax-codes') {
     await loadAgencies()
+  }
+  if (active.value === 'tax-agencies') {
+    await loadAuthorities()
   }
   resetForm()
   editing.value = row
@@ -385,6 +421,9 @@ async function openEdit(row: Row): Promise<void> {
   }
   if ('fund_type' in row) {
     form.fundType = row.fund_type
+  }
+  if ('parent_id' in row) {
+    form.parentId = row.parent_id ?? 0
   }
   editorOpen.value = true
 }
@@ -433,6 +472,7 @@ function payload(): ReferenceListPayload {
         name: form.name,
         registration_number: form.registration,
         payable_account_id: nullableId(form.payableAccountId),
+        payable_account_name: form.accountName.trim() || null,
         is_active: form.isActive,
       }
     case 'tax-codes':
@@ -460,6 +500,8 @@ function payload(): ReferenceListPayload {
       return { name: form.name, is_active: form.isActive }
     case 'funds':
       return { name: form.name, fund_type: form.fundType, is_active: form.isActive }
+    case 'item-categories':
+      return { name: form.name, parent_id: nullableId(form.parentId), is_active: form.isActive }
     default:
       return { name: form.name }
   }
@@ -481,9 +523,7 @@ async function submit(): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
   try {
-    if (active.value === 'item-categories') {
-      await inventory.createItemCategory(slug.value, { name: form.name })
-    } else if (editing.value) {
+    if (editing.value) {
       await api.update(slug.value, active.value, editing.value.id, payload(), {
         token: lock.token.value,
         version: lock.version.value,
@@ -613,6 +653,21 @@ onMounted(async () => {
 
       <div class="mt-4 grid gap-4 sm:grid-cols-2">
         <div v-if="active !== 'tax-codes'">
+          <div v-if="active === 'tax-agencies'" class="sm:col-span-2">
+            <label class="text-sm font-medium" for="list-authority">{{ t('listsKnownAuthority') }}</label>
+            <select
+              id="list-authority"
+              v-model="authorityKey"
+              data-testid="list-authority"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              @change="applyAuthority"
+            >
+              <option value="">{{ t('listsCustomAuthority') }}</option>
+              <option v-for="entry in authorities" :key="entry.key" :value="entry.key">
+                {{ entry.name }}
+              </option>
+            </select>
+          </div>
           <label class="text-sm font-medium" for="list-name">{{ t('listsFieldName') }}</label>
           <input
             id="list-name"
@@ -745,6 +800,23 @@ onMounted(async () => {
           </p>
         </div>
 
+        <div v-if="active === 'item-categories'">
+          <label class="text-sm font-medium" for="list-parent-category">{{ t('listsParentCategory') }}</label>
+          <select
+            id="list-parent-category"
+            v-model.number="form.parentId"
+            data-testid="list-parent-category"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('listsNone') }}</option>
+            <option v-for="category in categoryOptions" :key="category.id" :value="category.id">
+              {{ category.name }}
+            </option>
+          </select>
+          <p v-if="fieldMessage('parent_id')" class="mt-1 text-sm text-red-700">
+            {{ fieldMessage('parent_id') }}
+          </p>
+        </div>
         <div v-if="active === 'asset-categories'" class="sm:col-span-2">
           <label class="text-sm font-medium" for="list-description">{{ t('listsDescription') }}</label>
           <textarea
@@ -807,7 +879,7 @@ onMounted(async () => {
       </div>
 
       <div class="mt-4 flex flex-wrap items-center gap-5">
-        <label v-if="active !== 'item-categories'" class="inline-flex items-center gap-2 text-sm">
+        <label class="inline-flex items-center gap-2 text-sm">
           <input v-model="form.isActive" type="checkbox" data-testid="list-field-active" />
           {{ t('listsActive') }}
         </label>
@@ -844,6 +916,13 @@ onMounted(async () => {
         </button>
       </div>
     </form>
+
+    <div v-if="active === 'items'" class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm" data-testid="items-editor-link">
+      <span>{{ t('listsItemsInventoryHint') }}</span>
+      <RouterLink :to="{ name: 'inventory', params: { company: slug } }" class="font-medium text-primary underline-offset-2 hover:underline">
+        {{ t('listsOpenItemEditor') }}
+      </RouterLink>
+    </div>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('listsLoading') }}</p>
     <p

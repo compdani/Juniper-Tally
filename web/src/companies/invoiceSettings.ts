@@ -61,6 +61,7 @@ export interface InvoiceSettings {
   email_default_message: string
   payment_instructions: string
   tax_number: string
+  statement_columns?: Record<string, string[]>
   sales_accounts: InvoiceSalesAccount[]
 }
 

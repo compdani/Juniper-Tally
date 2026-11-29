@@ -160,6 +160,33 @@ describe('AppShell navigation and search', () => {
     expect(wrapper.find('[data-testid="calculator-total"]').exists()).toBe(true)
   })
 
+  it('Escape asks before leaving a changed form', async () => {
+    const fake = makeFake()
+    const { router, wrapper } = await mountShell(fake, { calculator_mode: 'standard', escape_goes_back: true })
+    await flushPromises()
+    await router.push('/acme/reminders')
+    await flushPromises()
+    const form = document.createElement('form')
+    const input = document.createElement('input')
+    form.appendChild(input)
+    document.body.appendChild(form)
+    document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const previousConfirm = window.confirm
+    const confirm = vi.fn(() => false)
+    window.confirm = confirm
+    const back = vi.spyOn(router, 'back')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(confirm).toHaveBeenCalledWith(
+      "Leave this page? Changes you haven't saved will be lost.",
+    )
+    expect(back).not.toHaveBeenCalled()
+    form.remove()
+    window.confirm = previousConfirm
+    wrapper.unmount()
+  })
+
   it('Escape goes back when the preference is on', async () => {
     const fake = makeFake()
     const { router } = await mountShell(fake, { calculator_mode: 'standard', escape_goes_back: true })

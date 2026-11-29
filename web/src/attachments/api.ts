@@ -15,6 +15,7 @@ import { clientFor } from '@/auth/clients'
 const API_PREFIX = '/api/lineledger/companies'
 
 export type AttachmentDocumentType =
+  | 'contact'
   | 'invoice'
   | 'credit_memo'
   | 'estimate'

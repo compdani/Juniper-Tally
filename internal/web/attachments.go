@@ -76,6 +76,7 @@ type attachmentDocumentSpec struct {
 // vendor documents live under Vendors, employee reimbursements under
 // Employees, matching Laravel's AttachmentAccess.
 var attachmentDocuments = map[string]attachmentDocumentSpec{
+	"contact":             {collection: "contacts", section: ""},
 	"invoice":             {collection: "invoices", section: auth.SectionCustomers},
 	"credit_memo":         {collection: "credit_memos", section: auth.SectionCustomers},
 	"estimate":            {collection: "estimates", section: auth.SectionCustomers},
@@ -422,6 +423,21 @@ func findAttachmentParent(app core.App, companyID string, document attachmentDoc
 	if document.billVariant && record.GetString(document.variantCol) == "employee_reimbursement" {
 		section = auth.SectionEmployees
 	}
+	if document.collection == "contacts" {
+		switch {
+		case record.GetBool("is_customer"):
+			section = auth.SectionCustomers
+		case record.GetBool("is_vendor"):
+			section = auth.SectionVendors
+		case record.GetBool("is_employee"):
+			section = auth.SectionEmployees
+		case record.GetBool("is_other_name"):
+			section = auth.SectionLists
+		default:
+			// Contacts without a role have no attachment surface.
+			return nil, "", errAttachmentNotFound
+		}
+	}
 	return record, section, nil
 }
 
@@ -445,6 +461,34 @@ func findAttachmentRecord(app core.App, companyID, id string) (*core.Record, att
 }
 
 func requireAttachmentParentAccess(e *core.RequestEvent, policy *access.Access, tenant *access.AuthorizedTenant, documentKey string, parent *core.Record, section auth.Section, write, allowDocuments bool) error {
+	if documentKey == "contact" {
+		// A contact may be a customer, vendor and employee at once. Any one of
+		// those role sections opens its files; the first flag is not the only
+		// grant, or a vendor clerk could not open a shared contact's files.
+		var lastErr error
+		for _, candidate := range []struct {
+			flag    bool
+			section auth.Section
+		}{
+			{parent.GetBool("is_customer"), auth.SectionCustomers},
+			{parent.GetBool("is_vendor"), auth.SectionVendors},
+			{parent.GetBool("is_employee"), auth.SectionEmployees},
+			{parent.GetBool("is_other_name"), auth.SectionLists},
+		} {
+			if !candidate.flag {
+				continue
+			}
+			if err := requireAttachmentSection(e, policy, tenant, candidate.section, false); err == nil {
+				return nil
+			} else {
+				lastErr = err
+			}
+		}
+		if lastErr != nil {
+			return lastErr
+		}
+		return e.NotFoundError("The requested document wasn't found.", nil)
+	}
 	if documentKey == "document_folder" {
 		if tenant.Membership == nil {
 			return e.ForbiddenError("You do not have access to this folder.", nil)

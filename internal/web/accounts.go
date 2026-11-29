@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -26,6 +27,54 @@ func RegisterAccountRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	r.PUT(accountsPath+"/{id}", func(e *core.RequestEvent) error {
 		return saveAccount(e, policy, service, false)
 	})
+	r.POST(accountsPath+"/{id}/actions/merge", func(e *core.RequestEvent) error {
+		return mergeAccount(e, policy, service)
+	})
+}
+
+func mergeAccount(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
+	tenant, err := authorizeAccountingRoute(e, policy)
+	if err != nil {
+		return err
+	}
+	loserID, err := positivePublicID(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested account wasn't found.", nil)
+	}
+	var body struct {
+		TargetID int64 `json:"target_id"`
+	}
+	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, 1<<20)
+	decoder := json.NewDecoder(e.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || body.TargetID <= 0 {
+		return e.BadRequestError("Choose the account to merge into.", nil)
+	}
+	result, err := service.MergeAccounts(e.Request.Context(), tenant.Principal, tenant.Company.Id, loserID, body.TargetID)
+	switch {
+	case err == nil:
+		return e.JSON(http.StatusOK, result)
+	case errors.Is(err, ledger.ErrInvalidAccount):
+		return e.BadRequestError(accountMergeMessage(err), nil)
+	case errors.Is(err, ledger.ErrAccountNotFound):
+		return e.NotFoundError("The requested account wasn't found.", nil)
+	case errors.Is(err, ledger.ErrAccountConflict):
+		return e.Error(http.StatusConflict, accountMergeMessage(err), nil)
+	default:
+		return access.ToAPIError(e, err)
+	}
+}
+
+// accountMergeMessage drops the sentinel prefix so the client shows the
+// concrete Laravel rule that refused the merge.
+func accountMergeMessage(err error) string {
+	message := err.Error()
+	for _, prefix := range []string{"invalid account: ", "account conflict: "} {
+		if trimmed, ok := strings.CutPrefix(message, prefix); ok {
+			return trimmed
+		}
+	}
+	return message
 }
 
 func saveAccount(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {

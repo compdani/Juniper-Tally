@@ -135,6 +135,21 @@ describe('accounting API client', () => {
     expect(JSON.parse(String(calls[0].body))).not.toHaveProperty('id')
   })
 
+  it('merges an account with the target id in the action body', async () => {
+    const survivor = account(2, '1100', 'Accounts Receivable')
+    const { api, calls } = client(() =>
+      jsonResponse({ survivor, loser_id: 1, moved: { 'invoice_lines.account': 3 } }),
+    )
+
+    const result = await api.mergeAccount('acme', 1, 2)
+
+    expect(result.survivor.id).toBe(2)
+    expect(result.moved['invoice_lines.account']).toBe(3)
+    expect(calls[0].url).toBe(`${BASE}/accounts/1/actions/merge`)
+    expect(calls[0].method).toBe('POST')
+    expect(JSON.parse(String(calls[0].body))).toEqual({ target_id: 2 })
+  })
+
   it('updates an account with expected_updated in a PUT body', async () => {
     const { api, calls } = client(() => jsonResponse(account(7, '1100', 'Receivables')))
 

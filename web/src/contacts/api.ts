@@ -115,6 +115,9 @@ export interface ContactSavePayload {
    * company home currency resets it. A foreign code must be enabled.
    */
   currency_code?: string
+  /** Create only: the customer's opening receivable, posted as an opening invoice. */
+  opening_balance_cents?: number
+  opening_balance_date?: string
 }
 
 export interface ContactUpdatePayload extends ContactSavePayload {

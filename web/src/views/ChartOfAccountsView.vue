@@ -92,6 +92,68 @@ const form = reactive<AccountFormState>({
   defaultTaxCodeId: 0,
 })
 
+const mergeSource = ref<AccountSummary | null>(null)
+const mergeTargetId = ref(0)
+const mergeConfirmed = ref(false)
+const mergeError = ref('')
+
+const mergeTargets = computed(() =>
+  mergeSource.value
+    ? accounts.value.filter(
+        (account) =>
+          account.id !== mergeSource.value?.id &&
+          account.active &&
+          account.subtype === mergeSource.value?.subtype,
+      )
+    : [],
+)
+
+function openMerge(account: AccountSummary): void {
+  mergeSource.value = account
+  mergeTargetId.value = 0
+  mergeConfirmed.value = false
+  mergeError.value = ''
+}
+
+function closeMerge(): void {
+  mergeSource.value = null
+  mergeTargetId.value = 0
+  mergeConfirmed.value = false
+  mergeError.value = ''
+}
+
+async function submitMerge(): Promise<void> {
+  const source = mergeSource.value
+  if (!source || !mergeTargetId.value) {
+    mergeError.value = t('accountsMergeTargetRequired')
+    return
+  }
+  if (!mergeConfirmed.value) {
+    mergeError.value = t('accountsMergeConfirmRequired')
+    return
+  }
+  mergeError.value = ''
+  await perform(async () => {
+    try {
+      const result = await api.mergeAccount(slug.value, source.id, mergeTargetId.value)
+      replaceAccount(result.survivor)
+      accounts.value = accounts.value.filter((account) => account.id !== source.id)
+      closeMerge()
+      statusText.value = t('accountsMerged', {
+        code: source.code,
+        target: result.survivor.code,
+      })
+      await load()
+    } catch (err) {
+      if (err instanceof AccountingApiError && err.status < 500) {
+        mergeError.value = err.message
+        return
+      }
+      throw err
+    }
+  })
+}
+
 const chartFile = ref<File | null>(null)
 const chartPreview = ref<QuickBooksChartResult | null>(null)
 const chartCommit = ref<QuickBooksChartResult | null>(null)
@@ -637,6 +699,15 @@ async function loadTaxCodes(): Promise<void> {
                   >
                     {{ t('accountsEdit') }}
                   </button>
+                  <button
+                    v-if="row.account.active && !row.account.system"
+                    type="button"
+                    data-testid="merge-account"
+                    class="ml-3 text-sm font-medium text-muted-foreground underline-offset-2 hover:underline"
+                    @click="openMerge(row.account)"
+                  >
+                    {{ t('accountsMerge') }}
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -758,6 +829,60 @@ async function loadTaxCodes(): Promise<void> {
           </div>
         </div>
       </section>
+    </div>
+
+    <div
+      v-if="mergeSource"
+      class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+      data-testid="account-merge-dialog"
+    >
+      <div class="w-full max-w-lg rounded-lg border border-border bg-card p-5 shadow-lg">
+        <h2 class="text-lg font-semibold">
+          {{ t('accountsMergeTitle', { code: mergeSource.code, name: mergeSource.name }) }}
+        </h2>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('accountsMergeIntro') }}</p>
+        <Notice v-if="mergeError" kind="error" :message="mergeError" class="mt-3" />
+        <label class="mt-4 block text-sm font-medium" for="account-merge-target">
+          {{ t('accountsMergeTarget') }}
+        </label>
+        <select
+          id="account-merge-target"
+          v-model.number="mergeTargetId"
+          data-testid="account-merge-target"
+          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+        >
+          <option :value="0">{{ t('accountsMergeTargetPlaceholder') }}</option>
+          <option v-for="option in mergeTargets" :key="option.id" :value="option.id">
+            {{ accountOptionLabel(option) }}
+          </option>
+        </select>
+        <p v-if="!mergeTargets.length" class="mt-2 text-sm text-muted-foreground">
+          {{ t('accountsMergeNoTargets') }}
+        </p>
+        <label class="mt-4 flex items-start gap-2 text-sm">
+          <input v-model="mergeConfirmed" data-testid="account-merge-confirm" type="checkbox" class="mt-1" />
+          <span>{{ t('accountsMergeConfirm') }}</span>
+        </label>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="submit-account-merge"
+            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            :disabled="busy"
+            @click="submitMerge"
+          >
+            {{ t('accountsMergeSubmit') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-account-merge"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            @click="closeMerge"
+          >
+            {{ t('accountsCancel') }}
+          </button>
+        </div>
+      </div>
     </div>
   </AppShell>
 </template>

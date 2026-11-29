@@ -142,6 +142,10 @@ describe('InvoiceSettingsView', () => {
         email_from_address: 'billing@example.test',
         email_default_message: 'Here is your invoice.',
         payment_instructions: 'Wire to 123.',
+        statement_columns: {
+          'open-invoices': ['memo', 'due_date', 'original'],
+          activity: ['type', 'memo'],
+        },
         expected_updated: '2026-11-28 00:00:00.000Z',
       }),
       { token: 'lease-token', version: 'lease-version' },

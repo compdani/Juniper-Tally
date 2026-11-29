@@ -1284,6 +1284,11 @@ func checkPeriodDates(company *core.Record, dates []DateOnly, confirmWarnings bo
 		}
 		for _, d := range dates {
 			if string(d) <= string(lockDate) {
+				if allowed, err := closedDateAllowed(company, d); err != nil {
+					return warningCheckResult{}, err
+				} else if allowed {
+					continue
+				}
 				return warningCheckResult{}, fmt.Errorf("%w: %s is on or before lock date %s", ErrPeriodLocked, d, lockDate)
 			}
 		}

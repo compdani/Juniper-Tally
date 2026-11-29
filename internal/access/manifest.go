@@ -588,7 +588,7 @@ func DeferredPhase2Projections() []DeferredProjection {
 	return []DeferredProjection{
 		{Collection: CollectionPaymentTerms, Phase: "Phase 2 (items 20 & 25)", Status: "deferred", Notes: "The locked base table exists. A restricted tenant-scoped read projection for Lists, Customers and Vendors is pending."},
 		{Collection: CollectionPaymentMethods, Phase: "Phase 2 (items 20 & 25)", Status: "deferred", Notes: "The locked base table exists. A restricted read projection excluding private processor configuration is pending."},
-		{Collection: "item_categories", Phase: "Phase 2 (items 20 & 25)", Status: "deferred_until_schema", Notes: "Tenant-scoped read lookup once inventory/lists schema lands."},
+		{Collection: "item_categories", Phase: "Phase 2 (items 20 & 25)", Status: "delivered", Notes: "Tenant-scoped read and lease-guarded editor in the lists reference API; native collection rules stay locked."},
 		{Collection: "classes", Phase: "Phase 2 (items 20 & 25)", Status: "deferred_until_schema", Notes: "Tenant-scoped classification lookup once master data schema lands."},
 		{Collection: "locations", Phase: "Phase 2 (items 20 & 25)", Status: "deferred_until_schema", Notes: "Tenant-scoped location lookup once master data schema lands."},
 	}

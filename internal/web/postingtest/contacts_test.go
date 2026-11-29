@@ -14,6 +14,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -277,6 +278,33 @@ func TestContactHTTPRoutes(t *testing.T) {
 	if !duplicate.DuplicateNameWarning {
 		t.Fatalf("duplicate name warning = %+v", duplicate)
 	}
+	editor := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Other Name Editor", "email": "other-name-editor@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": editor.Id, "role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": editor.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	contactRecord, err := app.FindFirstRecordByFilter("contacts", "company = {:company} && public_id = {:id}",
+		map[string]any{"company": company.Id, "id": otherName.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := editlock.New(nil, nil)
+	held, err := manager.Acquire(app, editor.Id, company.Id, editlock.ResourceContacts, contactRecord.Id, false)
+	if err != nil || !held.Acquired {
+		t.Fatalf("acquire other-name lease = %+v %v", held, err)
+	}
+	do(http.MethodPut, otherNames+"/"+jsonID(otherName.ID), `{"display_name":"Blocked Rename","notes":"","active":false,"expected_updated":"`+otherName.Updated+`"}`, token, http.StatusLocked)
+	if err := manager.Release(app, editor.Id, held.Token); err != nil {
+		t.Fatal(err)
+	}
 	renamed := decodeOtherName(t, do(http.MethodPut, otherNames+"/"+jsonID(otherName.ID), `{"display_name":"Renamed Payee","notes":"","active":false,"expected_updated":"`+otherName.Updated+`"}`, token, http.StatusOK))
 	if renamed.DisplayName != "Renamed Payee" || renamed.Active {
 		t.Fatalf("renamed other name = %+v", renamed)
@@ -499,4 +527,135 @@ func jsonID(id int64) string {
 		panic(err)
 	}
 	return string(raw)
+}
+
+func TestCustomerOpeningBalanceOnCreate(t *testing.T) {
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.ClearBootstrap() })
+	app.Settings().Logs.MaxDays = 0
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatal(err)
+	}
+
+	policy := access.New()
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := ledger.NewService(app, policy)
+	web.RegisterContactRoutes(router, policy, service)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	company := saveJournalRouteRecord(t, app, "companies", map[string]any{
+		"name": "Opening Co", "slug": "opening-co", "active": true,
+		"currency_code": "USD", "timezone": "UTC", "fiscal_year_start_month": 1,
+		"address_country": "US", "setup_completed_at": time.Now().UTC(),
+	})
+	staff := saveJournalRouteRecord(t, app, "users", map[string]any{
+		"name": "Opening Owner", "email": "opening-owner@example.test", "password": "Example!12345",
+		"verified": true, "active": true,
+	})
+	saveJournalRouteRecord(t, app, "company_members", map[string]any{
+		"company": company.Id, "user": staff.Id,
+		"role": string(auth.RoleOwner), "active": true,
+	})
+	for _, doc := range policy.Options().RequiredLegalDocs {
+		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
+			"user": staff.Id, "document_key": doc.Key, "version": doc.Version,
+			"accepted_at": time.Now().UTC(),
+		})
+	}
+	token, err := staff.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveJournalRouteRecord(t, app, "accounts", map[string]any{
+		"public_id": int64(1), "company": company.Id, "code": "1100", "name": "Accounts Receivable",
+		"type": "asset", "subtype": "accounts_receivable", "normal_balance": "debit",
+		"is_system": true, "is_active": true, "balance_cents": int64(0),
+	})
+	saveJournalRouteRecord(t, app, "accounts", map[string]any{
+		"public_id": int64(2), "company": company.Id, "code": "3000", "name": "Opening Balance Equity",
+		"type": "equity", "subtype": "equity", "normal_balance": "credit",
+		"is_system": false, "is_active": true, "balance_cents": int64(0),
+	})
+
+	do := func(method, path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: status = %d, want %d; body=%s", method, path, res.Code, want, res.Body)
+		}
+		return res
+	}
+	const base = web.APIPrefix + "/companies/opening-co/contacts"
+
+	do(http.MethodPost, base, `{"display_name":"No Date","is_customer":true,"active":true,"opening_balance_cents":1000}`, http.StatusBadRequest)
+	do(http.MethodPost, base, `{"display_name":"Bad Date","is_customer":true,"active":true,"opening_balance_cents":1000,"opening_balance_date":"not-a-date"}`, http.StatusBadRequest)
+	do(http.MethodPost, base, `{"display_name":"Negative","is_customer":true,"active":true,"opening_balance_cents":-1,"opening_balance_date":"2025-12-31"}`, http.StatusBadRequest)
+	do(http.MethodPost, base, `{"display_name":"Vendor Only","is_vendor":true,"active":true,"opening_balance_cents":1000,"opening_balance_date":"2025-12-31"}`, http.StatusBadRequest)
+
+	created := do(http.MethodPost, base, `{
+		"display_name":"Acme Opening","is_customer":true,"active":true,
+		"opening_balance_cents":12500,"opening_balance_date":"2025-12-31"
+	}`, http.StatusCreated)
+	var contact ledger.ContactResult
+	if err := json.Unmarshal(created.Body.Bytes(), &contact); err != nil {
+		t.Fatal(err)
+	}
+	invoice, err := app.FindFirstRecordByFilter("invoices",
+		"company = {:company} && contact = {:contact} && is_opening_balance = true",
+		dbx.Params{"company": company.Id, "contact": ledgerContactRecordID(t, app, contact.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if invoice.GetInt64("total_cents") != 12500 || invoice.GetString("invoice_date") != "2025-12-31" ||
+		invoice.GetString("status") != "posted" || invoice.GetString("journal_entry") == "" {
+		t.Fatalf("opening invoice = %+v", invoice)
+	}
+	rows, err := app.FindRecordsByFilter("ll_audit_rows",
+		"company = {:company} && action = 'contact.created' && resource_id = {:id}", "", 0, 0,
+		dbx.Params{"company": company.Id, "id": ledgerContactRecordID(t, app, contact.ID)})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("contact audit rows = %d err=%v", len(rows), err)
+	}
+	if !strings.Contains(rows[0].GetString("payload"), `"amount_cents":12500`) {
+		t.Fatalf("audit payload = %s", rows[0].GetString("payload"))
+	}
+
+	// The opening balance is a create-time field: an update cannot add one.
+	do(http.MethodPut, base+"/"+jsonID(contact.ID), `{
+		"expected_updated":"`+contact.Updated+`","display_name":"Acme Opening","is_customer":true,"active":true,
+		"opening_balance_cents":500
+	}`, http.StatusBadRequest)
+
+	// A locked company refuses the opening date through the same lock check
+	// the invoice poster uses.
+	company.Set("lock_date", "2025-12-31")
+	if err := app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	do(http.MethodPost, base, `{
+		"display_name":"Locked Opening","is_customer":true,"active":true,
+		"opening_balance_cents":900,"opening_balance_date":"2025-12-31"
+	}`, http.StatusLocked)
+}
+
+func ledgerContactRecordID(t *testing.T, app core.App, publicID int64) string {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter("contacts", "public_id = {:id}", dbx.Params{"id": publicID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec.Id
 }

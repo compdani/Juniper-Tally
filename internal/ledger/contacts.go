@@ -122,6 +122,12 @@ type ContactInput struct {
 	Notes                    string  `json:"notes"`
 	Active                   bool    `json:"active"`
 	CurrencyCode             *string `json:"currency_code,omitempty"`
+	// OpeningBalanceCents posts the customer's opening Accounts-Receivable
+	// balance through the same synthetic opening invoice the Opening Balances
+	// workspace uses. It is accepted on create only; Laravel sets it once, then
+	// edits it in the workspace.
+	OpeningBalanceCents *Cents `json:"opening_balance_cents,omitempty"`
+	OpeningBalanceDate  string `json:"opening_balance_date,omitempty"`
 }
 
 // ContactResult is the contact projection returned after a successful save.
@@ -414,14 +420,23 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	nowUTC := time.Now().UTC()
 
 	if norm.id == 0 {
+		if err := validateContactOpeningBalance(input, norm); err != nil {
+			return ContactResult{}, err
+		}
 		if norm.currencySet {
 			if err := validateContactCurrencyInTx(txApp, tenant.Company, norm.currencyCode); err != nil {
 				return ContactResult{}, err
 			}
 		}
-		return createContact(txApp, actor, companyID, norm, nowUTC)
+		return createContact(txApp, tenant, actor, norm, input, nowUTC)
 	}
 
+	if input.OpeningBalanceCents != nil && int64(*input.OpeningBalanceCents) != 0 {
+		return ContactResult{}, fmt.Errorf("%w: an opening balance is set once, when the customer is created", ErrInvalidContact)
+	}
+	if strings.TrimSpace(input.OpeningBalanceDate) != "" {
+		return ContactResult{}, fmt.Errorf("%w: an opening balance is set once, when the customer is created", ErrInvalidContact)
+	}
 	rec, err := findCompanyContact(txApp, companyID, norm.id, false)
 	if err != nil {
 		return ContactResult{}, err
@@ -481,7 +496,15 @@ func (s *Service) saveContactInTx(txApp core.App, actor *access.Principal, compa
 	return contactResult(txApp, rec)
 }
 
-func createContact(txApp core.App, actor *access.Principal, companyID string, norm normalizedContact, nowUTC time.Time) (ContactResult, error) {
+func createContact(
+	txApp core.App,
+	tenant *access.AuthorizedTenant,
+	actor *access.Principal,
+	norm normalizedContact,
+	input ContactInput,
+	nowUTC time.Time,
+) (ContactResult, error) {
+	companyID := tenant.Company.Id
 	publicID, err := NextSequence(txApp, contactPublicIDScope)
 	if err != nil {
 		return ContactResult{}, err
@@ -500,12 +523,86 @@ func createContact(txApp core.App, actor *access.Principal, companyID string, no
 		}
 		return ContactResult{}, fmt.Errorf("create contact: %w", err)
 	}
-	if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactCreated, rec.Id, map[string]any{
-		"contact": snapshotContact(rec),
-	}); err != nil {
+	payload := map[string]any{"contact": snapshotContact(rec)}
+	document, err := postContactOpeningBalance(txApp, tenant, rec, input)
+	if err != nil {
+		return ContactResult{}, err
+	}
+	if document != nil {
+		payload["opening_balance"] = map[string]any{
+			"document_type": "invoice",
+			"document_id":   int64(document.GetFloat("public_id")),
+			"amount_cents":  document.GetInt64("total_cents"),
+			"date":          document.GetString("invoice_date"),
+		}
+	}
+	if err := writeContactAuditRow(txApp, companyID, actor, nowUTC, auditActionContactCreated, rec.Id, payload); err != nil {
 		return ContactResult{}, err
 	}
 	return contactResult(txApp, rec)
+}
+
+func validateContactOpeningBalance(input ContactInput, norm normalizedContact) error {
+	if input.OpeningBalanceCents == nil {
+		if strings.TrimSpace(input.OpeningBalanceDate) != "" {
+			return fmt.Errorf("%w: enter an opening balance amount with its date", ErrInvalidContact)
+		}
+		return nil
+	}
+	amount := int64(*input.OpeningBalanceCents)
+	if amount < 0 || amount > MaxSafeCents {
+		return fmt.Errorf("%w: the opening balance must be zero or a positive amount", ErrInvalidContact)
+	}
+	if amount == 0 {
+		return nil
+	}
+	if !norm.isCustomer {
+		return fmt.Errorf("%w: only a customer can carry an opening receivable", ErrInvalidContact)
+	}
+	rawDate := strings.TrimSpace(input.OpeningBalanceDate)
+	if rawDate == "" {
+		return fmt.Errorf("%w: choose the date of the opening balance", ErrInvalidContact)
+	}
+	if _, err := ParseDateOnly(rawDate); err != nil {
+		return fmt.Errorf("%w: enter a valid opening balance date", ErrInvalidContact)
+	}
+	return nil
+}
+
+func postContactOpeningBalance(txApp core.App, tenant *access.AuthorizedTenant, contact *core.Record, input ContactInput) (*core.Record, error) {
+	if input.OpeningBalanceCents == nil || int64(*input.OpeningBalanceCents) <= 0 {
+		return nil, nil
+	}
+	date := DateOnly(strings.TrimSpace(input.OpeningBalanceDate))
+	state, err := openingBalanceState(txApp, tenant.Company.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		col, colErr := txApp.FindCollectionByNameOrId(access.CollectionOpeningBalanceStates)
+		if colErr != nil {
+			return nil, colErr
+		}
+		state = core.NewRecord(col)
+		state.Set("company", tenant.Company.Id)
+		state.Set("as_of_date", string(date))
+		state.Set("created_by_user", staffUserID(tenant.Principal))
+		state.Set("status", "active")
+		if err := txApp.Save(state); err != nil {
+			if isUniqueConstraintError(err) {
+				return nil, fmt.Errorf("%w: %v", errRetryableTxRace, err)
+			}
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	if state.GetString("status") == "finalized" {
+		return nil, fmt.Errorf("%w: opening balances are finalized", ErrInvalidContact)
+	}
+	if err := createOpeningContactDocument(context.Background(), txApp, tenant, state, openingInvoice, contact, date, int64(*input.OpeningBalanceCents), ""); err != nil {
+		return nil, err
+	}
+	return txApp.FindFirstRecordByFilter(CollectionInvoices,
+		"company = {:company} && contact = {:contact} && is_opening_balance = true && status != 'voided' && deleted_at = ''",
+		dbx.Params{"company": tenant.Company.Id, "contact": contact.Id})
 }
 
 func (s *Service) mergeContactInTx(txApp core.App, actor *access.Principal, companyID string, sourcePublicID, targetPublicID int64) (ContactMergeResult, error) {

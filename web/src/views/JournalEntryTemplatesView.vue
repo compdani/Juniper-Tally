@@ -15,6 +15,8 @@ import {
   type LocationRow,
   type ReferenceListsApi,
 } from '@/reference/api'
+import { editLocks, type EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
 import {
   journalTemplatesApi,
   JournalTemplatesApiError,
@@ -29,10 +31,17 @@ const props = defineProps<{
   api?: JournalTemplatesApi
   accountsApi?: AccountingApi
   references?: Pick<ReferenceListsApi, 'get'>
+  locks?: EditLocksApi
 }>()
 const api = props.api ?? journalTemplatesApi
 const accountsApi = props.accountsApi ?? accountingApi
 const references = props.references ?? referenceListsApi
+const lock = useServerEditLock({
+  locks: props.locks ?? editLocks,
+  onError: (err) => {
+    errorText.value = err instanceof Error ? err.message : t('journalTemplatesUnexpectedError')
+  },
+})
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -182,6 +191,10 @@ async function loadDetail(id: number): Promise<void> {
   resetForm()
   try {
     const detail = await api.get(slug.value, id)
+    if (!(await lock.begin(slug.value, 'journal_entry_templates', detail.record_id))) {
+      loading.value = false
+      return
+    }
     form.name = detail.name
     form.isActive = detail.is_active
     form.lines = detail.lines.length
@@ -216,6 +229,7 @@ async function openEdit(template: JournalTemplateSummary): Promise<void> {
 }
 
 function cancelForm(): void {
+  void lock.release()
   void router.push({ name: 'journal-entry-templates', params: { company: slug.value } })
 }
 
@@ -244,7 +258,7 @@ async function save(): Promise<void> {
   try {
     if (mode.value === 'edit') {
       const id = Number(route.params.id)
-      await api.update(slug.value, id, payload)
+      await api.update(slug.value, id, payload, lock.credentials.value)
       statusText.value = t('journalTemplatesSaved')
     } else {
       await api.create(slug.value, payload)
@@ -264,7 +278,7 @@ async function remove(template: JournalTemplateSummary): Promise<void> {
   }
   errorText.value = ''
   try {
-    await api.remove(slug.value, template.id)
+    await api.remove(slug.value, template.id, lock.credentials.value)
     statusText.value = t('journalTemplatesDeleted')
     await loadList()
   } catch (err) {
@@ -305,9 +319,13 @@ async function syncFromRoute(): Promise<void> {
   errorText.value = ''
   statusText.value = ''
   if (mode.value === 'create') {
+    await lock.release()
     resetForm()
     loading.value = false
     return
+  }
+  if (mode.value === 'list') {
+    await lock.release()
   }
   if (mode.value === 'edit') {
     const id = Number(route.params.id)

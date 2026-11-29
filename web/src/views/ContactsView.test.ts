@@ -325,6 +325,11 @@ describe('ContactsView', () => {
       notes: 'Net 30',
       active: false,
       currency_code: 'USD',
+      default_terms_id: 0,
+      default_tax_code_id: 0,
+      preferred_payment_method_id: 0,
+      default_expense_account_id: 0,
+      parent_id: 0,
     })
     expect(wrapper.text()).toContain('Contact Alice Example created.')
     expect(wrapper.find('[data-testid="contact-form"]').exists()).toBe(false)

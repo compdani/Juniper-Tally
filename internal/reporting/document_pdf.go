@@ -309,15 +309,18 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 		if err == nil && (format == "png" || format == "jpeg") {
 			img := fpdf.ImageOptions{ImageType: format}
 			pdf.RegisterImageOptionsReader("company-logo", img, bytes.NewReader(doc.logo))
-			imgWidth := min(50, 18*float64(cfg.Width)/float64(cfg.Height))
-			imgHeight := imgWidth * float64(cfg.Height) / float64(cfg.Width)
-			pdf.ImageOptions("company-logo", 12, pdf.GetY(), imgWidth, imgHeight, true, img, 0, "")
+			if doc.layout != "airy" {
+				imgWidth := min(50, 18*float64(cfg.Width)/float64(cfg.Height))
+				imgHeight := imgWidth * float64(cfg.Height) / float64(cfg.Width)
+				pdf.ImageOptions("company-logo", 12, pdf.GetY(), imgWidth, imgHeight, true, img, 0, "")
+			}
 		}
 	}
-	titleSize, titleHeight := 22.0, 11.0
 	if doc.layout == "airy" {
-		titleSize, titleHeight = 28, 16
+		printAiryInvoice(pdf, doc, width, pageHeight)
+		return pdf.Output(out)
 	}
+	titleSize, titleHeight := 22.0, 11.0
 	if r, g, b, ok := doc.accentRGB(); ok {
 		pdf.SetTextColor(r, g, b)
 	}
@@ -587,5 +590,172 @@ func printChequeVoucher(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float
 		pdf.CellFormat(width, 7, "Cheque "+doc.Number+"   "+doc.Date+"   "+doc.Recipient, "", 1, "", false, 0, "")
 		printDocumentTable(pdf, width, pageHeight-12, doc)
 		printDocumentTotals(pdf, width, doc)
+	}
+}
+
+// printAiryInvoice ports Laravel's pdf/invoices/airy layout: sender top left
+// and logo top right, a large INVOICE title, bill-to beside the invoice meta,
+// a tinted ACTIVITY band, a dotted rule, then the customer message and payment
+// instructions beside the balance due. It is a distinct two-column page, not a
+// larger-spaced classic invoice.
+func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64) {
+	pdf.SetSubject("Airy invoice layout", false)
+	margin := 12.0
+	left := width * 0.56
+	accent := func() (int, int, int) {
+		if r, g, b, ok := doc.accentRGB(); ok {
+			return r, g, b
+		}
+		return 28, 40, 54
+	}
+	drawLogo := func() {
+		if len(doc.logo) == 0 {
+			return
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(doc.logo))
+		if err != nil || (format != "png" && format != "jpeg") {
+			return
+		}
+		img := fpdf.ImageOptions{ImageType: format}
+		imgWidth := min(50, 18*float64(cfg.Width)/float64(cfg.Height))
+		imgHeight := imgWidth * float64(cfg.Height) / float64(cfg.Width)
+		pdf.ImageOptions("company-logo", margin+width-imgWidth, margin, imgWidth, imgHeight, true, img, 0, "")
+	}
+	pdf.SetTextColor(17, 24, 39)
+	pdf.SetFont("Go", "", 9)
+	y := pdf.GetY()
+	if doc.showCompanyName {
+		pdf.SetFont("Go", "B", 11)
+		pdf.MultiCell(left, 5, doc.Company, "", "L", false)
+	}
+	pdf.SetFont("Go", "", 9)
+	if doc.showLegalName && strings.TrimSpace(doc.legalName) != "" {
+		pdf.MultiCell(left, 4.5, doc.legalName, "", "L", false)
+	}
+	if doc.showCompanyAddress {
+		for _, line := range doc.CompanyAddress {
+			pdf.MultiCell(left, 4.5, line, "", "L", false)
+		}
+	}
+	for _, contact := range []struct {
+		show  bool
+		value string
+	}{
+		{doc.showCompanyPhone, doc.phone},
+		{doc.showCompanyEmail, doc.email},
+		{doc.showCompanyWebsite, doc.website},
+	} {
+		if contact.show && strings.TrimSpace(contact.value) != "" {
+			pdf.MultiCell(left, 4.5, contact.value, "", "L", false)
+		}
+	}
+	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
+		pdf.MultiCell(left, 4.5, "Tax No. "+doc.taxNumber, "", "L", false)
+	}
+	drawLogo()
+	if pdf.GetY() < y+20 {
+		pdf.SetY(y + 20)
+	}
+	pdf.Ln(6)
+	r, g, b := accent()
+	pdf.SetTextColor(r, g, b)
+	pdf.SetFont("Go", "B", 26)
+	pdf.CellFormat(width, 14, strings.ToUpper(doc.Title), "", 1, "L", false, 0, "")
+	pdf.SetTextColor(17, 24, 39)
+
+	// Bill-to on the left; invoice number and dates on the right.
+	partyY := pdf.GetY() + 2
+	pdf.SetFont("Go", "B", 8)
+	pdf.CellFormat(left, 5, "INVOICE TO", "", 1, "L", false, 0, "")
+	pdf.SetFont("Go", "", 9)
+	partyEnd := pdf.GetY()
+	for _, line := range append([]string{doc.Recipient}, doc.Address...) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		pdf.MultiCell(left, 4.5, line, "", "L", false)
+	}
+	partyEnd = pdf.GetY()
+	pdf.SetY(partyY)
+	meta := []string{"Invoice no.  " + doc.Number}
+	if doc.Date != "" {
+		meta = append(meta, "Date  "+doc.Date)
+	}
+	for _, detail := range doc.details {
+		meta = append(meta, detail.label+"  "+detail.value)
+	}
+	for _, line := range meta {
+		pdf.SetX(margin + left)
+		pdf.CellFormat(width-left, 4.5, line, "", 1, "R", false, 0, "")
+	}
+	if pdf.GetY() < partyEnd {
+		pdf.SetY(partyEnd)
+	}
+	pdf.Ln(5)
+	pdf.SetDrawColor(17, 24, 39)
+	pdf.SetLineWidth(0.25)
+	pdf.Line(margin, pdf.GetY(), margin+width, pdf.GetY())
+	pdf.Ln(6)
+
+	// Activity band, relabeling the descriptive column like Laravel's layout.
+	table := doc
+	table.Columns = append([]DocumentColumn(nil), doc.Columns...)
+	for i := range table.Columns {
+		if !table.Columns[i].Numeric {
+			table.Columns[i].Label = "Activity"
+			break
+		}
+	}
+	printDocumentTable(pdf, width, pageHeight-margin-22, table)
+	pdf.Ln(2)
+	pdf.SetDrawColor(107, 114, 128)
+	pdf.SetLineWidth(0.2)
+	pdf.SetDashPattern([]float64{0.6, 1.2}, 0)
+	pdf.Line(margin, pdf.GetY(), margin+width, pdf.GetY())
+	pdf.SetDashPattern([]float64{}, 0)
+	pdf.SetDrawColor(0, 0, 0)
+	pdf.Ln(5)
+
+	// Message and payment instructions on the left, totals on the right.
+	bottomY := pdf.GetY()
+	rightX := margin + width*0.52
+	rightWidth := width * 0.48
+	pdf.SetXY(margin, bottomY)
+	for _, note := range doc.Notes {
+		pdf.SetFont("Go", "", 8.5)
+		pdf.MultiCell(width*0.48, 4, note, "", "L", false)
+	}
+	if doc.paymentInstructions != "" && doc.TotalCents() > 0 {
+		pdf.SetFont("Go", "B", 8)
+		pdf.MultiCell(width*0.48, 4.5, "HOW TO PAY", "", "L", false)
+		pdf.SetFont("Go", "", 8.5)
+		pdf.MultiCell(width*0.48, 4, doc.paymentInstructions, "", "L", false)
+	}
+	leftEnd := pdf.GetY()
+	for index, total := range doc.totals {
+		pdf.SetXY(rightX, bottomY+float64(index)*5.5)
+		pdf.SetFont("Go", "", 9)
+		align := "R"
+		labelWidth := rightWidth * 0.55
+		valueWidth := rightWidth * 0.45
+		if index == len(doc.totals)-1 {
+			pdf.SetFont("Go", "B", 11)
+			pdf.SetTextColor(r, g, b)
+			pdf.CellFormat(labelWidth, 7, strings.ToUpper(total.label), "", 0, "L", false, 0, "")
+			pdf.CellFormat(valueWidth, 7, doc.Currency+" "+total.value, "", 1, align, false, 0, "")
+			pdf.SetTextColor(17, 24, 39)
+			continue
+		}
+		pdf.CellFormat(labelWidth, 5.5, total.label, "", 0, "L", false, 0, "")
+		pdf.CellFormat(valueWidth, 5.5, total.value, "", 1, align, false, 0, "")
+	}
+	if pdf.GetY() < leftEnd {
+		pdf.SetY(leftEnd)
+	}
+	if doc.footer != "" {
+		pdf.SetY(pageHeight - margin - 8)
+		pdf.SetFont("Go", "", 8)
+		pdf.SetTextColor(75, 85, 99)
+		pdf.MultiCell(width, 4, doc.footer, "", "C", false)
 	}
 }

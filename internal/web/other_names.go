@@ -9,6 +9,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -87,8 +88,37 @@ func saveOtherName(e *core.RequestEvent, policy *access.Access, service *ledger.
 		}
 		status = http.StatusOK
 	}
-	result, err := service.SaveOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	var result ledger.OtherNameResult
+	if create {
+		result, err = service.SaveOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+	} else {
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			rec, findErr := tx.FindFirstRecordByFilter("contacts",
+				"company = {:company} && public_id = {:id} && deleted_at = ''",
+				map[string]any{"company": tenant.Company.Id, "id": input.ID})
+			if findErr != nil {
+				return ledger.ErrContactNotFound
+			}
+			finish, lockErr := beginStaffActionLease(e, tx, tenant, editlock.ResourceContacts, rec.Id)
+			if lockErr != nil {
+				return lockErr
+			}
+			result, err = ledger.NewService(tx, policy).SaveOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				return finish(tx)
+			}
+			return nil
+		})
+	}
 	if err != nil {
+		var locked *editlock.Locked
+		var lost *editlock.Lost
+		if errors.As(err, &locked) || errors.As(err, &lost) {
+			return staffActionLeaseError(e, err)
+		}
 		return otherNameError(e, err)
 	}
 	return e.JSON(status, result)
@@ -109,8 +139,33 @@ func convertOtherName(e *core.RequestEvent, policy *access.Access, service *ledg
 	if err := decodeStrictJSON(e, &body); err != nil {
 		return err
 	}
-	result, err := service.ConvertOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, body.Role)
+	var result ledger.OtherNameResult
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		rec, findErr := tx.FindFirstRecordByFilter("contacts",
+			"company = {:company} && public_id = {:id} && deleted_at = ''",
+			map[string]any{"company": tenant.Company.Id, "id": id})
+		if findErr != nil {
+			return ledger.ErrContactNotFound
+		}
+		finish, lockErr := beginStaffActionLease(e, tx, tenant, editlock.ResourceContacts, rec.Id)
+		if lockErr != nil {
+			return lockErr
+		}
+		result, err = ledger.NewService(tx, policy).ConvertOtherName(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, body.Role)
+		if err != nil {
+			return err
+		}
+		if finish != nil {
+			return finish(tx)
+		}
+		return nil
+	})
 	if err != nil {
+		var locked *editlock.Locked
+		var lost *editlock.Lost
+		if errors.As(err, &locked) || errors.As(err, &lost) {
+			return staffActionLeaseError(e, err)
+		}
 		return otherNameError(e, err)
 	}
 	return e.JSON(http.StatusOK, result)

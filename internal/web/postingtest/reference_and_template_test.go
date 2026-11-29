@@ -463,3 +463,113 @@ func termRecordID(t *testing.T, app core.App, publicID int64) string {
 	}
 	return rec.Id
 }
+
+func TestItemCategoryHierarchyAndTaxAuthorityCatalog(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	base := web.APIPrefix + "/companies/template-fixture/reference-lists"
+	categories := base + "/item-categories"
+	other := web.APIPrefix + "/companies/other-fixture/reference-lists/item-categories"
+
+	first := f.do(t, http.MethodPost, categories, `{"name":"Hardware"}`, nil, http.StatusCreated)
+	var parent struct {
+		Data struct {
+			ID       int64  `json:"id"`
+			Name     string `json:"name"`
+			IsActive bool   `json:"is_active"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(first.Body.Bytes(), &parent); err != nil {
+		t.Fatal(err)
+	}
+	if parent.Data.ID < 1 || !parent.Data.IsActive {
+		t.Fatalf("created category = %+v", parent)
+	}
+	f.do(t, http.MethodPost, categories, `{"name":""}`, nil, http.StatusUnprocessableEntity)
+	f.do(t, http.MethodPost, categories, `{"name":"Bad parent","parent_id":999999}`, nil, http.StatusUnprocessableEntity)
+	f.do(t, http.MethodPost, other, `{"name":"Other company"}`, nil, http.StatusCreated)
+
+	child := f.do(t, http.MethodPost, categories,
+		`{"name":"Fasteners","parent_id":`+jsonID(parent.Data.ID)+`,"is_active":false}`, nil, http.StatusCreated)
+	var childBody struct {
+		Data struct {
+			ID       int64 `json:"id"`
+			ParentID int64 `json:"parent_id"`
+			IsActive bool  `json:"is_active"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(child.Body.Bytes(), &childBody); err != nil {
+		t.Fatal(err)
+	}
+	if childBody.Data.ParentID != parent.Data.ID || childBody.Data.IsActive {
+		t.Fatalf("child category = %+v", childBody)
+	}
+	hierarchy := f.do(t, http.MethodGet, categories, "", nil, http.StatusOK)
+	if !strings.Contains(hierarchy.Body.String(), `"parent_name":"Hardware"`) {
+		t.Fatalf("category projection = %s", hierarchy.Body)
+	}
+
+	lockCategory := func(publicID int64) map[string]string {
+		t.Helper()
+		lease := f.do(t, http.MethodPost, web.APIPrefix+"/companies/template-fixture/edit-locks",
+			fmt.Sprintf(`{"resource":"item_categories","record_id":%q}`, itemCategoryRecordID(t, f.app, publicID)), nil, http.StatusOK)
+		var leaseBody struct {
+			Token   string `json:"token"`
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(lease.Body.Bytes(), &leaseBody); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"X-Edit-Lock-Token": leaseBody.Token, "X-Edit-Lock-Version": leaseBody.Version}
+	}
+	selfParent := f.do(t, http.MethodPut, categories+"/"+jsonID(childBody.Data.ID),
+		`{"name":"Fasteners","parent_id":`+jsonID(childBody.Data.ID)+`}`, lockCategory(childBody.Data.ID), http.StatusUnprocessableEntity)
+	if !strings.Contains(selfParent.Body.String(), "own parent") {
+		t.Fatalf("self-parent response = %s", selfParent.Body)
+	}
+	f.do(t, http.MethodPut, categories+"/"+jsonID(parent.Data.ID),
+		`{"name":"Hardware","parent_id":`+jsonID(childBody.Data.ID)+`}`, lockCategory(parent.Data.ID), http.StatusUnprocessableEntity)
+	f.do(t, http.MethodPut, categories+"/"+jsonID(childBody.Data.ID),
+		`{"name":"Fasteners","parent_id":null,"is_active":true}`, lockCategory(childBody.Data.ID), http.StatusOK)
+
+	read := f.do(t, http.MethodGet, categories, "", nil, http.StatusOK)
+	if !strings.Contains(read.Body.String(), `"is_active":true`) {
+		t.Fatalf("category projection = %s", read.Body)
+	}
+	// The other company may not be used as a parent from this tenant.
+	otherPage := f.do(t, http.MethodGet, other, "", nil, http.StatusOK)
+	var otherRows struct {
+		Items []struct {
+			ID int64 `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(otherPage.Body.Bytes(), &otherRows); err != nil || len(otherRows.Items) != 1 {
+		t.Fatalf("other categories = %s err=%v", otherPage.Body, err)
+	}
+	f.do(t, http.MethodPut, categories+"/"+jsonID(childBody.Data.ID),
+		`{"name":"Fasteners","parent_id":`+jsonID(otherRows.Items[0].ID)+`}`, lockCategory(childBody.Data.ID), http.StatusUnprocessableEntity)
+
+	// The US authority catalog suggests every state except the ones already
+	// set up, and pre-fills the agencies page rather than creating anything.
+	f.doAs(t, f.customToken, http.MethodGet, base+"/tax-authorities", "", nil, http.StatusForbidden)
+	f.doAs(t, "", http.MethodGet, base+"/tax-authorities", "", nil, http.StatusUnauthorized)
+	catalog := f.do(t, http.MethodGet, base+"/tax-authorities", "", nil, http.StatusOK)
+	if !strings.Contains(catalog.Body.String(), `"key":"US-CA"`) ||
+		!strings.Contains(catalog.Body.String(), `"account_name":"California Sales Tax Payable"`) {
+		t.Fatalf("authority catalog = %s", catalog.Body)
+	}
+	f.do(t, http.MethodPost, base+"/tax-agencies",
+		`{"name":"California Department of Revenue","registration_number":"","payable_account_name":"California Sales Tax Payable"}`, nil, http.StatusCreated)
+	catalog = f.do(t, http.MethodGet, base+"/tax-authorities", "", nil, http.StatusOK)
+	if strings.Contains(catalog.Body.String(), `"key":"US-CA"`) {
+		t.Fatalf("catalog still offers an existing agency: %s", catalog.Body)
+	}
+}
+
+func itemCategoryRecordID(t *testing.T, app core.App, publicID int64) string {
+	t.Helper()
+	rec, err := app.FindFirstRecordByFilter("item_categories", "public_id = {:id}", map[string]any{"id": publicID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec.Id
+}

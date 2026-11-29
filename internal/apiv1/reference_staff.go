@@ -150,6 +150,8 @@ func persistStaffReferenceList(
 		return persistLocation(e, app, tenant, existing)
 	case "funds":
 		return persistFund(e, app, tenant, existing)
+	case "item-categories":
+		return persistItemCategory(e, app, tenant, existing)
 	default:
 		return 0, nil, &clientError{status: http.StatusNotFound, text: "The requested reference list wasn't found."}
 	}
@@ -184,6 +186,8 @@ func deleteStaffReferenceList(
 		return deleteDimensionReference(e, app, tenant, nil, dimensionSpec{
 			collection: collectionFunds, resourceType: resourceTypeFund, fund: true,
 		})
+	case "item-categories":
+		return deleteStaffItemCategory(e, app, tenant)
 	default:
 		return 0, nil, &clientError{status: http.StatusNotFound, text: "The requested reference list wasn't found."}
 	}
@@ -217,6 +221,9 @@ func findStaffReferenceList(app core.App, companyID, kind string, id int64) (*co
 	case "funds":
 		rec, err := fundRecord(app, companyID, id)
 		return rec, editlock.ResourceFunds, err
+	case "item-categories":
+		rec, err := itemCategoryRecord(app, companyID, id)
+		return rec, editlock.ResourceItemCategories, err
 	default:
 		return nil, "", access.ErrCrossTenantRecord
 	}
@@ -236,6 +243,8 @@ func staffReferenceListID(kind, raw string) (int64, error) {
 		return assetCategoryID(raw)
 	case "classifications", "locations", "funds":
 		return dimensionReferenceID(raw)
+	case "item-categories":
+		return itemCategoryID(raw)
 	default:
 		return 0, access.ErrCrossTenantRecord
 	}

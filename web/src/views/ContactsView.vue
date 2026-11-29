@@ -25,16 +25,30 @@ import {
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import PortalStaffPanel from '@/portal/PortalStaffPanel.vue'
-import { centsToDecimalString, parseDecimalToCents } from '@/accounting/api'
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
+import { accountingApi, centsToDecimalString, parseDecimalToCents, type AccountSummary, type AccountingApi } from '@/accounting/api'
+import {
+  referenceListsApi,
+  type PaymentMethodRow,
+  type PaymentTermRow,
+  type ReferenceListsApi,
+  type TaxCodeRow,
+} from '@/reference/api'
 
 const props = defineProps<{
   api?: ContactsApi
   currencyApi?: CurrencySettingsApi
   locks?: EditLocksApi
+  referenceApi?: Pick<ReferenceListsApi, 'get'>
+  accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
+  /** Dedicated customer/vendor/employee page: the directory starts on that role. */
+  initialRole?: ContactRole
 }>()
 
 const api = props.api ?? contactsApi
 const currencyApi = props.currencyApi ?? currencySettingsApi
+const referenceApi = props.referenceApi ?? referenceListsApi
+const accountsApi = props.accountsApi ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 
@@ -64,7 +78,19 @@ const referenceLabels: Record<string, string> = {
   cheques: 'contactsRefCheques',
 }
 
-const roleFilter = ref<RoleFilter>('')
+const roleFilter = ref<RoleFilter>(props.initialRole ?? '')
+const pageTitle = computed(() => {
+  switch (props.initialRole) {
+    case 'customer':
+      return t('customersTitle')
+    case 'vendor':
+      return t('vendorsTitle')
+    case 'employee':
+      return t('employeesTitle')
+    default:
+      return t('contactsTitle')
+  }
+})
 const activeFilter = ref<ActiveFilter>('')
 const search = ref('')
 
@@ -112,6 +138,12 @@ interface ContactFormState {
   notes: string
   active: boolean
   currencyCode: string
+  defaultTermsId: number
+  defaultTaxCodeId: number
+  preferredPaymentMethodId: number
+  defaultExpenseAccountId: number
+  openingBalance: string
+  openingBalanceDate: string
 }
 
 function blankForm(): ContactFormState {
@@ -150,10 +182,23 @@ function blankForm(): ContactFormState {
     notes: '',
     active: true,
     currencyCode: '',
+    defaultTermsId: 0,
+    defaultTaxCodeId: 0,
+    preferredPaymentMethodId: 0,
+    defaultExpenseAccountId: 0,
+    openingBalance: '',
+    openingBalanceDate: '',
   }
 }
 
 const currencySettings = ref<CompanyCurrencySettings | null>(null)
+const paymentTerms = ref<PaymentTermRow[]>([])
+const taxCodes = ref<TaxCodeRow[]>([])
+const paymentMethods = ref<PaymentMethodRow[]>([])
+const accounts = ref<AccountSummary[]>([])
+const defaultExpenseAccounts = computed(() =>
+  accounts.value.filter((account) => account.active && account.type === 'expense'),
+)
 const currencyOptions = computed(() => {
   const settings = currencySettings.value
   if (!settings) {
@@ -339,6 +384,7 @@ async function openCreate(): Promise<void> {
   pendingContact.value = null
   Object.assign(form, blankForm())
   form.currencyCode = currencySettings.value?.home_currency.code ?? ''
+  form.openingBalanceDate = new Date().toISOString().slice(0, 10)
   formError.value = ''
   errorText.value = ''
   formOpen.value = true
@@ -391,6 +437,12 @@ async function openEdit(contact: ContactRecord, leaseHeld = false): Promise<void
     notes: contact.notes,
     active: contact.active,
     currencyCode: contact.currency_code || currencySettings.value?.home_currency.code || '',
+    defaultTermsId: contact.default_terms_id ?? 0,
+    defaultTaxCodeId: contact.default_tax_code_id ?? 0,
+    preferredPaymentMethodId: contact.preferred_payment_method_id ?? 0,
+    defaultExpenseAccountId: contact.default_expense_account_id ?? 0,
+    openingBalance: '',
+    openingBalanceDate: '',
   } satisfies ContactFormState)
   formError.value = ''
   errorText.value = ''
@@ -430,7 +482,6 @@ function buildPayload(): ContactSavePayload {
     account_no: form.accountNo.trim(),
     ...(form.creditLimit.trim() ? { credit_limit_cents: parseDecimalToCents(form.creditLimit) ?? 0 } : {}),
     locale: form.locale,
-    ...(form.parentId ? { parent_id: form.parentId } : {}),
     invoice_emails_enabled: form.invoiceEmailsEnabled,
     reminder_emails_enabled: form.reminderEmailsEnabled,
     tax_number: form.taxNumber.trim(),
@@ -453,6 +504,17 @@ function buildPayload(): ContactSavePayload {
     notes: form.notes.trim(),
     active: form.active,
     currency_code: form.currencyCode,
+    default_terms_id: form.defaultTermsId || 0,
+    default_tax_code_id: form.defaultTaxCodeId || 0,
+    preferred_payment_method_id: form.preferredPaymentMethodId || 0,
+    default_expense_account_id: form.defaultExpenseAccountId || 0,
+    parent_id: form.parentId || 0,
+    ...(!editing.value && form.isCustomer && form.openingBalance.trim()
+      ? {
+          opening_balance_cents: parseDecimalToCents(form.openingBalance) ?? 0,
+          opening_balance_date: form.openingBalanceDate,
+        }
+      : {}),
   }
 }
 
@@ -586,6 +648,12 @@ function referenceLabel(table: string): string {
 watch([roleFilter, activeFilter], () => {
   void load()
 })
+watch(
+  () => props.initialRole,
+  (role) => {
+    roleFilter.value = role ?? ''
+  },
+)
 watch([() => route.params.company, () => route.params.contact], () => {
   closeForm()
   closeMerge()
@@ -597,7 +665,26 @@ watch([() => route.params.company, () => route.params.contact], () => {
 onMounted(() => {
   void load()
   void loadCurrencies()
+  void loadReferenceData()
 })
+
+async function loadReferenceData(): Promise<void> {
+  const companySlug = slug.value
+  await Promise.allSettled([
+    referenceApi.get<PaymentTermRow>(companySlug, 'payment-terms').then((response) => {
+      paymentTerms.value = response.items.filter((row) => row.is_active)
+    }),
+    referenceApi.get<TaxCodeRow>(companySlug, 'tax-codes').then((response) => {
+      taxCodes.value = response.items.filter((row) => row.is_active)
+    }),
+    referenceApi.get<PaymentMethodRow>(companySlug, 'payment-methods').then((response) => {
+      paymentMethods.value = response.items.filter((row) => row.is_active)
+    }),
+    accountsApi.listAllAccounts(companySlug).then((rows) => {
+      accounts.value = rows
+    }),
+  ])
+}
 
 async function loadCurrencies(): Promise<void> {
   try {
@@ -614,7 +701,7 @@ async function loadCurrencies(): Promise<void> {
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('contactsTitle') }}</h1>
+        <h1 class="mt-1 text-2xl font-semibold">{{ pageTitle }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('contactsIntro') }}</p>
       </div>
       <button
@@ -1025,6 +1112,99 @@ async function loadCurrencies(): Promise<void> {
         </fieldset>
       </div>
 
+      <div class="mt-5 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="text-sm font-medium" for="contact-default-terms">{{ t('contactsDefaultTerms') }}</label>
+          <select
+            id="contact-default-terms"
+            v-model.number="form.defaultTermsId"
+            data-testid="contact-default-terms"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('contactsDefaultNone') }}</option>
+            <option v-for="term in paymentTerms" :key="term.id" :value="term.id">{{ term.name }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="contact-default-tax">{{ t('contactsDefaultTaxCode') }}</label>
+          <select
+            id="contact-default-tax"
+            v-model.number="form.defaultTaxCodeId"
+            data-testid="contact-default-tax"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('contactsDefaultNone') }}</option>
+            <option v-for="code in taxCodes" :key="code.id" :value="code.id">
+              {{ code.code }} — {{ code.name }}
+            </option>
+          </select>
+        </div>
+        <div v-if="form.isCustomer">
+          <label class="text-sm font-medium" for="contact-default-method">{{ t('contactsDefaultPaymentMethod') }}</label>
+          <select
+            id="contact-default-method"
+            v-model.number="form.preferredPaymentMethodId"
+            data-testid="contact-default-method"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('contactsDefaultNone') }}</option>
+            <option v-for="method in paymentMethods" :key="method.id" :value="method.id">
+              {{ method.name }}
+            </option>
+          </select>
+        </div>
+        <div v-if="form.isVendor">
+          <label class="text-sm font-medium" for="contact-default-expense">{{ t('contactsDefaultExpenseAccount') }}</label>
+          <select
+            id="contact-default-expense"
+            v-model.number="form.defaultExpenseAccountId"
+            data-testid="contact-default-expense"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="0">{{ t('contactsDefaultNone') }}</option>
+            <option v-for="account in defaultExpenseAccounts" :key="account.id" :value="account.id">
+              {{ account.code }} — {{ account.name }}
+            </option>
+          </select>
+        </div>
+      </div>
+
+      <div
+        v-if="!editing && form.isCustomer"
+        class="mt-5 space-y-3 rounded-md border border-border p-4"
+        data-testid="contact-opening-balance"
+      >
+        <p class="text-sm font-medium">{{ t('contactsOpeningBalance') }}</p>
+        <p class="text-xs text-muted-foreground">{{ t('contactsOpeningBalanceHint') }}</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="text-xs text-muted-foreground" for="contact-opening-balance">
+              {{ t('contactsOpeningBalanceAmount') }}
+            </label>
+            <input
+              id="contact-opening-balance"
+              v-model="form.openingBalance"
+              data-testid="contact-opening-balance-amount"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </div>
+          <div>
+            <label class="text-xs text-muted-foreground" for="contact-opening-balance-date">
+              {{ t('contactsOpeningBalanceDate') }}
+            </label>
+            <input
+              id="contact-opening-balance-date"
+              v-model="form.openingBalanceDate"
+              data-testid="contact-opening-balance-date"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="date"
+            />
+          </div>
+        </div>
+      </div>
+
       <div class="mt-5">
         <label class="text-sm font-medium" for="contact-notes">{{ t('contactsNotes') }}</label>
         <textarea
@@ -1059,6 +1239,10 @@ async function loadCurrencies(): Promise<void> {
         </button>
       </div>
     </form>
+
+    <div v-if="editing" class="mt-4 rounded-lg border border-border bg-card p-5" data-testid="contact-attachments">
+      <AttachmentsPanel document-type="contact" :document-id="editing.id" :slug="slug" />
+    </div>
 
     <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
       <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('contactsRoleFilter')">
@@ -1203,6 +1387,18 @@ async function loadCurrencies(): Promise<void> {
               </td>
               <td class="px-3 py-2 text-right">
                 <div class="flex justify-end gap-3">
+                  <RouterLink
+                    v-if="contact.is_customer"
+                    :to="`/${slug}/customers/${contact.id}/statement`"
+                    data-testid="contact-statement-link"
+                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                  >{{ t('contactsStatement') }}</RouterLink>
+                  <RouterLink
+                    v-if="contact.is_vendor"
+                    :to="`/${slug}/reports/vendor-activity?contact=${contact.id}`"
+                    data-testid="contact-vendor-activity-link"
+                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                  >{{ t('contactsVendorActivity') }}</RouterLink>
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" label="Print statement" />
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" download label="Download statement" />
                   <button

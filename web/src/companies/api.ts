@@ -149,6 +149,7 @@ export interface CreatedCompany extends CompanyView {
 
 export interface CompanySettings extends CompanyView {
   lock_date: string
+  lock_mode?: string
   warn_date: string
   agentic_writes?: boolean
   organization_type?: string
@@ -229,6 +230,7 @@ export interface UpdateCompanySettingsPayload {
   timezone?: string
   accounting_basis?: AccountingBasis
   lock_date?: string
+  lock_mode?: string
   warn_date?: string
   agentic_writes?: boolean
   organization_type?: string

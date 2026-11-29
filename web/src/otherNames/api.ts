@@ -37,8 +37,18 @@ export class OtherNamesApiError extends Error {
 export interface OtherNamesApi {
   list(slug: string): Promise<OtherName[]>
   create(slug: string, payload: OtherNameSave): Promise<OtherName>
-  update(slug: string, id: number, payload: OtherNameSave): Promise<OtherName>
-  convert(slug: string, id: number, role: OtherNameRole): Promise<OtherName>
+  update(
+    slug: string,
+    id: number,
+    payload: OtherNameSave,
+    lease?: { token?: string; version?: string },
+  ): Promise<OtherName>
+  convert(
+    slug: string,
+    id: number,
+    role: OtherNameRole,
+    lease?: { token?: string; version?: string },
+  ): Promise<OtherName>
 }
 
 export interface OtherNamesApiOptions {
@@ -59,6 +69,9 @@ export function createOtherNamesApi(options: OtherNamesApiOptions = {}): OtherNa
     const headers = new Headers(init.headers)
     headers.set('Accept', 'application/json')
     if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+    const lease = (init as RequestInit & { lease?: { token?: string; version?: string } }).lease
+    if (lease?.token) headers.set('X-Edit-Lock-Token', lease.token)
+    if (lease?.version) headers.set('X-Edit-Lock-Version', lease.version)
     const token = staffToken()
     if (token) headers.set('Authorization', `Bearer ${token}`)
     const response = await (options.fetchImpl ?? fetch)(`${baseURL}${path}`, {
@@ -94,14 +107,19 @@ export function createOtherNamesApi(options: OtherNamesApiOptions = {}): OtherNa
     create(slug, payload) {
       return request<OtherName>(path(slug), { method: 'POST', body: JSON.stringify(payload) })
     },
-    update(slug, id, payload) {
-      return request<OtherName>(`${path(slug)}/${id}`, { method: 'PUT', body: JSON.stringify(payload) })
+    update(slug, id, payload, lease) {
+      return request<OtherName>(`${path(slug)}/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+        lease,
+      } as RequestInit)
     },
-    convert(slug, id, role) {
+    convert(slug, id, role, lease) {
       return request<OtherName>(`${path(slug)}/${id}/actions/convert`, {
         method: 'POST',
         body: JSON.stringify({ role }),
-      })
+        lease,
+      } as RequestInit)
     },
   }
 }

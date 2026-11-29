@@ -512,6 +512,8 @@ func auditFieldRules(resource string) map[string]*jsonRule {
 		"source_id":            {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
 		"document_id":          {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
 		"promoted_document_id": {resolve: func(obj map[string]any) *jsonRule { return dynamicRef(obj) }},
+		"merged_into":          mergedAccountRule(),
+		"absorbed":             mergedAccountRule(),
 	}
 	if resource != "" {
 		rules["id"] = refPublicRule(resource)
@@ -523,6 +525,16 @@ func auditFieldRules(resource string) map[string]*jsonRule {
 
 func auditPayloadRule(resource string) *jsonRule {
 	return &jsonRule{fields: auditFieldRules(resource), open: true}
+}
+
+// mergedAccountRule remaps the id inside an account-merge audit object while
+// leaving its denormalized name and code as historical text.
+func mergedAccountRule() *jsonRule {
+	return openObjectRule(map[string]*jsonRule{
+		"id":   refPublicRule("accounts"),
+		"name": literalRule(),
+		"code": literalRule(),
+	})
 }
 
 func dynamicRef(obj map[string]any) *jsonRule {

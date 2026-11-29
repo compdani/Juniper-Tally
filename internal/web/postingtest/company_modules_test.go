@@ -171,7 +171,8 @@ func TestInvoiceSettingsDefaultsMergeValidationAndLease(t *testing.T) {
 		"email_from_name":"  Billing  ",
 		"email_from_address":" billing@example.test ",
 		"email_default_message":"  Here is your invoice.  ",
-		"payment_instructions":"  Wire it.  "
+		"payment_instructions":"  Wire it.  ",
+		"statement_columns":{"open-invoices":["paid","bogus","memo"],"activity":["memo","bogus"],"junk":["x"]}
 	}`, account.GetInt64("public_id")), http.StatusOK)
 	if all["default_sales_account_id"] != float64(account.GetInt64("public_id")) ||
 		all["show_logo"] != false || all["show_legal_name"] != true ||
@@ -181,6 +182,16 @@ func TestInvoiceSettingsDefaultsMergeValidationAndLease(t *testing.T) {
 		all["email_from_name"] != "Billing" || all["email_from_address"] != "billing@example.test" ||
 		all["email_default_message"] != "Here is your invoice." || all["payment_instructions"] != "Wire it." {
 		t.Fatalf("saved invoice settings = %#v", all)
+	}
+	columns, ok := all["statement_columns"].(map[string]any)
+	if !ok {
+		t.Fatalf("statement columns = %#v", all["statement_columns"])
+	}
+	openColumns, _ := columns["open-invoices"].([]any)
+	activityColumns, _ := columns["activity"].([]any)
+	if len(openColumns) != 2 || openColumns[0] != "memo" || openColumns[1] != "paid" ||
+		len(activityColumns) != 1 || activityColumns[0] != "memo" || columns["junk"] != nil {
+		t.Fatalf("sanitized statement columns = %#v", columns)
 	}
 	settings = companySettingsBlock(t, env, companyID)
 	block = settings["invoice_settings"].(map[string]any)

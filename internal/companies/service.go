@@ -17,6 +17,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 )
@@ -128,6 +129,7 @@ type CreatedCompany struct {
 type Settings struct {
 	CompanyView
 	LockDate                  string          `json:"lock_date"`
+	LockMode                  string          `json:"lock_mode"`
 	WarnDate                  string          `json:"warn_date"`
 	AgenticWrites             bool            `json:"agentic_writes"`
 	OrganizationType          string          `json:"organization_type"`
@@ -169,6 +171,7 @@ type UpdateInput struct {
 	Timezone                  *string `json:"timezone"`
 	AccountingBasis           *string `json:"accounting_basis"`
 	LockDate                  *string `json:"lock_date"`
+	LockMode                  *string `json:"lock_mode"`
 	WarnDate                  *string `json:"warn_date"`
 	AgenticWrites             *bool   `json:"agentic_writes"`
 	OrganizationType          *string `json:"organization_type"`
@@ -616,6 +619,7 @@ func saveCompany(txApp core.App, norm normalizedCreate, slug string) (*core.Reco
 	record.Set("address_region", norm.Region)
 	record.Set("currency_code", norm.CurrencyCode)
 	record.Set("fiscal_year_start_month", norm.FiscalMonth)
+	record.Set("lock_mode", "block")
 	record.Set("timezone", norm.Timezone)
 	record.Set("industry", norm.Industry)
 	if norm.TaxNumber != "" {
@@ -921,12 +925,37 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 				return err
 			}
 		}
+		previousLock := strings.TrimSpace(company.GetString("lock_date"))
+		previousMode := normalizedLockMode(company.GetString("lock_mode"))
 		updated, err := applyCompanySettings(txApp, company, input)
 		if err != nil {
 			return err
 		}
 		if err := txApp.Save(updated); err != nil {
 			return fmt.Errorf("save company settings: %w", err)
+		}
+		lock := strings.TrimSpace(updated.GetString("lock_date"))
+		mode := normalizedLockMode(updated.GetString("lock_mode"))
+		if lock != previousLock || mode != previousMode {
+			actorCollection := strings.TrimSpace(tenant.Principal.Collection)
+			if actorCollection == "" {
+				actorCollection = string(tenant.Principal.Kind)
+			}
+			if err := audit.Append(txApp, audit.Event{
+				CompanyID:       updated.Id,
+				ActorCollection: actorCollection,
+				ActorID:         tenant.Principal.ActorID,
+				Action:          "period.lock_changed",
+				ResourceType:    "company",
+				ResourceID:      updated.Id,
+				OccurredAt:      time.Now().UTC(),
+				Payload: map[string]any{
+					"from": previousLock, "to": lock,
+					"mode_from": previousMode, "mode_to": mode,
+				},
+			}); err != nil {
+				return fmt.Errorf("record period lock change: %w", err)
+			}
 		}
 		if finish != nil {
 			if err := finish(txApp); err != nil {
@@ -1002,6 +1031,16 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 			}
 		}
 	}
+	lockMode := strings.TrimSpace(company.GetString("lock_mode"))
+	if lockMode != "warn" {
+		lockMode = "block"
+	}
+	if input.LockMode != nil {
+		lockMode = strings.ToLower(strings.TrimSpace(*input.LockMode))
+		if lockMode != "block" && lockMode != "warn" {
+			validation.add("lock_mode", "Select block or warn.")
+		}
+	}
 	warnDate := strings.TrimSpace(company.GetString("warn_date"))
 	if input.WarnDate != nil {
 		warnDate = strings.TrimSpace(*input.WarnDate)
@@ -1049,6 +1088,7 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 	company.Set("fiscal_year_start_month", fiscalMonth)
 	company.Set("timezone", timezone)
 	company.Set("lock_date", lockDate)
+	company.Set("lock_mode", lockMode)
 	company.Set("warn_date", warnDate)
 	settings["accounting_basis"] = basis
 	if input.AgenticWrites != nil {
@@ -1203,6 +1243,13 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 	return txApp.Save(fund)
 }
 
+func normalizedLockMode(raw string) string {
+	if strings.TrimSpace(raw) == "warn" {
+		return "warn"
+	}
+	return "block"
+}
+
 func companySettingsView(app core.App, company *core.Record) Settings {
 	view := companyView(company)
 	sections := map[string]bool{}
@@ -1222,6 +1269,7 @@ func companySettingsView(app core.App, company *core.Record) Settings {
 		ChequeOffsetY:             optionalFloat(company, "cheque_offset_y"),
 		CompanyView:               view,
 		LockDate:                  strings.TrimSpace(company.GetString("lock_date")),
+		LockMode:                  normalizedLockMode(company.GetString("lock_mode")),
 		WarnDate:                  strings.TrimSpace(company.GetString("warn_date")),
 		BrandingFields:            brandingFields(company),
 		AgenticWrites:             CompanyMCPWritesEnabled(company),

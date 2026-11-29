@@ -10,6 +10,7 @@ import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { createStaffReportApi, type ReportTable, type StaffReportApi } from '@/reports/staff'
 import { ReportsApiError } from '@/reports/api'
+import { invoiceSettingsApi } from '@/companies/invoiceSettings'
 
 const props = defineProps<{ api?: StaffReportApi }>()
 const api = props.api ?? createStaffReportApi()
@@ -40,14 +41,52 @@ const toEmail = ref('')
 const ccEmail = ref('')
 const message = ref(t('statementMessage'))
 
+const statementColumns = ref<Record<string, string[]>>({
+  'open-invoices': ['memo', 'due_date', 'original'],
+  activity: ['type', 'memo'],
+})
+
+const optionalColumns = computed(() =>
+  type.value === 'open'
+    ? [
+        { key: 'po', label: t('invoiceSettingsColumnPo') },
+        { key: 'memo', label: t('invoiceSettingsColumnMemo') },
+        { key: 'terms', label: t('invoiceSettingsColumnTerms') },
+        { key: 'due_date', label: t('invoiceSettingsColumnDueDate') },
+        { key: 'days_past_due', label: t('invoiceSettingsColumnDaysPastDue') },
+        { key: 'original', label: t('invoiceSettingsColumnOriginal') },
+        { key: 'paid', label: t('invoiceSettingsColumnPaid') },
+      ]
+    : [
+        { key: 'type', label: t('invoiceSettingsColumnType') },
+        { key: 'po', label: t('invoiceSettingsColumnPo') },
+        { key: 'memo', label: t('invoiceSettingsColumnMemo') },
+      ],
+)
+
+const activeColumnKeys = computed({
+  get: () =>
+    type.value === 'open'
+      ? statementColumns.value['open-invoices'] ?? []
+      : statementColumns.value.activity ?? [],
+  set: (keys: string[]) => {
+    statementColumns.value = {
+      ...statementColumns.value,
+      [type.value === 'open' ? 'open-invoices' : 'activity']: keys,
+    }
+  },
+})
+
 const printPath = computed(
-  () =>
-    `/api/lineledger/companies/${encodeURIComponent(slug.value)}/customers/${contactId.value}/statement/print?` +
-    new URLSearchParams(
+  () => {
+    const query = new URLSearchParams(
       type.value === 'open'
         ? { as_of: end.value, start: '' }
         : { start: start.value, end: end.value, type: 'activity' },
-    ).toString(),
+    )
+    query.set('cols', activeColumnKeys.value.length ? activeColumnKeys.value.join(',') : 'none')
+    return `/api/lineledger/companies/${encodeURIComponent(slug.value)}/customers/${contactId.value}/statement/print?` + query.toString()
+  },
 )
 const downloadPath = computed(() => printPath.value.replace('/statement/print', '/statement/download'))
 
@@ -125,7 +164,23 @@ watch(
   },
 )
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void invoiceSettingsApi
+    .get(slug.value)
+    .then((settings) => {
+      if (settings.statement_columns) {
+        statementColumns.value = {
+          'open-invoices':
+            settings.statement_columns['open-invoices'] ?? statementColumns.value['open-invoices'],
+          activity: settings.statement_columns.activity ?? statementColumns.value.activity,
+        }
+      }
+    })
+    .catch(() => {
+      // The picker keeps the registry defaults when settings cannot load.
+    })
+})
 </script>
 
 <template>
@@ -133,6 +188,17 @@ onMounted(load)
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
     <h1 class="mt-1 text-2xl font-semibold">{{ t('statementTitle') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('statementIntro') }}</p>
+
+    <fieldset v-if="!loading" class="mt-4 rounded-lg border border-border bg-card p-4" data-testid="statement-column-picker">
+      <legend class="px-1 text-sm font-medium">{{ t('statementColumnsTitle') }}</legend>
+      <p class="mt-1 text-xs text-muted-foreground">{{ t('statementColumnsHint') }}</p>
+      <div class="mt-3 flex flex-wrap gap-4">
+        <label v-for="column in optionalColumns" :key="column.key" class="flex items-center gap-2 text-sm">
+          <input v-model="activeColumnKeys" type="checkbox" :value="column.key" :data-testid="`statement-column-${column.key}`" />
+          {{ column.label }}
+        </label>
+      </div>
+    </fieldset>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />

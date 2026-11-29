@@ -5,6 +5,8 @@ import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import SettingsNav from '@/components/SettingsNav.vue'
+import { editLocks, type EditLocksApi } from '@/editlock/api'
+import { useServerEditLock } from '@/editlock/useEditLock'
 import {
   otherNamesApi,
   OtherNamesApiError,
@@ -13,8 +15,14 @@ import {
   type OtherNamesApi,
 } from '@/otherNames/api'
 
-const props = defineProps<{ api?: OtherNamesApi }>()
+const props = defineProps<{ api?: OtherNamesApi; locks?: EditLocksApi }>()
 const api = props.api ?? otherNamesApi
+const lock = useServerEditLock({
+  locks: props.locks ?? editLocks,
+  onError: (err) => {
+    error.value = err instanceof Error ? err.message : t('otherNamesLoadFailed')
+  },
+})
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
@@ -64,7 +72,10 @@ function openCreate(): void {
   formOpen.value = true
 }
 
-function openEdit(row: OtherName): void {
+async function openEdit(row: OtherName): Promise<void> {
+  if (!(await lock.begin(slug.value, 'contacts', row.record_id))) {
+    return
+  }
   editing.value = row
   form.displayName = row.display_name
   form.notes = row.notes
@@ -77,6 +88,18 @@ function closeForm(): void {
   formOpen.value = false
   editing.value = null
   formError.value = ''
+  void lock.release()
+}
+
+async function withLease(row: OtherName, action: (lease: { token?: string; version?: string }) => Promise<void>): Promise<void> {
+  if (!(await lock.begin(slug.value, 'contacts', row.record_id))) {
+    return
+  }
+  try {
+    await action(lock.credentials.value ?? {})
+  } finally {
+    await lock.release()
+  }
 }
 
 async function save(): Promise<void> {
@@ -95,7 +118,7 @@ async function save(): Promise<void> {
       ...(editing.value ? { expected_updated: editing.value.updated } : {}),
     }
     const saved = editing.value
-      ? await api.update(slug.value, editing.value.id, payload)
+      ? await api.update(slug.value, editing.value.id, payload, lock.credentials.value)
       : await api.create(slug.value, payload)
     if (saved.duplicate_name_warning) {
       status.value = t('otherNamesDuplicateWarning')
@@ -115,11 +138,13 @@ async function toggleActive(row: OtherName): Promise<void> {
   error.value = ''
   status.value = ''
   try {
-    await api.update(slug.value, row.id, {
-      display_name: row.display_name,
-      notes: row.notes,
-      active: !row.active,
-      expected_updated: row.updated,
+    await withLease(row, async (lease) => {
+      await api.update(slug.value, row.id, {
+        display_name: row.display_name,
+        notes: row.notes,
+        active: !row.active,
+        expected_updated: row.updated,
+      }, lease)
     })
     await load()
   } catch (err) {
@@ -134,7 +159,9 @@ async function convert(row: OtherName, role: OtherNameRole): Promise<void> {
   error.value = ''
   status.value = ''
   try {
-    await api.convert(slug.value, row.id, role)
+    await withLease(row, async (lease) => {
+      await api.convert(slug.value, row.id, role, lease)
+    })
     status.value = t('otherNamesConverted')
     await load()
   } catch (err) {

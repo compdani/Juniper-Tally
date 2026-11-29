@@ -1707,6 +1707,9 @@ func enforceCompanyLockDate(company *core.Record, docDate DateOnly) error {
 		return nil
 	}
 	if string(docDate) <= lockStr {
+		if allowed, err := closedDateAllowed(company, docDate); allowed || err != nil {
+			return err
+		}
 		return fmt.Errorf("%w: date %s is on or before lock_date %s", ErrPeriodLocked, string(docDate), lockStr)
 	}
 	return nil

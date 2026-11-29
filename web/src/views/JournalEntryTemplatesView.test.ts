@@ -50,6 +50,12 @@ function makeFake() {
   }
 }
 
+const leaseProbe = {
+  acquire: vi.fn(async () => ({ acquired: true, token: 'lease-token', version: '1', enabled: false })),
+  heartbeat: vi.fn(async () => ({ status: 'ok' })),
+  release: vi.fn(async () => undefined),
+}
+
 async function mountAt(path: string, api: JournalTemplatesApi) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -73,6 +79,7 @@ async function mountAt(path: string, api: JournalTemplatesApi) {
   const wrapper = mount(JournalEntryTemplatesView, {
     props: {
       api,
+      locks: leaseProbe,
       accountsApi: {
         listAllAccounts: vi.fn(async () => [
           {
@@ -164,6 +171,7 @@ describe('JournalEntryTemplatesView', () => {
     await flushPromises()
 
     expect(fake.get).toHaveBeenCalledWith('acme', 4)
+    expect(leaseProbe.acquire).toHaveBeenCalledWith('acme', 'journal_entry_templates', 'rec-4', false)
     expect((wrapper.get('[data-testid="journal-template-name"]').element as HTMLInputElement).value).toBe(
       'Monthly rent',
     )
@@ -192,6 +200,7 @@ describe('JournalEntryTemplatesView', () => {
     const { wrapper } = await mountAt('/acme/journal-entry-templates/4/edit', fake)
 
     expect(fake.get).toHaveBeenCalledWith('acme', 4)
+    expect(leaseProbe.acquire).toHaveBeenCalledWith('acme', 'journal_entry_templates', 'rec-4', false)
     expect((wrapper.get('[data-testid="journal-template-name"]').element as HTMLInputElement).value).toBe(
       'Monthly rent',
     )

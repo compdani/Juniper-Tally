@@ -162,6 +162,7 @@ export interface AccountingApi {
   listAllAccounts(slug: string): Promise<AccountSummary[]>
   createAccount(slug: string, payload: AccountSavePayload): Promise<AccountSummary>
   updateAccount(slug: string, id: number, payload: AccountSavePayload): Promise<AccountSummary>
+  mergeAccount(slug: string, id: number, targetId: number): Promise<{ survivor: AccountSummary; loser_id: number; moved: Record<string, number> }>
   listJournals(slug: string, opts?: ListJournalsOptions): Promise<JournalListResponse>
   getJournal(slug: string, id: number): Promise<JournalDetail>
   createJournal(
@@ -394,6 +395,14 @@ export function createAccountingApi(options: AccountingApiOptions = {}): Account
         `${companyBase(slug)}/accounts/${encodeURIComponent(String(id))}`,
         'PUT',
         payload,
+      )
+    },
+
+    mergeAccount(slug, id, targetId) {
+      return json<{ survivor: AccountSummary; loser_id: number; moved: Record<string, number> }>(
+        `${companyBase(slug)}/accounts/${encodeURIComponent(String(id))}/actions/merge`,
+        'POST',
+        { target_id: targetId },
       )
     },
 

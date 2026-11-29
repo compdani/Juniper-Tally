@@ -94,6 +94,10 @@ func saveContact(e *core.RequestEvent, policy *access.Access, service *ledger.Se
 		return e.NotFoundError("The requested contact wasn't found.", nil)
 	case errors.Is(err, ledger.ErrContactConflict):
 		return e.Error(http.StatusConflict, "The contact changed. Reload it and try again.", nil)
+	case errors.Is(err, ledger.ErrPeriodLocked):
+		return e.Error(http.StatusLocked, "The opening balance date is in a locked period.", nil)
+	case errors.Is(err, ledger.ErrWarningConfirmation):
+		return e.Error(http.StatusConflict, "Confirm the backdated opening balance warning before continuing.", nil)
 	default:
 		return access.ToAPIError(e, err)
 	}

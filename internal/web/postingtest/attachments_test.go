@@ -352,6 +352,33 @@ func TestStaffDocumentAttachments(t *testing.T) {
 	if got := len(items(do(http.MethodGet, pathFor("invoice", 5101), nil, ownerToken, "")).Items); got != 0 {
 		t.Fatalf("invoice attachments after delete = %d, want 0", got)
 	}
+	// Contacts carry the same files panel as Laravel's customer and vendor
+	// pages. A multi-role contact opens for any of its role sections; an
+	// employee-only contact needs the employees section.
+	employeeOnly := saveJournalRouteRecord(t, app, "contacts", map[string]any{
+		"company": company.Id, "public_id": 5003, "display_name": "Payroll Only",
+		"is_employee": true, "is_active": true, "deleted_at": "",
+	})
+	if response := upload(pathFor("contact", 5001), ownerToken, "contact-note.pdf", pdf); response.Code != http.StatusCreated {
+		t.Fatalf("upload contact attachment = %d, want 201; body=%s", response.Code, response.Body)
+	}
+	contactAttachments := items(do(http.MethodGet, pathFor("contact", 5001), nil, ownerToken, "")).Items
+	if len(contactAttachments) != 1 || contactAttachments[0].DocumentType != "contact" || contactAttachments[0].DocumentID != 5001 {
+		t.Fatalf("contact attachments = %+v", contactAttachments)
+	}
+	if response := do(http.MethodGet, pathFor("contact", 5001), nil, accountingToken, ""); response.Code != http.StatusForbidden {
+		t.Fatalf("accounting member read contact files = %d, want 403; body=%s", response.Code, response.Body)
+	}
+	if response := upload(pathFor("contact", employeeOnly.GetInt64("public_id")), employeesToken, "employee-note.pdf", pdf); response.Code != http.StatusCreated {
+		t.Fatalf("employee contact upload = %d, want 201; body=%s", response.Code, response.Body)
+	}
+	if response := do(http.MethodGet, pathFor("contact", employeeOnly.GetInt64("public_id")), nil, accountingToken, ""); response.Code != http.StatusForbidden {
+		t.Fatalf("accounting member read employee contact files = %d, want 403", response.Code)
+	}
+	if response := do(http.MethodDelete, web.APIPrefix+"/companies/attachment-co/attachments/"+contactAttachments[0].ID, nil, ownerToken, ""); response.Code != http.StatusNoContent {
+		t.Fatalf("delete contact attachment = %d, want 204; body=%s", response.Code, response.Body)
+	}
+
 	var actions []string
 	if err := app.DB().NewQuery("SELECT action FROM " + audit.CollectionAuditRows + " WHERE company = {:company} ORDER BY sequence").
 		Bind(dbx.Params{"company": company.Id}).Column(&actions); err != nil {

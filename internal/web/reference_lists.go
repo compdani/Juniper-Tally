@@ -12,6 +12,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -110,9 +111,12 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 	case "item-categories":
 		rows, err = referenceRows(e.App, tenant.Company.Id, "item_categories", "", func(rec *core.Record) map[string]any {
 			return map[string]any{
-				"id":        int64(rec.GetFloat("public_id")),
-				"record_id": rec.Id,
-				"name":      rec.GetString("name"),
+				"id":          int64(rec.GetFloat("public_id")),
+				"record_id":   rec.Id,
+				"name":        rec.GetString("name"),
+				"parent_id":   relationPublicIDForCompany(e.App, tenant.Company.Id, "item_categories", rec.GetString("parent")),
+				"parent_name": relationNameForCompany(e.App, tenant.Company.Id, "item_categories", rec.GetString("parent")),
+				"is_active":   rec.GetBool("is_active"),
 			}
 		})
 	case "asset-categories":
@@ -167,6 +171,38 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 				"is_active":      rec.GetBool("is_active"),
 			}
 		})
+	case "tax-authorities":
+		// Laravel's TaxAuthorityCatalog convenience list: US state revenue
+		// departments not already set up. Nothing is created until an agency
+		// is saved; the entry only suggests the agency and payable names.
+		existingAgencies, agenciesErr := referenceRows(e.App, tenant.Company.Id, ledger.CollectionTaxAgencies, "", func(rec *core.Record) map[string]any {
+			return map[string]any{"name": rec.GetString("name")}
+		})
+		if agenciesErr != nil {
+			return e.InternalServerError("Couldn't load the tax authority catalog.", agenciesErr)
+		}
+		taken := make(map[string]bool, len(existingAgencies))
+		for _, row := range existingAgencies {
+			if name, ok := row["name"].(string); ok {
+				taken[strings.ToLower(strings.TrimSpace(name))] = true
+			}
+		}
+		catalog := make([]map[string]any, 0, len(companies.USRegions))
+		for _, region := range companies.USRegions {
+			name := region.Name + " Department of Revenue"
+			if taken[strings.ToLower(name)] {
+				continue
+			}
+			catalog = append(catalog, map[string]any{
+				"key":          "US-" + region.Code,
+				"name":         name,
+				"account_name": region.Name + " Sales Tax Payable",
+			})
+		}
+		return e.JSON(http.StatusOK, struct {
+			Kind  string           `json:"kind"`
+			Items []map[string]any `json:"items"`
+		}{"tax-authorities", catalog})
 	case "items":
 		rows, err = referenceRows(e.App, tenant.Company.Id, "items", "deleted_at = ''", func(rec *core.Record) map[string]any {
 			return map[string]any{
@@ -236,6 +272,19 @@ func relationPublicIDForCompany(app core.App, companyID, collection, recordID st
 		return 0
 	}
 	return int64(rec.GetFloat("public_id"))
+}
+
+// relationNameForCompany projects a related row's name only when it belongs to
+// the same company.
+func relationNameForCompany(app core.App, companyID, collection, recordID string) string {
+	if app == nil || recordID == "" {
+		return ""
+	}
+	rec, err := app.FindRecordById(collection, recordID)
+	if err != nil || rec == nil || rec.GetString("company") != companyID {
+		return ""
+	}
+	return rec.GetString("name")
 }
 
 func rowSortKey(row map[string]any) string {

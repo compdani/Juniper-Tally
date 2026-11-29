@@ -947,6 +947,7 @@ func createItemCategory(txApp core.App, companyID, name string) (string, error) 
 	rec.Set("public_id", pubID)
 	rec.Set("company", companyID)
 	rec.Set("name", name)
+	rec.Set("is_active", true)
 	if err := txApp.Save(rec); err != nil {
 		return "", fmt.Errorf("create item category %q: %w", name, err)
 	}

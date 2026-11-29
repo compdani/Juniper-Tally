@@ -130,6 +130,14 @@ function makeFake(initial: AccountSummary[]) {
       accounts = accounts.map((entry) => (entry.id === id ? saved : entry))
       return clone(saved)
     }),
+    mergeAccount: vi.fn(async (_slug: string, id: number, targetId: number) => {
+      const survivor = accounts.find((entry) => entry.id === targetId)
+      if (!survivor) {
+        throw new AccountingApiError(404, 'missing')
+      }
+      accounts = accounts.filter((entry) => entry.id !== id)
+      return { survivor: clone(survivor), loser_id: id, moved: { 'invoice_lines.account': 2 } }
+    }),
     listJournals: vi.fn(async () => ({ items: [], next_before: null })),
     getJournal: vi.fn(async (_slug: string, id: number) => ({
       id,
@@ -321,6 +329,25 @@ describe('ChartOfAccountsView', () => {
     expect(locks.acquire).toHaveBeenLastCalledWith('acme', 'accounts', 'rec-acc-1', true)
     expect(wrapper.find('[data-testid="account-form"]').exists()).toBe(true)
     expect((wrapper.get('#account-code').element as HTMLInputElement).value).toBe('1000')
+  })
+
+  it('merges an account after an explicit confirmation', async () => {
+    const fake = makeFake([
+      account(1, '1200', 'Legacy receivable', { subtype: 'accounts_receivable' }),
+      account(2, '1100', 'Accounts receivable', { subtype: 'accounts_receivable' }),
+    ])
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+
+    await wrapper.get('[data-testid="account-row-1"] [data-testid="merge-account"]').trigger('click')
+    expect(wrapper.get('[data-testid="account-merge-dialog"]').text()).toContain('Legacy receivable')
+    await wrapper.get('[data-testid="account-merge-target"]').setValue('2')
+    await wrapper.get('[data-testid="account-merge-confirm"]').setValue(true)
+    await wrapper.get('[data-testid="submit-account-merge"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.api.mergeAccount).toHaveBeenCalledWith('acme', 1, 2)
+    expect(wrapper.find('[data-testid="account-row-1"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Account 1200 merged into 1100.')
   })
 
   it('keeps the form open and explains a 409 conflict', async () => {

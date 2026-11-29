@@ -1,3 +1,4 @@
+import '@/periodLockInstall'
 import { createApp } from 'vue'
 import { createWebHistory } from 'vue-router'
 import App from '@/App.vue'

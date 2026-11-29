@@ -72,7 +72,7 @@ function makeFake() {
       case 'item-categories':
         return {
           kind,
-          items: [{ id: 5, record_id: 'ic-5', name: 'Parts' }],
+          items: [{ id: 5, record_id: 'ic-5', name: 'Parts', parent_id: 0, parent_name: '', is_active: true }],
         }
       default:
         return { kind, items: [] }
@@ -264,12 +264,32 @@ describe('SettingsListsView', () => {
     })
   })
 
-  it('does not offer an edit that would duplicate a create-only item category', async () => {
+  it('edits an item category name, parent and active flag under a lease', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=item-categories')
+    const acquire = vi.fn(async () => ({ acquired: true, token: 't'.repeat(40), version: 'v1' }))
+    const { wrapper } = await mountView(
+      fake,
+      { acquire, heartbeat: vi.fn(async () => ({ status: 'held' })), release: vi.fn(async () => undefined) },
+      '/acme/settings/lists?tab=item-categories',
+    )
 
     expect(wrapper.get('[data-testid="list-table"]').text()).toContain('Parts')
-    expect(wrapper.find('[data-testid="list-edit-5"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="list-edit-5"]').trigger('click')
+    await flushPromises()
+    expect(acquire).toHaveBeenCalledWith('acme', 'item_categories', 'ic-5', false)
+    await wrapper.get('[data-testid="list-field-name"]').setValue('Hardware')
+    await wrapper.get('[data-testid="list-parent-category"]').setValue('0')
+    await wrapper.get('[data-testid="list-field-active"]').setValue(false)
+    await wrapper.get('[data-testid="list-editor"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.update).toHaveBeenCalledWith(
+      'acme',
+      'item-categories',
+      5,
+      { name: 'Hardware', parent_id: null, is_active: false },
+      { token: 't'.repeat(40), version: 'v1' },
+    )
   })
 
   it('surfaces the server error message', async () => {

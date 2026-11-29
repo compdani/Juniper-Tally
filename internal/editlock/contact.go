@@ -54,6 +54,9 @@ func contactRoleSections(rec *core.Record) []auth.Section {
 	if rec.GetBool("is_vendor") {
 		sections = append(sections, auth.SectionVendors)
 	}
+	if rec.GetBool("is_other_name") {
+		sections = append(sections, auth.SectionLists, auth.SectionSettings)
+	}
 	return sections
 }
 

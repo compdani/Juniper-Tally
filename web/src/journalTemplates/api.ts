@@ -71,8 +71,13 @@ export interface JournalTemplatesApi {
   list(slug: string): Promise<{ items: JournalTemplateSummary[] }>
   get(slug: string, id: number): Promise<JournalTemplateDetail>
   create(slug: string, payload: JournalTemplatePayload): Promise<JournalTemplateDetail>
-  update(slug: string, id: number, payload: JournalTemplatePayload): Promise<JournalTemplateDetail>
-  remove(slug: string, id: number): Promise<void>
+  update(
+    slug: string,
+    id: number,
+    payload: JournalTemplatePayload,
+    lease?: { token?: string; version?: string },
+  ): Promise<JournalTemplateDetail>
+  remove(slug: string, id: number, lease?: { token?: string; version?: string }): Promise<void>
   createDraft(
     slug: string,
     id: number,
@@ -104,7 +109,12 @@ export function createJournalTemplatesApi(
 ): JournalTemplatesApi {
   const baseURL = options.baseUrl ?? ''
 
-  async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  async function request<T>(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    lease?: { token?: string; version?: string },
+  ): Promise<T> {
     const headers = new Headers({ Accept: 'application/json' })
     const token = options.token ? options.token() : clientFor('staff').authStore.token || null
     if (token) {
@@ -112,6 +122,12 @@ export function createJournalTemplatesApi(
     }
     if (body !== undefined) {
       headers.set('Content-Type', 'application/json')
+    }
+    if (lease?.token) {
+      headers.set('X-Edit-Lock-Token', lease.token)
+    }
+    if (lease?.version) {
+      headers.set('X-Edit-Lock-Version', lease.version)
     }
     const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     const response = await fetchImpl(`${baseURL}${path}`, {
@@ -151,11 +167,11 @@ export function createJournalTemplatesApi(
     create(slug, payload) {
       return request(collection(slug), 'POST', payload)
     },
-    update(slug, id, payload) {
-      return request(`${collection(slug)}/${id}`, 'PUT', payload)
+    update(slug, id, payload, lease) {
+      return request(`${collection(slug)}/${id}`, 'PUT', payload, lease)
     },
-    async remove(slug, id) {
-      await request(`${collection(slug)}/${id}`, 'DELETE')
+    async remove(slug, id, lease) {
+      await request(`${collection(slug)}/${id}`, 'DELETE', undefined, lease)
     },
     createDraft(slug, id, payload, idempotencyKey) {
       const headers = new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' })
