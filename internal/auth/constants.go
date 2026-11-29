@@ -313,6 +313,8 @@ const (
 	EventPortalLinkEnrolled         = "portal_link_enrolled"
 	EventPortalLinkRevoked          = "portal_link_revoked"
 	EventPortalLinkReconciliation   = "portal_link_reconciliation"
+	EventEmployeePortalInfoUpdated  = "employee_portal_info_updated"
+	EventEmployeePortalLoggedOut    = "employee_portal_logged_out"
 )
 
 // Sentinel errors returned by auth services.

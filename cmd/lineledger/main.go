@@ -16,8 +16,10 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/backup"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/editlock"
+	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
 	"github.com/compdani/lineledger/internal/mcp"
@@ -51,6 +53,9 @@ func run() error {
 	journals := ledger.NewService(app, policy)
 	ops.RegisterOperatorCLI(app)
 	maintenance.RegisterCLI(app)
+	backupTrust := os.Getenv("LINELEDGER_BACKUP_TRUSTED_KEYS")
+	backupOperations := backup.NewOperations(app, policy, backupTrust)
+	registerBackupCLI(app, backupOperations, backupTrust)
 
 	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
@@ -65,7 +70,7 @@ func run() error {
 		SecurityWindow:         time.Duration(positiveEnvInt("SECURITY_ALERT_WINDOW_MINUTES")) * time.Minute,
 		FailedJobsWindow:       time.Duration(positiveEnvInt("OPS_FAILED_JOBS_WINDOW_MINUTES")) * time.Minute,
 	})
-	if err := maintenanceService.Bind(); err != nil {
+	if err := maintenanceService.Bind(backupOperations.Handlers()...); err != nil {
 		return err
 	}
 
@@ -101,6 +106,9 @@ func run() error {
 		if err := editlock.RegisterPrune(se.App); err != nil {
 			return fmt.Errorf("register edit lease cleanup: %w", err)
 		}
+		if err := (jobs.Schedule{Kind: backup.PruneKind}).Register(se.App); err != nil {
+			return fmt.Errorf("register tenant backup pruning: %w", err)
+		}
 		if err := scheduler.Register(se.App); err != nil {
 			return fmt.Errorf("register durable schedules: %w", err)
 		}
@@ -114,6 +122,7 @@ func run() error {
 		closeAssets = close
 
 		web.RegisterSessionRoutes(se.Router, policy)
+		backupDownload := web.RegisterBackupRoutes(se.Router, policy, backupOperations)
 		web.RegisterWorkspaceRoutes(se.Router, policy)
 		web.RegisterGlobalSearchRoute(se.Router, policy)
 		web.RegisterReminderRoutes(se.Router, policy)
@@ -180,7 +189,7 @@ func run() error {
 				"No built web assets found; serving APIs only.",
 				"webDir", webDir,
 			)
-		} else if err := web.RegisterSPA(se.Router, assets, stripeConnect); err != nil {
+		} else if err := web.RegisterSPA(se.Router, assets, stripeConnect, backupDownload); err != nil {
 			return fmt.Errorf("register SPA routes: %w", err)
 		}
 

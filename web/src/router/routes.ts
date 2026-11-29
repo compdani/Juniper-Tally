@@ -149,6 +149,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'companySetupTitle' },
   },
   {
+    path: '/companies/restore',
+    name: 'companies-restore',
+    component: () => import('@/views/CompanyRestoreView.vue'),
+    meta: { audience: 'staff', title: 'companiesRestoreTitle' },
+  },
+  {
     path: '/settings/companies/:company',
     name: 'companies-edit-legacy',
     redirect: (to) => ({
@@ -228,6 +234,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'staff-home',
     component: StaffHomeView,
     meta: { audience: 'staff', title: 'dashboard' },
+  },
+  {
+    path: '/:company/settings/backup-and-export',
+    name: 'settings-backup',
+    component: () => import('@/views/BackupExportView.vue'),
+    meta: { audience: 'staff', title: 'settingsBackupTitle' },
   },
   {
     path: '/:company/settings/company',
@@ -1132,6 +1144,27 @@ export const routes: RouteRecordRaw[] = [
     name: 'employee-home',
     component: PortalView,
     props: { audience: 'employee', login: false },
+    meta: { portal: 'employee', title: 'employeePortal' },
+  },
+  {
+    path: '/my-pay/:company/info',
+    name: 'employee-info',
+    component: PortalView,
+    props: { audience: 'employee', login: false, screen: 'info' },
+    meta: { portal: 'employee', title: 'employeePortal' },
+  },
+  {
+    path: '/my-pay/:company/time',
+    name: 'employee-time',
+    component: PortalView,
+    props: { audience: 'employee', login: false, screen: 'time' },
+    meta: { portal: 'employee', title: 'employeePortal' },
+  },
+  {
+    path: '/my-pay/:company/time-off',
+    name: 'employee-time-off',
+    component: PortalView,
+    props: { audience: 'employee', login: false, screen: 'time-off' },
     meta: { portal: 'employee', title: 'employeePortal' },
   },
   {

@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -21,8 +20,6 @@ const (
 	taxAgenciesPath = APIPrefix + "/companies/{slug}/tax-agencies"
 	taxCodesPath    = APIPrefix + "/companies/{slug}/tax-codes"
 	taxReturnsPath  = APIPrefix + "/companies/{slug}/tax-returns"
-
-	portalEmployeePayStubsPath = APIPrefix + "/portal/employee/{slug}/pay-stubs"
 )
 
 // RegisterTaxAndPortalRoutes mounts staff sales tax routes plus the
@@ -57,9 +54,7 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 		return voidTaxReturn(e, policy, service)
 	})
 	registerPortalRoutes(r, policy, paymentService)
-	r.GET(portalEmployeePayStubsPath, func(e *core.RequestEvent) error {
-		return portalEmployeePayStubs(e, policy)
-	})
+	registerEmployeePortalRoutes(r, policy, service)
 }
 
 func createTaxAgency(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
@@ -278,75 +273,6 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 	}
 	return e.JSON(http.StatusOK, struct {
 		Items []ledger.TaxReturnResult `json:"items"`
-	}{items})
-}
-
-type portalPayStub struct {
-	TaxWithheldCents        int64  `json:"tax_withheld_cents"`
-	EmployeeDeductionsCents int64  `json:"employee_deductions_cents"`
-	ID                      int64  `json:"id"`
-	PayRunID                int64  `json:"pay_run_id"`
-	PayRunNo                string `json:"pay_run_no"`
-	PeriodStart             string `json:"period_start"`
-	PeriodEnd               string `json:"period_end"`
-	PayDate                 string `json:"pay_date"`
-	Hours                   string `json:"hours"`
-	RegularPayCents         int64  `json:"regular_pay_cents"`
-	VacationPayCents        int64  `json:"vacation_pay_cents"`
-	GrossCents              int64  `json:"gross_cents"`
-	NetPayCents             int64  `json:"net_pay_cents"`
-}
-
-func portalEmployeePayStubs(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizePortal(e, policy, access.ActorEmployee)
-	if err != nil {
-		return err
-	}
-	contact, err := portalLinkedContact(e.App, tenant)
-	if err != nil {
-		return access.ToAPIError(e, err)
-	}
-	records, err := e.App.FindRecordsByFilter(
-		ledger.CollectionPayRunItems,
-		"company = {:company} && contact = {:contact}",
-		"public_id",
-		200,
-		0,
-		dbx.Params{"company": tenant.Company.Id, "contact": contact.Id},
-	)
-	if err != nil {
-		return e.InternalServerError("Couldn't load pay stubs.", err)
-	}
-	items := make([]portalPayStub, 0)
-	for _, rec := range records {
-		run, err := e.App.FindRecordById(ledger.CollectionPayRuns, rec.GetString("pay_run"))
-		if err != nil || run == nil || run.GetString("company") != tenant.Company.Id || run.GetString("status") != "posted" {
-			continue
-		}
-		items = append(items, portalPayStub{
-			TaxWithheldCents:        rec.GetInt64("tax_withheld_cents"),
-			EmployeeDeductionsCents: rec.GetInt64("employee_deductions_cents"),
-			ID:                      int64(rec.GetFloat("public_id")),
-			PayRunID:                int64(run.GetFloat("public_id")),
-			PayRunNo:                run.GetString("pay_run_no"),
-			PeriodStart:             run.GetString("period_start"),
-			PeriodEnd:               run.GetString("period_end"),
-			PayDate:                 run.GetString("pay_date"),
-			Hours:                   rec.GetString("hours"),
-			RegularPayCents:         int64(rec.GetFloat("regular_pay_cents")),
-			VacationPayCents:        int64(rec.GetFloat("vacation_pay_cents")),
-			GrossCents:              int64(rec.GetFloat("gross_cents")),
-			NetPayCents:             int64(rec.GetFloat("net_pay_cents")),
-		})
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].PayDate == items[j].PayDate {
-			return items[i].ID < items[j].ID
-		}
-		return items[i].PayDate < items[j].PayDate
-	})
-	return e.JSON(http.StatusOK, struct {
-		Items []portalPayStub `json:"items"`
 	}{items})
 }
 

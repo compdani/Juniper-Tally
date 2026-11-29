@@ -607,6 +607,11 @@ export interface PayrollApi {
     policyId: number,
     excludeId?: number,
   ): Promise<TimeOffBalanceProjection>
+  sendEmployeePortalInvite(
+    slug: string,
+    contactId: number,
+  ): Promise<EmployeePortalInviteResult>
+  payStubPDF(slug: string, payRunItemId: number): Promise<Blob>
   listTaxAgencies(slug: string): Promise<TaxAgencyListResponse>
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
@@ -619,6 +624,12 @@ export interface PayrollApi {
     payload: TaxReturnFilePayload,
   ): Promise<TaxReturnSummary>
   voidTaxReturn(slug: string, id: number): Promise<TaxReturnSummary>
+}
+
+export interface EmployeePortalInviteResult {
+  status: string
+  sent: boolean
+  email: string
 }
 
 export interface PayrollApiOptions {
@@ -704,6 +715,26 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
   function documentPath(slug: string, segment: string, id?: number): string {
     const base = `${companyBase(slug)}/${segment}`
     return id === undefined ? base : `${base}/${encodeURIComponent(String(id))}`
+  }
+
+  async function blob(path: string): Promise<Blob> {
+    const headers = new Headers({ Accept: 'application/pdf' })
+    const token = staffToken()
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseURL}${path}`, { method: 'GET', headers })
+    } catch {
+      throw new PayrollApiError(0, 'network')
+    }
+    if (!response.ok) {
+      const payload = await readPayload(response)
+      throw new PayrollApiError(response.status, errorMessage(payload, response.status), payload)
+    }
+    return response.blob()
   }
 
   return {
@@ -912,6 +943,20 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       }
       return request<TimeOffBalanceProjection>(
         `${companyBase(slug)}/payroll/time-off-requests/projection?${query.toString()}`,
+      )
+    },
+
+    sendEmployeePortalInvite(slug, contactId) {
+      return json<EmployeePortalInviteResult>(
+        `${companyBase(slug)}/payroll/employees/${encodeURIComponent(String(contactId))}/portal-invite`,
+        'POST',
+        {},
+      )
+    },
+
+    payStubPDF(slug, payRunItemId) {
+      return blob(
+        `${companyBase(slug)}/pay-runs/lines/${encodeURIComponent(String(payRunItemId))}/stub`,
       )
     },
 

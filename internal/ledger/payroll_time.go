@@ -30,6 +30,7 @@ const (
 
 	auditActionTimeEntryCreated  = "time_entry.created"
 	auditActionTimeEntryUpdated  = "time_entry.updated"
+	auditActionTimeEntryDeleted  = "time_entry.deleted"
 	auditActionTimeEntryApproved = "time_entry.approved"
 	auditActionTimeEntryRejected = "time_entry.rejected"
 	auditResourceTimeEntry       = "time_entry"

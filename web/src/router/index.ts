@@ -74,6 +74,7 @@ const COMPANY_ROUTES = new Set([
   'reports-trial-balance',
   'settings-currencies',
   'settings-company',
+  'settings-backup',
   'reminders',
   'donations',
   'donations-create',
@@ -114,6 +115,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
         // company.
         return me.companies.length > 0 ? { name: 'companies' } : true
       }
+      if (to.name === 'companies-restore') return true
       if (me.companies.length === 0) {
         // EnsureUserHasCompany: a staff user with no company lands on company
         // creation. The welcome and legal pages stay reachable.

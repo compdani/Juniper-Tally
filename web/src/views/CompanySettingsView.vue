@@ -755,6 +755,14 @@ onMounted(() => {
         {{ t('invoiceSettingsTitle') }}
       </RouterLink>
 
+      <RouterLink
+        v-if="settings && company?.role === 'owner'"
+        :to="`/${settings.slug}/settings/backup-and-export`"
+        class="ml-4 mt-2 inline-block text-sm underline"
+      >
+        {{ t('settingsBackupTitle') }}
+      </RouterLink>
+
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
       <Notice v-if="statusText" class="mt-4" kind="status" :message="statusText" />

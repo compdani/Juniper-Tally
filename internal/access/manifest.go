@@ -436,6 +436,7 @@ func Manifest() []CollectionPolicy {
 			AllowNativeFileDownloads:   false,
 			Rationale:                  "Staged QuickBooks export files are protected, tenant-isolated, and accessed only through Go routes.",
 		},
+		lockedBasePolicy("ll_backup_operations", "Tenant backup and restore state, archive paths and download capabilities are served by staff routes."),
 		lockedBasePolicy(CollectionAttachments, "Attachment metadata and protected file blobs are served only through section-checked staff routes."),
 		lockedBasePolicy("company_api_keys", "Tenant API key digests and grants stay server-controlled."),
 		lockedBasePolicy("mcp_write_proposals", "MCP proposal payloads, token digests, and results stay server-controlled."),

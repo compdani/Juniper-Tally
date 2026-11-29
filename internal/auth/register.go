@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -129,6 +131,24 @@ func registerOTPRequestHooks(app core.App) {
 		CollectionCustomerPortal,
 		CollectionEmployeePortal,
 	).BindFunc(func(e *core.RecordCreateOTPRequestEvent) error {
+		if e.Collection.Name != CollectionUsers {
+			// Laravel throttles portal link requests to five per email and client
+			// address per fifteen minutes. The submitted address is counted whether
+			// or not an account has it: a limit that only known addresses reach
+			// would tell a caller which addresses exist.
+			var form struct {
+				Email string `json:"email" form:"email"`
+			}
+			if err := e.BindBody(&form); err != nil {
+				return e.BadRequestError("Invalid sign-in request.", err)
+			}
+			allowed, retry := portalOTPRequests.allow(
+				portalOTPRateKey(fmt.Sprintf("%p|%s", app, e.Collection.Name), form.Email, e.RealIP()), time.Now())
+			if !allowed {
+				e.Response.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+				return e.TooManyRequestsError("Too many sign-in attempts. Try again later.", nil)
+			}
+		}
 		if e.Record == nil {
 			return e.Next()
 		}
@@ -890,6 +910,8 @@ type securityEventInput struct {
 	AttemptedEmail  string
 	Metadata        map[string]any
 	RecordedAt      time.Time
+	IPAddress       string
+	UserAgent       string
 }
 
 func recordSecurityEvent(app core.App, re *core.RequestEvent, in securityEventInput) {
@@ -924,6 +946,13 @@ func saveSecurityEvent(app core.App, re *core.RequestEvent, in securityEventInpu
 		rec.Set("ip_address", truncateString(re.RealIP(), 64))
 		if re.Request != nil {
 			rec.Set("user_agent", truncateString(re.Request.UserAgent(), 512))
+		}
+	} else {
+		if in.IPAddress != "" {
+			rec.Set("ip_address", truncateString(in.IPAddress, 64))
+		}
+		if in.UserAgent != "" {
+			rec.Set("user_agent", truncateString(in.UserAgent, 512))
 		}
 	}
 	if len(in.Metadata) > 0 {

@@ -109,6 +109,206 @@ export interface PortalPayStubListResponse {
   items: PortalPayStub[]
 }
 
+export interface EmployeePayStub extends PortalPayStub {
+  pay_frequency: string
+  status: string
+  employee_name: string
+  employee_no: string
+  job_title: string
+  hourly_rate_cents: number
+  vacation_accrued_cents: number
+  employer_contributions_cents: number
+  ytd_prior_gross_cents: number
+  ytd_prior_deductions_cents: number
+  ytd_prior_net_cents: number
+  ytd_gross_cents: number
+  ytd_deductions_cents: number
+  ytd_net_cents: number
+}
+
+export interface EmployeeBalance {
+  code: string
+  name: string
+  unit: 'hours' | 'dollars' | (string & {})
+  balance: number
+  balance_cents: number
+  balance_hours: number
+}
+
+export interface EmployeePortalCompany {
+  name: string
+  slug: string
+  currency_code: string
+}
+
+export interface EmployeePortalDashboard {
+  company: EmployeePortalCompany
+  employee_name: string
+  employee_no: string
+  job_title: string
+  email: string
+  today: string
+  pay_stubs: EmployeePayStub[]
+  ytd?: EmployeePayStub
+  balances: EmployeeBalance[]
+  team_calendar: boolean
+}
+
+export interface EmployeeInfo {
+  name: string
+  email: string
+  employee_no: string
+  job_title: string
+  billing_line1: string
+  billing_line2: string
+  billing_city: string
+  billing_region: string
+  billing_postal_code: string
+  billing_country: string
+  version: string
+}
+
+export interface EmployeeInfoPayload {
+  billing_line1: string
+  billing_line2: string
+  billing_city: string
+  billing_region: string
+  billing_postal_code: string
+  billing_country: string
+  version: string
+}
+
+export interface EmployeeTimeEntry {
+  id: number
+  contact_id: number
+  date_worked: string
+  hours: string
+  pay_code: string
+  pay_code_label: string
+  description: string
+  billable: boolean
+  customer_id?: number | null
+  item_id?: number | null
+  billable_rate_cents?: number | null
+  class_id?: number | null
+  location_id?: number | null
+  status: 'pending' | 'approved' | 'rejected' | (string & {})
+  pay_run_id?: number | null
+  invoice_id?: number | null
+  time_off_request_id?: number | null
+}
+
+export interface EmployeePayCode {
+  code: string
+  label: string
+}
+
+export interface EmployeeOption {
+  id: number
+  name: string
+  default_price_cents?: number
+}
+
+export interface EmployeeTimePage {
+  entries: EmployeeTimeEntry[]
+  pay_codes: Record<string, string>
+  pay_code_list: EmployeePayCode[]
+  customers: EmployeeOption[]
+  items: EmployeeOption[]
+  classes: EmployeeOption[]
+  today: string
+  lock_date: string
+  max_hours: number
+}
+
+export interface EmployeeTimeEntryPayload {
+  date_worked: string
+  hours: string
+  pay_code: string
+  description: string
+  billable: boolean
+  customer_id?: number | null
+  item_id?: number | null
+  class_id?: number | null
+}
+
+export interface EmployeeTimeHistoryItem {
+  sequence: number
+  action: string
+  label: string
+  actor: string
+  recorded_at: string
+  payload: {
+    from?: string
+    to?: string
+    changes?: Record<string, { from?: unknown; to?: unknown }>
+    attributes?: Record<string, unknown>
+  }
+}
+
+export interface EmployeeTimeOffPolicy {
+  id: number
+  name: string
+  code: string
+  unit: 'hours' | 'dollars' | (string & {})
+  is_default: boolean
+  balance: number
+  balance_cents: number
+  balance_hours: number
+}
+
+export interface EmployeeProjection {
+  current: number
+  pending: number
+  projected: number
+}
+
+export interface EmployeeTimeOffRequest {
+  id: number
+  contact_id: number
+  employee_name: string
+  time_off_policy_id: number
+  policy_name: string
+  start_date: string
+  end_date: string
+  hours_per_day: string
+  total_hours: string
+  employee_note: string
+  status: string
+  manager_decided_by_name: string
+  manager_decided_at: string
+  manager_note: string
+  decided_by_name: string
+  decided_at: string
+  decision_note: string
+}
+
+export interface EmployeeTeamAbsence {
+  id: number
+  employee_name: string
+  policy_name: string
+  start_date: string
+  end_date: string
+}
+
+export interface EmployeeTimeOffPage {
+  policies: EmployeeTimeOffPolicy[]
+  requests: EmployeeTimeOffRequest[]
+  projections: Record<string, EmployeeProjection>
+  team_calendar: boolean
+  team_absences: EmployeeTeamAbsence[]
+  today: string
+  month: string
+}
+
+export interface EmployeeTimeOffPayload {
+  time_off_policy_id: number
+  start_date: string
+  end_date: string
+  hours_per_day: string
+  note: string
+}
+
 export interface PortalApi {
   listCustomerInvoices(slug: string): Promise<PortalInvoiceListResponse>
   getCustomerInvoice(slug: string, id: number | string): Promise<PortalInvoiceDetail>
@@ -116,6 +316,19 @@ export interface PortalApi {
   customerInvoicePDF(slug: string, id: number | string): Promise<Blob>
   customerStatementPDF(slug: string, start: string, end: string): Promise<Blob>
   listEmployeePayStubs(slug: string): Promise<PortalPayStubListResponse>
+  employeeDashboard(slug: string): Promise<EmployeePortalDashboard>
+  employeeInfo(slug: string): Promise<EmployeeInfo>
+  updateEmployeeInfo(slug: string, payload: EmployeeInfoPayload): Promise<EmployeeInfo>
+  employeeTime(slug: string): Promise<EmployeeTimePage>
+  createEmployeeTime(slug: string, payload: EmployeeTimeEntryPayload): Promise<EmployeeTimeEntry>
+  updateEmployeeTime(slug: string, id: number | string, payload: EmployeeTimeEntryPayload): Promise<EmployeeTimeEntry>
+  deleteEmployeeTime(slug: string, id: number | string): Promise<void>
+  employeeTimeHistory(slug: string, id: number | string): Promise<{ items: EmployeeTimeHistoryItem[] }>
+  employeeTimeOff(slug: string, from?: string, to?: string): Promise<EmployeeTimeOffPage>
+  submitEmployeeTimeOff(slug: string, payload: EmployeeTimeOffPayload): Promise<EmployeeTimeOffRequest>
+  cancelEmployeeTimeOff(slug: string, id: number | string): Promise<EmployeeTimeOffRequest>
+  employeePayStubPDF(slug: string, id: number | string): Promise<Blob>
+  logoutEmployee(slug: string): Promise<void>
 }
 
 export interface PortalApiOptions {
@@ -163,7 +376,8 @@ export function createPortalApi(
   }
 
   function portalPath(kind: PortalAudience, slug: string, segment: string): string {
-    return `${API_PREFIX}/${kind}/${encodeURIComponent(slug)}/${segment}`
+    const base = `${API_PREFIX}/${kind}/${encodeURIComponent(slug)}`
+    return segment ? `${base}/${segment}` : base
   }
 
   async function request<T>(path: string): Promise<T> {
@@ -197,6 +411,32 @@ export function createPortalApi(
     return response.blob()
   }
 
+  async function requestJSON<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+    const values = headers('application/json')
+    if (body !== undefined) {
+      values.set('Content-Type', 'application/json')
+    }
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseURL}${path}`, {
+        method,
+        headers: values,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+    } catch {
+      throw new PortalApiError(0, 'network')
+    }
+    if (response.status === 204) {
+      return undefined as T
+    }
+    const payload = await readPayload(response)
+    if (!response.ok) {
+      throw new PortalApiError(response.status, errorMessage(payload, response.status), payload)
+    }
+    return payload as T
+  }
+
   return {
     listCustomerInvoices(slug) {
       return request<PortalInvoiceListResponse>(portalPath('customer', slug, 'invoices'))
@@ -227,6 +467,72 @@ export function createPortalApi(
       return request<PortalPayStubListResponse>(
         portalPath('employee', slug, 'pay-stubs'),
       )
+    },
+
+    employeeDashboard(slug) {
+      return request<EmployeePortalDashboard>(portalPath('employee', slug, ''))
+    },
+
+    employeeInfo(slug) {
+      return request<EmployeeInfo>(portalPath('employee', slug, 'info'))
+    },
+
+    updateEmployeeInfo(slug, payload) {
+      return requestJSON<EmployeeInfo>('PUT', portalPath('employee', slug, 'info'), payload)
+    },
+
+    employeeTime(slug) {
+      return request<EmployeeTimePage>(portalPath('employee', slug, 'time'))
+    },
+
+    createEmployeeTime(slug, payload) {
+      return requestJSON<EmployeeTimeEntry>('POST', portalPath('employee', slug, 'time'), payload)
+    },
+
+    updateEmployeeTime(slug, id, payload) {
+      return requestJSON<EmployeeTimeEntry>(
+        'PUT',
+        portalPath('employee', slug, `time/${encodeURIComponent(String(id))}`),
+        payload,
+      )
+    },
+
+    deleteEmployeeTime(slug, id) {
+      return requestJSON<void>('DELETE', portalPath('employee', slug, `time/${encodeURIComponent(String(id))}`))
+    },
+
+    employeeTimeHistory(slug, id) {
+      return request<{ items: EmployeeTimeHistoryItem[] }>(
+        portalPath('employee', slug, `time/${encodeURIComponent(String(id))}/history`),
+      )
+    },
+
+    employeeTimeOff(slug, from, to) {
+      const params = new URLSearchParams()
+      if (from) params.set('from', from)
+      if (to) params.set('to', to)
+      const query = params.toString()
+      return request<EmployeeTimeOffPage>(portalPath('employee', slug, `time-off${query ? `?${query}` : ''}`))
+    },
+
+    submitEmployeeTimeOff(slug, payload) {
+      return requestJSON<EmployeeTimeOffRequest>('POST', portalPath('employee', slug, 'time-off'), payload)
+    },
+
+    cancelEmployeeTimeOff(slug, id) {
+      return requestJSON<EmployeeTimeOffRequest>(
+        'POST',
+        portalPath('employee', slug, `time-off/${encodeURIComponent(String(id))}/cancel`),
+        {},
+      )
+    },
+
+    employeePayStubPDF(slug, id) {
+      return requestBlob(portalPath('employee', slug, `pay-stubs/${encodeURIComponent(String(id))}/pdf`))
+    },
+
+    logoutEmployee(slug) {
+      return requestJSON<void>('POST', portalPath('employee', slug, 'logout'), {})
     },
   }
 }

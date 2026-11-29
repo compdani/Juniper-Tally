@@ -173,3 +173,50 @@ describe('portal API client', () => {
     expect(calls[0].url).toBe(`${BASE}/customer/acme/statement`)
   })
 })
+
+describe('employee portal API client', () => {
+  it('uses the employee base path and JSON methods for self-service', async () => {
+    const { calls, fetchImpl } = installFetch(() => jsonResponse({ ok: true }))
+    const api = createPortalApi('employee', { fetchImpl, token: () => 'employee-token' })
+
+    await api.employeeDashboard('acme')
+    await api.updateEmployeeInfo('acme', {
+      billing_line1: '1 Main',
+      billing_line2: '',
+      billing_city: 'Austin',
+      billing_region: 'TX',
+      billing_postal_code: '78701',
+      billing_country: 'US',
+      version: 'v1',
+    })
+    await api.createEmployeeTime('acme', {
+      date_worked: '2026-03-09',
+      hours: '8',
+      pay_code: 'regular',
+      description: '',
+      billable: false,
+    })
+    await api.employeeTimeHistory('acme', 21)
+    await api.submitEmployeeTimeOff('acme', {
+      time_off_policy_id: 5,
+      start_date: '2026-03-23',
+      end_date: '2026-03-24',
+      hours_per_day: '8',
+      note: '',
+    })
+    await api.cancelEmployeeTimeOff('acme', 31)
+    await api.logoutEmployee('acme')
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      `GET ${BASE}/employee/acme`,
+      `PUT ${BASE}/employee/acme/info`,
+      `POST ${BASE}/employee/acme/time`,
+      `GET ${BASE}/employee/acme/time/21/history`,
+      `POST ${BASE}/employee/acme/time-off`,
+      `POST ${BASE}/employee/acme/time-off/31/cancel`,
+      `POST ${BASE}/employee/acme/logout`,
+    ])
+    expect(calls[0].headers.get('Authorization')).toBe('Bearer employee-token')
+    expect(calls[1].headers.get('Content-Type')).toBe('application/json')
+  })
+})

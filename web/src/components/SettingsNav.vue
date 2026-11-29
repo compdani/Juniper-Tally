@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
@@ -16,6 +18,10 @@ const personal = [
 ] as const
 
 const companySlug = () => (typeof route.params.company === 'string' ? route.params.company : '')
+const canBackUp = () => {
+  const me = cachedMe('staff')
+  return !!me && companyBySlug(me, companySlug())?.role === 'owner'
+}
 </script>
 
 <template>
@@ -49,6 +55,11 @@ const companySlug = () => (typeof route.params.company === 'string' ? route.para
         :class="route.name === 'settings-payroll' ? 'font-semibold text-primary' : 'text-muted-foreground'"
       >
         {{ t('payrollSettingsTitle') }}
+      </RouterLink>
+      <RouterLink v-if="canBackUp()" :to="`/${companySlug()}/settings/backup-and-export`"
+        class="underline-offset-2 hover:underline"
+        :class="route.name === 'settings-backup' ? 'font-semibold text-primary' : 'text-muted-foreground'">
+        {{ t('settingsBackupTitle') }}
       </RouterLink>
     </template>
   </nav>

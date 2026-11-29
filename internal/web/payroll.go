@@ -19,6 +19,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	registerPayrollRecurringRoutes(r, policy, service, base)
 	registerPayrollProfileReadRoutes(r, policy, base)
 	registerPayrollTimeRoutes(r, policy, service, base)
+	registerEmployeePortalStaffRoutes(r, policy, service)
 
 	r.POST(base+"/profiles", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)

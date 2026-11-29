@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { formatCents } from '@/accounting/api'
 import { browserStorage, clientFor } from '@/auth/clients'
 import { isCompanySlug, OTP_LENGTH, type PortalAudience } from '@/auth/constants'
 import { companyBySlug, portalDecision, portalPath } from '@/auth/me'
@@ -21,11 +20,11 @@ import AuthLayout from '@/components/AuthLayout.vue'
 import Notice from '@/components/Notice.vue'
 import { formatRemaining } from '@/format'
 import { failureMessageKey } from '@/i18n/failure'
-import {
-  createPortalApi,
-  type PortalApi,
-  type PortalPayStub,
-} from '@/portal/api'
+import { createPortalApi, type PortalApi } from '@/portal/api'
+import EmployeeInfoView from '@/portal/EmployeeInfoView.vue'
+import EmployeePortalDashboard from '@/portal/EmployeePortalDashboard.vue'
+import EmployeeTimeOffView from '@/portal/EmployeeTimeOffView.vue'
+import EmployeeTimeView from '@/portal/EmployeeTimeView.vue'
 import PortalDashboard from '@/portal/PortalDashboard.vue'
 import PortalInvoiceView from '@/portal/PortalInvoiceView.vue'
 import PortalPay from '@/portal/PortalPay.vue'
@@ -34,8 +33,8 @@ import PortalStatementView from '@/portal/PortalStatementView.vue'
 const props = defineProps<{
   audience: PortalAudience
   login: boolean
-  /** Customer portal screen mounted by the router; unused for employees. */
-  screen?: 'dashboard' | 'invoice' | 'statement' | 'pay'
+  /** Screen mounted by the router for the customer or employee portal. */
+  screen?: 'dashboard' | 'invoice' | 'statement' | 'pay' | 'info' | 'time' | 'time-off'
   api?: PortalApi
 }>()
 
@@ -53,12 +52,8 @@ const challenge = ref<PortalChallenge | null>(null)
 const me = ref<Me | null>(null)
 const now = ref(Date.now())
 const codeInput = ref<HTMLInputElement | null>(null)
-const payStubs = ref<PortalPayStub[]>([])
-const selfServiceLoading = ref(false)
-const selfServiceError = ref('')
 let timer = 0
 let generation = 0
-let selfServiceGeneration = 0
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const title = computed(() => (props.audience === 'customer' ? t('customerPortal') : t('employeePortal')))
@@ -73,44 +68,12 @@ watch(() => [route.fullPath, props.audience, props.login], () => {
 }, { immediate: true })
 
 watch(mode, async (value) => {
-  if (value === 'home') {
-    if (props.audience === 'employee') {
-      void loadSelfService()
-    }
-    return
-  }
   if (value !== 'code') {
     return
   }
   await nextTick()
   codeInput.value?.focus()
 })
-
-async function loadSelfService(): Promise<void> {
-  const current = ++selfServiceGeneration
-  payStubs.value = []
-  selfServiceError.value = ''
-  if (!slug.value) {
-    selfServiceLoading.value = false
-    return
-  }
-  selfServiceLoading.value = true
-  try {
-    const api = props.api ?? createPortalApi(props.audience)
-    const page = await api.listEmployeePayStubs(slug.value)
-    if (current === selfServiceGeneration) {
-      payStubs.value = page.items
-    }
-  } catch {
-    if (current === selfServiceGeneration) {
-      selfServiceError.value = t('portalSelfServiceError')
-    }
-  } finally {
-    if (current === selfServiceGeneration) {
-      selfServiceLoading.value = false
-    }
-  }
-}
 
 async function load(): Promise<void> {
   const current = ++generation
@@ -270,7 +233,14 @@ function stay(): void {
   }
 }
 
-function onSignOut(): void {
+async function onSignOut(): Promise<void> {
+  if (props.audience === 'employee' && slug.value) {
+    try {
+      await (props.api ?? createPortalApi('employee')).logoutEmployee(slug.value)
+    } catch {
+      // The local token is cleared even when the server call is offline.
+    }
+  }
   signOut(props.audience)
   clearActivePortalCompany(browserStorage(), props.audience)
   me.value = null
@@ -319,7 +289,6 @@ function failureCode(err: unknown): string {
 
 onBeforeUnmount(() => {
   generation++
-  selfServiceGeneration++
   stopTimer()
 })
 </script>
@@ -431,86 +400,26 @@ onBeforeUnmount(() => {
           :api="props.api"
         />
 
-        <section
-          v-else-if="audience === 'employee'"
-          class="mt-8"
-          data-testid="portal-pay-stubs"
-        >
-          <h2 class="text-lg font-semibold">{{ t('portalPayStubsHeading') }}</h2>
-          <p
-            v-if="selfServiceLoading"
-            class="mt-3 text-sm text-muted-foreground"
-            data-testid="portal-pay-stubs-loading"
-          >
-            {{ t('portalSelfServiceLoading') }}
-          </p>
-          <template v-else>
-            <p
-              v-if="selfServiceError"
-              class="mt-3 rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm"
-              role="alert"
-              data-testid="portal-pay-stubs-error"
-            >
-              {{ selfServiceError }}
-            </p>
-            <p
-              v-else-if="!payStubs.length"
-              class="mt-3 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
-              data-testid="portal-pay-stubs-empty"
-            >
-              {{ t('portalPayStubsEmpty') }}
-            </p>
-            <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-              <table class="w-full text-left text-sm" data-testid="portal-pay-stubs-table">
-                <thead class="bg-muted">
-                  <tr>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColPayRun') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColPeriod') }}</th>
-                    <th class="px-3 py-2 font-medium">{{ t('portalColPayDate') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColRegularPay') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColVacationPay') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColGross') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('payrollColTaxWithheld') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
-                    <th class="px-3 py-2 text-right font-medium">{{ t('portalColNetPay') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="stub in payStubs"
-                    :key="stub.id"
-                    class="border-t border-border align-top"
-                    :data-testid="`portal-pay-stub-row-${stub.id}`"
-                  >
-                    <td class="px-3 py-2 font-medium">{{ stub.pay_run_no }}</td>
-                    <td class="px-3 py-2">{{ stub.period_start }} – {{ stub.period_end }}</td>
-                    <td class="px-3 py-2">{{ stub.pay_date }}</td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">{{ stub.hours }}</td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.regular_pay_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.vacation_pay_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.gross_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.tax_withheld_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.employee_deductions_cents) }}
-                    </td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums">
-                      {{ formatCents(stub.net_pay_cents) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </section>
+        <EmployeePortalDashboard
+          v-else-if="audience === 'employee' && (screen ?? 'dashboard') === 'dashboard'"
+          :slug="slug"
+          :api="props.api"
+        />
+        <EmployeeInfoView
+          v-else-if="audience === 'employee' && screen === 'info'"
+          :slug="slug"
+          :api="props.api"
+        />
+        <EmployeeTimeView
+          v-else-if="audience === 'employee' && screen === 'time'"
+          :slug="slug"
+          :api="props.api"
+        />
+        <EmployeeTimeOffView
+          v-else-if="audience === 'employee' && screen === 'time-off'"
+          :slug="slug"
+          :api="props.api"
+        />
       </div>
     </main>
   </div>

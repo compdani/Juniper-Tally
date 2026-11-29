@@ -247,6 +247,20 @@ async function voidRun(item: PayRunSummary): Promise<void> {
   })
 }
 
+async function downloadPayStub(item: PayRunItemResult): Promise<void> {
+  const detail = run.value
+  if (!detail) return
+  await perform(async () => {
+    const blob = await api.payStubPDF(slug.value, item.id)
+    const objectURL = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectURL
+    link.download = `pay-statement-${detail.pay_run_no}-${item.contact_id}.pdf`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(objectURL), 0)
+  })
+}
+
 async function voidCheque(cheque: PayrollChequeSummary): Promise<void> {
   await perform(async () => {
     await api.voidPayrollCheque(slug.value, cheque.id)
@@ -1112,6 +1126,7 @@ async function recalculate(): Promise<void> {
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColTaxWithheld') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColNet') }}</th>
+                <th class="px-3 py-2" />
               </tr>
             </thead>
             <tbody>
@@ -1140,6 +1155,17 @@ async function recalculate(): Promise<void> {
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
                   {{ formatCents(item.net_pay_cents) }}
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <button
+                    v-if="run.status !== 'draft' && run.status !== 'voided'"
+                    type="button"
+                    class="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium"
+                    :data-testid="`pay-stub-preview-${item.id}`"
+                    @click="downloadPayStub(item)"
+                  >
+                    {{ t('payrollPayStub') }}
+                  </button>
                 </td>
               </tr>
             </tbody>

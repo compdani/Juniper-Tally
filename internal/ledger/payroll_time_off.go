@@ -24,8 +24,9 @@ const (
 	// TimeOffAwaitingOutboxKind notifies payroll users that step one accepted
 	// an absence and step two is theirs. TimeOffDecidedOutboxKind notifies the
 	// employee of the final decision.
-	TimeOffAwaitingOutboxKind = "payroll.time_off_awaiting_confirmation"
-	TimeOffDecidedOutboxKind  = "payroll.time_off_decided"
+	TimeOffAwaitingOutboxKind  = "payroll.time_off_awaiting_confirmation"
+	TimeOffDecidedOutboxKind   = "payroll.time_off_decided"
+	TimeOffSubmittedOutboxKind = "payroll.time_off_submitted"
 )
 
 // TimeOffNoticePayload identifies the request a queued notice was built for.
@@ -35,6 +36,10 @@ type TimeOffNoticePayload struct {
 	RequestID string `json:"request_id"`
 	UserID    string `json:"user_id,omitempty"`
 	Status    string `json:"status,omitempty"`
+	// Designated marks the employee's chosen approver, who receives the
+	// submission even without the Payroll section (Laravel sends to the
+	// designated approver when they are still a company member).
+	Designated bool `json:"designated,omitempty"`
 }
 
 const (
@@ -106,6 +111,60 @@ func enqueueTimeOffDecided(txApp core.App, tenant *access.AuthorizedTenant, requ
 		Payload:   TimeOffNoticePayload{RequestID: request.Id, Status: request.GetString("status")},
 	})
 	return err
+}
+
+// enqueueTimeOffSubmitted queues the employee's submission notice to the
+// designated approver, or to every active Payroll-section member when none is
+// set. It runs inside the submission transaction and dedupes per request and
+// recipient; each recipient is rechecked when the outbox delivers.
+func enqueueTimeOffSubmitted(txApp core.App, tenant *access.AuthorizedTenant, request, profile *core.Record) error {
+	var recipients []*core.Record
+	designated := ""
+	if profile != nil {
+		designated = strings.TrimSpace(profile.GetString("approver"))
+	}
+	if designated != "" {
+		user, err := txApp.FindRecordById(auth.CollectionUsers, designated)
+		if err == nil && auth.IsStaffEligible(user) {
+			membership, findErr := auth.FindActiveMembership(txApp, tenant.Company.Id, user.Id)
+			if findErr == nil && membership != nil {
+				recipients = append(recipients, user)
+			}
+		}
+	}
+	if len(recipients) == 0 {
+		memberships, err := txApp.FindRecordsByFilter(auth.CollectionCompanyMembers,
+			"company = {:company} && active = true && revoked_at = ''", "", 0, 0,
+			dbx.Params{"company": tenant.Company.Id})
+		if err != nil {
+			return err
+		}
+		for _, membership := range memberships {
+			if !auth.CanAccessSection(membership, auth.SectionPayroll) {
+				continue
+			}
+			user, err := txApp.FindRecordById(auth.CollectionUsers, membership.GetString("user"))
+			if err != nil || !auth.IsStaffEligible(user) {
+				continue
+			}
+			recipients = append(recipients, user)
+		}
+	}
+	for _, user := range recipients {
+		if _, err := jobs.Enqueue(txApp, jobs.Outbox, jobs.Intent{
+			CompanyID: tenant.Company.Id,
+			Kind:      TimeOffSubmittedOutboxKind,
+			DedupeKey: "time-off-submitted:" + request.Id + ":" + user.Id,
+			Payload: TimeOffNoticePayload{
+				RequestID:  request.Id,
+				UserID:     user.Id,
+				Designated: designated != "" && user.Id == designated,
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TimeOffRequestResult is one stored request with display names.

@@ -281,11 +281,11 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 	})
 	employeeA := saveJournalRouteRecord(t, app, "contacts", map[string]any{
 		"company": company.Id, "public_id": 601, "display_name": "Employee A",
-		"is_employee": true, "is_active": true,
+		"email": "emp.a@example.test", "is_employee": true, "is_active": true,
 	})
 	employeeB := saveJournalRouteRecord(t, app, "contacts", map[string]any{
 		"company": company.Id, "public_id": 602, "display_name": "Employee B",
-		"is_employee": true, "is_active": true,
+		"email": "emp.b@example.test", "is_employee": true, "is_active": true,
 	})
 	for _, invoice := range []map[string]any{
 		{"public_id": 7101, "invoice_no": "INV-MINE", "contact": customerA.Id, "status": "posted", "total_cents": 11111, "tax_cents": 500},
@@ -332,7 +332,7 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 
 	customerAToken := enrollPortalToken(t, app, auth.AudienceCustomer, company.Id, customerA.Id, "cust.a@example.test", "Customer A", staff.Id)
 	customerBToken := enrollPortalToken(t, app, auth.AudienceCustomer, company.Id, strconv.FormatInt(502, 10), "cust.b@example.test", "Customer B", staff.Id)
-	employeeToken := enrollPortalToken(t, app, auth.AudienceEmployee, company.Id, employeeA.Id, "emp.a@example.test", "Employee A", staff.Id)
+	employeeToken := enrollPortalToken(t, app, auth.AudienceEmployee, company.Id, strconv.FormatInt(601, 10), "emp.a@example.test", "Employee A", staff.Id)
 	unlinkedToken := unlinkedPortalToken(t, app)
 
 	const invoices = web.APIPrefix + "/portal/customer/portal-co/invoices"

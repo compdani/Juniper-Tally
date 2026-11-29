@@ -62,7 +62,9 @@ func newPortalTestEnv(t *testing.T) *portalTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	web.RegisterTaxAndPortalRoutes(router, policy, ledger.NewService(app, policy))
+	service := ledger.NewService(app, policy)
+	web.RegisterPayrollRoutes(router, policy, service)
+	web.RegisterTaxAndPortalRoutes(router, policy, service)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)

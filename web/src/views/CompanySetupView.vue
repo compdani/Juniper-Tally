@@ -47,7 +47,7 @@ const form = reactive({
   fiscalMonth: 1,
   timezone: '',
   basis: 'accrual' as AccountingBasis,
-  startMode: 'fresh' as StartMode,
+  startMode: 'fresh' as StartMode | 'restore-backup',
   importMode: 'opening_balance' as ImportMode,
   startDate: todayDateString(),
   organizationType: 'sole_proprietorship',
@@ -291,6 +291,10 @@ async function next(): Promise<void> {
   } else if (step.value === 3) {
     if (!validateStepThree()) return
   } else if (step.value === 6) {
+    if (form.startMode === 'restore-backup') {
+      await router.push('/companies/restore')
+      return
+    }
     if (form.startMode === 'import') {
       await submit()
       return
@@ -313,7 +317,7 @@ function payload() {
     fiscal_year_start_month: form.fiscalMonth,
     timezone: form.timezone,
     accounting_basis: form.basis,
-    start_mode: form.startMode,
+    start_mode: form.startMode === 'import' ? 'import' as const : 'fresh' as const,
     ...(form.startMode === 'fresh'
       ? { start_date: form.startDate }
       : { import_mode: form.importMode }),
@@ -550,13 +554,17 @@ onMounted(async () => {
                 <span class="block text-muted-foreground">{{ t('companySetupStartImportHint') }}</span>
               </span>
             </label>
+            <label class="flex items-start gap-2 text-sm">
+              <input v-model="form.startMode" data-testid="start-mode-restore" type="radio" value="restore-backup" class="mt-1" />
+              <span class="font-medium">{{ t('companiesRestoreTitle') }}</span>
+            </label>
           </fieldset>
           <label v-if="form.startMode === 'fresh'" class="block text-sm">
             {{ t('companySetupStartDate') }}
             <input v-model="form.startDate" data-testid="start-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupStartDateHint') }}</span>
           </label>
-          <fieldset v-else class="space-y-3">
+          <fieldset v-else-if="form.startMode === 'import'" class="space-y-3">
             <legend class="text-sm font-medium">{{ t('companySetupImportWhat') }}</legend>
             <label class="flex items-start gap-2 text-sm">
               <input v-model="form.importMode" data-testid="import-mode-opening" type="radio" value="opening_balance" class="mt-1" />
@@ -623,7 +631,7 @@ onMounted(async () => {
             :disabled="loading || chartLoading"
             @click="next"
           >
-            {{ step === 6 && form.startMode === 'import' ? t('companySetupBeginImport') : t('companySetupContinue') }}
+            {{ step === 6 && form.startMode === 'restore-backup' ? t('companiesRestoreTitle') : step === 6 && form.startMode === 'import' ? t('companySetupBeginImport') : t('companySetupContinue') }}
           </button>
           <button
             v-else

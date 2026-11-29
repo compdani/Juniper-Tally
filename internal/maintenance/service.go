@@ -74,7 +74,7 @@ func New(app core.App, config Settings) *Service {
 	return &Service{app: app, Settings: config, reportAccess: policy, reportEngine: reporting.NewEngine(policy, reporting.StaffBuilders(policy))}
 }
 
-func (s *Service) Bind() error {
+func (s *Service) Bind(additional ...jobs.Handler) error {
 	s.app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		for _, schedule := range []jobs.Schedule{
 			{Kind: RatesFetchKind, Hour: 6},
@@ -93,7 +93,7 @@ func (s *Service) Bind() error {
 		}
 		return e.Next()
 	})
-	return jobs.Bind(s.app, 2,
+	handlers := []jobs.Handler{
 		jobs.Handler{Queue: jobs.Job, Kind: stripe.ApplyKind, Run: s.applyStripeEvent},
 		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.BrokenMailKind, Run: s.sendStripeBroken},
 		jobs.Handler{Queue: jobs.Outbox, Kind: stripe.ReceiptMailKind, Run: s.sendStripeReceipt},
@@ -112,12 +112,14 @@ func (s *Service) Bind() error {
 		jobs.Handler{Queue: jobs.Outbox, Kind: OperatorMailKind, Run: s.sendAlert},
 		jobs.Handler{Queue: jobs.Outbox, Kind: ReminderEmailKind, Run: s.sendReminder},
 		jobs.Handler{Queue: jobs.Outbox, Kind: InvoiceEmailKind, Run: s.sendRecurringInvoice},
+		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffSubmittedOutboxKind, Run: s.sendTimeOffSubmitted},
 		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffAwaitingOutboxKind, Run: s.sendTimeOffAwaitingConfirmation},
 		jobs.Handler{Queue: jobs.Outbox, Kind: ledger.TimeOffDecidedOutboxKind, Run: s.sendTimeOffDecided},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
 		jobs.Handler{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
 		jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},
-	)
+	}
+	return jobs.Bind(s.app, 2, append(handlers, additional...)...)
 }
 
 func (s *Service) RegisterRoutes(r *router.Router[*core.RequestEvent]) {

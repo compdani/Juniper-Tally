@@ -142,6 +142,7 @@ async function mountView(api: CompanyApi, path = '/welcome') {
       { path: '/welcome', name: 'welcome', component: CompanySetupView },
       { path: '/companies/new', name: 'companies-new', component: CompanySetupView },
       { path: '/companies', name: 'companies', component: { template: '<div />' } },
+      { path: '/companies/restore', name: 'companies-restore', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
       { path: '/:company/import-from-quickbooks', name: 'quickbooks-import', component: { template: '<div />' } },
     ],
@@ -246,6 +247,21 @@ describe('CompanySetupView', () => {
     }))
     expect(fake.createCompany.mock.calls[0]?.[0]).not.toHaveProperty('selected_accounts')
     expect(router.currentRoute.value.fullPath).toBe('/import-ready-co/import-from-quickbooks?mode=full_history')
+  })
+
+  it('opens restore from step six without creating a company', async () => {
+    staff([])
+    const fake = makeApi()
+    const { wrapper, router } = await mountView(fake.api)
+    await toStepThree(wrapper)
+    for (let step = 3; step < 6; step++) {
+      await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    }
+    await wrapper.get('[data-testid="start-mode-restore"]').setValue(true)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/companies/restore')
+    expect(fake.createCompany).not.toHaveBeenCalled()
   })
 
   it('copies from an authorized source and hides the industry list', async () => {

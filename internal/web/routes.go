@@ -39,7 +39,7 @@ func RegisterHealthRoutes(r *router.Router[*core.RequestEvent], liveness, readin
 // RegisterSPA mounts the strict SPA handler as the router's GET catch-all. It
 // must be called after the application has confirmed that built assets exist.
 // Native PocketBase routes remain more specific and therefore still win.
-func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS, stripeConnect ...func(*core.RequestEvent) error) error {
+func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS, companyActions ...func(*core.RequestEvent) error) error {
 	handler, err := NewSPAHandler(fsys)
 	if err != nil {
 		return err
@@ -72,9 +72,19 @@ func RegisterSPA(r *router.Router[*core.RequestEvent], fsys fs.FS, stripeConnect
 		// /_/ asset route in ServeMux. Dispatch this legacy URL inside the
 		// existing fallback, after native routes have already matched.
 		slug, rest, _ := strings.Cut(strings.TrimPrefix(e.Request.URL.Path, "/"), "/")
-		if len(stripeConnect) != 0 && slug != "" && !isAPIPath(slug) && !isOperatorPath(slug) && rest == "settings/stripe/connect" {
+		if slug != "" && !isAPIPath(slug) && !isOperatorPath(slug) {
 			e.Request.SetPathValue("slug", slug)
-			return stripeConnect[0](e)
+			if len(companyActions) > 0 && companyActions[0] != nil && rest == "settings/stripe/connect" {
+				return companyActions[0](e)
+			}
+			if len(companyActions) > 1 && companyActions[1] != nil {
+				afterPrefix, found := strings.CutPrefix(rest, "settings/backup-and-export/")
+				id, trailing, slash := strings.Cut(afterPrefix, "/")
+				if found && slash && id != "" && trailing == "download" {
+					e.Request.SetPathValue("id", id)
+					return companyActions[1](e)
+				}
+			}
 		}
 		handler.ServeHTTP(e.Response, e.Request)
 		return nil

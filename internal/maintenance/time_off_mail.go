@@ -18,6 +18,70 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+// sendTimeOffSubmitted delivers the employee's submission notice to the
+// designated approver (or a Payroll-section member). The recipient is rechecked
+// at send time: an inactive or revoked member, a lost Payroll section on a
+// fallback recipient, a no-longer-pending request or an inactive company gets
+// nothing.
+func (s *Service) sendTimeOffSubmitted(ctx context.Context, lease *jobs.Lease) error {
+	work := lease.Work()
+	var payload ledger.TimeOffNoticePayload
+	if err := json.Unmarshal(work.Payload, &payload); err != nil || payload.RequestID == "" || payload.UserID == "" {
+		return jobs.ErrPermanent
+	}
+	company, err := s.app.FindRecordById(auth.CollectionCompanies, work.CompanyID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return jobs.ErrCancelled
+	}
+	if err != nil {
+		return err
+	}
+	if !auth.IsCompanyActive(company) {
+		return jobs.ErrCancelled
+	}
+	user, err := s.app.FindRecordById(auth.CollectionUsers, payload.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return jobs.ErrCancelled
+	}
+	if err != nil {
+		return err
+	}
+	if !auth.IsStaffEligible(user) {
+		return jobs.ErrCancelled
+	}
+	membership, err := auth.FindActiveMembership(s.app, company.Id, user.Id)
+	if err != nil {
+		if errors.Is(err, auth.ErrMembershipNotFound) || errors.Is(err, auth.ErrIneligibleAccount) || errors.Is(err, auth.ErrCompanyInactive) {
+			return jobs.ErrCancelled
+		}
+		return err
+	}
+	if !payload.Designated && !auth.CanAccessSection(membership, auth.SectionPayroll) {
+		return jobs.ErrCancelled
+	}
+	recipient := strings.TrimSpace(user.Email())
+	if recipient == "" {
+		return jobs.ErrCancelled
+	}
+	request, employee, policy, _, err := s.timeOffNoticeData(company, payload.RequestID)
+	if err != nil {
+		return err
+	}
+	if request.GetString("status") != "pending" {
+		return jobs.ErrCancelled
+	}
+	hours := payrollHours(request.GetString("total_hours"))
+	subject := employee.GetString("display_name") + " requested time off"
+	text := employee.GetString("display_name") + " requested " + hours + " hours of " + policy.GetString("name") +
+		" from " + request.GetString("start_date") + " to " + request.GetString("end_date") + "."
+	if note := strings.TrimSpace(request.GetString("employee_note")); note != "" {
+		text += "\n\nNote: \"" + note + "\""
+	}
+	text += "\n\nReview the request: " + strings.TrimRight(s.app.Settings().Meta.AppURL, "/") + "/" +
+		url.PathEscape(company.GetString("slug")) + "/time-off-requests"
+	return s.deliverMail(ctx, lease, mailDelivery{To: []string{recipient}, Subject: subject, Text: text}, nil)
+}
+
 // sendTimeOffAwaitingConfirmation delivers the step-one payroll notice. The
 // recipient is rechecked at send time: an inactive or revoked member, or one
 // who lost the Payroll section after the manager decided, gets nothing.

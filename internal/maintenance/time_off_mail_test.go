@@ -223,6 +223,98 @@ func TestTimeOffNoticesCancelForRevokedInactiveOrPayrolllessRecipients(t *testin
 	}
 }
 
+func TestTimeOffSubmittedNoticeCancelsWhenNotPendingOrRecipientLost(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(t *testing.T, f *timeOffMailFixture)
+	}{
+		{"request no longer pending", func(t *testing.T, f *timeOffMailFixture) {
+			f.request.Set("status", "cancelled")
+			if err := f.app.Save(f.request); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"revoked membership", func(t *testing.T, f *timeOffMailFixture) {
+			membership, err := f.app.FindFirstRecordByFilter(auth.CollectionCompanyMembers,
+				"company = {:company} && user = {:user}", dbx.Params{"company": f.company.Id, "user": f.user.Id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			membership.Set("revoked_at", time.Now().UTC())
+			if err := f.app.Save(membership); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"inactive user", func(t *testing.T, f *timeOffMailFixture) {
+			f.user.Set("active", false)
+			if err := f.app.Save(f.user); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newTimeOffMailFixture(t)
+			f.request.Set("status", "pending")
+			if err := f.app.Save(f.request); err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(t, f)
+			id := enqueueTimeOffMail(t, f, ledger.TimeOffSubmittedOutboxKind,
+				"submitted:"+f.request.Id+":"+f.user.Id,
+				ledger.TimeOffNoticePayload{RequestID: f.request.Id, UserID: f.user.Id, Designated: true})
+			runTimeOffMailWorker(t, f)
+			row := waitTimeOffOutboxState(t, f.app, id, "cancelled")
+			if row.GetString("delivery_receipt") != "" {
+				t.Fatalf("cancelled notice recorded a delivery: %q", row.GetString("delivery_receipt"))
+			}
+		})
+	}
+}
+
+func TestTimeOffSubmittedNoticeUsesLaravelText(t *testing.T) {
+	f := newTimeOffMailFixture(t)
+	f.request.Set("status", "pending")
+	f.request.Set("employee_note", "Family trip")
+	if err := f.app.Save(f.request); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	host, port, _ := net.SplitHostPort(listener.Addr().String())
+	portN, _ := strconv.Atoi(port)
+	f.app.Settings().SMTP.Enabled = true
+	f.app.Settings().SMTP.Host = host
+	f.app.Settings().SMTP.Port = portN
+	f.app.Settings().Meta.SenderAddress = "sender@example.test"
+	f.app.Settings().Meta.AppURL = "https://books.example.test"
+	messages := make(chan string, 2)
+	go acceptTimeOffMail(listener, messages)
+
+	id := enqueueTimeOffMail(t, f, ledger.TimeOffSubmittedOutboxKind,
+		"submitted:"+f.request.Id+":"+f.user.Id,
+		ledger.TimeOffNoticePayload{RequestID: f.request.Id, UserID: f.user.Id, Designated: true})
+	runTimeOffMailWorker(t, f)
+	waitTimeOffOutboxState(t, f.app, id, "delivered")
+	select {
+	case message := <-messages:
+		for _, part := range []string{
+			"Subject: Employee Eve requested time off",
+			"Employee Eve requested 16 hours of Vacation from 2026-07-06 to 2026-07-07.",
+			`Note: "Family trip"`,
+			"https://books.example.test/notice-books/time-off-requests",
+		} {
+			if !strings.Contains(message, part) {
+				t.Fatalf("message missing %q:\n%s", part, message)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("SMTP relay did not receive the submitted notice")
+	}
+}
+
 func TestTimeOffNoticesUseLaravelSubjectsAndText(t *testing.T) {
 	f := newTimeOffMailFixture(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

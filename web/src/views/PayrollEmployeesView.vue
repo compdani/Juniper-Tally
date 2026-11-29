@@ -167,6 +167,9 @@ const hasSavedTaxId = ref(false)
 const formError = ref('')
 const profileOptions = ref<PayrollProfileOptions>({ members: [], time_off_policies: [] })
 const profileApprover = ref('')
+const inviteStatus = ref('')
+const inviteError = ref('')
+const inviting = ref(false)
 
 interface PolicyAssignmentRow {
   time_off_policy_id: string
@@ -472,6 +475,26 @@ function rateFor(contactId: number): string {
   const profile = profileByContact.value.get(contactId)
   return profile ? rateLabel(profile) : '—'
 }
+
+async function sendPortalInvite(): Promise<void> {
+  if (!contact.value || !profileId.value) {
+    inviteError.value = t('payrollPortalInviteNeedsProfile')
+    return
+  }
+  inviting.value = true
+  inviteStatus.value = ''
+  inviteError.value = ''
+  try {
+    const result = await api.sendEmployeePortalInvite(slug.value, contact.value.id)
+    inviteStatus.value = result.sent
+      ? t('payrollPortalInviteSent', { email: result.email })
+      : t('payrollPortalInvitePrepared', { email: result.email })
+  } catch (err) {
+    inviteError.value = err instanceof Error && err.message ? err.message : t('payrollPortalInviteError')
+  } finally {
+    inviting.value = false
+  }
+}
 </script>
 
 <template>
@@ -601,10 +624,24 @@ function rateFor(contactId: number): string {
           data-testid="profile-form"
           @submit.prevent="saveProfile"
         >
-          <h2 class="text-lg font-semibold">
-            {{ contact ? contactLabel(contact) : t('payrollProfileFormHeading') }}
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold">
+              {{ contact ? contactLabel(contact) : t('payrollProfileFormHeading') }}
+            </h2>
+            <button
+              v-if="profileId"
+              type="button"
+              class="inline-flex h-8 items-center rounded-md border border-border bg-card px-3 text-xs font-medium"
+              :disabled="inviting"
+              data-testid="send-portal-invite"
+              @click="sendPortalInvite"
+            >
+              {{ inviting ? t('working') : t('payrollSendPortalInvite') }}
+            </button>
+          </div>
           <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+          <Notice v-if="inviteError" kind="error" :message="inviteError" class="mt-3" />
+          <Notice v-if="inviteStatus" kind="status" :message="inviteStatus" class="mt-3" />
 
           <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>

@@ -2108,3 +2108,52 @@ func TestInvitationRegistrationRespectsRegistrationsTermsAndReuse(t *testing.T) 
 		t.Fatalf("existing account err = %v, want ErrEmailAlreadyRegistered", err)
 	}
 }
+
+func TestPortalOTPRequestPerEmailThrottle(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.createStaff("portal.throttle.admin@example.test", true, true)
+	company := env.createCompany("Portal Throttle Co", "portal-throttle-co", true)
+	email := "portal.throttle@example.test"
+	if _, err := auth.EnrollPortalContact(env.app, auth.EnrollPortalContactInput{
+		Audience: auth.AudienceEmployee, CompanyID: company.Id,
+		ContactRef: "contact-throttle", Email: email, EnrolledBy: admin.Id,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	request := func(want int) httpRes {
+		t.Helper()
+		res := env.do(http.MethodPost, "/api/collections/"+auth.CollectionEmployeePortal+"/request-otp",
+			map[string]any{"email": email}, "")
+		expectStatus(t, res, want, "portal request OTP")
+		return res
+	}
+	for i := 0; i < 5; i++ {
+		request(http.StatusOK)
+	}
+	refused := request(http.StatusTooManyRequests)
+	if refused.header.Get("Retry-After") == "" {
+		t.Fatal("throttled portal request is missing Retry-After")
+	}
+
+	// An address nobody has is limited the same way, so the limit does not tell
+	// a caller which addresses exist.
+	for i, want := range []int{200, 200, 200, 200, 200, 429} {
+		expectStatus(t, env.do(http.MethodPost, "/api/collections/"+auth.CollectionEmployeePortal+"/request-otp",
+			map[string]any{"email": "nobody@example.test"}, ""), want, fmt.Sprintf("unknown address request %d", i+1))
+	}
+	// So is an address spelled with different capitals.
+	expectStatus(t, env.do(http.MethodPost, "/api/collections/"+auth.CollectionEmployeePortal+"/request-otp",
+		map[string]any{"email": strings.ToUpper(email)}, ""), http.StatusTooManyRequests, "same address in capitals")
+
+	// Another email still has its own budget.
+	other := "portal.throttle.other@example.test"
+	if _, err := auth.EnrollPortalContact(env.app, auth.EnrollPortalContactInput{
+		Audience: auth.AudienceEmployee, CompanyID: company.Id,
+		ContactRef: "contact-throttle-other", Email: other, EnrolledBy: admin.Id,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, env.do(http.MethodPost, "/api/collections/"+auth.CollectionEmployeePortal+"/request-otp",
+		map[string]any{"email": other}, ""), http.StatusOK, "other portal email request OTP")
+}

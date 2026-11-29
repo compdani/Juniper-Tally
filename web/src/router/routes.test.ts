@@ -98,6 +98,9 @@ describe('canonical routes', () => {
       '/pay/:company/statement',
       '/my-pay/:company',
       '/my-pay/:company/login',
+      '/my-pay/:company/info',
+      '/my-pay/:company/time',
+      '/my-pay/:company/time-off',
       '/settings/profile',
       '/docs/:slug',
     ]) {
@@ -111,6 +114,9 @@ describe('canonical routes', () => {
     expect(router.resolve('/pay/acme/invoices/41').name).toBe('customer-invoice')
     expect(router.resolve('/pay/acme/statement').name).toBe('customer-statement')
     expect(router.resolve('/my-pay/acme/login').fullPath).toBe('/my-pay/acme/login')
+    expect(router.resolve('/my-pay/acme/info').name).toBe('employee-info')
+    expect(router.resolve('/my-pay/acme/time').name).toBe('employee-time')
+    expect(router.resolve('/my-pay/acme/time-off').name).toBe('employee-time-off')
   })
 
   it('keeps the legacy settings and docs entry redirects', () => {
