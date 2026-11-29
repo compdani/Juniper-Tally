@@ -200,7 +200,7 @@ describe('EstimatesView', () => {
     ])
     const { wrapper } = await mountView(fake)
 
-    expect(fake.listEstimates).toHaveBeenCalledWith('acme', { search: '', status: 'all' })
+    expect(fake.listEstimates).toHaveBeenCalledWith('acme', { search: '', status: 'all', page: 1, per_page: 25 })
     const table = wrapper.get('[data-testid="estimate-table"]').text()
     expect(table).toContain('EST-000001')
     expect(table).toContain('Acme Corp')
@@ -217,7 +217,7 @@ describe('EstimatesView', () => {
     await wrapper.get('[data-testid="estimate-status-filter"]').setValue('accepted')
     await wrapper.get('[data-testid="estimate-status-filter"]').trigger('change')
     await flushPromises()
-    expect(fake.listEstimates).toHaveBeenLastCalledWith('acme', { search: 'acme', status: 'accepted' })
+    expect(fake.listEstimates).toHaveBeenLastCalledWith('acme', { search: 'acme', status: 'accepted', page: 1, per_page: 25 })
   })
 
   it('creates an estimate with a discount and tax', async () => {

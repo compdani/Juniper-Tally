@@ -134,8 +134,14 @@ const busy = ref(false)
 const errorText = ref('')
 const loadError = ref('')
 const statusText = ref('')
-const search = ref('')
-const statusFilter = ref('all')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : 'all')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const formCustomer = ref<number | null>(null)
 const formNumber = ref('')
@@ -161,12 +167,7 @@ const selectableAccounts = computed(() =>
   [...accounts.value].sort((a, b) =>
     a.code.localeCompare(b.code, undefined, { numeric: true }) || a.name.localeCompare(b.name)),
 )
-const visibleOrders = computed(() => {
-  if (statusFilter.value === 'all') {
-    return orders.value
-  }
-  return orders.value.filter((order) => order.status === statusFilter.value)
-})
+const visibleOrders = computed(() => orders.value)
 
 function describe(err: unknown): string {
   if (err instanceof SalesOrdersApiError) {
@@ -339,10 +340,36 @@ async function loadDirectory(): Promise<void> {
   funds.value = fundList.items.filter((row) => row.is_active)
 }
 
+function salesOrderQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applySalesOrderFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: salesOrderQuery() })
+  void refreshList()
+}
+
+function changeSalesOrderPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: salesOrderQuery() })
+  void refreshList()
+}
+
 async function refreshList(): Promise<void> {
   await perform(async () => {
-    const page = await api.listSalesOrders(slug.value, { search: search.value })
+    const page = await api.listSalesOrders(slug.value, {
+      search: search.value,
+      status: statusFilter.value,
+      page: listPage.value,
+      per_page: 25,
+    })
     orders.value = page.items
+    listMeta.value = page.meta ?? null
   })
 }
 
@@ -707,9 +734,9 @@ async function deleteOrder(): Promise<void> {
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
       <p class="text-sm text-muted-foreground">{{ t('salesOrdersIntro') }}</p>
-      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applySalesOrderFilters">
         <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search">
-        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter">
+        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter" @change="applySalesOrderFilters">
           <option value="all">{{ t('salesOrdersAllStatuses') }}</option>
           <option value="open">{{ t('salesOrdersStatusOpen') }}</option>
           <option value="partial">{{ t('salesOrdersStatusPartial') }}</option>
@@ -745,6 +772,12 @@ async function deleteOrder(): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="sales-order-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="sales-order-previous" @click="changeSalesOrderPage(listMeta.page - 1)">{{ t('salesOrdersPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('salesOrdersPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="sales-order-next" @click="changeSalesOrderPage(listMeta.page + 1)">{{ t('salesOrdersNext') }}</button>
       </div>
     </section>
 

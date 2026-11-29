@@ -59,13 +59,16 @@ export interface ContactRecord {
   notes: string
   active: boolean
   currency_code?: string
+  ar_balance_cents?: number
+  ap_balance_cents?: number
   created: string
   updated: string
 }
 
 export interface ContactListResponse {
   items: ContactRecord[]
-  next_after: number | null
+  next_after?: number | null
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 /**
@@ -136,6 +139,10 @@ export interface ListContactsOptions {
   role?: ContactRole
   active?: boolean
   q?: string
+  page?: number
+  per_page?: number
+  sort?: 'name' | 'open_balance'
+  dir?: 'asc' | 'desc'
 }
 
 export interface ContactsApi {
@@ -235,6 +242,18 @@ export function createContactsApi(options: ContactsApiOptions = {}): ContactsApi
     }
     if (opts.q && opts.q.trim()) {
       query.set('q', opts.q.trim())
+    }
+    if (opts.page !== undefined) {
+      query.set('page', String(opts.page))
+    }
+    if (opts.per_page !== undefined) {
+      query.set('per_page', String(opts.per_page))
+    }
+    if (opts.sort) {
+      query.set('sort', opts.sort)
+    }
+    if (opts.dir) {
+      query.set('dir', opts.dir)
     }
     const suffix = query.toString()
     return `${companyBase(slug)}/contacts${suffix ? `?${suffix}` : ''}`

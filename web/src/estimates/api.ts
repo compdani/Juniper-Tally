@@ -101,12 +101,15 @@ export interface EstimateWritePayload {
 
 export interface EstimateListResponse {
   items: EstimateSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface EstimateListOptions {
   search?: string
   status?: string
   limit?: number
+  page?: number
+  per_page?: number
 }
 
 export interface EstimatesApi {
@@ -184,13 +187,19 @@ export function createEstimatesApi(options: EstimatesApiOptions = {}): Estimates
     listEstimates(slug, options = {}) {
       const params = new URLSearchParams()
       if (options.search?.trim()) {
-        params.set('search', options.search.trim())
+        params.set('q', options.search.trim())
       }
       if (options.status && options.status !== 'all') {
         params.set('status', options.status)
       }
       if (options.limit) {
         params.set('limit', String(options.limit))
+      }
+      if (options.page) {
+        params.set('page', String(options.page))
+      }
+      if (options.per_page) {
+        params.set('per_page', String(options.per_page))
       }
       const query = params.toString()
       return request<EstimateListResponse>(`${base(slug)}${query ? `?${query}` : ''}`)

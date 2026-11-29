@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"sort"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -24,11 +26,50 @@ func RegisterPurchaseOrderRoutes(r *router.Router[*core.RequestEvent], policy *a
 		if err != nil {
 			return err
 		}
-		orders, err := service.ListPurchaseOrders(e.Request.Context(), tenant.Principal, tenant.Company.Id, e.Request.URL.Query().Get("status"))
+		orders, err := service.ListPurchaseOrders(e.Request.Context(), tenant.Principal, tenant.Company.Id, "")
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": orders})
+		query := e.Request.URL.Query()
+		status := strings.ToLower(strings.TrimSpace(query.Get("status")))
+		switch status {
+		case "", "all", "open", "partial", "closed", "cancelled":
+		default:
+			return e.BadRequestError("Choose open, partial, closed or cancelled purchase orders.", nil)
+		}
+		names, err := companyContactNames(e.App, tenant.Company.Id)
+		if err != nil {
+			return e.InternalServerError("Couldn't load the vendor names.", err)
+		}
+		search := strings.ToLower(strings.TrimSpace(query.Get("q")))
+		items := make([]ledger.PurchaseOrderResult, 0, len(orders))
+		for _, order := range orders {
+			if status != "" && status != "all" && order.Status != status {
+				continue
+			}
+			if search != "" && !strings.Contains(strings.ToLower(order.PONo), search) &&
+				!strings.Contains(strings.ToLower(names[order.ContactID]), search) {
+				continue
+			}
+			items = append(items, order)
+		}
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].PODate != items[j].PODate {
+				return items[i].PODate > items[j].PODate
+			}
+			return items[i].ID > items[j].ID
+		})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	})
 	r.GET(base+"/purchase-orders/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
@@ -151,7 +192,44 @@ func RegisterVendorCreditRoutes(r *router.Router[*core.RequestEvent], policy *ac
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": credits})
+		query := e.Request.URL.Query()
+		status := strings.ToLower(strings.TrimSpace(query.Get("status")))
+		if status == "all" {
+			status = ""
+		}
+		names, err := companyContactNames(e.App, tenant.Company.Id)
+		if err != nil {
+			return e.InternalServerError("Couldn't load the vendor names.", err)
+		}
+		search := strings.ToLower(strings.TrimSpace(query.Get("q")))
+		items := make([]ledger.VendorCreditResult, 0, len(credits))
+		for _, credit := range credits {
+			if status != "" && credit.Status != status {
+				continue
+			}
+			if search != "" && !strings.Contains(strings.ToLower(credit.VendorCreditNo), search) &&
+				!strings.Contains(names[credit.ContactID], search) {
+				continue
+			}
+			items = append(items, credit)
+		}
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].CreditDate != items[j].CreditDate {
+				return items[i].CreditDate > items[j].CreditDate
+			}
+			return items[i].ID > items[j].ID
+		})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	})
 	r.GET(base+"/vendor-credits/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)

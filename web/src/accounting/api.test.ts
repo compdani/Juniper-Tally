@@ -69,43 +69,31 @@ function account(id: number, code: string, name: string): AccountSummary {
 }
 
 describe('accounting API client', () => {
-  it('lists accounts with cursor pagination, the staff token, and no JSON content type on GET', async () => {
-    const { api, calls } = client(() => jsonResponse({ items: [account(1, '1000', 'Cash')], next_after: 1 }))
+  it('lists accounts with the code/name search and inactive switch, with the staff token and no JSON content type on GET', async () => {
+    const { api, calls } = client(() => jsonResponse({ items: [account(1, '1000', 'Cash')], next_after: null }))
 
-    await api.listAccounts('acme', { limit: 100, after: 42 })
+    await api.listAccounts('acme', { q: 'cash', inactive: true })
 
     expect(calls).toHaveLength(1)
     const url = new URL(calls[0].url, 'http://line.test')
     expect(url.pathname).toBe(`${BASE}/accounts`)
-    expect(url.searchParams.get('limit')).toBe('100')
-    expect(url.searchParams.get('after')).toBe('42')
+    expect(url.searchParams.get('q')).toBe('cash')
+    expect(url.searchParams.get('inactive')).toBe('1')
     expect(calls[0].method).toBe('GET')
     expect(calls[0].headers.get('authorization')).toBe('Bearer staff-token')
     expect(calls[0].headers.get('content-type')).toBeNull()
   })
 
-  it('paginates listAllAccounts through every next_after cursor', async () => {
+  it('loads every account in one complete answer', async () => {
     const first = account(1, '1000', 'Cash')
     const second = account(2, '1010', 'Chequing')
-    const { api, calls } = client((call) => {
-      const url = new URL(call.url, 'http://line.test')
-      const after = url.searchParams.get('after')
-      if (after === null) {
-        return jsonResponse({ items: [first], next_after: 1 })
-      }
-      if (after === '1') {
-        return jsonResponse({ items: [second], next_after: null })
-      }
-      return jsonResponse({ items: [], next_after: null })
-    })
+    const { api, calls } = client(() => jsonResponse({ items: [first, second], next_after: null }))
 
     const items = await api.listAllAccounts('acme')
 
     expect(items.map((item) => item.id)).toEqual([1, 2])
-    expect(calls).toHaveLength(2)
-    expect(new URL(calls[0].url, 'http://line.test').searchParams.get('limit')).toBe('100')
-    expect(new URL(calls[0].url, 'http://line.test').searchParams.get('after')).toBeNull()
-    expect(new URL(calls[1].url, 'http://line.test').searchParams.get('after')).toBe('1')
+    expect(calls).toHaveLength(1)
+    expect(new URL(calls[0].url, 'http://line.test').searchParams.get('q')).toBeNull()
   })
 
   it('creates an account with a JSON body that never carries an ID', async () => {
@@ -196,12 +184,14 @@ describe('accounting API client', () => {
       return jsonResponse({ items: [summary], next_before: 9 })
     })
 
-    const page = await api.listJournals('acme', { limit: 50, before: 30 })
-    expect(page.next_before).toBe(9)
+    const page = await api.listJournals('acme', { q: 'RENT', status: 'posted', page: 2, per_page: 25 })
+    expect(page.items).toHaveLength(1)
     const listURL = new URL(calls[0].url, 'http://line.test')
     expect(listURL.pathname).toBe(`${BASE}/journal-entries`)
-    expect(listURL.searchParams.get('limit')).toBe('50')
-    expect(listURL.searchParams.get('before')).toBe('30')
+    expect(listURL.searchParams.get('q')).toBe('RENT')
+    expect(listURL.searchParams.get('status')).toBe('posted')
+    expect(listURL.searchParams.get('page')).toBe('2')
+    expect(listURL.searchParams.get('per_page')).toBe('25')
 
     const detail = await api.getJournal('acme', 9)
     expect(detail.lines).toHaveLength(1)

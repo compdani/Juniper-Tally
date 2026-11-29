@@ -39,15 +39,54 @@ func TestParityRowsRecurringDocuments(t *testing.T) {
 	t.Run("web.recurring.index", func(t *testing.T) {
 		e.t = t
 		create(6001, 300)
+		var bill map[string]any
+		e.json(http.MethodPost, e.base("parity-co")+"/recurring-documents/bill", input(6002, 300),
+			e.vendorsTok, http.StatusCreated, &bill)
+		if bill["document_type"] != "bill" {
+			t.Fatalf("recurring bill = %+v", bill)
+		}
 		var list struct {
 			Items []map[string]any `json:"items"`
+			Meta  struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
-		e.json(http.MethodGet, base, "", e.customersTok, http.StatusOK, &list)
-		if len(list.Items) < 2 || list.Items[0]["document_type"] != "invoice" {
-			t.Fatalf("recurring list = %+v", list.Items)
+		listBase := e.base("parity-co") + "/recurring-documents"
+		e.json(http.MethodGet, listBase, "", e.customersTok, http.StatusOK, &list)
+		if list.Meta.Total != 3 || list.Meta.PerPage != 25 || len(list.Items) != 3 {
+			t.Fatalf("recurring list = %+v", list)
 		}
+		// Active first, then the next run date.
+		if list.Items[0]["is_active"] != true || list.Items[0]["next_run_date"] != "2026-09-30" {
+			t.Fatalf("recurring order = %+v", list.Items)
+		}
+		// The page is shared by Customers and Vendors.
+		e.json(http.MethodGet, listBase, "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 3 {
+			t.Fatalf("vendor recurring list = %+v", list)
+		}
+		e.json(http.MethodGet, listBase+"?type=invoice", "", e.customersTok, http.StatusOK, &list)
+		if list.Meta.Total != 2 || list.Items[0]["document_type"] != "invoice" {
+			t.Fatalf("recurring invoice filter = %+v", list.Items)
+		}
+		e.json(http.MethodGet, listBase+"?type=bill", "", e.customersTok, http.StatusOK, &list)
+		if list.Meta.Total != 1 || list.Items[0]["document_type"] != "bill" {
+			t.Fatalf("recurring bill filter = %+v", list.Items)
+		}
+		e.do(http.MethodGet, listBase+"?type=estimate", "", e.customersTok, http.StatusBadRequest)
+		e.json(http.MethodGet, listBase+"?per_page=2&page=2", "", e.customersTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Meta.Page != 2 || list.Meta.TotalPages != 2 {
+			t.Fatalf("recurring page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, listBase+"?per_page=1&page=99", "", e.customersTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 3 {
+			t.Fatalf("recurring page past end = %+v", list)
+		}
+		e.do(http.MethodGet, e.base("other-parity")+"/recurring-documents", "", e.customersTok, http.StatusNotFound)
 		e.do(http.MethodGet, base, "", e.vendorsTok, http.StatusForbidden)
-		e.do(http.MethodGet, e.base("other-parity")+"/recurring-documents/invoice", "", e.customersTok, http.StatusNotFound)
 	})
 
 	t.Run("web.recurring.edit", func(t *testing.T) {

@@ -165,6 +165,7 @@ export interface InvoiceOverpaymentRow {
 
 export interface InvoiceListResponse {
   items: InvoiceSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface CreditMemoSummary {
@@ -208,6 +209,7 @@ export interface CreditMemoResult extends CreditMemoSummary {
 
 export interface CreditMemoListResponse {
   items: CreditMemoSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface SalesReceiptLineInput extends DocumentLineInput {
@@ -277,7 +279,7 @@ export interface SalesReceiptOptions {
 
 export interface SalesReceiptsApi {
   getSalesReceiptOptions(slug: string): Promise<SalesReceiptOptions>
-  listSalesReceipts(slug: string, filters?: { q?: string; status?: string }): Promise<{ items: SalesReceipt[] }>
+  listSalesReceipts(slug: string, filters?: { q?: string; page?: number; per_page?: number }): Promise<{ items: SalesReceipt[]; meta?: { page: number; per_page: number; total: number; total_pages: number } }>
   getSalesReceipt(slug: string, id: number): Promise<SalesReceipt>
   createSalesReceipt(slug: string, payload: SalesReceiptWritePayload): Promise<SalesReceipt>
   updateSalesReceipt(slug: string, id: number, payload: SalesReceiptWritePayload, lease?: SalesReceiptLease): Promise<SalesReceipt>
@@ -578,6 +580,7 @@ export interface BillResult extends BillSummary {
 export interface BillListResponse {
   items: BillSummary[]
   home_currency_code?: string
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface BillPaymentApplicationInput {
@@ -632,6 +635,7 @@ export interface BillPaymentResult {
 
 export interface BillPaymentListResponse {
   items: BillPaymentResult[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface BillPaymentOptions {
@@ -765,6 +769,7 @@ export interface PurchaseOrderResult {
 
 export interface PurchaseOrderListResponse {
   items: PurchaseOrderResult[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface PurchaseOrderReceiveLine {
@@ -847,10 +852,11 @@ export interface VendorCreditResult {
 
 export interface VendorCreditListResponse {
   items: VendorCreditResult[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface DocumentsApi {
-  listInvoices(slug: string, filters?: { q?: string; status?: string }): Promise<InvoiceListResponse>
+  listInvoices(slug: string, filters?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<InvoiceListResponse>
   getInvoice(slug: string, id: number): Promise<InvoiceResult>
   createInvoice(slug: string, payload: InvoiceWritePayload): Promise<InvoiceResult>
   updateInvoice(slug: string, id: number, payload: InvoiceWritePayload, lease?: DocumentLease): Promise<InvoiceResult>
@@ -858,14 +864,14 @@ export interface DocumentsApi {
   refundInvoice(slug: string, id: number, payload: CustomerReceiptRefundPayload, lease?: DocumentLease): Promise<CustomerRefundResult>
   reconcileSettled(slug: string, collection: 'invoices' | 'bills', id?: number): Promise<{ cents: number; documents: number }>
   runInvoiceAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<InvoiceResult>
-  listCreditMemos(slug: string, filters?: { q?: string; status?: string }): Promise<CreditMemoListResponse>
+  listCreditMemos(slug: string, filters?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<CreditMemoListResponse>
   getCreditMemo(slug: string, id: number): Promise<CreditMemoResult>
   createCreditMemo(slug: string, payload: CreditMemoWritePayload): Promise<CreditMemoResult>
   updateCreditMemo(slug: string, id: number, payload: CreditMemoWritePayload, lease?: DocumentLease): Promise<CreditMemoResult>
   deleteCreditMemo(slug: string, id: number, lease?: DocumentLease): Promise<void>
   refundCreditMemo(slug: string, id: number, payload: CustomerReceiptRefundPayload, lease?: DocumentLease): Promise<CustomerRefundResult>
   runCreditMemoAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<CreditMemoResult>
-  listCustomerReceipts(slug: string, filters?: { q?: string; status?: string }): Promise<{ items: CustomerReceiptResult[] }>
+  listCustomerReceipts(slug: string, filters?: { q?: string; page?: number; per_page?: number }): Promise<{ items: CustomerReceiptResult[]; meta?: { page: number; per_page: number; total: number; total_pages: number } }>
   getCustomerReceipt(slug: string, id: number): Promise<CustomerReceiptResult>
   createCustomerReceipt(
     slug: string,
@@ -890,13 +896,14 @@ export interface DocumentsApi {
     action: DocumentAction,
     lease?: DocumentLease,
   ): Promise<CustomerReceiptResult>
-  listBills(slug: string): Promise<BillListResponse>
+  listBills(slug: string, filters?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<BillListResponse>
   getBill(slug: string, id: number): Promise<BillResult>
   getBillOptions(slug: string): Promise<BillOptions>
+  billReferenceExists(slug: string, contactId: number, reference: string, except?: number): Promise<boolean>
   createBill(slug: string, payload: BillWritePayload): Promise<BillResult>
   updateBill(slug: string, id: number, payload: BillWritePayload, lease?: DocumentLease): Promise<BillResult>
   runBillAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<BillResult>
-  listBillPayments(slug: string, filters?: { q?: string; status?: string; contact_id?: number }): Promise<BillPaymentListResponse>
+  listBillPayments(slug: string, filters?: { q?: string; status?: string; contact_id?: number; page?: number; per_page?: number }): Promise<BillPaymentListResponse>
   getBillPayment(slug: string, id: number): Promise<BillPaymentResult>
   getBillPaymentOptions(
     slug: string,
@@ -921,8 +928,8 @@ export interface DocumentsApi {
   ): Promise<{ payments: BillPaymentResult[]; count: number }>
   listReimbursements(
     slug: string,
-    filters?: { q?: string; status?: string },
-  ): Promise<{ items: ReimbursementSummary[] }>
+    filters?: { q?: string; status?: string; page?: number; per_page?: number },
+  ): Promise<{ items: ReimbursementSummary[]; meta?: { page: number; per_page: number; total: number; total_pages: number } }>
   getReimbursement(slug: string, id: number): Promise<ReimbursementResult>
   createReimbursement(slug: string, payload: ReimbursementWritePayload): Promise<ReimbursementResult>
   updateReimbursement(
@@ -950,7 +957,7 @@ export interface DocumentsApi {
     screen: 'invoices' | 'credit-memos' | 'customer-receipts',
   ): Promise<SalesDocumentOptions>
   getAgingReport(slug: string, asOf: string, kind: AgingKind): Promise<AgingReport>
-  listPurchaseOrders(slug: string, status?: string): Promise<PurchaseOrderListResponse>
+  listPurchaseOrders(slug: string, status?: string, filter?: { q?: string; page?: number; per_page?: number }): Promise<PurchaseOrderListResponse>
   getPurchaseOrder(slug: string, id: number): Promise<PurchaseOrderResult>
   createPurchaseOrder(slug: string, payload: PurchaseOrderWritePayload): Promise<PurchaseOrderResult>
   updatePurchaseOrder(
@@ -969,7 +976,7 @@ export interface DocumentsApi {
     action: 'cancel',
   ): Promise<PurchaseOrderResult>
   deletePurchaseOrder(slug: string, id: number): Promise<void>
-  listVendorCredits(slug: string): Promise<VendorCreditListResponse>
+  listVendorCredits(slug: string, filter?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<VendorCreditListResponse>
   getVendorCredit(slug: string, id: number): Promise<VendorCreditResult>
   createVendorCredit(slug: string, payload: VendorCreditWritePayload): Promise<VendorCreditResult>
   updateVendorCredit(
@@ -1121,7 +1128,12 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       const query = new URLSearchParams()
       if (filters.q) query.set('q', filters.q)
       if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
       const path = documentPath(slug, 'invoices')
+      if (filters.page) {
+        return request<InvoiceListResponse>(query.size ? `${path}?${query}` : path)
+      }
       return listAll<InvoiceListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
@@ -1160,7 +1172,12 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       const query = new URLSearchParams()
       if (filters.q) query.set('q', filters.q)
       if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
       const path = documentPath(slug, 'credit-memos')
+      if (filters.page) {
+        return request<CreditMemoListResponse>(query.size ? `${path}?${query}` : path)
+      }
       return listAll<CreditMemoListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
@@ -1195,7 +1212,8 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
     listSalesReceipts(slug, filters = {}) {
       const query = new URLSearchParams()
       if (filters.q) query.set('q', filters.q)
-      if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
       const path = documentPath(slug, 'sales-receipts')
       return request(query.size ? `${path}?${query}` : path)
     },
@@ -1223,7 +1241,8 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
     listCustomerReceipts(slug, filters = {}) {
       const query = new URLSearchParams()
       if (filters.q) query.set('q', filters.q)
-      if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
       const path = documentPath(slug, 'customer-receipts')
       return request<{ items: CustomerReceiptResult[] }>(query.size ? `${path}?${query}` : path)
     },
@@ -1271,12 +1290,26 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       )
     },
 
-    listBills(slug) {
-      return listAll<BillListResponse>(request, documentPath(slug, 'bills'))
+    listBills(slug, filters = {}) {
+      const query = new URLSearchParams()
+      if (filters.q) query.set('q', filters.q)
+      if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
+      const path = documentPath(slug, 'bills')
+      if (filters.page) {
+        return request<BillListResponse>(query.size ? `${path}?${query}` : path)
+      }
+      return listAll<BillListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
     getBill(slug, id) {
       return request<BillResult>(documentPath(slug, 'bills', id))
+    },
+
+    async billReferenceExists(slug, contactId, reference, except) {
+      const query = new URLSearchParams({ contact_id: String(contactId), vendor_reference: reference, except: String(except ?? 0) })
+      return (await request<{ duplicate: boolean }>(`${documentPath(slug, 'bills/duplicate')}?${query}`)).duplicate
     },
 
     getBillOptions(slug) {
@@ -1299,8 +1332,10 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       const query = new URLSearchParams()
       if (filters.q) query.set('q', filters.q)
       if (filters.status) query.set('status', filters.status)
+      if (filters.page) query.set('page', String(filters.page))
+      if (filters.per_page) query.set('per_page', String(filters.per_page))
       const path = documentPath(slug, 'reimbursements')
-      return request<{ items: ReimbursementSummary[] }>(query.size ? `${path}?${query}` : path)
+      return request<{ items: ReimbursementSummary[]; meta?: { page: number; per_page: number; total: number; total_pages: number } }>(query.size ? `${path}?${query}` : path)
     },
 
     getReimbursement(slug, id) {
@@ -1345,7 +1380,12 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       if (filters?.q) query.set('q', filters.q)
       if (filters?.status) query.set('status', filters.status)
       if (filters?.contact_id) query.set('contact_id', String(filters.contact_id))
+      if (filters?.page) query.set('page', String(filters.page))
+      if (filters?.per_page) query.set('per_page', String(filters.per_page))
       const suffix = query.toString()
+      if (filters?.page) {
+        return request<BillPaymentListResponse>(`${documentPath(slug, 'bill-payments')}${suffix ? `?${suffix}` : ''}`)
+      }
       return listAll<BillPaymentListResponse>(
         request,
         `${documentPath(slug, 'bill-payments')}${suffix ? `?${suffix}` : ''}`,
@@ -1391,10 +1431,14 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return request<AgingReport>(`${companyBase(slug)}/reports/aging?${query.toString()}`)
     },
 
-    listPurchaseOrders(slug, status) {
-      const base = documentPath(slug, 'purchase-orders')
-      const path = status ? `${base}?${new URLSearchParams({ status }).toString()}` : base
-      return request<PurchaseOrderListResponse>(path)
+    listPurchaseOrders(slug, status, filter = {}) {
+      const query = new URLSearchParams()
+      if (status) query.set('status', status)
+      if (filter.q) query.set('q', filter.q)
+      if (filter.page) query.set('page', String(filter.page))
+      if (filter.per_page) query.set('per_page', String(filter.per_page))
+      const path = documentPath(slug, 'purchase-orders')
+      return request<PurchaseOrderListResponse>(query.size ? `${path}?${query}` : path)
     },
 
     getPurchaseOrder(slug, id) {
@@ -1430,8 +1474,14 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       await request<null>(documentPath(slug, 'purchase-orders', id), { method: 'DELETE' })
     },
 
-    listVendorCredits(slug) {
-      return request<VendorCreditListResponse>(documentPath(slug, 'vendor-credits'))
+    listVendorCredits(slug, filter = {}) {
+      const query = new URLSearchParams()
+      if (filter.q) query.set('q', filter.q)
+      if (filter.status) query.set('status', filter.status)
+      if (filter.page) query.set('page', String(filter.page))
+      if (filter.per_page) query.set('per_page', String(filter.per_page))
+      const path = documentPath(slug, 'vendor-credits')
+      return request<VendorCreditListResponse>(query.size ? `${path}?${query}` : path)
     },
 
     getVendorCredit(slug, id) {

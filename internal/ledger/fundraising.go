@@ -1427,7 +1427,7 @@ func (s *Service) ListDonations(ctx context.Context, actor *access.Principal, co
 			filter += " && (donation_no ~ {:search} || contact.display_name ~ {:search})"
 			params["search"] = search
 		}
-		records, err := txApp.FindRecordsByFilter(access.CollectionDonations, filter, "-donation_date,-public_id", 500, 0, params)
+		records, err := txApp.FindRecordsByFilter(access.CollectionDonations, filter, "-donation_date,-public_id", 0, 0, params)
 		if err != nil {
 			return err
 		}
@@ -1464,7 +1464,7 @@ func (s *Service) ListGrants(ctx context.Context, actor *access.Principal, compa
 			filter += " && (grant_no ~ {:search} || name ~ {:search})"
 			params["search"] = search
 		}
-		records, err := txApp.FindRecordsByFilter(access.CollectionGrants, filter, "-public_id", 500, 0, params)
+		records, err := txApp.FindRecordsByFilter(access.CollectionGrants, filter, "-public_id", 0, 0, params)
 		if err != nil {
 			return err
 		}

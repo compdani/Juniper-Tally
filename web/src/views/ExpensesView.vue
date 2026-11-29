@@ -91,7 +91,12 @@ const statusText = ref('')
 const formError = ref('')
 const options = ref<ExpenseOptions>(emptyOptions())
 const items = ref<ExpenseResult[]>([])
-const offset = ref(0)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const detail = ref<ExpenseResult | null>(null)
 const savedId = ref<number | null>(null)
 let attempts = new Map<string, { signature: string; key: string }>()
@@ -101,17 +106,17 @@ const pendingVoid = ref(false)
 const voidDate = ref('')
 const voidMemo = ref('')
 
-const search = ref('')
-const statusFilter = ref('')
-const methodFilter = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const methodFilter = ref(typeof route.query.method === 'string' ? route.query.method : '')
 const accountFilter = ref('')
 const payeeFilter = ref('')
 const fromDate = ref('')
 const toDate = ref('')
 const applied = ref({
-  search: '',
-  status: '',
-  method: '',
+  search: search.value.trim(),
+  status: statusFilter.value,
+  method: methodFilter.value,
   account: '',
   payee: '',
   fromDate: '',
@@ -665,8 +670,8 @@ async function load(): Promise<void> {
         payment_account_id: positiveId(applied.value.account),
         payment_method_id: positiveId(applied.value.method),
         payee_contact_id: positiveId(applied.value.payee),
-        limit: PAGE_SIZE,
-        offset: offset.value,
+        page: listPage.value,
+        per_page: PAGE_SIZE,
       }
       const [page, opts] = await Promise.all([
         api.listExpenses(requestSlug, filter),
@@ -676,6 +681,7 @@ async function load(): Promise<void> {
         return
       }
       items.value = page.items
+      listMeta.value = page.meta ?? null
       options.value = opts
     } else if (mode.value === 'create') {
       const opts = await api.getOptions(requestSlug)
@@ -733,6 +739,15 @@ async function load(): Promise<void> {
   }
 }
 
+function expenseQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(methodFilter.value ? { method: methodFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
 function applyFilters(): void {
   applied.value = {
     search: search.value.trim(),
@@ -743,12 +758,14 @@ function applyFilters(): void {
     fromDate: fromDate.value,
     toDate: toDate.value,
   }
-  offset.value = 0
+  listPage.value = 1
+  void router.replace({ query: expenseQuery() })
   void load()
 }
 
 function changePage(next: number): void {
-  offset.value = Math.max(0, next)
+  listPage.value = Math.max(1, next)
+  void router.replace({ query: expenseQuery() })
   void load()
 }
 
@@ -1148,11 +1165,12 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </div>
-      <div v-if="offset > 0 || items.length === PAGE_SIZE" class="mt-4 flex gap-2">
-        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="offset === 0 || busy" data-testid="expenses-previous" @click="changePage(offset - PAGE_SIZE)">
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="listMeta.page <= 1 || busy" data-testid="expenses-previous" @click="changePage(listMeta.page - 1)">
           {{ t('expensesPrevious') }}
         </button>
-        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="items.length < PAGE_SIZE || busy" data-testid="expenses-next" @click="changePage(offset + PAGE_SIZE)">
+        <span class="text-muted-foreground">{{ t('expensesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="expenses-next" @click="changePage(listMeta.page + 1)">
           {{ t('expensesNext') }}
         </button>
       </div>

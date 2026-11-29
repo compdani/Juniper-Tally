@@ -64,16 +64,62 @@ func TestParityRowsJournal(t *testing.T) {
 
 	t.Run("web.journal.index", func(t *testing.T) {
 		e.t = t
+		draft := create(`{"date":"2026-10-03","memo":"NEEDLE draft","lines":[
+			{"account_id":1000,"debit_cents":100},{"account_id":4000,"credit_cents":100}]}`, "j-index-draft")
+		voided := create(`{"date":"2026-10-02","memo":"NEEDLE voided","lines":[
+			{"account_id":1000,"debit_cents":200},{"account_id":4000,"credit_cents":200}]}`, "j-index-voided")
+		e.doKey(http.MethodPost, fmt.Sprintf("%s/%d/actions/post", base, voided.EntryID),
+			fmt.Sprintf(`{"revision":%d}`, voided.Revision), e.accountingTok, "j-index-voided-post", http.StatusOK)
+		e.doKey(http.MethodPost, fmt.Sprintf("%s/%d/actions/void", base, voided.EntryID),
+			fmt.Sprintf(`{"revision":%d}`, voided.Revision+1), e.accountingTok, "j-index-voided-void", http.StatusOK)
+		posted := create(`{"date":"2026-10-01","memo":"NEEDLE posted","lines":[
+			{"account_id":1000,"debit_cents":300},{"account_id":4000,"credit_cents":300}]}`, "j-index-posted")
+		e.doKey(http.MethodPost, fmt.Sprintf("%s/%d/actions/post", base, posted.EntryID),
+			fmt.Sprintf(`{"revision":%d}`, posted.Revision), e.accountingTok, "j-index-posted-post", http.StatusOK)
+
 		var page struct {
 			Items []struct {
 				ID      int64  `json:"id"`
 				EntryNo string `json:"entry_no"`
+				Memo    string `json:"memo"`
+				Date    string `json:"date"`
 				Posted  bool   `json:"posted"`
+				Voided  bool   `json:"voided"`
 			} `json:"items"`
+			Meta struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
-		e.json(http.MethodGet, base, "", e.accountingTok, http.StatusOK, &page)
-		if len(page.Items) == 0 || page.Items[0].EntryNo == "" {
-			t.Fatalf("journal list = %+v", page.Items)
+		e.json(http.MethodGet, base+"?q=NEEDLE", "", e.accountingTok, http.StatusOK, &page)
+		if page.Meta.Total != 3 || page.Meta.PerPage != 25 || len(page.Items) != 3 {
+			t.Fatalf("journal list = %+v", page)
+		}
+		// Date descending, then id descending; ids run opposite to dates.
+		if page.Items[0].Memo != "NEEDLE draft" || page.Items[1].Memo != "NEEDLE voided" || page.Items[2].Memo != "NEEDLE posted" {
+			t.Fatalf("journal order = %+v", page.Items)
+		}
+		// Search also reaches the entry number.
+		e.json(http.MethodGet, base+"?q="+posted.EntryNo, "", e.accountingTok, http.StatusOK, &page)
+		if page.Meta.Total != 1 || page.Items[0].Memo != "NEEDLE posted" {
+			t.Fatalf("journal number search = %+v", page.Items)
+		}
+		for status, want := range map[string]string{"draft": draft.EntryNo, "posted": posted.EntryNo, "voided": voided.EntryNo} {
+			e.json(http.MethodGet, base+"?q=NEEDLE&status="+status, "", e.accountingTok, http.StatusOK, &page)
+			if page.Meta.Total != 1 || page.Items[0].EntryNo != want {
+				t.Fatalf("journal %s filter = %+v", status, page.Items)
+			}
+		}
+		// Page windows and a page past the end.
+		e.json(http.MethodGet, base+"?q=NEEDLE&per_page=1&page=2", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].Memo != "NEEDLE voided" || page.Meta.Page != 2 || page.Meta.TotalPages != 3 {
+			t.Fatalf("journal page 2 = %+v", page)
+		}
+		e.json(http.MethodGet, base+"?q=NEEDLE&per_page=1&page=99", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 0 || page.Meta.Total != 3 {
+			t.Fatalf("journal page past end = %+v", page)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/journal-entries", "", e.accountingTok, http.StatusNotFound)
@@ -173,6 +219,7 @@ func TestParityRowsJournalTemplates(t *testing.T) {
 	t.Run("web.journal-entry-templates.index", func(t *testing.T) {
 		e.t = t
 		create("Alpha", 100)
+		create("Zulu", 200)
 		var list struct {
 			Items []struct {
 				ID        int64  `json:"id"`
@@ -180,10 +227,37 @@ func TestParityRowsJournalTemplates(t *testing.T) {
 				IsActive  bool   `json:"is_active"`
 				LineCount int    `json:"line_count"`
 			} `json:"items"`
+			Meta struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base, "", e.accountingTok, http.StatusOK, &list)
-		if len(list.Items) < 2 || list.Items[0].Name == "" || list.Items[0].LineCount != 2 {
-			t.Fatalf("template list = %+v", list.Items)
+		if len(list.Items) < 3 || list.Meta.PerPage != 25 || int(list.Meta.Total) != len(list.Items) {
+			t.Fatalf("template list = %+v", list)
+		}
+		if list.Items[0].Name == "" || list.Items[0].LineCount != 2 {
+			t.Fatalf("template row = %+v", list.Items[0])
+		}
+		// Active first, then name.
+		for i := 1; i < len(list.Items); i++ {
+			if list.Items[i-1].IsActive == list.Items[i].IsActive && list.Items[i-1].Name > list.Items[i].Name {
+				t.Fatalf("template order = %+v", list.Items)
+			}
+			if !list.Items[i-1].IsActive && list.Items[i].IsActive {
+				t.Fatalf("inactive template before active = %+v", list.Items)
+			}
+		}
+		// Page 2 and past the end use the same 25-row window.
+		e.json(http.MethodGet, base+"?per_page=1&page=2", "", e.accountingTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Meta.Page != 2 {
+			t.Fatalf("template page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?per_page=1&page=99", "", e.accountingTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total < 3 {
+			t.Fatalf("template page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/journal-entry-templates", "", e.accountingTok, http.StatusNotFound)
@@ -225,16 +299,44 @@ func TestParityRowsRecurringJournals(t *testing.T) {
 	t.Run("web.recurring-journal.index", func(t *testing.T) {
 		e.t = t
 		create("Second accrual", 2000)
+		e.do(http.MethodPost, base, `{"name":"Paused later","frequency":"monthly","day_anchor":"day_of_month",
+			"day_of_month":1,"start_date":"2026-06-01","end_type":"never","is_active":false,
+			"lines":[{"account_id":1000,"debit_cents":3000},{"account_id":4000,"credit_cents":3000}]}`,
+			e.accountingTok, http.StatusCreated)
 		var list struct {
 			Items []struct {
-				ID     string `json:"id"`
-				Name   string `json:"name"`
-				Active bool   `json:"is_active"`
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Active      bool   `json:"is_active"`
+				NextRunDate string `json:"next_run_date"`
 			} `json:"items"`
+			Meta struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base, "", e.accountingTok, http.StatusOK, &list)
-		if len(list.Items) < 2 || list.Items[0].ID == "" {
-			t.Fatalf("recurring list = %+v", list.Items)
+		if len(list.Items) < 2 || list.Meta.PerPage != 25 || list.Items[0].ID == "" {
+			t.Fatalf("recurring list = %+v", list)
+		}
+		for i := 1; i < len(list.Items); i++ {
+			if !list.Items[i-1].Active && list.Items[i].Active {
+				t.Fatalf("inactive schedule before active = %+v", list.Items)
+			}
+			if list.Items[i-1].Active == list.Items[i].Active &&
+				list.Items[i-1].NextRunDate > list.Items[i].NextRunDate {
+				t.Fatalf("recurring run-date order = %+v", list.Items)
+			}
+		}
+		e.json(http.MethodGet, base+"?per_page=1&page=2", "", e.accountingTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Meta.Page != 2 {
+			t.Fatalf("recurring page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?per_page=1&page=99", "", e.accountingTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total < 2 {
+			t.Fatalf("recurring page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/recurring-journal-entries", "", e.accountingTok, http.StatusNotFound)

@@ -145,47 +145,113 @@ func TestParityRowsInvitationsAccept(t *testing.T) {
 }
 
 func TestParityRowsAccountsIndex(t *testing.T) {
-	t.Run("web.accounts.index", func(t *testing.T) {
-		e := newParityEnv(t)
-		post := func(date string, debit, credit int64, cents ledger.Cents) {
-			t.Helper()
-			actor, err := e.policy.ResolvePrincipal(e.app, e.owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := e.service.V1CreateJournalEntry(t.Context(), actor, e.company.Id, ledger.V1JournalSaveInput{
-				Post: true, EntryDate: date,
-				Lines: []ledger.V1JournalLineInput{{AccountID: debit, DebitCents: cents}, {AccountID: credit, CreditCents: cents}},
-			}); err != nil {
-				t.Fatal(err)
-			}
+	e := newParityEnv(t)
+	base := e.base("parity-co") + "/accounts"
+	post := func(date string, debit, credit int64, cents ledger.Cents) {
+		t.Helper()
+		actor, err := e.policy.ResolvePrincipal(e.app, e.owner)
+		if err != nil {
+			t.Fatal(err)
 		}
-		post("2026-05-01", 1000, 4000, 12500)
-		var page struct {
-			Items []struct {
-				ID            int64  `json:"id"`
-				Code          string `json:"code"`
-				Name          string `json:"name"`
-				Type          string `json:"type"`
-				NormalBalance string `json:"normal_balance"`
-				BalanceCents  int64  `json:"balance_cents"`
-				Active        bool   `json:"active"`
-			} `json:"items"`
-			NextAfter *int64 `json:"next_after"`
+		if _, err := e.service.V1CreateJournalEntry(t.Context(), actor, e.company.Id, ledger.V1JournalSaveInput{
+			Post: true, EntryDate: date,
+			Lines: []ledger.V1JournalLineInput{{AccountID: debit, DebitCents: cents}, {AccountID: credit, CreditCents: cents}},
+		}); err != nil {
+			t.Fatal(err)
 		}
-		e.json(http.MethodGet, e.base("parity-co")+"/accounts?limit=2", "", e.accountingTok, http.StatusOK, &page)
-		if len(page.Items) != 2 || page.Items[0].ID != 1000 || page.Items[0].BalanceCents != 12500 ||
-			page.Items[1].ID != 1010 || page.NextAfter == nil || *page.NextAfter != 1010 {
-			t.Fatalf("account page = %+v", page)
-		}
-		e.json(http.MethodGet, e.base("parity-co")+"/accounts?after=1010&limit=2", "", e.accountingTok, http.StatusOK, &page)
-		if len(page.Items) != 2 || page.Items[0].ID != 1100 {
-			t.Fatalf("account cursor page = %+v", page.Items)
-		}
-		e.do(http.MethodGet, e.base("parity-co")+"/accounts?limit=101", "", e.accountingTok, http.StatusBadRequest)
-		e.do(http.MethodGet, e.base("parity-co")+"/accounts", "", e.reportsTok, http.StatusForbidden)
-		e.do(http.MethodGet, e.base("other-parity")+"/accounts", "", e.ownerTok, http.StatusNotFound)
+	}
+	type accountPage struct {
+		Items []struct {
+			ID            int64  `json:"id"`
+			Code          string `json:"code"`
+			Name          string `json:"name"`
+			Type          string `json:"type"`
+			NormalBalance string `json:"normal_balance"`
+			BalanceCents  int64  `json:"balance_cents"`
+			Active        bool   `json:"active"`
+		} `json:"items"`
+		NextAfter *int64 `json:"next_after"`
+	}
+	create := func(body string) {
+		t.Helper()
+		e.do(http.MethodPost, base, body, e.accountingTok, http.StatusCreated)
+	}
 
+	t.Run("web.accounts.index", func(t *testing.T) {
+		e.t = t
+		post("2026-05-01", 1000, 4000, 12500)
+		create(`{"code":"9500","name":"Late income","subtype":"income","active":true}`)
+		create(`{"code":"0500","name":"Early expense","subtype":"expense","active":true}`)
+		create(`{"code":"9000","name":"Old bank","subtype":"bank","active":false}`)
+
+		var page accountPage
+		e.json(http.MethodGet, base, "", e.accountingTok, http.StatusOK, &page)
+		if page.NextAfter != nil {
+			t.Fatalf("the chart is not cursor paged: %+v", page)
+		}
+		// Laravel orders the chart by code, so the new 0500 account leads.
+		if len(page.Items) == 0 || page.Items[0].Code != "0500" {
+			t.Fatalf("account order = %+v", page.Items)
+		}
+		codes := make([]string, len(page.Items))
+		for i, item := range page.Items {
+			codes[i] = item.Code
+		}
+		for i := 1; i < len(codes); i++ {
+			if codes[i-1] > codes[i] {
+				t.Fatalf("accounts are not code ordered: %v", codes)
+			}
+		}
+		if page.Items[0].ID == 0 || page.Items[0].Name != "Early expense" {
+			t.Fatalf("first account = %+v", page.Items[0])
+		}
+		if page.Items[len(page.Items)-1].Code != "9500" {
+			t.Fatalf("last account = %+v", page.Items[len(page.Items)-1])
+		}
+		// The balance still comes from the posted journal.
+		for _, item := range page.Items {
+			if item.Code == "1000" && (item.ID != 1000 || item.BalanceCents != 12500 || item.NormalBalance != "debit") {
+				t.Fatalf("chequing = %+v", item)
+			}
+		}
+		// Inactive rows are hidden by default and shown on request.
+		foundOldBank := false
+		for _, item := range page.Items {
+			if item.Code == "9000" {
+				foundOldBank = true
+			}
+		}
+		if foundOldBank {
+			t.Fatalf("inactive account shown by default: %+v", page.Items)
+		}
+		e.json(http.MethodGet, base+"?inactive=1", "", e.accountingTok, http.StatusOK, &page)
+		foundOldBank = false
+		for _, item := range page.Items {
+			if item.Code == "9000" && !item.Active {
+				foundOldBank = true
+			}
+		}
+		if !foundOldBank {
+			t.Fatalf("inactive account missing with inactive=1: %+v", page.Items)
+		}
+
+		// Search matches code or name only, never a description or subtype.
+		e.json(http.MethodGet, base+"?q=Early", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].Code != "0500" {
+			t.Fatalf("name search = %+v", page.Items)
+		}
+		e.json(http.MethodGet, base+"?q=1000", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].Name != "Chequing" {
+			t.Fatalf("code search = %+v", page.Items)
+		}
+		e.json(http.MethodGet, base+"?q=zzzz", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 0 {
+			t.Fatalf("empty search = %+v", page.Items)
+		}
+
+		e.do(http.MethodGet, base, "", e.reportsTok, http.StatusForbidden)
+		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("other-parity")+"/accounts", "", e.ownerTok, http.StatusNotFound)
 	})
 }
 
@@ -261,8 +327,8 @@ func TestParityRowsCustomerStatement(t *testing.T) {
 		e.do(http.MethodPost, fmt.Sprintf("%s/invoices/%d/actions/post", e.base("parity-co"), inv2.ID), "", e.ownerTok, http.StatusOK)
 
 		var result reporting.Result
-		e.json(http.MethodGet, e.base("parity-co")+"/reports/contact-statement/6001?kind=ar&type=open-invoices&start=2026-02-01&end=2026-04-30",
-			"", e.ownerTok, http.StatusOK, &result)
+		e.json(http.MethodGet, e.base("parity-co")+"/customers/6001/statement?kind=ar&type=open-invoices&start=2026-02-01&end=2026-04-30",
+			"", e.customersTok, http.StatusOK, &result)
 		if len(result.Tables) != 1 {
 			t.Fatalf("statement tables = %+v", result)
 		}
@@ -273,10 +339,19 @@ func TestParityRowsCustomerStatement(t *testing.T) {
 		if result.Tables[0].Totals["total_due"] != float64(14000) || result.Tables[0].Totals["balance_forward"] != float64(10000) {
 			t.Fatalf("statement totals = %+v", result.Tables[0].Totals)
 		}
-		e.do(http.MethodGet, e.base("parity-co")+"/reports/contact-statement/6001?kind=ar&type=open-invoices", "", e.reportsTok, http.StatusOK)
-		// The statement currently sits behind Reports, not Customers.
-		e.do(http.MethodGet, e.base("parity-co")+"/reports/contact-statement/6001?kind=ar&type=open-invoices", "", e.customersTok, http.StatusForbidden)
-		e.do(http.MethodGet, e.base("other-parity")+"/reports/contact-statement/6001?kind=ar&type=open-invoices", "", e.ownerTok, http.StatusNotFound)
 
+		// The statement page is under Customers; the report of the same data
+		// stays under Reports. Neither section may open the other's route.
+		e.do(http.MethodGet, e.base("parity-co")+"/reports/contact-statement/6001?kind=ar&type=open-invoices", "", e.reportsTok, http.StatusOK)
+		e.do(http.MethodGet, e.base("parity-co")+"/reports/contact-statement/6001?kind=ar&type=open-invoices", "", e.customersTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("parity-co")+"/customers/6001/statement?kind=ar&type=open-invoices", "", e.reportsTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("other-parity")+"/customers/6001/statement?kind=ar&type=open-invoices", "", e.ownerTok, http.StatusNotFound)
+		// Another company's contact id is refused even through this company.
+		e.do(http.MethodGet, e.base("parity-co")+"/customers/6101/statement?kind=ar&type=open-invoices", "", e.customersTok, http.StatusNotFound)
+		// Print and download are Customers too, and the owner can still use them.
+		for _, mode := range []string{"print", "download"} {
+			e.do(http.MethodGet, e.base("parity-co")+"/customers/6001/statement/"+mode+"?kind=ar&type=open-invoices", "", e.customersTok, http.StatusOK)
+			e.do(http.MethodGet, e.base("parity-co")+"/customers/6001/statement/"+mode+"?kind=ar&type=open-invoices", "", e.reportsTok, http.StatusForbidden)
+		}
 	})
 }

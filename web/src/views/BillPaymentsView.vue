@@ -45,7 +45,30 @@ const isShow = computed(() => mode.value === 'purchases-bill-payments-show')
 const payments = ref<BillPaymentResult[]>([])
 const detail = ref<BillPaymentResult | null>(null)
 const options = ref<BillPaymentOptions | null>(null)
-const search = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+
+async function loadPaymentList(): Promise<void> {
+  const page = await api.listBillPayments(slug.value, {
+    ...(search.value ? { q: search.value } : {}),
+    page: listPage.value,
+    per_page: 25,
+  })
+  payments.value = page.items
+  listMeta.value = page.meta ?? null
+}
+
+
+async function changePaymentPage(page: number): Promise<void> {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: { ...(search.value ? { q: search.value } : {}), ...(listPage.value > 1 ? { page: String(listPage.value) } : {}) } })
+  await loadPaymentList()
+}
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -196,8 +219,11 @@ async function loadInitial(): Promise<void> {
     if (isIndex.value) {
       const page = await api.listBillPayments(slug.value, {
         ...(search.value ? { q: search.value } : {}),
+        page: listPage.value,
+        per_page: 25,
       })
       payments.value = page.items
+      listMeta.value = page.meta ?? null
     } else if (isBatch.value) {
       await loadOptions()
     } else if (isShow.value || isForm.value) {
@@ -365,7 +391,10 @@ async function payBatch(): Promise<void> {
 }
 
 watch(search, () => {
-  if (isIndex.value) void loadInitial()
+  if (isIndex.value) {
+    listPage.value = 1
+    void loadPaymentList()
+  }
 })
 
 watch(
@@ -454,6 +483,12 @@ onMounted(loadInitial)
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="bill-payment-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" data-testid="bill-payment-previous" @click="changePaymentPage(listMeta.page - 1)">{{ t('billPaymentsPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('billPaymentsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="bill-payment-next" @click="changePaymentPage(listMeta.page + 1)">{{ t('billPaymentsNext') }}</button>
       </div>
     </template>
 

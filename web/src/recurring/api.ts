@@ -148,10 +148,11 @@ export interface RecurringGenerateResult {
 
 export interface RecurringListResponse<T> {
   items: T[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface RecurringApi {
-  listJournals(slug: string): Promise<RecurringListResponse<RecurringJournal>>
+  listJournals(slug: string, page?: number): Promise<RecurringListResponse<RecurringJournal>>
   getJournal(slug: string, id: string): Promise<RecurringJournal>
   createJournal(slug: string, input: RecurringJournalInput): Promise<RecurringJournal>
   updateJournal(
@@ -175,6 +176,10 @@ export interface RecurringApi {
   listDocuments(
     slug: string,
     kind: RecurringDocumentKind,
+  ): Promise<RecurringListResponse<RecurringDocument>>
+  listAllDocuments(
+    slug: string,
+    filter?: { type?: string; page?: number },
   ): Promise<RecurringListResponse<RecurringDocument>>
   getDocument(slug: string, kind: RecurringDocumentKind, id: string): Promise<RecurringDocument>
   createDocument(
@@ -292,8 +297,8 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     `${companyBase(slug)}/recurring-documents/${kind}`
 
   return {
-    listJournals(slug) {
-      return request(journals(slug))
+    listJournals(slug, page) {
+      return request(page && page > 1 ? `${journals(slug)}?page=${page}` : journals(slug))
     },
     getJournal(slug, id) {
       return request(`${journals(slug)}/${encodeURIComponent(id)}`)
@@ -321,6 +326,13 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     },
     listDocuments(slug, kind) {
       return request(documents(slug, kind))
+    },
+    listAllDocuments(slug, filter = {}) {
+      const query = new URLSearchParams()
+      if (filter.type && filter.type !== 'all') query.set('type', filter.type)
+      if (filter.page) query.set('page', String(filter.page))
+      const path = `${companyBase(slug)}/recurring-documents`
+      return request(query.size ? `${path}?${query}` : path)
     },
     getDocument(slug, kind, id) {
       return request(`${documents(slug, kind)}/${encodeURIComponent(id)}`)

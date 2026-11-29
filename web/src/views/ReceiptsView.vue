@@ -49,8 +49,13 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const search = ref('')
-const status = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const confirming = ref<'void' | 'delete' | null>(null)
 
 const customer = ref<number | null>(null)
@@ -77,13 +82,31 @@ const field = 'w-full rounded-md border border-border bg-background px-3 py-2 te
 const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
 const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
 
-const visibleRows = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  return rows.value.filter((row) =>
-    (!status.value || row.status === status.value) &&
-    [row.receipt_no, row.contact_name, row.reference].some((text) => text?.toLowerCase().includes(term)),
-  )
-})
+const visibleRows = computed(() => rows.value)
+
+async function loadReceiptList(): Promise<void> {
+  const page = await api.listCustomerReceipts(slug.value, {
+    q: search.value.trim() || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
+  rows.value = page.items
+  listMeta.value = page.meta ?? null
+  void router.replace({ query: {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+}
+
+function applyReceiptSearch(): void {
+  listPage.value = 1
+  void loadReceiptList()
+}
+
+function changeReceiptPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void loadReceiptList()
+}
 
 const appliedCents = computed(() => applyRows.value.reduce((sum, row) => {
   return sum + (parseDecimalToCents(row.apply) ?? 0)
@@ -183,8 +206,15 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   receipt.value = null
   try {
     if (listing.value) {
-      const page = await api.listCustomerReceipts(company)
-      if (!cancelled) rows.value = page.items
+      const page = await api.listCustomerReceipts(company, {
+        q: search.value.trim() || undefined,
+        page: listPage.value,
+        per_page: 25,
+      })
+      if (!cancelled) {
+        rows.value = page.items
+        listMeta.value = page.meta ?? null
+      }
       return
     }
     const id = Number(route.params.id)
@@ -424,13 +454,8 @@ async function submitRefund(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm">
-        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40">
-          <option value="">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="posted">Posted</option>
-          <option value="voided">Void</option>
-        </select>
+        <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm" @change="applyReceiptSearch">
+        <button type="button" :class="button" @click="applyReceiptSearch">Search</button>
       </div>
       <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-left text-sm">
@@ -455,6 +480,12 @@ async function submitRefund(): Promise<void> {
         </table>
       </div>
       <p v-else class="text-sm text-muted-foreground">No receipts found.</p>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" :class="button" :disabled="listMeta.page <= 1 || busy" @click="changeReceiptPage(listMeta.page - 1)">Previous</button>
+        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
+        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || busy" @click="changeReceiptPage(listMeta.page + 1)">Next</button>
+      </div>
     </section>
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="receipt-form" @submit.prevent="save(false)">

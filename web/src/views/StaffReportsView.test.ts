@@ -38,6 +38,7 @@ function fakeApi(): StaffReportApi {
     catalog: vi.fn().mockResolvedValue({ categories }),
     definition: vi.fn().mockResolvedValue({ label: 'Trial Balance', parameters: ['as_of', 'per', 'page'], printable: true }),
     run: vi.fn().mockResolvedValue(result),
+    statement: vi.fn().mockResolvedValue(result),
     export: vi.fn().mockResolvedValue({ blob: new Blob(['csv']), name: 'trial-balance.csv' }),
     print: vi.fn(),
     verifyAudit: vi.fn().mockResolvedValue({ company_id: 'c1', ok: true, checked_rows: 2, first_sequence: 1, last_sequence: 2, tip_hash: 'a'.repeat(64) }),

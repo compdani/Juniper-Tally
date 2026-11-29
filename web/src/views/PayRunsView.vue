@@ -157,6 +157,13 @@ const schedules = ref<PayrollSchedule[]>([])
 const accounts = ref<AccountSummary[]>([])
 const cheques = ref<PayrollChequeSummary[]>([])
 const run = ref<PayRunResult | null>(null)
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 async function loadEmployees(): Promise<void> {
   if (employees.value.length) {
@@ -186,10 +193,11 @@ async function loadSchedules(): Promise<void> {
 
 async function loadList(): Promise<void> {
   const [page, chequePage] = await Promise.all([
-    api.listPayRuns(slug.value),
+    api.listPayRuns(slug.value, { status: statusFilter.value || undefined, page: listPage.value, per_page: 25 }),
     api.listPayrollCheques(slug.value),
   ])
   runs.value = page.items
+  listMeta.value = page.meta ?? null
   cheques.value = chequePage.items
   await loadEmployees()
 }
@@ -226,12 +234,26 @@ watch(
 
 // --- list ---------------------------------------------------------------
 
-const statusFilter = ref('')
-const visibleRuns = computed(() =>
-  statusFilter.value
-    ? runs.value.filter((item) => item.status === statusFilter.value)
-    : runs.value,
-)
+const visibleRuns = computed(() => runs.value)
+
+function payRunQuery(): Record<string, string> {
+  return {
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applyPayRunFilter(): void {
+  listPage.value = 1
+  void router.replace({ query: payRunQuery() })
+  void loadList()
+}
+
+function changePayRunPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: payRunQuery() })
+  void loadList()
+}
 
 function openRun(item: PayRunSummary): void {
   void router.push({ name: 'pay-runs-show', params: { company: slug.value, id: item.id } })
@@ -678,6 +700,7 @@ async function recalculate(): Promise<void> {
               v-model="statusFilter"
               data-testid="run-status-filter"
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              @change="applyPayRunFilter"
             >
               <option value="">{{ t('payrollFilterAll') }}</option>
               <option value="draft">{{ t('payrollStatusDraft') }}</option>
@@ -702,6 +725,7 @@ async function recalculate(): Promise<void> {
                 <th class="px-3 py-2 font-medium">{{ t('payrollColRunNo') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColPayDate') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColPeriod') }}</th>
+                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColEmployees') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColGross') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('payrollColNet') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColStatus') }}</th>
@@ -727,6 +751,7 @@ async function recalculate(): Promise<void> {
                 </td>
                 <td class="px-3 py-2">{{ item.pay_date }}</td>
                 <td class="px-3 py-2">{{ item.period_start }} – {{ item.period_end }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums" :data-testid="`run-employees-${item.id}`">{{ item.lines_count ?? 0 }}</td>
                 <td
                   class="px-3 py-2 text-right font-mono tabular-nums"
                   :data-testid="`run-gross-${item.id}`"
@@ -773,6 +798,12 @@ async function recalculate(): Promise<void> {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="pay-run-pagination">
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="pay-run-previous" @click="changePayRunPage(listMeta.page - 1)">{{ t('payrollPrevious') }}</button>
+          <span class="text-muted-foreground">{{ t('payrollPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="pay-run-next" @click="changePayRunPage(listMeta.page + 1)">{{ t('payrollNext') }}</button>
         </div>
 
         <h2 class="mt-8 text-lg font-semibold">{{ t('payrollChequesHeading') }}</h2>

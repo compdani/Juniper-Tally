@@ -107,8 +107,13 @@ const busy = ref(false)
 const errorText = ref('')
 const loadError = ref('')
 const statusText = ref('')
-const search = ref('')
-const statusFilter = ref('all')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const formBank = ref<number | null>(null)
 const formNumber = ref('')
@@ -305,9 +310,29 @@ function receiptRowFromLine(line: DepositLine, source: 'sales' | 'customer'): Re
 
 async function refreshList(): Promise<void> {
   await perform(async () => {
-    const page = await api.listDeposits(slug.value, { search: search.value, status: statusFilter.value })
+    const page = await api.listDeposits(slug.value, { search: search.value, page: listPage.value, per_page: 25 })
     deposits.value = page.items
+    listMeta.value = page.meta ?? null
   })
+}
+
+function depositQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applyDepositSearch(): void {
+  listPage.value = 1
+  void router.replace({ query: depositQuery() })
+  void refreshList()
+}
+
+function changeDepositPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: depositQuery() })
+  void refreshList()
 }
 
 async function loadRoute(): Promise<void> {
@@ -560,14 +585,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
       <p class="text-sm text-muted-foreground">{{ t('depositsIntro') }}</p>
-      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applyDepositSearch">
         <input v-model="search" type="search" :placeholder="t('depositsSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="deposit-search">
-        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="deposit-status-filter" @change="refreshList">
-          <option value="all">{{ t('depositsAllStatuses') }}</option>
-          <option value="draft">{{ t('documentStatusDraft') }}</option>
-          <option value="posted">{{ t('documentStatusPosted') }}</option>
-          <option value="voided">{{ t('documentStatusVoided') }}</option>
-        </select>
         <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
       </form>
 
@@ -597,6 +616,12 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="deposit-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="deposit-previous" @click="changeDepositPage(listMeta.page - 1)">{{ t('depositsPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('depositsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="deposit-next" @click="changeDepositPage(listMeta.page + 1)">{{ t('depositsNext') }}</button>
       </div>
     </section>
 

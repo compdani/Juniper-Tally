@@ -29,24 +29,8 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 		query := e.Request.URL.Query()
 		filter := "company = {:company} && deleted_at = ''"
 		params := dbx.Params{"company": tenant.Company.Id}
-		if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
-			filter += " && status = {:status}"
-			params["status"] = status
-		}
-		if contact := strings.TrimSpace(query.Get("contact_id")); contact != "" {
-			id, err := positivePublicID(contact)
-			if err != nil {
-				return e.BadRequestError("Choose a valid payee.", nil)
-			}
-			contactRec, err := findContactByPublicID(e.App, tenant.Company.Id, id)
-			if err != nil {
-				return e.NotFoundError("The requested payee wasn't found.", nil)
-			}
-			filter += " && contact = {:contact}"
-			params["contact"] = contactRec.Id
-		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (payment_no ~ {:search} || reference ~ {:search} || memo ~ {:search}"
+			filter += " && (payment_no ~ {:search}"
 			params["search"] = search
 			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
 				key := fmt.Sprintf("qcontact%d", i)
@@ -56,10 +40,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 			filter += ")"
 		}
 		page := parseListPage(query)
-		sort := parseListSort(query, map[string]string{
-			"payment_no": "payment_no", "payment_date": "payment_date", "status": "status",
-			"amount": "amount_cents", "payee": "contact.display_name", "reference": "reference",
-		}, "payment_date", "desc")
+		sort := "-payment_date"
 		total, err := countRecordsByFilter(e.App, ledger.CollectionBillPayments, filter, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't count bill payments.", err)

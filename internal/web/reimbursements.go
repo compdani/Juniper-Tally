@@ -36,25 +36,36 @@ func RegisterReimbursementRoutes(r *router.Router[*core.RequestEvent], policy *a
 			params["status"] = status
 		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (bill_no ~ {:search} || memo ~ {:search} || contact.display_name ~ {:search})"
+			filter += " && (bill_no ~ {:search} || contact.display_name ~ {:search})"
 			params["search"] = search
 		}
-		records, err := e.App.FindRecordsByFilter(ledger.CollectionBills, filter, "-bill_date,-public_id", 500, 0, params)
+		page := parseListPage(query)
+		// PocketBase cannot count a filter that reaches through the contact
+		// relation, so the page is sliced from the ordered set; the list is
+		// small and the ordering is already applied by the database.
+		records, err := e.App.FindRecordsByFilter(ledger.CollectionBills, filter, "-bill_date,-public_id", 0, 0, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't load reimbursements.", err)
 		}
+		total := int64(len(records))
+		start := page.Offset
+		if start > len(records) {
+			start = len(records)
+		}
+		end := start + page.Limit
+		if end > len(records) {
+			end = len(records)
+		}
+		records = records[start:end]
 		items := make([]map[string]any, 0, len(records))
 		for _, record := range records {
-			if record.GetString("bill_type") != "employee_reimbursement" {
-				continue
-			}
 			row, err := reimbursementRow(e.App, tenant.Company.Id, record)
 			if err != nil {
 				return documentAPIError(e, err)
 			}
 			items = append(items, row)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})
 
 	r.GET(base+"/options", func(e *core.RequestEvent) error {

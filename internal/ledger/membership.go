@@ -859,7 +859,7 @@ func (s *Service) ListMembers(ctx context.Context, actor *access.Principal, comp
 			filter += " && (member_no ~ {:search} || contact.display_name ~ {:search})"
 			params["search"] = search
 		}
-		records, err := txApp.FindRecordsByFilter(access.CollectionMembers, filter, "member_no", 500, 0, params)
+		records, err := txApp.FindRecordsByFilter(access.CollectionMembers, filter, "member_no", 0, 0, params)
 		if err != nil {
 			return err
 		}
@@ -887,7 +887,7 @@ func (s *Service) ListMembershipLevels(ctx context.Context, actor *access.Princi
 			return ErrMembershipFeatureOff
 		}
 		records, err := txApp.FindRecordsByFilter(access.CollectionMembershipLevels,
-			"company = {:company}", "name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+			"company = {:company}", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return err
 		}

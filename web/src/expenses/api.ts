@@ -121,10 +121,13 @@ export interface ExpenseListFilter {
   to_date?: string
   limit?: number
   offset?: number
+  page?: number
+  per_page?: number
 }
 
 export interface ExpenseListResponse {
   items: ExpenseResult[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface ExpenseWriteLine {
@@ -375,6 +378,12 @@ function listPath(slug: string, filter: ExpenseListFilter): string {
   }
   if (filter.offset !== undefined) {
     query.set('offset', String(filter.offset))
+  }
+  if (filter.page !== undefined) {
+    query.set('page', String(filter.page))
+  }
+  if (filter.per_page !== undefined) {
+    query.set('per_page', String(filter.per_page))
   }
   const suffix = query.toString()
   return `${companyBase(slug)}${suffix ? `?${suffix}` : ''}`

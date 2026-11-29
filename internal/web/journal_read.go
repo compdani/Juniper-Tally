@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -67,38 +68,40 @@ func summarizeJournal(record *core.Record) journalSummary {
 	}
 }
 
+// listJournals mirrors the Livewire journal index: entry_date then id
+// descending, 25-row pages, a draft/posted/voided status filter and a search
+// over the entry number or memo.
 func listJournals(e *core.RequestEvent, policy *access.Access) error {
 	tenant, err := authorizeAccountingRoute(e, policy)
 	if err != nil {
 		return err
 	}
-	const pageSize = 50
-	limit := int64(pageSize)
-	if rawLimit := e.Request.URL.Query().Get("limit"); rawLimit != "" {
-		limit, err = positivePublicID(rawLimit)
-		if err != nil || limit > 100 {
-			return e.BadRequestError("The limit must be between 1 and 100.", nil)
-		}
-	}
+	query := e.Request.URL.Query()
 	filter := "company = {:company}"
 	params := dbx.Params{"company": tenant.Company.Id}
-	if rawBefore := e.Request.URL.Query().Get("before"); rawBefore != "" {
-		before, err := positivePublicID(rawBefore)
-		if err != nil {
-			return e.BadRequestError("Use a valid journal ID as the cursor.", nil)
-		}
-		filter += " && public_id < {:before}"
-		params["before"] = before
+	switch strings.TrimSpace(query.Get("status")) {
+	case "", "all":
+	case "draft":
+		filter += " && is_posted = false"
+	case "posted":
+		filter += " && is_posted = true && voided_at = null"
+	case "voided":
+		filter += " && voided_at != null"
+	default:
+		return e.BadRequestError("Choose draft, posted or voided journal entries.", nil)
 	}
-	records, err := e.App.FindRecordsByFilter("journal_entries", filter, "-public_id", int(limit)+1, 0, params)
+	if search := strings.TrimSpace(query.Get("q")); search != "" {
+		filter += " && (entry_no ~ {:search} || memo ~ {:search})"
+		params["search"] = search
+	}
+	page := parseListPage(query)
+	total, err := countRecordsByFilter(e.App, "journal_entries", filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count journal entries.", err)
+	}
+	records, err := e.App.FindRecordsByFilter("journal_entries", filter, "-entry_date,-public_id", page.Limit, page.Offset, params)
 	if err != nil {
 		return e.InternalServerError("Couldn't load journal entries.", err)
-	}
-	var nextBefore *int64
-	if int64(len(records)) > limit {
-		records = records[:limit]
-		next := int64(records[len(records)-1].GetFloat("public_id"))
-		nextBefore = &next
 	}
 	items := make([]journalSummary, len(records))
 	for i, record := range records {
@@ -106,8 +109,9 @@ func listJournals(e *core.RequestEvent, policy *access.Access) error {
 	}
 	return e.JSON(http.StatusOK, struct {
 		Items      []journalSummary `json:"items"`
+		Meta       map[string]any   `json:"meta"`
 		NextBefore *int64           `json:"next_before"`
-	}{items, nextBefore})
+	}{items, paginationMeta(page, total), nil})
 }
 
 func viewJournal(e *core.RequestEvent, policy *access.Access) error {

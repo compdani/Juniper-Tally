@@ -532,7 +532,7 @@ func TestParityRowsSalesOrders(t *testing.T) {
 		if len(list.Items) != 4 {
 			t.Fatalf("sales order list = %d", len(list.Items))
 		}
-		e.json(http.MethodGet, base+"?search=SO-IDX-1", "", e.customersTok, http.StatusOK, &list)
+		e.json(http.MethodGet, base+"?q=SO-IDX-1", "", e.customersTok, http.StatusOK, &list)
 		if len(list.Items) != 1 || list.Items[0].OrderNo != "SO-IDX-1" {
 			t.Fatalf("sales order search = %+v", list.Items)
 		}

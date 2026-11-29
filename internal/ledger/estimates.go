@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -471,10 +472,13 @@ func (s *Service) ListEstimates(ctx context.Context, actor *access.Principal, co
 		}
 	}
 	limit := filter.Limit
-	if limit <= 0 {
+	// A negative limit asks for every estimate: the staff list pages them itself.
+	switch {
+	case limit == 0:
 		limit = 100
-	}
-	if limit > 500 {
+	case limit < 0:
+		limit = math.MaxInt
+	case limit > 500:
 		limit = 500
 	}
 	var results []EstimateResult
@@ -496,7 +500,7 @@ func (s *Service) ListEstimates(ctx context.Context, actor *access.Principal, co
 			where += " && status = {:status}"
 			params["status"] = status
 		}
-		recs, err := txApp.FindRecordsByFilter(CollectionEstimates, where, "-estimate_date,-public_id", 500, 0, params)
+		recs, err := txApp.FindRecordsByFilter(CollectionEstimates, where, "-estimate_date,-public_id", 0, 0, params)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil

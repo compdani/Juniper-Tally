@@ -111,7 +111,12 @@ describe('ReimbursementsView', () => {
   it('lists reimbursements with totals and balances', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    expect(fake.listReimbursements).toHaveBeenCalledWith('acme')
+    expect(fake.listReimbursements).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      page: 1,
+      per_page: 25,
+    })
     expect(wrapper.text()).toContain('REIM-000001')
     expect(wrapper.text()).toContain('Dana Employee')
     expect(wrapper.text()).toContain('105.00')

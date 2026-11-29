@@ -263,7 +263,12 @@ describe('TaxReturnsView', () => {
   it('lists tax returns with agency, period and net owing', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    expect(fake.listTaxReturns).toHaveBeenCalledWith('acme')
+    expect(fake.listTaxReturns).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      page: 1,
+      per_page: 25,
+    })
     const table = wrapper.get('[data-testid="tax-return-table"]').text()
     expect(table).toContain('City Revenue')
     expect(table).toContain('2026-01-01')

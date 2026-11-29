@@ -49,6 +49,10 @@ type recurringDocumentView struct {
 }
 
 func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+	const listPath = APIPrefix + "/companies/{slug}/recurring-documents"
+	r.GET(listPath, func(e *core.RequestEvent) error {
+		return listRecurringDocuments(e, policy)
+	})
 	const path = APIPrefix + "/companies/{slug}/recurring-documents/{kind}"
 	r.GET(path, func(e *core.RequestEvent) error {
 		tenant, kind, _, err := authorizeRecurringDocument(e, policy)
@@ -56,7 +60,7 @@ func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return err
 		}
 		records, err := e.App.FindRecordsByFilter(recurringDocumentCollection,
-			"company = {:company} && document_kind = {:kind}", "-is_active,name,id", 0, 0,
+			"company = {:company} && document_kind = {:kind} && deleted_at = ''", "-is_active,name,id", 0, 0,
 			dbx.Params{"company": tenant.Company.Id, "kind": kind})
 		if err != nil {
 			return recurringDocumentError(e, err)
@@ -107,6 +111,44 @@ func RegisterRecurringDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 	r.POST(path+"/{id}/resume", func(e *core.RequestEvent) error {
 		return setRecurringDocumentActive(e, policy, true)
 	})
+}
+
+// listRecurringDocuments is Laravel's single recurring page: invoice and bill
+// schedules in one list, active first and then next run date, with an optional
+// type filter and 25-row pages. Hidden documents never appear.
+func listRecurringDocuments(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeAnySectionRoute(e, policy, auth.SectionCustomers, auth.SectionVendors)
+	if err != nil {
+		return err
+	}
+	query := e.Request.URL.Query()
+	filter := "company = {:company} && deleted_at = ''"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if kind := strings.TrimSpace(query.Get("type")); kind != "" && kind != "all" {
+		if kind != "invoice" && kind != "bill" {
+			return e.BadRequestError("Choose invoice or bill schedules.", nil)
+		}
+		filter += " && document_kind = {:kind}"
+		params["kind"] = kind
+	}
+	page := parseListPage(query)
+	total, err := countRecordsByFilter(e.App, recurringDocumentCollection, filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count recurring documents.", err)
+	}
+	rows, err := e.App.FindRecordsByFilter(recurringDocumentCollection, filter, "-is_active,next_run_date,id", page.Limit, page.Offset, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't load recurring documents.", err)
+	}
+	items := make([]recurringDocumentView, 0, len(rows))
+	for _, row := range rows {
+		item, err := recurringDocumentProjection(e.App, row)
+		if err != nil {
+			return recurringDocumentError(e, err)
+		}
+		items = append(items, item)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func authorizeRecurringDocument(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, string, auth.Section, error) {

@@ -56,8 +56,14 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const search = ref('')
-const status = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
 const confirming = ref<'void' | 'delete' | null>(null)
 const employee = ref<number | null>(null)
 const number = ref('')
@@ -78,13 +84,37 @@ const field = 'w-full rounded-md border border-border bg-background px-3 py-2 te
 const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
 const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
 
-const visibleRows = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  return rows.value.filter((row) =>
-    (!status.value || row.status === status.value) &&
-    [row.bill_no, row.contact_name, row.memo].some((text) => text?.toLowerCase().includes(term)),
-  )
-})
+const visibleRows = computed(() => rows.value)
+
+function reimbursementQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(status.value ? { status: status.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+async function loadReimbursementList(): Promise<void> {
+  const page = await api.listReimbursements(slug.value, {
+    q: search.value.trim() || undefined,
+    status: status.value || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
+  rows.value = page.items
+  listMeta.value = page.meta ?? null
+  void router.replace({ query: reimbursementQuery() })
+}
+
+function applyReimbursementFilters(): void {
+  listPage.value = 1
+  void loadReimbursementList()
+}
+
+function changeReimbursementPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void loadReimbursementList()
+}
 
 function describe(err: unknown): string {
   if (err instanceof DocumentsApiError) {
@@ -142,8 +172,16 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   reimbursement.value = null
   try {
     if (listing.value) {
-      const page = await api.listReimbursements(company)
-      if (!cancelled) rows.value = page.items
+      const page = await api.listReimbursements(company, {
+        q: search.value.trim() || undefined,
+        status: status.value || undefined,
+        page: listPage.value,
+        per_page: 25,
+      })
+      if (!cancelled) {
+        rows.value = page.items
+        listMeta.value = page.meta ?? null
+      }
       return
     }
     const id = Number(route.params.id)
@@ -344,8 +382,8 @@ async function submitPay(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search reimbursements" placeholder="Search reimbursement # or employee…" :class="field" class="max-w-sm">
-        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40">
+        <input v-model="search" type="search" aria-label="Search reimbursements" placeholder="Search reimbursement # or employee…" :class="field" class="max-w-sm" @change="applyReimbursementFilters">
+        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyReimbursementFilters">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
           <option value="posted">Posted</option>
@@ -354,7 +392,8 @@ async function submitPay(): Promise<void> {
           <option value="voided">Void</option>
         </select>
       </div>
-      <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border">
+      <div v-if="!visibleRows.length" class="rounded-lg border border-border px-4 py-6 text-sm text-muted-foreground">No reimbursements match your search.</div>
+      <div v-else class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-left text-sm">
           <thead class="bg-muted"><tr>
             <th class="p-3">Date</th><th class="p-3">Reimb #</th><th class="p-3">Employee</th>
@@ -378,7 +417,12 @@ async function submitPay(): Promise<void> {
           </tbody>
         </table>
       </div>
-      <p v-else class="text-sm text-muted-foreground">No reimbursements found.</p>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" :class="button" :disabled="listMeta.page <= 1 || busy" @click="changeReimbursementPage(listMeta.page - 1)">Previous</button>
+        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
+        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || busy" @click="changeReimbursementPage(listMeta.page + 1)">Next</button>
+      </div>
     </section>
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="reimbursement-form" @submit.prevent="save(false)">

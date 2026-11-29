@@ -138,6 +138,7 @@ export interface TransferWritePayload {
 
 export interface TransferListResponse {
   items: TransferSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface AccountRegisterEntry {
@@ -214,6 +215,23 @@ export interface AssetResult {
 
 export interface AssetListResponse {
   items: AssetSummary[]
+  meta?: {
+    page: number
+    per_page: number
+    total: number
+    total_pages: number
+  }
+}
+
+export interface AssetListFilter {
+  q?: string
+  status?: string
+  category?: number
+  inactive?: boolean
+  sort?: string
+  dir?: 'asc' | 'desc'
+  page?: number
+  per_page?: number
 }
 
 export interface AssetCategory {
@@ -334,7 +352,7 @@ export interface ReportsApi {
   listCheques(slug: string): Promise<ChequeListResponse>
   createCheque(slug: string, payload: ChequeWritePayload): Promise<ChequeResult>
   runChequeAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<ChequeResult>
-  listTransfers(slug: string): Promise<TransferListResponse>
+  listTransfers(slug: string, filter?: { q?: string; page?: number; per_page?: number }): Promise<TransferListResponse>
   getTransfer(slug: string, id: number): Promise<TransferSummary>
   createTransfer(slug: string, payload: TransferWritePayload): Promise<TransferSummary>
   updateTransfer(slug: string, id: number, payload: TransferWritePayload, lease?: ActionLease): Promise<TransferSummary>
@@ -347,7 +365,7 @@ export interface ReportsApi {
     to: string,
     source?: string,
   ): Promise<AccountRegisterResult>
-  listAssets(slug: string): Promise<AssetListResponse>
+  listAssets(slug: string, filter?: AssetListFilter): Promise<AssetListResponse>
   getAsset(slug: string, id: number): Promise<AssetResult>
   createAsset(slug: string, payload: AssetWritePayload): Promise<AssetResult>
   updateAsset(slug: string, id: number, payload: AssetWritePayload, lease?: ActionLease): Promise<AssetResult>
@@ -504,8 +522,23 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
       )
     },
 
-    listAssets(slug) {
-      return listAll<AssetListResponse>(request, documentPath(slug, 'assets'))
+    listAssets(slug, filter = {}) {
+      const query = new URLSearchParams()
+      if (filter.q) query.set('q', filter.q)
+      if (filter.status) query.set('status', filter.status)
+      if (filter.category) query.set('cat', String(filter.category))
+      if (filter.inactive) query.set('inactive', '1')
+      if (filter.sort) query.set('sort', filter.sort)
+      if (filter.dir) query.set('dir', filter.dir)
+      if (filter.page) query.set('page', String(filter.page))
+      if (filter.per_page) query.set('per_page', String(filter.per_page))
+      const path = documentPath(slug, 'assets')
+      // A caller asking for a page gets exactly that page and its meta; the
+      // forms and pickers still receive every row from the default call.
+      if (!filter.page) {
+        return listAll<AssetListResponse>(request, query.size ? `${path}?${query}` : path)
+      }
+      return request<AssetListResponse>(`${path}?${query}`)
     },
 
     getAsset(slug, id) {

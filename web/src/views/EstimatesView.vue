@@ -133,8 +133,14 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
-const search = ref('')
-const statusFilter = ref('all')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : 'all')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const { withLease } = useRecordActionLease({
   locks: props.locks,
@@ -371,6 +377,26 @@ async function loadCustomers(): Promise<ContactRecord[]> {
   return items
 }
 
+function estimateQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applyEstimateFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: estimateQuery() })
+  void refreshList()
+}
+
+function changeEstimatePage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: estimateQuery() })
+  void refreshList()
+}
+
 async function refreshList(): Promise<void> {
   loading.value = true
   loadError.value = ''
@@ -378,8 +404,11 @@ async function refreshList(): Promise<void> {
     const page = await api.listEstimates(slug.value, {
       search: search.value,
       status: statusFilter.value,
+      page: listPage.value,
+      per_page: 25,
     })
     estimates.value = page.items
+    listMeta.value = page.meta ?? null
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -736,7 +765,7 @@ async function deleteEstimate(): Promise<void> {
           v-model="statusFilter"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm"
           data-testid="estimate-status-filter"
-          @change="refreshList"
+          @change="applyEstimateFilters"
         >
           <option value="all">{{ t('estimatesAllStatuses') }}</option>
           <option value="pending">{{ t('estimatesStatusPending') }}</option>
@@ -784,6 +813,12 @@ async function deleteEstimate(): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="estimate-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" data-testid="estimate-previous" @click="changeEstimatePage(listMeta.page - 1)">{{ t('estimatesPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('estimatesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="estimate-next" @click="changeEstimatePage(listMeta.page + 1)">{{ t('estimatesNext') }}</button>
       </div>
     </section>
 

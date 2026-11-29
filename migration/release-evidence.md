@@ -1550,3 +1550,7 @@ Details and the review corrections (two ways around the challenge, a dropped con
 ### Every form, field by field (2026-11-29)
 
 The field tables, the fixes and the review corrections are in `migration/lane-notes/leftovers-g.md`. Opening a stored record and saving it unchanged changes no column, tested for every document type.
+
+### Every list page (2026-11-29)
+
+The list tables and the review corrections are in `migration/lane-notes/leftovers-h.md`. The duplicate bill warning asks the server, because the form no longer loads every bill.

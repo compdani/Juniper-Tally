@@ -167,9 +167,9 @@ func TestJournalRoutesUseNativeAuthAndCommitPosting(t *testing.T) {
 		detail.Lines[1].AccountID != 2 || detail.Lines[1].CreditCents != 1050 {
 		t.Fatalf("posted projection = %+v", detail)
 	}
-	response = do(http.MethodGet, fmt.Sprintf("%s?before=%d", path, draft.EntryID), "", token, "", http.StatusOK)
-	if !strings.Contains(response.Body.String(), `"items":[]`) {
-		t.Fatalf("cursor must exclude the current journal: %s", response.Body)
+	response = do(http.MethodGet, path+"?q=JE-000001", "", token, "", http.StatusOK)
+	if !strings.Contains(response.Body.String(), `"entry_no":"JE-000001"`) {
+		t.Fatalf("journal number search failed: %s", response.Body)
 	}
 	do(http.MethodGet, accounts, "", "", "", http.StatusUnauthorized)
 	var page struct {
@@ -179,20 +179,13 @@ func TestJournalRoutesUseNativeAuthAndCommitPosting(t *testing.T) {
 		} `json:"items"`
 		NextAfter *int64 `json:"next_after"`
 	}
-	response = do(http.MethodGet, accounts+"?limit=1", "", token, "", http.StatusOK)
+	response = do(http.MethodGet, accounts, "", token, "", http.StatusOK)
 	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 1 || page.Items[0].ID != 1 || page.Items[0].BalanceCents != 1050 ||
-		page.NextAfter == nil || *page.NextAfter != 1 {
-		t.Fatalf("unexpected account page: %s", response.Body)
-	}
-	response = do(http.MethodGet, accounts+"?after=1&limit=1", "", token, "", http.StatusOK)
-	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Items) != 1 || page.Items[0].ID != 2 || page.Items[0].BalanceCents != 1050 || page.NextAfter != nil {
-		t.Fatalf("account query didn't stop at the company boundary: %s", response.Body)
+	if len(page.Items) != 2 || page.Items[0].ID != 1 || page.Items[0].BalanceCents != 1050 ||
+		page.Items[1].ID != 2 || page.Items[1].BalanceCents != 1050 || page.NextAfter != nil {
+		t.Fatalf("unexpected account list: %s", response.Body)
 	}
 	const trialBalance = web.APIPrefix + "/companies/journal-fixture/ledger/trial-balance"
 	do(http.MethodGet, trialBalance, "", token, "", http.StatusBadRequest)

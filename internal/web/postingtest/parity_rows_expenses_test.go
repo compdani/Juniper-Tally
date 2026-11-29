@@ -52,29 +52,54 @@ func TestParityRowsExpenses(t *testing.T) {
 	t.Run("web.expenses.index", func(t *testing.T) {
 		e.t = t
 		for i := 0; i < 3; i++ {
-			e.createExpense(t, fmt.Sprintf("EXP-IDX-%d", i), fmt.Sprintf("2026-10-%02d", i+1), ledger.Cents(1000+i), 0)
+			e.createExpense(t, fmt.Sprintf("EXP-IDX-%d", i), fmt.Sprintf("2026-10-%02d", 3-i), ledger.Cents(1000+i), 0)
 		}
+		method := e.record("payment_methods", map[string]any{
+			"public_id": 901, "company": e.company.Id, "name": "Company card", "is_active": true,
+		})
+		e.json(http.MethodPost, base, fmt.Sprintf(`{"payment_account_id":1000,"payment_method_id":%d,
+			"expense_date":"2026-10-04","reference":"EXP-METHOD","payee_name":"Card Cafe","memo":"Lunch",
+			"lines":[{"account_id":5000,"amount_cents":500}]}`, method.GetInt64("public_id")), e.vendorsTok, http.StatusCreated, nil)
 		var list struct {
 			Items []ledger.ExpenseResult `json:"items"`
+			Meta  struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"?search=EXP-IDX-", "", e.vendorsTok, http.StatusOK, &list)
-		if len(list.Items) != 3 {
-			t.Fatalf("expense search = %+v", list.Items)
+		if list.Meta.Total != 3 || list.Meta.PerPage != 25 || len(list.Items) != 3 {
+			t.Fatalf("expense search = %+v", list)
 		}
-		if list.Items[0].Reference != "EXP-IDX-2" {
+		// Dates run opposite to ids, so a public-id order cannot pass.
+		if list.Items[0].Reference != "EXP-IDX-0" || list.Items[1].Reference != "EXP-IDX-1" ||
+			list.Items[2].Reference != "EXP-IDX-2" {
 			t.Fatalf("expense order = %+v", list.Items)
 		}
 		e.json(http.MethodGet, base+"?search=EXP-IDX-1", "", e.vendorsTok, http.StatusOK, &list)
-		if len(list.Items) != 1 || list.Items[0].AmountCents != 1001 {
+		if list.Meta.Total != 1 || len(list.Items) != 1 || list.Items[0].AmountCents != 1001 {
 			t.Fatalf("expense number search = %+v", list.Items)
 		}
-		e.json(http.MethodGet, base+"?search=office", "", e.vendorsTok, http.StatusOK, &list)
-		if len(list.Items) < 4 {
-			t.Fatalf("payee search = %d", len(list.Items))
+		// Search also reaches the payee name.
+		e.json(http.MethodGet, base+"?search=Card+Cafe", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 1 || list.Items[0].Reference != "EXP-METHOD" {
+			t.Fatalf("expense payee search = %+v", list.Items)
 		}
-		e.json(http.MethodGet, base+"?status=draft", "", e.vendorsTok, http.StatusOK, &list)
-		if len(list.Items) < 4 {
-			t.Fatalf("status filter = %d", len(list.Items))
+		// Payment-method filter.
+		e.json(http.MethodGet, base+fmt.Sprintf("?payment_method_id=%d", method.GetInt64("public_id")), "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 1 || list.Items[0].Reference != "EXP-METHOD" {
+			t.Fatalf("expense method filter = %+v", list.Items)
+		}
+		// Page windows and a page past the end.
+		e.json(http.MethodGet, base+"?search=EXP-IDX-&per_page=1&page=2", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Items[0].Reference != "EXP-IDX-1" || list.Meta.Page != 2 || list.Meta.TotalPages != 3 {
+			t.Fatalf("expense page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?search=EXP-IDX-&per_page=1&page=99", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 3 {
+			t.Fatalf("expense page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.bankingTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/expenses", "", e.ownerTok, http.StatusNotFound)
@@ -157,23 +182,54 @@ func TestParityRowsReimbursements(t *testing.T) {
 
 	t.Run("web.reimbursements.index", func(t *testing.T) {
 		e.t = t
-		for i := 0; i < 3; i++ {
-			create(fmt.Sprintf("REIM-IDX-%d", i), fmt.Sprintf("2026-10-%02d", i+1), ledger.Cents(1000+i))
-		}
+		create("REIM-IDX-0", "2026-10-01", 1000)
+		create("REIM-IDX-1", "2026-10-03", 1001)
+		create("REIM-IDX-2", "2026-10-02", 1002)
+		// The memo is not one of Laravel's reimbursement search columns.
+		var memo ledger.BillResult
+		e.json(http.MethodPost, base, `{"contact_id":6003,"bill_type":"employee_reimbursement","bill_no":"REIM-MEMO",
+			"bill_date":"2026-10-04","memo":"NEEDLE-MEMO",
+			"lines":[{"account_id":5000,"description":"Mileage","quantity":"1","unit_price_cents":1003}]}`,
+			e.employeesTok, http.StatusCreated, &memo)
 		var page struct {
 			Items []ledger.BillResult `json:"items"`
 			Meta  struct {
-				Total   int `json:"total"`
-				PerPage int `json:"per_page"`
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
 			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"?q=REIM-IDX-&status=draft", "", e.employeesTok, http.StatusOK, &page)
-		if len(page.Items) != 3 {
+		if page.Meta.Total != 3 || page.Meta.PerPage != 25 || len(page.Items) != 3 {
 			t.Fatalf("reimbursement list = %+v", page)
 		}
+		if page.Items[0].BillNo != "REIM-IDX-1" || page.Items[2].BillNo != "REIM-IDX-0" {
+			t.Fatalf("reimbursement order = %+v", page.Items)
+		}
 		e.json(http.MethodGet, base+"?q=REIM-IDX-1", "", e.employeesTok, http.StatusOK, &page)
-		if len(page.Items) != 1 || page.Items[0].BillNo != "REIM-IDX-1" {
+		if page.Meta.Total != 1 || page.Items[0].BillNo != "REIM-IDX-1" {
 			t.Fatalf("reimbursement search = %+v", page.Items)
+		}
+		e.json(http.MethodGet, base+"?q=Pat+Employee", "", e.employeesTok, http.StatusOK, &page)
+		if page.Meta.Total < 4 {
+			t.Fatalf("reimbursement payee search = %+v", page.Meta)
+		}
+		e.json(http.MethodGet, base+"?q=NEEDLE-MEMO", "", e.employeesTok, http.StatusOK, &page)
+		if page.Meta.Total != 0 {
+			t.Fatalf("reimbursement memo search = %+v", page.Items)
+		}
+		e.json(http.MethodGet, base+"?status=posted", "", e.employeesTok, http.StatusOK, &page)
+		if page.Meta.Total != 0 {
+			t.Fatalf("reimbursement status filter = %+v", page.Meta)
+		}
+		e.json(http.MethodGet, base+"?q=REIM-IDX-&per_page=1&page=2", "", e.employeesTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].BillNo != "REIM-IDX-2" || page.Meta.Page != 2 || page.Meta.TotalPages != 3 {
+			t.Fatalf("reimbursement page 2 = %+v", page)
+		}
+		e.json(http.MethodGet, base+"?q=REIM-IDX-&per_page=1&page=99", "", e.employeesTok, http.StatusOK, &page)
+		if len(page.Items) != 0 || page.Meta.Total != 3 {
+			t.Fatalf("reimbursement page past end = %+v", page)
 		}
 		e.do(http.MethodGet, base, "", e.vendorsTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/reimbursements", "", e.ownerTok, http.StatusNotFound)

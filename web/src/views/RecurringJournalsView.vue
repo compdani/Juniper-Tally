@@ -285,11 +285,12 @@ function generatedStatusLabel(status: RecurringGeneratedJournal['status']): stri
   }
 }
 
-const visibleJournals = computed(() =>
-  journals.value.slice().sort((a, b) => {
-    if (a.is_active !== b.is_active) return a.is_active ? -1 : 1
-    return (a.next_run_date || '9999-12-31').localeCompare(b.next_run_date || '9999-12-31')
-  }),
+const visibleJournals = computed(() => journals.value)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
 )
 
 const totalDebits = computed(() =>
@@ -299,6 +300,12 @@ const totalCredits = computed(() =>
   form.lines.reduce((total, line) => total + (parseDecimalToCents(line.credit) ?? 0), 0),
 )
 const difference = computed(() => totalDebits.value - totalCredits.value)
+
+function changeJournalPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: listPage.value > 1 ? { page: String(listPage.value) } : {} })
+  void loadList()
+}
 
 async function loadAccounts(): Promise<void> {
   if (accounts.value.length) return
@@ -323,8 +330,9 @@ async function loadList(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const response = await api.listJournals(slug.value)
+    const response = await api.listJournals(slug.value, listPage.value)
     journals.value = response.items
+    listMeta.value = response.meta ?? null
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -709,6 +717,12 @@ watch(
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="recurring-journals-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" data-testid="recurring-journals-previous" @click="changeJournalPage(listMeta.page - 1)">{{ t('recurringJournalsPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('recurringJournalsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="recurring-journals-next" @click="changeJournalPage(listMeta.page + 1)">{{ t('recurringJournalsNext') }}</button>
       </div>
     </template>
 

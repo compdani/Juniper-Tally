@@ -130,13 +130,12 @@ async function load(): Promise<void> {
   errorText.value = ''
   try {
     const query: Record<string, string> = {
-      contact: String(contactId.value),
       start: type.value === 'open' ? '' : start.value,
       end: end.value,
       kind: 'ar',
       type: type.value === 'open' ? 'open-invoices' : 'activity',
     }
-    const report = await api.run(slug.value, 'contact-statement', query)
+    const report = await api.statement(slug.value, contactId.value, query)
     tables.value = report.tables
   } catch (err) {
     loadError.value =

@@ -50,11 +50,24 @@ func RegisterExpenseRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		if err != nil {
 			return expenseAPIError(e, err)
 		}
-		items, err := service.ListExpenses(e.Request.Context(), tenant.Principal, tenant.Company.Id, filter)
+		query := e.Request.URL.Query()
+		page := parseListPage(query)
+		// Laravel's page uses ?page=; the earlier Vue list used limit/offset.
+		// Honour either so no caller silently drops its window.
+		if query.Get("page") == "" && query.Get("per_page") == "" {
+			page = listPage{Page: 1, PerPage: filter.Limit, Limit: filter.Limit, Offset: filter.Offset}
+			if page.PerPage <= 0 {
+				page.PerPage = 25
+			}
+			page.Page = page.Offset/page.PerPage + 1
+		}
+		filter.Limit = page.PerPage
+		filter.Offset = page.Offset
+		items, total, err := service.ListExpensesPage(e.Request.Context(), tenant.Principal, tenant.Company.Id, filter)
 		if err != nil {
 			return expenseAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	}))
 	r.GET(base+"/{id}", route(func(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) error {
 		result, err := service.GetExpense(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)

@@ -35,18 +35,27 @@ func registerSalesReceiptRoutes(r *router.Router[*core.RequestEvent], base strin
 		query := e.Request.URL.Query()
 		filter := "company = {:company} && deleted_at = ''"
 		params := dbx.Params{"company": tenant.Company.Id}
-		if status := query.Get("status"); status != "" {
-			filter += " && status = {:status}"
-			params["status"] = status
-		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (sales_receipt_no ~ {:search} || contact.display_name ~ {:search} || reference ~ {:search})"
+			filter += " && (sales_receipt_no ~ {:search} || contact.display_name ~ {:search})"
 			params["search"] = search
 		}
+		page := parseListPage(query)
+		// PocketBase cannot count a filter that reaches through the contact
+		// relation, so slice the ordered set in Go for the page window.
 		records, err := e.App.FindRecordsByFilter(ledger.CollectionSalesReceipts, filter, "-receipt_date,-public_id", 0, 0, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't load sales receipts.", err)
 		}
+		total := int64(len(records))
+		start := page.Offset
+		if start > len(records) {
+			start = len(records)
+		}
+		end := start + page.Limit
+		if end > len(records) {
+			end = len(records)
+		}
+		records = records[start:end]
 		items := make([]ledger.SalesReceiptResult, 0, len(records))
 		for _, record := range records {
 			item, err := ledger.ReadSalesReceipt(e.App, record, false)
@@ -55,7 +64,7 @@ func registerSalesReceiptRoutes(r *router.Router[*core.RequestEvent], base strin
 			}
 			items = append(items, item)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})
 
 	r.POST(path, func(e *core.RequestEvent) error {

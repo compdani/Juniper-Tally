@@ -98,6 +98,16 @@ func listJournalTemplates(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	page := parseListPage(e.Request.URL.Query())
+	var total int64
+	row := struct {
+		Count int64 `db:"count"`
+	}{}
+	if err := e.App.DB().NewQuery("SELECT COUNT(*) AS count FROM journal_entry_templates WHERE company = {:company}").
+		Bind(dbx.Params{"company": tenant.Company.Id}).One(&row); err != nil {
+		return e.InternalServerError("Couldn't count journal entry templates.", err)
+	}
+	total = row.Count
 	items := make([]journalTemplateSummary, 0)
 	err = e.App.DB().NewQuery(`
 		SELECT template.public_id AS id, template.id AS record_id, template.name,
@@ -107,13 +117,17 @@ func listJournalTemplates(e *core.RequestEvent, policy *access.Access) error {
 		FROM journal_entry_templates AS template
 		WHERE template.company = {:company}
 		ORDER BY template.is_active DESC, template.name COLLATE NOCASE ASC, template.public_id ASC
-	`).Bind(dbx.Params{"company": tenant.Company.Id}).All(&items)
+		LIMIT {:limit} OFFSET {:offset}
+	`).Bind(dbx.Params{
+		"company": tenant.Company.Id, "limit": page.Limit, "offset": page.Offset,
+	}).All(&items)
 	if err != nil {
 		return e.InternalServerError("Couldn't load journal entry templates.", err)
 	}
 	return e.JSON(http.StatusOK, struct {
 		Items []journalTemplateSummary `json:"items"`
-	}{items})
+		Meta  map[string]any           `json:"meta"`
+	}{items, paginationMeta(page, total)})
 }
 
 func showJournalTemplate(e *core.RequestEvent, policy *access.Access) error {

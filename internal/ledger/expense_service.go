@@ -23,7 +23,7 @@ const (
 	opExpenseDelete = "expense.delete"
 	opExpenseVoid   = "expense.void"
 
-	expenseListDefaultLimit = 50
+	expenseListDefaultLimit = 25
 	expenseListMaxLimit     = 500
 )
 
@@ -279,7 +279,7 @@ func (s *Service) ListExpenses(
 		if err != nil {
 			return err
 		}
-		results, err = listExpensesInTx(ctx, txApp, tenant.Company, filter)
+		results, _, err = listExpensesInTx(ctx, txApp, tenant.Company, filter)
 		return err
 	})
 	if err != nil {
@@ -288,10 +288,58 @@ func (s *Service) ListExpenses(
 	return results, nil
 }
 
-func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record, filter ExpenseListFilter) ([]ExpenseResult, error) {
+// ListExpensesPage is ListExpenses plus the total row count the staff list's
+// page meta needs, in one authorized transaction.
+func (s *Service) ListExpensesPage(
+	ctx context.Context,
+	actor *access.Principal,
+	companyID string,
+	filter ExpenseListFilter,
+) ([]ExpenseResult, int64, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return nil, 0, access.ErrInvalidActor
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	var results []ExpenseResult
+	var total int64
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, expenseReadAuthOptions)
+		if err != nil {
+			return err
+		}
+		results, total, err = listExpensesInTx(ctx, txApp, tenant.Company, filter)
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
+}
+
+func countExpenseRows(app core.App, clauses []string, params dbx.Params, ctx context.Context) (int64, error) {
+	query := fmt.Sprintf("SELECT COUNT(*) AS count FROM `%s` WHERE %s", CollectionExpenses, strings.Join(clauses, " AND "))
+	q := app.DB().NewQuery(query).Bind(params)
+	if ctx != nil {
+		q = q.WithContext(ctx)
+	}
+	var row struct {
+		Count int64 `db:"count"`
+	}
+	if err := q.One(&row); err != nil {
+		return 0, fmt.Errorf("count expenses: %w", err)
+	}
+	return row.Count, nil
+}
+
+func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record, filter ExpenseListFilter) ([]ExpenseResult, int64, error) {
 	limit := filter.Limit
 	if limit < 0 {
-		return nil, fmt.Errorf("%w: limit cannot be negative", ErrInvalidDocument)
+		return nil, 0, fmt.Errorf("%w: limit cannot be negative", ErrInvalidDocument)
 	}
 	if limit == 0 {
 		limit = expenseListDefaultLimit
@@ -300,7 +348,7 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 		limit = expenseListMaxLimit
 	}
 	if filter.Offset < 0 {
-		return nil, fmt.Errorf("%w: offset cannot be negative", ErrInvalidDocument)
+		return nil, 0, fmt.Errorf("%w: offset cannot be negative", ErrInvalidDocument)
 	}
 
 	clauses := []string{
@@ -315,14 +363,14 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 			clauses = append(clauses, "`status` = {:status}")
 			params["status"] = status
 		default:
-			return nil, fmt.Errorf("%w: unsupported expense status %q", ErrInvalidDocument, status)
+			return nil, 0, fmt.Errorf("%w: unsupported expense status %q", ErrInvalidDocument, status)
 		}
 	}
 
 	if from := strings.TrimSpace(filter.FromDate); from != "" {
 		d, parseErr := ParseDateOnly(from)
 		if parseErr != nil {
-			return nil, fmt.Errorf("%w: invalid from_date", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: invalid from_date", ErrInvalidDocument)
 		}
 		clauses = append(clauses, "`expense_date` >= {:from_date}")
 		params["from_date"] = string(d)
@@ -330,7 +378,7 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 	if to := strings.TrimSpace(filter.ToDate); to != "" {
 		d, parseErr := ParseDateOnly(to)
 		if parseErr != nil {
-			return nil, fmt.Errorf("%w: invalid to_date", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: invalid to_date", ErrInvalidDocument)
 		}
 		clauses = append(clauses, "`expense_date` <= {:to_date}")
 		params["to_date"] = string(d)
@@ -339,10 +387,10 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 	if filter.PaymentAccountID != nil {
 		acc, accErr := findCompanyAccount(txApp, company.Id, *filter.PaymentAccountID)
 		if accErr != nil {
-			return nil, accErr
+			return nil, 0, accErr
 		}
 		if acc == nil {
-			return []ExpenseResult{}, nil
+			return []ExpenseResult{}, 0, nil
 		}
 		clauses = append(clauses, "`payment_account` = {:pay_acc}")
 		params["pay_acc"] = acc.Id
@@ -351,9 +399,9 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 		pm, pmErr := findCompanyRecordByPublicID(txApp, access.CollectionPaymentMethods, company.Id, *filter.PaymentMethodID)
 		if pmErr != nil {
 			if errors.Is(pmErr, ErrDocumentNotFound) {
-				return []ExpenseResult{}, nil
+				return []ExpenseResult{}, 0, nil
 			}
-			return nil, pmErr
+			return nil, 0, pmErr
 		}
 		clauses = append(clauses, "`payment_method` = {:pay_method}")
 		params["pay_method"] = pm.Id
@@ -362,9 +410,9 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 		cRec, cErr := findCompanyRecordByPublicID(txApp, CollectionContacts, company.Id, *filter.PayeeContactID)
 		if cErr != nil {
 			if errors.Is(cErr, ErrDocumentNotFound) {
-				return []ExpenseResult{}, nil
+				return []ExpenseResult{}, 0, nil
 			}
-			return nil, cErr
+			return nil, 0, cErr
 		}
 		clauses = append(clauses, "`payee_contact` = {:payee_contact}")
 		params["payee_contact"] = cRec.Id
@@ -373,6 +421,14 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		clauses = append(clauses, "(LOWER(`reference`) LIKE {:q} ESCAPE '\\' OR LOWER(`payee_name`) LIKE {:q} ESCAPE '\\')")
 		params["q"] = "%" + escapeSQLLike(strings.ToLower(search)) + "%"
+	}
+
+	total, err := countExpenseRows(txApp, clauses, params, ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if filter.Offset >= int(total) {
+		return []ExpenseResult{}, total, nil
 	}
 
 	var rows []struct {
@@ -390,7 +446,7 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 		q = q.WithContext(ctx)
 	}
 	if err := q.All(&rows); err != nil {
-		return nil, fmt.Errorf("list expenses: %w", err)
+		return nil, 0, fmt.Errorf("list expenses: %w", err)
 	}
 
 	out := make([]ExpenseResult, 0, len(rows))
@@ -400,15 +456,15 @@ func listExpensesInTx(ctx context.Context, txApp core.App, company *core.Record,
 			if errors.Is(findErr, sql.ErrNoRows) {
 				continue
 			}
-			return nil, fmt.Errorf("load listed expense %s: %w", r.ID, findErr)
+			return nil, 0, fmt.Errorf("load listed expense %s: %w", r.ID, findErr)
 		}
 		res, buildErr := buildExpenseResultInTx(txApp, company, rec)
 		if buildErr != nil {
-			return nil, buildErr
+			return nil, 0, buildErr
 		}
 		out = append(out, res)
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // SaveExpense creates (input.ID == 0) or updates (input.ID > 0) a draft

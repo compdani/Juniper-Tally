@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -376,6 +377,11 @@ type staffChequeSummary struct {
 	PayeePostalCode string `json:"payee_postal_code,omitempty"`
 	PayeeCountry    string `json:"payee_country,omitempty"`
 	Updated         string `json:"updated"`
+	// Type distinguishes a hand-written cheque from a payroll cheque in the
+	// merged register; only payroll rows carry a pay run.
+	Type     string `json:"type"`
+	PayRunID int64  `json:"pay_run_id,omitempty"`
+	PayRunNo string `json:"pay_run_no,omitempty"`
 }
 
 type staffChequeLine struct {
@@ -518,27 +524,126 @@ const staffDepositSelect = `
 	  AND (d.deleted_at = '' OR d.deleted_at IS NULL)
 `
 
+// listStaffCheques returns Laravel's merged cheque register: hand-written
+// cheques plus, when the payroll module is on, the pay run's cheques. Search
+// matches only the cheque number or payee, the list is ordered by cheque date
+// and id descending, and it pages 25 rows like the Livewire page.
 func listStaffCheques(e *core.RequestEvent, policy *access.Access) error {
 	tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
 	if err != nil {
 		return err
 	}
-	query, params := staffBankingListFilters(e, tenant.Company.Id, "ch.cheque_no", "ch.payee_name", "ch.memo", "ch.status")
+	query := e.Request.URL.Query()
+	search := strings.TrimSpace(query.Get("search"))
+	params := dbx.Params{"company": tenant.Company.Id}
+	filter := ""
+	if search != "" {
+		filter = " AND (ch.cheque_no LIKE {:search} OR ch.payee_name LIKE {:search})"
+		params["search"] = "%" + search + "%"
+	}
 	rows := make([]staffChequeRow, 0)
-	if err := e.App.DB().NewQuery(staffChequeSelect + query + " ORDER BY ch.public_id DESC LIMIT 100").
+	if err := e.App.DB().NewQuery(staffChequeSelect + filter).
 		Bind(params).WithContext(e.Request.Context()).All(&rows); err != nil {
 		return documentAPIError(e, err)
 	}
-	items := make([]staffChequeSummary, 0, len(rows))
+	type mergedCheque struct {
+		row      staffChequeSummary
+		kind     string
+		payRunID int64
+		payRunNo string
+	}
+	merged := make([]mergedCheque, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, staffChequeSummary{
-			ID: row.ID, RecordID: row.RecordID, ChequeNo: row.ChequeNo, ChequeDate: row.ChequeDate,
-			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
-			PayeeContactID: row.PayeeContactID, PayeeName: row.PayeeName, AmountCents: row.AmountCents,
-			Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+		merged = append(merged, mergedCheque{
+			row: staffChequeSummary{
+				ID: row.ID, RecordID: row.RecordID, ChequeNo: row.ChequeNo, ChequeDate: row.ChequeDate,
+				BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
+				PayeeContactID: row.PayeeContactID, PayeeName: row.PayeeName, AmountCents: row.AmountCents,
+				Status: row.Status, Memo: row.Memo, Updated: row.Updated,
+			},
+			kind: "expense",
 		})
 	}
-	return e.JSON(http.StatusOK, map[string]any{"items": items})
+	payrollEnabled, err := access.SectionEnabled(e.App, tenant.Company, auth.SectionPayroll)
+	if err != nil {
+		return e.InternalServerError("Couldn't check the payroll module.", err)
+	}
+	if payrollEnabled {
+		payrollFilter := "company = {:company}"
+		payrollParams := dbx.Params{"company": tenant.Company.Id}
+		if search != "" {
+			payrollFilter += " && (cheque_no ~ {:search} || payee_name ~ {:search})"
+			payrollParams["search"] = search
+		}
+		payrollRows, err := e.App.FindRecordsByFilter(ledger.CollectionPayrollCheques, payrollFilter, "-cheque_date,-public_id", 0, 0, payrollParams)
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		for _, rec := range payrollRows {
+			bankAccount := rec.GetString("bank_account")
+			bankID, bankName := int64(0), ""
+			if account, err := e.App.FindRecordById(ledger.CollectionAccounts, bankAccount); err == nil && account.GetString("company") == tenant.Company.Id {
+				bankID = int64(account.GetFloat("public_id"))
+				bankName = account.GetString("code") + " - " + account.GetString("name")
+			}
+			payRunID, payRunNo := int64(0), ""
+			if runRec, err := e.App.FindRecordById(ledger.CollectionPayRuns, rec.GetString("pay_run")); err == nil && runRec.GetString("company") == tenant.Company.Id {
+				payRunID = int64(runRec.GetFloat("public_id"))
+				payRunNo = runRec.GetString("pay_run_no")
+			}
+			merged = append(merged, mergedCheque{
+				row: staffChequeSummary{
+					ID: int64(rec.GetFloat("public_id")), RecordID: rec.Id,
+					ChequeNo: rec.GetString("cheque_no"), ChequeDate: rec.GetString("cheque_date"),
+					BankAccountID: bankID, BankAccountName: bankName,
+					PayeeContactID: contactPublicIDForRecord(e.App, tenant.Company.Id, rec.GetString("payee_contact")),
+					PayeeName:      rec.GetString("payee_name"), AmountCents: rec.GetInt64("amount_cents"),
+					Status: rec.GetString("status"), Updated: rec.GetString("updated"),
+				},
+				kind: "payroll", payRunID: payRunID, payRunNo: payRunNo,
+			})
+		}
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		left, right := merged[i], merged[j]
+		if left.row.ChequeDate != right.row.ChequeDate {
+			return left.row.ChequeDate > right.row.ChequeDate
+		}
+		if left.row.ID != right.row.ID {
+			return left.row.ID > right.row.ID
+		}
+		return left.kind == "expense" && right.kind != "expense"
+	})
+	page := parseListPage(query)
+	total := int64(len(merged))
+	start := page.Offset
+	if start > len(merged) {
+		start = len(merged)
+	}
+	end := start + page.Limit
+	if end > len(merged) {
+		end = len(merged)
+	}
+	items := make([]staffChequeSummary, 0, end-start)
+	for _, cheque := range merged[start:end] {
+		item := cheque.row
+		item.Type = cheque.kind
+		item.PayRunID = cheque.payRunID
+		item.PayRunNo = cheque.payRunNo
+		items = append(items, item)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
+}
+
+func contactPublicIDForRecord(app core.App, companyID, recordID string) int64 {
+	if strings.TrimSpace(recordID) == "" {
+		return 0
+	}
+	rec, err := app.FindRecordById(ledger.CollectionContacts, recordID)
+	if err != nil || rec.GetString("company") != companyID {
+		return 0
+	}
+	return int64(rec.GetFloat("public_id"))
 }
 
 func listStaffDeposits(e *core.RequestEvent, policy *access.Access) error {
@@ -546,54 +651,38 @@ func listStaffDeposits(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
-	query, params := staffBankingListFilters(e, tenant.Company.Id, "d.deposit_no", "", "d.memo", "d.status")
+	query := e.Request.URL.Query()
+	search := strings.TrimSpace(query.Get("search"))
+	params := dbx.Params{"company": tenant.Company.Id}
+	filter := ""
+	if search != "" {
+		filter = " AND d.deposit_no LIKE {:search}"
+		params["search"] = "%" + search + "%"
+	}
 	rows := make([]staffDepositRow, 0)
-	if err := e.App.DB().NewQuery(staffDepositSelect + query + " ORDER BY d.public_id DESC LIMIT 100").
+	if err := e.App.DB().NewQuery(staffDepositSelect + filter + " ORDER BY d.deposit_date DESC, d.public_id DESC").
 		Bind(params).WithContext(e.Request.Context()).All(&rows); err != nil {
 		return documentAPIError(e, err)
 	}
-	items := make([]staffDepositSummary, 0, len(rows))
-	for _, row := range rows {
+	page := parseListPage(query)
+	total := int64(len(rows))
+	start := page.Offset
+	if start > len(rows) {
+		start = len(rows)
+	}
+	end := start + page.Limit
+	if end > len(rows) {
+		end = len(rows)
+	}
+	items := make([]staffDepositSummary, 0, end-start)
+	for _, row := range rows[start:end] {
 		items = append(items, staffDepositSummary{
 			ID: row.ID, RecordID: row.RecordID, DepositNo: row.DepositNo, DepositDate: row.DepositDate,
 			BankAccountID: row.BankAccountID, BankAccountName: row.BankAccountName,
 			AmountCents: row.AmountCents, Status: row.Status, Memo: row.Memo, Updated: row.Updated,
 		})
 	}
-	return e.JSON(http.StatusOK, map[string]any{"items": items})
-}
-
-func staffBankingListFilters(e *core.RequestEvent, companyID, numberColumn, payeeColumn, memoColumn, statusColumn string) (string, dbx.Params) {
-	query := e.Request.URL.Query()
-	params := dbx.Params{"company": companyID}
-	var builder strings.Builder
-	status := strings.TrimSpace(query.Get("status"))
-	if status != "" {
-		stored := status
-		if status == "void" {
-			stored = "voided"
-		}
-		builder.WriteString(" AND ")
-		builder.WriteString(statusColumn)
-		builder.WriteString(" = {:status}")
-		params["status"] = stored
-	}
-	search := strings.TrimSpace(query.Get("search"))
-	if search != "" {
-		builder.WriteString(" AND (")
-		builder.WriteString(numberColumn)
-		builder.WriteString(" LIKE {:search}")
-		if payeeColumn != "" {
-			builder.WriteString(" OR ")
-			builder.WriteString(payeeColumn)
-			builder.WriteString(" LIKE {:search}")
-		}
-		builder.WriteString(" OR ")
-		builder.WriteString(memoColumn)
-		builder.WriteString(" LIKE {:search})")
-		params["search"] = "%" + search + "%"
-	}
-	return builder.String(), params
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func loadStaffCheque(app core.App, companyID string, id int64) (staffChequeDetail, error) {

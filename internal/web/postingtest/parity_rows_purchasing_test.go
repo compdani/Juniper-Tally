@@ -51,8 +51,19 @@ func TestParityRowsPurchaseOrders(t *testing.T) {
 		var bill ledger.BillResult
 		e.json(http.MethodPost, fmt.Sprintf("%s/%d/actions/receive", base, partial.ID),
 			fmt.Sprintf(`{"lines":[{"line_id":%d,"quantity":"1"}]}`, partial.Lines[0].ID), e.vendorsTok, http.StatusOK, &bill)
+		closed := e.createPurchaseOrder(t, "PO-IDX-CLOSED", "1", 1000)
+		e.json(http.MethodPost, fmt.Sprintf("%s/%d/actions/receive", base, closed.ID),
+			fmt.Sprintf(`{"lines":[{"line_id":%d,"quantity":"1"}]}`, closed.Lines[0].ID), e.vendorsTok, http.StatusOK, &bill)
+		e.do(http.MethodPost, base, `{"contact_id":6002,"po_no":"PO-IDX-OLD","po_date":"2026-07-01",
+			"lines":[{"account_id":5000,"quantity":"1","unit_price_cents":100}]}`, e.vendorsTok, http.StatusCreated)
 		var list struct {
 			Items []ledger.PurchaseOrderResult `json:"items"`
+			Meta  struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"?status=open", "", e.vendorsTok, http.StatusOK, &list)
 		found := false
@@ -64,8 +75,8 @@ func TestParityRowsPurchaseOrders(t *testing.T) {
 				t.Fatalf("open filter returned %s", item.Status)
 			}
 		}
-		if !found {
-			t.Fatalf("open orders = %+v", list.Items)
+		if !found || list.Meta.PerPage != 25 {
+			t.Fatalf("open orders = %+v", list)
 		}
 		e.json(http.MethodGet, base+"?status=cancelled", "", e.vendorsTok, http.StatusOK, &list)
 		if len(list.Items) != 1 || list.Items[0].ID != cancelled.ID || list.Items[0].Status != "cancelled" {
@@ -74,6 +85,35 @@ func TestParityRowsPurchaseOrders(t *testing.T) {
 		e.json(http.MethodGet, base+"?status=partial", "", e.vendorsTok, http.StatusOK, &list)
 		if len(list.Items) != 1 || list.Items[0].ID != partial.ID || list.Items[0].Status != "partial" {
 			t.Fatalf("partial orders = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?status=closed", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Items[0].ID != closed.ID || list.Items[0].Status != "closed" {
+			t.Fatalf("closed orders = %+v", list.Items)
+		}
+		// Default order is PO date then id, descending; search reaches the
+		// vendor name but not the memo.
+		e.json(http.MethodGet, base+"?q=PO-IDX-", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 5 || list.Items[0].ID <= list.Items[1].ID {
+			t.Fatalf("purchase order order = %+v", list)
+		}
+		if list.Items[len(list.Items)-1].PONo != "PO-IDX-OLD" {
+			t.Fatalf("purchase order date order = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?q=Paper+Vendor", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total < 5 {
+			t.Fatalf("purchase order vendor search = %+v", list.Meta)
+		}
+		e.json(http.MethodGet, base+"?q=Order", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 0 {
+			t.Fatalf("purchase order memo search = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?q=PO-IDX-&per_page=1&page=2", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Meta.Page != 2 || list.Meta.TotalPages != 5 {
+			t.Fatalf("purchase order page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?q=PO-IDX-&per_page=1&page=99", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 5 {
+			t.Fatalf("purchase order page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		// Another company's order and its id are invisible.
@@ -165,12 +205,57 @@ func TestParityRowsVendorCredits(t *testing.T) {
 		e.t = t
 		second := e.createVendorCredit(t, "VC-IDX-2", 1000)
 		e.do(http.MethodPost, fmt.Sprintf("%s/%d/actions/post", base, second.ID), "", e.vendorsTok, http.StatusOK)
+		voided := e.createVendorCredit(t, "VC-IDX-3", 1000)
+		e.do(http.MethodPost, fmt.Sprintf("%s/%d/actions/post", base, voided.ID), "", e.vendorsTok, http.StatusOK)
+		e.do(http.MethodPost, fmt.Sprintf("%s/%d/actions/void", base, voided.ID), "", e.vendorsTok, http.StatusOK)
+		var old ledger.VendorCreditResult
+		e.json(http.MethodPost, base, `{"contact_id":6002,"vendor_credit_no":"VC-IDX-OLD","vendor_credit_date":"2026-08-01",
+			"lines":[{"account_id":5000,"quantity":"1","unit_price_cents":100}]}`, e.vendorsTok, http.StatusCreated, &old)
 		var list struct {
 			Items []ledger.VendorCreditResult `json:"items"`
+			Meta  struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base, "", e.vendorsTok, http.StatusOK, &list)
-		if len(list.Items) != 2 || list.Items[0].ID != second.ID {
-			t.Fatalf("vendor credits = %+v", list.Items)
+		if list.Meta.Total != 4 || list.Meta.PerPage != 25 {
+			t.Fatalf("vendor credits = %+v", list)
+		}
+		// Credit date then id, descending.
+		if list.Items[0].ID != voided.ID || list.Items[1].ID != second.ID {
+			t.Fatalf("vendor credit order = %+v", list.Items)
+		}
+		if list.Items[len(list.Items)-1].ID != old.ID {
+			t.Fatalf("vendor credit date order = %+v", list.Items)
+		}
+		for status, want := range map[string]int64{"draft": 2, "posted": 1, "void": 1} {
+			e.json(http.MethodGet, base+"?status="+status, "", e.vendorsTok, http.StatusOK, &list)
+			if list.Meta.Total != want {
+				t.Fatalf("vendor credit %s filter = %+v", status, list.Items)
+			}
+		}
+		e.json(http.MethodGet, base+"?q=VC-IDX-2", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 1 || list.Items[0].ID != second.ID {
+			t.Fatalf("vendor credit number search = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?q=Paper+Vendor", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 4 {
+			t.Fatalf("vendor credit vendor search = %+v", list.Meta)
+		}
+		e.json(http.MethodGet, base+"?q=Credit", "", e.vendorsTok, http.StatusOK, &list)
+		if list.Meta.Total != 0 {
+			t.Fatalf("vendor credit memo search = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?per_page=1&page=2", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Meta.Page != 2 || list.Meta.TotalPages != 4 {
+			t.Fatalf("vendor credit page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?per_page=1&page=99", "", e.vendorsTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 4 {
+			t.Fatalf("vendor credit page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/vendor-credits", "", e.ownerTok, http.StatusNotFound)

@@ -70,6 +70,14 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const lock = useServerEditLock({
   locks: props.locks,
@@ -183,14 +191,35 @@ function statusClass(status: string): string {
   }
 }
 
+function applyTaxReturnFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+  void loadIndex()
+}
+
+function changeTaxReturnPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void applyTaxReturnFilters()
+}
+
 async function loadIndex(): Promise<void> {
   const [returnPage, agencyPage, codePage, accountList] = await Promise.all([
-    api.listTaxReturns(slug.value),
+    api.listTaxReturns(slug.value, {
+      q: search.value.trim() || undefined,
+      status: statusFilter.value || undefined,
+      page: listPage.value,
+      per_page: 25,
+    }),
     api.listTaxAgencies(slug.value),
     api.listTaxCodes(slug.value),
     ledger.listAllAccounts(slug.value),
   ])
   returns.value = returnPage.items
+  listMeta.value = returnPage.meta ?? null
   agencies.value = agencyPage.items
   codes.value = codePage.items
   accounts.value = accountList
@@ -625,7 +654,19 @@ onMounted(loadInitial)
 
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
 
-      <div v-else-if="tab === 'returns'" class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="tax-return-table">
+      <div v-else-if="tab === 'returns'">
+        <form class="mt-4 flex flex-col gap-2 sm:flex-row" data-testid="tax-return-filters" @submit.prevent="applyTaxReturnFilters">
+        <input v-model="search" type="search" data-testid="tax-return-search" :placeholder="t('taxReturnSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+        <select v-model="statusFilter" data-testid="tax-return-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyTaxReturnFilters">
+          <option value="">{{ t('taxAllStatuses') }}</option>
+          <option value="draft">{{ t('taxStatusDraft') }}</option>
+          <option value="filed">{{ t('taxStatusFiled') }}</option>
+          <option value="void">{{ t('taxStatusVoid') }}</option>
+        </select>
+          <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+        </form>
+
+        <div class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="tax-return-table">
         <table class="w-full text-left text-sm">
           <thead class="bg-muted">
             <tr>
@@ -661,6 +702,13 @@ onMounted(loadInitial)
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="tab === 'returns' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="tax-return-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeTaxReturnPage(listMeta.page - 1)">{{ t('taxPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('taxPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTaxReturnPage(listMeta.page + 1)">{{ t('taxNext') }}</button>
+        </div>
       </div>
 
       <section v-else class="mt-6" data-testid="agencies-panel">

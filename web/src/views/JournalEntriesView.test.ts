@@ -76,11 +76,18 @@ function makeFake() {
     journals.map((entry) => [entry.id, detailFor(entry)]),
   )
 
-  const listJournals = vi.fn(async (_slug: string, opts?: { before?: number }) => {
-    if (opts?.before === 11) {
-      return { items: clone(journals.slice(2)), next_before: null }
+  const listJournals = vi.fn(async (_slug: string, opts?: { page?: number }) => {
+    const page = opts?.page ?? 1
+    if (page > 1) {
+      return {
+        items: clone(journals.slice(2)),
+        meta: { page, per_page: 25, total: 4, total_pages: 2 },
+      }
     }
-    return { items: clone(journals.slice(0, 2)), next_before: 11 }
+    return {
+      items: clone(journals.slice(0, 2)),
+      meta: { page: 1, per_page: 25, total: 4, total_pages: 2 },
+    }
   })
 
   const createJournal = vi.fn(async (_slug: string, payload: JournalWritePayload) => {
@@ -284,19 +291,24 @@ describe('JournalEntriesView', () => {
     expect(wrapper.find('[data-testid="void-journal"]').exists()).toBe(false)
   })
 
-  it('loads the next page with the before cursor and shows voided entries', async () => {
+  it('pages to the next window and shows voided entries', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake.api)
 
     expect(wrapper.findAll('[data-testid="journal-row"]')).toHaveLength(2)
-    await wrapper.get('[data-testid="load-more"]').trigger('click')
+    await wrapper.get('[data-testid="journal-next"]').trigger('click')
     await flushPromises()
 
-    expect(fake.api.listJournals).toHaveBeenLastCalledWith('acme', { limit: 50, before: 11 })
+    expect(fake.api.listJournals).toHaveBeenLastCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      page: 2,
+      per_page: 25,
+    })
     const rows = wrapper.findAll('[data-testid="journal-row"]')
-    expect(rows).toHaveLength(4)
-    expect(rows[2].text()).toContain('Voided')
-    expect(wrapper.find('[data-testid="load-more"]').exists()).toBe(false)
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Voided')
+    expect(wrapper.get('[data-testid="journal-next"]').attributes('disabled')).toBeDefined()
   })
 
   it('creates a balanced draft with exact integer cents and live totals', async () => {

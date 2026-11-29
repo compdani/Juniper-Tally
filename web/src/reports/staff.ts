@@ -84,6 +84,7 @@ export interface StaffReportApi {
   catalog(company: string, signal?: AbortSignal): Promise<{ categories: ReportCategory[] }>
   definition(company: string, key: string, signal?: AbortSignal): Promise<ReportDefinition>
   run(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
+  statement(company: string, contactID: number, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
   export(company: string, key: string, query: ReportQuery, format: 'csv' | 'xlsx', signal?: AbortSignal): Promise<ReportFile>
   print(company: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<ReportFile>
   verifyAudit(company: string, signal?: AbortSignal): Promise<AuditVerification>
@@ -130,6 +131,12 @@ export function createStaffReportApi(
     catalog: (company, signal) => json(base(company), {}, signal),
     definition: (company, key, signal) => json(`${runPath(company, key)}/definition`, {}, signal),
     run: (company, key, query, signal) => json(runPath(company, key), query, signal),
+    statement: (company, contactID, query, signal) =>
+      json(
+        `/api/lineledger/companies/${encodeURIComponent(company)}/customers/${contactID}/statement`,
+        query,
+        signal,
+      ),
     export: (company, key, query, format, signal) =>
       file(`${runPath(company, key)}/export/${format}`, query, `${key}.${format}`, signal),
     print: (company, key, query, signal) =>

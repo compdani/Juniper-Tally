@@ -2,7 +2,7 @@
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ContactsApiError,
   contactsApi,
@@ -26,7 +26,7 @@ import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import PortalStaffPanel from '@/portal/PortalStaffPanel.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
-import { accountingApi, centsToDecimalString, parseDecimalToCents, type AccountSummary, type AccountingApi } from '@/accounting/api'
+import { accountingApi, centsToDecimalString, formatCents, parseDecimalToCents, type AccountSummary, type AccountingApi } from '@/accounting/api'
 import {
   referenceListsApi,
   type PaymentMethodRow,
@@ -51,6 +51,7 @@ const referenceApi = props.referenceApi ?? referenceListsApi
 const accountsApi = props.accountsApi ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
@@ -91,13 +92,20 @@ const pageTitle = computed(() => {
       return t('contactsTitle')
   }
 })
-const activeFilter = ref<ActiveFilter>('')
+const activeFilter = ref<ActiveFilter>('active')
+const sortField = ref<'name' | 'open_balance'>(route.query.sort === 'open_balance' ? 'open_balance' : 'name')
+const sortDir = ref<'asc' | 'desc'>(route.query.dir === 'desc' ? 'desc' : 'asc')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const search = ref('')
 
 const contacts = ref<ContactRecord[]>([])
 const nextAfter = ref<number | null>(null)
 const loading = ref(true)
-const listLoading = ref(false)
 const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
@@ -288,10 +296,12 @@ function isConflict(err: unknown): boolean {
   )
 }
 
-function listOptions(after?: number): ListContactsOptions {
-  const opts: ListContactsOptions = { limit: 50 }
-  if (after !== undefined) {
-    opts.after = after
+function listOptions(): ListContactsOptions {
+  const opts: ListContactsOptions = {
+    page: listPage.value,
+    per_page: 25,
+    sort: sortField.value,
+    dir: sortDir.value,
   }
   if (roleFilter.value) {
     opts.role = roleFilter.value
@@ -304,6 +314,38 @@ function listOptions(after?: number): ListContactsOptions {
     opts.q = q
   }
   return opts
+}
+
+function contactQuery(): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (search.value.trim()) query.q = search.value.trim()
+  if (sortField.value !== 'name') query.sort = sortField.value
+  if (sortDir.value !== 'asc') query.dir = sortDir.value
+  if (listPage.value > 1) query.page = String(listPage.value)
+  return query
+}
+
+function sortContacts(field: 'name' | 'open_balance'): void {
+  if (sortField.value === field) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortField.value = field
+    sortDir.value = 'asc'
+  }
+  listPage.value = 1
+  void router.replace({ query: contactQuery() })
+  void load()
+}
+
+function changeContactPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: contactQuery() })
+  void load()
+}
+
+function openBalance(contact: ContactRecord): number {
+  const role = roleFilter.value || props.initialRole
+  return role === 'customer' ? contact.ar_balance_cents ?? 0 : contact.ap_balance_cents ?? 0
 }
 
 let listRequest = 0
@@ -325,7 +367,8 @@ async function load(): Promise<void> {
     const page = await api.listContacts(companySlug, listOptions())
     if (request !== listRequest) return
     contacts.value = page.items
-    nextAfter.value = page.next_after
+    listMeta.value = page.meta ?? null
+    nextAfter.value = null
   } catch (err) {
     if (request === listRequest) loadError.value = describe(err)
   } finally {
@@ -333,29 +376,10 @@ async function load(): Promise<void> {
   }
 }
 
-async function loadMore(): Promise<void> {
-  const after = nextAfter.value
-  if (after === null || listLoading.value) {
-    return
-  }
-  listLoading.value = true
-  errorText.value = ''
-  try {
-    const page = await api.listContacts(slug.value, listOptions(after))
-    const seen = new Set(contacts.value.map((contact) => contact.id))
-    contacts.value = [
-      ...contacts.value,
-      ...page.items.filter((contact) => !seen.has(contact.id)),
-    ]
-    nextAfter.value = page.next_after
-  } catch (err) {
-    errorText.value = describe(err)
-  } finally {
-    listLoading.value = false
-  }
-}
 
 async function applySearch(): Promise<void> {
+  listPage.value = 1
+  void router.replace({ query: contactQuery() })
   await load()
 }
 
@@ -1329,11 +1353,16 @@ async function loadCurrencies(): Promise<void> {
         <table class="w-full text-left text-sm" data-testid="contacts-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('contactsColName') }}</th>
+              <th class="px-3 py-2 font-medium">
+                <button type="button" data-testid="contacts-sort-name" class="underline-offset-2 hover:underline" @click="sortContacts('name')">{{ t('contactsColName') }}</button>
+              </th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColRoles') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColEmail') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColPhone') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColStatus') }}</th>
+              <th class="px-3 py-2 text-right font-medium">
+                <button type="button" data-testid="contacts-sort-open-balance" class="underline-offset-2 hover:underline" @click="sortContacts('open_balance')">{{ t('contactsColOpenBalance') }}</button>
+              </th>
               <th class="px-3 py-2 text-right font-medium">{{ t('contactsColActions') }}</th>
             </tr>
           </thead>
@@ -1385,6 +1414,7 @@ async function loadCurrencies(): Promise<void> {
                   {{ t('contactsInactiveBadge') }}
                 </span>
               </td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(openBalance(contact)) }}</td>
               <td class="px-3 py-2 text-right">
                 <div class="flex justify-end gap-3">
                   <RouterLink
@@ -1433,15 +1463,26 @@ async function loadCurrencies(): Promise<void> {
         </table>
       </div>
 
-      <div v-if="nextAfter !== null" class="mt-4">
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="contacts-pagination">
         <button
           type="button"
-          data-testid="contacts-load-more"
           class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
-          :disabled="listLoading"
-          @click="loadMore"
+          :disabled="listMeta.page <= 1 || loading"
+          data-testid="contacts-previous"
+          @click="changeContactPage(listMeta.page - 1)"
         >
-          {{ t('contactsLoadMore') }}
+          {{ t('contactsPrevious') }}
+        </button>
+        <span class="text-muted-foreground">{{ t('contactsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button
+          type="button"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+          :disabled="listMeta.page >= listMeta.total_pages || loading"
+          data-testid="contacts-next"
+          @click="changeContactPage(listMeta.page + 1)"
+        >
+          {{ t('contactsNext') }}
         </button>
       </div>
     </template>

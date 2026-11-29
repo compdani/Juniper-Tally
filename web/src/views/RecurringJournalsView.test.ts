@@ -76,7 +76,10 @@ function account(id: number, code: string, name: string): AccountSummary {
 }
 
 function makeFake(record = journal()) {
-  const listJournals = vi.fn(async () => ({ items: [record] }))
+  const listJournals = vi.fn(async (_slug: string, page = 1) => ({
+    items: [record],
+    meta: { page, per_page: 25, total: 1, total_pages: 1 },
+  }))
   const getJournal = vi.fn(async () => record)
   const createJournal = vi.fn(async (_slug: string, input: Partial<RecurringJournal>) => ({
     ...record,
@@ -208,7 +211,7 @@ describe('RecurringJournalsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring-journal', fake)
 
-    expect(fake.listJournals).toHaveBeenCalledWith('acme')
+    expect(fake.listJournals).toHaveBeenCalledWith('acme', 1)
     const row = wrapper.get('[data-testid="recurring-journal-row"]').text()
     expect(row).toContain('Monthly depreciation')
     expect(row).toContain('Monthly')

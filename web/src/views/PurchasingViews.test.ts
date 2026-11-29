@@ -237,7 +237,11 @@ describe('PurchaseOrdersView', () => {
   it('lists purchase orders with their status and total', async () => {
     const fake = makeFake()
     const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders')
-    expect(fake.listPurchaseOrders).toHaveBeenCalledWith('acme')
+    expect(fake.listPurchaseOrders).toHaveBeenCalledWith('acme', undefined, {
+      q: undefined,
+      page: 1,
+      per_page: 25,
+    })
     const row = wrapper.get('[data-testid="purchase-order-row"]').text()
     expect(row).toContain('PO-000007')
     expect(row).toContain('Acme Supply')

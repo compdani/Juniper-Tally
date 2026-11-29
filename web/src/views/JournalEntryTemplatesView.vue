@@ -59,6 +59,12 @@ const mode = computed<'list' | 'create' | 'edit'>(() => {
 })
 
 const templates = ref<JournalTemplateSummary[]>([])
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
 const accounts = ref<AccountSummary[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
@@ -146,13 +152,20 @@ async function loadList(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const response = await api.list(slug.value)
+    const response = await api.list(slug.value, listPage.value)
     templates.value = response.items
+    listMeta.value = response.meta ?? null
   } catch (err) {
     loadError.value = describe(err)
   } finally {
     loading.value = false
   }
+}
+
+function changeTemplatePage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: listPage.value > 1 ? { page: String(listPage.value) } : {} })
+  void loadList()
 }
 
 async function loadAccounts(): Promise<void> {
@@ -610,6 +623,12 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="journal-template-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listPage <= 1 || loading" data-testid="journal-template-previous" @click="changeTemplatePage(listMeta.page - 1)">{{ t('journalTemplatesPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('journalTemplatesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="journal-template-next" @click="changeTemplatePage(listMeta.page + 1)">{{ t('journalTemplatesNext') }}</button>
       </div>
     </template>
   </AppShell>

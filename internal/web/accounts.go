@@ -149,26 +149,25 @@ type accountSummary struct {
 	Updated     string       `db:"updated" json:"updated"`
 }
 
+// listAccounts returns the whole chart in Laravel's chart order: by code, so
+// the grouped tree the page renders lines up with the query. The page searches
+// code or name and hides inactive accounts unless show inactive is on; it does
+// not paginate. next_after stays in the envelope as null so older pickers that
+// loop until it is null still stop after one complete answer.
 func listAccounts(e *core.RequestEvent, policy *access.Access) error {
 	tenant, err := authorizeAccountingRoute(e, policy)
 	if err != nil {
 		return err
 	}
-
-	const defaultLimit = 50
-	limit := int64(defaultLimit)
-	if raw := e.Request.URL.Query().Get("limit"); raw != "" {
-		limit, err = positivePublicID(raw)
-		if err != nil || limit > 100 {
-			return e.BadRequestError("The limit must be between 1 and 100.", nil)
-		}
+	query := e.Request.URL.Query()
+	where := "account.company = {:company} AND account.deleted_at = ''"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if search := strings.TrimSpace(query.Get("q")); search != "" {
+		where += " AND (account.code LIKE {:search} OR account.name LIKE {:search})"
+		params["search"] = "%" + search + "%"
 	}
-	var after int64
-	if raw := e.Request.URL.Query().Get("after"); raw != "" {
-		after, err = positivePublicID(raw)
-		if err != nil {
-			return e.BadRequestError("Use a valid account ID as the cursor.", nil)
-		}
+	if query.Get("inactive") != "1" {
+		where += " AND account.is_active = 1"
 	}
 	items := make([]accountSummary, 0)
 	err = e.App.DB().NewQuery(`
@@ -185,28 +184,16 @@ func listAccounts(e *core.RequestEvent, policy *access.Access) error {
 		 AND parent.deleted_at = ''
 		LEFT JOIN tax_codes AS tax
 		  ON tax.id = account.default_tax_code AND tax.company = account.company
-		WHERE account.company = {:company} AND account.deleted_at = ''
-		  AND account.public_id > {:after}
-		ORDER BY account.public_id
-		LIMIT {:limit}
-	`).Bind(dbx.Params{
-		"company": tenant.Company.Id,
-		"after":   after,
-		"limit":   limit + 1,
-	}).WithContext(e.Request.Context()).All(&items)
+		WHERE ` + where + `
+		ORDER BY account.code COLLATE NOCASE ASC, account.public_id ASC
+	`).Bind(params).WithContext(e.Request.Context()).All(&items)
 	if err != nil {
 		return e.InternalServerError("Couldn't load the chart of accounts.", err)
-	}
-	var nextAfter *int64
-	if int64(len(items)) > limit {
-		items = items[:limit]
-		next := items[len(items)-1].ID
-		nextAfter = &next
 	}
 	return e.JSON(http.StatusOK, struct {
 		Items     []accountSummary `json:"items"`
 		NextAfter *int64           `json:"next_after"`
-	}{items, nextAfter})
+	}{items, nil})
 }
 
 // accountRecordID returns the native PocketBase id for an account public id.

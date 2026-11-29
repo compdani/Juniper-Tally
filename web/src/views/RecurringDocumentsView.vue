@@ -102,6 +102,12 @@ function initialFilter(): TypeFilter {
 }
 
 const filter = ref<string>(initialFilter())
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 interface LineState {
   key: number
@@ -323,15 +329,7 @@ function taxLabel(id: number): string {
   return code ? `${code.code} — ${code.name}` : '—'
 }
 
-const visibleDocuments = computed(() =>
-  documents.value
-    .filter((record) => filter.value === 'all' || record.document_type === filter.value)
-    .slice()
-    .sort((a, b) => {
-      if (a.is_active !== b.is_active) return a.is_active ? -1 : 1
-      return (a.next_run_date || '9999-12-31').localeCompare(b.next_run_date || '9999-12-31')
-    }),
-)
+const visibleDocuments = computed(() => documents.value)
 
 const roleContacts = computed(() =>
   contacts.value.filter((contact) =>
@@ -470,11 +468,9 @@ async function loadList(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const [invoices, bills] = await Promise.all([
-      api.listDocuments(slug.value, 'invoice'),
-      api.listDocuments(slug.value, 'bill'),
-    ])
-    documents.value = [...invoices.items, ...bills.items]
+    const response = await api.listAllDocuments(slug.value, { type: filter.value, page: listPage.value })
+    documents.value = response.items
+    listMeta.value = response.meta ?? null
     await Promise.all([loadAccounts(), loadContacts('customer'), loadContacts('vendor')])
   } catch (err) {
     loadError.value = describe(err)
@@ -783,11 +779,29 @@ async function cancel(): Promise<void> {
 }
 
 function changeFilter(): void {
+  listPage.value = 1
   void router.replace({
     name: 'recurring',
     params: { company: slug.value },
-    query: filter.value === 'all' ? {} : { type: filter.value },
+    query: {
+      ...(filter.value === 'all' ? {} : { type: filter.value }),
+      ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+    },
   })
+  void loadList()
+}
+
+function changeDocumentPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({
+    name: 'recurring',
+    params: { company: slug.value },
+    query: {
+      ...(filter.value === 'all' ? {} : { type: filter.value }),
+      ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+    },
+  })
+  void loadList()
 }
 
 async function syncFromRoute(): Promise<void> {
@@ -945,6 +959,12 @@ watch(
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="recurring-documents-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" data-testid="recurring-documents-previous" @click="changeDocumentPage(listMeta.page - 1)">{{ t('recurringDocumentsPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('recurringDocumentsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="recurring-documents-next" @click="changeDocumentPage(listMeta.page + 1)">{{ t('recurringDocumentsNext') }}</button>
       </div>
     </template>
 

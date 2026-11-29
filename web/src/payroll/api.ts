@@ -221,6 +221,7 @@ export interface PayRunSummary {
   employee_deductions_cents: number
   net_cents: number
   employer_contributions_cents: number
+  lines_count?: number
   updated: string
 }
 
@@ -232,6 +233,7 @@ export interface PayRunResult extends PayRunSummary {
 
 export interface PayRunListResponse {
   items: PayRunSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface PayRunPostingAccounts {
@@ -303,6 +305,7 @@ export interface TaxReturnSummary {
 
 export interface TaxReturnListResponse {
   items: TaxReturnSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface TaxReturnWritePayload {
@@ -684,7 +687,7 @@ export interface PayrollApi {
     contactId: number,
     items: PayrollRecurringItem[],
   ): Promise<void>
-  listPayRuns(slug: string): Promise<PayRunListResponse>
+  listPayRuns(slug: string, filter?: { status?: string; page?: number; per_page?: number }): Promise<PayRunListResponse>
   getPayRun(slug: string, id: number): Promise<PayRunResult>
   createPayRun(slug: string, payload: PayRunWritePayload): Promise<PayRunResult>
   recalculatePayRun(slug: string, id: number, payload: PayRunWritePayload): Promise<PayRunResult>
@@ -753,7 +756,7 @@ export interface PayrollApi {
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
   createTaxCode(slug: string, payload: TaxCodeWritePayload): Promise<TaxCodeResult>
-  listTaxReturns(slug: string): Promise<TaxReturnListResponse>
+  listTaxReturns(slug: string, filter?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<TaxReturnListResponse>
   getTaxReturn(slug: string, id: number): Promise<TaxReturnDetail>
   taxReturnOptions(slug: string, taxAgencyId?: number): Promise<TaxReturnOptions>
   previewTaxReturn(slug: string, payload: TaxFilingInput): Promise<TaxFiling>
@@ -929,8 +932,13 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       )
     },
 
-    listPayRuns(slug) {
-      return request<PayRunListResponse>(documentPath(slug, 'payroll/pay-runs'))
+    listPayRuns(slug, filter = {}) {
+      const query = new URLSearchParams()
+      if (filter.status) query.set('status', filter.status)
+      if (filter.page) query.set('page', String(filter.page))
+      if (filter.per_page) query.set('per_page', String(filter.per_page))
+      const suffix = query.toString()
+      return request<PayRunListResponse>(documentPath(slug, 'payroll/pay-runs') + (suffix ? `?${suffix}` : ''))
     },
 
     getPayRun(slug, id) {
@@ -1143,8 +1151,17 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       return json<TaxCodeResult>(documentPath(slug, 'tax-codes'), 'POST', payload)
     },
 
-    listTaxReturns(slug) {
-      return listAll<TaxReturnListResponse>(request, documentPath(slug, 'tax-returns'))
+    listTaxReturns(slug, filter = {}) {
+      const query = new URLSearchParams()
+      if (filter.q) query.set('q', filter.q)
+      if (filter.status && filter.status !== 'all') query.set('status', filter.status)
+      if (filter.page) query.set('page', String(filter.page))
+      if (filter.per_page) query.set('per_page', String(filter.per_page))
+      const path = documentPath(slug, 'tax-returns')
+      if (filter.page) {
+        return request<TaxReturnListResponse>(query.size ? `${path}?${query}` : path)
+      }
+      return listAll<TaxReturnListResponse>(request, query.size ? `${path}?${query}` : path)
     },
 
     getTaxReturn(slug, id) {

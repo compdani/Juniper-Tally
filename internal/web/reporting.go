@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,6 +115,36 @@ func RegisterReportingRoutes(r *router.Router[*core.RequestEvent], policy *acces
 	registerReportGroupRoutes(r, policy)
 	registerBudgetRoutes(r, policy, companyBase)
 	registerStatementSectionRoutes(r, policy, base)
+
+	// The customer statement page lives under Customers in Laravel; its data
+	// uses the same contact-statement builder as the report but is authorized
+	// by the Customers section. Reports alone cannot open it.
+	r.GET(companyBase+"/customers/{id}/statement", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested customer wasn't found.", nil)
+		}
+		query := e.Request.URL.Query()
+		query.Set("contact", strconv.FormatInt(id, 10))
+		var result reporting.Result
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			current, err := policy.AuthorizeSection(tx, tenant.Principal, tenant.Company.GetString("slug"), auth.SectionCustomers)
+			if err != nil {
+				return err
+			}
+			result, err = engine.RunAuthorized(e.Request.Context(), tx, current, "reports.contact-statement", query, time.Now(), false)
+			return err
+		})
+		if err != nil {
+			return documentAPIError(e, err)
+		}
+		e.Response.Header().Set("Cache-Control", "no-store")
+		return e.JSON(http.StatusOK, result)
+	})
 	r.GET(base+"/audit-log/verify", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionReports)
 		if err != nil {

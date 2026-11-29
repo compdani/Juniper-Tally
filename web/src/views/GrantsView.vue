@@ -41,8 +41,14 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
-const query = ref('')
-const filterStatus = ref('')
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const filterStatus = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const form = ref({
   funder_contact_id: null as number | null,
   name: '',
@@ -128,6 +134,26 @@ function blankForm(): void {
   }
 }
 
+function syncGrantQuery(): void {
+  void router.replace({ query: {
+    ...(query.value.trim() ? { q: query.value.trim() } : {}),
+    ...(filterStatus.value ? { status: filterStatus.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+}
+
+function applyGrantsFilters(): void {
+  listPage.value = 1
+  syncGrantQuery()
+  void load()
+}
+
+function changeGrantsPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  syncGrantQuery()
+  void load()
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -148,7 +174,9 @@ async function load(): Promise<void> {
       current.value = await api.grants.get(slug.value, routeID.value)
       await lock.begin(slug.value, 'grants', current.value.record_id)
     } else {
-      items.value = await api.grants.list(slug.value, { q: query.value, status: filterStatus.value })
+      const page = await api.grants.list(slug.value, { q: query.value, status: filterStatus.value, page: listPage.value })
+      items.value = page.items
+      listMeta.value = page.meta ?? null
     }
   } catch (err) {
     error.value = describe(err)
@@ -271,7 +299,7 @@ onBeforeUnmount(() => void lock.release())
     </div>
 
     <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="load">
+      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="applyGrantsFilters">
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
           <input v-model="query" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="grant-search" />
@@ -466,6 +494,12 @@ onBeforeUnmount(() => void lock.release())
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeGrantsPage(listMeta.page - 1)">{{ t('nonprofitPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('nonprofitPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeGrantsPage(listMeta.page + 1)">{{ t('nonprofitNext') }}</button>
       </div>
 
       <form v-if="recognizing" class="space-y-3 rounded-lg border border-border p-5" data-testid="grant-recognize-form" @submit.prevent="recognize">

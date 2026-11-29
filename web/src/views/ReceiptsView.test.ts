@@ -111,7 +111,11 @@ describe('ReceiptsView', () => {
   it('lists receipts with amounts, method and status', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    expect(fake.listCustomerReceipts).toHaveBeenCalledWith('acme')
+    expect(fake.listCustomerReceipts).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      page: 1,
+      per_page: 25,
+    })
     expect(wrapper.text()).toContain('REC-000012')
     expect(wrapper.text()).toContain('120.00')
     expect(wrapper.text()).toContain('Visa')

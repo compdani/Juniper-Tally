@@ -2,8 +2,6 @@ package web
 
 import (
 	"net/http"
-	"strconv"
-	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -39,23 +37,25 @@ func RegisterEstimateRoutes(r *router.Router[*core.RequestEvent], policy *access
 
 	r.GET(base, route(func(e *core.RequestEvent, tenant *access.AuthorizedTenant, _ int64) error {
 		query := e.Request.URL.Query()
-		limit := 0
-		if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil || parsed < 1 {
-				return e.BadRequestError("The limit must be a positive whole number.", nil)
-			}
-			limit = parsed
-		}
 		items, err := service.ListEstimates(e.Request.Context(), tenant.Principal, tenant.Company.Id, ledger.EstimateListFilter{
-			Search: query.Get("search"),
+			Search: query.Get("q"),
 			Status: query.Get("status"),
-			Limit:  limit,
+			Limit:  -1,
 		})
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	}))
 
 	r.GET(base+"/{id}", route(func(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) error {

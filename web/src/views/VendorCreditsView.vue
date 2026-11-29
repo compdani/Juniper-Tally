@@ -106,6 +106,53 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+
+function vendorCreditQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+async function loadCreditList(): Promise<void> {
+  const response = await api.listVendorCredits(slug.value, {
+    q: search.value.trim() || undefined,
+    status: statusFilter.value || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
+  credits.value = response.items
+  listMeta.value = response.meta ?? null
+}
+
+async function applyCreditFilters(): Promise<void> {
+  listPage.value = 1
+  void router.replace({ query: vendorCreditQuery() })
+  busy.value = true
+  errorText.value = ''
+  try {
+    await loadCreditList()
+  } catch (err) {
+    errorText.value = err instanceof Error ? err.message : t('documentsLoadFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function changeCreditPage(page: number): Promise<void> {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: vendorCreditQuery() })
+  await applyCreditFilters()
+}
 const { withLease } = useRecordActionLease({
   locks: props.locks,
   onBlocked: (message) => {
@@ -173,11 +220,12 @@ async function load(): Promise<void> {
   loadError.value = ''
   try {
     const [creditList, vendorList, accountList] = await Promise.all([
-      api.listVendorCredits(slug.value),
+      api.listVendorCredits(slug.value, { q: search.value.trim() || undefined, status: statusFilter.value || undefined, page: listPage.value, per_page: 25 }),
       directory.listContacts(slug.value, { role: 'vendor' }),
       ledger.listAllAccounts(slug.value),
     ])
     credits.value = creditList.items
+    listMeta.value = creditList.meta ?? null
     vendors.value = vendorList.items
     accounts.value = accountList
     await Promise.all([
@@ -690,7 +738,18 @@ onMounted(() => {
       <AttachmentsPanel :slug="slug" document-type="vendor_credit" :document-id="current.id" />
     </div>
 
-    <div v-if="mode === 'list'" class="mt-6 overflow-x-auto rounded-lg border border-border">
+    <form v-if="mode === 'list'" class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyCreditFilters">
+      <input v-model="search" type="search" data-testid="vendor-credit-search" :placeholder="t('vendorCreditsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+      <select v-model="statusFilter" data-testid="vendor-credit-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyCreditFilters">
+        <option value="">{{ t('vendorCreditsAllStatuses') }}</option>
+        <option value="draft">{{ t('vendorCreditsStatusDraft') }}</option>
+        <option value="posted">{{ t('vendorCreditsStatusPosted') }}</option>
+        <option value="void">{{ t('vendorCreditsStatusVoid') }}</option>
+      </select>
+      <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+    </form>
+
+    <div v-if="mode === 'list'" class="mt-4 overflow-x-auto rounded-lg border border-border">
       <table class="w-full text-sm">
         <thead class="bg-muted">
           <tr>
@@ -719,6 +778,12 @@ onMounted(() => {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="mode === 'list' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="vendor-credit-pagination">
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="vendor-credit-previous" @click="changeCreditPage(listMeta.page - 1)">{{ t('vendorCreditsPrevious') }}</button>
+      <span class="text-muted-foreground">{{ t('vendorCreditsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="vendor-credit-next" @click="changeCreditPage(listMeta.page + 1)">{{ t('vendorCreditsNext') }}</button>
     </div>
 
     <div v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</div>

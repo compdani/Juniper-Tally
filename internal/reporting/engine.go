@@ -127,7 +127,21 @@ func (engine *Engine) Run(ctx context.Context, app core.App, actor *access.Princ
 }
 
 func (engine *Engine) RunInTx(ctx context.Context, tx core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time, allRows bool) (Result, error) {
-	tenant, params, err := engine.Prepare(tx, actor, companyID, key, query, now)
+	tenant, err := engine.Authorize(tx, actor, companyID, key)
+	if err != nil {
+		return Result{}, err
+	}
+	return engine.RunAuthorized(ctx, tx, tenant, key, query, now, allRows)
+}
+
+// RunAuthorized runs one report for a tenant the caller already authorized.
+// The customer statement page lives under Customers, not Reports, so it
+// authorizes its own section and then uses the same builder as the report.
+func (engine *Engine) RunAuthorized(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, key string, query url.Values, now time.Time, allRows bool) (Result, error) {
+	if !engine.Available(key) {
+		return Result{}, fmt.Errorf("%w: unknown report", ledger.ErrInvalidCommand)
+	}
+	params, err := ParseParameters(key, query, tenant.Company, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -140,11 +154,11 @@ func (engine *Engine) RunInTx(ctx context.Context, tx core.App, actor *access.Pr
 	}
 	switch key {
 	case "reports.income-statement", "reports.statement-of-operations":
-		tables, err = applyStatementSections(ctx, tx, companyID, "income-statement", tables)
+		tables, err = applyStatementSections(ctx, tx, tenant.Company.Id, "income-statement", tables)
 	case "reports.balance-sheet", "reports.statement-of-financial-position":
-		tables, err = applyStatementSections(ctx, tx, companyID, "balance-sheet", tables)
+		tables, err = applyStatementSections(ctx, tx, tenant.Company.Id, "balance-sheet", tables)
 	case "reports.cash-flow":
-		tables, err = applyStatementSections(ctx, tx, companyID, "cash-flow", tables)
+		tables, err = applyStatementSections(ctx, tx, tenant.Company.Id, "cash-flow", tables)
 	}
 	if err != nil {
 		return Result{}, err

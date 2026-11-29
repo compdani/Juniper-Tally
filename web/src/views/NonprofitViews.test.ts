@@ -104,7 +104,10 @@ function options() {
 }
 
 function makeDonationApi(rows: Donation[] = [donation()]) {
-  const list = vi.fn(async () => rows)
+  const list = vi.fn(async () => ({
+    items: rows,
+    meta: { page: 1, per_page: 25, total: rows.length, total_pages: 1 },
+  }))
   const get = vi.fn(async () => rows[0] as Donation)
   const create = vi.fn(async (_slug: string, payload: unknown) => donation({ id: 2, record_id: 'don-2', ...(payload as Partial<Donation>) }))
   const update = vi.fn(async (_slug: string, id: number) => donation({ id }))
@@ -117,7 +120,10 @@ function makeDonationApi(rows: Donation[] = [donation()]) {
 }
 
 function makeGrantApi(rows: Grant[] = [grant()]) {
-  const list = vi.fn(async () => rows)
+  const list = vi.fn(async () => ({
+    items: rows,
+    meta: { page: 1, per_page: 25, total: rows.length, total_pages: 1 },
+  }))
   const get = vi.fn(async () => rows[0] as Grant)
   const create = vi.fn(async (_slug: string, payload: unknown) => grant({ id: 2, ...(payload as Partial<Grant>) }))
   const update = vi.fn(async (_slug: string, id: number) => grant({ id }))
@@ -151,7 +157,10 @@ function makeGrantApi(rows: Grant[] = [grant()]) {
 }
 
 function makeMemberApi(rows: Member[] = [member()]) {
-  const list = vi.fn(async () => rows)
+  const list = vi.fn(async () => ({
+    items: rows,
+    meta: { page: 1, per_page: 25, total: rows.length, total_pages: 1 },
+  }))
   const get = vi.fn(async () => rows[0] as Member)
   const create = vi.fn(async (_slug: string, payload: unknown) => member({ id: 2, ...(payload as Partial<Member>) }))
   const update = vi.fn(async (_slug: string, id: number) => member({ id }))
@@ -250,7 +259,7 @@ describe('nonprofit views', () => {
   it('lists donations and saves a draft', async () => {
     const fake = makeDonationApi()
     const { wrapper, router } = await mountView(DonationsView, { api: fake.api, locks: makeLocks().locks }, '/acme/donations')
-    expect(fake.list).toHaveBeenCalledWith('acme', { q: '', status: '' })
+    expect(fake.list).toHaveBeenCalledWith('acme', { q: '', status: '', page: 1 })
     expect(wrapper.get('[data-testid="donation-row"]').text()).toContain('DON-000001')
     expect(wrapper.get('[data-testid="donation-row"]').text()).toContain('Alice Donor')
 

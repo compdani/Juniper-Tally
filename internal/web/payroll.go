@@ -42,7 +42,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	})
 
 	r.GET(base+"/pay-runs", func(e *core.RequestEvent) error {
-		return listPayrollRecords(e, policy, ledger.CollectionPayRuns, "pay_run_no,pay_frequency,period_start,period_end,pay_date,status,gross_cents,employee_deductions_cents,net_cents,employer_contributions_cents,updated")
+		return listPayRuns(e, policy)
 	})
 	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
 		return listPayrollRecords(e, policy, ledger.CollectionPayrollCheques, "cheque_no,cheque_date,status,payee_name,amount_cents")
@@ -179,6 +179,75 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return e.NotFoundError("The requested pay run action wasn't found.", nil)
 		}
 	})
+}
+
+// listPayRuns mirrors the Livewire pay-run index: an optional status filter,
+// pay date then id descending, 25-row pages and the employee count.
+func listPayRuns(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+	if err != nil {
+		return err
+	}
+	query := e.Request.URL.Query()
+	filter := "company = {:company}"
+	sqlWhere := "run.company = {:company}"
+	params := dbx.Params{"company": tenant.Company.Id}
+	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
+		filter += " && status = {:status}"
+		sqlWhere += " AND run.status = {:status}"
+		params["status"] = status
+	}
+	page := parseListPage(query)
+	total, err := countRecordsByFilter(e.App, ledger.CollectionPayRuns, filter, params)
+	if err != nil {
+		return e.InternalServerError("Couldn't count pay runs.", err)
+	}
+	type payRunRow struct {
+		ID            int64  `db:"id"`
+		PayRunNo      string `db:"pay_run_no"`
+		PayFrequency  string `db:"pay_frequency"`
+		PeriodStart   string `db:"period_start"`
+		PeriodEnd     string `db:"period_end"`
+		PayDate       string `db:"pay_date"`
+		Status        string `db:"status"`
+		GrossCents    int64  `db:"gross_cents"`
+		Deductions    int64  `db:"employee_deductions_cents"`
+		NetCents      int64  `db:"net_cents"`
+		Contributions int64  `db:"employer_contributions_cents"`
+		Updated       string `db:"updated"`
+		LinesCount    int64  `db:"lines_count"`
+	}
+	rows := make([]payRunRow, 0, page.Limit)
+	err = e.App.DB().NewQuery(`
+		SELECT run.public_id AS id, run.pay_run_no, run.pay_frequency,
+		       run.period_start, run.period_end, run.pay_date, run.status,
+		       run.gross_cents, run.employee_deductions_cents, run.net_cents,
+		       run.employer_contributions_cents, run.updated,
+		       (SELECT COUNT(*) FROM pay_run_items AS item
+		         WHERE item.pay_run = run.id AND item.company = run.company) AS lines_count
+		FROM pay_runs AS run
+		WHERE ` + sqlWhere + `
+		ORDER BY run.pay_date DESC, run.public_id DESC
+		LIMIT {:limit} OFFSET {:offset}
+	`).Bind(dbx.Params{
+		"company": tenant.Company.Id,
+		"status":  params["status"],
+		"limit":   page.Limit, "offset": page.Offset,
+	}).WithContext(e.Request.Context()).All(&rows)
+	if err != nil {
+		return e.InternalServerError("Couldn't load pay runs.", err)
+	}
+	items := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, map[string]any{
+			"id": row.ID, "pay_run_no": row.PayRunNo, "pay_frequency": row.PayFrequency,
+			"period_start": row.PeriodStart, "period_end": row.PeriodEnd, "pay_date": row.PayDate,
+			"status": row.Status, "gross_cents": row.GrossCents, "employee_deductions_cents": row.Deductions,
+			"net_cents": row.NetCents, "employer_contributions_cents": row.Contributions,
+			"updated": row.Updated, "lines_count": row.LinesCount,
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func listPayrollRecords(e *core.RequestEvent, policy *access.Access, collection, fieldsCSV string) error {

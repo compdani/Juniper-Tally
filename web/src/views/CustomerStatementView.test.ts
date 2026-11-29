@@ -12,7 +12,7 @@ afterEach(() => {
 })
 
 function makeFake() {
-  const run = vi.fn(async () => ({
+  const statement = vi.fn(async () => ({
     key: 'reports.contact-statement',
     currency: 'USD',
     parameters: { start: '2025-01-01', end: '2026-01-01' },
@@ -31,7 +31,7 @@ function makeFake() {
       },
     ],
   }))
-  return { run } as unknown as StaffReportApi
+  return { statement } as unknown as StaffReportApi
 }
 
 async function mountView(api: StaffReportApi) {
@@ -57,7 +57,7 @@ describe('CustomerStatementView', () => {
     const wrapper = await mountView(fake)
     await wrapper.get('[data-testid="statement-type"]').setValue('activity')
     await flushPromises()
-    expect(fake.run).toHaveBeenCalledWith('acme', 'contact-statement', expect.objectContaining({ contact: '9' }))
+    expect(fake.statement).toHaveBeenCalledWith('acme', 9, expect.objectContaining({ type: 'activity' }))
     expect(wrapper.text()).toContain('INV-1')
     expect(wrapper.text()).toContain('2/1/2026')
     expect(wrapper.text()).toContain('125.00')

@@ -149,8 +149,8 @@ describe('ExpensesView', () => {
       payment_account_id: 7,
       payment_method_id: 3,
       payee_contact_id: 4,
-      limit: 25,
-      offset: 0,
+      page: 1,
+      per_page: 25,
     })
   })
 

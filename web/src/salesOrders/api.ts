@@ -107,11 +107,14 @@ export interface SalesOrderWritePayload {
 
 export interface SalesOrderListResponse {
   items: SalesOrderSummary[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface SalesOrderListOptions {
   search?: string
   status?: string
+  page?: number
+  per_page?: number
 }
 
 export interface FulfillmentLine {
@@ -204,10 +207,22 @@ export function createSalesOrdersApi(options: SalesOrdersApiOptions = {}): Sales
     listSalesOrders(slug, options = {}) {
       const params = new URLSearchParams()
       if (options.search?.trim()) {
-        params.set('search', options.search.trim())
+        params.set('q', options.search.trim())
       }
       if (options.status && options.status !== 'all') {
         params.set('status', options.status)
+      }
+      if (options.page) {
+        params.set('page', String(options.page))
+      }
+      if (options.per_page) {
+        params.set('per_page', String(options.per_page))
+      }
+      if (options.page) {
+        params.set('page', String(options.page))
+      }
+      if (options.per_page) {
+        params.set('per_page', String(options.per_page))
       }
       const query = params.toString()
       return request<SalesOrderListResponse>(`${base(slug)}${query ? `?${query}` : ''}`)

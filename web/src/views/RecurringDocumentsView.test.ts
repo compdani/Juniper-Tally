@@ -165,6 +165,10 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
   const listDocuments = vi.fn(async (_slug: string, kind: string) => ({
     items: kind === 'invoice' ? [invoice] : [bill],
   }))
+  const listAllDocuments = vi.fn(async (_slug: string, filter: { type?: string } = {}) => {
+    const items = filter.type === 'bill' ? [bill] : filter.type === 'invoice' ? [invoice] : [invoice, bill]
+    return { items, meta: { page: 1, per_page: 25, total: items.length, total_pages: 1 } }
+  })
   const getDocument = vi.fn(async (_slug: string, kind: string, id: string) => {
     const record = id === bill.id ? bill : invoice
     if (record.document_type !== kind) {
@@ -219,6 +223,7 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
   }))
   const api = {
     listDocuments,
+    listAllDocuments,
     getDocument,
     createDocument,
     updateDocument,
@@ -233,6 +238,7 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
     invoice,
     bill,
     listDocuments,
+    listAllDocuments,
     getDocument,
     createDocument,
     updateDocument,
@@ -299,8 +305,7 @@ describe('RecurringDocumentsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring', fake)
 
-    expect(fake.listDocuments).toHaveBeenCalledWith('acme', 'invoice')
-    expect(fake.listDocuments).toHaveBeenCalledWith('acme', 'bill')
+    expect(fake.listAllDocuments).toHaveBeenCalledWith('acme', { type: 'all', page: 1 })
     const rows = wrapper.findAll('[data-testid="recurring-document-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('Monthly retainer')

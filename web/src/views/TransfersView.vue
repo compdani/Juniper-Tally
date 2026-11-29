@@ -48,6 +48,13 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const formOpen = ref(false)
 const editing = ref<TransferSummary | null>(null)
 const formFrom = ref<number | null>(null)
@@ -122,15 +129,34 @@ async function perform(fn: () => Promise<void>): Promise<boolean> {
   }
 }
 
+function applyTransferSearch(): void {
+  listPage.value = 1
+  void router.replace({ query: {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+  void load()
+}
+
+function changeTransferPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+  void load()
+}
+
 async function load(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
     const [page, accountList] = await Promise.all([
-      api.listTransfers(slug.value),
+      api.listTransfers(slug.value, { q: search.value.trim() || undefined, page: listPage.value, per_page: 25 }),
       ledger.listAllAccounts(slug.value),
     ])
     transfers.value = page.items
+    listMeta.value = page.meta ?? null
     accounts.value = accountList
     homeCurrency.value =
       (company.value as unknown as { currency_code?: string } | undefined)?.currency_code || 'USD'
@@ -455,7 +481,14 @@ onMounted(load)
     </section>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
-    <div v-else-if="!showMode && !formMode" class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
+    <template v-if="!showMode && !formMode">
+      <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyTransferSearch">
+        <input v-model="search" type="search" data-testid="transfer-search" placeholder="Search transfer #…" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">Search</button>
+      </form>
+    </template>
+
+    <div v-if="!showMode && !formMode" class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
       <table class="w-full text-left text-sm">
         <thead class="bg-muted">
           <tr>
@@ -511,6 +544,12 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="!showMode && !formMode && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeTransferPage(listMeta.page - 1)">Previous</button>
+      <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTransferPage(listMeta.page + 1)">Next</button>
     </div>
   </AppShell>
 </template>

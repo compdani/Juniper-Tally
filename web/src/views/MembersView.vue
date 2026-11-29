@@ -42,7 +42,13 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
-const query = ref('')
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
 const showInactive = ref(false)
 const contactMode = ref<'new' | 'existing'>('new')
 const newContact = ref<NewContactPayload>({
@@ -138,6 +144,25 @@ function payload(): MemberPayload | null {
   }
 }
 
+function syncMemberQuery(): void {
+  void router.replace({ query: {
+    ...(query.value.trim() ? { q: query.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  } })
+}
+
+function applyMembersFilters(): void {
+  listPage.value = 1
+  syncMemberQuery()
+  void load()
+}
+
+function changeMembersPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  syncMemberQuery()
+  void load()
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -153,7 +178,9 @@ async function load(): Promise<void> {
       current.value = await api.members.get(slug.value, routeID.value)
       await lock.begin(slug.value, 'members', current.value.record_id)
     } else {
-      items.value = await api.members.list(slug.value, { q: query.value, inactive: showInactive.value })
+      const page = await api.members.list(slug.value, { q: query.value, inactive: showInactive.value, page: listPage.value })
+      items.value = page.items
+      listMeta.value = page.meta ?? null
     }
   } catch (err) {
     error.value = describe(err)
@@ -248,7 +275,7 @@ onBeforeUnmount(() => void lock.release())
     </div>
 
     <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="load">
+      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="applyMembersFilters">
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
           <input v-model="query" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="member-search" />
@@ -389,6 +416,12 @@ onBeforeUnmount(() => void lock.release())
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeMembersPage(listMeta.page - 1)">{{ t('nonprofitPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('nonprofitPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeMembersPage(listMeta.page + 1)">{{ t('nonprofitNext') }}</button>
       </div>
     </section>
   </AppShell>

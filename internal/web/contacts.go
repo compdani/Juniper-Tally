@@ -162,6 +162,8 @@ type contactListItem struct {
 	IsVendor                 bool   `db:"is_vendor" json:"is_vendor"`
 	Track1099                bool   `db:"track_1099" json:"track_1099"`
 	IsEmployee               bool   `db:"is_employee" json:"is_employee"`
+	ARBalanceCents           int64  `db:"ar_balance_cents" json:"ar_balance_cents"`
+	APBalanceCents           int64  `db:"ap_balance_cents" json:"ap_balance_cents"`
 	BillingLine1             string `db:"billing_line1" json:"billing_line1"`
 	BillingLine2             string `db:"billing_line2" json:"billing_line2"`
 	BillingCity              string `db:"billing_city" json:"billing_city"`
@@ -201,16 +203,20 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 		return err
 	}
 
-	const defaultLimit = 50
-	limit := int64(defaultLimit)
-	if raw := e.Request.URL.Query().Get("limit"); raw != "" {
+	pageMode := e.Request.URL.Query().Get("page") != "" || e.Request.URL.Query().Get("per_page") != ""
+	defaultLimit := int64(50)
+	if pageMode {
+		defaultLimit = 25
+	}
+	limit := defaultLimit
+	if raw := e.Request.URL.Query().Get("limit"); raw != "" && !pageMode {
 		limit, err = positivePublicID(raw)
 		if err != nil || limit > 100 {
 			return e.BadRequestError("The limit must be between 1 and 100.", nil)
 		}
 	}
 	var after int64
-	if raw := e.Request.URL.Query().Get("after"); raw != "" {
+	if raw := e.Request.URL.Query().Get("after"); raw != "" && !pageMode {
 		after, err = positivePublicID(raw)
 		if err != nil {
 			return e.BadRequestError("Use a valid contact ID as the cursor.", nil)
@@ -231,6 +237,49 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return access.ToAPIError(e, err)
 	}
+	where := "company = {:company} AND deleted_at = '' AND " + visibility
+	params := dbx.Params{"company": tenant.Company.Id}
+	if !pageMode {
+		where += " AND public_id > {:after}"
+		params["after"] = after
+		params["limit"] = limit + 1
+	}
+	switch role {
+	case "customer":
+		where += " AND is_customer = 1"
+	case "vendor":
+		where += " AND is_vendor = 1"
+	case "employee":
+		where += " AND is_employee = 1"
+	}
+	switch active {
+	case "true":
+		where += " AND is_active = 1"
+	case "false":
+		where += " AND is_active = 0"
+	}
+	if queryText != "" {
+		where += `
+		  AND (
+		    LOWER(display_name) LIKE {:q} ESCAPE '!'
+		    OR LOWER(company_name) LIKE {:q} ESCAPE '!'
+		    OR LOWER(email) LIKE {:q} ESCAPE '!'
+		  )`
+		params["q"] = contactSearchPattern(queryText)
+	}
+	balanceColumns := `
+		       COALESCE((SELECT SUM(CAST(line.debit_cents AS INTEGER) - CAST(line.credit_cents AS INTEGER))
+		         FROM journal_lines AS line
+		         JOIN journal_entries AS entry ON entry.id = line.journal_entry AND entry.company = line.company
+		         JOIN accounts AS account ON account.id = line.account AND account.company = line.company
+		         WHERE line.company = contacts.company AND line.contact = contacts.id
+		           AND account.subtype = 'accounts_receivable' AND line.is_posted = 1 AND entry.is_posted = 1), 0) AS ar_balance_cents,
+		       COALESCE((SELECT SUM(CAST(line.credit_cents AS INTEGER) - CAST(line.debit_cents AS INTEGER))
+		         FROM journal_lines AS line
+		         JOIN journal_entries AS entry ON entry.id = line.journal_entry AND entry.company = line.company
+		         JOIN accounts AS account ON account.id = line.account AND account.company = line.company
+		         WHERE line.company = contacts.company AND line.contact = contacts.id
+		           AND account.subtype = 'accounts_payable' AND line.is_posted = 1 AND entry.is_posted = 1), 0) AS ap_balance_cents,`
 	sqlText := `
 		SELECT public_id AS id, id AS record_id, display_name, company_name, first_name, last_name,
 		       job_title, email, phone, mobile, account_no, tax_number, is_customer, is_vendor, is_employee, track_1099,
@@ -245,46 +294,47 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = contacts.default_expense_account), 0) AS default_expense_account_id,
 		       COALESCE((SELECT public_id FROM contacts AS parent WHERE parent.id = contacts.parent), 0) AS parent_id,
 		       COALESCE((SELECT display_name FROM contacts AS parent WHERE parent.id = contacts.parent), '') AS parent_name,
+		       ` + balanceColumns + `
 		       created, updated
 		FROM contacts
-		WHERE company = {:company} AND deleted_at = ''
-		  AND public_id > {:after}
-		  AND ` + visibility
-	params := dbx.Params{
-		"company": tenant.Company.Id,
-		"after":   after,
-		"limit":   limit + 1,
-	}
-	switch role {
-	case "customer":
-		sqlText += " AND is_customer = 1"
-	case "vendor":
-		sqlText += " AND is_vendor = 1"
-	case "employee":
-		sqlText += " AND is_employee = 1"
-	}
-	switch active {
-	case "true":
-		sqlText += " AND is_active = 1"
-	case "false":
-		sqlText += " AND is_active = 0"
-	}
-	if queryText != "" {
-		sqlText += `
-		  AND (
-		    LOWER(display_name) LIKE {:q} ESCAPE '!'
-		    OR LOWER(company_name) LIKE {:q} ESCAPE '!'
-		    OR LOWER(email) LIKE {:q} ESCAPE '!'
-		  )`
-		params["q"] = contactSearchPattern(queryText)
-	}
-	sqlText += `
-		ORDER BY public_id
-		LIMIT {:limit}`
-
+		WHERE ` + where
 	items := make([]contactListItem, 0)
-	err = e.App.DB().NewQuery(sqlText).Bind(params).WithContext(e.Request.Context()).All(&items)
-	if err != nil {
+	if pageMode {
+		page := parseListPage(e.Request.URL.Query())
+		var countRow struct {
+			Count int64 `db:"count"`
+		}
+		if err := e.App.DB().NewQuery("SELECT COUNT(*) AS count FROM contacts WHERE " + where).
+			Bind(params).One(&countRow); err != nil {
+			return e.InternalServerError("Couldn't count contacts.", err)
+		}
+		sortField := strings.TrimSpace(e.Request.URL.Query().Get("sort"))
+		sortDirection := strings.ToLower(strings.TrimSpace(e.Request.URL.Query().Get("dir")))
+		if sortDirection != "desc" {
+			sortDirection = "asc"
+		}
+		order := "display_name COLLATE NOCASE " + strings.ToUpper(sortDirection) + ", public_id ASC"
+		if sortField == "open_balance" {
+			order = "ar_balance_cents " + sortDirection + ", display_name COLLATE NOCASE ASC, public_id ASC"
+			if role == "vendor" || role == "employee" {
+				order = "ap_balance_cents " + sortDirection + ", display_name COLLATE NOCASE ASC, public_id ASC"
+			}
+		}
+		sqlText += " ORDER BY " + order + " LIMIT {:limit} OFFSET {:offset}"
+		params["limit"] = page.Limit
+		params["offset"] = page.Offset
+		if err := e.App.DB().NewQuery(sqlText).Bind(params).WithContext(e.Request.Context()).All(&items); err != nil {
+			return e.InternalServerError("Couldn't load contacts.", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, countRow.Count)})
+	}
+	// The cursor remains a public-id walk so a picker that pages through
+	// every contact cannot skip a row; the Livewire-style role page uses the
+	// page mode above and its display-name order.
+	sqlText += `
+		ORDER BY public_id ASC
+		LIMIT {:limit}`
+	if err := e.App.DB().NewQuery(sqlText).Bind(params).WithContext(e.Request.Context()).All(&items); err != nil {
 		return e.InternalServerError("Couldn't load contacts.", err)
 	}
 	var nextAfter *int64

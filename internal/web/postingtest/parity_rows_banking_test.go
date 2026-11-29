@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -90,9 +92,60 @@ func TestParityRowsCheques(t *testing.T) {
 
 	t.Run("web.cheques.index", func(t *testing.T) {
 		e.t = t
-		for i := 0; i < 3; i++ {
-			e.createCheque(t, fmt.Sprintf("CHQ-IDX-%d", i), fmt.Sprintf("2026-10-%02d", i+1), ledger.Cents(1000+i))
+		e.createCheque(t, "CHQ-IDX-1", "2026-10-01", 1000)
+		e.createCheque(t, "CHQ-IDX-2", "2026-10-03", 1001)
+		e.createCheque(t, "CHQ-IDX-3", "2026-10-02", 1002)
+		// A hand-written cheque whose memo is not one of Laravel's search columns.
+		e.do(http.MethodPost, base, `{"bank_account_id":1000,"cheque_no":"CHQ-IDX-4","cheque_date":"2026-10-05",
+			"payee_name":"Paper Vendor","memo":"NEEDLE-MEMO","lines":[{"account_id":5000,"amount_cents":1003}]}`,
+			e.bankingTok, http.StatusCreated)
+		run, err := e.app.FindFirstRecordByFilter("pay_runs", "company = {:company}", dbx.Params{"company": e.company.Id})
+		if err != nil {
+			// No pay run exists in the fixture, so make the minimum one.
+			run = e.record("pay_runs", map[string]any{
+				"public_id": 9001, "company": e.company.Id, "pay_run_no": "RUN-CHEQUE", "pay_frequency": "monthly",
+				"period_start": "2026-09-01", "period_end": "2026-09-30", "pay_date": "2026-09-30",
+				"status": "posted", "gross_cents": 1000, "net_cents": 1000,
+			})
 		}
+		payrollChequeID := int64(9003)
+		itemPublicID := int64(9002)
+		makePayrollCheque := func(number, date string, cents int64, company, bank *core.Record, runRec *core.Record) {
+			t.Helper()
+			itemPublicID++
+			contact := e.vendor
+			if itemPublicID%2 == 0 {
+				contact = e.employee
+			}
+			itemRec := e.record("pay_run_items", map[string]any{
+				"public_id": itemPublicID, "company": company.Id, "pay_run": runRec.Id, "contact": contact.Id,
+			})
+			payrollChequeID++
+			e.record("payroll_cheques", map[string]any{
+				"public_id": payrollChequeID, "company": company.Id, "pay_run": runRec.Id, "pay_run_item": itemRec.Id,
+				"payee_contact": e.vendor.Id, "bank_account": bank.Id,
+				"cheque_no": number, "cheque_date": date, "payee_name": "Payroll Vendor",
+				"status": "posted", "amount_cents": cents,
+			})
+		}
+		makePayrollCheque("PAY-1", "2026-10-02", 2000, e.company, e.bank, run)
+		makePayrollCheque("PAY-2", "2026-10-04", 2001, e.company, e.bank, run)
+		otherRun := e.record("pay_runs", map[string]any{
+			"public_id": 9101, "company": e.other.Id, "pay_run_no": "RUN-OTHER", "pay_frequency": "monthly",
+			"period_start": "2026-09-01", "period_end": "2026-09-30", "pay_date": "2026-09-30",
+			"status": "posted", "gross_cents": 1, "net_cents": 1,
+		})
+		otherEmployee := e.contact(6202, "Other Payroll Person", map[string]any{"is_employee": true}, e.other)
+		otherItem := e.record("pay_run_items", map[string]any{
+			"public_id": 9102, "company": e.other.Id, "pay_run": otherRun.Id, "contact": otherEmployee.Id,
+		})
+		otherBank := e.account(6201, "1050", "Other Chequing", "asset", "bank", "debit", e.other)
+		e.record("payroll_cheques", map[string]any{
+			"public_id": 9103, "company": e.other.Id, "pay_run": otherRun.Id, "pay_run_item": otherItem.Id,
+			"payee_contact": otherEmployee.Id, "bank_account": otherBank.Id, "cheque_no": "PAY-OTHER", "cheque_date": "2026-10-04",
+			"payee_name": "Other Payroll", "status": "posted", "amount_cents": 9999,
+		})
+
 		var list struct {
 			Items []struct {
 				ID          int64  `json:"id"`
@@ -101,21 +154,97 @@ func TestParityRowsCheques(t *testing.T) {
 				PayeeName   string `json:"payee_name"`
 				AmountCents int64  `json:"amount_cents"`
 				Status      string `json:"status"`
+				Type        string `json:"type"`
+				PayRunID    int64  `json:"pay_run_id"`
+				PayRunNo    string `json:"pay_run_no"`
 			} `json:"items"`
+			Meta struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
-		e.json(http.MethodGet, base+"?search=CHQ-IDX-", "", e.bankingTok, http.StatusOK, &list)
-		if len(list.Items) != 3 {
-			t.Fatalf("cheque search = %+v", list.Items)
+		e.json(http.MethodGet, base, "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 7 || len(list.Items) != 7 || list.Meta.PerPage != 25 {
+			t.Fatalf("cheque list = %+v", list)
 		}
-		if list.Items[0].ChequeNo == "" || list.Items[0].PayeeName != "Paper Vendor" || list.Items[0].Status != "draft" {
-			t.Fatalf("cheque row = %+v", list.Items[0])
+		// Cheque date descending, then id descending, across both types.
+		wantOrder := []string{"CHQ-IDX-4", "PAY-2", "CHQ-IDX-2", "PAY-1", "CHQ-IDX-3", "CHQ-IDX-1", "CHQ-1"}
+		gotOrder := make([]string, len(list.Items))
+		for i, item := range list.Items {
+			gotOrder[i] = item.ChequeNo
 		}
-		sum := int64(0)
-		for _, item := range list.Items {
-			sum += item.AmountCents
+		for i := range wantOrder {
+			if gotOrder[i] != wantOrder[i] {
+				t.Fatalf("cheque order = %v, want %v", gotOrder, wantOrder)
+			}
 		}
-		if sum != 3003 {
-			t.Fatalf("cheque amounts = %d", sum)
+		var payrollItem, expenseItem *struct {
+			ID          int64  `json:"id"`
+			ChequeNo    string `json:"cheque_no"`
+			ChequeDate  string `json:"cheque_date"`
+			PayeeName   string `json:"payee_name"`
+			AmountCents int64  `json:"amount_cents"`
+			Status      string `json:"status"`
+			Type        string `json:"type"`
+			PayRunID    int64  `json:"pay_run_id"`
+			PayRunNo    string `json:"pay_run_no"`
+		}
+		for i := range list.Items {
+			item := &list.Items[i]
+			switch item.ChequeNo {
+			case "PAY-2":
+				payrollItem = item
+			case "CHQ-IDX-4":
+				expenseItem = item
+			}
+		}
+		if payrollItem == nil || payrollItem.Type != "payroll" || payrollItem.PayRunID == 0 || payrollItem.PayRunNo == "" {
+			t.Fatalf("payroll cheque row = %+v", payrollItem)
+		}
+		if expenseItem == nil || expenseItem.Type != "expense" || expenseItem.PayRunID != 0 {
+			t.Fatalf("expense cheque row = %+v", expenseItem)
+		}
+		// Search is cheque number or payee only: the memo is not a search column.
+		e.json(http.MethodGet, base+"?search=NEEDLE-MEMO", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 0 {
+			t.Fatalf("memo search = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?search=PAY-", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 2 {
+			t.Fatalf("payroll cheque search = %+v", list.Items)
+		}
+		e.json(http.MethodGet, base+"?search=Payroll+Vendor", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 2 {
+			t.Fatalf("payee search = %+v", list.Items)
+		}
+		// A status filter is not part of Laravel's cheque page; it must not hide rows.
+		e.json(http.MethodGet, base+"?status=draft", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 7 {
+			t.Fatalf("status filter changed the list = %+v", list.Meta)
+		}
+		// Page 2 and past the end.
+		e.json(http.MethodGet, base+"?per_page=2&page=2", "", e.bankingTok, http.StatusOK, &list)
+		if len(list.Items) != 2 || list.Meta.Page != 2 || list.Meta.TotalPages != 4 {
+			t.Fatalf("cheque page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?per_page=2&page=99", "", e.bankingTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 7 {
+			t.Fatalf("cheque page past end = %+v", list)
+		}
+		// Switching payroll off removes payroll cheques from the merged register.
+		e.company.Set("features_payroll", false)
+		if err := e.app.Save(e.company); err != nil {
+			t.Fatal(err)
+		}
+		e.json(http.MethodGet, base, "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 5 {
+			t.Fatalf("payroll-off cheques = %+v", list.Meta)
+		}
+		e.company.Set("features_payroll", true)
+		if err := e.app.Save(e.company); err != nil {
+			t.Fatal(err)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/cheques", "", e.ownerTok, http.StatusNotFound)
@@ -205,15 +334,30 @@ func TestParityRowsDeposits(t *testing.T) {
 
 	t.Run("web.deposits.index", func(t *testing.T) {
 		e.t = t
-		for i := 0; i < 3; i++ {
-			e.createDeposit(t, fmt.Sprintf("DEP-IDX-%d", i), fmt.Sprintf("2026-10-%02d", i+1), 4000, ledger.Cents(1000+i))
-		}
+		e.createDeposit(t, "DEP-IDX-0", "2026-10-01", 4000, 1000)
+		e.createDeposit(t, "DEP-IDX-1", "2026-10-03", 4000, 1001)
+		e.createDeposit(t, "DEP-IDX-2", "2026-10-02", 4000, 1002)
+		e.do(http.MethodPost, base, `{"bank_account_id":1000,"deposit_no":"DEP-MEMO","deposit_date":"2026-10-05",
+			"memo":"NEEDLE-MEMO","lines":[{"account_id":4000,"amount_cents":1003}]}`, e.bankingTok, http.StatusCreated)
 		var list struct {
 			Items []ledger.DepositResult `json:"items"`
+			Meta  struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"?search=DEP-IDX-", "", e.bankingTok, http.StatusOK, &list)
-		if len(list.Items) != 3 {
-			t.Fatalf("deposit search = %+v", list.Items)
+		if list.Meta.Total != 3 || len(list.Items) != 3 || list.Meta.PerPage != 25 {
+			t.Fatalf("deposit search = %+v", list)
+		}
+		// Date descending, then id descending.
+		want := []string{"DEP-IDX-1", "DEP-IDX-2", "DEP-IDX-0"}
+		for i, no := range want {
+			if list.Items[i].DepositNo != no {
+				t.Fatalf("deposit order = %+v", list.Items)
+			}
 		}
 		sum := ledger.Cents(0)
 		for _, item := range list.Items {
@@ -221,6 +365,25 @@ func TestParityRowsDeposits(t *testing.T) {
 		}
 		if sum != 3003 {
 			t.Fatalf("deposit amounts = %d", sum)
+		}
+		// Memo is not a search column.
+		e.json(http.MethodGet, base+"?search=NEEDLE-MEMO", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 0 {
+			t.Fatalf("deposit memo search = %+v", list.Items)
+		}
+		// Laravel's deposit page has no status filter; the query must not hide rows.
+		e.json(http.MethodGet, base+"?status=draft", "", e.bankingTok, http.StatusOK, &list)
+		if list.Meta.Total != 5 {
+			t.Fatalf("deposit status filter changed the list = %+v", list.Meta)
+		}
+		// Page windows and a page past the end.
+		e.json(http.MethodGet, base+"?search=DEP-IDX-&per_page=1&page=2", "", e.bankingTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Items[0].DepositNo != "DEP-IDX-2" || list.Meta.Page != 2 || list.Meta.TotalPages != 3 {
+			t.Fatalf("deposit page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"?search=DEP-IDX-&per_page=1&page=99", "", e.bankingTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 3 {
+			t.Fatalf("deposit page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/deposits", "", e.ownerTok, http.StatusNotFound)
@@ -471,44 +634,130 @@ func TestParityRowsAssetsIndex(t *testing.T) {
 	t.Run("web.assets.index", func(t *testing.T) {
 		e := newParityEnv(t)
 		base := e.base("parity-co") + "/assets"
-		// Asset accounts reused from the seeded chart.
 		accum := e.account(1510, "1510", "Accumulated depreciation", "asset", "fixed_asset", "credit")
 		depExpense := e.account(6500, "6500", "Depreciation expense", "expense", "expense", "debit")
 		assetAccount := e.account(1500, "1500", "Equipment", "asset", "fixed_asset", "debit")
-		create := func(number, name, date string, cents ledger.Cents) ledger.AssetResult {
+		var category struct {
+			ID int64 `json:"id"`
+		}
+		e.json(http.MethodPost, e.base("parity-co")+"/asset-categories", fmt.Sprintf(`{
+			"name":"Vehicles","asset_account_id":%d,"accum_depreciation_account_id":%d,
+			"depreciation_expense_account_id":%d,"default_useful_life_months":24
+		}`, assetAccount.GetInt64("public_id"), accum.GetInt64("public_id"), depExpense.GetInt64("public_id")),
+			e.accountingTok, http.StatusCreated, &category)
+		if category.ID == 0 {
+			t.Fatal("asset category was not created")
+		}
+		create := func(number, name, serial, date string, cents ledger.Cents, status string, active bool) ledger.AssetResult {
 			t.Helper()
 			var out ledger.AssetResult
-			e.json(http.MethodPost, base, fmt.Sprintf(`{"asset_no":%q,"name":%q,"asset_account_id":1500,
-			"accum_depreciation_account_id":1510,"depreciation_expense_account_id":6500,
+			disposed := ""
+			if status == "disposed" {
+				disposed = `,"disposed_at":"2026-03-01"`
+			}
+			e.json(http.MethodPost, base, fmt.Sprintf(`{"asset_no":%q,"name":%q,"serial_number":%q,"asset_category_id":%d,
+			"asset_account_id":1500,"accum_depreciation_account_id":1510,"depreciation_expense_account_id":6500,
 			"acquired_date":%q,"in_service_date":%q,"cost_cents":%d,"useful_life_months":24,
-			"auto_depreciate":true,"status":"active"}`, number, name, date, date, cents), e.accountingTok, http.StatusCreated, &out)
+			"auto_depreciate":true,"status":%q,"is_active":%t%s}`, number, name, serial, category.ID, date, date, cents, status, active, disposed),
+				e.accountingTok, http.StatusCreated, &out)
 			return out
 		}
-		_ = accum
-		_ = depExpense
-		_ = assetAccount
-		create("FA-1", "Lift", "2026-01-01", 24000)
-		create("FA-2", "Forklift", "2026-02-01", 12000)
+		create("FA-1", "Lift", "SN-LIFT", "2026-01-01", 24000, "active", true)
+		create("FA-2", "Forklift", "SN-FORK", "2026-02-01", 12000, "active", true)
+		create("FA-3", "Old press", "SN-PRESS", "2025-12-01", 9000, "disposed", false)
+		var secondCategory struct {
+			ID int64 `json:"id"`
+		}
+		e.json(http.MethodPost, e.base("parity-co")+"/asset-categories", fmt.Sprintf(`{
+			"name":"Tools","asset_account_id":%d,"accum_depreciation_account_id":%d,
+			"depreciation_expense_account_id":%d,"default_useful_life_months":24
+		}`, assetAccount.GetInt64("public_id"), accum.GetInt64("public_id"), depExpense.GetInt64("public_id")),
+			e.accountingTok, http.StatusCreated, &secondCategory)
+		if rec, err := e.app.FindFirstRecordByFilter("assets", "company = {:company} && asset_no = 'FA-2'",
+			dbx.Params{"company": e.company.Id}); err == nil {
+			cat, err := e.app.FindFirstRecordByFilter("asset_categories", "company = {:company} && public_id = {:id}",
+				dbx.Params{"company": e.company.Id, "id": secondCategory.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec.Set("asset_category", cat.Id)
+			if err := e.app.Save(rec); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var page struct {
 			Items []ledger.AssetResult `json:"items"`
 			Meta  struct {
-				Total   int `json:"total"`
-				PerPage int `json:"per_page"`
+				Page       int   `json:"page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+				PerPage    int   `json:"per_page"`
 			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"?q=FA-", "", e.accountingTok, http.StatusOK, &page)
-		if len(page.Items) != 2 || page.Meta.Total != 2 || page.Meta.PerPage != 25 {
+		if page.Meta.Total != 2 || page.Meta.PerPage != 25 || len(page.Items) != 2 {
 			t.Fatalf("asset list = %+v", page)
 		}
 		if page.Items[0].AssetNo != "FA-1" || page.Items[0].CostCents != 24000 {
-			t.Fatalf("asset sort = %+v", page.Items)
+			t.Fatalf("asset default sort = %+v", page.Items)
 		}
-		e.json(http.MethodGet, base+"?status=active", "", e.accountingTok, http.StatusOK, &page)
-		if page.Meta.Total != 2 {
-			t.Fatalf("active assets = %d", page.Meta.Total)
+		// The inactive asset appears only when asked for.
+		e.json(http.MethodGet, base+"?q=FA-&inactive=1", "", e.accountingTok, http.StatusOK, &page)
+		if page.Meta.Total != 3 {
+			t.Fatalf("inactive assets = %+v", page)
 		}
+		// Search reaches the serial number.
+		e.json(http.MethodGet, base+"?q=SN-PRESS&inactive=1", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].AssetNo != "FA-3" {
+			t.Fatalf("serial search = %+v", page.Items)
+		}
+		// Category filter.
+		e.json(http.MethodGet, base+fmt.Sprintf("?cat=%d&q=FA-", category.ID), "", e.accountingTok, http.StatusOK, &page)
+		if page.Meta.Total != 1 || page.Items[0].AssetNo != "FA-1" {
+			t.Fatalf("category filter = %+v", page)
+		}
+		// Status filter.
+		e.json(http.MethodGet, base+"?status=disposed&inactive=1", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].AssetNo != "FA-3" {
+			t.Fatalf("status filter = %+v", page.Items)
+		}
+		// Each sort, both directions. Only FA-1/FA-2 are active.
+		type sortCase struct {
+			field string
+			asc   []string
+			desc  []string
+		}
+		for _, test := range []sortCase{
+			{"asset_no", []string{"FA-1", "FA-2"}, []string{"FA-2", "FA-1"}},
+			{"name", []string{"FA-2", "FA-1"}, []string{"FA-1", "FA-2"}},
+			{"acquired_date", []string{"FA-1", "FA-2"}, []string{"FA-2", "FA-1"}},
+			{"cost_cents", []string{"FA-2", "FA-1"}, []string{"FA-1", "FA-2"}},
+			{"status", []string{"FA-2", "FA-1"}, []string{"FA-2", "FA-1"}},
+		} {
+			for _, direction := range []string{"asc", "desc"} {
+				e.json(http.MethodGet, base+"?q=FA-&sort="+test.field+"&dir="+direction, "", e.accountingTok, http.StatusOK, &page)
+				want := test.asc
+				if direction == "desc" {
+					want = test.desc
+				}
+				if len(page.Items) != 2 || page.Items[0].AssetNo != want[0] || page.Items[1].AssetNo != want[1] {
+					t.Fatalf("sort %s %s = %+v", test.field, direction, page.Items)
+				}
+			}
+		}
+		// Page windows and a page past the end.
+		e.json(http.MethodGet, base+"?q=FA-&per_page=1&page=2", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].AssetNo != "FA-2" || page.Meta.Page != 2 || page.Meta.TotalPages != 2 {
+			t.Fatalf("asset page 2 = %+v", page)
+		}
+		e.json(http.MethodGet, base+"?q=FA-&per_page=1&page=99", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 0 || page.Meta.Total != 2 {
+			t.Fatalf("asset page past end = %+v", page)
+		}
+		// Another company's category id is refused, never silently ignored.
+		e.do(http.MethodGet, base+"?cat=987654", "", e.accountingTok, http.StatusNotFound)
 		e.do(http.MethodGet, base, "", e.bankingTok, http.StatusForbidden)
+		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/assets", "", e.ownerTok, http.StatusNotFound)
-
 	})
 }

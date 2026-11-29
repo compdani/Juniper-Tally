@@ -422,7 +422,8 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 			Page  int `json:"page"`
 		} `json:"meta"`
 	}](t, data)
-	if page.Meta.Total != 28 || len(page.Items) != 25 || page.Items[0].ContactName != "Paper Co" {
+	if page.Meta.Total != 28 || len(page.Items) != 25 || page.Items[0].ContactName != "Paper Co" ||
+		page.Items[0].PaymentNo != "PAY-IDX-027" || page.Items[24].PaymentNo != "PAY-IDX-003" {
 		t.Fatalf("list = %d/%d first=%+v", len(page.Items), page.Meta.Total, page.Items[0])
 	}
 	_, data = p.do(t, http.MethodGet, p.base+"/bill-payments?q=PAY-IDX-027&sort=payment_no&dir=desc", "", p.ownerTok, http.StatusOK)
@@ -2189,7 +2190,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 	for _, path := range []string{
 		"/bill-payments", "/bill-payments/options", "/bill-payments/{id}", "/bill-payments/options",
 		"/bill-payments/batch", "/bill-payments/{id}/print", "/bill-payments/{id}/print-cheque", "/bill-payments/{id}/actions/{action}",
-		"/bills", "/bills/options", "/bills/{id}", "/bills/{id}/print", "/bills/{id}/actions/{action}",
+		"/bills/duplicate", "/bills", "/bills/options", "/bills/{id}", "/bills/{id}/print", "/bills/{id}/actions/{action}",
 		"/bill-payment-applications", "/bill-payment-applications/{id}",
 		"/assets", "/assets/{id}", "/assets/depreciation-drafts", "/assets/{id}/actions/{action}",
 		"/assets/{id}/actions/depreciate", "/assets/{id}/actions/dispose",
@@ -2224,7 +2225,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/expenses", "/expenses/options", "/expenses/{id}", "/expenses/{id}/actions/{action}",
 		"/expenses/{id}/actions/post", "/expenses/{id}/actions/void",
 		"/payroll-cheques/{id}/print", "/payroll-cheques/{id}/actions/{action}",
-		"/customers/{id}/statement/print", "/customers/{id}/statement/download", "/customers/{id}/statement/email",
+		"/customers/{id}/statement", "/customers/{id}/statement/print", "/customers/{id}/statement/download", "/customers/{id}/statement/email",
 		"/customer-receipts", "/customer-receipts/{id}", "/customer-receipts/{id}/print", "/customer-receipts/{id}/actions/{action}",
 		"/reports/contact-statement/{contact}", "/reports/contact-statement/{contact}/export/{format}",
 	} {

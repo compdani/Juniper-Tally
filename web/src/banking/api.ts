@@ -60,6 +60,9 @@ export interface ChequeSummary {
   payee_postal_code?: string
   payee_country?: string
   updated: string
+  type?: 'expense' | 'payroll' | (string & {})
+  pay_run_id?: number
+  pay_run_no?: string
 }
 
 export interface ChequeDetail extends ChequeSummary {
@@ -173,16 +176,17 @@ export interface UndepositedSalesReceipt {
 
 export interface BankingListResponse<T> {
   items: T[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface BankingApi {
-  listCheques(slug: string, options?: { search?: string; status?: string }): Promise<BankingListResponse<ChequeSummary>>
+  listCheques(slug: string, options?: { search?: string; status?: string; page?: number; per_page?: number }): Promise<BankingListResponse<ChequeSummary>>
   getCheque(slug: string, id: number): Promise<ChequeDetail>
   createCheque(slug: string, payload: ChequeWritePayload): Promise<ChequeDetail>
   updateCheque(slug: string, id: number, payload: ChequeWritePayload, lease?: LeaseCredentials): Promise<ChequeDetail>
   deleteCheque(slug: string, id: number, lease?: LeaseCredentials): Promise<void>
   runChequeAction(slug: string, id: number, action: BankingAction, lease?: LeaseCredentials): Promise<ChequeDetail>
-  listDeposits(slug: string, options?: { search?: string; status?: string }): Promise<BankingListResponse<DepositSummary>>
+  listDeposits(slug: string, options?: { search?: string; status?: string; page?: number; per_page?: number }): Promise<BankingListResponse<DepositSummary>>
   getDeposit(slug: string, id: number): Promise<DepositDetail>
   createDeposit(slug: string, payload: DepositWritePayload): Promise<DepositDetail>
   updateDeposit(slug: string, id: number, payload: DepositWritePayload, lease?: LeaseCredentials): Promise<DepositDetail>
@@ -257,13 +261,19 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
     return `${company(slug, segment)}/${encodeURIComponent(String(id))}`
   }
 
-  function listQuery(options: { search?: string; status?: string } = {}): string {
+  function listQuery(options: { search?: string; status?: string; page?: number; per_page?: number } = {}): string {
     const params = new URLSearchParams()
     if (options.search?.trim()) {
       params.set('search', options.search.trim())
     }
     if (options.status && options.status !== 'all') {
       params.set('status', options.status)
+    }
+    if (options.page) {
+      params.set('page', String(options.page))
+    }
+    if (options.per_page) {
+      params.set('per_page', String(options.per_page))
     }
     const query = params.toString()
     return query ? `?${query}` : ''

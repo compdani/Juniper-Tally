@@ -152,7 +152,16 @@ describe('FixedAssetsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
-    expect(fake.listAssets).toHaveBeenCalledWith('acme')
+    expect(fake.listAssets).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      inactive: undefined,
+      sort: 'asset_no',
+      dir: 'asc',
+      page: 1,
+      per_page: 25,
+    })
     const table = wrapper.get('[data-testid="asset-table"]').text()
     expect(table).toContain('FA-000011')
     expect(table).toContain('Delivery van')

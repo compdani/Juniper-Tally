@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   AccountingApiError,
   accountingApi,
@@ -49,10 +49,35 @@ const imports = props.quickBooksApi ?? quickBooksApi
 const taxApi = props.taxApi ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const showInactive = ref(route.query.inactive === '1')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+function syncQuery(): void {
+  const query = { ...route.query }
+  if (search.value.trim()) query.q = search.value.trim()
+  else delete query.q
+  if (showInactive.value) query.inactive = '1'
+  else delete query.inactive
+  void router.replace({ query })
+}
+
+watch(search, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    syncQuery()
+    void load()
+  }, 300)
+})
+watch(showInactive, () => {
+  syncQuery()
+  void load()
+})
 
 const accounts = ref<AccountSummary[]>([])
 const loading = ref(true)
@@ -286,7 +311,10 @@ async function load(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    accounts.value = await api.listAllAccounts(slug.value)
+    accounts.value = await api.listAllAccounts(slug.value, {
+      q: search.value.trim() || undefined,
+      inactive: showInactive.value || undefined,
+    })
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -628,6 +656,20 @@ async function loadTaxCodes(): Promise<void> {
             </button>
           </div>
         </form>
+
+        <div class="flex flex-wrap items-center gap-4">
+          <input
+            v-model="search"
+            type="search"
+            data-testid="accounts-search"
+            :placeholder="t('accountsSearchPlaceholder')"
+            class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm"
+          />
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="showInactive" type="checkbox" data-testid="accounts-show-inactive" />
+            {{ t('accountsShowInactive') }}
+          </label>
+        </div>
 
         <p v-if="!accounts.length" class="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
           {{ t('accountsEmpty') }}

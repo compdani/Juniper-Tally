@@ -89,8 +89,14 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const search = ref('')
-const status = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const confirming = ref<'void' | null>(null)
 
 const customer = ref<number | null>(null)
@@ -146,13 +152,37 @@ const field = 'w-full rounded-md border border-border bg-background px-3 py-2 te
 const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
 const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
 
-const visibleRows = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  return rows.value.filter((row) =>
-    (!status.value || row.status === status.value) &&
-    [row.invoice_no, row.contact_name, row.memo].some((text) => text?.toLowerCase().includes(term)),
-  )
-})
+const visibleRows = computed(() => rows.value)
+
+function invoiceQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(status.value ? { status: status.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+async function loadInvoiceList(): Promise<void> {
+  const page = await api.listInvoices(slug.value, {
+    q: search.value.trim() || undefined,
+    status: status.value || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
+  rows.value = page.items
+  listMeta.value = page.meta ?? null
+  void router.replace({ query: invoiceQuery() })
+}
+
+function applyInvoiceFilters(): void {
+  listPage.value = 1
+  void loadInvoiceList()
+}
+
+function changeInvoicePage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void loadInvoiceList()
+}
 
 const incomeAccounts = computed(() => options.value?.accounts.filter((account) =>
   (account.active && account.type === 'income') || lines.value.some((line) => line.account_id === account.id)) ?? [])
@@ -331,8 +361,16 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   invoice.value = null
   try {
     if (listing.value) {
-      const page = await api.listInvoices(company)
-      if (!cancelled) rows.value = page.items
+      const page = await api.listInvoices(company, {
+        q: search.value.trim() || undefined,
+        status: status.value || undefined,
+        page: listPage.value,
+        per_page: 25,
+      })
+      if (!cancelled) {
+        rows.value = page.items
+        listMeta.value = page.meta ?? null
+      }
       return
     }
     const id = Number(route.params.id)
@@ -594,8 +632,9 @@ async function postFromList(row: InvoiceSummary): Promise<void> {
     }
     invoice.value = await api.runInvoiceAction(slug.value, row.id, 'post', lock.credentials.value)
     notice.value = `Invoice ${row.invoice_no} posted.`
-    const page = await api.listInvoices(slug.value)
+    const page = await api.listInvoices(slug.value, { page: listPage.value, per_page: 25 })
     rows.value = page.items
+    listMeta.value = page.meta ?? null
   } catch (err) {
     error.value = describe(err)
   } finally {
@@ -780,8 +819,8 @@ async function submitRefund(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search invoices" placeholder="Search invoice # or customer…" :class="field" class="max-w-sm">
-        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40">
+        <input v-model="search" type="search" aria-label="Search invoices" placeholder="Search invoice # or customer…" :class="field" class="max-w-sm" @change="applyInvoiceFilters">
+        <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyInvoiceFilters">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
           <option value="posted">Posted</option>
@@ -829,6 +868,12 @@ async function submitRefund(): Promise<void> {
         </table>
       </div>
       <p v-else class="text-sm text-muted-foreground">No invoices found.</p>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" :class="button" :disabled="listMeta.page <= 1 || loading" @click="changeInvoicePage(listMeta.page - 1)">Previous</button>
+        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
+        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeInvoicePage(listMeta.page + 1)">Next</button>
+      </div>
     </section>
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="invoice-form" @submit.prevent="save(false)">

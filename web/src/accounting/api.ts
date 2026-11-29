@@ -90,9 +90,17 @@ export interface JournalDetail extends JournalSummary {
   lines: JournalLine[]
 }
 
+export interface ListMeta {
+  page: number
+  per_page: number
+  total: number
+  total_pages: number
+}
+
 export interface JournalListResponse {
   items: JournalSummary[]
-  next_before: number | null
+  meta?: ListMeta
+  next_before?: number | null
 }
 
 export interface JournalLineInput {
@@ -160,18 +168,20 @@ export interface TrialBalanceReport {
 export type TrialBalanceMode = 'fiscal' | 'cumulative'
 
 export interface ListAccountsOptions {
-  limit?: number
-  after?: number
+  q?: string
+  inactive?: boolean
 }
 
 export interface ListJournalsOptions {
-  limit?: number
-  before?: number
+  q?: string
+  status?: string
+  page?: number
+  per_page?: number
 }
 
 export interface AccountingApi {
   listAccounts(slug: string, opts?: ListAccountsOptions): Promise<AccountListResponse>
-  listAllAccounts(slug: string): Promise<AccountSummary[]>
+  listAllAccounts(slug: string, opts?: ListAccountsOptions): Promise<AccountSummary[]>
   createAccount(slug: string, payload: AccountSavePayload): Promise<AccountSummary>
   updateAccount(slug: string, id: number, payload: AccountSavePayload): Promise<AccountSummary>
   mergeAccount(slug: string, id: number, targetId: number): Promise<{ survivor: AccountSummary; loser_id: number; moved: Record<string, number> }>
@@ -346,11 +356,11 @@ export function createAccountingApi(options: AccountingApiOptions = {}): Account
 
   function accountsPath(slug: string, opts: ListAccountsOptions = {}): string {
     const query = new URLSearchParams()
-    if (opts.limit !== undefined) {
-      query.set('limit', String(opts.limit))
+    if (opts.q) {
+      query.set('q', opts.q)
     }
-    if (opts.after !== undefined) {
-      query.set('after', String(opts.after))
+    if (opts.inactive) {
+      query.set('inactive', '1')
     }
     const suffix = query.toString()
     return `${companyBase(slug)}/accounts${suffix ? `?${suffix}` : ''}`
@@ -358,11 +368,17 @@ export function createAccountingApi(options: AccountingApiOptions = {}): Account
 
   function journalsPath(slug: string, opts: ListJournalsOptions = {}): string {
     const query = new URLSearchParams()
-    if (opts.limit !== undefined) {
-      query.set('limit', String(opts.limit))
+    if (opts.q) {
+      query.set('q', opts.q)
     }
-    if (opts.before !== undefined) {
-      query.set('before', String(opts.before))
+    if (opts.status) {
+      query.set('status', opts.status)
+    }
+    if (opts.page !== undefined) {
+      query.set('page', String(opts.page))
+    }
+    if (opts.per_page !== undefined) {
+      query.set('per_page', String(opts.per_page))
     }
     const suffix = query.toString()
     return `${companyBase(slug)}/journal-entries${suffix ? `?${suffix}` : ''}`
@@ -377,25 +393,11 @@ export function createAccountingApi(options: AccountingApiOptions = {}): Account
       return request<AccountListResponse>(accountsPath(slug, opts))
     },
 
-    async listAllAccounts(slug) {
-      const items: AccountSummary[] = []
-      const seen = new Set<number>()
-      let after: number | undefined
-      for (let page = 0; page < 1000; page += 1) {
-        const result = await request<AccountListResponse>(accountsPath(slug, { limit: 100, after }))
-        for (const item of result.items) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id)
-            items.push(item)
-          }
-        }
-        const next = result.next_after
-        if (next === null || next === undefined || next === after) {
-          break
-        }
-        after = next
-      }
-      return items
+    // Forms need inactive accounts too, to show a stored line; only the chart
+    // page hides them.
+    async listAllAccounts(slug, opts = {}) {
+      const result = await request<AccountListResponse>(accountsPath(slug, { inactive: true, ...opts }))
+      return result.items
     },
 
     createAccount(slug, payload) {

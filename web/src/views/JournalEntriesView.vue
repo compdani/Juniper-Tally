@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   AccountingApiError,
   accountingApi,
@@ -52,6 +52,7 @@ const api = props.api ?? accountingApi
 const references = props.references ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const companyFeatures = useCompanyFeatures(slug)
@@ -98,7 +99,14 @@ const templateId = ref<number | null>(null)
 const templateName = ref('')
 const templateNotice = ref('')
 const journals = ref<JournalSummary[]>([])
-const nextBefore = ref<number | null>(null)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
 const loading = ref(true)
 const listLoading = ref(false)
 const busy = ref(false)
@@ -226,9 +234,34 @@ function entryStatusClass(entry: JournalDetail): string {
 }
 
 async function refreshList(): Promise<void> {
-  const page = await api.listJournals(slug.value, { limit: 50 })
+  const page = await api.listJournals(slug.value, {
+    q: search.value.trim() || undefined,
+    status: statusFilter.value || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
   journals.value = page.items
-  nextBefore.value = page.next_before
+  listMeta.value = page.meta ?? null
+}
+
+function journalQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applyJournalFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: journalQuery() })
+  void refreshList()
+}
+
+function changeJournalPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: journalQuery() })
+  void refreshList()
 }
 
 async function loadInitial(): Promise<void> {
@@ -286,23 +319,7 @@ async function loadDimensions(): Promise<void> {
   }
 }
 
-async function loadMore(): Promise<void> {
-  const before = nextBefore.value
-  if (before === null || listLoading.value) {
-    return
-  }
-  listLoading.value = true
-  errorText.value = ''
-  try {
-    const page = await api.listJournals(slug.value, { limit: 50, before })
-    journals.value = [...journals.value, ...page.items]
-    nextBefore.value = page.next_before
-  } catch (err) {
-    errorText.value = describe(err)
-  } finally {
-    listLoading.value = false
-  }
-}
+
 
 async function selectEntry(id: number): Promise<void> {
   const companySlug = slug.value
@@ -1069,6 +1086,24 @@ onMounted(loadInitial)
         <h2 id="journal-list-heading" class="border-b border-border px-4 py-3 text-lg font-semibold">
           {{ t('journalsListHeading') }}
         </h2>
+        <form class="space-y-2 border-b border-border px-4 py-3" @submit.prevent="applyJournalFilters">
+          <input
+            v-model="search"
+            type="search"
+            data-testid="journal-search"
+            :placeholder="t('journalsSearchPlaceholder')"
+            class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+          />
+          <div class="flex gap-2">
+            <select v-model="statusFilter" data-testid="journal-status-filter" class="min-w-0 flex-1 rounded-md border border-border bg-card px-3 py-2 text-sm">
+              <option value="">{{ t('journalsAllStatuses') }}</option>
+              <option value="draft">{{ t('journalStatusDraft') }}</option>
+              <option value="posted">{{ t('journalStatusPosted') }}</option>
+              <option value="voided">{{ t('journalStatusVoided') }}</option>
+            </select>
+            <button type="submit" class="rounded-md border border-border px-3 py-2 text-sm">{{ t('submit') }}</button>
+          </div>
+        </form>
         <p v-if="!journals.length" class="px-4 py-6 text-sm text-muted-foreground">
           {{ t('journalsEmpty') }}
         </p>
@@ -1093,15 +1128,25 @@ onMounted(loadInitial)
             </button>
           </li>
         </ul>
-        <div v-if="nextBefore !== null" class="border-t border-border px-4 py-3">
+        <div v-if="listMeta && listMeta.total_pages > 1" class="flex items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm" data-testid="journal-pagination">
           <button
             type="button"
-            data-testid="load-more"
+            data-testid="journal-previous"
             class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium disabled:opacity-60"
-            :disabled="listLoading"
-            @click="loadMore"
+            :disabled="listMeta.page <= 1 || listLoading"
+            @click="changeJournalPage(listMeta.page - 1)"
           >
-            {{ t('journalsLoadMore') }}
+            {{ t('journalsPrevious') }}
+          </button>
+          <span class="text-xs text-muted-foreground">{{ t('journalsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+          <button
+            type="button"
+            data-testid="journal-next"
+            class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium disabled:opacity-60"
+            :disabled="listMeta.page >= listMeta.total_pages || listLoading"
+            @click="changeJournalPage(listMeta.page + 1)"
+          >
+            {{ t('journalsNext') }}
           </button>
         </div>
       </section>

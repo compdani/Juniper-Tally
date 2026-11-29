@@ -94,6 +94,7 @@ func newParityEnv(t *testing.T) *parityEnv {
 	web.RegisterGlobalSearchRoute(router, policy)
 	web.RegisterReminderRoutes(router, policy)
 	web.RegisterCompanyRoutes(router, policy, companiesService)
+	web.RegisterContactDirectoryRoutes(router, policy, service)
 	web.RegisterPersonalSettingsRoutes(router, policy, companiesService)
 	web.RegisterCompanyFeatureRoutes(router, policy)
 	web.RegisterInvoiceSettingsRoutes(router, policy, companiesService)

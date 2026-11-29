@@ -63,8 +63,15 @@ func RegisterRecurringJournalRoutes(r *router.Router[*core.RequestEvent], policy
 		if err != nil {
 			return err
 		}
-		rows, err := e.App.FindRecordsByFilter(recurringJournalCollection, "company = {:company}", "-is_active,name,id", 0, 0,
-			dbx.Params{"company": tenant.Company.Id})
+		query := e.Request.URL.Query()
+		page := parseListPage(query)
+		filter := "company = {:company} && deleted_at = ''"
+		params := dbx.Params{"company": tenant.Company.Id}
+		total, err := countRecordsByFilter(e.App, recurringJournalCollection, filter, params)
+		if err != nil {
+			return e.InternalServerError("Couldn't count recurring journals.", err)
+		}
+		rows, err := e.App.FindRecordsByFilter(recurringJournalCollection, filter, "-is_active,next_run_date,id", page.Limit, page.Offset, params)
 		if err != nil {
 			return e.InternalServerError("Couldn't load recurring journals.", err)
 		}
@@ -76,7 +83,7 @@ func RegisterRecurringJournalRoutes(r *router.Router[*core.RequestEvent], policy
 			}
 			items = append(items, item)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 	})
 	r.GET(path+"/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeAccountingRoute(e, policy)

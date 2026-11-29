@@ -31,7 +31,17 @@ func RegisterFundraisingRoutes(r *router.Router[*core.RequestEvent], policy *acc
 		if err != nil {
 			return nonprofitAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	})
 	r.GET(donations+"/options", func(e *core.RequestEvent) error {
 		tenant, err := authorizeFundraising(e, policy)
@@ -137,7 +147,17 @@ func RegisterFundraisingRoutes(r *router.Router[*core.RequestEvent], policy *acc
 		if err != nil {
 			return nonprofitAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	})
 	r.GET(grants+"/options", func(e *core.RequestEvent) error {
 		tenant, err := authorizeFundraising(e, policy)
@@ -269,7 +289,17 @@ func RegisterMembershipRoutes(r *router.Router[*core.RequestEvent], policy *acce
 		if err != nil {
 			return nonprofitAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": items})
+		page := parseListPage(query)
+		total := int64(len(items))
+		start := page.Offset
+		if start > len(items) {
+			start = len(items)
+		}
+		end := start + page.Limit
+		if end > len(items) {
+			end = len(items)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items[start:end], "meta": paginationMeta(page, total)})
 	})
 	r.GET(members+"/options", func(e *core.RequestEvent) error {
 		tenant, err := authorizeMembership(e, policy, false)

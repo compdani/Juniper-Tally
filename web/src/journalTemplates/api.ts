@@ -68,7 +68,7 @@ export interface JournalDraftResult {
 }
 
 export interface JournalTemplatesApi {
-  list(slug: string): Promise<{ items: JournalTemplateSummary[] }>
+  list(slug: string, page?: number): Promise<{ items: JournalTemplateSummary[]; meta?: { page: number; per_page: number; total: number; total_pages: number } }>
   get(slug: string, id: number): Promise<JournalTemplateDetail>
   create(slug: string, payload: JournalTemplatePayload): Promise<JournalTemplateDetail>
   update(
@@ -158,8 +158,8 @@ export function createJournalTemplatesApi(
   const collection = (slug: string) => `${companyBase(slug)}/journal-entry-templates`
 
   return {
-    list(slug) {
-      return request(collection(slug))
+    list(slug, page) {
+      return request(page && page > 1 ? `${collection(slug)}?page=${page}` : collection(slug))
     },
     get(slug, id) {
       return request(`${collection(slug)}/${id}`)

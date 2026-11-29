@@ -39,6 +39,7 @@ export interface FundChoice {
 
 export interface Page<T> {
   items: T[]
+  meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
 export interface Donation {
@@ -257,7 +258,7 @@ export interface MembershipLevelOptions {
 
 export interface NonprofitApi {
   donations: {
-    list(slug: string, filters?: { q?: string; status?: string }): Promise<Donation[]>
+    list(slug: string, filters?: { q?: string; status?: string; page?: number }): Promise<Page<Donation>>
     options(slug: string): Promise<DonationOptions>
     get(slug: string, id: number): Promise<Donation>
     create(slug: string, payload: DonationPayload): Promise<Donation>
@@ -266,7 +267,7 @@ export interface NonprofitApi {
     void(slug: string, id: number, lease?: Lease): Promise<Donation>
   }
   grants: {
-    list(slug: string, filters?: { q?: string; status?: string }): Promise<Grant[]>
+    list(slug: string, filters?: { q?: string; status?: string; page?: number }): Promise<Page<Grant>>
     options(slug: string): Promise<GrantOptions>
     get(slug: string, id: number): Promise<Grant>
     create(slug: string, payload: GrantPayload): Promise<Grant>
@@ -276,7 +277,7 @@ export interface NonprofitApi {
     void(slug: string, id: number, lease?: Lease): Promise<Grant>
   }
   members: {
-    list(slug: string, filters?: { q?: string; inactive?: boolean }): Promise<Member[]>
+    list(slug: string, filters?: { q?: string; inactive?: boolean; page?: number }): Promise<Page<Member>>
     options(slug: string): Promise<MemberOptions>
     get(slug: string, id: number): Promise<Member>
     create(slug: string, payload: MemberPayload, contact: NewContactPayload | null, lease?: Lease): Promise<Member>
@@ -371,8 +372,8 @@ export function createNonprofitApi(options: NonprofitApiOptions = {}): Nonprofit
 
   return {
     donations: {
-      list: async (slug, filters = {}) =>
-        (await request<Page<Donation>>(`${base(slug, 'donations')}${listQuery({ q: filters.q, status: filters.status })}`)).items,
+      list: (slug, filters = {}) =>
+        request<Page<Donation>>(`${base(slug, 'donations')}${listQuery({ q: filters.q, status: filters.status, page: filters.page ? String(filters.page) : undefined })}`),
       options: (slug) => request<DonationOptions>(`${base(slug, 'donations')}/options`),
       get: (slug, id) => request<Donation>(itemPath(slug, 'donations', id)),
       create: (slug, payload) => request<Donation>(base(slug, 'donations'), { method: 'POST', body: payload }),
@@ -382,8 +383,8 @@ export function createNonprofitApi(options: NonprofitApiOptions = {}): Nonprofit
       void: (slug, id, lease) => request<Donation>(`${itemPath(slug, 'donations', id)}/actions/void`, { method: 'POST' }, lease),
     },
     grants: {
-      list: async (slug, filters = {}) =>
-        (await request<Page<Grant>>(`${base(slug, 'grants')}${listQuery({ q: filters.q, status: filters.status })}`)).items,
+      list: (slug, filters = {}) =>
+        request<Page<Grant>>(`${base(slug, 'grants')}${listQuery({ q: filters.q, status: filters.status, page: filters.page ? String(filters.page) : undefined })}`),
       options: (slug) => request<GrantOptions>(`${base(slug, 'grants')}/options`),
       get: (slug, id) => request<Grant>(itemPath(slug, 'grants', id)),
       create: (slug, payload) => request<Grant>(base(slug, 'grants'), { method: 'POST', body: payload }),
@@ -395,8 +396,8 @@ export function createNonprofitApi(options: NonprofitApiOptions = {}): Nonprofit
       void: (slug, id, lease) => request<Grant>(`${itemPath(slug, 'grants', id)}/actions/void`, { method: 'POST' }, lease),
     },
     members: {
-      list: async (slug, filters = {}) =>
-        (await request<Page<Member>>(`${base(slug, 'membership-members')}${listQuery({ q: filters.q, inactive: filters.inactive })}`)).items,
+      list: (slug, filters = {}) =>
+        request<Page<Member>>(`${base(slug, 'membership-members')}${listQuery({ q: filters.q, inactive: filters.inactive, page: filters.page ? String(filters.page) : undefined })}`),
       options: (slug) => request<MemberOptions>(`${base(slug, 'membership-members')}/options`),
       get: (slug, id) => request<Member>(itemPath(slug, 'membership-members', id)),
       create: (slug, payload, contact, lease) =>

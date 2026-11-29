@@ -119,6 +119,14 @@ const { lock, withLease } = useRecordActionLease({
   },
 })
 const statusText = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 const lastPayment = ref<{ company: string; id: number }>()
 
 const formOpen = ref(false)
@@ -239,6 +247,26 @@ function statusClass(status: string): string {
   }
 }
 
+function billQuery(): Record<string, string> {
+  return {
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+function applyBillFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: billQuery() })
+  void refreshList()
+}
+
+function changeBillPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: billQuery() })
+  void refreshList()
+}
+
 function balanceOf(bill: BillSummary | null): number {
   if (!bill) return 0
   return bill.total_cents - bill.amount_paid_cents - (bill.reconciled_cents ?? 0)
@@ -274,8 +302,14 @@ async function loadVendors(): Promise<ContactRecord[]> {
 }
 
 async function refreshList(): Promise<void> {
-  const page = await api.listBills(slug.value)
+  const page = await api.listBills(slug.value, {
+    q: search.value.trim() || undefined,
+    status: statusFilter.value || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
   bills.value = page.items
+  listMeta.value = page.meta ?? null
   homeCurrency.value = page.home_currency_code ?? ''
 }
 
@@ -310,8 +344,14 @@ async function loadInitial(): Promise<void> {
         openCreate()
       }
     } else {
-      const page = await api.listBills(slug.value)
+      const page = await api.listBills(slug.value, {
+        q: search.value.trim() || undefined,
+        status: statusFilter.value || undefined,
+        page: listPage.value,
+        per_page: 25,
+      })
       bills.value = page.items
+      listMeta.value = page.meta ?? null
       if (page.home_currency_code) homeCurrency.value = page.home_currency_code
     }
     void loadDimensionOptions()
@@ -580,7 +620,7 @@ function purchaseError(error: string): string {
   }
 }
 
-function duplicateBillNoExists(): boolean {
+async function duplicateBillNoExists(): Promise<boolean> {
   if (duplicateAck.value || billOptions.value?.warn_duplicate_bill_no === false) {
     return false
   }
@@ -588,15 +628,16 @@ function duplicateBillNoExists(): boolean {
   if (!reference || !formVendor.value) {
     return false
   }
-  return bills.value.some((bill) =>
-    bill.contact_id === formVendor.value &&
-    bill.vendor_reference === reference &&
-    bill.status !== 'voided' &&
-    bill.id !== editingBill.value?.id)
+  try {
+    return await api.billReferenceExists(slug.value, formVendor.value, reference, editingBill.value?.id)
+  } catch {
+    // The warning is advice; a failed check does not stop the save.
+    return false
+  }
 }
 
-function requestDuplicateConfirmation(action: 'draft' | 'post'): boolean {
-  if (!duplicateBillNoExists()) {
+async function requestDuplicateConfirmation(action: 'draft' | 'post'): Promise<boolean> {
+  if (!(await duplicateBillNoExists())) {
     return false
   }
   pendingDuplicateAction.value = action
@@ -621,7 +662,7 @@ async function saveDraft(): Promise<void> {
   if (!payload) {
     return
   }
-  if (requestDuplicateConfirmation('draft')) {
+  if (await requestDuplicateConfirmation('draft')) {
     return
   }
   await perform(async () => {
@@ -653,7 +694,7 @@ async function postBillForm(): Promise<void> {
   if (!payload) {
     return
   }
-  if (requestDuplicateConfirmation('post')) {
+  if (await requestDuplicateConfirmation('post')) {
     return
   }
   await perform(async () => {
@@ -1424,6 +1465,19 @@ onMounted(loadInitial)
     </section>
 
     <template v-else-if="!formMode">
+      <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyBillFilters">
+        <input v-model="search" type="search" data-testid="bill-search" :placeholder="t('billsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+        <select v-model="statusFilter" data-testid="bill-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyBillFilters">
+          <option value="">{{ t('billsAllStatuses') }}</option>
+          <option value="draft">{{ t('documentStatusDraft') }}</option>
+          <option value="posted">{{ t('documentStatusPosted') }}</option>
+          <option value="partial">{{ t('documentStatusPartial') }}</option>
+          <option value="paid">{{ t('documentStatusPaid') }}</option>
+          <option value="voided">{{ t('documentStatusVoided') }}</option>
+        </select>
+        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+      </form>
+
       <p
         v-if="!bills.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
@@ -1526,6 +1580,12 @@ onMounted(loadInitial)
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" :class="buttonClass" :disabled="listMeta.page <= 1 || loading" @click="changeBillPage(listMeta.page - 1)">Previous</button>
+        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
+        <button type="button" :class="buttonClass" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeBillPage(listMeta.page + 1)">Next</button>
       </div>
     </template>
   </AppShell>

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -116,16 +117,66 @@ func TestParityRowsPayroll(t *testing.T) {
 
 	t.Run("web.pay-runs.index", func(t *testing.T) {
 		e.t = t
+		var second ledger.PayRunResult
+		e.json(http.MethodPost, base+"/pay-runs", `{"pay_frequency":"biweekly","period_start":"2026-02-15",
+			"period_end":"2026-02-28","pay_date":"2026-03-01","items":[{"contact_id":6003}]}`,
+			e.payrollTok, http.StatusCreated, &second)
 		var list struct {
-			Items []map[string]any `json:"items"`
+			Items []struct {
+				ID         int64  `json:"id"`
+				PayRunNo   string `json:"pay_run_no"`
+				PayDate    string `json:"pay_date"`
+				Status     string `json:"status"`
+				GrossCents int64  `json:"gross_cents"`
+				LinesCount int    `json:"lines_count"`
+			} `json:"items"`
+			Meta struct {
+				Page       int   `json:"page"`
+				PerPage    int   `json:"per_page"`
+				Total      int64 `json:"total"`
+				TotalPages int   `json:"total_pages"`
+			} `json:"meta"`
 		}
 		e.json(http.MethodGet, base+"/pay-runs", "", e.payrollTok, http.StatusOK, &list)
-		if len(list.Items) != 1 || list.Items[0]["status"] != "calculated" ||
-			list.Items[0]["gross_cents"].(float64) != 312000 {
-			t.Fatalf("pay run list = %+v", list.Items)
+		if list.Meta.Total != 2 || list.Meta.PerPage != 25 || len(list.Items) != 2 {
+			t.Fatalf("pay run list = %+v", list)
+		}
+		// Pay date descending, then id descending. The later-created second run
+		// has the earlier pay date, so id order alone would be wrong.
+		if list.Items[0].ID != run.ID || list.Items[1].ID != second.ID {
+			t.Fatalf("pay run order = %+v", list.Items)
+		}
+		if list.Items[0].Status != "calculated" || list.Items[0].GrossCents != 312000 || list.Items[0].LinesCount != 1 ||
+			list.Items[0].PayRunNo == "" {
+			t.Fatalf("pay run row = %+v", list.Items[0])
+		}
+		// Status filter, page 2 and past the end.
+		e.json(http.MethodGet, base+"/pay-runs?status=calculated", "", e.payrollTok, http.StatusOK, &list)
+		if list.Meta.Total != 2 {
+			t.Fatalf("pay run status filter = %+v", list.Meta)
+		}
+		e.json(http.MethodGet, base+"/pay-runs?status=draft", "", e.payrollTok, http.StatusOK, &list)
+		if list.Meta.Total != 0 {
+			t.Fatalf("pay run draft filter = %+v", list.Meta)
+		}
+		e.json(http.MethodGet, base+"/pay-runs?per_page=1&page=2", "", e.payrollTok, http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Items[0].ID != second.ID || list.Meta.Page != 2 || list.Meta.TotalPages != 2 {
+			t.Fatalf("pay run page 2 = %+v", list)
+		}
+		e.json(http.MethodGet, base+"/pay-runs?per_page=1&page=99", "", e.payrollTok, http.StatusOK, &list)
+		if len(list.Items) != 0 || list.Meta.Total != 2 {
+			t.Fatalf("pay run page past end = %+v", list)
 		}
 		e.do(http.MethodGet, base+"/pay-runs", "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/payroll/pay-runs", "", e.payrollTok, http.StatusNotFound)
+		// Leave the extra calculated run out of the later post ordering check.
+		if rec, err := e.app.FindFirstRecordByFilter("pay_runs", "company = {:company} && public_id = {:id}",
+			dbx.Params{"company": e.company.Id, "id": second.ID}); err == nil {
+			rec.Set("status", "voided")
+			if err := e.app.Save(rec); err != nil {
+				t.Fatal(err)
+			}
+		}
 	})
 
 	t.Run("web.pay-runs.edit", func(t *testing.T) {

@@ -93,12 +93,17 @@ function makeFake(initial: ContactRecord[]) {
 
   const api: ContactsApi = {
     listContacts: vi.fn(async (_slug: string, opts: ListContactsOptions = {}) => {
-      const after = opts.after ?? 0
-      const limit = opts.limit ?? 50
-      const remaining = matching(opts).filter((entry) => entry.id > after)
-      const page = remaining.slice(0, limit)
-      const next = remaining.length > limit ? page[page.length - 1].id : null
-      return { items: clone(page), next_after: next }
+      const perPage = opts.per_page ?? 50
+      const pageNumber = opts.page ?? 1
+      const remaining = matching(opts)
+      const start = (pageNumber - 1) * perPage
+      const items = remaining.slice(start, start + perPage)
+      const totalPages = remaining.length === 0 ? 0 : Math.ceil(remaining.length / perPage)
+      return {
+        items: clone(items),
+        next_after: null,
+        meta: { page: pageNumber, per_page: perPage, total: remaining.length, total_pages: totalPages },
+      }
     }),
     getContact: vi.fn(async (_slug: string, id: number) => {
       const found = contacts.find((entry) => entry.id === id)
@@ -215,52 +220,55 @@ describe('ContactsView', () => {
     const { wrapper } = await mountView(fake.api)
 
     let rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(3)
+    expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('Acme Customer')
     expect(rows[0].text()).toContain('Customer')
     expect(rows[0].text()).toContain('buyer@acme.test')
     expect(rows[0].text()).toContain('555-0100')
-    expect(rows[1].text()).toContain('Vendor')
-    expect(rows[1].text()).toContain('Inactive')
+    expect(rows[1].text()).toContain('Payroll Person')
+
+    expect(lastListCall(fake.api).active).toBe(true)
 
     await wrapper.get('[data-testid="filter-role-vendor"]').trigger('click')
     await flushPromises()
 
     expect(lastListCall(fake.api).role).toBe('vendor')
     rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(1)
-    expect(rows[0].text()).toContain('Parts Supplier')
+    expect(rows).toHaveLength(0)
 
     await wrapper.get('[data-testid="active-filter"]').setValue('inactive')
     await flushPromises()
 
     expect(lastListCall(fake.api).role).toBe('vendor')
     expect(lastListCall(fake.api).active).toBe(false)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('Parts Supplier')
+    expect(rows[0].text()).toContain('Inactive')
   })
 
-  it('searches by text and appends the next cursor page', async () => {
+  it('searches by text and pages the directory', async () => {
     const many = Array.from({ length: 60 }, (_, index) =>
       contact(index + 1, index === 54 ? 'Special Person' : `Contact ${index + 1}`),
     )
     const fake = makeFake(many)
     const { wrapper } = await mountView(fake.api)
 
-    expect(wrapper.findAll('tbody tr')).toHaveLength(50)
-    expect(wrapper.find('[data-testid="contacts-load-more"]').exists()).toBe(true)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(25)
+    expect(wrapper.find('[data-testid="contacts-next"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="contacts-load-more"]').trigger('click')
+    await wrapper.get('[data-testid="contacts-next"]').trigger('click')
     await flushPromises()
 
-    expect(lastListCall(fake.api).after).toBe(50)
-    expect(wrapper.findAll('tbody tr')).toHaveLength(60)
-    expect(wrapper.find('[data-testid="contacts-load-more"]').exists()).toBe(false)
+    expect(lastListCall(fake.api).page).toBe(2)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(25)
 
     await wrapper.get('[data-testid="contact-search"]').setValue('special')
     await wrapper.get('[data-testid="contact-search-form"]').trigger('submit')
     await flushPromises()
 
     expect(lastListCall(fake.api).q).toBe('special')
+    expect(lastListCall(fake.api).page).toBe(1)
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('Special Person')

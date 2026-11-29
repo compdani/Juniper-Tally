@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
@@ -177,6 +178,9 @@ func TestParityRowsReportGroups(t *testing.T) {
 		var updated struct {
 			Name string `json:"name"`
 		}
+		// The optimistic token is the millisecond autodate; make sure the
+		// rename lands in a later millisecond so the stale write is testable.
+		time.Sleep(2 * time.Millisecond)
 		e.json(http.MethodPut, base+"/"+created.ID+"/edit", fmt.Sprintf(`{"name":"Renamed","companies":[%q],
 			"updated":%q}`, e.company.Id, detail.Updated), e.multiTok, http.StatusOK, &updated)
 		if updated.Name != "Renamed" {

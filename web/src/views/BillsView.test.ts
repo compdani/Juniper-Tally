@@ -159,6 +159,7 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
         line_subtotal_cents: 50000, line_tax_cents: 6500, line_total_cents: 56500, line_order: 1,
       }],
     })),
+    billReferenceExists: vi.fn(async () => false),
     getBillOptions: vi.fn(async () => ({
       today: todayDateString(),
       payment_accounts: [
@@ -230,7 +231,12 @@ describe('BillsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
-    expect(fake.listBills).toHaveBeenCalledWith('acme')
+    expect(fake.listBills).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      page: 1,
+      per_page: 25,
+    })
     const table = wrapper.get('[data-testid="bill-table"]').text()
     expect(table).toContain('BILL-000001')
     expect(table).toContain('V-100')

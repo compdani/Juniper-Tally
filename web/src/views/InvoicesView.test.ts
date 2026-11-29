@@ -135,7 +135,12 @@ describe('InvoicesView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
-    expect(fake.listInvoices).toHaveBeenCalledWith('acme')
+    expect(fake.listInvoices).toHaveBeenCalledWith('acme', {
+      q: undefined,
+      status: undefined,
+      page: 1,
+      per_page: 25,
+    })
     const table = wrapper.get('[data-testid="invoice-table"]').text()
     expect(table).toContain('INV-000001')
     expect(table).toContain('1,130.00')

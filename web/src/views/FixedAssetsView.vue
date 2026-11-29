@@ -46,6 +46,20 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 
 const assets = ref<AssetSummary[]>([])
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const categoryFilter = ref(
+  typeof route.query.cat === 'string' && /^\d+$/.test(route.query.cat) ? Number(route.query.cat) : 0,
+)
+const showInactive = ref(route.query.inactive === '1')
+const sortField = ref(typeof route.query.sort === 'string' ? route.query.sort : 'asset_no')
+const sortDir = ref<'asc' | 'desc'>(route.query.dir === 'desc' ? 'desc' : 'asc')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
 const accounts = ref<AccountSummary[]>([])
 const categories = ref<AssetCategory[]>([])
 const depreciationDrafts = ref<DepreciationDraft[]>([])
@@ -195,25 +209,70 @@ function statusClass(status: string): string {
   }
 }
 
+function assetQuery(): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (search.value.trim()) query.q = search.value.trim()
+  if (statusFilter.value) query.status = statusFilter.value
+  if (categoryFilter.value) query.cat = String(categoryFilter.value)
+  if (showInactive.value) query.inactive = '1'
+  if (sortField.value !== 'asset_no') query.sort = sortField.value
+  if (sortDir.value !== 'asc') query.dir = sortDir.value
+  if (listPage.value > 1) query.page = String(listPage.value)
+  return query
+}
+
 async function refreshAssets(): Promise<void> {
-  const page = await api.listAssets(slug.value)
+  const page = await api.listAssets(slug.value, {
+    q: search.value.trim() || undefined,
+    status: statusFilter.value || undefined,
+    category: categoryFilter.value || undefined,
+    inactive: showInactive.value || undefined,
+    sort: sortField.value,
+    dir: sortDir.value,
+    page: listPage.value,
+    per_page: 25,
+  })
   assets.value = page.items
+  listMeta.value = page.meta ?? null
+}
+
+function applyAssetFilters(): void {
+  listPage.value = 1
+  void router.replace({ query: assetQuery() })
+  void refreshAssets()
+}
+
+function sortAssets(field: string): void {
+  if (sortField.value === field) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortField.value = field
+    sortDir.value = 'asc'
+  }
+  listPage.value = 1
+  void router.replace({ query: assetQuery() })
+  void refreshAssets()
+}
+
+function changeAssetPage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: assetQuery() })
+  void refreshAssets()
 }
 
 async function loadInitial(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const [assetPage, accountList, categoryPage, draftPage] = await Promise.all([
-      api.listAssets(slug.value),
+    const [accountList, categoryPage, draftPage] = await Promise.all([
       ledger.listAllAccounts(slug.value),
       api.listAssetCategories(slug.value),
       api.listDepreciationDrafts(slug.value),
     ])
-    assets.value = assetPage.items
     accounts.value = accountList
     categories.value = categoryPage.items
     depreciationDrafts.value = draftPage.items
+    await refreshAssets()
     if (showMode.value || formMode.value) {
       const id = Number(route.params.id)
       if (Number.isSafeInteger(id) && id > 0) {
@@ -1050,6 +1109,34 @@ onMounted(loadInitial)
     </section>
 
     <template v-if="!loading && !showMode && !formMode">
+      <div class="mt-6 flex flex-wrap items-end gap-3" data-testid="asset-filters">
+        <input
+          v-model="search"
+          type="search"
+          data-testid="asset-search"
+          :placeholder="t('assetsSearchPlaceholder')"
+          class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm"
+          @change="applyAssetFilters"
+        />
+        <select v-model="statusFilter" data-testid="asset-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyAssetFilters">
+          <option value="">{{ t('assetsAllStatuses') }}</option>
+          <option value="active">{{ t('assetsStatusActive') }}</option>
+          <option value="fully_depreciated">{{ t('assetsStatusFullyDepreciated') }}</option>
+          <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
+          <option value="sold">{{ t('assetsStatusSold') }}</option>
+          <option value="lost">{{ t('assetsStatusLost') }}</option>
+          <option value="in-service">{{ t('assetsStatusInService') }}</option>
+        </select>
+        <select v-model.number="categoryFilter" data-testid="asset-category-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyAssetFilters">
+          <option :value="0">{{ t('assetsAllCategories') }}</option>
+          <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+        </select>
+        <label class="flex items-center gap-2 text-sm">
+          <input v-model="showInactive" type="checkbox" data-testid="asset-show-inactive" @change="applyAssetFilters" />
+          {{ t('assetsShowInactive') }}
+        </label>
+      </div>
+
       <p
         v-if="!assets.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
@@ -1061,14 +1148,24 @@ onMounted(loadInitial)
         <table class="w-full text-left text-sm" data-testid="asset-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('assetsColNumber') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('assetsColName') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('assetsColAcquired') }}</th>
+              <th class="px-3 py-2 font-medium">
+                <button type="button" data-testid="asset-sort-asset_no" class="underline-offset-2 hover:underline" @click="sortAssets('asset_no')">{{ t('assetsColNumber') }}</button>
+              </th>
+              <th class="px-3 py-2 font-medium">
+                <button type="button" data-testid="asset-sort-name" class="underline-offset-2 hover:underline" @click="sortAssets('name')">{{ t('assetsColName') }}</button>
+              </th>
+              <th class="px-3 py-2 font-medium">
+                <button type="button" data-testid="asset-sort-acquired_date" class="underline-offset-2 hover:underline" @click="sortAssets('acquired_date')">{{ t('assetsColAcquired') }}</button>
+              </th>
               <th class="px-3 py-2 font-medium">{{ t('assetsColInService') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('assetsColCost') }}</th>
+              <th class="px-3 py-2 text-right font-medium">
+                <button type="button" data-testid="asset-sort-cost_cents" class="underline-offset-2 hover:underline" @click="sortAssets('cost_cents')">{{ t('assetsColCost') }}</button>
+              </th>
               <th class="px-3 py-2 text-right font-medium">{{ t('assetsColAccumDep') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('assetsColNbv') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('assetsColStatus') }}</th>
+              <th class="px-3 py-2 font-medium">
+                <button type="button" data-testid="asset-sort-status" class="underline-offset-2 hover:underline" @click="sortAssets('status')">{{ t('assetsColStatus') }}</button>
+              </th>
               <th class="px-3 py-2 font-medium">{{ t('assetsColActions') }}</th>
             </tr>
           </thead>
@@ -1138,6 +1235,30 @@ onMounted(loadInitial)
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="asset-pagination">
+        <button
+          type="button"
+          class="rounded-md border border-border px-3 py-2 disabled:opacity-60"
+          :disabled="listMeta.page <= 1 || busy"
+          data-testid="asset-previous"
+          @click="changeAssetPage(listMeta.page - 1)"
+        >
+          {{ t('assetsPrevious') }}
+        </button>
+        <span class="text-muted-foreground">
+          {{ t('assetsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}
+        </span>
+        <button
+          type="button"
+          class="rounded-md border border-border px-3 py-2 disabled:opacity-60"
+          :disabled="listMeta.page >= listMeta.total_pages || busy"
+          data-testid="asset-next"
+          @click="changeAssetPage(listMeta.page + 1)"
+        >
+          {{ t('assetsNext') }}
+        </button>
       </div>
     </template>
   </AppShell>

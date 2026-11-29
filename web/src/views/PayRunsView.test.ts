@@ -138,7 +138,10 @@ function makeFake() {
     payRun(3, { status: 'voided' }),
   ]
   let cheques: PayrollChequeSummary[] = [cheque()]
-  const listPayRuns = vi.fn(async () => ({ items: runs }))
+  const listPayRuns = vi.fn(async (_slug: string, filter: { status?: string } = {}) => ({
+    items: filter.status ? runs.filter((run) => run.status === filter.status) : runs,
+    meta: { page: 1, per_page: 25, total: runs.length, total_pages: 1 },
+  }))
   const listPayrollCheques = vi.fn(async () => ({ items: cheques }))
   const listPaySchedules = vi.fn(async () => ({
     items: [
@@ -288,7 +291,7 @@ describe('PayRunsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
-    expect(fake.listPayRuns).toHaveBeenCalledWith('acme')
+    expect(fake.listPayRuns).toHaveBeenCalledWith('acme', { status: undefined, page: 1, per_page: 25 })
     expect(fake.listPayrollCheques).toHaveBeenCalledWith('acme')
 
     const table = wrapper.get('[data-testid="pay-run-table"]').text()
@@ -309,10 +312,13 @@ describe('PayRunsView', () => {
     const { wrapper } = await mountView(fake)
 
     await wrapper.get('[data-testid="run-status-filter"]').setValue('posted')
+    await flushPromises()
+    expect(fake.listPayRuns).toHaveBeenLastCalledWith('acme', { status: 'posted', page: 1, per_page: 25 })
     expect(wrapper.find('[data-testid="pay-run-row-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="pay-run-row-2"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="run-status-filter"]').setValue('')
+    await flushPromises()
     await wrapper.get('[data-testid="void-run-2"]').trigger('click')
     await flushPromises()
     await flushPromises()

@@ -114,8 +114,13 @@ const busy = ref(false)
 const errorText = ref('')
 const loadError = ref('')
 const statusText = ref('')
-const search = ref('')
-const statusFilter = ref('all')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 const formBank = ref<number | null>(null)
 const formNumber = ref('')
@@ -300,9 +305,22 @@ async function loadContacts(): Promise<ContactRecord[]> {
 
 async function refreshList(): Promise<void> {
   await perform(async () => {
-    const page = await api.listCheques(slug.value, { search: search.value, status: statusFilter.value })
+    const page = await api.listCheques(slug.value, { search: search.value, page: listPage.value, per_page: 25 })
     cheques.value = page.items
+    listMeta.value = page.meta ?? null
   })
+}
+
+function applyChequeSearch(): void {
+  listPage.value = 1
+  void router.replace({ query: { ...(search.value.trim() ? { q: search.value.trim() } : {}), ...(listPage.value > 1 ? { page: String(listPage.value) } : {}) } })
+  void refreshList()
+}
+
+function changeChequePage(page: number): void {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: { ...(search.value.trim() ? { q: search.value.trim() } : {}), ...(listPage.value > 1 ? { page: String(listPage.value) } : {}) } })
+  void refreshList()
 }
 
 async function loadRoute(): Promise<void> {
@@ -645,14 +663,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
       <p class="text-sm text-muted-foreground">{{ t('chequesIntro') }}</p>
-      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applyChequeSearch">
         <input v-model="search" type="search" :placeholder="t('chequesSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="cheque-search">
-        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="cheque-status-filter" @change="refreshList">
-          <option value="all">{{ t('chequesAllStatuses') }}</option>
-          <option value="draft">{{ t('documentStatusDraft') }}</option>
-          <option value="posted">{{ t('documentStatusPosted') }}</option>
-          <option value="voided">{{ t('documentStatusVoided') }}</option>
-        </select>
         <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
       </form>
 
@@ -664,18 +676,24 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <th class="px-4 py-2 text-left">{{ t('chequesColDate') }}</th>
               <th class="px-4 py-2 text-left">{{ t('chequesColNumber') }}</th>
               <th class="px-4 py-2 text-left">{{ t('chequesColPayee') }}</th>
+              <th v-if="companyFeatures.enabled('features_payroll')" class="px-4 py-2 text-left">{{ t('chequesColPayRun') }}</th>
               <th class="px-4 py-2 text-left">{{ t('chequesColBank') }}</th>
               <th class="px-4 py-2 text-right">{{ t('chequesColAmount') }}</th>
               <th class="px-4 py-2 text-left">{{ t('chequesColStatus') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="cheque in cheques" :key="cheque.id" :data-testid="`cheque-row-${cheque.id}`">
+            <tr v-for="cheque in cheques" :key="`${cheque.type ?? 'expense'}-${cheque.id}`" :data-testid="cheque.type === 'payroll' ? `payroll-cheque-row-${cheque.id}` : `cheque-row-${cheque.id}`">
               <td class="px-4 py-2 whitespace-nowrap">{{ cheque.cheque_date }}</td>
               <td class="px-4 py-2 font-mono">
-                <RouterLink :to="{ name: 'cheques-show', params: { company: slug, id: cheque.id } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
+                <RouterLink v-if="cheque.type === 'payroll'" :to="{ name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id ?? 0) } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
+                <RouterLink v-else :to="{ name: 'cheques-show', params: { company: slug, id: cheque.id } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
+                <span v-if="cheque.type === 'payroll'" class="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('chequesPayrollBadge') }}</span>
               </td>
               <td class="px-4 py-2">{{ cheque.payee_name }}</td>
+              <td v-if="companyFeatures.enabled('features_payroll')" class="px-4 py-2 text-muted-foreground">
+                <RouterLink v-if="cheque.pay_run_id" :to="{ name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id) } }" class="underline">{{ cheque.pay_run_no }}</RouterLink>
+              </td>
               <td class="px-4 py-2 text-muted-foreground">{{ cheque.bank_account_name }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(cheque.amount_cents) }}</td>
               <td class="px-4 py-2">
@@ -684,6 +702,12 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="cheque-pagination">
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="cheque-previous" @click="changeChequePage(listMeta.page - 1)">{{ t('chequesPrevious') }}</button>
+        <span class="text-muted-foreground">{{ t('chequesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="cheque-next" @click="changeChequePage(listMeta.page + 1)">{{ t('chequesNext') }}</button>
       </div>
     </section>
 

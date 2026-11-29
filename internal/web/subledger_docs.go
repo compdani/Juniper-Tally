@@ -429,6 +429,30 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		}
 		return e.JSON(http.StatusOK, options)
 	})
+	// Laravel's duplicateBillNoExists: another live bill of this supplier with
+	// the same reference. The form asks, so paging can't hide a match.
+	r.GET(base+"/bills/duplicate", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
+		if err != nil {
+			return err
+		}
+		query := e.Request.URL.Query()
+		reference := strings.TrimSpace(query.Get("vendor_reference"))
+		contactID, err := positivePublicID(query.Get("contact_id"))
+		if err != nil {
+			return e.BadRequestError("Choose a vendor.", nil)
+		}
+		if reference == "" || !tenant.Company.GetBool("warn_duplicate_bill_no") {
+			return e.JSON(http.StatusOK, map[string]bool{"duplicate": false})
+		}
+		found, err := e.App.FindRecordsByFilter(ledger.CollectionBills,
+			"company = {:company} && contact.company = {:company} && contact.public_id = {:contact} && vendor_reference = {:reference} && status != 'voided' && deleted_at = '' && public_id != {:except}",
+			"", 1, 0, dbx.Params{"company": tenant.Company.Id, "contact": contactID, "reference": reference, "except": query.Get("except")})
+		if err != nil {
+			return e.InternalServerError("Couldn't check the bill number.", err)
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"duplicate": len(found) > 0})
+	})
 	r.GET(base+"/bills/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
 		if err != nil {
@@ -627,6 +651,22 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 	})
 }
 
+func authorizeAnySectionRoute(e *core.RequestEvent, policy *access.Access, sections ...auth.Section) (*access.AuthorizedTenant, error) {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
+		AllowedAudiences: []access.ActorKind{access.ActorStaff},
+		AnySection:       sections,
+	})
+	if err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
+	return tenant, nil
+}
+
 func authorizeSectionRoute(e *core.RequestEvent, policy *access.Access, section auth.Section) (*access.AuthorizedTenant, error) {
 	e.Response.Header().Set("Cache-Control", "no-store")
 	actor, err := policy.AuthenticateRequest(e.App, e)
@@ -638,6 +678,22 @@ func authorizeSectionRoute(e *core.RequestEvent, policy *access.Access, section 
 		return nil, access.ToAPIError(e, err)
 	}
 	return tenant, nil
+}
+
+// companyContactNames maps each live contact's public id to its lower-cased
+// display name for the lists whose Laravel search matches the related party.
+func companyContactNames(app core.App, companyID string) (map[int64]string, error) {
+	records, err := app.FindRecordsByFilter(ledger.CollectionContacts,
+		"company = {:company} && deleted_at = ''", "display_name", 0, 0,
+		dbx.Params{"company": companyID})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(records))
+	for _, rec := range records {
+		out[int64(rec.GetFloat("public_id"))] = strings.ToLower(rec.GetString("display_name"))
+	}
+	return out, nil
 }
 
 func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth.Section, collection, fieldsCSV string) error {
@@ -658,6 +714,30 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 	} else if query.Get("open") == "1" {
 		filter += " && (status = 'posted' || status = 'partial')"
 	}
+	if collection == ledger.CollectionAssets {
+		// The asset register hides retired rows unless Show inactive is on,
+		// and narrows to one category from the filter select.
+		if query.Get("inactive") != "1" {
+			filter += " && is_active = true"
+		}
+		if rawCategory := strings.TrimSpace(query.Get("cat")); rawCategory != "" {
+			categoryID, err := positivePublicID(rawCategory)
+			if err != nil {
+				return e.BadRequestError("Choose a valid asset category.", nil)
+			}
+			category, err := e.App.FindFirstRecordByFilter(ledger.CollectionAssetCategories,
+				"company = {:company} && public_id = {:id} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": categoryID})
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.NotFoundError("The requested asset category wasn't found.", nil)
+			}
+			if err != nil {
+				return e.InternalServerError("Couldn't load the asset category.", err)
+			}
+			filter += " && asset_category = {:category}"
+			params["category"] = category.Id
+		}
+	}
 	numberField := "invoice_no"
 	switch collection {
 	case ledger.CollectionBills:
@@ -669,10 +749,19 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
 		params["search"] = search
-		if collection == ledger.CollectionAssets {
-			filter += " && (asset_no ~ {:search} || name ~ {:search})"
-		} else {
-			filter += " && (" + numberField + " ~ {:search} || memo ~ {:search}"
+		switch collection {
+		case ledger.CollectionAssets:
+			filter += " && (asset_no ~ {:search} || name ~ {:search} || serial_number ~ {:search})"
+		case ledger.CollectionBills:
+			filter += " && (bill_no ~ {:search} || vendor_reference ~ {:search}"
+			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
+				key := fmt.Sprintf("qcontact%d", i)
+				filter += " || contact = {:" + key + "}"
+				params[key] = contactID
+			}
+			filter += ")"
+		default:
+			filter += " && (" + numberField + " ~ {:search}"
 			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
 				key := fmt.Sprintf("qcontact%d", i)
 				filter += " || contact = {:" + key + "}"

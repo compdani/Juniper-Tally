@@ -97,6 +97,14 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 				"is_active": rec.GetBool("is_active"),
 			}
 		})
+		sort.SliceStable(rows, func(i, j int) bool {
+			left, _ := rows[i]["days"].(int64)
+			right, _ := rows[j]["days"].(int64)
+			if left != right {
+				return left < right
+			}
+			return rows[i]["name"].(string) < rows[j]["name"].(string)
+		})
 	case "payment-methods":
 		rows, err = referenceRows(e.App, tenant.Company.Id, "payment_methods", "", func(rec *core.Record) map[string]any {
 			return map[string]any{
@@ -170,6 +178,10 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 				"is_recoverable": rec.GetBool("is_recoverable"),
 				"is_active":      rec.GetBool("is_active"),
 			}
+		})
+		// Laravel orders the tax-code list by code, not by name.
+		sort.SliceStable(rows, func(i, j int) bool {
+			return rows[i]["code"].(string) < rows[j]["code"].(string)
 		})
 	case "tax-authorities":
 		// Laravel's TaxAuthorityCatalog convenience list: US state revenue

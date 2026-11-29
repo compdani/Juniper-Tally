@@ -124,7 +124,7 @@ describe('JournalEntryTemplatesView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/journal-entry-templates', fake)
 
-    expect(fake.list).toHaveBeenCalledWith('acme')
+    expect(fake.list).toHaveBeenCalledWith('acme', 1)
     expect(wrapper.get('[data-testid="journal-templates-table"]').text()).toContain('Monthly rent')
     expect(wrapper.get('[data-testid="journal-templates-table"]').text()).toContain('2')
 

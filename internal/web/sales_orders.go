@@ -278,10 +278,10 @@ func listStaffSalesOrders(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
-	filter, params := staffSalesOrderFilters(e, tenant.Company.Id)
+	query := e.Request.URL.Query()
 	rows := make([]staffSalesOrderRow, 0)
-	if err := e.App.DB().NewQuery(staffSalesOrderSelect + filter + " ORDER BY so.public_id DESC LIMIT 100").
-		Bind(params).WithContext(e.Request.Context()).All(&rows); err != nil {
+	if err := e.App.DB().NewQuery(staffSalesOrderSelect + ` ORDER BY so.order_date DESC, so.public_id DESC`).
+		Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(e.Request.Context()).All(&rows); err != nil {
 		return staffSalesOrderError(e, err)
 	}
 	recordIDs := make([]string, len(rows))
@@ -292,26 +292,39 @@ func listStaffSalesOrders(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return staffSalesOrderError(e, err)
 	}
+	status := strings.ToLower(strings.TrimSpace(query.Get("status")))
+	if status == "all" {
+		status = ""
+	}
+	switch status {
+	case "", "open", "partial", "closed", "cancelled":
+	default:
+		return e.BadRequestError("Choose open, partial, closed or cancelled sales orders.", nil)
+	}
+	search := strings.ToLower(strings.TrimSpace(query.Get("q")))
 	items := make([]staffSalesOrderSummary, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, staffSalesOrderSummaryFromRow(row, lines[row.RecordID]))
+		item := staffSalesOrderSummaryFromRow(row, lines[row.RecordID])
+		if status != "" && item.Status != status {
+			continue
+		}
+		if search != "" && !strings.Contains(strings.ToLower(item.OrderNo), search) &&
+			!strings.Contains(strings.ToLower(item.ContactName), search) {
+			continue
+		}
+		items = append(items, item)
 	}
-	return e.JSON(http.StatusOK, map[string]any{"items": items})
-}
-
-func staffSalesOrderFilters(e *core.RequestEvent, companyID string) (string, dbx.Params) {
-	query := e.Request.URL.Query()
-	params := dbx.Params{"company": companyID}
-	var builder strings.Builder
-	if status := strings.TrimSpace(query.Get("status")); status != "" {
-		builder.WriteString(" AND so.status = {:status}")
-		params["status"] = status
+	page := parseListPage(query)
+	total := int64(len(items))
+	startIndex := page.Offset
+	if startIndex > len(items) {
+		startIndex = len(items)
 	}
-	if search := strings.TrimSpace(query.Get("search")); search != "" {
-		builder.WriteString(" AND (so.order_no LIKE {:search} OR c.display_name LIKE {:search} OR so.memo LIKE {:search})")
-		params["search"] = "%" + search + "%"
+	endIndex := startIndex + page.Limit
+	if endIndex > len(items) {
+		endIndex = len(items)
 	}
-	return builder.String(), params
+	return e.JSON(http.StatusOK, map[string]any{"items": items[startIndex:endIndex], "meta": paginationMeta(page, total)})
 }
 
 func loadStaffSalesOrder(app core.App, companyID string, id int64) (staffSalesOrderDetail, error) {

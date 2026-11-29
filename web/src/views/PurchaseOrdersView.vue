@@ -94,7 +94,52 @@ function blankLine(): LineDraft {
 }
 
 const orders = ref<PurchaseOrderResult[]>([])
-const statusFilter = ref('')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const listPage = ref(
+  typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
+    ? Number(route.query.page)
+    : 1,
+)
+const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
+
+function purchaseOrderQuery(): Record<string, string> {
+  return {
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    ...(search.value.trim() ? { q: search.value.trim() } : {}),
+    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
+  }
+}
+
+async function loadOrderList(): Promise<void> {
+  const response = await api.listPurchaseOrders(slug.value, statusFilter.value || undefined, {
+    q: search.value.trim() || undefined,
+    page: listPage.value,
+    per_page: 25,
+  })
+  orders.value = response.items
+  listMeta.value = response.meta ?? null
+}
+
+async function applyOrderFilters(): Promise<void> {
+  listPage.value = 1
+  void router.replace({ query: purchaseOrderQuery() })
+  busy.value = true
+  errorText.value = ''
+  try {
+    await loadOrderList()
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersLoadFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function changeOrderPage(page: number): Promise<void> {
+  listPage.value = Math.max(1, page)
+  void router.replace({ query: purchaseOrderQuery() })
+  await applyOrderFilters()
+}
 const vendors = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const taxCodes = ref<NamedRow[]>([])
@@ -182,11 +227,12 @@ async function load(): Promise<void> {
   loadError.value = ''
   try {
     const [orderList, vendorList, accountList] = await Promise.all([
-      api.listPurchaseOrders(slug.value),
+      api.listPurchaseOrders(slug.value, statusFilter.value || undefined, { q: search.value.trim() || undefined, page: listPage.value, per_page: 25 }),
       directory.listContacts(slug.value, { role: 'vendor' }),
       ledger.listAllAccounts(slug.value),
     ])
     orders.value = orderList.items
+    listMeta.value = orderList.meta ?? null
     vendors.value = vendorList.items
     accounts.value = accountList
     await Promise.all([
@@ -390,16 +436,7 @@ async function deleteOrder(): Promise<void> {
 
 async function filterOrders(status: string): Promise<void> {
   statusFilter.value = status
-  busy.value = true
-  errorText.value = ''
-  try {
-    const response = await api.listPurchaseOrders(slug.value, status || undefined)
-    orders.value = response.items
-  } catch (error) {
-    errorText.value = error instanceof Error ? error.message : t('purchaseOrdersLoadFailed')
-  } finally {
-    busy.value = false
-  }
+  await applyOrderFilters()
 }
 
 function openCreate(): void {
@@ -841,6 +878,11 @@ onMounted(() => {
       <AttachmentsPanel :slug="slug" document-type="purchase_order" :document-id="current.id" />
     </div>
 
+    <form v-if="mode === 'list'" class="mt-4 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyOrderFilters">
+      <input v-model="search" type="search" data-testid="purchase-order-search" :placeholder="t('purchaseOrdersSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+      <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+    </form>
+
     <div v-if="mode === 'list'" class="mt-4 flex flex-wrap gap-2" data-testid="purchase-order-status-tabs">
       <button
         v-for="tab in [
@@ -891,6 +933,12 @@ onMounted(() => {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="mode === 'list' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="purchase-order-pagination">
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="purchase-order-previous" @click="changeOrderPage(listMeta.page - 1)">{{ t('purchaseOrdersPrevious') }}</button>
+      <span class="text-muted-foreground">{{ t('purchaseOrdersPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="purchase-order-next" @click="changeOrderPage(listMeta.page + 1)">{{ t('purchaseOrdersNext') }}</button>
     </div>
 
     <div v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</div>
