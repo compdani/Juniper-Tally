@@ -30,6 +30,7 @@ function settings(overrides: Partial<CompanyCurrencySettings> = {}): CompanyCurr
         ar_account: { id: 11, code: '1100-USD', name: 'Accounts Receivable (USD)' },
       },
     ],
+    revaluations: [],
     rates: [
       {
         id: 'rate-exact',
@@ -95,8 +96,34 @@ function makeApi(initial: CompanyCurrencySettings) {
       source: 'manual',
     }
   })
-  const api: CurrencySettingsApi = { getSettings, enableCurrency, saveManualRate }
-  return { api, getSettings, enableCurrency, saveManualRate }
+  const deactivateCurrency = vi.fn(async (_slug: string, id: string) => {
+    const row = current.currencies.find((currency) => currency.id === id)
+    current = settings({
+      ...current,
+      currencies: current.currencies.map((currency) =>
+        currency.id === id ? { ...currency, is_active: false } : currency,
+      ),
+    })
+    return { currency_code: row?.currency_code ?? '', is_active: false }
+  })
+  const runRevaluation = vi.fn(async (_slug: string, asOf: string) => {
+    current = settings({
+      ...current,
+      revaluations: [
+        {
+          id: 1,
+          as_of_date: asOf,
+          rate_snapshot: { USD: '1.35' },
+          journal_entry_id: 41,
+          journal_entry_no: 'JE-41',
+          reversal_entry_id: 42,
+        },
+      ],
+    })
+    return current.revaluations[0]
+  })
+  const api: CurrencySettingsApi = { getSettings, enableCurrency, deactivateCurrency, saveManualRate, runRevaluation }
+  return { api, getSettings, enableCurrency, deactivateCurrency, saveManualRate, runRevaluation }
 }
 
 async function mountView(api: CurrencySettingsApi) {
@@ -130,9 +157,9 @@ describe('CurrencySettingsView', () => {
     expect(wrapper.get('[data-testid="rate-rate-exact"]').text()).toBe('1.25000000')
     expect(wrapper.get('[data-testid="rate-table"]').text()).toContain('USD → CAD')
     expect(wrapper.get('[data-testid="rate-table"]').text()).toContain('Shared')
-    expect(wrapper.get('[data-testid="currency-gaps"]').text()).toContain('currency_revaluations')
-    expect(wrapper.text()).not.toContain('Deactivate')
-    expect(wrapper.text()).not.toContain('Run revaluation')
+    expect(wrapper.get('[data-testid="currency-gaps"]').text()).toContain('manual rate takes precedence')
+    expect(wrapper.text()).toContain('Deactivate')
+    expect(wrapper.text()).toContain('Run revaluation')
   })
 
   it('enables a currency on the existing endpoint and saves the typed rate', async () => {
@@ -165,5 +192,33 @@ describe('CurrencySettingsView', () => {
     const wrapper = await mountView(fake.api)
     expect(wrapper.get('[data-testid="no-foreign-currencies"]').text()).toContain('No foreign currencies')
     expect(wrapper.find('[data-testid="save-rate"]').exists()).toBe(false)
+  })
+})
+
+describe('CurrencySettingsView deactivation and revaluation', () => {
+  it('deactivates an active foreign currency', async () => {
+    const fake = makeApi(settings())
+    const wrapper = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="deactivate-USD"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.deactivateCurrency).toHaveBeenCalledWith('acme', 'usd')
+    expect(wrapper.text()).toContain('USD deactivated. Existing transactions are unaffected.')
+    expect(wrapper.find('[data-testid="deactivate-USD"]').exists()).toBe(false)
+  })
+
+  it('runs a revaluation and shows the history row', async () => {
+    const fake = makeApi(settings())
+    const wrapper = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="revaluation-date"]').setValue('2026-11-30')
+    await wrapper.get('[data-testid="revaluation-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.runRevaluation).toHaveBeenCalledWith('acme', '2026-11-30')
+    expect(wrapper.text()).toContain('Home currency adjustment posted for 2026-11-30.')
+    expect(wrapper.get('[data-testid="revaluation-table"]').text()).toContain('USD 1.35')
+    expect(wrapper.get('[data-testid="revaluation-table"]').text()).toContain('JE-41')
   })
 })

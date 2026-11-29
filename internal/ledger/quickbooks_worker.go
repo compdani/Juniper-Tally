@@ -394,6 +394,10 @@ func (s *Service) RunQuickBooksReplayJob(
 			run.GetInt("fencing_token") != fencingToken {
 			return ErrJobFenced
 		}
+		job, err := txApp.FindRecordById(CollectionJobs, jobID)
+		if err != nil || job.GetString("status") != JobStatusRunning {
+			return ErrJobFenced
+		}
 		return nil
 	}
 
@@ -475,6 +479,46 @@ func (s *Service) RunQuickBooksReplayJob(
 		return QuickBooksJobView{}, finishErr
 	}
 	return finalView, nil
+}
+
+// CancelQuickBooksReplayJob marks a queued or running replay job canceled. The
+// worker rechecks the job status inside every posting transaction, so a running
+// replay stops before its next transaction commits.
+func (s *Service) CancelQuickBooksReplayJob(ctx context.Context, actor *access.Principal, companyID, jobID string) (QuickBooksJobView, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return QuickBooksJobView{}, access.ErrInvalidActor
+	}
+	var view QuickBooksJobView
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, wizardAuthOptions)
+		if err != nil {
+			return err
+		}
+		job, err := txApp.FindFirstRecordByFilter(
+			CollectionJobs,
+			"id = {:id} && company = {:company}",
+			dbx.Params{"id": strings.TrimSpace(jobID), "company": tenant.Company.Id},
+		)
+		if err != nil || job == nil {
+			return ErrJobNotFound
+		}
+		switch job.GetString("status") {
+		case JobStatusQueued, JobStatusRunning:
+		default:
+			view = projectQuickBooksJob(job)
+			return nil
+		}
+		nowUTC := time.Now().UTC()
+		job.Set("status", JobStatusCanceled)
+		job.Set("canceled_at", nowUTC)
+		job.Set("last_error", "canceled by operator")
+		if err := txApp.Save(job); err != nil {
+			return fmt.Errorf("cancel replay job: %w", err)
+		}
+		view = projectQuickBooksJob(job)
+		return nil
+	})
+	return view, err
 }
 
 func (s *Service) cancelQuickBooksJob(companyID, jobID, reason string) (QuickBooksJobView, error) {

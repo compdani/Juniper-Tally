@@ -416,7 +416,7 @@ func (s *Service) queueOperatorAlert(app core.App, out interface{ Write([]byte) 
 	err := app.RunInTransaction(func(tx core.App) error {
 		_, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
 			Kind: OperatorMailKind, DedupeKey: "fx-health:" + time.Now().UTC().Format("2006-01-02"),
-			Payload: Alert{Recipient: s.FXAlertEmail, Subject: "Exchange rate health alert", Text: message},
+			Payload: Alert{Recipient: s.FXAlertEmail, Subject: "LineLedger: exchange rates are stale", Text: message},
 		})
 		return err
 	})

@@ -126,3 +126,86 @@ func TestAppUpgradeDryRunAndVerify(t *testing.T) {
 		t.Fatal("unknown --company succeeded")
 	}
 }
+
+func TestIntegrityCheckFixRepairsPaymentCacheWithAudit(t *testing.T) {
+	app, company := operatorTestApp(t)
+	exec := func(query string, params map[string]any) {
+		t.Helper()
+		if _, err := app.DB().NewQuery(query).Bind(params).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().Format("2006-01-02 15:04:05.000Z")
+	contacts, err := app.FindCollectionByNameOrId("contacts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contact := core.NewRecord(contacts)
+	contact.Load(map[string]any{"company": company.Id, "public_id": 1, "display_name": "Fix Customer", "email": "fix@example.test"})
+	if err := app.Save(contact); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO customer_receipts (id, public_id, company, contact, receipt_no, receipt_date, deposit_to_account,
+		amount_cents, status, deleted_at, created, updated)
+		VALUES ('receiptfix00001', 1, {:company}, {:contact}, 'REC-FIX', '2026-01-10', '', 7000, 'posted', '', {:now}, {:now})`,
+		map[string]any{"company": company.Id, "contact": contact.Id, "now": now})
+	exec(`INSERT INTO invoices (id, public_id, company, contact, invoice_no, invoice_date, due_date, status,
+		subtotal_cents, tax_cents, total_cents, amount_paid_cents, reconciled_cents, deleted_at, created, updated)
+		VALUES ('invoicefix00001', 1, {:company}, {:contact}, 'INV-FIX', '2026-01-01', '2026-02-01', 'partial', 10000, 0, 10000, 9000, 0, '', {:now}, {:now})`,
+		map[string]any{"company": company.Id, "contact": contact.Id, "now": now})
+	exec(`INSERT INTO invoices (id, public_id, company, contact, invoice_no, invoice_date, due_date, status,
+		subtotal_cents, tax_cents, total_cents, amount_paid_cents, reconciled_cents, deleted_at, created, updated)
+		VALUES ('invoicefix00002', 2, {:company}, {:contact}, 'INV-FIX-2', '2026-01-01', '2026-02-01', 'partial', 10000, 0, 10000, 9000, 3000, '', {:now}, {:now})`,
+		map[string]any{"company": company.Id, "contact": contact.Id, "now": now})
+	exec(`INSERT INTO receipt_applications (id, public_id, company, customer_receipt, invoice, amount_cents, created, updated)
+		VALUES ('applyfix0000002', 2, {:company}, 'receiptfix00001', 'invoicefix00002', 7000, {:now}, {:now})`,
+		map[string]any{"company": company.Id, "now": now})
+	exec(`INSERT INTO receipt_applications (id, public_id, company, customer_receipt, invoice, amount_cents, created, updated)
+		VALUES ('applyfix0000001', 1, {:company}, 'receiptfix00001', 'invoicefix00001', 7000, {:now}, {:now})`,
+		map[string]any{"company": company.Id, "now": now})
+
+	command := newIntegrityCheckCommand(app)
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{company.GetString("slug"), "--no-alert"})
+	if err := command.Execute(); err == nil {
+		t.Fatal("drifted paid cache did not fail the check")
+	}
+	command = newIntegrityCheckCommand(app)
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{company.GetString("slug"), "--fix", "--no-alert"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "Ledger integrity OK.") {
+		t.Fatalf("fix output = %q", output.String())
+	}
+	stored, err := app.FindRecordById(ledger.CollectionInvoices, "invoicefix00001")
+	if err != nil || stored.GetInt64("amount_paid_cents") != 7000 || stored.GetString("status") != "partial" {
+		t.Fatalf("repaired invoice = %+v, %v", stored, err)
+	}
+	// The reconciled part counts toward settlement, as it does when posting.
+	if err := app.RunInTransaction(func(tx core.App) error {
+		second, err := tx.FindRecordById(ledger.CollectionInvoices, "invoicefix00002")
+		if err != nil {
+			return err
+		}
+		return ledger.RepairPaidCache(tx, second, 7000)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := app.FindRecordById(ledger.CollectionInvoices, "invoicefix00002")
+	if err != nil || second.GetString("status") != "paid" {
+		t.Fatalf("settled invoice = %v, %v", second.GetString("status"), err)
+	}
+	var action string
+	if err := app.DB().NewQuery("SELECT action FROM ll_audit_rows WHERE company = {:company} ORDER BY sequence DESC LIMIT 1").
+		Bind(map[string]any{"company": company.Id}).Row(&action); err != nil {
+		t.Fatal(err)
+	}
+	if action != "integrity.payment_cache_repaired" {
+		t.Fatalf("audit action = %q", action)
+	}
+}

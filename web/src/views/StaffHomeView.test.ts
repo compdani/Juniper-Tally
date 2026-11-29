@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { clearRememberedMe, rememberMe } from '@/auth/session'
 import { resetClients } from '@/auth/clients'
 import { en } from '@/i18n/en'
+import type { TodayInsight } from '@/insights/api'
 import type { Dashboard, WorkspaceApi } from '@/workspace/api'
 import StaffHomeView from './StaffHomeView.vue'
 
@@ -13,6 +14,7 @@ afterEach(() => {
   vi.clearAllMocks()
   clearRememberedMe()
   resetClients()
+  globalThis.localStorage.clear()
 })
 
 const FULL: Dashboard = {
@@ -57,7 +59,19 @@ function makeFake(dashboard: Dashboard = FULL) {
     navigation: vi.fn(),
     search: vi.fn(),
   } as unknown as WorkspaceApi
-  return { api, getDashboard, dismiss }
+  const today = vi.fn(async (): Promise<TodayInsight> => ({ insight: null, enabled: true }))
+  const insights = { today, history: vi.fn(), setShowOnDashboard: vi.fn(), setAINarration: vi.fn() }
+  return { api, getDashboard, dismiss, insights, today }
+}
+
+const INSIGHT = {
+  id: 'insight-1',
+  date: '2026-11-29',
+  type: 'cash-trend-30d',
+  source: 'template' as const,
+  headline: 'Cash is up 12% over the last 30 days',
+  body: 'Nice work.',
+  cta: { route: '/acme/reports/cash-flow', label: 'View cash flow' },
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>) {
@@ -74,13 +88,15 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     routes: [
       { path: '/:company/dashboard', name: 'staff-home', component: StaffHomeView },
       { path: '/:company/import-from-quickbooks', name: 'quickbooks-import', component: { template: '<div />' } },
+      { path: '/:company/insights', name: 'insights', component: { template: '<div />' } },
+      { path: '/:company/reports/:report', name: 'report', component: { template: '<div />' } },
     ],
   })
   await router.push('/acme/dashboard')
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(StaffHomeView, {
-    props: { api: fake.api },
+    props: { api: fake.api, insights: fake.insights as never },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -133,5 +149,54 @@ describe('StaffHomeView dashboard', () => {
 
     expect(fake.dismiss).toHaveBeenCalledWith('acme')
     expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
+  })
+
+  it('shows the daily insight card, its CTA and the history link', async () => {
+    const fake = makeFake()
+    fake.today.mockResolvedValueOnce({ insight: INSIGHT, enabled: true })
+    const { wrapper } = await mountView(fake)
+
+    expect(fake.today).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="daily-insight-card"]').text()).toContain(INSIGHT.headline)
+    expect(wrapper.get('[data-testid="daily-insight-cta"]').attributes('href')).toBe('/acme/reports/cash-flow')
+    expect(wrapper.get('[data-testid="daily-insight-history"]').attributes('href')).toBe('/acme/insights')
+    expect(wrapper.find('[data-testid="daily-insight-ai-badge"]').exists()).toBe(false)
+  })
+
+  it('shows the AI badge and survives a per-day dismissal in local storage', async () => {
+    globalThis.localStorage.setItem('insight-dismissed-c1-2026-11-29', '1')
+    const fake = makeFake()
+    fake.today.mockResolvedValueOnce({
+      insight: { ...INSIGHT, source: 'ai' as const },
+      enabled: true,
+    })
+    const { wrapper } = await mountView(fake)
+    expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
+
+    globalThis.localStorage.removeItem('insight-dismissed-c1-2026-11-29')
+    const second = makeFake()
+    second.today.mockResolvedValueOnce({ insight: { ...INSIGHT, source: 'ai' as const }, enabled: true })
+    const { wrapper: shown } = await mountView(second)
+    expect(shown.find('[data-testid="daily-insight-ai-badge"]').exists()).toBe(true)
+    await shown.get('[data-testid="daily-insight-dismiss"]').trigger('click')
+    expect(globalThis.localStorage.getItem('insight-dismissed-c1-2026-11-29')).toBe('1')
+    expect(shown.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
+  })
+
+  it('hides the card when the user turned the dashboard preference off', async () => {
+    const fake = makeFake()
+    fake.today.mockResolvedValueOnce({ insight: INSIGHT, enabled: false })
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
+  })
+
+  it('keeps the dashboard when the insight card request fails', async () => {
+    const fake = makeFake()
+    fake.today.mockRejectedValueOnce(new Error('insights unavailable'))
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('248,910.00')
   })
 })

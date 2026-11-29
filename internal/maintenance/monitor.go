@@ -113,7 +113,7 @@ func (s *Service) checkRates(ctx context.Context, lease *jobs.Lease) error {
 	}
 	return s.alert(lease, Alert{
 		Recipient: s.FXAlertEmail,
-		Subject:   "Exchange rate health check failed",
+		Subject:   "LineLedger: exchange rates are stale",
 		Text:      report.Reason,
 	})
 }
@@ -129,7 +129,7 @@ func (s *Service) scanFailedJobs(ctx context.Context, lease *jobs.Lease) error {
 	}
 	return s.alert(lease, Alert{
 		Recipient: s.OpsAlertEmail,
-		Subject:   "Failed queued jobs detected",
+		Subject:   "LineLedger: queued jobs failed",
 		Text: fmt.Sprintf("%d jobs or outbound deliveries reached terminal failure in the window ending %s.",
 			total, window.Start.Format(time.RFC3339)),
 		Check: "failed_jobs", WindowStart: window.Start.Add(-s.FailedJobsWindow), WindowEnd: window.Start,
@@ -183,7 +183,7 @@ func (s *Service) scanSecurity(ctx context.Context, lease *jobs.Lease) error {
 	}
 	return s.alert(lease, Alert{
 		Recipient: s.SecurityAlertEmail,
-		Subject:   "Security anomalies detected",
+		Subject:   "LineLedger: security anomalies detected",
 		Text: fmt.Sprintf(
 			"Window ending %s. Failed-login IP groups %d, attempted-address groups %d, lockouts %d, key revocations %d, role escalations %d.",
 			window.Start.Format(time.RFC3339), result.IPSpikes, result.EmailSpikes, result.Lockouts, result.Revocations, result.Escalations),
@@ -250,7 +250,7 @@ func (s *Service) RunSecurityMonitor(ctx context.Context, at time.Time, window t
 	}
 	return result, s.enqueueManualAlert(Alert{
 		Recipient: s.SecurityAlertEmail,
-		Subject:   "Security anomalies detected",
+		Subject:   "LineLedger: security anomalies detected",
 		Text: fmt.Sprintf(
 			"Window ending %s. Failed-login IP groups %d, attempted-address groups %d, lockouts %d, key revocations %d, role escalations %d.",
 			start.Format(time.RFC3339), result.IPSpikes, result.EmailSpikes, result.Lockouts, result.Revocations, result.Escalations),
@@ -273,7 +273,7 @@ func (s *Service) RunFailedJobsMonitor(ctx context.Context, at time.Time, window
 	}
 	return total, s.enqueueManualAlert(Alert{
 		Recipient: s.OpsAlertEmail,
-		Subject:   "Failed queued jobs detected",
+		Subject:   "LineLedger: queued jobs failed",
 		Text: fmt.Sprintf("%d jobs or outbound deliveries reached terminal failure in the window ending %s.",
 			total, start.Format(time.RFC3339)),
 		Check: "failed_jobs", WindowStart: start.Add(-window), WindowEnd: start,

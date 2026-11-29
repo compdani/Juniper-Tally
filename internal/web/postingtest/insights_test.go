@@ -205,4 +205,41 @@ func TestInsightHistoryAndDashboardPreferenceOverHTTP(t *testing.T) {
 	if today.Code != http.StatusOK || !strings.Contains(today.Body.String(), `"type":"recurring-template-paused"`) {
 		t.Fatalf("today status = %d body=%s", today.Code, today.Body)
 	}
+	// The preference is per user: the owner turning the card off must not hide
+	// it from another member.
+	if res := do(http.MethodPut, base+"/preference", `{"show_on_dashboard":false}`, token); res.Code != http.StatusOK {
+		t.Fatalf("owner preference off status = %d", res.Code)
+	}
+	if res := do(http.MethodGet, base+"/today", "", memberToken); res.Code != http.StatusOK ||
+		!strings.Contains(res.Body.String(), `"enabled":true`) {
+		t.Fatalf("member card after owner opt-out = %d %s", res.Code, res.Body)
+	}
+
+	// The card accepts yesterday's insight during the gap between the local
+	// morning and the 05:00 job: only a row older than yesterday hides it.
+	stored, err := app.FindFirstRecordByFilter("daily_insights", "company = {:company}", map[string]any{"company": company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	stored.Set("insight_date", yesterday)
+	if err := app.Save(stored); err != nil {
+		t.Fatal(err)
+	}
+	if res := do(http.MethodPut, base+"/preference", `{"show_on_dashboard":true}`, token); res.Code != http.StatusOK {
+		t.Fatalf("owner preference on status = %d", res.Code)
+	}
+	today = do(http.MethodGet, base+"/today", "", token)
+	if today.Code != http.StatusOK || !strings.Contains(today.Body.String(), `"type":"recurring-template-paused"`) ||
+		!strings.Contains(today.Body.String(), `"date":"`+yesterday+`"`) {
+		t.Fatalf("yesterday fallback = %d %s", today.Code, today.Body)
+	}
+	stored.Set("insight_date", time.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly))
+	if err := app.Save(stored); err != nil {
+		t.Fatal(err)
+	}
+	today = do(http.MethodGet, base+"/today", "", token)
+	if today.Code != http.StatusOK || !strings.Contains(today.Body.String(), `"insight":null`) {
+		t.Fatalf("stale insight must hide the card = %d %s", today.Code, today.Body)
+	}
 }

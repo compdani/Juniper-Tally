@@ -161,8 +161,11 @@ function fakeCurrencyApi(): CurrencySettingsApi {
         },
       ],
       rates: [],
+        revaluations: [],
     })),
     enableCurrency: vi.fn(async () => ({ currency_code: 'USD' })),
+    deactivateCurrency: vi.fn(async () => ({ currency_code: 'USD', is_active: false })),
+    runRevaluation: vi.fn(async () => null),
     saveManualRate: vi.fn(async () => ({
       id: 'rate-1',
       company_id: 'acme',

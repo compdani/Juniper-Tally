@@ -70,6 +70,17 @@ func RegisterCompanyCurrencySettingsRoutes(r *router.Router[*core.RequestEvent],
 		}
 		return e.JSON(http.StatusOK, saved)
 	})
+	r.POST(base+"/{id}/deactivate", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionSettings)
+		if err != nil {
+			return err
+		}
+		code, err := service.DeactivateCompanyCurrency(e.Request.Context(), tenant.Principal, tenant.Company.Id, e.Request.PathValue("id"))
+		if err != nil {
+			return companyCurrencyWriteError(e, err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"currency_code": code, "is_active": false})
+	})
 	r.POST(base+"/revaluations", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionSettings)
 		if err != nil {

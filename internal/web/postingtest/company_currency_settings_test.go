@@ -243,3 +243,76 @@ func TestCompanyCurrencySettingsRoutes(t *testing.T) {
 		t.Fatalf("post-write snapshot leaked another tenant: %s", again.Body.String())
 	}
 }
+
+func TestCompanyCurrencyDeactivateRoute(t *testing.T) {
+	env := newBankRecTestEnv(t)
+	router, err := apis.NewRouter(env.app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web.RegisterSubledgerDocumentRoutes(router, env.policy, env.service)
+	web.RegisterCompanyCurrencySettingsRoutes(router, env.policy, env.service)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.mux = mux
+	ctx := context.Background()
+	if _, err := env.service.EnableCompanyCurrency(ctx, env.actor, env.company.Id, "USD"); err != nil {
+		t.Fatal(err)
+	}
+	env.service.EnableCompanyCurrency(ctx, env.actor, env.company.Id, "EUR")
+	usdRow, err := env.app.FindFirstRecordByFilter(ledger.CollectionCompanyCurrencies,
+		"company = {:company} && currency_code = 'USD'", dbx.Params{"company": env.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeRow, err := env.app.FindFirstRecordByFilter(ledger.CollectionCompanyCurrencies,
+		"company = {:company} && currency_code = 'CAD'", dbx.Params{"company": env.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := env.saveRecord("companies", map[string]any{
+		"name": "Other Deactivate", "slug": "other-deactivate", "active": true,
+		"currency_code": "CAD", "timezone": "UTC", "fiscal_year_start_month": 1,
+	})
+	foreignRow := env.saveRecord(ledger.CollectionCompanyCurrencies, map[string]any{
+		"company": other.Id, "currency_code": "GBP", "is_home": false, "is_active": true,
+	})
+	const base = web.APIPrefix + "/companies/juniper-co/currencies"
+	_, accountant := env.createStaffMember(env.company, "Dana Accountant", "dana@example.test", auth.RoleAccountant, nil)
+
+	env.doJSON(http.MethodPost, base+"/"+usdRow.Id+"/deactivate", "", "", http.StatusUnauthorized)
+	env.doJSON(http.MethodPost, base+"/"+usdRow.Id+"/deactivate", "", accountant, http.StatusForbidden)
+	env.doJSON(http.MethodPost, web.APIPrefix+"/companies/other-deactivate/currencies/"+usdRow.Id+"/deactivate", "", env.ownerTok, http.StatusNotFound)
+	env.doJSON(http.MethodPost, base+"/missing-id/deactivate", "", env.ownerTok, http.StatusBadRequest)
+	env.doJSON(http.MethodPost, base+"/"+foreignRow.Id+"/deactivate", "", env.ownerTok, http.StatusBadRequest)
+	env.doJSON(http.MethodPost, base+"/"+homeRow.Id+"/deactivate", "", env.ownerTok, http.StatusBadRequest)
+
+	resp := env.doJSON(http.MethodPost, base+"/"+usdRow.Id+"/deactivate", "", env.ownerTok, http.StatusOK)
+	if !strings.Contains(resp.Body.String(), `"currency_code":"USD"`) || !strings.Contains(resp.Body.String(), `"is_active":false`) {
+		t.Fatalf("deactivate = %s", resp.Body.String())
+	}
+	live, err := env.app.FindRecordById(ledger.CollectionCompanyCurrencies, usdRow.Id)
+	if err != nil || live.GetBool("is_active") {
+		t.Fatalf("USD row still active: %+v %v", live, err)
+	}
+	settings := env.doJSON(http.MethodGet, base, "", env.ownerTok, http.StatusOK).Body.String()
+	if !strings.Contains(settings, `"currency_code":"USD"`) || !strings.Contains(settings, `"is_active":false`) {
+		t.Fatalf("settings after deactivate = %s", settings)
+	}
+
+	// The revaluation list is present even when no run has happened, and a
+	// stored run is projected with its journal number.
+	if !strings.Contains(settings, `"revaluations":[]`) {
+		t.Fatalf("empty revaluation list missing: %s", settings)
+	}
+	env.saveRecord("currency_revaluations", map[string]any{
+		"company": env.company.Id, "public_id": 1, "as_of_date": "2026-11-30",
+		"rate_snapshot": map[string]string{"USD": "1.35"},
+	})
+	settings = env.doJSON(http.MethodGet, base, "", env.ownerTok, http.StatusOK).Body.String()
+	if !strings.Contains(settings, `"as_of_date":"2026-11-30"`) || !strings.Contains(settings, `"rate_snapshot":{"USD":"1.35"}`) {
+		t.Fatalf("revaluation history = %s", settings)
+	}
+}

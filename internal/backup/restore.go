@@ -159,6 +159,15 @@ func restore(ctx context.Context, app core.App, transact transaction, filename s
 			return err
 		}
 		if !integrity.OK {
+			// A paid-cache drift is also visible to the control/settlement
+			// checks; prefer their specific, actionable refusal. Any other
+			// kernel defect keeps the kernel message.
+			switch integrity.Issues[0].Code {
+			case ledger.IssuePaymentCacheMismatch, ledger.IssuePaymentOverApplied:
+				if err := checkDocumentControls(ctx, tx, result.ID); err != nil {
+					return err
+				}
+			}
 			return fmt.Errorf("backup failed the ledger integrity check (%s)", integrity.Issues[0].Code)
 		}
 		if err := checkControls(ctx, tx, result.ID); err != nil {

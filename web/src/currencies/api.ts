@@ -47,12 +47,22 @@ export interface StoredExchangeRate {
   provider?: string
 }
 
+export interface CurrencyRevaluation {
+  id: number
+  as_of_date: string
+  rate_snapshot: Record<string, string>
+  journal_entry_id: number
+  journal_entry_no: string
+  reversal_entry_id: number
+}
+
 export interface CompanyCurrencySettings {
   home_currency: CurrencyCodeView
   home_selectable: boolean
   available: CurrencyCodeView[]
   currencies: EnabledCurrency[]
   rates: StoredExchangeRate[]
+  revaluations: CurrencyRevaluation[]
 }
 
 export interface ManualRateInput {
@@ -75,7 +85,9 @@ export interface SavedExchangeRate {
 export interface CurrencySettingsApi {
   getSettings(slug: string): Promise<CompanyCurrencySettings>
   enableCurrency(slug: string, currencyCode: string): Promise<{ currency_code: string }>
+  deactivateCurrency(slug: string, currencyRowID: string): Promise<{ currency_code: string; is_active: boolean }>
   saveManualRate(slug: string, input: ManualRateInput): Promise<SavedExchangeRate>
+  runRevaluation(slug: string, asOfDate: string): Promise<CurrencyRevaluation | null>
 }
 
 export interface CurrencySettingsApiOptions {
@@ -145,6 +157,18 @@ export function createCurrencySettingsApi(options: CurrencySettingsApiOptions = 
         method: 'POST',
         body: { currency_code: currencyCode } as unknown as BodyInit,
       })
+    },
+    deactivateCurrency(slug, currencyRowID) {
+      return request(companyCurrencies(slug) + '/' + encodeURIComponent(currencyRowID) + '/deactivate', {
+        method: 'POST',
+      })
+    },
+    async runRevaluation(slug, asOfDate) {
+      const response = await request<CurrencyRevaluation | null>(companyCurrencies(slug) + '/revaluations', {
+        method: 'POST',
+        body: { as_of_date: asOfDate, rate_overrides: {} } as unknown as BodyInit,
+      })
+      return response ?? null
     },
     saveManualRate(slug, input) {
       return request(companyCurrencies(slug) + '/rates', {

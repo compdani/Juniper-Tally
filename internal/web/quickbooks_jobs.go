@@ -20,6 +20,7 @@ const quickBooksJobsBasePath = APIPrefix + "/companies/{slug}/import-from-quickb
 //   - POST .../general-ledger/jobs           (enqueue fenced replay job from staged uploads)
 //   - GET  .../general-ledger/jobs/{id}      (poll status, progress, and final result)
 //   - POST .../general-ledger/jobs/{id}/run  (execute queued replay job)
+//   - POST .../general-ledger/jobs/{id}/cancel (stop a queued/running replay)
 func RegisterQuickBooksJobs(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.POST(quickBooksJobsBasePath, func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
@@ -58,6 +59,19 @@ func RegisterQuickBooksJobs(r *router.Router[*core.RequestEvent], policy *access
 			return err
 		}
 		job, err := service.RunQuickBooksReplayJob(e.Request.Context(), tenant.Principal, tenant.Company.Id, strings.TrimSpace(e.Request.PathValue("id")), "http-worker")
+		if err != nil {
+			return quickBooksJobError(e, err)
+		}
+		return e.JSON(http.StatusOK, job)
+	})
+
+	r.POST(quickBooksJobsBasePath+"/{id}/cancel", func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "no-store")
+		tenant, err := authorizeQuickBooksRoute(e, policy)
+		if err != nil {
+			return err
+		}
+		job, err := service.CancelQuickBooksReplayJob(e.Request.Context(), tenant.Principal, tenant.Company.Id, strings.TrimSpace(e.Request.PathValue("id")))
 		if err != nil {
 			return quickBooksJobError(e, err)
 		}

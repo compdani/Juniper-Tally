@@ -36,6 +36,17 @@ const currencyToEnable = ref('')
 const rateCurrency = ref('')
 const rateText = ref('')
 const rateDate = ref(todayDateString())
+const revalDate = ref(endOfMonthDate())
+const deactivating = ref('')
+const revaluating = ref(false)
+
+function endOfMonthDate(): string {
+  const now = new Date()
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+  const month = `${end.getMonth() + 1}`.padStart(2, '0')
+  const day = `${end.getDate()}`.padStart(2, '0')
+  return `${end.getFullYear()}-${month}-${day}`
+}
 
 const foreignCurrencies = computed(() => settings.value?.currencies ?? [])
 const available = computed(() => settings.value?.available ?? [])
@@ -102,8 +113,7 @@ async function enableCurrency(): Promise<void> {
   }
 }
 
-async function saveRate(): Promise<void> {
-  errorText.value = ''
+async function saveRate(): Promise<void> {  errorText.value = ''
   statusText.value = ''
   if (!rateCurrency.value) {
     errorText.value = t('currenciesRequiredCurrency')
@@ -131,6 +141,49 @@ async function saveRate(): Promise<void> {
     errorText.value = t('currenciesSaveFailed')
   } finally {
     busy.value = false
+  }
+}
+
+async function deactivate(rowID: string, code: string): Promise<void> {
+  if (!rowID) return
+  deactivating.value = rowID
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await api.deactivateCurrency(slug.value, rowID)
+    statusText.value = t('currenciesDeactivated', { code })
+    await load()
+  } catch {
+    errorText.value = t('currenciesSaveFailed')
+  } finally {
+    deactivating.value = ''
+  }
+}
+
+async function runRevaluation(): Promise<void> {
+  errorText.value = ''
+  statusText.value = ''
+  if (!validDate(revalDate.value)) {
+    errorText.value = t('currenciesRequiredDate')
+    return
+  }
+  revaluating.value = true
+  try {
+    const result = await api.runRevaluation(slug.value, revalDate.value)
+    statusText.value = result
+      ? t('currenciesRevaluationPosted', { date: revalDate.value })
+      : t('currenciesRevaluationUnchanged')
+    await load()
+  } catch (err) {
+    if (err instanceof CurrencySettingsApiError && err.status === 400) {
+      errorText.value = t('currenciesRevaluationMissingRate')
+    } else if (err instanceof CurrencySettingsApiError && err.message && !err.message.startsWith('Currency settings request failed')) {
+      errorText.value = err.message
+    } else {
+      errorText.value = t('currenciesSaveFailed')
+    }
+  } finally {
+    revaluating.value = false
   }
 }
 
@@ -178,6 +231,7 @@ watch(slug, () => {
               <th class="py-2 pr-3 font-medium">{{ t('currenciesColAR') }}</th>
               <th class="py-2 pr-3 font-medium">{{ t('currenciesColAP') }}</th>
               <th class="py-2 font-medium">{{ t('currenciesColStatus') }}</th>
+              <th class="py-2 font-medium"></th>
             </tr>
           </thead>
           <tbody>
@@ -186,6 +240,18 @@ watch(slug, () => {
               <td class="py-2 pr-3" :data-testid="`ar-${row.currency_code}`">{{ row.ar_account?.code ?? '' }}</td>
               <td class="py-2 pr-3" :data-testid="`ap-${row.currency_code}`">{{ row.ap_account?.code ?? '' }}</td>
               <td class="py-2">{{ row.is_active ? t('currenciesActive') : t('currenciesInactive') }}</td>
+              <td class="py-2 text-right">
+                <button
+                  v-if="row.is_active"
+                  type="button"
+                  class="text-sm text-red-600 underline-offset-2 hover:underline disabled:opacity-60"
+                  :disabled="deactivating === row.id"
+                  :data-testid="`deactivate-${row.currency_code}`"
+                  @click="deactivate(row.id, row.currency_code)"
+                >
+                  {{ t('currenciesDeactivate') }}
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -242,6 +308,41 @@ watch(slug, () => {
               <td class="py-2 pr-3">{{ rate.base_code }} → {{ rate.quote_code }}</td>
               <td class="py-2 pr-3 font-mono" :data-testid="`rate-${rate.id}`">{{ rate.rate }}</td>
               <td class="py-2">{{ sourceLabel(rate.source) }}<span v-if="rate.shared"> · {{ t('currenciesShared') }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section v-if="foreignCurrencies.length > 0">
+        <h2 class="text-lg font-semibold">{{ t('currenciesRevaluationHeading') }}</h2>
+        <p class="mt-1 max-w-2xl text-xs text-muted-foreground">{{ t('currenciesRevaluationHelp') }}</p>
+        <form class="mt-3 flex flex-wrap items-end gap-3" data-testid="revaluation-form" @submit.prevent="runRevaluation">
+          <label class="block text-sm">
+            {{ t('currenciesRevaluationAsOf') }}
+            <input v-model="revalDate" data-testid="revaluation-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+          </label>
+          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="run-revaluation" :disabled="revaluating">
+            {{ t('currenciesRunRevaluation') }}
+          </button>
+        </form>
+
+        <table v-if="settings.revaluations.length > 0" class="mt-4 w-full text-left text-sm" data-testid="revaluation-table">
+          <thead>
+            <tr class="border-b border-border text-muted-foreground">
+              <th class="py-2 pr-3 font-medium">{{ t('currenciesRevaluationAsOf') }}</th>
+              <th class="py-2 pr-3 font-medium">{{ t('currenciesRevaluationRates') }}</th>
+              <th class="py-2 font-medium">{{ t('currenciesRevaluationEntry') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="revaluation in settings.revaluations" :key="revaluation.id" class="border-b border-border">
+              <td class="py-2 pr-3">{{ revaluation.as_of_date }}</td>
+              <td class="py-2 pr-3">
+                <span v-for="(rate, code) in revaluation.rate_snapshot" :key="code" class="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">
+                  {{ code }} {{ rate }}
+                </span>
+              </td>
+              <td class="py-2 font-mono text-xs">{{ revaluation.journal_entry_no }}</td>
             </tr>
           </tbody>
         </table>

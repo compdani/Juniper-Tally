@@ -149,4 +149,27 @@ func TestQuickBooksReplayJobsRoutesEnqueueRunFenceAndAuthorize(t *testing.T) {
 	if err := json.Unmarshal(getRes.Body.Bytes(), &polled); err != nil || polled.Status != ledger.JobStatusCompleted {
 		t.Fatalf("polled job = %+v, err=%v", polled, err)
 	}
+
+	// A cancelled job never runs.
+	second := doJSON(http.MethodPost, baseA+"/general-ledger/jobs", payloadJSON, tokenA, http.StatusCreated)
+	var queued ledger.QuickBooksJobView
+	if err := json.Unmarshal(second.Body.Bytes(), &queued); err != nil {
+		t.Fatal(err)
+	}
+	doJSON(http.MethodPost, baseA+"/general-ledger/jobs/"+queued.ID+"/cancel", "", "", http.StatusUnauthorized)
+	doJSON(http.MethodPost, baseB+"/general-ledger/jobs/"+queued.ID+"/cancel", "", tokenA, http.StatusNotFound)
+	completedCancel := doJSON(http.MethodPost, baseA+"/general-ledger/jobs/"+job.ID+"/cancel", "", tokenA, http.StatusOK)
+	if !strings.Contains(completedCancel.Body.String(), `"status":"completed"`) {
+		t.Fatalf("completed job cancel changed it: %s", completedCancel.Body.String())
+	}
+	cancel := doJSON(http.MethodPost, baseA+"/general-ledger/jobs/"+queued.ID+"/cancel", "", tokenA, http.StatusOK)
+	var canceled ledger.QuickBooksJobView
+	if err := json.Unmarshal(cancel.Body.Bytes(), &canceled); err != nil || canceled.Status != ledger.JobStatusCanceled {
+		t.Fatalf("canceled job = %+v, err=%v", canceled, err)
+	}
+	rerun := doJSON(http.MethodPost, baseA+"/general-ledger/jobs/"+queued.ID+"/run", "", tokenA, http.StatusOK)
+	var still ledger.QuickBooksJobView
+	if err := json.Unmarshal(rerun.Body.Bytes(), &still); err != nil || still.Status != ledger.JobStatusCanceled {
+		t.Fatalf("cancelled job ran = %+v, err=%v", still, err)
+	}
 }

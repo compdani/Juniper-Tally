@@ -7,6 +7,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { insightsApi, type InsightsApi, type TodayInsight } from '@/insights/api'
 import {
   workspaceApi,
   workspaceMessage,
@@ -14,8 +15,9 @@ import {
   type WorkspaceApi,
 } from '@/workspace/api'
 
-const props = defineProps<{ api?: WorkspaceApi }>()
+const props = defineProps<{ api?: WorkspaceApi; insights?: InsightsApi }>()
 const api = props.api ?? workspaceApi
+const insightApi = props.insights ?? insightsApi
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,10 +26,38 @@ const slug = computed(() => (typeof route.params.company === 'string' ? route.pa
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const dashboard = ref<Dashboard | null>(null)
+const todayInsight = ref<TodayInsight | null>(null)
+const insightDismissed = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 const bannerDismissing = ref(false)
 const bannerError = ref('')
+
+const visibleInsight = computed(() => {
+  if (insightDismissed.value) return null
+  const insight = todayInsight.value?.insight
+  if (!insight || todayInsight.value?.enabled === false) return null
+  return insight
+})
+
+function insightDismissKey(): string {
+  const insight = todayInsight.value?.insight
+  const companyID = company.value?.id ?? ''
+  if (!insight || !companyID) return ''
+  return `insight-dismissed-${companyID}-${insight.date}`
+}
+
+function syncInsightDismissal(): void {
+  const key = insightDismissKey()
+  insightDismissed.value = key !== '' && globalThis.localStorage?.getItem(key) === '1'
+}
+
+function dismissInsight(): void {
+  const key = insightDismissKey()
+  if (!key) return
+  globalThis.localStorage?.setItem(key, '1')
+  insightDismissed.value = true
+}
 
 function describe(error: unknown): string {
   return workspaceMessage(error)
@@ -44,6 +74,13 @@ async function load(): Promise<void> {
     dashboard.value = null
   } finally {
     loading.value = false
+  }
+  try {
+    todayInsight.value = await insightApi.today(slug.value)
+    syncInsightDismissal()
+  } catch {
+    // The insight card is supplementary; its failure must not hide the books.
+    todayInsight.value = null
   }
 }
 
@@ -90,6 +127,57 @@ onMounted(load)
   <AppShell>
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }} · {{ t('dashboardOverview') }}</p>
     <h1 class="mt-1 text-2xl font-semibold">{{ t('dashboard') }}</h1>
+
+    <div
+      v-if="visibleInsight"
+      class="mt-5 rounded-lg border border-indigo-300 bg-indigo-50 p-4"
+      data-testid="daily-insight-card"
+    >
+      <div class="flex items-start gap-3">
+        <span aria-hidden="true" class="mt-0.5 text-lg text-indigo-600">✦</span>
+        <div class="flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="text-xs font-medium uppercase tracking-wide text-indigo-700">{{ t('insightsDailyLabel') }}</p>
+            <span
+              v-if="visibleInsight.source === 'ai'"
+              class="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white"
+              :title="t('insightsAiBadgeTitle')"
+              data-testid="daily-insight-ai-badge"
+            >
+              {{ t('insightsAiBadge') }}
+            </span>
+          </div>
+          <p class="mt-1 font-medium text-indigo-900" data-testid="daily-insight-headline">{{ visibleInsight.headline }}</p>
+          <p class="mt-1 text-sm text-indigo-800/80">{{ visibleInsight.body }}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <RouterLink
+              v-if="visibleInsight.cta"
+              :to="visibleInsight.cta.route"
+              class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+              data-testid="daily-insight-cta"
+            >
+              {{ visibleInsight.cta.label }}
+            </RouterLink>
+            <RouterLink
+              :to="`/${slug}/insights`"
+              class="text-sm underline-offset-2 hover:underline"
+              data-testid="daily-insight-history"
+            >
+              {{ t('insightsPast') }}
+            </RouterLink>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="rounded p-1 text-indigo-700 hover:bg-indigo-100"
+          :aria-label="t('insightsDismiss')"
+          data-testid="daily-insight-dismiss"
+          @click="dismissInsight"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
 
     <div v-if="dashboard?.quickbooks_import" class="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-4" data-testid="dashboard-import-banner">
       <p class="font-medium text-amber-900">{{ t('dashboardFinishSetup') }}</p>

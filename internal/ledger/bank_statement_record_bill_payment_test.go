@@ -901,6 +901,15 @@ func TestBankStatementRecordBillPaymentCurrencyValidationAndStaleGuards(t *testi
 		t.Fatalf("unexpected partial line snapshot: %+v", partialRes.Line)
 	}
 
+	// The stale-cache fixture is deliberately tampered above to prove the live
+	// application sum wins. Repair it before the healthy-book assertion; the
+	// integrity command reports (and --fix repairs) this drift in production.
+	driftRec = findBillRecordByPubID(t, env.app, companyID, driftedBill.ID)
+	driftRec.Set("amount_paid_cents", 5000)
+	driftRec.Set("status", "partial")
+	if err := env.app.Save(driftRec); err != nil {
+		t.Fatal(err)
+	}
 	if integrity, err := ledger.CheckIntegrity(ctx, env.app, companyID); err != nil || !integrity.OK {
 		t.Fatalf("CheckIntegrity failed: %+v err=%v", integrity, err)
 	}

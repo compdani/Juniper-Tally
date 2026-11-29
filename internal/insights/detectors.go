@@ -1,6 +1,7 @@
 package insights
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 // --- shared query helpers -------------------------------------------------
@@ -1159,74 +1161,16 @@ type cashflowForecast struct {
 }
 
 func forecastCash(app core.App, company *core.Record, today time.Time) (cashflowForecast, error) {
-	var cash int64
-	err := app.DB().NewQuery(`
-		SELECT COALESCE(SUM(journal_lines.debit_cents - journal_lines.credit_cents), 0)
-		FROM journal_lines
-		JOIN accounts ON accounts.id = journal_lines.account
-		WHERE accounts.company = {:company} AND accounts.subtype IN ('bank', 'undeposited_funds')
-		  AND journal_lines.is_posted = 1 AND journal_lines.entry_date <= {:today}
-	`).Bind(dbx.Params{"company": company.Id, "today": today.Format(time.DateOnly)}).Row(&cash)
+	summary, err := reporting.ForecastSummaryFor(context.Background(), app, company, today)
 	if err != nil {
 		return cashflowForecast{}, err
 	}
-	type flow struct {
-		Date   string `db:"due_date"`
-		Amount int64  `db:"balance"`
-	}
-	var collections, bills []flow
-	err = app.DB().NewQuery(`
-		SELECT due_date, total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) AS balance
-		FROM invoices
-		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
-		  AND due_date >= {:today} AND due_date <= {:end}
-		  AND total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) > 0
-	`).Bind(dbx.Params{"company": company.Id, "today": today.Format(time.DateOnly), "end": today.AddDate(0, 0, 91).Format(time.DateOnly)}).All(&collections)
-	if err != nil {
-		return cashflowForecast{}, err
-	}
-	err = app.DB().NewQuery(`
-		SELECT due_date, total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) AS balance
-		FROM bills
-		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
-		  AND due_date >= {:today} AND due_date <= {:end}
-		  AND total_cents - amount_paid_cents - COALESCE(reconciled_cents, 0) > 0
-	`).Bind(dbx.Params{"company": company.Id, "today": today.Format(time.DateOnly), "end": today.AddDate(0, 0, 91).Format(time.DateOnly)}).All(&bills)
-	if err != nil {
-		return cashflowForecast{}, err
-	}
-	collectionsByWeek := map[string]int64{}
-	billsByWeek := map[string]int64{}
-	bucket := func(date string) string {
-		parsed, err := time.Parse(time.DateOnly, date)
-		if err != nil {
-			return ""
-		}
-		days := int(parsed.Sub(today).Hours() / 24)
-		return today.AddDate(0, 0, (days/7)*7).Format(time.DateOnly)
-	}
-	for _, row := range collections {
-		collectionsByWeek[bucket(row.Date)] += row.Amount
-	}
-	for _, row := range bills {
-		billsByWeek[bucket(row.Date)] += row.Amount
-	}
-	running := cash
-	lowest := cash
-	breached := false
-	breach := ""
-	for week := 0; week <= 91; week += 7 {
-		key := today.AddDate(0, 0, week).Format(time.DateOnly)
-		running += collectionsByWeek[key] - billsByWeek[key]
-		if running < lowest {
-			lowest = running
-		}
-		if running < 0 && !breached {
-			breached = true
-			breach = key
-		}
-	}
-	return cashflowForecast{opening: cash, lowest: lowest, breach: breach, breached: breached}, nil
+	return cashflowForecast{
+		opening:  int64(summary.OpeningCents),
+		lowest:   int64(summary.LowestCents),
+		breach:   summary.FirstBreachDate,
+		breached: summary.BreachesFloor,
+	}, nil
 }
 
 type cashflowRunway struct{}

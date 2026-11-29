@@ -224,3 +224,59 @@ func TestOnlyOneWorkerPoolPerApp(t *testing.T) {
 		t.Fatal("a second worker pool was bound")
 	}
 }
+
+// Provider events may arrive twice, out of order, or while a worker is killed
+// after claiming but before writing. The receipt is the replay point: the same
+// event id returns the original receipt, a later event is independently
+// acceptable, and a killed claim can be reclaimed without the dead worker
+// committing.
+func TestProviderEventDrillsDuplicateOutOfOrderAndKilledWorker(t *testing.T) {
+	app := testApp(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	clock := func() time.Time { return now }
+
+	first := Intent{Kind: "stripe.event", DedupeKey: "stripe:evt_1", Payload: map[string]string{"id": "evt_1"}}
+	one, err := Receive(app, first)
+	if err != nil || !one.Created {
+		t.Fatalf("first receive = %#v, %v", one, err)
+	}
+	duplicate, err := Receive(app, first)
+	if err != nil || duplicate.Created || duplicate.ID != one.ID {
+		t.Fatalf("duplicate receive = %#v, %v", duplicate, err)
+	}
+	// A later event arriving first is not rejected because another id was seen.
+	second := Intent{Kind: "stripe.event", DedupeKey: "stripe:evt_2", Payload: map[string]string{"id": "evt_2"}}
+	two, err := Receive(app, second)
+	if err != nil || !two.Created || two.ID == one.ID {
+		t.Fatalf("out-of-order receive = %#v, %v", two, err)
+	}
+
+	// The first claim is the worker that gets killed. Its lease expires; a new
+	// worker claims the same intent and the old lease cannot finish afterwards.
+	queued, err := Enqueue(app, Job, Intent{Kind: "stripe.apply", DedupeKey: "stripe:apply:evt_1", AvailableAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	killed, err := claim(app, Job, "stripe.apply", clock, time.Minute, false)
+	if err != nil || killed == nil {
+		t.Fatalf("first claim = %#v, %v", killed, err)
+	}
+	now = now.Add(2 * time.Minute)
+	replacement, err := claim(app, Job, "stripe.apply", clock, time.Minute, false)
+	if err != nil || replacement == nil || replacement.Work().ID != queued.ID {
+		t.Fatalf("replacement claim = %#v, %v", replacement, err)
+	}
+	if err := killed.finish(nil); !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("dead worker completion = %v, want ErrLeaseLost", err)
+	}
+	if err := replacement.Transaction(func(core.App) error { return nil }); err != nil {
+		t.Fatalf("replacement transaction = %v", err)
+	}
+	if err := replacement.finish(nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := app.FindRecordById(string(Job), queued.ID)
+	if err != nil || rec.GetString("status") != "completed" || rec.GetInt("attempts") != 2 {
+		t.Fatalf("completed work = %#v, %v", rec, err)
+	}
+}

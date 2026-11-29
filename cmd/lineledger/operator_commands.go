@@ -167,19 +167,52 @@ func newIntegrityCheckCommand(app core.App) *cobra.Command {
 
 func fixIntegrityCaches(tx core.App, issues []ledger.IntegrityIssue) error {
 	for _, issue := range issues {
-		if issue.Code != ledger.IssueBalanceCacheMismatch || issue.ExpectedCents == nil {
-			continue
-		}
-		for _, record := range issue.Records {
-			if record.Collection != ledger.CollectionAccounts || record.ID == "" {
+		switch issue.Code {
+		case ledger.IssueBalanceCacheMismatch:
+			if issue.ExpectedCents == nil {
 				continue
 			}
-			account, err := tx.FindRecordById(ledger.CollectionAccounts, record.ID)
+			for _, record := range issue.Records {
+				if record.Collection != ledger.CollectionAccounts || record.ID == "" {
+					continue
+				}
+				account, err := tx.FindRecordById(ledger.CollectionAccounts, record.ID)
+				if err != nil {
+					return err
+				}
+				account.Set("balance_cents", *issue.ExpectedCents)
+				if err := tx.Save(account); err != nil {
+					return err
+				}
+			}
+		case ledger.IssuePaymentCacheMismatch:
+			if issue.ExpectedCents == nil || len(issue.Records) == 0 {
+				continue
+			}
+			record := issue.Records[0]
+			if record.Collection != ledger.CollectionInvoices && record.Collection != ledger.CollectionBills {
+				continue
+			}
+			document, err := tx.FindRecordById(record.Collection, record.ID)
 			if err != nil {
 				return err
 			}
-			account.Set("balance_cents", *issue.ExpectedCents)
-			if err := tx.Save(account); err != nil {
+			cached := document.GetInt64("amount_paid_cents")
+			expected := *issue.ExpectedCents
+			if err := ledger.RepairPaidCache(tx, document, expected); err != nil {
+				return err
+			}
+			payload := map[string]any{"expected_cents": expected, "actual_cents": cached}
+			if record.Collection == ledger.CollectionInvoices {
+				payload["invoice_id"] = record.PublicID
+			} else {
+				payload["bill_id"] = record.PublicID
+			}
+			if err := audit.Append(tx, audit.Event{
+				CompanyID: document.GetString("company"), ActorCollection: "system", ActorID: "integrity:check",
+				Action: "integrity.payment_cache_repaired", ResourceType: strings.TrimSuffix(record.Collection, "s"),
+				ResourceID: document.Id, OccurredAt: time.Now().UTC(), Payload: payload,
+			}); err != nil {
 				return err
 			}
 		}

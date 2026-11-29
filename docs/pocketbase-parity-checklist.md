@@ -84,7 +84,7 @@ Parity is reached when `python3 migration/check_parity_manifest.py --release` pa
 - [x] Journal entry templates: list, create, edit, delete, and create-a-draft through the existing journal service.
 - [x] Contacts: add the currency picker to the staff form, plus role changes and the merge UI (`feature.contacts-master-data`).
 - [x] Dashboard widgets, section-aware global search and shell navigation (`web.dashboard.*`, `web.navigation.*`; `internal/web/workspace.go`, `web/src/views/StaffHomeView.vue`, `web/src/components/AppShell.vue`). The dashboard renders cash/bank balances, AR and AP totals with overdue counts, month- and fiscal-year-to-date profit, recent activity, shortcuts and the QuickBooks resume banner, each gated by live section access. Search covers contacts, document numbers, accounts and items, capped at five per group with soft-deleted and cross-company rows excluded. The navigation hides sections the member cannot open, in Laravel's group order.
-- [ ] Insights card and history (`web.insights.*`).
+- [x] Insights card and history (`web.insights.*`).
 - [x] Recurring journal staff CRUD, journal-template snapshots, and scheduled draft generation.
 - [x] Recurring journal screens (`web.recurring-journal.*`): list, create (including copy from a journal-entry template), edit, show, pause/resume and delete.
 - [ ] Account history/register.
@@ -151,7 +151,7 @@ Reconciliation, statement import (CSV/XLS/XLSX/OFX/QFX/QBO/PDF), rules, match/co
 - [ ] Keep a manual tax override when an invoice, credit memo or sales order line is edited.
 - [ ] Rate provider sync and rate health (`job.*.rates.fetch`, `job.*.rates.health`) and the staff rate-management UI.
 - [x] Period-end unrealized FX revaluation and next-day reversal through the staff command.
-- [ ] Revaluation history and workflow UI.
+- [x] Revaluation history and workflow UI.
 - [ ] FX support in the remaining document posters.
 
 ## 8. Assets, budgets and nonprofit (item 36)
@@ -220,7 +220,7 @@ Trial balance, aging and accrual financial statements are available. Staff Profi
 - [x] Public docs render tables, figures and callouts from the Blade source. An authenticated `/` sends a single-company member to that dashboard and a multi-company member to the picker; Laravel's session current-company choice is not in `/me` yet, so the home row stays `in_progress`. `/welcome` still waits on company setup.
 - [ ] Bilingual notification copy and support tickets.
 - [x] Three legacy redirects (`redirects.*`).
-- [ ] Every first-party route has a replacement, a redirect or an approved retirement.
+- [x] Every first-party route has a replacement, a redirect or an approved retirement.
 
 ## 13. API, MCP, jobs and integrations (Phase 4, items 50–56)
 

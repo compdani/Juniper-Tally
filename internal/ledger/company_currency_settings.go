@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -99,6 +100,17 @@ type StoredExchangeRateView struct {
 	Provider  string `json:"provider,omitempty"`
 }
 
+// CurrencyRevaluationView is one period-end revaluation row, as shown on the
+// currencies page. The rates are the exact decimal text snapshot.
+type CurrencyRevaluationView struct {
+	ID             int64             `json:"id"`
+	AsOf           string            `json:"as_of_date"`
+	RateSnapshot   map[string]string `json:"rate_snapshot"`
+	JournalEntryID int64             `json:"journal_entry_id"`
+	JournalEntryNo string            `json:"journal_entry_no"`
+	ReversalID     int64             `json:"reversal_entry_id"`
+}
+
 // CompanyCurrencySettings is the staff currency settings snapshot.
 //
 // Rates include only this tenant's rows and explicitly shared rows (company
@@ -106,11 +118,12 @@ type StoredExchangeRateView struct {
 // company home currency, matching the Laravel settings page and
 // SetManualExchangeRate (foreign base, home quote).
 type CompanyCurrencySettings struct {
-	HomeCurrency   CurrencyCodeView         `json:"home_currency"`
-	HomeSelectable bool                     `json:"home_selectable"`
-	Available      []CurrencyCodeView       `json:"available"`
-	Currencies     []EnabledCurrencyView    `json:"currencies"`
-	Rates          []StoredExchangeRateView `json:"rates"`
+	HomeCurrency   CurrencyCodeView          `json:"home_currency"`
+	HomeSelectable bool                      `json:"home_selectable"`
+	Available      []CurrencyCodeView        `json:"available"`
+	Currencies     []EnabledCurrencyView     `json:"currencies"`
+	Rates          []StoredExchangeRateView  `json:"rates"`
+	Revaluations   []CurrencyRevaluationView `json:"revaluations"`
 }
 
 type storedRateListRow struct {
@@ -207,6 +220,51 @@ func (s *Service) SetCompanyManualExchangeRate(
 	return saved, err
 }
 
+// DeactivateCompanyCurrency turns off one enabled foreign currency. Existing
+// documents keep their amounts; Laravel only hides the currency from new forms.
+func (s *Service) DeactivateCompanyCurrency(
+	ctx context.Context,
+	actor *access.Principal,
+	companyID string,
+	currencyRowID string,
+) (string, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return "", access.ErrInvalidActor
+	}
+	currencyRowID = strings.TrimSpace(currencyRowID)
+	if currencyRowID == "" {
+		return "", fmt.Errorf("%w: currency id is required", ErrInvalidExchangeRate)
+	}
+	var code string
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, currencySettingsReadAuthOptions)
+		if err != nil {
+			return err
+		}
+		row, err := txApp.FindFirstRecordByFilter(
+			CollectionCompanyCurrencies,
+			"id = {:id} && company = {:company}",
+			dbx.Params{"id": currencyRowID, "company": tenant.Company.Id},
+		)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: currency is not enabled for this company", ErrInvalidExchangeRate)
+			}
+			return fmt.Errorf("lookup company currency: %w", err)
+		}
+		if row.GetString("company") != tenant.Company.Id || row.GetBool("is_home") {
+			return fmt.Errorf("%w: currency is not enabled for this company", ErrInvalidExchangeRate)
+		}
+		code = strings.ToUpper(strings.TrimSpace(row.GetString("currency_code")))
+		row.Set("is_active", false)
+		if err := txApp.Save(row); err != nil {
+			return fmt.Errorf("deactivate company currency: %w", err)
+		}
+		return nil
+	})
+	return code, err
+}
+
 func loadCompanyCurrencySettings(app core.App, company *core.Record) (CompanyCurrencySettings, error) {
 	homeCode := normalizedCompanyHomeCurrency(company)
 	home := currencyCodeView(homeCode)
@@ -216,6 +274,7 @@ func loadCompanyCurrencySettings(app core.App, company *core.Record) (CompanyCur
 		Available:      []CurrencyCodeView{},
 		Currencies:     []EnabledCurrencyView{},
 		Rates:          []StoredExchangeRateView{},
+		Revaluations:   []CurrencyRevaluationView{},
 	}
 
 	rows, err := app.FindRecordsByFilter(
@@ -281,6 +340,51 @@ func loadCompanyCurrencySettings(app core.App, company *core.Record) (CompanyCur
 		return CompanyCurrencySettings{}, err
 	}
 	out.Rates = rates
+	revaluations, err := listCurrencyRevaluationViews(app, company.Id)
+	if err != nil {
+		return CompanyCurrencySettings{}, err
+	}
+	out.Revaluations = revaluations
+	return out, nil
+}
+
+func listCurrencyRevaluationViews(app core.App, companyID string) ([]CurrencyRevaluationView, error) {
+	var rows []struct {
+		ID           int64  `db:"public_id"`
+		AsOf         string `db:"as_of_date"`
+		Snapshot     string `db:"rate_snapshot"`
+		JournalID    int64  `db:"journal_public_id"`
+		JournalEntry string `db:"journal_entry_no"`
+		ReversalID   int64  `db:"reversal_public_id"`
+	}
+	err := app.DB().NewQuery(`
+		SELECT r.public_id, r.as_of_date, r.rate_snapshot,
+		       COALESCE(j.public_id, 0) AS journal_public_id, COALESCE(j.entry_no, '') AS journal_entry_no,
+		       COALESCE(rev.public_id, 0) AS reversal_public_id
+		FROM ` + currencyRevaluations + ` r
+		LEFT JOIN journal_entries j ON j.id = r.journal_entry AND j.company = r.company
+		LEFT JOIN journal_entries rev ON rev.id = r.reversal_entry AND rev.company = r.company
+		WHERE r.company = {:company}
+		ORDER BY r.as_of_date DESC, r.public_id DESC
+		LIMIT 12
+	`).Bind(dbx.Params{"company": companyID}).All(&rows)
+	if err != nil {
+		return nil, fmt.Errorf("list currency revaluations: %w", err)
+	}
+	out := make([]CurrencyRevaluationView, 0, len(rows))
+	for _, row := range rows {
+		snapshot := map[string]string{}
+		if strings.TrimSpace(row.Snapshot) != "" {
+			if err := json.Unmarshal([]byte(row.Snapshot), &snapshot); err != nil {
+				return nil, fmt.Errorf("decode currency revaluation snapshot: %w", err)
+			}
+		}
+		out = append(out, CurrencyRevaluationView{
+			ID: row.ID, AsOf: row.AsOf, RateSnapshot: snapshot,
+			JournalEntryID: row.JournalID, JournalEntryNo: row.JournalEntry,
+			ReversalID: row.ReversalID,
+		})
+	}
 	return out, nil
 }
 

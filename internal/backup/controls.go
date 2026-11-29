@@ -13,7 +13,10 @@ import (
 // receipts, manual control adjustments and revaluations are independent ledger
 // transactions. The ledger integrity check additionally validates applications
 // and the supported reconciled portion of each document.
-func checkControls(ctx context.Context, tx core.App, company string) error {
+// checkDocumentControls is the AR/AP control and settlement half of the
+// restore validation, split so a paid-cache refusal can report this specific
+// reason before the generic kernel message.
+func checkDocumentControls(ctx context.Context, tx core.App, company string) error {
 	for _, d := range []struct {
 		table, subtype, amount, normal, filter string
 	}{
@@ -40,7 +43,11 @@ func checkControls(ctx context.Context, tx core.App, company string) error {
 			return fmt.Errorf("backup %s do not reconcile to their control-account postings", d.table)
 		}
 	}
-	if err := checkSettlements(ctx, tx, company); err != nil {
+	return checkSettlements(ctx, tx, company)
+}
+
+func checkControls(ctx context.Context, tx core.App, company string) error {
+	if err := checkDocumentControls(ctx, tx, company); err != nil {
 		return err
 	}
 

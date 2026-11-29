@@ -123,5 +123,10 @@ func subledgerIntegrityIssues(ctx context.Context, tx core.App, company string) 
 			return nil, err
 		}
 	}
+	paymentIssues, err := paymentCacheIssues(ctx, tx, company)
+	if err != nil {
+		return nil, err
+	}
+	issues = append(issues, paymentIssues...)
 	return issues, nil
 }

@@ -211,6 +211,83 @@ func CashFlowForecast(ctx context.Context, app core.App, tenant *access.Authoriz
 	return []Table{table, items, doubtful, position}, nil
 }
 
+// ForecastSummary is the committed-cash view the daily insight detectors use.
+// It runs the same forecaster as the staff report, so the runway and shortfall
+// figures are identical to reports/cash-flow-forecast.
+type ForecastSummary struct {
+	OpeningCents     ledger.Cents `json:"opening_cents"`
+	LowestCents      ledger.Cents `json:"lowest_committed_cents"`
+	BreachesFloor    bool         `json:"breaches_floor"`
+	FirstBreachDate  string       `json:"first_breach_date"`
+	CollectionDelay  int          `json:"collection_delay_days"`
+	DoubtfulCents    ledger.Cents `json:"doubtful_receivables_cents"`
+	DoubtfulAfterDay int          `json:"doubtful_after_days"`
+}
+
+// ForecastSummaryFor computes the 13-week committed forecast without a tenant
+// principal. Callers must already hold the company record through their own
+// authorization (the insight generator runs inside the app, not a request).
+func ForecastSummaryFor(ctx context.Context, app core.App, company *core.Record, today time.Time) (ForecastSummary, error) {
+	if app == nil || company == nil {
+		return ForecastSummary{}, fmt.Errorf("forecast summary requires an app and company")
+	}
+	tables, err := CashFlowForecast(ctx, app, &access.AuthorizedTenant{Company: company}, Parameters{
+		Period:       Period{AsOf: today.Format(time.DateOnly)},
+		Kind:         "week",
+		DoubtfulDays: 90,
+	})
+	if err != nil {
+		return ForecastSummary{}, err
+	}
+	for _, table := range tables {
+		if table.Key != "forecast" {
+			continue
+		}
+		summary := ForecastSummary{
+			OpeningCents:     centsValue(table.Totals["opening_cents"]),
+			LowestCents:      centsValue(table.Totals["lowest_committed_cents"]),
+			BreachesFloor:    boolValue(table.Totals["breaches_floor"]),
+			CollectionDelay:  intValue(table.Totals["collection_delay_days"]),
+			DoubtfulCents:    centsValue(table.Totals["doubtful_receivables_cents"]),
+			DoubtfulAfterDay: intValue(table.Totals["doubtful_after_days"]),
+		}
+		if value, ok := table.Totals["first_breach_date"].(string); ok {
+			summary.FirstBreachDate = value
+		}
+		return summary, nil
+	}
+	return ForecastSummary{}, fmt.Errorf("forecast summary table missing")
+}
+
+func centsValue(value any) ledger.Cents {
+	switch typed := value.(type) {
+	case ledger.Cents:
+		return typed
+	case int64:
+		return ledger.Cents(typed)
+	case int:
+		return ledger.Cents(typed)
+	default:
+		return 0
+	}
+}
+
+func intValue(value any) int {
+	switch typed := value.(type) {
+	case int:
+		return typed
+	case int64:
+		return int(typed)
+	default:
+		return 0
+	}
+}
+
+func boolValue(value any) bool {
+	flag, _ := value.(bool)
+	return flag
+}
+
 func forecastPeriods(today time.Time, kind string) []forecastPeriod {
 	periods := make([]forecastPeriod, 13)
 	for i := range periods {
