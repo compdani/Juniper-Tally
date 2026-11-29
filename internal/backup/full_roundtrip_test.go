@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -275,6 +276,19 @@ func fullCompany(t *testing.T) fullFixture {
 	_, err = j.PostAssetDepreciation(ctx, actor, company.Id, asset.ID, "2026-06")
 	check(t, err)
 
+	// A soft-deleted asset keeps its row (and its depreciation link) in the
+	// bundle, exactly as Laravel's SoftDeletes row survives a backup.
+	deletedAsset, err := j.SaveAsset(ctx, actor, company.Id, ledger.AssetInput{
+		Name: "Old Printer", AssetNo: "FA-DELETED", AssetAccountID: account(t, app, company.Id, "1500"),
+		AccumDepreciationAccountID: account(t, app, company.Id, "1510"), DepreciationExpenseAcctID: depExpense,
+		AcquiredDate: "2026-01-05", InServiceDate: "2026-01-05", CostCents: 50000, UsefulLifeMonths: 12,
+	})
+	check(t, err)
+	deletedRecord := findRecord(t, app, "assets", "company = {:c} && public_id = {:id}",
+		dbx.Params{"c": company.Id, "id": deletedAsset.ID})
+	deletedRecord.Set("deleted_at", time.Now().UTC())
+	check(t, app.Save(deletedRecord))
+
 	// A calculated payroll draft after the posted run from richCompany.
 	employee := findRecord(t, app, "contacts", "company = {:c} && display_name = 'Employee'", dbx.Params{"c": company.Id})
 	draft, err := j.CreateAndCalculatePayRun(ctx, actor, company.Id, ledger.PayRunInput{
@@ -379,6 +393,10 @@ func TestBackupFullFeatureRoundTripAndContinuation(t *testing.T) {
 	occurrence := findRecord(t, source.app, "ll_recurring_occurrences", "company = {:c}", dbx.Params{"c": created.ID})
 	if occurrence.GetString("schedule_id") != recurring.Id {
 		t.Fatal("recurring occurrence schedule was not remapped")
+	}
+	if findRecord(t, source.app, "assets", "company = {:c} && asset_no = 'FA-DELETED'",
+		dbx.Params{"c": created.ID}).GetString("deleted_at") == "" {
+		t.Fatal("soft-deleted asset did not round-trip")
 	}
 	if findRecord(t, source.app, "tax_returns", "company = {:c}", dbx.Params{"c": created.ID}).GetString("status") != "filed" {
 		t.Fatal("filed tax return did not round-trip")

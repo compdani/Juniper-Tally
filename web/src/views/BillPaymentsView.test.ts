@@ -32,8 +32,8 @@ function payment(overrides: Partial<BillPaymentResult> = {}): BillPaymentResult 
   }
 }
 
-function makeFake() {
-  let payments: BillPaymentResult[] = [payment()]
+function makeFake(initialPayments: BillPaymentResult[] = [payment()]) {
+  let payments = initialPayments
   const listBillPayments = vi.fn(async () => ({ items: payments }))
   const getBillPayment = vi.fn(async (_slug: string, id: number) => payments.find((row) => row.id === id) ?? payment({ id }))
   const getBillPaymentOptions = vi.fn(async () => ({
@@ -43,6 +43,7 @@ function makeFake() {
     open_bills: [
       { bill_id: 7, contact_id: 4, vendor_name: 'Paper Co', bill_no: 'BILL-7', bill_date: '2026-05-01', due_date: '2026-05-20', balance_cents: 10000, currency_code: '' },
     ],
+    credit_summary: { credit_cents: 3000, open_bills_cents: 10000, net_cents: 7000 },
     home_currency_code: 'USD',
     next_payment_no: 'PAY-000022',
   }))
@@ -78,6 +79,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purcha
       { path: '/:company/purchases/bill-payments/batch', name: 'purchases-bill-payments-batch', component: BillPaymentsView },
       { path: '/:company/purchases/bill-payments/:id', name: 'purchases-bill-payments-show', component: BillPaymentsView },
       { path: '/:company/purchases/bill-payments/:id/edit', name: 'purchases-bill-payments-edit', component: BillPaymentsView },
+      { path: '/:company/reports/contact-statement/:id', name: 'report-contact-statement', component: { template: '<div />' } },
     ],
   })
   await router.push(path)
@@ -93,14 +95,31 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purcha
 }
 
 describe('BillPaymentsView', () => {
-  it('lists payments with payee, account and amount', async () => {
-    const fake = makeFake()
+  it('lists bills and reimbursements with their type, payee, account and amount', async () => {
+    const fake = makeFake([payment(), payment({ id: 23, payment_type: 'employee_reimbursement' })])
     const { wrapper } = await mountView(fake)
     const table = wrapper.get('[data-testid="bill-payment-table"]').text()
     expect(table).toContain('PAY-000021')
     expect(table).toContain('Paper Co')
     expect(table).toContain('1000 — Chequing')
     expect(table).toContain('100.00')
+    expect(wrapper.get('thead').text()).toContain('Type')
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[3]?.text())).toEqual(['Bill', 'Reimbursement'])
+  })
+
+  it('shows the vendor available-credit panel and the AP statement link', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
+    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await wrapper.get('[data-testid="bill-payment-contact"]').trigger('change')
+    await flushPromises()
+    expect(fake.getBillPaymentOptions).toHaveBeenCalled()
+    const panel = wrapper.get('[data-testid="payment-credit-summary"]')
+    expect(panel.text()).toContain('30.00 in available credit')
+    expect(panel.text()).toContain('100.00')
+    expect(panel.text()).toContain('70.00')
+    expect(panel.get('a').text()).toBe('See AP Statement')
+    expect(panel.get('a').attributes('href')).toContain('/reports/contact-statement/4')
   })
 
   it('records and posts one payment for the selected bills', async () => {

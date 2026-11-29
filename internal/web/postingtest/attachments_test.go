@@ -163,6 +163,14 @@ func TestStaffDocumentAttachments(t *testing.T) {
 		"statement_date": "2026-05-31", "beginning_balance_cents": 0,
 		"ending_balance_cents": 0, "status": "completed",
 	})
+	asset := saveJournalRouteRecord(t, app, "assets", map[string]any{
+		"company": company.Id, "public_id": 5501, "asset_no": "FA-ATT-1",
+		"name": "Attachment asset", "acquired_date": "2026-01-01",
+		"asset_account": account.Id, "accum_depreciation_account": account.Id,
+		"depreciation_expense_account": account.Id,
+		"cost_cents":                   1000, "salvage_value_cents": 0, "useful_life_months": 12,
+		"status": "in-service", "is_active": true,
+	})
 
 	do := func(method, path string, body io.Reader, authToken string, contentType string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -325,6 +333,44 @@ func TestStaffDocumentAttachments(t *testing.T) {
 	}
 	if response := upload(pathFor("invoice", 5102), ownerToken, "later.pdf", pdf); response.Code != http.StatusNotFound {
 		t.Fatalf("soft-deleted upload = %d, want 404; body=%s", response.Code, response.Body)
+	}
+
+	// Fixed assets carry attachments under Accounting, like the Laravel asset
+	// page's AttachmentService upload/remove.
+	assetResponse := upload(pathFor("asset", 5501), accountingToken, "warranty.pdf", pdf)
+	if assetResponse.Code != http.StatusCreated {
+		t.Fatalf("upload asset attachment = %d, want 201; body=%s", assetResponse.Code, assetResponse.Body)
+	}
+	assetAttachment := items(assetResponse).Items[0]
+	if assetAttachment.DocumentType != "asset" || assetAttachment.DocumentID != 5501 {
+		t.Fatalf("asset attachment = %+v", assetAttachment)
+	}
+	if response := do(http.MethodGet, web.APIPrefix+"/companies/attachment-co/attachments/"+assetAttachment.ID+"/download", nil, documentsToken, ""); response.Code != http.StatusOK {
+		t.Fatalf("documents download asset = %d, want 200; body=%s", response.Code, response.Body)
+	}
+	if response := do(http.MethodGet, web.APIPrefix+"/companies/attachment-co/attachments/"+assetAttachment.ID+"/download", nil, employeesToken, ""); response.Code != http.StatusForbidden {
+		t.Fatalf("employees download asset = %d, want 403; body=%s", response.Code, response.Body)
+	}
+	if response := upload(pathFor("asset", 5501), employeesToken, "asset.pdf", pdf); response.Code != http.StatusForbidden {
+		t.Fatalf("employees upload asset = %d, want 403; body=%s", response.Code, response.Body)
+	}
+	if response := upload(pathFor("asset", 5501), documentsToken, "asset.pdf", pdf); response.Code != http.StatusForbidden {
+		t.Fatalf("documents upload asset = %d, want 403; body=%s", response.Code, response.Body)
+	}
+	if response := do(http.MethodGet, web.APIPrefix+"/companies/other-attachment/attachments?document_type=asset&document_id=5501", nil, ownerToken, ""); response.Code != http.StatusNotFound {
+		t.Fatalf("cross-company asset attachment = %d, want 404; body=%s", response.Code, response.Body)
+	}
+	if response := do(http.MethodDelete, web.APIPrefix+"/companies/attachment-co/attachments/"+assetAttachment.ID, nil, accountingToken, ""); response.Code != http.StatusNoContent {
+		t.Fatalf("delete asset attachment = %d, want 204; body=%s", response.Code, response.Body)
+	}
+
+	// A soft-deleted asset hides its attachments like every other document.
+	asset.Set("deleted_at", time.Now().UTC())
+	if err := app.Save(asset); err != nil {
+		t.Fatal(err)
+	}
+	if response := do(http.MethodGet, pathFor("asset", 5501), nil, accountingToken, ""); response.Code != http.StatusNotFound {
+		t.Fatalf("soft-deleted asset list = %d, want 404; body=%s", response.Code, response.Body)
 	}
 
 	// Extension allowlist, content sniffing and the 10 MB cap.

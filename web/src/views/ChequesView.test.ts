@@ -140,9 +140,14 @@ function makeFake(detail = cheque()) {
     id,
     status: action === 'post' ? 'posted' : 'voided',
   }))
+  const getChequeNumber = vi.fn(async (_slug: string, _bank: number, number: string, _chequeId?: number, suggest?: boolean) => ({
+    next_cheque_no: suggest ? '1001' : '',
+    duplicate: !suggest && (number === '1002' || number === '1003'),
+  }))
   const api = {
     listCheques,
     getCheque,
+    getChequeNumber,
     createCheque,
     updateCheque,
     deleteCheque: vi.fn(async () => undefined),
@@ -175,7 +180,7 @@ function makeFake(detail = cheque()) {
       return { kind: kind as never, items: [] }
     }),
   }
-  return { api, accounts, contacts, taxCodesApi, listCheques, getCheque, createCheque, updateCheque, runChequeAction }
+  return { api, accounts, contacts, taxCodesApi, listCheques, getCheque, getChequeNumber, createCheque, updateCheque, runChequeAction }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/cheques', locks?: EditLocksApi) {
@@ -245,6 +250,35 @@ describe('ChequesView', () => {
       new_payee_name: 'Quick Payee',
       lines: [expect.objectContaining({ new_contact_name: 'Line Vendor' })],
     }))
+  })
+
+  it('suggests the next cheque number and warns about a used one without blocking', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+
+    expect((wrapper.get('[data-testid="cheque-number"]').element as HTMLInputElement).value).toBe('1001')
+    expect(fake.getChequeNumber).toHaveBeenCalledWith('acme', 1, '', undefined, true)
+
+    await wrapper.get('[data-testid="cheque-number"]').setValue('1002')
+    await wrapper.get('[data-testid="cheque-number"]').trigger('blur')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="duplicate-cheque-warning"]').text()).toContain('Already used')
+
+    await wrapper.get('[data-testid="cheque-number"]').setValue('1004')
+    await wrapper.get('[data-testid="cheque-number"]').trigger('blur')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="duplicate-cheque-warning"]').exists()).toBe(false)
+  })
+
+  it('duplicates a cheque into a fresh draft with the source bank, payee, memo and lines', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/cheques/create?from=9')
+
+    expect(fake.getCheque).toHaveBeenCalledWith('acme', 9)
+    expect((wrapper.get('[data-testid="cheque-number"]').element as HTMLInputElement).value).toBe('1001')
+    expect((wrapper.get('[data-testid="cheque-bank"]').element as HTMLSelectElement).value).toBe('1')
+    expect((wrapper.get('[data-testid="cheque-payee-name"]').element as HTMLInputElement).value).toBe('Hydro One')
+    expect((wrapper.get('[data-testid="cheque-memo"]').element as HTMLInputElement).value).toBe('Utilities')
   })
 
   it('creates a cheque with tax and computed total', async () => {

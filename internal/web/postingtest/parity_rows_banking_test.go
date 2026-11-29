@@ -12,6 +12,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -88,6 +89,82 @@ func TestParityRowsCheques(t *testing.T) {
 			"payee_name":"X","lines":[]}`, e.bankingTok, http.StatusBadRequest)
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/cheques", "", e.ownerTok, http.StatusNotFound)
+	})
+
+	t.Run("web.cheques.form", func(t *testing.T) {
+		p := newParityEnv(t)
+		p.t = t
+		bank := p.account(1020, "1025", "Payroll Chequing", "asset", "bank", "debit")
+		createOn := func(number string) int64 {
+			t.Helper()
+			var out struct {
+				ID int64 `json:"id"`
+			}
+			p.json(http.MethodPost, base, fmt.Sprintf(`{
+				"bank_account_id":1020,"cheque_no":%q,"cheque_date":"2026-10-10","payee_name":"Paper Vendor",
+				"lines":[{"account_id":5000,"description":"Supplies","amount_cents":100}]
+			}`, number), p.bankingTok, http.StatusCreated, &out)
+			return out.ID
+		}
+		createOn("1001")
+		createOn("1002")
+		run := p.record("pay_runs", map[string]any{
+			"public_id": 9200, "company": p.company.Id, "pay_run_no": "RUN-CHEQUE-NO", "pay_frequency": "monthly",
+			"period_start": "2026-09-01", "period_end": "2026-09-30", "pay_date": "2026-09-30",
+			"status": "posted", "gross_cents": 1000, "net_cents": 1000,
+		})
+		item := p.record("pay_run_items", map[string]any{
+			"public_id": 9201, "company": p.company.Id, "pay_run": run.Id, "contact": p.employee.Id,
+		})
+		p.record("payroll_cheques", map[string]any{
+			"public_id": 9202, "company": p.company.Id, "pay_run": run.Id, "pay_run_item": item.Id,
+			"payee_contact": p.employee.Id, "bank_account": bank.Id, "cheque_no": "1003",
+			"cheque_date": "2026-09-30", "payee_name": "Pat Employee", "status": "posted", "amount_cents": 1000,
+		})
+
+		number := func(query string) (next string, duplicate bool) {
+			t.Helper()
+			var out struct {
+				Next      string `json:"next_cheque_no"`
+				Duplicate bool   `json:"duplicate"`
+			}
+			p.json(http.MethodGet, base+"/number?"+query, "", p.bankingTok, http.StatusOK, &out)
+			return out.Next, out.Duplicate
+		}
+		// The suggestion continues the latest number and steps past payroll
+		// cheques on the same chequebook.
+		if next, _ := number("bank_account_id=1020&suggest=1&number="); next != "1004" {
+			t.Fatalf("suggested cheque number = %q, want 1004", next)
+		}
+		if _, duplicate := number("bank_account_id=1020&number=1002"); !duplicate {
+			t.Fatal("used cheque number not detected")
+		}
+		if _, duplicate := number("bank_account_id=1020&number=1003"); !duplicate {
+			t.Fatal("payroll cheque number not detected")
+		}
+		if _, duplicate := number("bank_account_id=1020&number=9999"); duplicate {
+			t.Fatal("unused cheque number flagged")
+		}
+		if _, duplicate := number("bank_account_id=1010&number=1002"); duplicate {
+			t.Fatal("number on another bank account flagged")
+		}
+		// Deleted cheques keep their number spent (Laravel SoftDeletes).
+		deletedID := createOn("1004")
+		p.do(http.MethodDelete, fmt.Sprintf("%s/%d", base, deletedID), "", p.bankingTok, http.StatusNoContent)
+		if _, duplicate := number("bank_account_id=1020&number=1004"); !duplicate {
+			t.Fatal("deleted cheque number not detected")
+		}
+		if next, _ := number("bank_account_id=1020&suggest=1&number="); next != "1005" {
+			t.Fatalf("suggestion after deleting 1004 = %q, want 1005", next)
+		}
+		// The cheque being edited is not its own duplicate.
+		editedID := createOn("1006")
+		if _, duplicate := number(fmt.Sprintf("bank_account_id=1020&number=1006&cheque_id=%d", editedID)); duplicate {
+			t.Fatal("the edited cheque flagged its own number")
+		}
+		p.do(http.MethodGet, base+"/number?bank_account_id=4000&number=1001", "", p.bankingTok, http.StatusNotFound)
+		p.do(http.MethodGet, base+"/number?bank_account_id=1020&number=1001", "", p.customersTok, http.StatusForbidden)
+		p.do(http.MethodGet, p.base("other-parity")+"/cheques/number?bank_account_id=1020&number=1001", "", p.bankingTok, http.StatusNotFound)
 	})
 
 	t.Run("web.cheques.index", func(t *testing.T) {
@@ -573,7 +650,7 @@ func TestParityRowsBankingRegister(t *testing.T) {
 				RunningBalanceCents int64  `json:"running_balance_cents"`
 			} `json:"entries"`
 		}
-		e.json(http.MethodGet, e.base("parity-co")+"/accounts/1000/register", "", e.accountingTok, http.StatusOK, &register)
+		e.json(http.MethodGet, e.base("parity-co")+"/accounts/1000/register", "", e.bankingTok, http.StatusOK, &register)
 		if register.AccountID != 1000 || register.ClosingBalanceCents != 12500 || len(register.Entries) != 3 {
 			t.Fatalf("register = %+v", register)
 		}
@@ -581,13 +658,43 @@ func TestParityRowsBankingRegister(t *testing.T) {
 			register.Entries[2].RunningBalanceCents != 12500 {
 			t.Fatalf("running balances = %+v", register.Entries)
 		}
-		e.json(http.MethodGet, e.base("parity-co")+"/accounts/1000/register?from=2026-10-02&to=2026-10-09", "", e.accountingTok, http.StatusOK, &register)
+		e.json(http.MethodGet, e.base("parity-co")+"/accounts/1000/register?from=2026-10-02&to=2026-10-09", "", e.bankingTok, http.StatusOK, &register)
 		if register.OpeningBalanceCents != 10000 || register.ClosingBalanceCents != 7500 {
 			t.Fatalf("range register = %+v", register)
 		}
-		e.do(http.MethodGet, e.base("parity-co")+"/accounts/9999/register", "", e.accountingTok, http.StatusNotFound)
+		e.do(http.MethodGet, e.base("parity-co")+"/accounts/9999/register", "", e.bankingTok, http.StatusNotFound)
 		e.do(http.MethodGet, e.base("parity-co")+"/accounts/1000/register", "", e.customersTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("parity-co")+"/accounts/1000/register", "", e.accountingTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("other-parity")+"/accounts/1000/register", "", e.bankingTok, http.StatusNotFound)
 		e.do(http.MethodGet, e.base("other-parity")+"/accounts/6001/register", "", e.ownerTok, http.StatusNotFound)
+		e.do(http.MethodGet, e.base("parity-co")+"/accounts/4000/register", "", e.bankingTok, http.StatusNotFound)
+		e.do(http.MethodGet, e.base("parity-co")+"/accounts/4000/register", "", e.ownerTok, http.StatusOK)
+		member, err := e.app.FindFirstRecordByFilter("company_members", "company = {:company} && user = {:user}", dbx.Params{"company": e.company.Id, "user": e.banking.Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := member.GetStringSlice("sections")
+		member.Set("sections", []string{string(auth.SectionBanking), string(auth.SectionAccounting)})
+		if err := e.app.Save(member); err != nil {
+			t.Fatal(err)
+		}
+		e.do(http.MethodGet, e.base("parity-co")+"/accounts/4000/register", "", e.bankingTok, http.StatusOK)
+		member.Set("sections", before)
+		if err := e.app.Save(member); err != nil {
+			t.Fatal(err)
+		}
+		picker := e.base("parity-co") + "/banking/register/accounts"
+		var accounts struct {
+			Items []struct {
+				ID int64 `json:"id"`
+			} `json:"items"`
+		}
+		e.json(http.MethodGet, picker, "", e.bankingTok, http.StatusOK, &accounts)
+		if len(accounts.Items) != 2 || accounts.Items[0].ID != 1000 || accounts.Items[1].ID != 1010 {
+			t.Fatalf("register account options = %+v", accounts.Items)
+		}
+		e.do(http.MethodGet, picker, "", e.accountingTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("other-parity")+"/banking/register/accounts", "", e.bankingTok, http.StatusNotFound)
 
 	})
 }

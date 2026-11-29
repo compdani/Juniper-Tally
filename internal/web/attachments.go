@@ -76,6 +76,7 @@ type attachmentDocumentSpec struct {
 // vendor documents live under Vendors, employee reimbursements under
 // Employees, matching Laravel's AttachmentAccess.
 var attachmentDocuments = map[string]attachmentDocumentSpec{
+	"asset":               {collection: "assets", section: auth.SectionAccounting},
 	"contact":             {collection: "contacts", section: ""},
 	"invoice":             {collection: "invoices", section: auth.SectionCustomers},
 	"credit_memo":         {collection: "credit_memos", section: auth.SectionCustomers},

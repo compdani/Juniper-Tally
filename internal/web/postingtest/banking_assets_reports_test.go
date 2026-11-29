@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
@@ -171,5 +172,107 @@ func TestBankingAssetsAndStatementsRoutes(t *testing.T) {
 	auditRep, err := audit.Verify(app, company.Id)
 	if err != nil || !auditRep.OK {
 		t.Fatalf("audit = %+v, err=%v", auditRep, err)
+	}
+
+	// Archive / restore / delete: Laravel's asset page actions. Deletion is a
+	// soft delete, so the depreciation entries and journal links stay.
+	lifeAssetRes := doJSON(http.MethodPost, base+"/assets",
+		`{"asset_no":"FA-LIFE","name":"Lifecycle asset","asset_account_id":9802,"accum_depreciation_account_id":9803,"depreciation_expense_account_id":9806,"acquired_date":"2026-02-01","in_service_date":"2026-02-01","cost_cents":12000,"salvage_value_cents":0,"useful_life_months":12,"auto_depreciate":true}`,
+		token, http.StatusCreated)
+	var lifeAsset ledger.AssetResult
+	if err := json.Unmarshal(lifeAssetRes.Body.Bytes(), &lifeAsset); err != nil {
+		t.Fatal(err)
+	}
+	actor, err := policy.ResolvePrincipal(app, staff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	depreciate := func(at time.Time) {
+		t.Helper()
+		if err := service.GenerateDepreciationDrafts(context.Background(), actor, company.Id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	countDepreciation := func() int {
+		t.Helper()
+		var count int
+		if err := app.DB().NewQuery(`SELECT COUNT(*) FROM asset_depreciation_entries
+			WHERE company = {:company} AND asset = {:asset}`).
+			Bind(dbx.Params{"company": company.Id, "asset": ledgerRecord(t, app, ledger.CollectionAssets, lifeAsset.ID).Id}).
+			Row(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	archived := func() bool {
+		t.Helper()
+		var active bool
+		if err := app.DB().NewQuery(`SELECT is_active FROM assets WHERE company = {:company} AND public_id = {:id}`).
+			Bind(dbx.Params{"company": company.Id, "id": lifeAsset.ID}).Row(&active); err != nil {
+			t.Fatal(err)
+		}
+		return active
+	}
+
+	doJSON(http.MethodPost, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10)+"/actions/archive", "", token, http.StatusNoContent)
+	if archived() || countDepreciation() != 0 {
+		t.Fatalf("archived asset stayed active or depreciated (active=%v entries=%d)", archived(), countDepreciation())
+	}
+	var activeList struct {
+		Items []struct {
+			ID int64 `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(doJSON(http.MethodGet, base+"/assets?inactive=1", "", token, http.StatusOK).Body.Bytes(), &activeList); err != nil {
+		t.Fatal(err)
+	}
+	seenInactive := false
+	for _, item := range activeList.Items {
+		if item.ID == lifeAsset.ID {
+			seenInactive = true
+		}
+	}
+	if !seenInactive {
+		t.Fatalf("archived asset missing from the show-inactive list: %+v", activeList.Items)
+	}
+	// An archived asset is not part of a depreciation run.
+	depreciate(time.Date(2026, time.March, 1, 23, 0, 0, 0, time.UTC))
+	if count := countDepreciation(); count != 0 {
+		t.Fatalf("archived asset produced %d depreciation entries", count)
+	}
+
+	doJSON(http.MethodPost, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10)+"/actions/restore", "", token, http.StatusNoContent)
+	if !archived() {
+		t.Fatal("restored asset is still inactive")
+	}
+	depreciate(time.Date(2026, time.March, 1, 23, 0, 0, 0, time.UTC))
+	entriesBeforeDelete := countDepreciation()
+	if entriesBeforeDelete == 0 {
+		t.Fatal("restored asset did not depreciate")
+	}
+
+	doJSON(http.MethodDelete, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10), "", token, http.StatusNoContent)
+	doJSON(http.MethodGet, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10), "", token, http.StatusNotFound)
+	doJSON(http.MethodPost, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10)+"/actions/depreciate", `{"period":"2026-03"}`, token, http.StatusNotFound)
+	doJSON(http.MethodPost, base+"/assets/"+strconv.FormatInt(lifeAsset.ID, 10)+"/actions/restore", "", token, http.StatusNotFound)
+	record := ledgerRecord(t, app, ledger.CollectionAssets, lifeAsset.ID)
+	if record.GetString("deleted_at") == "" {
+		t.Fatal("delete was not a soft delete")
+	}
+	if count := countDepreciation(); count != entriesBeforeDelete {
+		t.Fatalf("delete removed depreciation rows: %d then %d", entriesBeforeDelete, count)
+	}
+	depreciate(time.Date(2026, time.April, 1, 23, 0, 0, 0, time.UTC))
+	if count := countDepreciation(); count != entriesBeforeDelete {
+		t.Fatalf("deleted asset depreciated: %d entries", count)
+	}
+	// The deleted row is hidden from the register even with show-inactive on.
+	if err := json.Unmarshal(doJSON(http.MethodGet, base+"/assets?inactive=1", "", token, http.StatusOK).Body.Bytes(), &activeList); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range activeList.Items {
+		if item.ID == lifeAsset.ID {
+			t.Fatalf("deleted asset still listed: %+v", activeList.Items)
+		}
 	}
 }

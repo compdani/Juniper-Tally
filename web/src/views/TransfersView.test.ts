@@ -13,7 +13,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function account(id: number, code: string, name: string): AccountSummary {
+function account(id: number, code: string, name: string, overrides: Partial<AccountSummary> = {}): AccountSummary {
   return {
     id,
     parent_id: 0,
@@ -27,6 +27,7 @@ function account(id: number, code: string, name: string): AccountSummary {
     system: false,
     balance_cents: 0,
     updated: '2026-01-01 00:00:00.000Z',
+    ...overrides,
   }
 }
 
@@ -76,7 +77,7 @@ function makeFake() {
   return { api, locks, listTransfers, createTransfer, updateTransfer, runTransferAction, acquire }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, accountRows?: AccountSummary[]) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -91,7 +92,9 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     props: {
       api: fake.api,
       locks: fake.locks,
-      accounts: { listAllAccounts: async () => [account(1, '1000', 'Chequing'), account(2, '1010', 'Savings')] },
+      accounts: {
+        listAllAccounts: async () => accountRows ?? [account(1, '1000', 'Chequing'), account(2, '1010', 'Savings')],
+      },
     },
     global: { plugins: [router, i18n] },
   })
@@ -122,6 +125,24 @@ describe('TransfersView', () => {
     await flushPromises()
     expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
     expect(fake.runTransferAction).toHaveBeenCalledWith('acme', 1, 'post', { token: 'lease', version: '1' })
+  })
+
+  it('offers opted-in liability accounts and never AR or AP', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake, [
+      account(1, '1000', 'Chequing'),
+      account(3, '2400', 'Shareholder Loan', {
+        type: 'liability', subtype: 'current_liability', normal_balance: 'credit', use_in_transfers: true,
+      }),
+      account(4, '2000', 'Accounts payable', {
+        type: 'liability', subtype: 'accounts_payable', normal_balance: 'credit', use_in_transfers: true,
+      }),
+    ])
+
+    await wrapper.get('[data-testid="new-transfer"]').trigger('click')
+    const options = wrapper.get('[data-testid="transfer-to"]').findAll('option').map((option) => option.text())
+    expect(options.some((text) => text.includes('Shareholder Loan'))).toBe(true)
+    expect(options.some((text) => text.includes('Accounts payable'))).toBe(false)
   })
 
   it('takes an edit lease before changing a draft', async () => {

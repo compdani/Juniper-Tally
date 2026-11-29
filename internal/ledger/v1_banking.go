@@ -11,6 +11,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/editlock"
 )
@@ -285,7 +286,7 @@ func (s *Service) V1DeleteCheque(ctx context.Context, actor *access.Principal, c
 			out.Voided = true
 			return nil
 		}
-		return deleteDraftBankDocument(txApp, tenant, rec, CollectionChequeLines, "cheque")
+		return softDeleteDraftCheque(txApp, tenant, rec)
 	})
 	return out, err
 }
@@ -1174,6 +1175,16 @@ func deleteOwnedLines(txApp core.App, collection, parentField, companyID, parent
 	return nil
 }
 
+// softDeleteDraftCheque mirrors Cheque::delete(): the row is soft-deleted, so
+// its number stays spent for nextChequeNumber()/duplicateChequeNoWarning().
+func softDeleteDraftCheque(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	if err := WriteObservedDeletion(txApp, tenant, rec, "cheque"); err != nil {
+		return err
+	}
+	rec.Set("deleted_at", types.NowDateTime())
+	return txApp.Save(rec)
+}
+
 func deleteDraftBankDocument(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, lineCollection, parentField string) error {
 	if err := deleteOwnedLines(txApp, lineCollection, parentField, tenant.Company.Id, rec.Id); err != nil {
 		return err
@@ -1208,7 +1219,7 @@ func postDraftDepositInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if total == 0 {
 		return 0, &V1BankingFailure{Message: "A deposit needs at least one line and a total other than zero."}
 	}
-	jLines, fx, err := buildDepositJournalLines(txApp, tenant.Company, book, bankAcc, depDate, rec.GetString("deposit_no"), total, lineRecs)
+	jLines, fx, err := buildDepositJournalLines(txApp, tenant.Company, book, bankAcc, depDate, rec.GetString("memo"), total, lineRecs)
 	if err != nil {
 		return 0, err
 	}
@@ -1318,7 +1329,7 @@ func repostDepositInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 		return err
 	}
 	total := int64(rec.GetFloat("amount_cents"))
-	jLines, fx, err := buildDepositJournalLines(txApp, tenant.Company, book, book.byID[rec.GetString("bank_account")], depDate, rec.GetString("deposit_no"), total, lineRecs)
+	jLines, fx, err := buildDepositJournalLines(txApp, tenant.Company, book, book.byID[rec.GetString("bank_account")], depDate, rec.GetString("memo"), total, lineRecs)
 	if err != nil {
 		return err
 	}
@@ -1432,7 +1443,7 @@ func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 	})
 }
 
-func buildHomeDepositJournalLines(book *accountBook, bank *core.Record, depositNo string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, error) {
+func buildHomeDepositJournalLines(book *accountBook, bank *core.Record, bankMemo string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, error) {
 	if bank == nil {
 		return nil, fmt.Errorf("%w: bank_account missing", ErrInvalidDocument)
 	}
@@ -1447,7 +1458,7 @@ func buildHomeDepositJournalLines(book *accountBook, bank *core.Record, depositN
 		account: bank,
 		debit:   debit,
 		credit:  credit,
-		memo:    "Deposit " + depositNo,
+		memo:    bankMemo,
 	}}
 	var undep *core.Record
 	for _, lr := range lineRecs {

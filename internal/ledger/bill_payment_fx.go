@@ -3,8 +3,6 @@ package ledger
 import (
 	"fmt"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
@@ -12,9 +10,6 @@ import (
 const (
 	// Idempotency operation name scoped in ll_command_results for SaveBillPayment.
 	opBillPaymentSave = "bill_payment.save"
-
-	// billPaymentMemoMaxDetail mirrors App\Support\Banking\BankLineMemo::MAX_DETAIL.
-	billPaymentMemoMaxDetail = 200
 )
 
 type billPaymentFXLineMemo struct {
@@ -309,7 +304,7 @@ func buildBillPaymentPostingPlanInTx(
 			entryMemo:      "Bill Payment " + payNo,
 			jLines: []subledgerJournalLine{
 				{account: controlAcc, debit: int64(amount), memo: "Bill Payment " + payNo, contact: paymentRec.GetString("contact")},
-				{account: paidFrom, credit: int64(amount), memo: "Bill Payment " + payNo},
+				{account: paidFrom, credit: int64(amount), memo: composeBankLineMemo("Payment", paymentRec.GetString("memo"))},
 			},
 		}, nil
 	}
@@ -350,7 +345,7 @@ func buildBillPaymentPostingPlanInTx(
 	if contactName != "" {
 		entryMemo = "Payment " + payNo + " — " + contactName
 	}
-	bankLineMemo := composeBillPaymentBankLineMemo("Payment", paymentRec.GetString("memo"))
+	bankLineMemo := composeBankLineMemo("Payment", paymentRec.GetString("memo"))
 
 	jLines := make([]subledgerJournalLine, 0, len(resolvedApps)+2)
 	fxMemos := make([]billPaymentFXLineMemo, 0, len(resolvedApps)+2)
@@ -509,34 +504,6 @@ func stampBillPaymentJournalFXInTx(txApp core.App, createdLines []*core.Record, 
 		}
 	}
 	return nil
-}
-
-// composeBankLineMemo mirrors App\Support\Banking\BankLineMemo::compose():
-// collapses whitespace to single spaces, clips detail at 200 runes with "…",
-// and returns label or "label: detail".
-func composeBillPaymentBankLineMemo(label, detail string) string {
-	var b strings.Builder
-	inSpace := false
-	for _, r := range strings.TrimSpace(detail) {
-		if unicode.IsSpace(r) {
-			if !inSpace {
-				b.WriteByte(' ')
-				inSpace = true
-			}
-			continue
-		}
-		b.WriteRune(r)
-		inSpace = false
-	}
-	flat := strings.TrimSpace(b.String())
-	if flat == "" {
-		return label
-	}
-	if utf8.RuneCountInString(flat) > billPaymentMemoMaxDetail {
-		runes := []rune(flat)
-		flat = strings.TrimRightFunc(string(runes[:billPaymentMemoMaxDetail]), unicode.IsSpace) + "…"
-	}
-	return label + ": " + flat
 }
 
 type canonicalBillPaymentSaveInput struct {

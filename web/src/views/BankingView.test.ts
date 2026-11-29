@@ -46,6 +46,7 @@ const ACCOUNTS = [
   account(1, '1000', 'Chequing', 'asset', 'bank'),
   account(4, '4000', 'Sales', 'income', 'income'),
   account(7, '6000', 'Utilities', 'expense', 'expense'),
+  account(8, '2100', 'Credit Card', 'liability', 'credit_card'),
 ]
 
 function deposit(overrides: Partial<DepositSummary> = {}): DepositSummary {
@@ -138,6 +139,7 @@ function makeFake() {
     createCheque,
     runChequeAction,
     getAccountRegister,
+    listRegisterAccounts: vi.fn(async () => ({ items: [ACCOUNTS[0]!, ACCOUNTS[3]!] })),
     listAssets: vi.fn(),
     createAsset: vi.fn(),
     depreciateAsset: vi.fn(),
@@ -355,7 +357,7 @@ describe('BankingView', () => {
     await wrapper.get('[data-testid="tab-register"]').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-testid="register-account"]').setValue('7')
+    await wrapper.get('[data-testid="register-account"]').setValue('8')
     await wrapper.get('[data-testid="register-from"]').setValue('2026-02-01')
     await wrapper.get('[data-testid="register-to"]').setValue('2026-02-28')
     await wrapper.get('form').trigger('submit')
@@ -363,7 +365,7 @@ describe('BankingView', () => {
 
     expect(fake.getAccountRegister).toHaveBeenLastCalledWith(
       'acme',
-      7,
+      8,
       '2026-02-01',
       '2026-02-28',
     )

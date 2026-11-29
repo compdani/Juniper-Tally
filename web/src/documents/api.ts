@@ -673,6 +673,7 @@ export interface BillPaymentListResponse {
 }
 
 export interface BillPaymentOptions {
+  credit_summary?: { credit_cents: number; open_bills_cents: number; net_cents: number } | null
   contacts: { id: number; record_id: string; display_name: string; account_no: string }[]
   accounts: { id: number; code: string; name: string; label: string }[]
   payment_methods: { id: number; name: string; is_cheque: boolean; is_active: boolean; updated: string }[]

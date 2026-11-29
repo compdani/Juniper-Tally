@@ -353,6 +353,14 @@ func TestParityRowsBillsIndex(t *testing.T) {
 		if len(page.Items) == 0 || page.Items[0].BillNo != "BILL-IDX-000" {
 			t.Fatalf("vendor search/sort = %+v", page.Items)
 		}
+		// The list projection carries the Vendor column's name.
+		var columns struct {
+			Items []map[string]any `json:"items"`
+		}
+		e.json(http.MethodGet, base+"?q=BILL-IDX-000", "", e.vendorsTok, http.StatusOK, &columns)
+		if len(columns.Items) != 1 || columns.Items[0]["contact_name"] != "Paper Vendor" {
+			t.Fatalf("bill vendor column = %+v", columns.Items)
+		}
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/bills", "", e.ownerTok, http.StatusNotFound)
 		// Reimbursement bills are not part of the vendor bills list.

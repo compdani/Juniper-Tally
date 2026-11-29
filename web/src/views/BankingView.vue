@@ -28,6 +28,7 @@ import {
   type DepositSummary,
   type DepositWritePayload,
   type ReportsApi,
+  type RegisterAccount,
 } from '@/reports/api'
 
 const props = defineProps<{
@@ -109,6 +110,7 @@ const chequeLines = ref<LineDraft[]>([blankLine()])
 const chequeFormError = ref('')
 const pendingChequeVoid = ref<ChequeSummary | null>(null)
 
+const registerAccounts = ref<RegisterAccount[]>([])
 const registerAccount = ref<number | null>(null)
 const registerFrom = ref(`${todayDateString().slice(0, 4)}-01-01`)
 const registerTo = ref(todayDateString())
@@ -165,7 +167,7 @@ function sourceDocumentPath(kind: string, id: number | undefined): string | null
   }
 }
 
-function accountOptionLabel(account: AccountSummary): string {
+function accountOptionLabel(account: RegisterAccount): string {
   return `${account.code} — ${account.name}`
 }
 
@@ -286,20 +288,20 @@ async function loadInitial(): Promise<void> {
   loadError.value = ''
   try {
     const [accountList, depositPage, chequePage] = await Promise.all([
-      ledger.listAllAccounts(slug.value),
+      tab.value === 'register' ? Promise.resolve([]) : ledger.listAllAccounts(slug.value),
       api.listDeposits(slug.value),
       api.listCheques(slug.value),
     ])
     accounts.value = accountList
     deposits.value = depositPage.items
     cheques.value = chequePage.items
-    registerAccount.value = registerAccount.value ?? preferredBankId()
+
   } catch (err) {
     loadError.value = describe(err)
   } finally {
     loading.value = false
-    if (tab.value === 'register' && registerAccount.value) {
-      void loadRegister()
+    if (tab.value === 'register') {
+      void openRegister()
     }
   }
 }
@@ -582,6 +584,20 @@ async function confirmVoidCheque(): Promise<void> {
   })
 }
 
+async function openRegister(): Promise<void> {
+  try {
+    const { items } = await api.listRegisterAccounts(slug.value)
+    registerAccounts.value = items
+    const requested = Number(route.query.account)
+    registerAccount.value ??= Number.isSafeInteger(requested) && requested > 0
+      ? requested
+      : items[0]?.id ?? null
+    if (registerAccount.value) await loadRegister()
+  } catch (err) {
+    registerError.value = describe(err)
+  }
+}
+
 async function loadRegister(): Promise<void> {
   registerError.value = ''
   if (!registerAccount.value) {
@@ -619,8 +635,10 @@ function selectTab(next: Tab): void {
   statusText.value = ''
   if (next === 'register') {
     if (!loading.value) {
-      void loadRegister()
+      void openRegister()
     }
+  } else if (!accounts.value.length) {
+    void loadInitial()
   }
 }
 
@@ -1290,7 +1308,7 @@ onMounted(loadInitial)
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('bankingRegisterAccountPlaceholder') }}</option>
-              <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in registerAccounts" :key="account.id" :value="account.id">
                 {{ accountOptionLabel(account) }}
               </option>
             </select>

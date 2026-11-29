@@ -33,12 +33,19 @@ export interface AccountSummary {
   currency_code?: string
   default_tax_code_id?: number
   cash_flow_activity?: string
+  use_in_transfers?: boolean
+  use_for_expenses?: boolean
+  has_activity?: boolean
   updated: string
 }
 
 export interface AccountListResponse {
   items: AccountSummary[]
   next_after: number | null
+  multicurrency_enabled?: boolean
+  currency_options?: string[]
+  home_currency_code?: string
+  today?: string
 }
 
 /**
@@ -55,6 +62,12 @@ export interface AccountSavePayload {
   active: boolean
   /** Zero clears the optional default tax code. */
   default_tax_code_id?: number
+  currency_code?: string
+  cash_flow_activity?: string
+  use_in_transfers?: boolean
+  use_for_expenses?: boolean
+  opening_balance_cents?: number
+  opening_balance_as_of?: string
 }
 
 export interface JournalSummary {

@@ -134,11 +134,12 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 				}
 				return err
 			}
-			memo := "Payroll cheque " + number + " — " + contact.GetString("display_name")
+			bankMemo := "Payroll cheque " + number
+			memo := bankMemo + " — " + contact.GetString("display_name")
 			journal, publicID, err := postSubledgerJournalInTx(app, tenant, payDate, memo, "payroll_cheque", cheque.Id,
 				[]subledgerJournalLine{
 					{account: clearing, debit: amount, memo: "Net pay", contact: contact.Id},
-					{account: bank, credit: amount, memo: memo, contact: contact.Id},
+					{account: bank, credit: amount, memo: bankMemo, contact: contact.Id},
 				}, now)
 			if err != nil {
 				return err

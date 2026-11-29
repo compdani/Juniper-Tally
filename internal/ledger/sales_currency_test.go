@@ -77,7 +77,7 @@ func TestForeignReceivablesLockRatesAndReverseRealizedFX(t *testing.T) {
 
 	seed("2026-04-15", "1.6")
 	receipt, err := svc.SaveCustomerReceipt(ctx, actor, company, ledger.CustomerReceiptInput{
-		ContactID: customerID, ReceiptDate: "2026-04-15",
+		ContactID: customerID, ReceiptDate: "2026-04-15", Memo: "Customer April",
 		DepositToAccountID: f.bankUSD.GetInt64("public_id"), AmountCents: 200,
 		Applications: []ledger.ReceiptApplicationInput{{InvoiceID: invoice.ID, AmountCents: 200}},
 	})
@@ -96,6 +96,19 @@ func TestForeignReceivablesLockRatesAndReverseRealizedFX(t *testing.T) {
 	}
 	if got := f.postedAccountNet(f.bankUSD.Id, true); got != 200 {
 		t.Fatalf("USD bank movement = %d, want 200", got)
+	}
+	receiptEntry, err := f.env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries,
+		"company = {:company} && public_id = {:public}",
+		dbx.Params{"company": company, "public": receipt.JournalEntryID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptLines, err := f.env.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": company, "entry": receiptEntry.Id, "account": f.bankUSD.Id})
+	if err != nil || len(receiptLines) != 1 || receiptLines[0].GetString("memo") != "Deposit: Customer April" {
+		t.Fatalf("customer receipt bank memo = %+v, err=%v", receiptLines, err)
 	}
 	aging, err := svc.AgingReport(ctx, actor, company, "2026-04-20", ledger.AgingReceivable)
 	if err != nil || aging.Totals.Total != 453 {
@@ -126,6 +139,20 @@ func TestForeignReceivablesLockRatesAndReverseRealizedFX(t *testing.T) {
 	})
 	if err != nil || refund.Receipt.CurrencyCode != "USD" || refund.Receipt.HomeAmountCents != -180 {
 		t.Fatalf("foreign refund = %+v, error=%v", refund, err)
+	}
+	refundEntry, err := f.env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries,
+		"company = {:company} && public_id = {:public}",
+		dbx.Params{"company": company, "public": refund.Receipt.JournalEntryID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refundLines, err := f.env.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": company, "entry": refundEntry.Id, "account": f.bankUSD.Id})
+	if err != nil || len(refundLines) != 1 ||
+		refundLines[0].GetString("memo") != "Refund: Refund of credit memo "+memo.CreditMemoNo {
+		t.Fatalf("refund receipt bank memo = %+v, err=%v", refundLines, err)
 	}
 	if got := f.postedAccountNet(gainLoss, false); got != 20 {
 		t.Fatalf("refund exchange loss = %d, want 20", got)

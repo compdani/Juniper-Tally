@@ -158,6 +158,53 @@ func (p *pagesEnv) createBill(t *testing.T, contactID int64, number, date string
 	return bill
 }
 
+// TestWebBillPaymentCreditSummaryRow covers PA-12: the pay-bills form's
+// available-credit panel is the gap between the vendor's open bills and their
+// true GL AP balance, floored at zero and omitted when there is no credit.
+func TestWebBillPaymentCreditSummaryRow(t *testing.T) {
+	p := newPagesEnv(t)
+	contactID := p.vendorA.GetInt64("public_id")
+	p.createBill(t, contactID, "PANEL-1", "2026-05-01", 10000, true)
+
+	_, data := p.do(t, http.MethodPost, p.base+"/vendor-credits", fmt.Sprintf(`{
+		"contact_id":%d,"vendor_credit_no":"VC-PANEL","vendor_credit_date":"2026-05-02",
+		"lines":[{"account_id":7003,"description":"Returned","quantity":"1","unit_price_cents":3000}]
+	}`, contactID), p.ownerTok, http.StatusCreated)
+	credit := decodeJSON[ledger.VendorCreditResult](t, data)
+	p.do(t, http.MethodPost, fmt.Sprintf("%s/vendor-credits/%d/actions/post", p.base, credit.ID), "", p.ownerTok, http.StatusOK)
+
+	type creditSummary struct {
+		CreditCents    int64 `json:"credit_cents"`
+		OpenBillsCents int64 `json:"open_bills_cents"`
+		NetCents       int64 `json:"net_cents"`
+	}
+	var options struct {
+		Credit *creditSummary `json:"credit_summary"`
+	}
+	if err := json.Unmarshal(p.doJSON(http.MethodGet,
+		fmt.Sprintf("%s/bill-payments/options?role=vendor&contact_id=%d", p.base, contactID),
+		"", p.ownerTok, http.StatusOK).Body.Bytes(), &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.Credit == nil || options.Credit.CreditCents != 3000 ||
+		options.Credit.OpenBillsCents != 10000 || options.Credit.NetCents != 7000 {
+		t.Fatalf("credit summary = %+v", options.Credit)
+	}
+
+	// A vendor with no open credit and no AP balance gets no panel.
+	var empty struct {
+		Credit *creditSummary `json:"credit_summary"`
+	}
+	if err := json.Unmarshal(p.doJSON(http.MethodGet,
+		fmt.Sprintf("%s/bill-payments/options?role=vendor&contact_id=%d", p.base, p.vendorB.GetInt64("public_id")),
+		"", p.ownerTok, http.StatusOK).Body.Bytes(), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.Credit != nil {
+		t.Fatalf("credit summary for a clean vendor = %+v", empty.Credit)
+	}
+}
+
 func (p *pagesEnv) postEntry(t *testing.T, date string, debitAcc, creditAcc int64, cents ledger.Cents, memo string) (int64, map[int64]int64) {
 	t.Helper()
 	return p.bankRecTestEnv.postEntry(p.company, date, debitAcc, creditAcc, cents, memo)
@@ -399,6 +446,7 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 			AmountCents  int64  `json:"amount_cents"`
 			Status       string `json:"status"`
 			PaymentDate  string `json:"payment_date"`
+			PaymentType  string `json:"payment_type"`
 			PaidFromName string `json:"paid_from_account_name"`
 		} `json:"items"`
 		Meta struct {
@@ -415,6 +463,7 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 			AmountCents  int64  `json:"amount_cents"`
 			Status       string `json:"status"`
 			PaymentDate  string `json:"payment_date"`
+			PaymentType  string `json:"payment_type"`
 			PaidFromName string `json:"paid_from_account_name"`
 		} `json:"items"`
 		Meta struct {
@@ -423,7 +472,8 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 		} `json:"meta"`
 	}](t, data)
 	if page.Meta.Total != 28 || len(page.Items) != 25 || page.Items[0].ContactName != "Paper Co" ||
-		page.Items[0].PaymentNo != "PAY-IDX-027" || page.Items[24].PaymentNo != "PAY-IDX-003" {
+		page.Items[0].PaymentNo != "PAY-IDX-027" || page.Items[24].PaymentNo != "PAY-IDX-003" ||
+		page.Items[0].PaymentType != "vendor" {
 		t.Fatalf("list = %d/%d first=%+v", len(page.Items), page.Meta.Total, page.Items[0])
 	}
 	_, data = p.do(t, http.MethodGet, p.base+"/bill-payments?q=PAY-IDX-027&sort=payment_no&dir=desc", "", p.ownerTok, http.StatusOK)
@@ -435,6 +485,7 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 			AmountCents  int64  `json:"amount_cents"`
 			Status       string `json:"status"`
 			PaymentDate  string `json:"payment_date"`
+			PaymentType  string `json:"payment_type"`
 			PaidFromName string `json:"paid_from_account_name"`
 		} `json:"items"`
 		Meta struct {
@@ -444,6 +495,18 @@ func TestWebBillPaymentsIndexRow(t *testing.T) {
 	}](t, data)
 	if page.Meta.Total != 1 || page.Items[0].PaymentNo != "PAY-IDX-027" || page.Items[0].Status != "posted" {
 		t.Fatalf("search = %+v", page)
+	}
+	_, data = p.do(t, http.MethodGet, p.base+"/bill-payments?q=Paper+Co", "", p.ownerTok, http.StatusOK)
+	byPayee := decodeJSON[struct {
+		Items []struct {
+			ContactName string `json:"contact_name"`
+		} `json:"items"`
+		Meta struct {
+			Total int `json:"total"`
+		} `json:"meta"`
+	}](t, data)
+	if byPayee.Meta.Total != 28 || byPayee.Items[0].ContactName != "Paper Co" {
+		t.Fatalf("payee search = %+v", byPayee)
 	}
 	// The open-bill option payload carries only the remaining supplier balance.
 	_, data = p.do(t, http.MethodGet, p.base+"/bill-payments/options?contact_id="+fmt.Sprintf("%d", p.vendorA.GetInt64("public_id")), "", p.ownerTok, http.StatusOK)
@@ -1591,7 +1654,7 @@ func TestWebTaxReturnsPaymentsShowRow(t *testing.T) {
 	record := ledgerRecord(t, p.app, ledger.CollectionTaxReturnPayments, payment.ID)
 	editor, _ := p.createStaffMember(p.company, "Payment Editor", "tax-payment-editor@example.test", auth.RoleOwner, nil)
 	token, headers := p.acquireLease(t, editor, editlock.ResourceTaxReturnPayments, record.Id)
-	update := fmt.Sprintf(`{"payment_date":"2026-05-15","direction":"outgoing","bank_account_id":7001,"net_amount_cents":700}`)
+	update := fmt.Sprintf(`{"payment_date":"2026-05-15","direction":"outgoing","bank_account_id":7001,"net_amount_cents":700,"notes":"Q2 sales tax"}`)
 	p.do(t, http.MethodPut, fmt.Sprintf("%s/tax-returns/%d/payments/%d", p.base, returned.ID, payment.ID), update, p.ownerTok, http.StatusLocked)
 	p.do(t, http.MethodPost, fmt.Sprintf("%s/tax-returns/%d/payments/%d/actions/post", p.base, returned.ID, payment.ID), `{}`, p.ownerTok, http.StatusLocked)
 	p.do(t, http.MethodDelete, fmt.Sprintf("%s/tax-returns/%d/payments/%d", p.base, returned.ID, payment.ID), "", p.ownerTok, http.StatusLocked)
@@ -1605,6 +1668,30 @@ func TestWebTaxReturnsPaymentsShowRow(t *testing.T) {
 	if posted.Status != "posted" || posted.Net != 700 || posted.JournalEntryID == nil {
 		t.Fatalf("posted payment = %+v", posted)
 	}
+	taxEntry := ledgerRecord(t, p.app, ledger.CollectionJournalEntries, *posted.JournalEntryID)
+	var taxBankLines []*core.Record
+	taxBankLines, err := p.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": p.company.Id, "entry": taxEntry.Id, "account": p.bankAccount.Id})
+	if err != nil || len(taxBankLines) != 1 || taxBankLines[0].GetString("memo") != "Tax payment: Q2 sales tax" {
+		t.Fatalf("tax payment bank memo = %+v, err=%v", taxBankLines, err)
+	}
+	// An incoming refund carries the Tax refund label and its notes.
+	_, data = p.do(t, http.MethodPost, fmt.Sprintf("%s/tax-returns/%d/payments", p.base, returned.ID), `{
+		"payment_date":"2026-05-16","direction":"incoming","bank_account_id":7001,
+		"net_amount_cents":100,"notes":"Q2 refund","post":true
+	}`, p.ownerTok, http.StatusCreated)
+	refund := decodeJSON[ledger.TaxPayment](t, data)
+	refundEntry := ledgerRecord(t, p.app, ledger.CollectionJournalEntries, *refund.JournalEntryID)
+	refundLines, err := p.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": p.company.Id, "entry": refundEntry.Id, "account": p.bankAccount.Id})
+	if err != nil || len(refundLines) != 1 || refundLines[0].GetString("memo") != "Tax refund: Q2 refund" {
+		t.Fatalf("tax refund bank memo = %+v, err=%v", refundLines, err)
+	}
+
 	// Void a posted payment: it is not deletable and needs a reason-free void.
 	p.do(t, http.MethodDelete, fmt.Sprintf("%s/tax-returns/%d/payments/%d", p.base, returned.ID, payment.ID), "", p.ownerTok, http.StatusOK)
 	_, data = p.do(t, http.MethodGet, fmt.Sprintf("%s/tax-returns/%d/payments/%d", p.base, returned.ID, payment.ID), "", p.ownerTok, http.StatusOK)
@@ -2193,10 +2280,11 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/bills/duplicate", "/bills", "/bills/options", "/bills/{id}", "/bills/{id}/print", "/bills/{id}/actions/{action}",
 		"/bill-payment-applications", "/bill-payment-applications/{id}",
 		"/assets", "/assets/source-prefill", "/assets/{id}", "/assets/depreciation-drafts", "/assets/{id}/actions/{action}",
+		"/assets/{id}/actions/archive", "/assets/{id}/actions/restore",
 		"/assets/{id}/actions/depreciate", "/assets/{id}/actions/dispose",
 		"/asset-categories", "/asset-categories/{id}",
 		"/transfers", "/transfers/{id}", "/transfers/{id}/actions/{action}",
-		"/accounts/{id}/register",
+		"/accounts/{id}/register", "/banking/register/accounts",
 		"/bank-statement-review", "/bank-statement-review/transfer-pairs",
 		"/bank-statement-lines/{id}/actions/exclude", "/bank-statement-lines/{id}/bill-suggestion",
 		"/bank-statement-lines/{id}/split", "/bank-statement-lines/actions/bulk-categorize",
@@ -2268,6 +2356,9 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		{http.MethodGet, fmt.Sprintf("/bill-payments/%d/print", payment.ID)},
 		{http.MethodGet, fmt.Sprintf("/bill-payments/%d/print-cheque", payment.ID)},
 		{http.MethodGet, fmt.Sprintf("/assets/%d", asset.ID)},
+		{http.MethodPost, fmt.Sprintf("/assets/%d/actions/archive", asset.ID)},
+		{http.MethodPost, fmt.Sprintf("/assets/%d/actions/restore", asset.ID)},
+		{http.MethodDelete, fmt.Sprintf("/assets/%d", asset.ID)},
 		{http.MethodGet, fmt.Sprintf("/asset-categories/%d", category.ID)},
 		{http.MethodGet, fmt.Sprintf("/transfers/%d", transfer.ID)},
 		{http.MethodGet, fmt.Sprintf("/tax-returns/%d", returned.ID)},

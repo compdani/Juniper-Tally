@@ -257,7 +257,7 @@ func depositBody(bank, account, amount int64, post bool) string {
 	if !post {
 		flag = "false"
 	}
-	return `{"post":` + flag + `,"bank_account_id":` + itoa(bank) + `,"deposit_date":"2026-05-20","lines":[{"account_id":` + itoa(account) + `,"description":"Owner contribution","amount_cents":` + itoa(amount) + `}]}`
+	return `{"post":` + flag + `,"bank_account_id":` + itoa(bank) + `,"deposit_date":"2026-05-20","memo":"Owner contribution","lines":[{"account_id":` + itoa(account) + `,"description":"Owner contribution","amount_cents":` + itoa(amount) + `}]}`
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -263,10 +263,106 @@ describe('ChartOfAccountsView', () => {
       parent_id: 1,
       active: false,
       default_tax_code_id: 7,
+      cash_flow_activity: '',
+      use_in_transfers: false,
+      use_for_expenses: false,
     })
     expect(wrapper.text()).toContain('Account 1200 created.')
     expect(wrapper.text()).toContain('Prepaid expenses')
     expect(wrapper.find('[data-testid="account-form"]').exists()).toBe(false)
+  })
+
+  it('offers an enabled foreign currency on Bank / Credit Card and locks it after activity', async () => {
+    const fake = makeFake([
+      account(1, '1000', 'Cash'),
+      account(2, '1200', 'EUR Operating', { subtype: 'bank', currency_code: 'EUR', has_activity: true }),
+    ])
+    fake.api.listAccounts = vi.fn(async () => ({
+      items: fake.getAccounts(),
+      next_after: null,
+      multicurrency_enabled: true,
+      currency_options: ['EUR', 'GBP'],
+      home_currency_code: 'USD',
+      today: '2026-11-29',
+    }))
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+
+    await wrapper.get('[data-testid="new-account"]').trigger('click')
+    expect(wrapper.find('[data-testid="account-currency"]').exists()).toBe(false)
+    await wrapper.get('#account-code').setValue('1300')
+    await wrapper.get('#account-name').setValue('GBP Operating')
+    await wrapper.get('#account-subtype').setValue('bank')
+    const currency = wrapper.get('[data-testid="account-currency"]')
+    expect(currency.text()).toContain('GBP')
+    expect(currency.text()).not.toContain('JPY')
+    await currency.setValue('GBP')
+    await wrapper.get('[data-testid="account-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.api.createAccount).toHaveBeenCalledWith('acme', expect.objectContaining({
+      code: '1300',
+      subtype: 'bank',
+      currency_code: 'GBP',
+    }))
+
+    // An account that already carries a journal line shows the stored code but
+    // cannot change it.
+    await wrapper.get('[data-testid="account-row-2"] [data-testid="edit-account"]').trigger('click')
+    const locked = wrapper.get('[data-testid="account-currency"]')
+    expect((locked.element as HTMLSelectElement).value).toBe('EUR')
+    expect((locked.element as HTMLSelectElement).disabled).toBe(true)
+  })
+
+  it('saves the transfer and expense opt-ins and the cash-flow override', async () => {
+    const fake = makeFake([account(1, '1000', 'Cash')])
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+
+    await wrapper.get('[data-testid="new-account"]').trigger('click')
+    await wrapper.get('#account-code').setValue('2400')
+    await wrapper.get('#account-name').setValue('Shareholder Loan')
+    await wrapper.get('#account-subtype').setValue('current_liability')
+    await wrapper.get('[data-testid="account-use-in-transfers"]').setValue(true)
+    await wrapper.get('[data-testid="account-use-for-expenses"]').setValue(true)
+    await wrapper.get('[data-testid="account-cash-flow"]').setValue('investing')
+    await wrapper.get('[data-testid="account-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.api.createAccount).toHaveBeenCalledWith('acme', expect.objectContaining({
+      code: '2400',
+      subtype: 'current_liability',
+      use_in_transfers: true,
+      use_for_expenses: true,
+      cash_flow_activity: 'investing',
+    }))
+  })
+
+  it('posts an opening balance in the same save, using company today', async () => {
+    const fake = makeFake([account(1, '1000', 'Cash')])
+    fake.api.listAccounts = vi.fn(async () => ({
+      items: fake.getAccounts(),
+      next_after: null,
+      multicurrency_enabled: false,
+      currency_options: [],
+      home_currency_code: 'USD',
+      today: '2026-11-29',
+    }))
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+
+    await wrapper.get('[data-testid="new-account"]').trigger('click')
+    await wrapper.get('#account-code').setValue('1610')
+    await wrapper.get('#account-name').setValue('Equipment')
+    await wrapper.get('#account-subtype').setValue('fixed_asset')
+    expect((wrapper.get('[data-testid="account-opening-date"]').element as HTMLInputElement).value).toBe('2026-11-29')
+    await wrapper.get('[data-testid="account-opening-balance"]').setValue('5000.00')
+    await wrapper.get('[data-testid="account-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(fake.api.createAccount).toHaveBeenCalledWith('acme', expect.objectContaining({
+      code: '1610',
+      subtype: 'fixed_asset',
+      opening_balance_cents: 500000,
+      opening_balance_as_of: '2026-11-29',
+    }))
   })
 
   it('edits an account and sends expected_updated from the loaded row', async () => {
@@ -383,13 +479,13 @@ describe('ChartOfAccountsView', () => {
     expect(panel.text()).toContain('Row 3:')
     expect(panel.text()).toContain('Unknown subtype "mystery".')
     expect(wrapper.get('[data-testid="chart-preview-table"]').text()).toContain('Chequing')
-    expect(fake.api.listAllAccounts).toHaveBeenCalledTimes(1)
+    expect(fake.api.listAccounts).toHaveBeenCalledTimes(1)
 
     await wrapper.get('[data-testid="chart-commit"]').trigger('click')
     await flushPromises()
 
     expect(fake.quickBooks.uploadChart).toHaveBeenLastCalledWith('acme', 'commit', file)
-    expect(fake.api.listAllAccounts).toHaveBeenCalledTimes(2)
+    expect(fake.api.listAccounts).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('Imported 1 account(s).')
     expect(wrapper.text()).toContain('Imported')
   })

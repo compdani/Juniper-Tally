@@ -72,6 +72,7 @@ function bill(overrides: Partial<BillSummary> = {}): BillSummary {
   return {
     id: 1,
     contact_id: 4,
+    contact_name: 'Paper Company',
     bill_type: 'vendor',
     bill_no: 'BILL-000001',
     vendor_reference: 'V-100',
@@ -240,6 +241,7 @@ describe('BillsView', () => {
     const table = wrapper.get('[data-testid="bill-table"]').text()
     expect(table).toContain('BILL-000001')
     expect(table).toContain('V-100')
+    expect(wrapper.get('[data-testid="bill-row-1"]').text()).toContain('Paper Company')
     expect(table).toContain('565.00')
     expect(wrapper.get('[data-testid="bill-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="bill-status-2"]').text()).toBe('Posted')

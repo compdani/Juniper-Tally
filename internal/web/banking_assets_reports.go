@@ -8,6 +8,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
@@ -158,9 +159,33 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 		return e.NoContent(http.StatusNoContent)
 	})
 
-	// Account Register
+	// The banking page lists only active bank and credit-card accounts.
+	r.GET(base+"/banking/register/accounts", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+		if err != nil {
+			return err
+		}
+		type registerAccount struct {
+			ID   int64  `db:"public_id" json:"id"`
+			Code string `db:"code" json:"code"`
+			Name string `db:"name" json:"name"`
+		}
+		items := make([]registerAccount, 0)
+		err = e.App.DB().NewQuery(`
+			SELECT public_id, code, name FROM accounts
+			WHERE company = {:company} AND deleted_at = '' AND is_active = 1
+			  AND subtype IN ('bank', 'credit_card')
+			ORDER BY code, public_id
+		`).Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(e.Request.Context()).All(&items)
+		if err != nil {
+			return e.InternalServerError("Couldn't load bank register accounts.", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	// Other account types need Accounting too, checked in AccountRegister.
 	r.GET(base+"/accounts/{id}/register", func(e *core.RequestEvent) error {
-		tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
 		if err != nil {
 			return err
 		}
@@ -357,6 +382,15 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 		}
 		return e.JSON(http.StatusOK, result)
 	})
+	for _, action := range []string{"archive", "restore", "delete"} {
+		method, path := http.MethodPost, base+"/assets/{id}/actions/"+action
+		if action == "delete" {
+			method, path = http.MethodDelete, base+"/assets/{id}"
+		}
+		r.Route(method, path, func(e *core.RequestEvent) error {
+			return changeAssetLifecycle(e, policy, action)
+		})
+	}
 	r.POST(base+"/assets/{id}/actions/depreciate", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
 		if err != nil {
@@ -498,4 +532,59 @@ func accountPublicID(app core.App, companyID, recordID string) int64 {
 		return 0
 	}
 	return int64(rec.GetFloat("public_id"))
+}
+
+// changeAssetLifecycle mirrors the asset detail actions. Deletion leaves the
+// depreciation records and all journal entries linked to the historical asset.
+func changeAssetLifecycle(e *core.RequestEvent, policy *access.Access, action string) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
+	if err != nil {
+		return err
+	}
+	id, err := positivePublicID(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested asset wasn't found.", nil)
+	}
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		if _, err := policy.AuthorizeSection(tx, tenant.Principal, tenant.Company.GetString("slug"), auth.SectionAccounting); err != nil {
+			return access.ToAPIError(e, err)
+		}
+		record, err := tx.FindFirstRecordByFilter(ledger.CollectionAssets,
+			"company = {:company} && public_id = {:id} && deleted_at = ''",
+			dbx.Params{"company": tenant.Company.Id, "id": id})
+		if err != nil {
+			return err
+		}
+		finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceAssets, record.Id)
+		if err != nil {
+			return err
+		}
+		if action == "delete" {
+			// Release the lease before the row is soft-deleted: the lease guard
+			// refuses a record whose deleted_at is already set.
+			if finish != nil {
+				if err := finish(tx); err != nil {
+					return err
+				}
+			}
+			record.Set("deleted_at", types.NowDateTime())
+			return tx.Save(record)
+		}
+		record.Set("is_active", action == "restore")
+		if err := tx.Save(record); err != nil {
+			return err
+		}
+		if finish != nil {
+			return finish(tx)
+		}
+		return nil
+	})
+	if err != nil {
+		var apiErr *router.ApiError
+		if errors.As(err, &apiErr) {
+			return apiErr
+		}
+		return staffActionLeaseError(e, err)
+	}
+	return e.NoContent(http.StatusNoContent)
 }

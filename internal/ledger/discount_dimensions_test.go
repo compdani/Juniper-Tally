@@ -195,6 +195,7 @@ func TestInvoiceAndBillLineDiscountsAndDimensions(t *testing.T) {
 	deposit := env.insertAccount(t, env.company, 9821200, "1200", "Checking", "asset", "bank", "debit", false)
 	receipt, err := svc.SaveSalesReceipt(ctx, env.actor, env.company.Id, ledger.SalesReceiptInput{
 		ContactID: customer.ID, ReceiptDate: "2026-05-03", DepositToAccountID: accountPublicID(deposit),
+		Memo: "Front counter",
 		Lines: []ledger.SalesReceiptLineInput{{
 			DocumentLineInput: ledger.DocumentLineInput{
 				AccountID: accountPublicID(income), Description: "Discounted sale", Quantity: "2",
@@ -208,8 +209,22 @@ func TestInvoiceAndBillLineDiscountsAndDimensions(t *testing.T) {
 	if receipt.SubtotalCents != 18000 || receipt.TotalCents != 18000 || receipt.Lines[0].LineDiscountCents != 2000 {
 		t.Fatalf("discounted sales receipt = %+v", receipt)
 	}
-	if _, err := svc.PostSalesReceipt(ctx, env.actor, env.company.Id, receipt.ID); err != nil {
+	postedReceipt, err := svc.PostSalesReceipt(ctx, env.actor, env.company.Id, receipt.ID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	receiptEntry, err := env.app.FindFirstRecordByFilter(ledger.CollectionJournalEntries,
+		"company = {:company} && public_id = {:public}",
+		dbx.Params{"company": env.company.Id, "public": postedReceipt.JournalEntryID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptLines, err := env.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": env.company.Id, "entry": receiptEntry.Id, "account": deposit.Id})
+	if err != nil || len(receiptLines) != 1 || receiptLines[0].GetString("memo") != "Deposit: Front counter" {
+		t.Fatalf("sales receipt bank memo = %+v, err=%v", receiptLines, err)
 	}
 
 	memo, err := svc.SaveCreditMemo(ctx, env.actor, env.company.Id, ledger.CreditMemoInput{

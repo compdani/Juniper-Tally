@@ -1501,14 +1501,15 @@ onMounted(loadInitial)
         <table class="w-full text-left text-sm" data-testid="bill-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('billsColNumber') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('billsColVendorRef') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('billsColDate') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColNumber') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsVendor') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColVendorRef') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('billsColDueDate') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('billsColStatus') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('billsColTotal') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('billsColPaid') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('billsColBalance') }}</th>
+              <th class="px-3 py-2 font-medium">{{ t('billsColStatus') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('billsColActions') }}</th>
             </tr>
           </thead>
@@ -1519,23 +1520,15 @@ onMounted(loadInitial)
               class="border-t border-border align-top"
               :data-testid="`bill-row-${bill.id}`"
             >
+              <td class="px-3 py-2">{{ bill.bill_date }}</td>
               <td class="px-3 py-2 font-medium">
                 <RouterLink class="text-primary hover:underline" :to="{ name: 'purchases-bills-show', params: { company: slug, id: bill.id } }">
                   {{ bill.bill_no }}
                 </RouterLink>
               </td>
+              <td class="px-3 py-2">{{ bill.contact_name }}</td>
               <td class="px-3 py-2">{{ bill.vendor_reference }}</td>
-              <td class="px-3 py-2">{{ bill.bill_date }}</td>
               <td class="px-3 py-2">{{ bill.due_date }}</td>
-              <td class="px-3 py-2">
-                <span
-                  :data-testid="`bill-status-${bill.id}`"
-                  class="rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="statusClass(bill.status)"
-                >
-                  {{ statusLabel(bill.status) }}
-                </span>
-              </td>
               <td class="px-3 py-2 text-right font-mono tabular-nums">
                 {{ formatCents(bill.total_cents) }} {{ bill.currency_code }}
               </td>
@@ -1544,6 +1537,15 @@ onMounted(loadInitial)
               </td>
               <td class="px-3 py-2 text-right font-mono tabular-nums">
                 {{ formatCents(balanceOf(bill)) }} {{ bill.currency_code }}
+              </td>
+              <td class="px-3 py-2">
+                <span
+                  :data-testid="`bill-status-${bill.id}`"
+                  class="rounded-full px-2 py-0.5 text-xs font-medium"
+                  :class="statusClass(bill.status)"
+                >
+                  {{ statusLabel(bill.status) }}
+                </span>
               </td>
               <td class="px-3 py-2">
                 <div class="flex flex-wrap gap-2">

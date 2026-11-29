@@ -3,6 +3,7 @@ package postingtest
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -253,6 +254,314 @@ func TestParityRowsAccountsIndex(t *testing.T) {
 		e.do(http.MethodGet, base, "", e.customersTok, http.StatusForbidden)
 		e.do(http.MethodGet, e.base("other-parity")+"/accounts", "", e.ownerTok, http.StatusNotFound)
 	})
+}
+
+// TestParityRowsAccountsCurrency covers PA-03: a staff form may denominate a
+// Bank / Credit Card account in an enabled foreign currency, only while
+// multi-currency is on and only until the account carries a journal line.
+func TestParityRowsAccountsCurrency(t *testing.T) {
+	e := newParityEnv(t)
+	base := e.base("parity-co") + "/accounts"
+	e.company.Set("multicurrency_enabled", true)
+	if err := e.app.Save(e.company); err != nil {
+		t.Fatal(err)
+	}
+	for _, currency := range []struct {
+		code   string
+		active bool
+	}{{"EUR", true}, {"GBP", true}, {"JPY", false}} {
+		e.record("company_currencies", map[string]any{
+			"company": e.company.Id, "currency_code": currency.code,
+			"is_home": false, "is_active": currency.active,
+		})
+	}
+	type accountResult struct {
+		ID               int64  `json:"id"`
+		Code             string `json:"code"`
+		CurrencyCode     string `json:"currency_code"`
+		CashFlowActivity string `json:"cash_flow_activity"`
+		UseInTransfers   bool   `json:"use_in_transfers"`
+		UseForExpenses   bool   `json:"use_for_expenses"`
+		BalanceCents     int64  `json:"balance_cents"`
+		Updated          string `json:"updated"`
+	}
+	create := func(body string, want int) accountResult {
+		t.Helper()
+		var out accountResult
+		e.json(http.MethodPost, base, body, e.accountingTok, want, &out)
+		return out
+	}
+
+	t.Run("web.accounts.currency", func(t *testing.T) {
+		e.t = t
+		bank := create(`{"code":"1200","name":"EUR Operating","subtype":"bank","active":true,"currency_code":"eur"}`, http.StatusCreated)
+		if bank.CurrencyCode != "EUR" {
+			t.Fatalf("bank currency = %+v", bank)
+		}
+		card := create(`{"code":"2200","name":"EUR Card","subtype":"credit_card","active":true,"currency_code":"GBP"}`, http.StatusCreated)
+		if card.CurrencyCode != "GBP" {
+			t.Fatalf("card currency = %+v", card)
+		}
+		// The currency belongs only to Bank / Credit Card accounts.
+		expense := create(`{"code":"5100","name":"Travel","subtype":"expense","active":true,"currency_code":"EUR"}`, http.StatusCreated)
+		if expense.CurrencyCode != "" {
+			t.Fatalf("expense currency = %+v", expense)
+		}
+		// The home currency and inactive/unknown currencies are refused.
+		create(`{"code":"1210","name":"Home bank","subtype":"bank","active":true,"currency_code":"USD"}`, http.StatusBadRequest)
+		create(`{"code":"1220","name":"Inactive bank","subtype":"bank","active":true,"currency_code":"JPY"}`, http.StatusBadRequest)
+		create(`{"code":"1230","name":"Unknown bank","subtype":"bank","active":true,"currency_code":"CHF"}`, http.StatusBadRequest)
+
+		// A journal line (draft or posted) fixes the currency: the update is
+		// accepted but ignored, exactly like SaveAccount::currencyEligible().
+		bankRecord := ledgerRecord(t, e.app, ledger.CollectionAccounts, bank.ID)
+		entry := e.record("journal_entries", map[string]any{
+			"public_id": 98001, "company": e.company.Id, "entry_no": "DRAFT-CURRENCY",
+			"entry_date": "2026-05-01", "revision": 1,
+		})
+		e.record("journal_lines", map[string]any{
+			"public_id": 98002, "journal_entry": entry.Id, "account": bankRecord.Id,
+			"company": e.company.Id, "debit_cents": 1000, "credit_cents": 0,
+			"entry_date": "2026-05-01", "is_posted": false,
+		})
+		record := ledgerRecord(t, e.app, ledger.CollectionAccounts, bank.ID)
+		var locked accountResult
+		e.json(http.MethodPut, fmt.Sprintf("%s/%d", base, bank.ID), fmt.Sprintf(
+			`{"code":"1200","name":"EUR Operating","subtype":"bank","active":true,"currency_code":"GBP","expected_updated":%q}`,
+			record.GetString("updated")), e.accountingTok, http.StatusOK, &locked)
+		if locked.CurrencyCode != "EUR" {
+			t.Fatalf("currency changed after activity: %+v", locked)
+		}
+		var page struct {
+			Items []struct {
+				Code        string `json:"code"`
+				Currency    string `json:"currency_code"`
+				HasActivity bool   `json:"has_activity"`
+			} `json:"items"`
+			Multicurrency bool     `json:"multicurrency_enabled"`
+			Currencies    []string `json:"currency_options"`
+			Home          string   `json:"home_currency_code"`
+			Today         string   `json:"today"`
+		}
+		e.json(http.MethodGet, base+"?q=1200", "", e.accountingTok, http.StatusOK, &page)
+		if len(page.Items) != 1 || page.Items[0].Currency != "EUR" || !page.Items[0].HasActivity {
+			t.Fatalf("locked currency row = %+v", page.Items)
+		}
+		if !page.Multicurrency || page.Home != "USD" || page.Today == "" ||
+			!slices.Contains(page.Currencies, "EUR") || !slices.Contains(page.Currencies, "GBP") ||
+			slices.Contains(page.Currencies, "USD") || slices.Contains(page.Currencies, "JPY") {
+			t.Fatalf("currency form options = %+v", page)
+		}
+	})
+
+	t.Run("web.accounts.currency.multicurrency-off", func(t *testing.T) {
+		e.t = t
+		e.company.Set("multicurrency_enabled", false)
+		if err := e.app.Save(e.company); err != nil {
+			t.Fatal(err)
+		}
+		create(`{"code":"1240","name":"No multi bank","subtype":"bank","active":true,"currency_code":"EUR"}`, http.StatusBadRequest)
+	})
+
+	// Currency is a chart-of-accounts feature: other sections and companies do not gain it.
+	e.do(http.MethodPost, base, `{"code":"1250","name":"X","subtype":"bank","active":true}`, e.reportsTok, http.StatusForbidden)
+	e.do(http.MethodPost, e.base("other-parity")+"/accounts", `{"code":"1250","name":"X","subtype":"bank","active":true}`, e.ownerTok, http.StatusNotFound)
+}
+
+// TestParityRowsAccountOptIns covers PA-04: the transfer and expense opt-in
+// switches save through the staff form, with Laravel's subtype/system filters,
+// and every picker that honours them sees the result.
+func TestParityRowsAccountOptIns(t *testing.T) {
+	e := newParityEnv(t)
+	base := e.base("parity-co") + "/accounts"
+	type accountResult struct {
+		ID             int64  `json:"id"`
+		Code           string `json:"code"`
+		UseInTransfers bool   `json:"use_in_transfers"`
+		UseForExpenses bool   `json:"use_for_expenses"`
+	}
+	create := func(body string) accountResult {
+		t.Helper()
+		var out accountResult
+		e.json(http.MethodPost, base, body, e.accountingTok, http.StatusCreated, &out)
+		return out
+	}
+
+	t.Run("web.accounts.opt-ins", func(t *testing.T) {
+		e.t = t
+		loan := create(`{"code":"2400","name":"Shareholder Loan","subtype":"current_liability","active":true,"use_in_transfers":true,"use_for_expenses":true}`)
+		if !loan.UseInTransfers || !loan.UseForExpenses {
+			t.Fatalf("loan flags = %+v", loan)
+		}
+		petty := create(`{"code":"1400","name":"Petty cash","subtype":"current_asset","active":true,"use_for_expenses":true}`)
+		if !petty.UseForExpenses {
+			t.Fatalf("petty cash flags = %+v", petty)
+		}
+		// "Use to pay expenses" only sticks on the loan-style subtypes.
+		expense := create(`{"code":"5200","name":"Office costs","subtype":"expense","active":true,"use_in_transfers":true,"use_for_expenses":true}`)
+		if expense.UseForExpenses || !expense.UseInTransfers {
+			t.Fatalf("expense flags = %+v", expense)
+		}
+		// A seeded system account never gains the expense switch.
+		ap := ledgerRecord(t, e.app, ledger.CollectionAccounts, 2000)
+		var saved accountResult
+		e.json(http.MethodPut, base+"/2000", fmt.Sprintf(
+			`{"code":"2000","name":"Accounts payable","subtype":"accounts_payable","active":true,"use_for_expenses":true,"expected_updated":%q}`,
+			ap.GetString("updated")), e.accountingTok, http.StatusOK, &saved)
+		if saved.UseForExpenses {
+			t.Fatalf("system account gained the expense switch: %+v", saved)
+		}
+
+		// The expense form's "Paid from" picker honours both opt-ins.
+		var options struct {
+			PaymentAccounts []struct {
+				ID int64 `json:"id"`
+			} `json:"payment_accounts"`
+		}
+		e.json(http.MethodGet, e.base("parity-co")+"/expenses/options", "", e.ownerTok, http.StatusOK, &options)
+		paidFrom := map[int64]bool{}
+		for _, account := range options.PaymentAccounts {
+			paidFrom[account.ID] = true
+		}
+		if !paidFrom[loan.ID] || !paidFrom[petty.ID] || paidFrom[expense.ID] {
+			t.Fatalf("expense payment sources = %+v", options.PaymentAccounts)
+		}
+
+		// Turning the switch back off removes it from the picker.
+		loanRecord := ledgerRecord(t, e.app, ledger.CollectionAccounts, loan.ID)
+		var cleared accountResult
+		e.json(http.MethodPut, fmt.Sprintf("%s/%d", base, loan.ID), fmt.Sprintf(
+			`{"code":"2400","name":"Shareholder Loan","subtype":"current_liability","active":true,"use_in_transfers":true,"use_for_expenses":false,"expected_updated":%q}`,
+			loanRecord.GetString("updated")), e.accountingTok, http.StatusOK, &cleared)
+		if cleared.UseForExpenses {
+			t.Fatalf("expense switch did not clear: %+v", cleared)
+		}
+		e.json(http.MethodGet, e.base("parity-co")+"/expenses/options", "", e.ownerTok, http.StatusOK, &options)
+		for _, account := range options.PaymentAccounts {
+			if account.ID == loan.ID {
+				t.Fatalf("cleared loan still offered as a payment source: %+v", options.PaymentAccounts)
+			}
+		}
+	})
+
+	e.do(http.MethodPost, base, `{"code":"2410","name":"X","subtype":"current_liability","active":true,"use_for_expenses":true}`, e.reportsTok, http.StatusForbidden)
+	e.do(http.MethodPost, e.base("other-parity")+"/accounts", `{"code":"2410","name":"X","subtype":"current_liability","active":true,"use_for_expenses":true}`, e.ownerTok, http.StatusNotFound)
+}
+
+// TestParityRowsAccountOpeningBalance covers PA-05: a new balance-sheet account
+// and its opening entry are one transaction, with PostAccountOpeningBalance's
+// positive-only, create-only, home-currency, eligible-subtype and lock rules.
+func TestParityRowsAccountOpeningBalance(t *testing.T) {
+	e := newParityEnv(t)
+	base := e.base("parity-co") + "/accounts"
+	type accountResult struct {
+		ID           int64  `json:"id"`
+		Code         string `json:"code"`
+		BalanceCents int64  `json:"balance_cents"`
+	}
+	type journalLine struct {
+		Debit  int64  `db:"debit_cents"`
+		Credit int64  `db:"credit_cents"`
+		Memo   string `db:"memo"`
+	}
+	create := func(body string, want int) accountResult {
+		t.Helper()
+		var out accountResult
+		e.json(http.MethodPost, base, body, e.accountingTok, want, &out)
+		return out
+	}
+	openingLines := func(accountPublicID int64) []journalLine {
+		t.Helper()
+		var rows []journalLine
+		err := e.app.DB().NewQuery(`
+			SELECT jl.debit_cents, jl.credit_cents, jl.memo
+			FROM journal_lines jl
+			JOIN journal_entries je ON je.id = jl.journal_entry AND je.company = jl.company
+			WHERE jl.company = {:company} AND je.memo = 'Opening balance'
+			  AND je.id IN (
+			    SELECT jl2.journal_entry FROM journal_lines jl2
+			    JOIN accounts a ON a.id = jl2.account AND a.company = jl2.company
+			    WHERE jl2.company = {:company} AND a.public_id = {:id}
+			  )
+			ORDER BY jl.line_order, jl.public_id`).
+			Bind(dbx.Params{"company": e.company.Id, "id": accountPublicID}).All(&rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+
+	t.Run("web.accounts.opening-balance", func(t *testing.T) {
+		e.t = t
+		// Missing Opening Balance Equity rolls the account back with it.
+		create(`{"code":"1610","name":"Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":500000,"opening_balance_as_of":"2026-01-15"}`, http.StatusBadRequest)
+		if records, err := e.app.FindRecordsByFilter(ledger.CollectionAccounts,
+			"company = {:company} && code = '1610'", "", 10, 0, dbx.Params{"company": e.company.Id}); err != nil || len(records) != 0 {
+			t.Fatalf("account created without an opening entry (err=%v, rows=%d)", err, len(records))
+		}
+		// Positive-only and an as-of date is required.
+		e.record(ledger.CollectionAccounts, map[string]any{
+			"public_id": 3900, "company": e.company.Id, "code": "3900", "name": "Opening Balance Equity",
+			"type": "equity", "subtype": "equity", "normal_balance": "credit", "is_active": true, "balance_cents": 0,
+		})
+		create(`{"code":"1611","name":"Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":-1,"opening_balance_as_of":"2026-01-15"}`, http.StatusBadRequest)
+		create(`{"code":"1612","name":"Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":500000}`, http.StatusBadRequest)
+
+		asset := create(`{"code":"1613","name":"Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":500000,"opening_balance_as_of":"2026-01-15"}`, http.StatusCreated)
+		if asset.BalanceCents != 500000 {
+			t.Fatalf("asset balance = %+v", asset)
+		}
+		journal, err := e.app.FindFirstRecordByFilter("journal_entries", "company = {:c} && memo = 'Opening balance'", dbx.Params{"c": e.company.Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if audits, err := e.app.CountRecords("ll_audit_rows", dbx.HashExp{"company": e.company.Id, "resource_id": journal.Id}); err != nil || audits != 1 {
+			t.Fatalf("opening entry audit rows = %d, %v", audits, err)
+		}
+		lines := openingLines(asset.ID)
+		if len(lines) != 2 || lines[0].Debit != 500000 || lines[0].Credit != 0 ||
+			lines[1].Debit != 0 || lines[1].Credit != 500000 || lines[1].Memo != "Opening Balance Equity" {
+			t.Fatalf("opening entry lines = %+v", lines)
+		}
+		// A credit-normal account is credited on its own side.
+		liability := create(`{"code":"2420","name":"Loan","subtype":"current_liability","active":true,"opening_balance_cents":250000,"opening_balance_as_of":"2026-01-15"}`, http.StatusCreated)
+		lines = openingLines(liability.ID)
+		if len(lines) != 2 || lines[0].Credit != 250000 || lines[0].Debit != 0 {
+			t.Fatalf("credit-normal opening entry = %+v", lines)
+		}
+		// Income/expense, AR/AP/Inventory and foreign accounts take no opening entry.
+		income := create(`{"code":"4700","name":"Other income","subtype":"income","active":true,"opening_balance_cents":1000,"opening_balance_as_of":"2026-01-15"}`, http.StatusCreated)
+		if len(openingLines(income.ID)) != 0 || income.BalanceCents != 0 {
+			t.Fatalf("income opening = %+v", income)
+		}
+		// Editing an existing account ignores the create-only fields.
+		record := ledgerRecord(t, e.app, ledger.CollectionAccounts, asset.ID)
+		var edited accountResult
+		e.json(http.MethodPut, fmt.Sprintf("%s/%d", base, asset.ID), fmt.Sprintf(
+			`{"code":"1613","name":"Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":900000,"opening_balance_as_of":"2026-01-15","expected_updated":%q}`,
+			record.GetString("updated")), e.accountingTok, http.StatusOK, &edited)
+		if edited.BalanceCents != 500000 || len(openingLines(asset.ID)) != 2 {
+			t.Fatalf("edit posted an opening balance: %+v", edited)
+		}
+
+		// A closed period refuses the whole create (and offers no override here).
+		e.company.Set("lock_date", "2026-06-30")
+		if err := e.app.Save(e.company); err != nil {
+			t.Fatal(err)
+		}
+		create(`{"code":"1614","name":"Closed Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":1000,"opening_balance_as_of":"2026-06-01"}`, http.StatusLocked)
+		if records, err := e.app.FindRecordsByFilter(ledger.CollectionAccounts,
+			"company = {:company} && code = '1614'", "", 10, 0, dbx.Params{"company": e.company.Id}); err != nil || len(records) != 0 {
+			t.Fatalf("locked opening created the account (err=%v, rows=%d)", err, len(records))
+		}
+		open := create(`{"code":"1615","name":"July Equipment","subtype":"fixed_asset","active":true,"opening_balance_cents":1000,"opening_balance_as_of":"2026-07-01"}`, http.StatusCreated)
+		if open.BalanceCents != 1000 {
+			t.Fatalf("post-lock opening = %+v", open)
+		}
+	})
+
+	e.do(http.MethodPost, base, `{"code":"1616","name":"X","subtype":"fixed_asset","active":true,"opening_balance_cents":100,"opening_balance_as_of":"2026-01-15"}`, e.reportsTok, http.StatusForbidden)
+	e.do(http.MethodPost, e.base("other-parity")+"/accounts", `{"code":"1616","name":"X","subtype":"fixed_asset","active":true,"opening_balance_cents":100,"opening_balance_as_of":"2026-01-15"}`, e.ownerTok, http.StatusNotFound)
 }
 
 func TestParityRowsPaymentTerms(t *testing.T) {

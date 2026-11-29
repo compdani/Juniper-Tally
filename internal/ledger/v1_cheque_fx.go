@@ -23,7 +23,7 @@ func buildChequeJournalLines(txApp core.App, company *core.Record, book *account
 	if bank == nil || book == nil {
 		return nil, depositFXStamp{}, fmt.Errorf("%w: bank_account missing", ErrInvalidDocument)
 	}
-	chequeNo := cheque.GetString("cheque_no")
+	bankMemo := composeBankLineMemo("Cheque "+cheque.GetString("cheque_no"), cheque.GetString("memo"))
 	legs, total, err := collectChequePostingLegs(txApp, book, lineRecs)
 	if err != nil {
 		return nil, depositFXStamp{}, err
@@ -41,12 +41,12 @@ func buildChequeJournalLines(txApp core.App, company *core.Record, book *account
 		for i, leg := range legs {
 			debits[i] = leg.foreign
 		}
-		return emitChequeJournalLines(bank, chequeNo, legs, debits, total), depositFXStamp{}, nil
+		return emitChequeJournalLines(bank, bankMemo, legs, debits, total), depositFXStamp{}, nil
 	}
 	if carryingRate != "" {
-		return buildForeignRefundChequeLines(txApp, company, book, bank, chequeDate, chequeNo, legs, total, currency, carryingRate)
+		return buildForeignRefundChequeLines(txApp, company, book, bank, chequeDate, bankMemo, legs, total, currency, carryingRate)
 	}
-	return buildForeignChequeJournalLines(txApp, company, bank, currency, chequeDate, chequeNo, legs, total)
+	return buildForeignChequeJournalLines(txApp, company, bank, currency, chequeDate, bankMemo, legs, total)
 }
 
 type chequePostingLeg struct {
@@ -107,7 +107,7 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 	return legs, total, nil
 }
 
-func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *core.Record, currency string, chequeDate DateOnly, chequeNo string, legs []chequePostingLeg, total int64) ([]subledgerJournalLine, depositFXStamp, error) {
+func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *core.Record, currency string, chequeDate DateOnly, bankMemo string, legs []chequePostingLeg, total int64) ([]subledgerJournalLine, depositFXStamp, error) {
 	if company == nil {
 		return nil, depositFXStamp{}, fmt.Errorf("%w: company missing", ErrInvalidDocument)
 	}
@@ -141,10 +141,10 @@ func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *
 		amounts = append(amounts, depositFXSide{debit: leg.foreign})
 	}
 	amounts = append(amounts, depositFXSide{credit: total})
-	return emitChequeJournalLines(bank, chequeNo, legs, homes, bankHome), depositFXStamp{currency: currency, rate: rate, amounts: amounts}, nil
+	return emitChequeJournalLines(bank, bankMemo, legs, homes, bankHome), depositFXStamp{currency: currency, rate: rate, amounts: amounts}, nil
 }
 
-func emitChequeJournalLines(bank *core.Record, chequeNo string, legs []chequePostingLeg, debits []int64, bankCredit int64) []subledgerJournalLine {
+func emitChequeJournalLines(bank *core.Record, bankMemo string, legs []chequePostingLeg, debits []int64, bankCredit int64) []subledgerJournalLine {
 	lines := make([]subledgerJournalLine, 0, len(legs)+1)
 	for i, leg := range legs {
 		lines = append(lines, subledgerJournalLine{
@@ -156,11 +156,11 @@ func emitChequeJournalLines(bank *core.Record, chequeNo string, legs []chequePos
 			location: leg.location,
 		})
 	}
-	lines = append(lines, subledgerJournalLine{account: bank, credit: bankCredit, memo: "Cheque " + chequeNo})
+	lines = append(lines, subledgerJournalLine{account: bank, credit: bankCredit, memo: bankMemo})
 	return lines
 }
 
-func buildForeignRefundChequeLines(tx core.App, company *core.Record, book *accountBook, bank *core.Record, date DateOnly, number string, legs []chequePostingLeg, amount int64, currency, carryingRate string) ([]subledgerJournalLine, depositFXStamp, error) {
+func buildForeignRefundChequeLines(tx core.App, company *core.Record, book *accountBook, bank *core.Record, date DateOnly, bankMemo string, legs []chequePostingLeg, amount int64, currency, carryingRate string) ([]subledgerJournalLine, depositFXStamp, error) {
 	ar, err := resolveReceivableControl(tx, company, book, currency)
 	if err != nil {
 		return nil, depositFXStamp{}, err
@@ -180,7 +180,7 @@ func buildForeignRefundChequeLines(tx core.App, company *core.Record, book *acco
 	if err != nil || arHome <= 0 {
 		return nil, depositFXStamp{}, fmt.Errorf("%w: invalid refund cheque carrying value", ErrInvalidDocument)
 	}
-	lines := emitChequeJournalLines(bank, number, legs, []int64{arHome}, bankHome)
+	lines := emitChequeJournalLines(bank, bankMemo, legs, []int64{arHome}, bankHome)
 	lines[0].setFX(arHome, amount, currency, carryingRate)
 	lines[1].setFX(-bankHome, -amount, currency, bankRate)
 	if difference := bankHome - arHome; difference != 0 {

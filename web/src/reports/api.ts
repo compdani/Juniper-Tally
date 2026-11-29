@@ -154,6 +154,12 @@ export interface AccountRegisterEntry {
   running_balance_cents: number
 }
 
+export interface RegisterAccount {
+  id: number
+  code: string
+  name: string
+}
+
 export interface AccountRegisterResult {
   account_id: number
   account_code: string
@@ -377,6 +383,7 @@ export interface ReportsApi {
   updateTransfer(slug: string, id: number, payload: TransferWritePayload, lease?: ActionLease): Promise<TransferSummary>
   runTransferAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<TransferSummary>
   deleteTransfer(slug: string, id: number): Promise<void>
+  listRegisterAccounts(slug: string): Promise<{ items: RegisterAccount[] }>
   getAccountRegister(
     slug: string,
     accountId: number,
@@ -389,6 +396,7 @@ export interface ReportsApi {
   getAssetSourcePrefill(slug: string, type: AssetSourceLineType, id: number): Promise<AssetSourcePrefill>
   createAsset(slug: string, payload: AssetWritePayload): Promise<AssetResult>
   updateAsset(slug: string, id: number, payload: AssetWritePayload, lease?: ActionLease): Promise<AssetResult>
+  changeAssetLifecycle(slug: string, id: number, action: 'archive' | 'restore' | 'delete'): Promise<void>
   listAssetCategories(slug: string): Promise<AssetCategoryListResponse>
   listDepreciationDrafts(slug: string): Promise<DepreciationDraftListResponse>
   depreciateAsset(slug: string, id: number, period: string, lease?: ActionLease): Promise<AssetDepreciationResult>
@@ -535,6 +543,10 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
       return request<void>(documentPath(slug, 'transfers', id), { method: 'DELETE' })
     },
 
+    listRegisterAccounts(slug) {
+      return request<{ items: RegisterAccount[] }>(documentPath(slug, 'banking/register/accounts'))
+    },
+
     getAccountRegister(slug, accountId, from, to, source = '') {
       const query = new URLSearchParams({ from, to })
       if (source) {
@@ -579,6 +591,11 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
 
     updateAsset(slug, id, payload, lease) {
       return json<AssetResult>(documentPath(slug, 'assets', id), 'PUT', payload, lease)
+    },
+
+    changeAssetLifecycle(slug, id, action) {
+      if (action === 'delete') return request<void>(documentPath(slug, 'assets', id), { method: 'DELETE' })
+      return request<void>(`${documentPath(slug, 'assets', id)}/actions/${action}`, { method: 'POST' })
     },
 
     listAssetCategories(slug) {

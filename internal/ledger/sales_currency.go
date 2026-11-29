@@ -246,7 +246,12 @@ func salesReceiptPosting(tx core.App, company *core.Record, book *accountBook, r
 		depositHome = fundingHome
 		receipt.Set("home_amount_cents", int64(depositHome))
 	}
-	bankLine := subledgerJournalLine{account: deposit, memo: memo}
+	bankLabel := "Deposit"
+	if amount < 0 {
+		bankLabel = "Refund"
+	}
+	bankMemo := composeBankLineMemo(bankLabel, receipt.GetString("memo"))
+	bankLine := subledgerJournalLine{account: deposit, memo: bankMemo}
 	bankLine.debit, bankLine.credit = max(int64(depositHome), 0), max(-int64(depositHome), 0)
 	if fundingMemo.currencyCode != "" {
 		bankLine.fx = fundingMemo
@@ -292,7 +297,7 @@ func salesReceiptPosting(tx core.App, company *core.Record, book *accountBook, r
 		lines = append(lines, leg)
 	}
 	if !foreign {
-		return receiptJournalLines(int64(amount), deposit, ar, contact, memo)
+		return receiptJournalLines(int64(amount), deposit, ar, contact, bankMemo, memo)
 	}
 	remainder := amount - applied
 	if remainder != 0 {

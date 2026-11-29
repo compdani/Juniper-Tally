@@ -60,6 +60,7 @@ func TestBankingAssetsAndFinancialStatements(t *testing.T) {
 	// 2. Repeated cheque numbers allowed (two cheques numbered "1001").
 	chq1, err := svc.SaveCheque(ctx, env.actor, env.company.Id, ledger.ChequeInput{
 		BankAccountID: 9701, PayeeName: "Supplier A", ChequeNo: "1001", ChequeDate: "2026-01-10",
+		Memo:  "Office move",
 		Lines: []ledger.BankingLineInput{{AccountID: 9709, Description: "Materials", AmountCents: 30000}},
 	})
 	if err != nil {
@@ -83,6 +84,65 @@ func TestBankingAssetsAndFinancialStatements(t *testing.T) {
 	reg, err := svc.AccountRegister(ctx, env.actor, env.company.Id, 9701, "2026-01-01", "2026-01-31", "")
 	if err != nil || len(reg.Entries) != 3 || reg.ClosingBalanceCents != 43500 {
 		t.Fatalf("register = %+v, err=%v", reg, err)
+	}
+	// BankLineMemo::forSource: the label plus the operator memo.
+	wantBankMemos := []string{"Deposit: Stripe payout", "Cheque 1001: Office move", "Cheque 1001"}
+	for i, want := range wantBankMemos {
+		if reg.Entries[i].Memo != want {
+			t.Fatalf("bank memo %d = %q, want %q (entries=%+v)", i, reg.Entries[i].Memo, want, reg.Entries)
+		}
+	}
+	// Reposts rebuild the same journal from the new document memo.
+	if _, err := svc.V1UpdateDeposit(ctx, env.actor, env.company.Id, ledger.V1DepositSaveInput{
+		DepositID: dep.ID, BankAccountID: 9701, DepositNo: dep.DepositNo, DepositDate: "2026-01-05",
+		Memo: "Stripe payout corrected",
+		Lines: []ledger.V1DepositLineInput{
+			{AccountID: 9707, Description: "Gross sales", AmountCents: 100000, AmountSet: true},
+			{AccountID: 9710, Description: "Processing fee", AmountCents: -2500, AmountSet: true},
+		},
+	}); err != nil {
+		t.Fatalf("repost deposit: %v", err)
+	}
+	if _, err := svc.V1UpdateCheque(ctx, env.actor, env.company.Id, ledger.V1ChequeSaveInput{
+		ChequeID: chq1.ID, BankAccountID: 9701, ChequeNo: "1001", ChequeDate: "2026-01-10",
+		PayeeName: "Supplier A", Memo: "Office move corrected",
+		Lines: []ledger.V1ChequeLineInput{{AccountID: 9709, Description: "Materials", AmountCents: 30000}},
+	}); err != nil {
+		t.Fatalf("repost cheque: %v", err)
+	}
+	reg, err = svc.AccountRegister(ctx, env.actor, env.company.Id, 9701, "2026-01-01", "2026-01-31", "")
+	if err != nil || len(reg.Entries) != 3 ||
+		reg.Entries[0].Memo != "Deposit: Stripe payout corrected" ||
+		reg.Entries[1].Memo != "Cheque 1001: Office move corrected" {
+		t.Fatalf("reposted bank memos = %+v, err=%v", reg.Entries, err)
+	}
+
+	// Transfers use the composed label on both legs.
+	env.insertAccount(t, env.company, 9712, "1010", "Savings", "asset", "bank", "debit", false)
+	transfer, err := svc.SaveTransfer(ctx, env.actor, env.company.Id, ledger.TransferInput{
+		TransferDate: "2026-01-20", FromAccountID: 9701, ToAccountID: 9712,
+		FromAmountCents: 1000, ToAmountCents: 1000, Memo: "Reserve move",
+	})
+	if err != nil {
+		t.Fatalf("save transfer: %v", err)
+	}
+	if _, err := svc.PostTransfer(ctx, env.actor, env.company.Id, transfer.ID); err != nil {
+		t.Fatalf("post transfer: %v", err)
+	}
+	for _, account := range []int64{9701, 9712} {
+		got, err := svc.AccountRegister(ctx, env.actor, env.company.Id, account, "2026-01-01", "2026-01-31", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, entry := range got.Entries {
+			if entry.Memo == "Transfer "+transfer.TransferNo+": Reserve move" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("transfer memo missing on account %d: %+v", account, got.Entries)
+		}
 	}
 
 	// 4. Fixed Asset: register -> idempotent monthly depreciation (2026-01: 24000/12 = 2000) -> repeat no-op -> dispose for 25000 (NBV 22000 -> gain 3000).

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/logger"
@@ -158,6 +159,16 @@ func TestPayrollRoutesCalculatePostVoidAndAuthorize(t *testing.T) {
 	}
 	if err := json.Unmarshal(issued.Body.Bytes(), &paid); err != nil || len(paid.Items) != 1 || paid.Items[0].AmountCents != run.NetCents {
 		t.Fatalf("issued payroll cheque = %+v, err=%v", paid, err)
+	}
+	payrollEntry := ledgerRecord(t, app, ledger.CollectionJournalEntries, paid.Items[0].JournalEntryID)
+	payrollBank := ledgerRecord(t, app, ledger.CollectionAccounts, 9957)
+	payrollBankLines, err := app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"company = {:company} && journal_entry = {:entry} && account = {:account}",
+		"line_order,public_id", 0, 0,
+		dbx.Params{"company": company.Id, "entry": payrollEntry.Id, "account": payrollBank.Id})
+	if err != nil || len(payrollBankLines) != 1 ||
+		payrollBankLines[0].GetString("memo") != "Payroll cheque "+strconv.FormatInt(100, 10) {
+		t.Fatalf("payroll cheque bank memo = %+v, err=%v", payrollBankLines, err)
 	}
 	detail := doJSON(http.MethodGet, runURL, "", token, http.StatusOK)
 	if err := json.Unmarshal(detail.Body.Bytes(), &run); err != nil || run.Status != "paid" {

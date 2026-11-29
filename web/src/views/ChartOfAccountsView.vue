@@ -6,6 +6,8 @@ import {
   AccountingApiError,
   accountingApi,
   formatCents,
+  parseDecimalToCents,
+  todayDateString,
   type AccountSavePayload,
   type AccountSummary,
   type AccountingApi,
@@ -80,6 +82,10 @@ watch(showInactive, () => {
 })
 
 const accounts = ref<AccountSummary[]>([])
+const multicurrency = ref(false)
+const currencyOptions = ref<string[]>([])
+const homeCurrency = ref('USD')
+const companyToday = ref(todayDateString())
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -101,6 +107,12 @@ interface AccountFormState {
   parentId: number
   active: boolean
   defaultTaxCodeId: number
+  currencyCode: string
+  cashFlowActivity: string
+  useInTransfers: boolean
+  useForExpenses: boolean
+  openingBalance: string
+  openingDate: string
 }
 
 const taxCodes = ref<TaxCodeResult[]>([])
@@ -115,6 +127,24 @@ const form = reactive<AccountFormState>({
   parentId: 0,
   active: true,
   defaultTaxCodeId: 0,
+  currencyCode: '',
+  cashFlowActivity: '',
+  useInTransfers: false,
+  useForExpenses: false,
+  openingBalance: '',
+  openingDate: '',
+
+})
+
+const formType = computed(() => ACCOUNT_SUBTYPES.find((row) => row.value === form.subtype)?.type)
+const showCurrency = computed(() => multicurrency.value && ['bank', 'credit_card'].includes(form.subtype))
+const foreignCurrency = computed(() => showCurrency.value && form.currencyCode !== '')
+const showTransfers = computed(() => !['bank', 'accounts_receivable', 'accounts_payable'].includes(form.subtype))
+const showExpenseSource = computed(() => !editing.value?.system && ['current_asset', 'current_liability', 'long_term_liability', 'other_liability'].includes(form.subtype))
+const showCashFlow = computed(() => form.subtype !== 'bank' && formType.value !== 'income' && formType.value !== 'expense')
+const openingEligible = computed(() => !editing.value && (formType.value === 'asset' || formType.value === 'liability' || formType.value === 'equity') && !['accounts_receivable', 'accounts_payable', 'inventory'].includes(form.subtype))
+watch(() => form.subtype, () => {
+  if (!showCurrency.value) form.currencyCode = ''
 })
 
 const mergeSource = ref<AccountSummary | null>(null)
@@ -311,10 +341,15 @@ async function load(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    accounts.value = await api.listAllAccounts(slug.value, {
+    const result = await api.listAccounts(slug.value, {
       q: search.value.trim() || undefined,
       inactive: showInactive.value || undefined,
     })
+    accounts.value = result.items
+    multicurrency.value = result.multicurrency_enabled ?? false
+    currencyOptions.value = result.currency_options ?? []
+    homeCurrency.value = result.home_currency_code || 'USD'
+    companyToday.value = result.today || todayDateString()
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -338,11 +373,17 @@ async function openCreate(): Promise<void> {
   editing.value = null
   form.code = ''
   form.name = ''
-  form.subtype = 'bank'
+  form.subtype = ''
   form.description = ''
   form.parentId = 0
   form.active = true
   form.defaultTaxCodeId = 0
+  form.currencyCode = ''
+  form.cashFlowActivity = ''
+  form.useInTransfers = false
+  form.useForExpenses = false
+  form.openingBalance = ''
+  form.openingDate = companyToday.value
   formError.value = ''
   errorText.value = ''
   formOpen.value = true
@@ -367,6 +408,12 @@ async function openEdit(account: AccountSummary): Promise<void> {
   form.parentId = account.parent_id
   form.active = account.active
   form.defaultTaxCodeId = account.default_tax_code_id ?? 0
+  form.currencyCode = account.currency_code ?? ''
+  form.cashFlowActivity = account.cash_flow_activity ?? ''
+  form.useInTransfers = account.use_in_transfers ?? false
+  form.useForExpenses = account.use_for_expenses ?? false
+  form.openingBalance = ''
+  form.openingDate = ''
   formError.value = ''
   errorText.value = ''
   formOpen.value = true
@@ -397,6 +444,12 @@ async function takeOverAccountLock(): Promise<void> {
   form.parentId = account.parent_id
   form.active = account.active
   form.defaultTaxCodeId = account.default_tax_code_id ?? 0
+  form.currencyCode = account.currency_code ?? ''
+  form.cashFlowActivity = account.cash_flow_activity ?? ''
+  form.useInTransfers = account.use_in_transfers ?? false
+  form.useForExpenses = account.use_for_expenses ?? false
+  form.openingBalance = ''
+  form.openingDate = ''
   formOpen.value = true
 }
 
@@ -428,6 +481,13 @@ async function submitForm(): Promise<void> {
     return
   }
 
+  const openingAmount = openingEligible.value && !foreignCurrency.value && form.openingBalance.trim()
+    ? parseDecimalToCents(form.openingBalance)
+    : undefined
+  if (openingAmount === null || (openingAmount !== undefined && (openingAmount < 0 || !form.openingDate))) {
+    formError.value = 'Enter a non-negative opening balance and choose its as-of date.'
+    return
+  }
   const payload: AccountSavePayload = {
     code: form.code.trim(),
     name: form.name.trim(),
@@ -436,6 +496,11 @@ async function submitForm(): Promise<void> {
     parent_id: form.parentId || 0,
     active: form.active,
     default_tax_code_id: form.defaultTaxCodeId || 0,
+    ...(showCurrency.value && !editing.value?.has_activity ? { currency_code: form.currencyCode } : {}),
+    ...(showCashFlow.value || editing.value?.cash_flow_activity ? { cash_flow_activity: showCashFlow.value ? form.cashFlowActivity : '' } : {}),
+    ...(showTransfers.value ? { use_in_transfers: form.useInTransfers } : {}),
+    ...(showExpenseSource.value || editing.value?.use_for_expenses ? { use_for_expenses: showExpenseSource.value && form.useForExpenses } : {}),
+    ...(openingAmount !== undefined ? { opening_balance_cents: openingAmount, opening_balance_as_of: form.openingDate } : {}),
   }
   if (editing.value) {
     payload.expected_updated = editing.value.updated
@@ -633,6 +698,44 @@ async function loadTaxCodes(): Promise<void> {
               />
             </div>
           </div>
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+            <label v-if="showCurrency" class="grid gap-1 text-sm">
+              Currency
+              <select v-model="form.currencyCode" data-testid="account-currency" :disabled="editing?.has_activity" class="rounded-md border border-border bg-card px-3 py-2">
+                <option value="">{{ homeCurrency }} (home)</option>
+                <option v-if="form.currencyCode && !currencyOptions.includes(form.currencyCode)" :value="form.currencyCode">{{ form.currencyCode }}</option>
+                <option v-for="code in currencyOptions" :key="code" :value="code">{{ code }}</option>
+              </select>
+            </label>
+            <label v-if="showCashFlow" class="grid gap-1 text-sm">
+              Cash flow activity
+              <select v-model="form.cashFlowActivity" data-testid="account-cash-flow" class="rounded-md border border-border bg-card px-3 py-2">
+                <option value="">Account subtype default</option>
+                <option value="operating">Operating Activities</option>
+                <option value="investing">Investing Activities</option>
+                <option value="financing">Financing Activities</option>
+              </select>
+            </label>
+            <template v-if="openingEligible && !foreignCurrency">
+              <label class="grid gap-1 text-sm">
+                Opening balance (optional)
+                <input v-model="form.openingBalance" data-testid="account-opening-balance" inputmode="decimal" placeholder="0.00" class="rounded-md border border-border bg-card px-3 py-2" />
+              </label>
+              <label class="grid gap-1 text-sm">
+                As of
+                <input v-model="form.openingDate" data-testid="account-opening-date" type="date" class="rounded-md border border-border bg-card px-3 py-2" />
+              </label>
+            </template>
+          </div>
+          <p v-if="openingEligible && foreignCurrency" class="mt-2 text-sm text-muted-foreground">Record a foreign-currency opening balance with a journal entry at the correct exchange rate.</p>
+          <label v-if="showTransfers" class="mt-3 flex items-center gap-2 text-sm">
+            <input v-model="form.useInTransfers" data-testid="account-use-in-transfers" type="checkbox" />
+            Include in transfers
+          </label>
+          <label v-if="showExpenseSource" class="mt-3 flex items-center gap-2 text-sm">
+            <input v-model="form.useForExpenses" data-testid="account-use-for-expenses" type="checkbox" />
+            Use to pay expenses
+          </label>
           <label class="mt-4 flex items-center gap-2 text-sm">
             <input v-model="form.active" data-testid="account-active" type="checkbox" />
             {{ t('accountsActiveLabel') }}
@@ -683,6 +786,7 @@ async function loadTaxCodes(): Promise<void> {
                 <th class="px-3 py-2 font-medium">{{ t('accountsColName') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColType') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColSubtype') }}</th>
+                <th v-if="multicurrency" class="px-3 py-2 font-medium">Currency</th>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColStatus') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('accountsColBalance') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('accountsColActions') }}</th>
@@ -712,6 +816,7 @@ async function loadTaxCodes(): Promise<void> {
                 </td>
                 <td class="px-3 py-2">{{ typeLabel(row.account.type) }}</td>
                 <td class="px-3 py-2">{{ subtypeLabel(row.account.subtype) }}</td>
+                <td v-if="multicurrency" class="px-3 py-2">{{ row.account.currency_code || homeCurrency }}</td>
                 <td class="px-3 py-2">
                   <span
                     v-if="row.account.active"

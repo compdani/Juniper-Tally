@@ -82,7 +82,11 @@ const lock = useServerEditLock({
 
 const transferAccounts = computed(() =>
   accounts.value
-    .filter((account) => account.active && (account.subtype === 'bank' || account.subtype === 'credit_card'))
+    .filter((account) => account.active && (
+      account.subtype === 'bank' ||
+      account.subtype === 'credit_card' ||
+      (account.use_in_transfers && account.subtype !== 'accounts_receivable' && account.subtype !== 'accounts_payable')
+    ))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) || a.id - b.id),
 )
 

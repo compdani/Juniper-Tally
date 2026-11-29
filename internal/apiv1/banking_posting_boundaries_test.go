@@ -23,6 +23,14 @@ func TestV1BankingForeignDepositRateAndChequeGuard(t *testing.T) {
 	if !strings.Contains(cheque.Body.String(), "No USD exchange rate is on file for this date.") {
 		t.Fatalf("cheque rejection: %s", cheque.Body.String())
 	}
+	// The API still requires the number; the staff form's suggestion is not
+	// applied to v1 (StoreChequeRequest's required rule).
+	missingNumber := a.request(http.MethodPost, chequesURL, key.Plaintext, "",
+		`{"bank_account_id":201,"cheque_date":"2026-05-20","payee_name":"Utility","lines":[{"account_id":210,"amount_cents":500}]}`,
+		http.StatusUnprocessableEntity)
+	if !strings.Contains(missingNumber.Body.String(), "The cheque no field is required.") {
+		t.Fatalf("missing cheque number: %s", missingNumber.Body.String())
+	}
 	entries, err := a.app.FindAllRecords(ledger.CollectionJournalEntries)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("rejected posting left journals = %d, error = %v", len(entries), err)
@@ -57,6 +65,38 @@ func TestV1BankingForeignDepositRateAndChequeGuard(t *testing.T) {
 		t.Fatalf("foreign deposit journal = debit %v/%v rate %q credit %v/%v",
 			lines[0].GetFloat("debit_cents"), lines[0].GetFloat("foreign_debit_cents"), lines[0].GetString("fx_rate"),
 			lines[1].GetFloat("credit_cents"), lines[1].GetFloat("foreign_credit_cents"))
+	}
+	// The foreign bank leg carries the same composed BankLineMemo.
+	foundDepositBankLeg := false
+	for _, line := range lines {
+		if line.GetString("currency_code") == "USD" && int64(line.GetFloat("debit_cents")) == 700 {
+			foundDepositBankLeg = true
+			if line.GetString("memo") != "Deposit: Owner contribution" {
+				t.Fatalf("foreign deposit bank memo = %q", line.GetString("memo"))
+			}
+		}
+	}
+	if !foundDepositBankLeg {
+		t.Fatal("foreign deposit has no USD bank leg")
+	}
+	// The foreign bank leg carries the same composed BankLineMemo.
+	foreignCheque := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, key.Plaintext, "",
+		`{"post":true,"bank_account_id":201,"cheque_no":"1002","cheque_date":"2026-05-20","payee_name":"US Supplier","memo":"USD cheque","lines":[{"account_id":210,"amount_cents":500}]}`,
+		http.StatusCreated))
+	if foreignCheque.JournalEntryID == nil {
+		t.Fatalf("foreign cheque = %+v", foreignCheque)
+	}
+	foundBankLeg := false
+	for _, line := range journalLinesByPublicID(t, a, *foreignCheque.JournalEntryID) {
+		if line.GetString("currency_code") == "USD" && int64(line.GetFloat("credit_cents")) == 700 {
+			foundBankLeg = true
+			if line.GetString("memo") != "Cheque 1002: USD cheque" {
+				t.Fatalf("foreign cheque bank memo = %q", line.GetString("memo"))
+			}
+		}
+	}
+	if !foundBankLeg {
+		t.Fatal("foreign cheque has no USD bank leg")
 	}
 }
 

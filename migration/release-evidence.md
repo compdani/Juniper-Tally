@@ -1574,3 +1574,7 @@ The check is `migration/lane-notes/parity-check-1.md`; each fix, its test and th
 ### Parity check 3 fixes: payroll, reports, insights (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-3.md`; each fix, its test and the review corrections are in `migration/lane-notes/parity-fixes-3.md`. Full checks passed on the merged code; the race run is shared with the 2A and 2B fixes and follows them. Auth change: the payroll register PDF needs the Payroll section; assigning unattributed A/R and recognizing deferred contributions need the Reports section, staff only, as in Laravel.
+
+### Parity check 2A fixes: accounts, checks, assets, bank memos (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-2.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-2a.md`. Auth change: the bank register needs Banking instead of Accounting, and other account types need both; check number suggestions need Banking; asset archive, restore, delete and attachments need Accounting.

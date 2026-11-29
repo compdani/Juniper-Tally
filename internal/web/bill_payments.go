@@ -119,18 +119,27 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 				"updated":   method.GetString("updated"),
 			})
 		}
+		var contact *core.Record
 		if rawContact := strings.TrimSpace(query.Get("contact_id")); rawContact != "" {
 			contactID, parseErr := positivePublicID(rawContact)
 			if parseErr != nil {
 				return e.BadRequestError("Choose a valid payee.", nil)
 			}
-			if _, findErr := findContactByPublicID(e.App, tenant.Company.Id, contactID); findErr != nil {
+			contact, err = findContactByPublicID(e.App, tenant.Company.Id, contactID)
+			if err != nil {
 				return e.NotFoundError("The requested payee wasn't found.", nil)
 			}
 		}
 		bills, err := openBillsForPaymentPage(e.App, tenant.Company.Id, role, query.Get("contact_id"))
 		if err != nil {
 			return e.InternalServerError("Couldn't load open bills.", err)
+		}
+		var credit *billPaymentCreditSummary
+		if contact != nil && len(bills) > 0 {
+			credit, err = loadBillPaymentCreditSummary(e, tenant.Company.Id, contact.Id, bills)
+			if err != nil {
+				return e.InternalServerError("Couldn't load available credit.", err)
+			}
 		}
 		home := strings.ToUpper(strings.TrimSpace(tenant.Company.GetString("currency_code")))
 		if home == "" {
@@ -145,6 +154,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 			"accounts":           accountItems,
 			"payment_methods":    methodItems,
 			"open_bills":         bills,
+			"credit_summary":     credit,
 			"home_currency_code": home,
 			"next_payment_no":    fmt.Sprintf("PAY-%06d", nextPayment),
 		})
@@ -260,6 +270,39 @@ func findContactByPublicID(app core.App, companyID string, id int64) (*core.Reco
 	return app.FindFirstRecordByFilter(ledger.CollectionContacts,
 		"company = {:company} && public_id = {:id} && deleted_at = ''",
 		dbx.Params{"company": companyID, "id": id})
+}
+
+type billPaymentCreditSummary struct {
+	CreditCents    int64 `json:"credit_cents"`
+	OpenBillsCents int64 `json:"open_bills_cents"`
+	NetCents       int64 `json:"net_cents"`
+}
+
+func loadBillPaymentCreditSummary(e *core.RequestEvent, companyID, contactID string, bills []map[string]any) (*billPaymentCreditSummary, error) {
+	var ap int64
+	err := e.App.DB().NewQuery(`
+		SELECT COALESCE(SUM(jl.credit_cents - jl.debit_cents), 0)
+		FROM journal_lines jl
+		JOIN journal_entries je ON je.id = jl.journal_entry AND je.company = jl.company
+		JOIN accounts a ON a.id = jl.account AND a.company = jl.company
+		WHERE jl.company = {:company} AND jl.contact = {:contact}
+		  AND je.is_posted = 1 AND a.subtype = 'accounts_payable' AND a.deleted_at = ''
+	`).Bind(dbx.Params{"company": companyID, "contact": contactID}).WithContext(e.Request.Context()).Row(&ap)
+	if err != nil {
+		return nil, err
+	}
+	var open ledger.Cents
+	for _, bill := range bills {
+		open, err = open.Add(ledger.Cents(bill["balance_cents"].(int64)))
+		if err != nil {
+			return nil, err
+		}
+	}
+	net := max(int64(0), ap)
+	if int64(open) <= net {
+		return nil, nil
+	}
+	return &billPaymentCreditSummary{CreditCents: int64(open) - net, OpenBillsCents: int64(open), NetCents: net}, nil
 }
 
 func findCompanyPayment(app core.App, companyID string, id int64) (*core.Record, error) {

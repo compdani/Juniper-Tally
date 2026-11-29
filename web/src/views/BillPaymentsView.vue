@@ -93,6 +93,10 @@ const formMemo = ref('')
 const formError = ref('')
 const applyAmounts = ref<Record<number, string>>({})
 const editing = ref<BillPaymentResult | null>(null)
+const creditSummary = computed(() => formContact.value === optionsContact.value ? options.value?.credit_summary : null)
+const optionsContact = ref<number | undefined>()
+const creditPayee = computed(() => contactRole.value === 'employee' ? 'employee' : 'vendor')
+let optionsRequest = 0
 
 const batchDate = ref(todayDateString())
 const batchAccount = ref<number | null>(null)
@@ -202,10 +206,14 @@ function fillForm(payment: BillPaymentResult): void {
 }
 
 async function loadOptions(contactId?: number): Promise<void> {
-  options.value = await api.getBillPaymentOptions(slug.value, {
+  const request = ++optionsRequest
+  const next = await api.getBillPaymentOptions(slug.value, {
     role: contactRole.value,
     ...(contactId ? { contactId } : {}),
   })
+  if (request !== optionsRequest) return
+  options.value = next
+  optionsContact.value = contactId
   if (!formNumber.value) formNumber.value = options.value.next_payment_no
   if (!formAccount.value) formAccount.value = options.value.accounts[0]?.id ?? null
   if (!batchAccount.value) batchAccount.value = options.value.accounts[0]?.id ?? null
@@ -233,8 +241,8 @@ async function loadInitial(): Promise<void> {
         const record = await api.getBillPayment(slug.value, id)
         detail.value = record
         if (isForm.value) {
-          await loadOptions(record.contact_id)
           fillForm(record)
+          await loadOptions(record.contact_id)
         }
       } else if (isForm.value) {
         resetForm()
@@ -457,6 +465,7 @@ onMounted(loadInitial)
               <th class="px-3 py-2">{{ t('billPaymentsDate') }}</th>
               <th class="px-3 py-2">{{ t('billPaymentsNumber') }}</th>
               <th class="px-3 py-2">{{ t('billPaymentsPayee') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsType') }}</th>
               <th class="px-3 py-2">{{ t('billPaymentsPaidFrom') }}</th>
               <th class="px-3 py-2 text-right">{{ t('billPaymentsAmount') }}</th>
               <th class="px-3 py-2">{{ t('billPaymentsStatus') }}</th>
@@ -464,7 +473,7 @@ onMounted(loadInitial)
           </thead>
           <tbody>
             <tr v-if="!payments.length">
-              <td colspan="6" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsEmpty') }}</td>
+              <td colspan="7" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsEmpty') }}</td>
             </tr>
             <tr v-for="payment in payments" :key="payment.id" class="border-t border-border">
               <td class="px-3 py-2">{{ payment.payment_date }}</td>
@@ -477,6 +486,7 @@ onMounted(loadInitial)
                 </RouterLink>
               </td>
               <td class="px-3 py-2">{{ payment.contact_name || payment.contact_id }}</td>
+              <td class="px-3 py-2">{{ payment.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</td>
               <td class="px-3 py-2">{{ payment.paid_from_account_name || payment.paid_from_account_id }}</td>
               <td class="px-3 py-2 text-right font-mono">{{ formatCents(payment.amount_cents) }}</td>
               <td class="px-3 py-2">{{ statusLabel(payment.status) }}</td>
@@ -583,6 +593,22 @@ onMounted(loadInitial)
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
           />
         </label>
+      </div>
+
+      <div v-if="creditSummary && formContact" class="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100" data-testid="payment-credit-summary">
+        <p class="font-medium">
+          This {{ creditPayee }} has {{ formatCents(creditSummary.credit_cents) }} in available credit.
+          <RouterLink
+            :to="{ name: 'report-contact-statement', params: { company: slug, id: String(formContact) }, query: { kind: 'ap' } }"
+            class="underline"
+          >See AP Statement</RouterLink>
+        </p>
+        <p class="mt-1 text-sm">Credits reduce the {{ creditPayee }}’s overall balance. Individual bills can still show their full amount.</p>
+        <dl class="mt-2 grid grid-cols-3 gap-3 text-sm tabular-nums">
+          <div><dt>Open bills</dt><dd>{{ formatCents(creditSummary.open_bills_cents) }}</dd></div>
+          <div><dt>Available credit</dt><dd>({{ formatCents(creditSummary.credit_cents) }})</dd></div>
+          <div><dt>Net balance</dt><dd>{{ formatCents(creditSummary.net_cents) }}</dd></div>
+        </dl>
       </div>
 
       <div class="mt-5 overflow-x-auto rounded-lg border border-border">

@@ -42,13 +42,14 @@ type depositFXLeg struct {
 
 // buildDepositJournalLines converts a foreign-bank deposit at the stored rate
 // for depositDate and leaves a home-currency deposit on the legacy 1:1 path.
-func buildDepositJournalLines(txApp core.App, company *core.Record, book *accountBook, bank *core.Record, depositDate DateOnly, depositNo string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, depositFXStamp, error) {
+func buildDepositJournalLines(txApp core.App, company *core.Record, book *accountBook, bank *core.Record, depositDate DateOnly, detail string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, depositFXStamp, error) {
+	bankMemo := composeBankLineMemo("Deposit", detail)
 	currency, foreign := depositBankCurrency(company, bank)
 	if !foreign {
-		lines, err := buildHomeDepositJournalLines(book, bank, depositNo, total, lineRecs)
+		lines, err := buildHomeDepositJournalLines(book, bank, bankMemo, total, lineRecs)
 		return lines, depositFXStamp{}, err
 	}
-	lines, stamp, err := buildForeignDepositJournalLines(txApp, company, book, bank, currency, depositDate, depositNo, total, lineRecs)
+	lines, stamp, err := buildForeignDepositJournalLines(txApp, company, book, bank, currency, depositDate, bankMemo, total, lineRecs)
 	return lines, stamp, err
 }
 
@@ -64,7 +65,7 @@ func depositBankCurrency(company, bank *core.Record) (string, bool) {
 	return code, true
 }
 
-func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book *accountBook, bank *core.Record, currency string, depositDate DateOnly, depositNo string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, depositFXStamp, error) {
+func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book *accountBook, bank *core.Record, currency string, depositDate DateOnly, bankMemo string, total int64, lineRecs []*core.Record) ([]subledgerJournalLine, depositFXStamp, error) {
 	if bank == nil {
 		return nil, depositFXStamp{}, fmt.Errorf("%w: bank_account missing", ErrInvalidDocument)
 	}
@@ -137,7 +138,7 @@ func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book 
 		account: bank,
 		debit:   bankDebit,
 		credit:  bankCredit,
-		memo:    "Deposit " + depositNo,
+		memo:    bankMemo,
 	})
 	amounts = append(amounts, depositFXSide{debit: foreignBankDebit, credit: foreignBankCredit})
 	for _, leg := range legs {

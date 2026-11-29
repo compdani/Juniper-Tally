@@ -202,6 +202,7 @@ export interface BankingListResponse<T> {
 
 export interface BankingApi {
   listCheques(slug: string, options?: { search?: string; status?: string; page?: number; per_page?: number }): Promise<BankingListResponse<ChequeSummary>>
+  getChequeNumber(slug: string, bankAccountId: number, number: string, chequeId?: number, suggest?: boolean): Promise<{ next_cheque_no: string; duplicate: boolean }>
   getCheque(slug: string, id: number): Promise<ChequeDetail>
   createCheque(slug: string, payload: ChequeWritePayload): Promise<ChequeDetail>
   updateCheque(slug: string, id: number, payload: ChequeWritePayload, lease?: LeaseCredentials): Promise<ChequeDetail>
@@ -304,6 +305,12 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
   return {
     listCheques(slug, options = {}) {
       return request<BankingListResponse<ChequeSummary>>(`${company(slug, 'cheques')}${listQuery(options)}`)
+    },
+    getChequeNumber(slug, bankAccountId, number, chequeId, suggest) {
+      const query = new URLSearchParams({ bank_account_id: String(bankAccountId), number })
+      if (chequeId) query.set('cheque_id', String(chequeId))
+      if (suggest) query.set('suggest', '1')
+      return request<{ next_cheque_no: string; duplicate: boolean }>(`${company(slug, 'cheques')}/number?${query}`)
     },
     getCheque(slug, id) {
       return request<ChequeDetail>(one(slug, 'cheques', id))

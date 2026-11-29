@@ -129,6 +129,8 @@ const listMeta = ref<{ page: number; per_page: number; total: number; total_page
 
 const formBank = ref<number | null>(null)
 const formNumber = ref('')
+const duplicateNumber = ref(false)
+let numberRequest = 0
 const formDate = ref(todayDateString())
 const formPayeeContact = ref<number | null>(null)
 const formNewPayee = ref('')
@@ -342,6 +344,17 @@ async function loadRoute(): Promise<void> {
     try {
       await loadDirectory()
       resetForm()
+      const from = Number(route.query.from)
+      if (Number.isSafeInteger(from) && from > 0) {
+        try {
+          populateForm(await api.getCheque(slug.value, from))
+          formDate.value = todayDateString()
+          formNumber.value = ''
+        } catch (err) {
+          if (!(err instanceof BankingApiError) || err.status !== 404) throw err
+        }
+      }
+      await checkChequeNumber(true)
     } catch (err) {
       loadError.value = describe(err)
     }
@@ -363,6 +376,7 @@ async function loadRoute(): Promise<void> {
           errorText.value = t('chequesActionFailed')
         } else {
           populateForm(detail)
+          await checkChequeNumber()
           await lock.begin(slug.value, 'cheques', detail.record_id)
         }
       }
@@ -383,6 +397,29 @@ async function loadRoute(): Promise<void> {
 
 watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })
 
+async function checkChequeNumber(suggest = false): Promise<void> {
+  const request = ++numberRequest
+  const bank = formBank.value
+  const number = formNumber.value
+  duplicateNumber.value = false
+  if (!bank) {
+    if (suggest) formNumber.value = '1001'
+    return
+  }
+  if (!suggest && number.trim() === '') return
+  try {
+    const options = await api.getChequeNumber(slug.value, bank, number, isEdit.value ? routeID.value : undefined, suggest)
+    if (request !== numberRequest || formBank.value !== bank || formNumber.value !== number) return
+    if (suggest && options.next_cheque_no) {
+      formNumber.value = options.next_cheque_no
+    } else {
+      duplicateNumber.value = options.duplicate
+    }
+  } catch (err) {
+    if (request === numberRequest) errorText.value = describe(err)
+  }
+}
+
 async function uploadPendingChequeAttachments(id: number): Promise<void> {
   if (!pendingAttachments.value.length) {
     return
@@ -400,6 +437,7 @@ function resetForm(): void {
   formNumber.value = ''
   formDate.value = todayDateString()
   formPayeeContact.value = null
+  formNewPayee.value = ''
   formPayeeName.value = ''
   formPayeeLine1.value = ''
   formPayeeLine2.value = ''
@@ -717,6 +755,9 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <td class="px-4 py-2 font-mono">
                 <RouterLink v-if="cheque.type === 'payroll'" :to="{ name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id ?? 0) } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
                 <RouterLink v-else :to="{ name: 'cheques-show', params: { company: slug, id: cheque.id } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
+                <RouterLink v-if="cheque.type !== 'payroll'" :to="{ name: 'cheques-create', params: { company: slug }, query: { from: cheque.id } }" class="ml-2 underline">
+                  Duplicate
+                </RouterLink>
                 <span v-if="cheque.type === 'payroll'" class="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('chequesPayrollBadge') }}</span>
               </td>
               <td class="px-4 py-2">{{ cheque.payee_name }}</td>
@@ -749,14 +790,17 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesBankAccount') }}</span>
-              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-bank">
+              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-bank" @change="checkChequeNumber(isCreate)">
                 <option :value="null">{{ t('chequesBankPlaceholder') }}</option>
                 <option v-for="account in bankOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
               </select>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesNumber') }}</span>
-              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-number">
+              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-number" @input="duplicateNumber = false" @blur="checkChequeNumber()">
+              <span v-if="duplicateNumber" class="mt-1 block text-sm text-amber-700 dark:text-amber-300" data-testid="duplicate-cheque-warning">
+                Already used on this account. Fine for DD / EFT / e-transfer. Check it if this is a paper check.
+              </span>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesDate') }}</span>
@@ -946,6 +990,9 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
       <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="cheque-show-status">{{ statusLabel(current.status) }}</span>
         <DocumentPrintButton :company="slug" :path="`cheques/${current.id}/print`" :label="t('chequesPrint')" />
+        <RouterLink v-if="current" :to="{ name: 'cheques-create', params: { company: slug }, query: { from: current.id } }" class="rounded-md border border-border px-3 py-2 text-sm">
+          Duplicate
+        </RouterLink>
         <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'cheques-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cheque-edit">{{ t('chequesEdit') }}</RouterLink>
         <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="cheque-post" @click="runAction('post')">{{ t('chequesPost') }}</button>
         <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="cheque-void" @click="runAction('void')">{{ t('chequesVoid') }}</button>

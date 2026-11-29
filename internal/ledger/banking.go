@@ -479,11 +479,10 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		}
 		chqNo := strings.TrimSpace(input.ChequeNo)
 		if chqNo == "" {
-			seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":cheque_no")
+			chqNo, err = NextChequeNumber(txApp, tenant.Company.Id, bankAcc.Id)
 			if err != nil {
 				return err
 			}
-			chqNo = fmt.Sprintf("CHQ-%06d", seq)
 		}
 		rec := core.NewRecord(col)
 		rec.Set("public_id", pubID)
@@ -687,7 +686,10 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 
 	var out AccountRegisterResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, access.CompanyAuthOptions{
+			AllowedAudiences: []access.ActorKind{access.ActorStaff},
+			AllSections:      []auth.Section{auth.SectionBanking},
+		})
 		if err != nil {
 			return err
 		}
@@ -696,6 +698,12 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			return err
 		}
 		if acc == nil {
+			return ErrAccountNotFound
+		}
+		// Banking alone reaches only bank and credit-card accounts. Laravel opens
+		// any account here, which would show payroll and equity balances.
+		if subtype := acc.GetString("subtype"); subtype != "bank" && subtype != "credit_card" &&
+			!tenant.Principal.CanAccessSection(auth.SectionAccounting) {
 			return ErrAccountNotFound
 		}
 		isCreditNormal := acc.GetString("normal_balance") == normalBalanceCredit

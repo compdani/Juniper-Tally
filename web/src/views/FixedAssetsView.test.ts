@@ -113,6 +113,7 @@ function makeFake() {
     listDepreciationDrafts: vi.fn(async () => ({ items: [] })),
     depreciateAsset,
     disposeAsset,
+    changeAssetLifecycle: vi.fn(async () => undefined),
     getProfitAndLoss: vi.fn(),
     getBalanceSheet: vi.fn(),
   } as unknown as ReportsApi
@@ -122,7 +123,7 @@ function makeFake() {
   return { api, accounts, listAssets, createAsset, depreciateAsset, disposeAsset }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/accounting/assets') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -134,7 +135,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
-  await router.push('/acme/accounting/assets')
+  await router.push(path)
   await router.isReady()
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
@@ -144,7 +145,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
   })
   await flushPromises()
   await flushPromises()
-  return { wrapper }
+  return { wrapper, router }
 }
 
 describe('FixedAssetsView', () => {
@@ -258,6 +259,37 @@ describe('FixedAssetsView', () => {
 
     expect(wrapper.get('[role="status"]').text()).toContain('2026-06')
     expect(wrapper.get('[role="status"]').text()).toContain('already')
+  })
+
+  it('archives, restores and soft-deletes from the asset detail', async () => {
+    const fake = makeFake()
+    const { wrapper, router } = await mountView(fake, '/acme/accounting/assets/11')
+    await flushPromises()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="archive-asset"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.changeAssetLifecycle).toHaveBeenCalledWith('acme', 11, 'archive')
+
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    await wrapper.get('[data-testid="delete-asset"]').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(fake.api.changeAssetLifecycle).toHaveBeenLastCalledWith('acme', 11, 'delete')
+    expect(router.currentRoute.value.name).toBe('accounting-assets')
+  })
+
+  it('shows the asset attachment panel for this record', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/accounting/assets/11')
+    await flushPromises()
+    await flushPromises()
+
+    const panel = wrapper.findComponent({ name: 'AttachmentsPanel' })
+    expect(panel.exists()).toBe(true)
+    expect(panel.props('documentType')).toBe('asset')
+    expect(panel.props('documentId')).toBe(11)
   })
 
   it('disposes an asset with proceeds and reports the realized gain or loss', async () => {

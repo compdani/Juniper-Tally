@@ -183,7 +183,7 @@ func postTransferInTx(ctx context.Context, txApp core.App, tenant *access.Author
 	}
 	nowUTC := time.Now().UTC()
 	memo := "Transfer " + rec.GetString("transfer_no")
-	posting, err := buildTransferPosting(ctx, txApp, tenant.Company, rec, fromAcc, toAcc, transferDate, memo)
+	posting, err := buildTransferPosting(ctx, txApp, tenant.Company, rec, fromAcc, toAcc, transferDate, composeBankLineMemo(memo, rec.GetString("memo")))
 	if err != nil {
 		return TransferResult{}, err
 	}

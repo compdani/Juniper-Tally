@@ -167,6 +167,9 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
 		return listStaffCheques(e, policy)
 	})
+	r.GET(base+"/cheques/number", func(e *core.RequestEvent) error {
+		return chequeNumberOptions(e, policy)
+	})
 	r.GET(base+"/cheques/{id}", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
 		if err != nil {
@@ -1100,4 +1103,49 @@ func decodeStaffDeposit(e *core.RequestEvent) (ledger.V1DepositSaveInput, error)
 		input.Lines = append(input.Lines, out)
 	}
 	return input, nil
+}
+
+func chequeNumberOptions(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+	if err != nil {
+		return err
+	}
+	query := e.Request.URL.Query()
+	company := tenant.Company.Id
+	bankID, err := positivePublicID(query.Get("bank_account_id"))
+	if err != nil {
+		return e.BadRequestError("Choose a valid bank account.", nil)
+	}
+	bank, err := e.App.FindFirstRecordByFilter(ledger.CollectionAccounts,
+		"company = {:company} && public_id = {:id} && deleted_at = '' && subtype = 'bank'",
+		dbx.Params{"company": company, "id": bankID})
+	if err != nil {
+		return e.NotFoundError("The requested bank account wasn't found.", nil)
+	}
+	var except string
+	if rawID := query.Get("cheque_id"); rawID != "" {
+		id, err := positivePublicID(rawID)
+		if err != nil {
+			return e.BadRequestError("Choose a valid cheque.", nil)
+		}
+		cheque, err := e.App.FindFirstRecordByFilter(ledger.CollectionCheques,
+			"company = {:company} && public_id = {:id} && deleted_at = ''",
+			dbx.Params{"company": company, "id": id})
+		if err != nil {
+			return e.NotFoundError("The requested cheque wasn't found.", nil)
+		}
+		except = cheque.Id
+	}
+	next := ""
+	if query.Get("suggest") == "1" {
+		next, err = ledger.NextChequeNumber(e.App, company, bank.Id)
+		if err != nil {
+			return e.InternalServerError("Couldn't suggest a cheque number.", err)
+		}
+	}
+	taken, err := ledger.ChequeNumberTaken(e.App, company, bank.Id, strings.TrimSpace(query.Get("number")), except)
+	if err != nil {
+		return e.InternalServerError("Couldn't check the cheque number.", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"next_cheque_no": next, "duplicate": taken})
 }

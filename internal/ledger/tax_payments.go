@@ -326,9 +326,9 @@ func postTaxPayment(tx core.App, tenant *access.AuthorizedTenant, record *core.R
 		lines = append(lines, line)
 	}
 	if incoming {
-		lines = append([]subledgerJournalLine{{account: bank, debit: total, memo: memo}}, lines...)
+		lines = append([]subledgerJournalLine{{account: bank, debit: total, memo: composeBankLineMemo("Tax refund", record.GetString("notes"))}}, lines...)
 	} else {
-		lines = append(lines, subledgerJournalLine{account: bank, credit: total, memo: memo})
+		lines = append(lines, subledgerJournalLine{account: bank, credit: total, memo: composeBankLineMemo("Tax payment", record.GetString("notes"))})
 	}
 	now := time.Now().UTC()
 	// The source record must exist before its source-linked posting is written.

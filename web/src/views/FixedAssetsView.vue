@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -495,6 +496,20 @@ async function saveAsset(): Promise<void> {
     statusText.value = t('assetsCreated', { no: result.asset_no })
     closeForm()
     await refreshAssets()
+  })
+}
+
+async function changeAssetLifecycle(action: 'archive' | 'restore' | 'delete'): Promise<void> {
+  const asset = detail.value
+  if (!asset || (action === 'delete' && !window.confirm(`Delete asset "${asset.name}"?`))) return
+  await perform(async () => {
+    await api.changeAssetLifecycle(slug.value, asset.id, action)
+    if (action === 'delete') {
+      await router.push({ name: 'accounting-assets', params: { company: slug.value } })
+    } else {
+      detail.value = await api.getAsset(slug.value, asset.id)
+      statusText.value = action === 'archive' ? 'Asset archived.' : 'Asset restored.'
+    }
   })
 }
 
@@ -1130,7 +1145,12 @@ onMounted(loadInitial)
         >
           {{ t('assetsDispose') }}
         </button>
+        <button type="button" :class="buttonClass" :disabled="busy" data-testid="archive-asset" @click="changeAssetLifecycle(detail.is_active ? 'archive' : 'restore')">
+          {{ detail.is_active ? 'Archive' : 'Restore' }}
+        </button>
+        <button type="button" :class="buttonClass" :disabled="busy" data-testid="delete-asset" @click="changeAssetLifecycle('delete')">Delete</button>
       </div>
+      <AttachmentsPanel :slug="slug" document-type="asset" :document-id="detail.id" />
     </section>
 
     <section v-if="!loading && depreciationDrafts.length" class="mt-6 rounded-lg border border-border p-4" data-testid="depreciation-drafts">

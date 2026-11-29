@@ -230,6 +230,9 @@ func (f *stripeTestEnv) startWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The test drives the job queue itself. PocketBase's own Cron.Start and
+	// Cron.Stop race during app cleanup, which -race reports.
+	f.app.OnServe().Unbind("__pbCronStart__")
 	if err := f.app.OnServe().Trigger(&core.ServeEvent{App: f.app, Router: router}); err != nil {
 		t.Fatal(err)
 	}

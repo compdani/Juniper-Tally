@@ -1160,16 +1160,39 @@ func TestHistoricalQuickBooksAndNativeHomeBillsBackwardsCompatibility(t *testing
 		PaymentDate:       "2026-02-15",
 		PaidFromAccountID: 7101,
 		AmountCents:       8400,
+		Memo:              "February rent",
 		Applications:      []ledger.BillPaymentApplicationInput{{BillID: homePosted.ID, AmountCents: 8400}},
 	})
 	if err != nil {
 		t.Fatalf("single-currency SaveBillPayment: %v", err)
 	}
-	if _, err := fSingle.svc.PostBillPayment(ctx, fSingle.env.actor, fSingle.company.Id, homePay.ID); err != nil {
+	homePaid, err := fSingle.svc.PostBillPayment(ctx, fSingle.env.actor, fSingle.company.Id, homePay.ID)
+	if err != nil {
 		t.Fatalf("single-currency PostBillPayment: %v", err)
+	}
+	homePaidLines := fSingle.env.loadJournalLinesForEntry(fSingle.company.Id, homePaid.JournalEntryID)
+	if len(homePaidLines) != 2 || homePaidLines[1].GetString("memo") != "Payment: February rent" {
+		t.Fatalf("home bill payment bank memo = %+v", homePaidLines)
 	}
 	if _, err := fSingle.svc.VoidBillPayment(ctx, fSingle.env.actor, fSingle.company.Id, homePay.ID); err != nil {
 		t.Fatalf("single-currency VoidBillPayment: %v", err)
+	}
+	var revPublicID int64
+	if err := fSingle.env.app.DB().NewQuery(`
+		SELECT rev.public_id FROM journal_entries rev
+		JOIN journal_entries orig ON orig.reversed_by_entry = rev.id AND orig.company = rev.company
+		WHERE rev.company = {:company} AND orig.public_id = {:id}`).
+		Bind(map[string]any{"company": fSingle.company.Id, "id": homePaid.JournalEntryID}).Row(&revPublicID); err != nil {
+		t.Fatal(err)
+	}
+	revCopies := 0
+	for _, line := range fSingle.env.loadJournalLinesForEntry(fSingle.company.Id, revPublicID) {
+		if line.GetString("memo") == "Payment: February rent" {
+			revCopies++
+		}
+	}
+	if revCopies != 1 {
+		t.Fatalf("void did not copy the bank memo")
 	}
 	if _, err := fSingle.svc.VoidBill(ctx, fSingle.env.actor, fSingle.company.Id, homePosted.ID); err != nil {
 		t.Fatalf("single-currency VoidBill: %v", err)

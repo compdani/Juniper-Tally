@@ -357,7 +357,7 @@ func creditMemoJournalLines(txApp core.App, book *accountBook, cm *core.Record, 
 	return jLines, nil
 }
 
-func receiptJournalLines(amount int64, deposit, ar *core.Record, contactID, memo string) ([]subledgerJournalLine, error) {
+func receiptJournalLines(amount int64, deposit, ar *core.Record, contactID, bankMemo, memo string) ([]subledgerJournalLine, error) {
 	if amount == 0 {
 		return nil, fmt.Errorf("%w: receipt amount cannot be zero", ErrInvalidDocument)
 	}
@@ -372,12 +372,12 @@ func receiptJournalLines(amount int64, deposit, ar *core.Record, contactID, memo
 	// receipt stores a negative amount and flips both sides.
 	if amount > 0 {
 		return []subledgerJournalLine{
-			{account: deposit, debit: mag, memo: memo},
+			{account: deposit, debit: mag, memo: bankMemo},
 			{account: ar, credit: mag, memo: memo, contact: contactID},
 		}, nil
 	}
 	return []subledgerJournalLine{
-		{account: deposit, credit: mag, memo: memo},
+		{account: deposit, credit: mag, memo: bankMemo},
 		{account: ar, debit: mag, memo: memo, contact: contactID},
 	}, nil
 }

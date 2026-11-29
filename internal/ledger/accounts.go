@@ -54,43 +54,51 @@ var accountWriteAuthOptions = access.CompanyAuthOptions{
 // current timestamp. A request that already matches the stored account succeeds
 // without writing, including when ExpectedUpdated is stale or empty.
 //
-// System, balance, currency, cash-flow, and transfer flags are not
-// accepted here. Saves preserve those stored values.
+// System status and cached balances are server-owned.
 //
-// DefaultTaxCodeSet reports a v1 default_tax_code_id write. The fields have no
-// JSON names, so the staff account body cannot set them. Unset leaves the
+// DefaultTaxCodeSet reports a default_tax_code_id write. Unset leaves the
 // stored relation. Set with DefaultTaxCodeID 0 clears it. A positive ID is a
 // tax code public id and must belong to the same company. The relation is
 // optional: deleting the tax code clears it.
 type AccountInput struct {
-	ID                int64  `json:"id"`
-	ExpectedUpdated   string `json:"expected_updated"`
-	Code              string `json:"code"`
-	Name              string `json:"name"`
-	Subtype           string `json:"subtype"`
-	Description       string `json:"description"`
-	ParentID          int64  `json:"parent_id"`
-	Active            bool   `json:"active"`
-	DefaultTaxCodeSet bool   `json:"-"`
-	DefaultTaxCodeID  int64  `json:"-"`
+	ID                int64   `json:"id"`
+	ExpectedUpdated   string  `json:"expected_updated"`
+	Code              string  `json:"code"`
+	Name              string  `json:"name"`
+	Subtype           string  `json:"subtype"`
+	Description       string  `json:"description"`
+	ParentID          int64   `json:"parent_id"`
+	Active            bool    `json:"active"`
+	CurrencyCode      *string `json:"currency_code"`
+	CashFlowActivity  *string `json:"cash_flow_activity"`
+	UseInTransfers    *bool   `json:"use_in_transfers"`
+	UseForExpenses    *bool   `json:"use_for_expenses"`
+	OpeningCents      Cents   `json:"opening_balance_cents"`
+	OpeningDate       string  `json:"opening_balance_as_of"`
+	DefaultTaxCodeSet bool    `json:"-"`
+	DefaultTaxCodeID  int64   `json:"-"`
 }
 
 // AccountResult is the account projection returned after a successful save.
 // ID and ParentID are public numeric ids. Updated is the native timestamp
 // callers send back as ExpectedUpdated.
 type AccountResult struct {
-	ID            int64  `json:"id"`
-	ParentID      int64  `json:"parent_id"`
-	Code          string `json:"code"`
-	Name          string `json:"name"`
-	Type          string `json:"type"`
-	Subtype       string `json:"subtype"`
-	NormalBalance string `json:"normal_balance"`
-	Description   string `json:"description"`
-	Active        bool   `json:"active"`
-	System        bool   `json:"system"`
-	BalanceCents  int64  `json:"balance_cents"`
-	Updated       string `json:"updated"`
+	ID               int64  `json:"id"`
+	ParentID         int64  `json:"parent_id"`
+	Code             string `json:"code"`
+	Name             string `json:"name"`
+	Type             string `json:"type"`
+	Subtype          string `json:"subtype"`
+	NormalBalance    string `json:"normal_balance"`
+	Description      string `json:"description"`
+	Active           bool   `json:"active"`
+	System           bool   `json:"system"`
+	CurrencyCode     string `json:"currency_code"`
+	CashFlowActivity string `json:"cash_flow_activity"`
+	UseInTransfers   bool   `json:"use_in_transfers"`
+	UseForExpenses   bool   `json:"use_for_expenses"`
+	BalanceCents     int64  `json:"balance_cents"`
+	Updated          string `json:"updated"`
 }
 
 // Sentinel errors for chart-of-accounts saves. Authorization errors from
@@ -113,6 +121,12 @@ type normalizedAccount struct {
 	active             bool
 	accountType        string
 	normalBalance      string
+	currencyCode       *string
+	cashFlowActivity   *string
+	useInTransfers     *bool
+	useForExpenses     *bool
+	openingCents       Cents
+	openingDate        DateOnly
 	defaultTaxSet      bool
 	defaultTaxPublicID int64
 	defaultTaxRecordID string
@@ -127,7 +141,7 @@ type normalizedAccount struct {
 // normal balance. Parent links must stay inside the company, share the child
 // type, and must not cycle. balance_cents and is_system are never taken from
 // the client and are not rewritten, so an existing balance cache stays intact.
-// Delete, merge, foreign currency, and the seeded catalog are out of scope.
+
 func (s *Service) SaveAccount(ctx context.Context, actor *access.Principal, companyID string, input AccountInput) (AccountResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return AccountResult{}, access.ErrInvalidActor
@@ -189,9 +203,18 @@ func (s *Service) saveAccountInTx(txApp core.App, actor *access.Principal, compa
 	if err := resolveDefaultTaxCode(txApp, tenant.Company.Id, &norm); err != nil {
 		return AccountResult{}, err
 	}
+	norm.currencyCode = normalizeAccountCurrency(norm.currencyCode)
+	if err := validateAccountCurrency(txApp, tenant.Company, norm.currencyCode); err != nil {
+		return AccountResult{}, err
+	}
+	// A foreign-denominated account cannot take a home-currency opening entry.
+	if norm.currencyCode != nil && *norm.currencyCode != "" {
+		norm.openingCents = 0
+	}
 	nowUTC := time.Now().UTC()
 
 	if norm.id == 0 {
+		norm.filterOptions(tenant.Company, nil, false)
 		return createAccount(txApp, tenant, norm, nowUTC)
 	}
 
@@ -204,10 +227,12 @@ func (s *Service) saveAccountInTx(txApp core.App, actor *access.Principal, compa
 	}
 
 	parent, parentErr := resolveParentAccount(txApp, tenant.Company.Id, norm.parentID)
-	locked, err := accountTypeLocked(txApp, tenant.Company.Id, rec)
+	hasActivity, err := accountHasLedgerReference(txApp, tenant.Company.Id, rec.Id)
 	if err != nil {
 		return AccountResult{}, err
 	}
+	locked := hasActivity || rec.GetBool("is_system")
+	norm.filterOptions(tenant.Company, rec, hasActivity)
 	if parentErr == nil && accountInputMatches(rec, parent, norm, locked) {
 		return accountResult(txApp, rec)
 	}
@@ -312,7 +337,105 @@ func createAccount(txApp core.App, tenant *access.AuthorizedTenant, norm normali
 	}); err != nil {
 		return AccountResult{}, err
 	}
+	if norm.openingCents > 0 {
+		if err := postNewAccountOpeningBalance(txApp, tenant, rec, norm.openingCents, norm.openingDate, nowUTC); err != nil {
+			return AccountResult{}, err
+		}
+		rec, err = findCompanyAccount(txApp, tenant.Company.Id, publicID)
+		if err != nil {
+			return AccountResult{}, err
+		}
+		if rec == nil {
+			return AccountResult{}, ErrAccountNotFound
+		}
+	}
 	return accountResult(txApp, rec)
+}
+
+// normalizeAccountCurrency mirrors SaveAccount::normalizeCurrency()'s trim and
+// upper-case step. The home currency is rejected by the validator, as the
+// Laravel page and API do, rather than silently stored as an empty code.
+func normalizeAccountCurrency(code *string) *string {
+	if code == nil {
+		return nil
+	}
+	normalized := strings.ToUpper(strings.TrimSpace(*code))
+	return &normalized
+}
+
+func validateAccountCurrency(app core.App, company *core.Record, code *string) error {
+	if code == nil || *code == "" {
+		return nil
+	}
+	if !company.GetBool("multicurrency_enabled") {
+		return fmt.Errorf("%w: enable multi-currency before selecting a currency", ErrInvalidAccount)
+	}
+	if *code == strings.ToUpper(strings.TrimSpace(company.GetString("currency_code"))) {
+		return fmt.Errorf("%w: select an enabled foreign currency", ErrInvalidAccount)
+	}
+	_, err := app.FindFirstRecordByFilter(CollectionCompanyCurrencies,
+		"company = {:company} && currency_code = {:currency} && is_active = true && is_home = false",
+		dbx.Params{"company": company.Id, "currency": *code})
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: select an enabled foreign currency", ErrInvalidAccount)
+	}
+	return err
+}
+
+// filterOptions applies the account subtype and activity rules to the form
+// fields, mirroring SaveAccount::handle(). A system account or one carrying
+// journal lines keeps its stored subtype/type for these decisions, and only a
+// Bank / Credit Card account may store a currency.
+func (norm *normalizedAccount) filterOptions(company, account *core.Record, hasActivity bool) {
+	typeLocked := account != nil && (account.GetBool("is_system") || hasActivity)
+	effectiveSubtype, effectiveType := norm.subtype, norm.accountType
+	if typeLocked {
+		effectiveSubtype = strings.TrimSpace(account.GetString("subtype"))
+		effectiveType = strings.TrimSpace(account.GetString("type"))
+	}
+	if !company.GetBool("multicurrency_enabled") || hasActivity ||
+		(norm.subtype != "bank" && norm.subtype != "credit_card") {
+		norm.currencyCode = nil
+	}
+	if norm.useForExpenses != nil {
+		value := false
+		switch effectiveSubtype {
+		case "current_asset", "current_liability", "long_term_liability", "other_liability":
+			value = *norm.useForExpenses && (account == nil || !account.GetBool("is_system"))
+		}
+		norm.useForExpenses = &value
+	}
+	if norm.cashFlowActivity != nil &&
+		(effectiveSubtype == "bank" || effectiveType == "income" || effectiveType == "expense") {
+		empty := ""
+		norm.cashFlowActivity = &empty
+	}
+}
+
+func postNewAccountOpeningBalance(app core.App, tenant *access.AuthorizedTenant, account *core.Record, amount Cents, date DateOnly, now time.Time) error {
+	if err := enforceCompanyLockDate(tenant.Company, date); err != nil {
+		return err
+	}
+	equity, err := findOpeningBalanceEquityAccount(app, tenant.Company.Id)
+	if err != nil {
+		return err
+	}
+	if equity == nil {
+		return fmt.Errorf("%w: the Opening Balance Equity account is missing", ErrInvalidAccount)
+	}
+	debit, credit := int64(amount), int64(0)
+	if account.GetString("normal_balance") == normalBalanceCredit {
+		debit, credit = credit, debit
+	}
+	lines := []subledgerJournalLine{
+		{account: account, debit: debit, credit: credit, memo: "Opening balance — " + account.GetString("code") + " " + account.GetString("name")},
+		{account: equity, debit: credit, credit: debit, memo: "Opening Balance Equity"},
+	}
+	entry, _, _, _, err := postSubledgerJournalWithSourceInTx(app, tenant, date, "Opening balance", "", "", 0, false, lines, now)
+	if err != nil {
+		return err
+	}
+	return writeSubledgerJournalPosted(app, tenant, now, entry)
 }
 
 func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
@@ -358,6 +481,28 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 	if !ok {
 		return normalizedAccount{}, fmt.Errorf("%w: unknown account subtype %q", ErrInvalidAccount, subtype)
 	}
+	if input.CashFlowActivity != nil {
+		switch *input.CashFlowActivity {
+		case "", "operating", "investing", "financing":
+		default:
+			return normalizedAccount{}, fmt.Errorf("%w: invalid cash-flow activity", ErrInvalidAccount)
+		}
+	}
+	var openingDate DateOnly
+	if input.OpeningDate != "" || input.OpeningCents != 0 {
+		var err error
+		openingDate, err = ParseDateOnly(input.OpeningDate)
+		if err != nil {
+			return normalizedAccount{}, fmt.Errorf("%w: choose an opening balance date", ErrInvalidAccount)
+		}
+	}
+	if input.OpeningCents < 0 || input.OpeningCents > Cents(MaxSafeCents) {
+		return normalizedAccount{}, fmt.Errorf("%w: enter a non-negative opening balance", ErrInvalidAccount)
+	}
+	if input.ID != 0 || accountType == "income" || accountType == "expense" ||
+		subtype == "accounts_receivable" || subtype == "accounts_payable" || subtype == "inventory" {
+		input.OpeningCents = 0
+	}
 	return normalizedAccount{
 		id:                 input.ID,
 		expectedUpdated:    expected,
@@ -369,6 +514,12 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 		active:             input.Active,
 		accountType:        accountType,
 		normalBalance:      normal,
+		currencyCode:       input.CurrencyCode,
+		cashFlowActivity:   input.CashFlowActivity,
+		useInTransfers:     input.UseInTransfers,
+		useForExpenses:     input.UseForExpenses,
+		openingCents:       input.OpeningCents,
+		openingDate:        openingDate,
 		defaultTaxSet:      input.DefaultTaxCodeSet,
 		defaultTaxPublicID: input.DefaultTaxCodeID,
 	}, nil
@@ -461,13 +612,6 @@ func accountDeleted(rec *core.Record) bool {
 	return !rec.GetDateTime("deleted_at").IsZero()
 }
 
-func accountTypeLocked(txApp core.App, companyID string, rec *core.Record) (bool, error) {
-	if rec.GetBool("is_system") {
-		return true, nil
-	}
-	return accountHasLedgerReference(txApp, companyID, rec.Id)
-}
-
 func accountHasLedgerReference(txApp core.App, companyID, accountRecordID string) (bool, error) {
 	var exists int
 	err := txApp.DB().NewQuery(`
@@ -505,6 +649,12 @@ func accountInputMatches(rec *core.Record, parent *core.Record, norm normalizedA
 		return false
 	}
 	if norm.defaultTaxSet && rec.GetString("default_tax_code") != norm.defaultTaxRecordID {
+		return false
+	}
+	if norm.currencyCode != nil && rec.GetString("currency_code") != *norm.currencyCode ||
+		norm.cashFlowActivity != nil && rec.GetString("cash_flow_activity") != *norm.cashFlowActivity ||
+		norm.useInTransfers != nil && rec.GetBool("use_in_transfers") != *norm.useInTransfers ||
+		norm.useForExpenses != nil && rec.GetBool("use_for_expenses") != *norm.useForExpenses {
 		return false
 	}
 	if locked {
@@ -649,6 +799,18 @@ func applyAccountMutation(rec *core.Record, parent *core.Record, norm normalized
 	if norm.defaultTaxSet {
 		rec.Set("default_tax_code", norm.defaultTaxRecordID)
 	}
+	if norm.currencyCode != nil {
+		rec.Set("currency_code", *norm.currencyCode)
+	}
+	if norm.cashFlowActivity != nil {
+		rec.Set("cash_flow_activity", *norm.cashFlowActivity)
+	}
+	if norm.useInTransfers != nil {
+		rec.Set("use_in_transfers", *norm.useInTransfers)
+	}
+	if norm.useForExpenses != nil {
+		rec.Set("use_for_expenses", *norm.useForExpenses)
+	}
 	if locked {
 		return
 	}
@@ -686,18 +848,22 @@ func accountResult(txApp core.App, rec *core.Record) (AccountResult, error) {
 		}
 	}
 	return AccountResult{
-		ID:            publicID,
-		ParentID:      parentPublicID,
-		Code:          rec.GetString("code"),
-		Name:          rec.GetString("name"),
-		Type:          rec.GetString("type"),
-		Subtype:       rec.GetString("subtype"),
-		NormalBalance: rec.GetString("normal_balance"),
-		Description:   rec.GetString("description"),
-		Active:        rec.GetBool("is_active"),
-		System:        rec.GetBool("is_system"),
-		BalanceCents:  balance,
-		Updated:       rec.GetDateTime("updated").String(),
+		ID:               publicID,
+		ParentID:         parentPublicID,
+		Code:             rec.GetString("code"),
+		Name:             rec.GetString("name"),
+		Type:             rec.GetString("type"),
+		Subtype:          rec.GetString("subtype"),
+		NormalBalance:    rec.GetString("normal_balance"),
+		Description:      rec.GetString("description"),
+		Active:           rec.GetBool("is_active"),
+		System:           rec.GetBool("is_system"),
+		CurrencyCode:     rec.GetString("currency_code"),
+		CashFlowActivity: rec.GetString("cash_flow_activity"),
+		UseInTransfers:   rec.GetBool("use_in_transfers"),
+		UseForExpenses:   rec.GetBool("use_for_expenses"),
+		BalanceCents:     balance,
+		Updated:          rec.GetDateTime("updated").String(),
 	}, nil
 }
 
@@ -711,17 +877,21 @@ func snapshotAccount(txApp core.App, rec *core.Record) map[string]any {
 		}
 	}
 	snap := map[string]any{
-		"id":             publicID,
-		"record_id":      rec.Id,
-		"parent_id":      parentPublicID,
-		"code":           rec.GetString("code"),
-		"name":           rec.GetString("name"),
-		"type":           rec.GetString("type"),
-		"subtype":        rec.GetString("subtype"),
-		"normal_balance": rec.GetString("normal_balance"),
-		"description":    rec.GetString("description"),
-		"active":         rec.GetBool("is_active"),
-		"system":         rec.GetBool("is_system"),
+		"id":                 publicID,
+		"record_id":          rec.Id,
+		"parent_id":          parentPublicID,
+		"code":               rec.GetString("code"),
+		"name":               rec.GetString("name"),
+		"type":               rec.GetString("type"),
+		"subtype":            rec.GetString("subtype"),
+		"normal_balance":     rec.GetString("normal_balance"),
+		"description":        rec.GetString("description"),
+		"active":             rec.GetBool("is_active"),
+		"system":             rec.GetBool("is_system"),
+		"currency_code":      rec.GetString("currency_code"),
+		"cash_flow_activity": rec.GetString("cash_flow_activity"),
+		"use_in_transfers":   rec.GetBool("use_in_transfers"),
+		"use_for_expenses":   rec.GetBool("use_for_expenses"),
 	}
 	if rec.Collection() != nil && rec.Collection().Fields.GetByName("default_tax_code") != nil {
 		snap["default_tax_code_id"] = accountDefaultTaxPublicID(txApp, rec)
