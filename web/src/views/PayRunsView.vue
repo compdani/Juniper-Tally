@@ -13,6 +13,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactsApi, type ContactRecord } from '@/contacts/api'
 import {
@@ -760,6 +761,12 @@ async function recalculate(): Promise<void> {
                 </td>
                 <td class="px-3 py-2">{{ cheque.status }}</td>
                 <td class="px-3 py-2">
+                  <DocumentPrintButton
+                    :company="slug"
+                    :path="`payroll-cheques/${cheque.id}/print`"
+                    :label="t('payrollPrintCheque')"
+                    :data-testid="`print-cheque-${cheque.id}`"
+                  />
                   <button
                     v-if="cheque.status !== 'voided'"
                     type="button"

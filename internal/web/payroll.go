@@ -1,6 +1,9 @@
 package web
 
 import (
+	"bytes"
+	"errors"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 // RegisterPayrollRoutes mounts Work Item 37 employee payroll profile and pay
@@ -42,6 +46,35 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 	})
 	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
 		return listPayrollRecords(e, policy, ledger.CollectionPayrollCheques, "cheque_no,cheque_date,status,payee_name,amount_cents")
+	})
+	r.GET(APIPrefix+"/companies/{slug}/payroll-cheques/{id}/print", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		id, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+		}
+		var doc reporting.DocumentPDF
+		var filename string
+		if err := e.App.RunInTransaction(func(tx core.App) error {
+			var err error
+			doc, filename, err = reporting.PayrollChequeDocument(tx, tenant.Company, id)
+			return err
+		}); err != nil {
+			if errors.Is(err, ledger.ErrDocumentNotFound) {
+				return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+			}
+			return documentAPIError(e, err)
+		}
+		var pdf bytes.Buffer
+		if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
+			return e.InternalServerError("The cheque could not be rendered.", err)
+		}
+		e.Response.Header().Set("Cache-Control", "no-store")
+		e.Response.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename + ".pdf"}))
+		return e.Stream(http.StatusOK, "application/pdf", &pdf)
 	})
 	r.POST(base+"/cheques/{id}/actions/void", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)

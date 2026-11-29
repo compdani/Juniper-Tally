@@ -101,6 +101,10 @@ const billRecord = ref<BillResult | null>(null)
 const billOptions = ref<BillOptions | null>(null)
 const mode = computed(() => String(route.name))
 const detail = computed(() => mode.value === 'purchases-bills-show')
+const formMode = computed(
+  () => mode.value === 'purchases-bills-create' || mode.value === 'purchases-bills-edit',
+)
+const editingBill = ref<BillResult | null>(null)
 const vendors = ref<ContactRecord[]>([])
 const accounts = ref<AccountSummary[]>([])
 const classOptions = ref<ClassificationRow[]>([])
@@ -286,10 +290,22 @@ async function loadInitial(): Promise<void> {
     accounts.value = accountList
     billOptions.value = options
     homeCurrency.value = options.company_currency_code
-    if (detail.value) {
+    if (detail.value || formMode.value) {
       const id = Number(route.params.id)
-      billRecord.value = Number.isSafeInteger(id) && id > 0 ? await api.getBill(slug.value, id) : null
-      if (!billRecord.value) loadError.value = 'Bill not found.'
+      const record =
+        Number.isSafeInteger(id) && id > 0 ? await api.getBill(slug.value, id) : null
+      if (!record && !formMode.value) {
+        loadError.value = 'Bill not found.'
+      }
+      if (record) {
+        billRecord.value = record
+        if (formMode.value && mode.value === 'purchases-bills-edit') {
+          populateForm(record)
+        }
+      }
+      if (!record && mode.value === 'purchases-bills-create') {
+        openCreate()
+      }
     } else {
       const page = await api.listBills(slug.value)
       bills.value = page.items
@@ -379,7 +395,40 @@ const formTotals = computed(() => {
   return { subtotal, tax, total: subtotal + tax, valid }
 })
 
+function populateForm(bill: BillResult): void {
+  editingBill.value = bill
+  formVendor.value = bill.contact_id
+  formNumber.value = bill.bill_no ?? ''
+  formReference.value = bill.vendor_reference ?? ''
+  formDate.value = bill.bill_date
+  formDueDate.value = bill.due_date
+  formMemo.value = bill.memo ?? ''
+  formLines.value = bill.lines.map((line) => {
+    nextLineKey += 1
+    return {
+      key: nextLineKey,
+      account_id: line.account_id,
+      class_id: line.class_id ?? null,
+      location_id: line.location_id ?? null,
+      fund_id: line.fund_id ?? null,
+      description: line.description,
+      quantity: line.quantity,
+      unit_price: centsToDecimalString(line.unit_price_cents),
+      tax: line.line_tax_cents ? centsToDecimalString(line.line_tax_cents) : '',
+      discount_pct: line.line_discount_pct ?? '',
+    }
+  })
+  if (!formLines.value.length) {
+    formLines.value = [blankLine()]
+  }
+  formError.value = ''
+  errorText.value = ''
+  statusText.value = ''
+  formOpen.value = true
+}
+
 function openCreate(): void {
+  editingBill.value = null
   formVendor.value = null
   formNumber.value = ''
   formReference.value = ''
@@ -396,6 +445,10 @@ function openCreate(): void {
 function closeForm(): void {
   formOpen.value = false
   formError.value = ''
+  editingBill.value = null
+  if (formMode.value) {
+    void router.push({ name: 'purchases-bills', params: { company: slug.value } })
+  }
 }
 
 function addLine(): void {
@@ -476,6 +529,21 @@ async function saveDraft(): Promise<void> {
     return
   }
   await perform(async () => {
+    if (editingBill.value) {
+      const current = editingBill.value
+      await withLease(slug.value, 'bills', current.record_id, async () => {
+        const result = await api.updateBill(
+          slug.value,
+          current.id,
+          payload,
+          lock.credentials.value,
+        )
+        statusText.value = t('billsUpdated', { no: billTitle(result) })
+        closeForm()
+        await refreshList()
+      })
+      return
+    }
     const result = await api.createBill(slug.value, payload)
     statusText.value = t('billsCreated', { no: billTitle(result) })
     closeForm()
@@ -1019,7 +1087,7 @@ onMounted(loadInitial)
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
 
-    <section v-else-if="detail && billRecord" class="mt-6 space-y-4">
+    <section v-else-if="detail && billRecord && !formMode" class="mt-6 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ billRecord.bill_date }}</dd></div>
@@ -1055,13 +1123,23 @@ onMounted(loadInitial)
       </dl>
       <div class="flex flex-wrap gap-2">
         <button v-if="billRecord.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postBill(billRecord)">{{ t('billsPost') }}</button>
+        <button
+          v-if="billRecord.status === 'draft'"
+          type="button"
+          :class="buttonClass"
+          :disabled="busy"
+          data-testid="edit-bill"
+          @click="router.push({ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } })"
+        >
+          {{ t('billsEdit') }}
+        </button>
         <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="openPayment(billRecord)">{{ t('billsPay') }}</button>
         <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="requestVoid(billRecord)">{{ t('billsVoid') }}</button>
       </div>
       <AttachmentsPanel :slug="slug" document-type="bill" :document-id="billRecord.id" />
     </section>
 
-    <template v-else>
+    <template v-else-if="!formMode">
       <p
         v-if="!bills.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"

@@ -121,6 +121,7 @@ type TaxReturnInput struct {
 // TaxReturnResult is a prepared, filed, or voided tax return.
 type TaxReturnResult struct {
 	ID               int64  `json:"id"`
+	TaxReturnNo      string `json:"tax_return_no,omitempty"`
 	TaxAgencyID      int64  `json:"tax_agency_id"`
 	PeriodStart      string `json:"period_start"`
 	PeriodEnd        string `json:"period_end"`

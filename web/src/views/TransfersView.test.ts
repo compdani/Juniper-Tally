@@ -62,6 +62,7 @@ function makeFake() {
   }))
   const api = {
     listTransfers,
+    getTransfer: vi.fn(async () => transfer()),
     createTransfer,
     updateTransfer,
     runTransferAction,
@@ -78,7 +79,10 @@ function makeFake() {
 async function mountView(fake: ReturnType<typeof makeFake>) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:company/transfers', name: 'banking-transfers', component: TransfersView }],
+    routes: [
+      { path: '/:company/transfers', name: 'banking-transfers', component: TransfersView },
+      { path: '/:company/transfers/:id', name: 'banking-transfers-show', component: TransfersView },
+    ],
   })
   await router.push('/acme/transfers')
   await router.isReady()
@@ -117,7 +121,7 @@ describe('TransfersView', () => {
     await wrapper.get('[data-testid="post-transfer-1"]').trigger('click')
     await flushPromises()
     expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
-    expect(fake.runTransferAction).toHaveBeenCalledWith('acme', 1, 'post')
+    expect(fake.runTransferAction).toHaveBeenCalledWith('acme', 1, 'post', { token: 'lease', version: '1' })
   })
 
   it('takes an edit lease before changing a draft', async () => {

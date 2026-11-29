@@ -48,6 +48,13 @@ function asset(overrides: Partial<AssetSummary> = {}): AssetSummary {
     id: 11,
     asset_no: 'FA-000011',
     name: 'Delivery van',
+    description: '',
+    serial_number: '',
+    location: '',
+    auto_depreciate: false,
+    disposed_at: '',
+    notes: '',
+    is_active: true,
     acquired_date: '2026-01-15',
     in_service_date: '2026-02-01',
     cost_cents: 4000000,
@@ -100,6 +107,10 @@ function makeFake() {
     getAccountRegister: vi.fn(),
     listAssets,
     createAsset,
+    updateAsset: vi.fn(async (_slug: string, id: number) => ({ ...asset({ id }) })),
+    getAsset: vi.fn(async () => ({ ...asset(), asset_account_id: 10, accum_depreciation_account_id: 11, depreciation_expense_account_id: 12, description: '', serial_number: '', location: '', auto_depreciate: false, disposed_at: '', disposal_notes: '', notes: '', is_active: true })),
+    listAssetCategories: vi.fn(async () => ({ items: [] })),
+    listDepreciationDrafts: vi.fn(async () => ({ items: [] })),
     depreciateAsset,
     disposeAsset,
     getProfitAndLoss: vi.fn(),
@@ -116,6 +127,10 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/accounting/assets', name: 'accounting-assets', component: FixedAssetsView },
+      { path: '/:company/accounting/assets/create', name: 'accounting-assets-create', component: FixedAssetsView },
+      { path: '/:company/accounting/assets/:id', name: 'accounting-assets-show', component: FixedAssetsView },
+      { path: '/:company/accounting/assets/:id/edit', name: 'accounting-assets-edit', component: FixedAssetsView },
+      { path: '/:company/accounting/journal-entries', name: 'accounting-journals', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
@@ -185,6 +200,9 @@ describe('FixedAssetsView', () => {
       cost_cents: 4000000,
       salvage_value_cents: 400000,
       useful_life_months: 60,
+      auto_depreciate: false,
+      status: 'active',
+      is_active: true,
     })
     expect(fake.listAssets).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="asset-form"]').exists()).toBe(false)

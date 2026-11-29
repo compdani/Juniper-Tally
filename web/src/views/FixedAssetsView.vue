@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   accountingApi,
+  centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
@@ -19,8 +20,11 @@ import { useServerEditLock } from '@/editlock/useEditLock'
 import {
   ReportsApiError,
   reportsApi,
+  type AssetCategory,
+  type AssetResult,
   type AssetSummary,
   type AssetWritePayload,
+  type DepreciationDraft,
   type ReportsApi,
 } from '@/reports/api'
 
@@ -34,13 +38,24 @@ const api = props.api ?? reportsApi
 const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 
 const assets = ref<AssetSummary[]>([])
 const accounts = ref<AccountSummary[]>([])
+const categories = ref<AssetCategory[]>([])
+const depreciationDrafts = ref<DepreciationDraft[]>([])
+const detail = ref<AssetResult | null>(null)
+const mode = computed(() => String(route.name))
+const formMode = computed(
+  () => mode.value === 'accounting-assets-create' || mode.value === 'accounting-assets-edit',
+)
+const showMode = computed(() => mode.value === 'accounting-assets-show')
+const editingAsset = ref<AssetResult | null>(null)
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -67,6 +82,16 @@ const formLife = ref('')
 const formAssetAccount = ref<number | null>(null)
 const formAccumAccount = ref<number | null>(null)
 const formExpenseAccount = ref<number | null>(null)
+const formDescription = ref('')
+const formSerial = ref('')
+const formLocation = ref('')
+const formCategory = ref<number | null>(null)
+const formAuto = ref(false)
+const formStatus = ref('active')
+const formDisposedAt = ref('')
+const formDisposalNotes = ref('')
+const formNotes = ref('')
+const formActive = ref(true)
 const formError = ref('')
 
 const depreciationAsset = ref<AssetSummary | null>(null)
@@ -179,12 +204,26 @@ async function loadInitial(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const [assetPage, accountList] = await Promise.all([
+    const [assetPage, accountList, categoryPage, draftPage] = await Promise.all([
       api.listAssets(slug.value),
       ledger.listAllAccounts(slug.value),
+      api.listAssetCategories(slug.value),
+      api.listDepreciationDrafts(slug.value),
     ])
     assets.value = assetPage.items
     accounts.value = accountList
+    categories.value = categoryPage.items
+    depreciationDrafts.value = draftPage.items
+    if (showMode.value || formMode.value) {
+      const id = Number(route.params.id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        const record = await api.getAsset(slug.value, id)
+        detail.value = record
+        if (formMode.value) populateForm(record)
+      } else if (mode.value === 'accounting-assets-create') {
+        openCreate()
+      }
+    }
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -192,7 +231,36 @@ async function loadInitial(): Promise<void> {
   }
 }
 
+function populateForm(asset: AssetResult): void {
+  editingAsset.value = asset
+  errorText.value = ''
+  statusText.value = ''
+  formName.value = asset.name
+  formNumber.value = asset.asset_no
+  formAcquired.value = asset.acquired_date
+  formInService.value = asset.in_service_date
+  formCost.value = centsToDecimalString(asset.cost_cents)
+  formSalvage.value = centsToDecimalString(asset.salvage_value_cents)
+  formLife.value = String(asset.useful_life_months || '')
+  formAssetAccount.value = asset.asset_account_id
+  formAccumAccount.value = asset.accum_depreciation_account_id
+  formExpenseAccount.value = asset.depreciation_expense_account_id
+  formDescription.value = asset.description ?? ''
+  formSerial.value = asset.serial_number ?? ''
+  formLocation.value = asset.location ?? ''
+  formCategory.value = asset.asset_category_id ?? null
+  formAuto.value = asset.auto_depreciate
+  formStatus.value = asset.status
+  formDisposedAt.value = asset.disposed_at ?? ''
+  formDisposalNotes.value = asset.disposal_notes ?? ''
+  formNotes.value = asset.notes ?? ''
+  formActive.value = asset.is_active
+  formError.value = ''
+  formOpen.value = true
+}
+
 function openCreate(): void {
+  editingAsset.value = null
   errorText.value = ''
   statusText.value = ''
   formName.value = ''
@@ -205,6 +273,16 @@ function openCreate(): void {
   formAssetAccount.value = preferredAssetAccountId()
   formAccumAccount.value = preferredAssetAccountId()
   formExpenseAccount.value = preferredExpenseAccountId()
+  formDescription.value = ''
+  formSerial.value = ''
+  formLocation.value = ''
+  formCategory.value = null
+  formAuto.value = false
+  formStatus.value = 'active'
+  formDisposedAt.value = ''
+  formDisposalNotes.value = ''
+  formNotes.value = ''
+  formActive.value = true
   formError.value = ''
   formOpen.value = true
 }
@@ -212,6 +290,10 @@ function openCreate(): void {
 function closeForm(): void {
   formOpen.value = false
   formError.value = ''
+  editingAsset.value = null
+  if (formMode.value) {
+    void router.push({ name: 'accounting-assets', params: { company: slug.value } })
+  }
 }
 
 function buildPayload(): AssetWritePayload | null {
@@ -220,7 +302,10 @@ function buildPayload(): AssetWritePayload | null {
     formError.value = t('assetsRequiredName')
     return null
   }
-  if (!formAssetAccount.value || !formAccumAccount.value || !formExpenseAccount.value) {
+  if (
+    !formAssetAccount.value ||
+    (formAuto.value && (!formAccumAccount.value || !formExpenseAccount.value))
+  ) {
     formError.value = t('assetsRequiredAccounts')
     return null
   }
@@ -240,20 +325,34 @@ function buildPayload(): AssetWritePayload | null {
     formError.value = t('assetsInvalidAmount')
     return null
   }
-  if (!Number.isInteger(life) || life <= 0 || life > 1200) {
+  if (!Number.isInteger(life) || (formAuto.value && life <= 0) || life < 0 || life > 1200) {
     formError.value = t('assetsRequiredLife')
+    return null
+  }
+  if (['disposed', 'sold', 'lost'].includes(formStatus.value) && !/^\d{4}-\d{2}-\d{2}$/.test(formDisposedAt.value.trim())) {
+    formError.value = t('assetsRequiredDisposalDate')
     return null
   }
   const payload: AssetWritePayload = {
     name: formName.value.trim(),
     asset_account_id: formAssetAccount.value,
-    accum_depreciation_account_id: formAccumAccount.value,
-    depreciation_expense_account_id: formExpenseAccount.value,
     acquired_date: acquired,
     cost_cents: cost,
     salvage_value_cents: salvage,
     useful_life_months: life,
+    auto_depreciate: formAuto.value,
+    status: formStatus.value,
+    is_active: formActive.value,
   }
+  if (formAccumAccount.value) payload.accum_depreciation_account_id = formAccumAccount.value
+  if (formExpenseAccount.value) payload.depreciation_expense_account_id = formExpenseAccount.value
+  if (formDescription.value.trim()) payload.description = formDescription.value.trim()
+  if (formSerial.value.trim()) payload.serial_number = formSerial.value.trim()
+  if (formLocation.value.trim()) payload.location = formLocation.value.trim()
+  if (formCategory.value) payload.asset_category_id = formCategory.value
+  if (formDisposedAt.value.trim()) payload.disposed_at = formDisposedAt.value.trim()
+  if (formDisposalNotes.value.trim()) payload.disposal_notes = formDisposalNotes.value.trim()
+  if (formNotes.value.trim()) payload.notes = formNotes.value.trim()
   if (formNumber.value.trim()) {
     payload.asset_no = formNumber.value.trim()
   }
@@ -269,6 +368,25 @@ async function saveAsset(): Promise<void> {
     return
   }
   await perform(async () => {
+    if (editingAsset.value) {
+      const current = editingAsset.value
+      const claimed = await lock.begin(slug.value, 'assets', current.record_id ?? '')
+      if (!claimed) return
+      try {
+        const result = await api.updateAsset(
+          slug.value,
+          current.id,
+          payload,
+          lock.credentials.value,
+        )
+        statusText.value = t('assetsUpdated', { no: result.asset_no })
+      } finally {
+        await lock.release()
+      }
+      closeForm()
+      await loadInitial()
+      return
+    }
     const result = await api.createAsset(slug.value, payload)
     statusText.value = t('assetsCreated', { no: result.asset_no })
     closeForm()
@@ -602,6 +720,104 @@ onMounted(loadInitial)
             </option>
           </select>
         </div>
+        <div>
+          <label class="text-sm font-medium" for="asset-category">{{ t('assetsCategory') }}</label>
+          <select
+            id="asset-category"
+            v-model.number="formCategory"
+            data-testid="asset-category"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('assetsCategoryNone') }}</option>
+            <option v-for="category in categories" :key="category.id" :value="category.id">
+              {{ category.name }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="asset-status">{{ t('assetsStatus') }}</label>
+          <select
+            id="asset-status"
+            v-model="formStatus"
+            data-testid="asset-status"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option value="active">{{ t('assetsStatusActive') }}</option>
+            <option value="fully_depreciated">{{ t('assetsStatusFullyDepreciated') }}</option>
+            <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
+            <option value="sold">{{ t('assetsStatusSold') }}</option>
+            <option value="lost">{{ t('assetsStatusLost') }}</option>
+            <option value="in-service">{{ t('assetsStatusInService') }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="asset-serial">{{ t('assetsSerial') }}</label>
+          <input
+            id="asset-serial"
+            v-model="formSerial"
+            data-testid="asset-serial"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="asset-location">{{ t('assetsLocation') }}</label>
+          <input
+            id="asset-location"
+            v-model="formLocation"
+            data-testid="asset-location"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="asset-disposed-at">{{ t('assetsDisposedAt') }}</label>
+          <input
+            id="asset-disposed-at"
+            v-model="formDisposedAt"
+            data-testid="asset-disposed-at"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="date"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="asset-description">{{ t('assetsDescription') }}</label>
+          <input
+            id="asset-description"
+            v-model="formDescription"
+            data-testid="asset-description"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="asset-notes">{{ t('assetsNotes') }}</label>
+          <input
+            id="asset-notes"
+            v-model="formNotes"
+            data-testid="asset-notes"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="text-sm font-medium" for="asset-disposal-notes">{{ t('assetsDisposalNotes') }}</label>
+          <input
+            id="asset-disposal-notes"
+            v-model="formDisposalNotes"
+            data-testid="asset-disposal-notes"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
+          />
+        </div>
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input v-model="formAuto" type="checkbox" data-testid="asset-auto" />
+          {{ t('assetsAutoDepreciate') }}
+        </label>
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input v-model="formActive" type="checkbox" data-testid="asset-active" />
+          {{ t('assetsActive') }}
+        </label>
       </div>
       <div class="mt-5 flex flex-wrap gap-2">
         <button
@@ -773,7 +989,67 @@ onMounted(loadInitial)
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('assetsLoading') }}</p>
 
-    <template v-else>
+    <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="asset-detail">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">{{ t('assetsNumber') }}</dt><dd class="font-mono">{{ detail.asset_no }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsAcquiredDate') }}</dt><dd>{{ detail.acquired_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsInServiceDate') }}</dt><dd>{{ detail.in_service_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsCost') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsSalvage') }}</dt><dd class="font-mono">{{ formatCents(detail.salvage_value_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsColAccumDep') }}</dt><dd class="font-mono">{{ formatCents(detail.accumulated_depreciation_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsColNbv') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents - detail.accumulated_depreciation_cents) }}</dd></div>
+      </dl>
+      <p v-if="detail.description" class="text-sm">{{ detail.description }}</p>
+      <p v-if="detail.notes" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ detail.notes }}</p>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink
+          :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(detail.id) } }"
+          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
+          data-testid="edit-asset"
+        >
+          {{ t('assetsEdit') }}
+        </RouterLink>
+        <button type="button" :class="buttonClass" :disabled="busy" @click="openDepreciation(detail as unknown as AssetSummary)">{{ t('assetsDepreciate') }}</button>
+        <button
+          v-if="detail.status === 'active' || detail.status === 'fully_depreciated'"
+          type="button"
+          :class="buttonClass"
+          :disabled="busy"
+          @click="openDisposal(detail as unknown as AssetSummary)"
+        >
+          {{ t('assetsDispose') }}
+        </button>
+      </div>
+    </section>
+
+    <section v-if="!loading && depreciationDrafts.length" class="mt-6 rounded-lg border border-border p-4" data-testid="depreciation-drafts">
+      <h2 class="text-lg font-semibold">{{ t('assetsDraftsHeading') }}</h2>
+      <table class="mt-3 w-full text-left text-sm">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-3 py-2">{{ t('assetsPeriod') }}</th>
+            <th class="px-3 py-2">{{ t('assetsEntry') }}</th>
+            <th class="px-3 py-2 text-right">{{ t('assetsAmount') }}</th>
+            <th class="px-3 py-2">{{ t('assetsStatus') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="draft in depreciationDrafts" :key="draft.entry_public_id" class="border-t border-border">
+            <td class="px-3 py-2">{{ draft.period }}</td>
+            <td class="px-3 py-2 font-mono">
+              <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(draft.entry_public_id) } }" class="underline">
+                {{ draft.entry_no }}
+              </RouterLink>
+            </td>
+            <td class="px-3 py-2 text-right font-mono">{{ formatCents(draft.amount_cents) }}</td>
+            <td class="px-3 py-2">{{ draft.entry_status }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <template v-if="!loading && !showMode && !formMode">
       <p
         v-if="!assets.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
@@ -830,6 +1106,13 @@ onMounted(loadInitial)
               </td>
               <td class="px-3 py-2">
                 <div class="flex flex-wrap gap-2">
+                  <RouterLink
+                    :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(asset.id) } }"
+                    class="inline-flex h-8 items-center justify-center rounded-md border border-border px-3 text-xs font-medium"
+                    :data-testid="`edit-asset-${asset.id}`"
+                  >
+                    {{ t('assetsEdit') }}
+                  </RouterLink>
                   <button
                     v-if="asset.status === 'active'"
                     type="button"

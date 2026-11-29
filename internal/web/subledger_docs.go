@@ -532,11 +532,22 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			return err
 		}
 		var input ledger.BillPaymentInput
-		if err := decodeStrictJSON(e, &input); err != nil {
-			return err
+		post := false
+		{
+			var body struct {
+				ledger.BillPaymentInput
+				Post bool `json:"post"`
+			}
+			if err := decodeStrictJSON(e, &body); err != nil {
+				return err
+			}
+			input, post = body.BillPaymentInput, body.Post
 		}
 		if key := e.Request.Header.Get("Idempotency-Key"); key != "" {
 			input.IdempotencyKey = key
+		}
+		if post {
+			return saveAndPostStaffBillPayment(e, policy, tenant, input)
 		}
 		if input.ID != 0 {
 			// An update honours the editor's lease (GuardsEditLockedForm).

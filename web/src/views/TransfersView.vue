@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   accountingApi,
   formatCents,
@@ -34,8 +34,10 @@ const api = props.api ?? reportsApi
 const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -53,8 +55,16 @@ const formTo = ref<number | null>(null)
 const formNumber = ref('')
 const formDate = ref(todayDateString())
 const formAmount = ref('')
+const formToAmount = ref('')
 const formMemo = ref('')
 const formError = ref('')
+const homeCurrency = ref('')
+const detail = ref<TransferSummary | null>(null)
+const mode = computed(() => String(route.name))
+const showMode = computed(() => mode.value === 'banking-transfers-show')
+const formMode = computed(
+  () => mode.value === 'banking-transfers-create' || mode.value === 'banking-transfers-edit',
+)
 
 const lock = useServerEditLock({
   locks: props.locks,
@@ -68,6 +78,17 @@ const transferAccounts = computed(() =>
     .filter((account) => account.active && (account.subtype === 'bank' || account.subtype === 'credit_card'))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) || a.id - b.id),
 )
+
+function accountCurrency(id: number | null): string {
+  const account = accounts.value.find((row) => row.id === id)
+  const code = (account?.currency_code ?? '').trim().toUpperCase()
+  if (code) return code
+  return (homeCurrency.value || 'USD').toUpperCase()
+}
+
+const fromCurrency = computed(() => accountCurrency(formFrom.value))
+const toCurrency = computed(() => accountCurrency(formTo.value))
+const isCrossCurrency = computed(() => fromCurrency.value !== toCurrency.value)
 
 function accountLabel(account: AccountSummary): string {
   return `${account.code} — ${account.name}`
@@ -111,6 +132,23 @@ async function load(): Promise<void> {
     ])
     transfers.value = page.items
     accounts.value = accountList
+    homeCurrency.value =
+      (company.value as unknown as { currency_code?: string } | undefined)?.currency_code || 'USD'
+    if (showMode.value) {
+      const id = Number(route.params.id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        detail.value = await api.getTransfer(slug.value, id)
+      }
+    }
+    if (formMode.value) {
+      const id = Number(route.params.id)
+      if (mode.value === 'banking-transfers-edit' && Number.isSafeInteger(id) && id > 0) {
+        const record = await api.getTransfer(slug.value, id)
+        await openEdit(record)
+      } else if (mode.value === 'banking-transfers-create') {
+        await openCreate()
+      }
+    }
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -125,6 +163,7 @@ function resetForm(): void {
   formNumber.value = ''
   formDate.value = todayDateString()
   formAmount.value = ''
+  formToAmount.value = ''
   formMemo.value = ''
   formError.value = ''
 }
@@ -146,6 +185,7 @@ async function openEdit(transfer: TransferSummary): Promise<void> {
   formNumber.value = transfer.transfer_no
   formDate.value = transfer.transfer_date
   formAmount.value = (transfer.from_amount_cents / 100).toFixed(2)
+  formToAmount.value = (transfer.to_amount_cents / 100).toFixed(2)
   formMemo.value = transfer.memo
   formError.value = ''
   formOpen.value = true
@@ -155,6 +195,9 @@ async function closeForm(): Promise<void> {
   formOpen.value = false
   editing.value = null
   await lock.release()
+  if (formMode.value) {
+    await router.push({ name: 'banking-transfers', params: { company: slug.value } })
+  }
 }
 
 function buildPayload(): TransferWritePayload | null {
@@ -172,12 +215,21 @@ function buildPayload(): TransferWritePayload | null {
     formError.value = t('transfersRequiredDate')
     return null
   }
+  let toAmount = amount
+  if (isCrossCurrency.value) {
+    const parsed = parseDecimalToCents(formToAmount.value)
+    if (parsed === null || parsed <= 0) {
+      formError.value = t('transfersRequiredToAmount')
+      return null
+    }
+    toAmount = parsed
+  }
   const payload: TransferWritePayload = {
     from_account_id: formFrom.value,
     to_account_id: formTo.value,
     transfer_date: formDate.value.trim(),
     from_amount_cents: amount,
-    to_amount_cents: amount,
+    to_amount_cents: toAmount,
     memo: formMemo.value.trim(),
   }
   if (formNumber.value.trim()) {
@@ -186,7 +238,7 @@ function buildPayload(): TransferWritePayload | null {
   return payload
 }
 
-async function save(): Promise<void> {
+async function save(post = false): Promise<void> {
   const payload = buildPayload()
   if (!payload) {
     return
@@ -194,9 +246,13 @@ async function save(): Promise<void> {
   const current = editing.value
   await perform(async () => {
     const result = current
-      ? await api.updateTransfer(slug.value, current.id, payload)
+      ? await api.updateTransfer(slug.value, current.id, payload, lock.credentials.value)
       : await api.createTransfer(slug.value, payload)
     statusText.value = t('transfersSaved', { no: result.transfer_no })
+    if (post) {
+      await api.runTransferAction(slug.value, result.id, 'post', lock.credentials.value)
+      statusText.value = t('transfersPosted', { no: result.transfer_no })
+    }
     await closeForm()
     await load()
   })
@@ -217,7 +273,7 @@ async function withLease(transfer: TransferSummary, run: () => Promise<void>): P
 async function postTransfer(transfer: TransferSummary): Promise<void> {
   await withLease(transfer, async () => {
     await perform(async () => {
-      await api.runTransferAction(slug.value, transfer.id, 'post')
+      await api.runTransferAction(slug.value, transfer.id, 'post', lock.credentials.value)
       statusText.value = t('transfersPosted', { no: transfer.transfer_no })
       await load()
     })
@@ -227,12 +283,19 @@ async function postTransfer(transfer: TransferSummary): Promise<void> {
 async function voidTransfer(transfer: TransferSummary): Promise<void> {
   await withLease(transfer, async () => {
     await perform(async () => {
-      await api.runTransferAction(slug.value, transfer.id, 'void')
+      await api.runTransferAction(slug.value, transfer.id, 'void', lock.credentials.value)
       statusText.value = t('transfersVoided', { no: transfer.transfer_no })
       await load()
     })
   })
 }
+
+watch(
+  () => route.fullPath,
+  () => {
+    void load()
+  },
+)
 
 onMounted(load)
 </script>
@@ -266,7 +329,7 @@ onMounted(load)
       v-if="formOpen"
       class="mt-6 rounded-lg border border-border bg-card p-4"
       data-testid="transfer-form"
-      @submit.prevent="save"
+      @submit.prevent="save(false)"
     >
       <h2 class="text-lg font-semibold">{{ editing ? t('transfersEdit') : t('transfersNew') }}</h2>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -304,13 +367,35 @@ onMounted(load)
           />
         </label>
         <label class="text-sm font-medium">
-          {{ t('transfersAmount') }}
+          {{ t('transfersAmount') }} ({{ fromCurrency }})
           <input
             v-model="formAmount"
             data-testid="transfer-amount"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
+          />
+        </label>
+        <label v-if="isCrossCurrency" class="text-sm font-medium">
+          {{ t('transfersAmount') }} ({{ toCurrency }})
+          <input
+            v-model="formToAmount"
+            data-testid="transfer-to-amount"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            type="text"
+            inputmode="decimal"
+          />
+        </label>
+        <p v-if="isCrossCurrency" class="text-sm text-muted-foreground sm:col-span-2">
+          {{ t('transfersCrossCurrency') }} — {{ t('transfersRateHint', { currency: toCurrency }) }}
+        </p>
+        <label class="text-sm font-medium">
+          {{ t('transfersNumber') }}
+          <input
+            v-model="formNumber"
+            data-testid="transfer-number"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            type="text"
           />
         </label>
         <label class="text-sm font-medium sm:col-span-2">
@@ -328,10 +413,19 @@ onMounted(load)
         <button
           type="submit"
           data-testid="save-transfer"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
           :disabled="busy || lock.blocked.value"
         >
           {{ t('transfersSave') }}
+        </button>
+        <button
+          type="button"
+          data-testid="post-transfer-submit"
+          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy || lock.blocked.value"
+          @click="save(true)"
+        >
+          {{ t('transfersPost') }}
         </button>
         <button
           type="button"
@@ -343,8 +437,25 @@ onMounted(load)
       </div>
     </form>
 
+    <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="transfer-detail">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">{{ t('transfersNumber') }}</dt><dd class="font-mono">{{ detail.transfer_no }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersDate') }}</dt><dd>{{ detail.transfer_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersFrom') }}</dt><dd>{{ transferAccounts.find((row) => row.id === detail?.from_account_id)?.name || detail.from_account_id }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersTo') }}</dt><dd>{{ transferAccounts.find((row) => row.id === detail?.to_account_id)?.name || detail.to_account_id }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ formatCents(detail.from_amount_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ formatCents(detail.to_amount_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersStatus') }}</dt><dd>{{ detail.status }}</dd></div>
+      </dl>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
+        <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postTransfer(detail)">{{ t('transfersPost') }}</button>
+        <button v-if="detail.status === 'posted'" type="button" :class="buttonClass" :disabled="busy" @click="voidTransfer(detail)">{{ t('transfersVoid') }}</button>
+      </div>
+    </section>
+
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
-    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
+    <div v-else-if="!showMode && !formMode" class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
       <table class="w-full text-left text-sm">
         <thead class="bg-muted">
           <tr>
@@ -360,7 +471,11 @@ onMounted(load)
             <td colspan="5" class="px-3 py-6 text-center text-muted-foreground">{{ t('transfersEmpty') }}</td>
           </tr>
           <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
-            <td class="px-3 py-2 font-mono">{{ transfer.transfer_no }}</td>
+            <td class="px-3 py-2 font-mono">
+              <RouterLink :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }" class="underline">
+                {{ transfer.transfer_no }}
+              </RouterLink>
+            </td>
             <td class="px-3 py-2">{{ transfer.transfer_date }}</td>
             <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(transfer.from_amount_cents) }}</td>
             <td class="px-3 py-2">{{ transfer.status }}</td>

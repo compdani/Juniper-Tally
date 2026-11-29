@@ -286,6 +286,7 @@ export interface TaxCodeWritePayload {
 
 export interface TaxReturnSummary {
   id: number
+  tax_return_no?: string
   tax_agency_id: number
   period_start: string
   period_end: string
@@ -313,6 +314,117 @@ export interface TaxReturnWritePayload {
 
 export interface TaxReturnFilePayload {
   settlement_account_id: number
+}
+
+export interface TaxFilingLine {
+  journal_line_id: number
+  journal_entry_id: number
+  entry_no: string
+  entry_date: string
+  source_type: string
+  source_id?: number
+  doc_label: string
+  bucket: string
+  amount_cents: number
+  is_reversal: boolean
+}
+
+export interface TaxFilingAdjustment {
+  id?: number
+  kind: 'collected' | 'paid' | 'other' | (string & {})
+  account_id: number
+  amount_cents: number
+  memo: string
+}
+
+export interface TaxFiling {
+  id: number
+  record_id?: string
+  tax_return_no: string
+  tax_agency_id: number
+  period_start: string
+  period_end: string
+  status: 'draft' | 'filed' | 'void' | (string & {})
+  collected_cents: number
+  paid_cents: number
+  other_adjustments_cents: number
+  net_cents: number
+  journal_entry_id?: number
+  reconciliation?: Record<string, number>
+  filing_reference?: string | null
+  notes?: string | null
+  filed_at?: string | null
+  voided_at?: string | null
+  void_reason?: string | null
+  lines?: TaxFilingLine[]
+  adjustments?: TaxFilingAdjustment[]
+}
+
+export interface TaxPayment {
+  id: number
+  tax_return_id: number
+  payment_no: string
+  payment_date: string
+  direction: 'outgoing' | 'incoming' | (string & {})
+  status: string
+  bank_account_id: number
+  payment_method_id?: number
+  reference?: string | null
+  notes?: string | null
+  net_amount_cents: number
+  interest_cents: number
+  interest_account_id?: number
+  penalty_cents: number
+  penalty_account_id?: number
+  commission_cents: number
+  commission_account_id?: number
+  total_cents: number
+  posted_at?: string | null
+  voided_at?: string | null
+  journal_entry_id?: number
+}
+
+export interface TaxReturnDetail {
+  return: TaxFiling
+  agency_name: string
+  payments: TaxPayment[]
+}
+
+export interface TaxReturnOptions {
+  agencies: { id: number; name: string; payable_account_id: number }[]
+  accounts: { id: number; code: string; name: string; type: string; subtype: string }[]
+  bank_accounts: { id: number; code: string; name: string; label: string }[]
+  payment_methods: { id: number; name: string; is_cheque: boolean }[]
+  next_return_no: string
+}
+
+export interface TaxFilingInput {
+  tax_agency_id: number
+  tax_return_no?: string
+  period_start: string
+  period_end: string
+  filing_reference?: string
+  notes?: string
+  excluded_journal_line_ids?: number[]
+  adjustments?: TaxFilingAdjustment[]
+}
+
+export interface TaxPaymentWritePayload {
+  payment_no?: string
+  payment_date: string
+  direction: 'outgoing' | 'incoming'
+  bank_account_id: number
+  payment_method_id?: number
+  reference?: string
+  notes?: string
+  net_amount_cents: number
+  interest_cents?: number
+  interest_account_id?: number
+  penalty_cents?: number
+  penalty_account_id?: number
+  commission_cents?: number
+  commission_account_id?: number
+  post?: boolean
 }
 
 export interface PayrollChequeSummary {
@@ -617,13 +729,35 @@ export interface PayrollApi {
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
   createTaxCode(slug: string, payload: TaxCodeWritePayload): Promise<TaxCodeResult>
   listTaxReturns(slug: string): Promise<TaxReturnListResponse>
+  getTaxReturn(slug: string, id: number): Promise<TaxReturnDetail>
+  taxReturnOptions(slug: string): Promise<TaxReturnOptions>
+  previewTaxReturn(slug: string, payload: TaxFilingInput): Promise<TaxFiling>
   createTaxReturn(slug: string, payload: TaxReturnWritePayload): Promise<TaxReturnSummary>
+  saveTaxReturn(slug: string, id: number, payload: TaxFilingInput, lease?: EditLockCredentials): Promise<TaxFiling>
   fileTaxReturn(
     slug: string,
     id: number,
     payload: TaxReturnFilePayload,
   ): Promise<TaxReturnSummary>
+  postTaxReturn(
+    slug: string,
+    id: number,
+    acceptedDifferenceCents: number | null,
+    lease?: EditLockCredentials,
+  ): Promise<TaxFiling>
   voidTaxReturn(slug: string, id: number): Promise<TaxReturnSummary>
+  cancelTaxReturn(slug: string, id: number, reason: string, lease?: EditLockCredentials): Promise<TaxFiling>
+  createTaxPayment(slug: string, returnId: number, payload: TaxPaymentWritePayload): Promise<TaxPayment>
+  updateTaxPayment(
+    slug: string,
+    returnId: number,
+    paymentId: number,
+    payload: TaxPaymentWritePayload,
+    lease?: EditLockCredentials,
+  ): Promise<TaxPayment>
+  getTaxPayment(slug: string, returnId: number, paymentId: number): Promise<TaxPayment>
+  postTaxPayment(slug: string, returnId: number, paymentId: number, lease?: EditLockCredentials): Promise<TaxPayment>
+  deleteTaxPayment(slug: string, returnId: number, paymentId: number, lease?: EditLockCredentials): Promise<void>
 }
 
 export interface EmployeePortalInviteResult {
@@ -978,6 +1112,79 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
 
     listTaxReturns(slug) {
       return request<TaxReturnListResponse>(documentPath(slug, 'tax-returns'))
+    },
+
+    getTaxReturn(slug, id) {
+      return request<TaxReturnDetail>(documentPath(slug, 'tax-returns', id))
+    },
+
+    taxReturnOptions(slug) {
+      return request<TaxReturnOptions>(`${documentPath(slug, 'tax-returns')}/options`)
+    },
+
+    previewTaxReturn(slug, payload) {
+      return json<TaxFiling>(`${documentPath(slug, 'tax-returns')}/preview`, 'POST', payload)
+    },
+
+    saveTaxReturn(slug, id, payload, lock) {
+      return json<TaxFiling>(documentPath(slug, 'tax-returns', id), 'PUT', payload, lock)
+    },
+
+    postTaxReturn(slug, id, acceptedDifferenceCents, lock) {
+      return json<TaxFiling>(
+        `${documentPath(slug, 'tax-returns', id)}/actions/post`,
+        'POST',
+        { accepted_difference_cents: acceptedDifferenceCents },
+        lock,
+      )
+    },
+
+    cancelTaxReturn(slug, id, reason, lock) {
+      return json<TaxFiling>(
+        `${documentPath(slug, 'tax-returns', id)}/actions/void`,
+        'POST',
+        { reason },
+        lock,
+      )
+    },
+
+    createTaxPayment(slug, returnId, payload) {
+      return json<TaxPayment>(
+        `${documentPath(slug, 'tax-returns', returnId)}/payments`,
+        'POST',
+        payload,
+      )
+    },
+
+    updateTaxPayment(slug, returnId, paymentId, payload, lock) {
+      return json<TaxPayment>(
+        `${documentPath(slug, 'tax-returns', returnId)}/payments/${encodeURIComponent(String(paymentId))}`,
+        'PUT',
+        payload,
+        lock,
+      )
+    },
+
+    getTaxPayment(slug, returnId, paymentId) {
+      return request<TaxPayment>(
+        `${documentPath(slug, 'tax-returns', returnId)}/payments/${encodeURIComponent(String(paymentId))}`,
+      )
+    },
+
+    postTaxPayment(slug, returnId, paymentId, lock) {
+      return json<TaxPayment>(
+        `${documentPath(slug, 'tax-returns', returnId)}/payments/${encodeURIComponent(String(paymentId))}/actions/post`,
+        'POST',
+        undefined,
+        lock,
+      )
+    },
+
+    deleteTaxPayment(slug, returnId, paymentId, lock) {
+      return request<void>(
+        `${documentPath(slug, 'tax-returns', returnId)}/payments/${encodeURIComponent(String(paymentId))}`,
+        { method: 'DELETE', ...(lock ? { headers: { 'X-Edit-Lock-Token': lock.token, 'X-Edit-Lock-Version': lock.version } } : {}) },
+      )
     },
 
     createTaxReturn(slug, payload) {

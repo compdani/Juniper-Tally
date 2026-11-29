@@ -60,6 +60,7 @@ func run() error {
 	backupOperations := backup.NewOperations(app, policy, backupTrust)
 	registerBackupCLI(app, backupOperations, backupTrust)
 	admin.RegisterCLI(app)
+	registerDepreciationCLI(app, journals)
 
 	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
@@ -165,6 +166,7 @@ func run() error {
 		web.RegisterContactRoutes(se.Router, policy, journals)
 		web.RegisterInventoryRoutes(se.Router, policy, journals)
 		web.RegisterSubledgerDocumentRoutes(se.Router, policy, journals)
+		web.RegisterBillPaymentPageRoutes(se.Router, policy, journals)
 		web.RegisterSalesDocumentOptionsRoutes(se.Router, policy)
 		web.RegisterSalesTemplateRoutes(se.Router, policy, journals)
 		web.RegisterReimbursementRoutes(se.Router, policy, journals)
@@ -181,6 +183,7 @@ func run() error {
 		web.RegisterBankingAssetsReportsRoutes(se.Router, policy, journals)
 		web.RegisterBankReconciliationRoutes(se.Router, policy, journals)
 		web.RegisterBankStatementImportRoutes(se.Router, policy, journals)
+		web.RegisterBankingReviewRoutes(se.Router, policy, journals)
 		web.RegisterBankStatementLineOpenBillRoutes(se.Router, policy, journals)
 		web.RegisterBankRuleRoutes(se.Router, policy, journals)
 		web.RegisterPayrollRoutes(se.Router, policy, journals)

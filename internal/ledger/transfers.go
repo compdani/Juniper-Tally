@@ -44,6 +44,7 @@ type TransferInput struct {
 // TransferResult is one transfer. Currency fields stay empty for home currency.
 type TransferResult struct {
 	ID              int64  `json:"id"`
+	RecordID        string `json:"record_id,omitempty"`
 	TransferNo      string `json:"transfer_no"`
 	FromAccountID   int64  `json:"from_account_id"`
 	ToAccountID     int64  `json:"to_account_id"`
@@ -109,6 +110,30 @@ func (s *Service) SaveTransfer(ctx context.Context, actor *access.Principal, com
 	return out, nil
 }
 
+// GetTransfer returns one company transfer projection for the staff screen.
+func (s *Service) GetTransfer(ctx context.Context, actor *access.Principal, companyID string, transferPublicID int64) (TransferResult, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return TransferResult{}, access.ErrInvalidActor
+	}
+	var out TransferResult
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
+		if err != nil {
+			return err
+		}
+		rec, err := findCompanyRecordByPublicID(txApp, CollectionTransfers, tenant.Company.Id, transferPublicID)
+		if err != nil || isRecordSoftDeleted(rec) {
+			return ErrDocumentNotFound
+		}
+		out, err = loadTransferResultInTx(txApp, rec)
+		return err
+	})
+	if err != nil {
+		return TransferResult{}, err
+	}
+	return out, nil
+}
+
 // PostTransfer values each side in home cents and posts the spread to the
 // exchange gain/loss account. Posted transfers have no repost path.
 func (s *Service) PostTransfer(ctx context.Context, actor *access.Principal, companyID string, transferPublicID int64) (TransferResult, error) {
@@ -125,64 +150,68 @@ func (s *Service) PostTransfer(ctx context.Context, actor *access.Principal, com
 		if err != nil {
 			return err
 		}
-		if rec.GetString("status") == "voided" {
-			return fmt.Errorf("%w: a voided transfer cannot be posted", ErrDocumentConflict)
-		}
-		if rec.GetString("status") != "draft" || strings.TrimSpace(rec.GetString("journal_entry")) != "" {
-			return fmt.Errorf("%w: transfer is already posted; void and recreate to change it", ErrDocumentConflict)
-		}
-		transferDate, err := ParseDateOnly(rec.GetString("transfer_date"))
-		if err != nil {
-			return fmt.Errorf("%w: invalid transfer_date", ErrInvalidDocument)
-		}
-		if err := enforceCompanyLockDate(tenant.Company, transferDate); err != nil {
-			return err
-		}
-		fromAcc, err := txApp.FindRecordById(CollectionAccounts, rec.GetString("from_account"))
-		if err != nil {
-			return fmt.Errorf("%w: from_account missing", ErrInvalidDocument)
-		}
-		toAcc, err := txApp.FindRecordById(CollectionAccounts, rec.GetString("to_account"))
-		if err != nil {
-			return fmt.Errorf("%w: to_account missing", ErrInvalidDocument)
-		}
-		nowUTC := time.Now().UTC()
-		memo := "Transfer " + rec.GetString("transfer_no")
-		posting, err := buildTransferPosting(ctx, txApp, tenant.Company, rec, fromAcc, toAcc, transferDate, memo)
-		if err != nil {
-			return err
-		}
-		jeRec, jePubID, _, _, err := postSubledgerJournalWithSourceInTx(
-			txApp, tenant, transferDate, memo, transferSourceKind, rec.Id,
-			rec.GetInt64("public_id"), true, posting, nowUTC,
-		)
-		if err != nil {
-			return err
-		}
-		rec.Set("status", "posted")
-		rec.Set("journal_entry", jeRec.Id)
-		rec.Set("posted_at", nowUTC)
-		rec.Set("has_home_amount_cents", true)
-		if tenant.Principal.Kind == access.ActorStaff {
-			rec.Set("posted_by_user", tenant.Principal.ActorID)
-		}
-		if err := txApp.Save(rec); err != nil {
-			return err
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.posted", "transfer", rec.Id, map[string]any{
-			"transfer_no":  rec.GetString("transfer_no"),
-			"journal_id":   jePubID,
-			"amount_cents": rec.GetInt64("from_amount_cents"),
-		}); err != nil {
-			return err
-		}
-		out, err = loadTransferResultInTx(txApp, rec)
+		out, err = postTransferInTx(ctx, txApp, tenant, rec)
 		return err
 	})
 	if txErr != nil {
 		return TransferResult{}, txErr
 	}
 	return out, nil
+}
+
+func postTransferInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) (TransferResult, error) {
+	if rec.GetString("status") == "voided" {
+		return TransferResult{}, fmt.Errorf("%w: a voided transfer cannot be posted", ErrDocumentConflict)
+	}
+	if rec.GetString("status") != "draft" || strings.TrimSpace(rec.GetString("journal_entry")) != "" {
+		return TransferResult{}, fmt.Errorf("%w: transfer is already posted; void and recreate to change it", ErrDocumentConflict)
+	}
+	transferDate, err := ParseDateOnly(rec.GetString("transfer_date"))
+	if err != nil {
+		return TransferResult{}, fmt.Errorf("%w: invalid transfer_date", ErrInvalidDocument)
+	}
+	if err := enforceCompanyLockDate(tenant.Company, transferDate); err != nil {
+		return TransferResult{}, err
+	}
+	fromAcc, err := txApp.FindRecordById(CollectionAccounts, rec.GetString("from_account"))
+	if err != nil {
+		return TransferResult{}, fmt.Errorf("%w: from_account missing", ErrInvalidDocument)
+	}
+	toAcc, err := txApp.FindRecordById(CollectionAccounts, rec.GetString("to_account"))
+	if err != nil {
+		return TransferResult{}, fmt.Errorf("%w: to_account missing", ErrInvalidDocument)
+	}
+	nowUTC := time.Now().UTC()
+	memo := "Transfer " + rec.GetString("transfer_no")
+	posting, err := buildTransferPosting(ctx, txApp, tenant.Company, rec, fromAcc, toAcc, transferDate, memo)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	jeRec, jePubID, _, _, err := postSubledgerJournalWithSourceInTx(
+		txApp, tenant, transferDate, memo, transferSourceKind, rec.Id,
+		rec.GetInt64("public_id"), true, posting, nowUTC,
+	)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	rec.Set("status", "posted")
+	rec.Set("journal_entry", jeRec.Id)
+	rec.Set("posted_at", nowUTC)
+	rec.Set("has_home_amount_cents", true)
+	if tenant.Principal.Kind == access.ActorStaff {
+		rec.Set("posted_by_user", tenant.Principal.ActorID)
+	}
+	if err := txApp.Save(rec); err != nil {
+		return TransferResult{}, err
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.posted", "transfer", rec.Id, map[string]any{
+		"transfer_no":  rec.GetString("transfer_no"),
+		"journal_id":   jePubID,
+		"amount_cents": rec.GetInt64("from_amount_cents"),
+	}); err != nil {
+		return TransferResult{}, err
+	}
+	return loadTransferResultInTx(txApp, rec)
 }
 
 // VoidTransfer reverses a posted transfer.

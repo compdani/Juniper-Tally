@@ -6,6 +6,9 @@ import BankStatementImportsView from '@/views/BankStatementImportsView.vue'
 import BudgetsView from '@/views/BudgetsView.vue'
 import BankingView from '@/views/BankingView.vue'
 import BillsView from '@/views/BillsView.vue'
+import BillPaymentsView from '@/views/BillPaymentsView.vue'
+import CustomerStatementView from '@/views/CustomerStatementView.vue'
+import BankingReviewView from '@/views/BankingReviewView.vue'
 import ChartOfAccountsView from '@/views/ChartOfAccountsView.vue'
 import ChequesView from '@/views/ChequesView.vue'
 import CreditMemosView from '@/views/CreditMemosView.vue'
@@ -416,6 +419,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'reportGroupEditTitle' },
   },
   {
+    path: '/:company/customers/:id/statement',
+    name: 'customer-statement-page',
+    component: CustomerStatementView,
+    meta: { audience: 'staff', title: 'statementTitle' },
+  },
+  {
     path: '/:company/contacts',
     alias: '/:company/contacts/:contact?',
     name: 'contacts',
@@ -441,6 +450,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'bankingTitle' },
   },
   {
+    path: '/:company/banking/review',
+    name: 'banking-review',
+    component: BankingReviewView,
+    meta: { audience: 'staff', title: 'reviewTitle' },
+  },
+  {
     path: '/:company/banking/register',
     name: 'banking-register',
     component: BankingView,
@@ -449,6 +464,24 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/:company/transfers',
     name: 'banking-transfers',
+    component: TransfersView,
+    meta: { audience: 'staff', title: 'transfersTitle' },
+  },
+  {
+    path: '/:company/transfers/create',
+    name: 'banking-transfers-create',
+    component: TransfersView,
+    meta: { audience: 'staff', title: 'transfersTitle' },
+  },
+  {
+    path: '/:company/transfers/:id',
+    name: 'banking-transfers-show',
+    component: TransfersView,
+    meta: { audience: 'staff', title: 'transfersTitle' },
+  },
+  {
+    path: '/:company/transfers/:id/edit',
+    name: 'banking-transfers-edit',
     component: TransfersView,
     meta: { audience: 'staff', title: 'transfersTitle' },
   },
@@ -632,6 +665,44 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'assetsTitle' },
   },
   {
+    path: '/:company/accounting/assets/create',
+    name: 'accounting-assets-create',
+    component: FixedAssetsView,
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/accounting/assets/:id',
+    name: 'accounting-assets-show',
+    component: FixedAssetsView,
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/accounting/assets/:id/edit',
+    name: 'accounting-assets-edit',
+    component: FixedAssetsView,
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/assets',
+    redirect: (to) => ({ name: 'accounting-assets', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/assets/create',
+    redirect: (to) => ({ name: 'accounting-assets-create', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/assets/:id',
+    redirect: (to) => ({ name: 'accounting-assets-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
+    path: '/:company/assets/:id/edit',
+    redirect: (to) => ({ name: 'accounting-assets-edit', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'assetsTitle' },
+  },
+  {
     path: '/:company/payroll',
     name: 'payroll',
     component: PayrollView,
@@ -712,6 +783,36 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/:company/tax',
     name: 'tax-returns',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/tax-returns/create',
+    name: 'tax-returns-create',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/tax-returns/:id',
+    name: 'tax-returns-show',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/tax-returns/:id/edit',
+    name: 'tax-returns-edit',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/tax-returns/:id/payments/create',
+    name: 'tax-returns-payment-create',
+    component: TaxReturnsView,
+    meta: { audience: 'staff', title: 'taxTitle' },
+  },
+  {
+    path: '/:company/tax-returns/:id/payments/:payment',
+    name: 'tax-returns-payment-show',
     component: TaxReturnsView,
     meta: { audience: 'staff', title: 'taxTitle' },
   },
@@ -958,6 +1059,74 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'billsTitle' },
   },
   {
+    path: '/:company/purchases/bills/create',
+    name: 'purchases-bills-create',
+    component: BillsView,
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/purchases/bills/:id/edit',
+    name: 'purchases-bills-edit',
+    component: BillsView,
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/purchases/bill-payments',
+    name: 'purchases-bill-payments',
+    component: BillPaymentsView,
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/purchases/bill-payments/create',
+    name: 'purchases-bill-payments-create',
+    component: BillPaymentsView,
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/purchases/bill-payments/batch',
+    name: 'purchases-bill-payments-batch',
+    component: BillPaymentsView,
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/purchases/bill-payments/:id',
+    name: 'purchases-bill-payments-show',
+    component: BillPaymentsView,
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/purchases/bill-payments/:id/edit',
+    name: 'purchases-bill-payments-edit',
+    component: BillPaymentsView,
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/bill-payments',
+    name: 'bill-payments-legacy',
+    redirect: (to) => ({ name: 'purchases-bill-payments', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/bill-payments/create',
+    redirect: (to) => ({ name: 'purchases-bill-payments-create', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/bill-payments/batch',
+    redirect: (to) => ({ name: 'purchases-bill-payments-batch', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/bill-payments/:id',
+    redirect: (to) => ({ name: 'purchases-bill-payments-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
+    path: '/:company/bill-payments/:id/edit',
+    redirect: (to) => ({ name: 'purchases-bill-payments-edit', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'billPaymentsTitle' },
+  },
+  {
     path: '/:company/purchase-orders',
     name: 'purchase-orders',
     component: PurchaseOrdersView,
@@ -1094,6 +1263,16 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/:company/bills/:id',
     redirect: (to) => ({ name: 'purchases-bills-show', params: { company: to.params.company, id: to.params.id }, query: to.query }),
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/bills/create',
+    redirect: (to) => ({ name: 'purchases-bills-create', params: { company: to.params.company }, query: to.query }),
+    meta: { audience: 'staff', title: 'billsTitle' },
+  },
+  {
+    path: '/:company/bills/:id/edit',
+    redirect: (to) => ({ name: 'purchases-bills-edit', params: { company: to.params.company, id: to.params.id }, query: to.query }),
     meta: { audience: 'staff', title: 'billsTitle' },
   },
   {

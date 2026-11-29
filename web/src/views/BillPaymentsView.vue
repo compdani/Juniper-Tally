@@ -1,0 +1,762 @@
+<script setup lang="ts">
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
+import { companyBySlug } from '@/auth/me'
+import { cachedMe } from '@/auth/session'
+import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
+import type { EditLocksApi } from '@/editlock/api'
+import { useRecordActionLease } from '@/editlock/useRecordActionLease'
+import {
+  DocumentsApiError,
+  documentsApi,
+  type BillPaymentOptions,
+  type BillPaymentResult,
+  type BillPaymentWritePayload,
+  type DocumentsApi,
+} from '@/documents/api'
+
+const props = defineProps<{
+  api?: DocumentsApi
+  locks?: EditLocksApi
+}>()
+
+const api = props.api ?? documentsApi
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const me = computed(() => cachedMe('staff'))
+const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
+const mode = computed(() => String(route.name))
+const isIndex = computed(() => mode.value === 'purchases-bill-payments')
+const isBatch = computed(() => mode.value === 'purchases-bill-payments-batch')
+const isForm = computed(
+  () =>
+    mode.value === 'purchases-bill-payments-create' ||
+    mode.value === 'purchases-bill-payments-edit',
+)
+const isShow = computed(() => mode.value === 'purchases-bill-payments-show')
+
+const payments = ref<BillPaymentResult[]>([])
+const detail = ref<BillPaymentResult | null>(null)
+const options = ref<BillPaymentOptions | null>(null)
+const search = ref('')
+const loading = ref(true)
+const busy = ref(false)
+const loadError = ref('')
+const errorText = ref('')
+const statusText = ref('')
+
+const { lock, withLease } = useRecordActionLease({
+  locks: props.locks,
+  onBlocked: (message) => {
+    errorText.value = message
+  },
+})
+
+const contactRole = ref<'vendor' | 'employee'>('vendor')
+const formContact = ref<number | null>(null)
+const formNumber = ref('')
+const formDate = ref(todayDateString())
+const formAccount = ref<number | null>(null)
+const formMethod = ref<number | null>(null)
+const formReference = ref('')
+const formMemo = ref('')
+const formError = ref('')
+const applyAmounts = ref<Record<number, string>>({})
+const editing = ref<BillPaymentResult | null>(null)
+
+const batchDate = ref(todayDateString())
+const batchAccount = ref<number | null>(null)
+const batchMethod = ref<number | null>(null)
+const batchMemo = ref('')
+const batchAmounts = ref<Record<number, string>>({})
+const batchError = ref('')
+
+const openBills = computed(() => {
+  const rows = options.value?.open_bills ?? []
+  if (contactRole.value === 'employee') {
+    return rows.filter((row) => row.vendor_name !== '')
+  }
+  return rows
+})
+
+const totalApplied = computed(() => {
+  let total = 0
+  for (const raw of Object.values(applyAmounts.value)) {
+    const cents = parseDecimalToCents(raw)
+    if (cents !== null && cents > 0) total += cents
+  }
+  return total
+})
+
+const batchTotal = computed(() => {
+  let total = 0
+  for (const raw of Object.values(batchAmounts.value)) {
+    const cents = parseDecimalToCents(raw)
+    if (cents !== null && cents > 0) total += cents
+  }
+  return total
+})
+
+const isChequeMethod = computed(() => {
+  const method = options.value?.payment_methods.find((item) => item.id === formMethod.value)
+  return Boolean(method?.is_cheque)
+})
+
+function describe(err: unknown): string {
+  if (err instanceof DocumentsApiError) {
+    return err.message || t('billPaymentsUnexpectedError')
+  }
+  if (err instanceof Error && err.message) return err.message
+  return t('billPaymentsUnexpectedError')
+}
+
+async function perform(fn: () => Promise<void>): Promise<boolean> {
+  if (busy.value) return false
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await fn()
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'draft':
+      return t('documentStatusDraft')
+    case 'posted':
+      return t('documentStatusPosted')
+    case 'voided':
+    case 'void':
+      return t('documentStatusVoided')
+    default:
+      return status
+  }
+}
+
+function resetForm(): void {
+  editing.value = null
+  contactRole.value = 'vendor'
+  formContact.value = null
+  formNumber.value = options.value?.next_payment_no ?? ''
+  formDate.value = todayDateString()
+  formAccount.value = options.value?.accounts[0]?.id ?? null
+  formMethod.value = null
+  formReference.value = ''
+  formMemo.value = ''
+  formError.value = ''
+  applyAmounts.value = {}
+}
+
+function fillForm(payment: BillPaymentResult): void {
+  editing.value = payment
+  contactRole.value = payment.payment_type === 'employee_reimbursement' ? 'employee' : 'vendor'
+  formContact.value = payment.contact_id
+  formNumber.value = payment.payment_no
+  formDate.value = payment.payment_date
+  formAccount.value = payment.paid_from_account_id
+  formMethod.value = payment.payment_method_id ?? null
+  formReference.value = payment.reference ?? ''
+  formMemo.value = payment.memo ?? ''
+  applyAmounts.value = {}
+  for (const application of payment.applications) {
+    applyAmounts.value[application.bill_id] = centsToDecimalString(application.amount_cents)
+  }
+  formError.value = ''
+}
+
+async function loadOptions(contactId?: number): Promise<void> {
+  options.value = await api.getBillPaymentOptions(slug.value, {
+    role: contactRole.value,
+    ...(contactId ? { contactId } : {}),
+  })
+  if (!formNumber.value) formNumber.value = options.value.next_payment_no
+  if (!formAccount.value) formAccount.value = options.value.accounts[0]?.id ?? null
+  if (!batchAccount.value) batchAccount.value = options.value.accounts[0]?.id ?? null
+}
+
+async function loadInitial(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  detail.value = null
+  try {
+    if (isIndex.value) {
+      const page = await api.listBillPayments(slug.value, {
+        ...(search.value ? { q: search.value } : {}),
+      })
+      payments.value = page.items
+    } else if (isBatch.value) {
+      await loadOptions()
+    } else if (isShow.value || isForm.value) {
+      const id = Number(route.params.id)
+      await loadOptions()
+      if (Number.isSafeInteger(id) && id > 0) {
+        const record = await api.getBillPayment(slug.value, id)
+        detail.value = record
+        if (isForm.value) {
+          await loadOptions(record.contact_id)
+          fillForm(record)
+        }
+      } else if (isForm.value) {
+        resetForm()
+      }
+    }
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onContactRoleChange(): Promise<void> {
+  formContact.value = null
+  applyAmounts.value = {}
+  await loadOptions()
+}
+
+async function onContactChange(): Promise<void> {
+  const contact = options.value?.contacts.find((item) => item.id === formContact.value)
+  if (formMemo.value.trim() === '' && contact?.account_no) {
+    formMemo.value = contact.account_no
+  }
+  applyAmounts.value = {}
+  await loadOptions(formContact.value ?? undefined)
+}
+
+function openBillApply(billId: number, amount: number): void {
+  applyAmounts.value = { ...applyAmounts.value, [billId]: centsToDecimalString(amount) }
+}
+
+function clearBillApply(billId: number): void {
+  const next = { ...applyAmounts.value }
+  delete next[billId]
+  applyAmounts.value = next
+}
+
+function buildPayload(): BillPaymentWritePayload | null {
+  formError.value = ''
+  if (!formContact.value) {
+    formError.value = t('paymentRequiredVendor')
+    return null
+  }
+  if (!formAccount.value) {
+    formError.value = t('paymentRequiredAccount')
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(formDate.value.trim())) {
+    formError.value = t('billPaymentsRequiredDate')
+    return null
+  }
+  if (isChequeMethod.value && !formReference.value.trim()) {
+    formError.value = t('billPaymentsRequiredCheque')
+    return null
+  }
+  const applications = Object.entries(applyAmounts.value)
+    .map(([billID, raw]) => ({ bill_id: Number(billID), amount_cents: parseDecimalToCents(raw) ?? 0 }))
+    .filter((row) => row.amount_cents > 0)
+  if (!applications.length) {
+    formError.value = t('billPaymentsRequiredApply')
+    return null
+  }
+  const total = applications.reduce((sum, row) => sum + row.amount_cents, 0)
+  const payload: BillPaymentWritePayload = {
+    contact_id: formContact.value,
+    payment_date: formDate.value.trim(),
+    paid_from_account_id: formAccount.value,
+    amount_cents: total,
+    applications,
+    post: true,
+  }
+  if (formNumber.value.trim()) payload.payment_no = formNumber.value.trim()
+  if (formMethod.value) payload.payment_method_id = formMethod.value
+  if (formReference.value.trim()) payload.reference = formReference.value.trim()
+  if (formMemo.value.trim()) payload.memo = formMemo.value.trim()
+  return payload
+}
+
+async function save(print = false): Promise<void> {
+  const payload = buildPayload()
+  if (!payload) return
+  const current = editing.value
+  await perform(async () => {
+    let result: BillPaymentResult
+    if (current) {
+      const claimed = await lock.begin(slug.value, 'bill_payments', current.record_id ?? '')
+      if (!claimed) return
+      try {
+        result = await api.createBillPayment(slug.value, {
+          ...payload,
+          // The staff write route reads the public ID from the body for an update.
+          id: current.id,
+        })
+      } finally {
+        await lock.release()
+      }
+    } else {
+      result = await api.createBillPayment(slug.value, payload)
+    }
+    statusText.value = current ? t('billPaymentsUpdated') : t('billPaymentsCreated')
+    if (print && result!.is_cheque) {
+      window.open(
+        `/api/lineledger/companies/${encodeURIComponent(slug.value)}/bill-payments/${result!.id}/print-cheque`,
+        '_blank',
+        'noopener',
+      )
+    }
+    await router.push({
+      name: 'purchases-bill-payments-show',
+      params: { company: slug.value, id: String(result!.id) },
+    })
+  })
+}
+
+async function voidPayment(record: BillPaymentResult): Promise<void> {
+  await withLease(slug.value, 'bill_payments', record.record_id, async () => {
+    await perform(async () => {
+      await api.runBillPaymentAction(slug.value, record.id, 'void', lock.credentials.value)
+      statusText.value = t('billPaymentsVoided')
+      await router.push({ name: 'purchases-bill-payments', params: { company: slug.value } })
+    })
+  })
+}
+
+function openBatchFull(billId: number, balance: number): void {
+  batchAmounts.value = { ...batchAmounts.value, [billId]: centsToDecimalString(balance) }
+}
+
+async function payBatch(): Promise<void> {
+  batchError.value = ''
+  if (!batchAccount.value) {
+    batchError.value = t('paymentRequiredAccount')
+    return
+  }
+  const rows = Object.entries(batchAmounts.value)
+    .map(([billID, raw]) => ({ bill_id: Number(billID), amount_cents: parseDecimalToCents(raw) ?? 0 }))
+    .filter((row) => row.amount_cents > 0)
+  if (!rows.length) {
+    batchError.value = t('billPaymentsRequiredApply')
+    return
+  }
+  await perform(async () => {
+    const result = await api.createBillPaymentBatch(slug.value, {
+      payment_date: batchDate.value.trim(),
+      paid_from_account_id: batchAccount.value as number,
+      ...(batchMethod.value ? { payment_method_id: batchMethod.value } : {}),
+      ...(batchMemo.value.trim() ? { memo: batchMemo.value.trim() } : {}),
+      rows,
+    })
+    statusText.value = t('billPaymentsBatchDone', { count: result.count })
+    batchAmounts.value = {}
+    await router.push({ name: 'purchases-bill-payments', params: { company: slug.value } })
+  })
+}
+
+watch(search, () => {
+  if (isIndex.value) void loadInitial()
+})
+
+watch(
+  () => route.fullPath,
+  () => {
+    void loadInitial()
+  },
+)
+
+onMounted(loadInitial)
+</script>
+
+<template>
+  <AppShell>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 text-2xl font-semibold">
+          {{ isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : t('billPaymentsTitle') }}
+        </h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('billPaymentsIntro') }}</p>
+      </div>
+      <div v-if="isIndex" class="flex flex-wrap gap-2">
+        <RouterLink
+          :to="{ name: 'purchases-bill-payments-batch', params: { company: slug } }"
+          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
+          data-testid="bill-payments-batch-link"
+        >
+          {{ t('billPaymentsBatch') }}
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'purchases-bill-payments-create', params: { company: slug } }"
+          class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+          data-testid="new-bill-payment"
+        >
+          {{ t('billPaymentsNew') }}
+        </RouterLink>
+      </div>
+    </div>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="statusText" kind="status" :message="statusText" />
+    </div>
+
+    <template v-if="isIndex">
+      <input
+        v-model="search"
+        type="search"
+        data-testid="bill-payments-search"
+        class="mt-4 w-full max-w-md rounded-md border border-border bg-card px-3 py-2"
+        :placeholder="t('billPaymentsSearch')"
+      />
+      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
+      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="bill-payment-table">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-3 py-2">{{ t('billPaymentsDate') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsNumber') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsPayee') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsPaidFrom') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsAmount') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!payments.length">
+              <td colspan="6" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsEmpty') }}</td>
+            </tr>
+            <tr v-for="payment in payments" :key="payment.id" class="border-t border-border">
+              <td class="px-3 py-2">{{ payment.payment_date }}</td>
+              <td class="px-3 py-2 font-mono">
+                <RouterLink
+                  :to="{ name: 'purchases-bill-payments-show', params: { company: slug, id: String(payment.id) } }"
+                  class="underline"
+                >
+                  {{ payment.payment_no }}
+                </RouterLink>
+              </td>
+              <td class="px-3 py-2">{{ payment.contact_name || payment.contact_id }}</td>
+              <td class="px-3 py-2">{{ payment.paid_from_account_name || payment.paid_from_account_id }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ formatCents(payment.amount_cents) }}</td>
+              <td class="px-3 py-2">{{ statusLabel(payment.status) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <form
+      v-else-if="isForm"
+      class="mt-6 rounded-lg border border-border bg-card p-5"
+      data-testid="bill-payment-form"
+      @submit.prevent="save(false)"
+    >
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsType') }}
+          <select
+            v-model="contactRole"
+            data-testid="bill-payment-role"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="onContactRoleChange"
+          >
+            <option value="vendor">{{ t('billPaymentsVendor') }}</option>
+            <option value="employee">{{ t('billPaymentsEmployee') }}</option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsPayee') }}
+          <select
+            v-model.number="formContact"
+            data-testid="bill-payment-contact"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            @change="onContactChange"
+          >
+            <option :value="null">{{ t('billPaymentsPayeePlaceholder') }}</option>
+            <option v-for="contact in options?.contacts ?? []" :key="contact.id" :value="contact.id">
+              {{ contact.display_name }}
+            </option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsNumber') }}
+          <input
+            v-model="formNumber"
+            data-testid="bill-payment-number"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          />
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsDate') }}
+          <input
+            v-model="formDate"
+            type="date"
+            data-testid="bill-payment-date"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          />
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsPaidFrom') }}
+          <select
+            v-model.number="formAccount"
+            data-testid="bill-payment-account"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">
+              {{ account.label }}
+            </option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsMethod') }}
+          <select
+            v-model.number="formMethod"
+            data-testid="bill-payment-method"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          >
+            <option :value="null">{{ t('billPaymentsMethodNone') }}</option>
+            <option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">
+              {{ method.name }}<span v-if="method.is_cheque"> ({{ t('billPaymentsCheque') }})</span>
+            </option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ isChequeMethod ? t('billPaymentsChequeNumber') : t('billPaymentsReference') }}
+          <input
+            v-model="formReference"
+            data-testid="bill-payment-reference"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          />
+        </label>
+        <label class="text-sm font-medium sm:col-span-2">
+          {{ t('billPaymentsMemo') }}
+          <input
+            v-model="formMemo"
+            data-testid="bill-payment-memo"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          />
+        </label>
+      </div>
+
+      <div class="mt-5 overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-3 py-2">{{ t('billPaymentsBill') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsDue') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsBalance') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsApply') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!openBills.length">
+              <td colspan="4" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsNoOpenBills') }}</td>
+            </tr>
+            <tr v-for="bill in openBills" :key="bill.bill_id" class="border-t border-border">
+              <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ formatCents(bill.balance_cents) }}</td>
+              <td class="px-3 py-2">
+                <div class="flex items-center justify-end gap-2">
+                  <input
+                    :value="applyAmounts[bill.bill_id] ?? ''"
+                    :data-testid="`bill-payment-apply-${bill.bill_id}`"
+                    class="w-32 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    inputmode="decimal"
+                    @input="applyAmounts = { ...applyAmounts, [bill.bill_id]: ($event.target as HTMLInputElement).value }"
+                  />
+                  <button type="button" class="text-xs underline" @click="openBillApply(bill.bill_id, bill.balance_cents)">
+                    {{ t('billPaymentsFull') }}
+                  </button>
+                  <button
+                    v-if="applyAmounts[bill.bill_id] !== undefined"
+                    type="button"
+                    class="text-xs text-muted-foreground"
+                    @click="clearBillApply(bill.bill_id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p v-if="formError" class="mt-3 text-sm text-destructive" data-testid="bill-payment-form-error">{{ formError }}</p>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          data-testid="save-bill-payment"
+          class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          :disabled="busy || lock.blocked.value"
+        >
+          {{ t('billPaymentsSave') }}
+        </button>
+        <button
+          v-if="isChequeMethod"
+          type="button"
+          data-testid="save-print-bill-payment"
+          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
+          :disabled="busy"
+          @click="save(true)"
+        >
+          {{ t('billPaymentsSavePrint') }}
+        </button>
+        <span class="text-sm text-muted-foreground">{{ t('billPaymentsTotal') }}: {{ formatCents(totalApplied) }}</span>
+        <RouterLink
+          :to="{ name: 'purchases-bill-payments', params: { company: slug } }"
+          class="ml-auto text-sm underline"
+        >
+          {{ t('billPaymentsCancel') }}
+        </RouterLink>
+      </div>
+    </form>
+
+    <section v-else-if="isShow && detail" class="mt-6 space-y-4" data-testid="bill-payment-detail">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">{{ t('billPaymentsPayee') }}</dt><dd>{{ detail.contact_name || detail.contact_id }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('billPaymentsDate') }}</dt><dd>{{ detail.payment_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('billPaymentsPaidFrom') }}</dt><dd>{{ detail.paid_from_account_name || detail.paid_from_account_id }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('billPaymentsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
+      </dl>
+      <div class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-3 py-2">{{ t('billPaymentsBill') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsDue') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsApplied') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="application in detail.applications" :key="application.bill_id" class="border-t border-border">
+              <td class="px-3 py-2 font-mono">{{ (application as unknown as { bill_no?: string }).bill_no || application.bill_id }}</td>
+              <td class="px-3 py-2">{{ (application as unknown as { due_date?: string }).due_date || '' }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ formatCents(application.amount_cents) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
+        <dt class="font-semibold">{{ t('billPaymentsAmount') }}</dt>
+        <dd class="text-right font-semibold">{{ formatCents(detail.amount_cents) }}</dd>
+      </dl>
+      <div class="flex flex-wrap items-center gap-2">
+        <DocumentPrintButton :company="slug" :path="`bill-payments/${detail.id}/print`" :label="t('billPaymentsPrint')" />
+        <DocumentPrintButton
+          v-if="detail.is_cheque && detail.reference"
+          :company="slug"
+          :path="`bill-payments/${detail.id}/print-cheque`"
+          :label="t('billPaymentsPrintCheque')"
+        />
+        <RouterLink
+          v-if="detail.status !== 'voided'"
+          :to="{ name: 'purchases-bill-payments-edit', params: { company: slug, id: String(detail.id) } }"
+          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
+          data-testid="edit-bill-payment"
+        >
+          {{ t('billPaymentsEdit') }}
+        </RouterLink>
+        <button
+          v-if="detail.status === 'posted'"
+          type="button"
+          class="inline-flex h-10 items-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive"
+          :disabled="busy"
+          data-testid="void-bill-payment"
+          @click="voidPayment(detail)"
+        >
+          {{ t('billPaymentsVoid') }}
+        </button>
+      </div>
+    </section>
+
+    <form
+      v-else-if="isBatch"
+      class="mt-6 space-y-4"
+      data-testid="bill-payment-batch-form"
+      @submit.prevent="payBatch"
+    >
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsPaidFrom') }}
+          <select v-model.number="batchAccount" data-testid="batch-account" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+            <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">{{ account.label }}</option>
+          </select>
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsDate') }}
+          <input v-model="batchDate" type="date" data-testid="batch-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+        </label>
+        <label class="text-sm font-medium">
+          {{ t('billPaymentsMethod') }}
+          <select v-model.number="batchMethod" data-testid="batch-method" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+            <option :value="null">{{ t('billPaymentsMethodNone') }}</option>
+            <option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">{{ method.name }}</option>
+          </select>
+        </label>
+        <label class="text-sm font-medium sm:col-span-2">
+          {{ t('billPaymentsMemo') }}
+          <input v-model="batchMemo" data-testid="batch-memo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+        </label>
+      </div>
+      <div class="overflow-x-auto rounded-lg border border-border">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-3 py-2">{{ t('billPaymentsVendor') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsBill') }}</th>
+              <th class="px-3 py-2">{{ t('billPaymentsDue') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsBalance') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('billPaymentsApply') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!(options?.open_bills ?? []).length">
+              <td colspan="5" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsNoOpenBills') }}</td>
+            </tr>
+            <tr v-for="bill in options?.open_bills ?? []" :key="bill.bill_id" class="border-t border-border">
+              <td class="px-3 py-2">{{ bill.vendor_name }}</td>
+              <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 text-right font-mono">{{ formatCents(bill.balance_cents) }}</td>
+              <td class="px-3 py-2">
+                <div class="flex items-center justify-end gap-2">
+                  <input
+                    :value="batchAmounts[bill.bill_id] ?? ''"
+                    :data-testid="`batch-apply-${bill.bill_id}`"
+                    class="w-32 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    inputmode="decimal"
+                    @input="batchAmounts = { ...batchAmounts, [bill.bill_id]: ($event.target as HTMLInputElement).value }"
+                  />
+                  <button type="button" class="text-xs underline" @click="openBatchFull(bill.bill_id, bill.balance_cents)">
+                    {{ t('billPaymentsFull') }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="batchError" class="text-sm text-destructive" data-testid="batch-error">{{ batchError }}</p>
+      <div class="flex items-center gap-3">
+        <button type="submit" data-testid="batch-pay" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">
+          {{ t('billPaymentsPay') }}
+        </button>
+        <span class="text-sm text-muted-foreground">{{ t('billPaymentsTotal') }}: {{ formatCents(batchTotal) }}</span>
+      </div>
+    </form>
+  </AppShell>
+</template>

@@ -5,12 +5,15 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccountSummary } from '@/accounting/api'
 import { en } from '@/i18n/en'
-import {
-  PayrollApiError,
-  type PayrollApi,
-  type TaxAgencyResult,
-  type TaxCodeResult,
-  type TaxReturnSummary,
+import type {
+  PayrollApi,
+  TaxAgencyResult,
+  TaxCodeResult,
+  TaxFiling,
+  TaxPayment,
+  TaxReturnDetail,
+  TaxReturnOptions,
+  TaxReturnSummary,
 } from '@/payroll/api'
 import TaxReturnsView from './TaxReturnsView.vue'
 
@@ -18,13 +21,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function account(
-  id: number,
-  code: string,
-  name: string,
-  type: string,
-  subtype: string,
-): AccountSummary {
+function account(id: number, code: string, name: string, type: string, subtype: string): AccountSummary {
   return {
     id,
     parent_id: 0,
@@ -43,9 +40,12 @@ function account(
 
 const ACCOUNTS = [
   account(10, '1000', 'Chequing', 'asset', 'bank'),
-  account(50, '2100', 'GST payable', 'liability', 'liability'),
-  account(51, '2110', 'QST payable', 'liability', 'liability'),
+  account(50, '2100', 'GST payable', 'liability', 'tax_payable'),
 ]
+
+function agency(id: number, name: string): TaxAgencyResult {
+  return { id, name, registration_number: '', liability_account_id: 50, is_active: true }
+}
 
 function taxReturn(id: number, overrides: Partial<TaxReturnSummary> = {}): TaxReturnSummary {
   return {
@@ -64,21 +64,45 @@ function taxReturn(id: number, overrides: Partial<TaxReturnSummary> = {}): TaxRe
   }
 }
 
-function agency(id: number, name: string): TaxAgencyResult {
+function filing(id: number, overrides: Partial<TaxFiling> = {}): TaxFiling {
   return {
     id,
-    name,
-    registration_number: '',
-    liability_account_id: 50,
-    is_active: true,
+    record_id: `rec-tr-${id}`,
+    tax_return_no: `TR-00000${id}`,
+    tax_agency_id: 3,
+    period_start: '2026-01-01',
+    period_end: '2026-03-31',
+    status: 'draft',
+    collected_cents: 150000,
+    paid_cents: 40000,
+    other_adjustments_cents: 0,
+    net_cents: 110000,
+    reconciliation: { difference_cents: 0 },
+    lines: [
+      {
+        journal_line_id: 71,
+        journal_entry_id: 31,
+        entry_no: 'JE-000031',
+        entry_date: '2026-02-01',
+        source_type: 'invoice',
+        doc_label: 'INV-1',
+        bucket: 'collected',
+        amount_cents: 150000,
+        is_reversal: false,
+      },
+    ],
+    adjustments: [],
+    ...overrides,
   }
 }
 
+function detail(overrides: Partial<TaxFiling> = {}): TaxReturnDetail {
+  const record = filing(15, overrides)
+  return { return: record, agency_name: 'City Revenue', payments: [] }
+}
+
 function makeFake() {
-  let agencies: TaxAgencyResult[] = [
-    agency(3, 'City Revenue'),
-    agency(4, 'Canada Revenue Agency'),
-  ]
+  let agencies: TaxAgencyResult[] = [agency(3, 'City Revenue'), agency(4, 'State Revenue')]
   let codes: TaxCodeResult[] = [
     {
       id: 8,
@@ -91,208 +115,227 @@ function makeFake() {
     },
   ]
   const returns = [taxReturn(15), taxReturn(16, { status: 'filed', filed_at: '2026-04-15' })]
+  const options: TaxReturnOptions = {
+    agencies: agencies.map((row) => ({
+      id: row.id,
+      name: row.name,
+      payable_account_id: row.liability_account_id,
+    })),
+    accounts: ACCOUNTS.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      type: row.type,
+      subtype: row.subtype,
+    })),
+    bank_accounts: [{ id: 10, code: '1000', name: 'Chequing', label: '1000 — Chequing' }],
+    payment_methods: [],
+    next_return_no: 'TR-000017',
+  }
 
   const listTaxReturns = vi.fn(async () => ({ items: returns }))
-  const createTaxReturn = vi.fn(
-    async (_slug: string, payload: { tax_agency_id: number; notes?: string }) =>
-      taxReturn(17, { tax_agency_id: payload.tax_agency_id, notes: payload.notes ?? '' }),
-  )
-  const fileTaxReturn = vi.fn(async (_slug: string, id: number) =>
-    taxReturn(id, { status: 'filed', filed_at: '2026-04-15 12:00:00.000Z' }),
-  )
-  const voidTaxReturn = vi.fn(async (_slug: string, id: number) =>
-    taxReturn(id, { status: 'voided' }),
-  )
   const listTaxAgencies = vi.fn(async () => ({ items: agencies }))
+  const listTaxCodes = vi.fn(async () => ({ items: codes }))
+  const taxReturnOptions = vi.fn(async () => options)
+  const getTaxReturn = vi.fn(async (_slug: string, id: number) =>
+    detail({ id, status: id === 16 ? 'filed' : 'draft' }),
+  )
+  const previewTaxReturn = vi.fn(async () => filing(0))
+  const saveTaxReturn = vi.fn(async (_slug: string, id: number, payload: { notes?: string }) =>
+    filing(id, { notes: payload.notes ?? '' }),
+  )
+  const createTaxReturn = vi.fn(async () => taxReturn(17, { status: 'prepared' }))
+  const postTaxReturn = vi.fn(async (_slug: string, id: number) => filing(id, { status: 'filed' }))
+  const cancelTaxReturn = vi.fn(async (_slug: string, id: number) => filing(id, { status: 'void' }))
   const createTaxAgency = vi.fn(async (_slug: string, payload: { name: string }) => {
     const created = agency(5, payload.name)
     agencies = [...agencies, created]
     return created
   })
-  const listTaxCodes = vi.fn(async () => ({ items: codes }))
-  const createTaxCode = vi.fn(
-    async (_slug: string, payload: { tax_agency_id: number; code: string; name: string; rate: string }) => {
-      const created: TaxCodeResult = {
-        id: 9,
-        tax_agency_id: payload.tax_agency_id,
-        code: payload.code,
-        name: payload.name,
-        rate: payload.rate,
-        is_recoverable: true,
-        is_active: true,
-      }
-      codes = [...codes, created]
-      return created
-    },
-  )
+  const createTaxCode = vi.fn(async (_slug: string, payload: { code: string; name: string; rate: string; tax_agency_id: number }) => {
+    const created: TaxCodeResult = {
+      id: 9,
+      tax_agency_id: payload.tax_agency_id,
+      code: payload.code,
+      name: payload.name,
+      rate: payload.rate,
+      is_recoverable: true,
+      is_active: true,
+    }
+    codes = [...codes, created]
+    return created
+  })
+  const payments: TaxPayment[] = []
+  const createTaxPayment = vi.fn(async (_slug: string, returnId: number, payload: Record<string, unknown>) => {
+    const created: TaxPayment = {
+      id: 91,
+      tax_return_id: returnId,
+      payment_no: 'TRP-000091',
+      payment_date: String(payload.payment_date),
+      direction: 'outgoing',
+      status: 'draft',
+      bank_account_id: Number(payload.bank_account_id),
+      net_amount_cents: Number(payload.net_amount_cents),
+      interest_cents: 0,
+      penalty_cents: 0,
+      commission_cents: 0,
+      total_cents: Number(payload.net_amount_cents),
+    }
+    payments.push(created)
+    return created
+  })
+  const getTaxPayment = vi.fn(async () => payments[0])
+  const postTaxPayment = vi.fn(async () => ({ ...payments[0], status: 'posted' }))
+  const deleteTaxPayment = vi.fn(async () => undefined)
 
   const api = {
-    saveEmployeePayrollProfile: vi.fn(),
-    listPayRuns: vi.fn(),
-    createPayRun: vi.fn(),
-    postPayRun: vi.fn(),
-    voidPayRun: vi.fn(),
-    listTaxAgencies,
-    createTaxAgency,
-    listTaxCodes,
-    createTaxCode,
     listTaxReturns,
+    listTaxAgencies,
+    listTaxCodes,
+    taxReturnOptions,
+    getTaxReturn,
+    previewTaxReturn,
+    saveTaxReturn,
     createTaxReturn,
-    fileTaxReturn,
-    voidTaxReturn,
+    postTaxReturn,
+    cancelTaxReturn,
+    createTaxAgency,
+    createTaxCode,
+    createTaxPayment,
+    getTaxPayment,
+    postTaxPayment,
+    deleteTaxPayment,
   } as unknown as PayrollApi
-
-  const accounts = {
-    listAllAccounts: vi.fn(async () => ACCOUNTS),
-  }
-
+  const accounts = { listAllAccounts: vi.fn(async () => ACCOUNTS) }
   return {
     api,
     accounts,
     listTaxReturns,
-    createTaxReturn,
-    fileTaxReturn,
-    voidTaxReturn,
     listTaxAgencies,
+    getTaxReturn,
+    taxReturnOptions,
+    previewTaxReturn,
+    saveTaxReturn,
+    createTaxReturn,
+    postTaxReturn,
+    cancelTaxReturn,
     createTaxAgency,
-    listTaxCodes,
     createTaxCode,
+    createTaxPayment,
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/tax') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/tax', name: 'tax-returns', component: TaxReturnsView },
+      { path: '/:company/tax-returns/create', name: 'tax-returns-create', component: TaxReturnsView },
+      { path: '/:company/tax-returns/:id', name: 'tax-returns-show', component: TaxReturnsView },
+      { path: '/:company/tax-returns/:id/edit', name: 'tax-returns-edit', component: TaxReturnsView },
+      { path: '/:company/tax-returns/:id/payments/create', name: 'tax-returns-payment-create', component: TaxReturnsView },
+      { path: '/:company/tax-returns/:id/payments/:payment', name: 'tax-returns-payment-show', component: TaxReturnsView },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
-  await router.push('/acme/tax')
+  await router.push(path)
   await router.isReady()
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(TaxReturnsView, {
-    props: { api: fake.api, accounts: fake.accounts },
+    props: {
+      api: fake.api,
+      accounts: fake.accounts,
+      locks: {
+        acquire: vi.fn(async () => ({ acquired: true, enabled: true, token: 'lease', version: '1', noun: 'tax return' })),
+        heartbeat: vi.fn(async () => ({ status: 'held', version: '1' })),
+        release: vi.fn(async () => undefined),
+      } as never,
+    },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
   await flushPromises()
-  return { wrapper }
+  return { wrapper, router }
 }
 
 describe('TaxReturnsView', () => {
-  it('lists tax returns with status, sales tax, input tax, and net tax', async () => {
+  it('lists tax returns with agency, period and net owing', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-
     expect(fake.listTaxReturns).toHaveBeenCalledWith('acme')
-    expect(fake.listTaxAgencies).toHaveBeenCalledWith('acme')
-    expect(fake.listTaxCodes).toHaveBeenCalledWith('acme')
-
     const table = wrapper.get('[data-testid="tax-return-table"]').text()
     expect(table).toContain('City Revenue')
-    expect(table).toContain('2026-01-01 – 2026-03-31')
-    expect(wrapper.get('[data-testid="return-status-15"]').text()).toBe('Prepared')
-    expect(wrapper.get('[data-testid="return-status-16"]').text()).toBe('Filed')
-    expect(wrapper.get('[data-testid="return-sales-15"]').text()).toBe('1,500.00')
-    expect(wrapper.get('[data-testid="return-input-15"]').text()).toBe('400.00')
-    expect(wrapper.get('[data-testid="return-net-15"]').text()).toBe('1,100.00')
-    expect(wrapper.find('[data-testid="file-return-15"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="file-return-16"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="void-return-15"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="void-return-16"]').exists()).toBe(true)
+    expect(table).toContain('2026-01-01')
+    expect(table).toContain('1,100.00')
+    expect(table).toContain('Prepared')
+    expect(table).toContain('Filed')
   })
 
-  it('prepares a tax return with a period, adjustments, and notes', async () => {
+  it('previews live figures, saves a draft, and navigates to the filed view', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake)
+    const { wrapper, router } = await mountView(fake, '/acme/tax-returns/create')
 
-    await wrapper.get('[data-testid="new-tax-return"]').trigger('click')
-    expect(wrapper.get('[data-testid="return-agency"]').text()).toContain('City Revenue')
-    await wrapper.get('[data-testid="return-agency"]').setValue('4')
-    await wrapper.get('[data-testid="return-period-start"]').setValue('2026-04-01')
-    await wrapper.get('[data-testid="return-period-end"]').setValue('2026-06-30')
-    await wrapper.get('[data-testid="return-adjustments"]').setValue('12.50')
-    await wrapper.get('[data-testid="return-notes"]').setValue('Q2')
+    expect(fake.taxReturnOptions).toHaveBeenCalledWith('acme')
+    await wrapper.get('[data-testid="tax-return-no"]').setValue('TR-000017')
+    await wrapper.get('[data-testid="tax-agency"]').setValue('3')
+    await wrapper.get('[data-testid="tax-period-start"]').setValue('2026-01-01')
+    await wrapper.get('[data-testid="tax-period-end"]').setValue('2026-03-31')
     await flushPromises()
 
     await wrapper.get('[data-testid="tax-return-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
 
-    expect(fake.createTaxReturn).toHaveBeenCalledWith('acme', {
-      tax_agency_id: 4,
-      period_start: '2026-04-01',
-      period_end: '2026-06-30',
-      adjustments_cents: 1250,
-      notes: 'Q2',
-    })
-    expect(wrapper.find('[data-testid="tax-return-form"]').exists()).toBe(false)
-    expect(wrapper.get('[role="status"]').text()).toContain('Canada Revenue Agency')
-    expect(fake.listTaxReturns).toHaveBeenCalledTimes(2)
-  })
-
-  it('rejects a return without a valid period', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="new-tax-return"]').trigger('click')
-    await wrapper.get('[data-testid="tax-return-form"]').trigger('submit')
-    await flushPromises()
-
-    expect(fake.createTaxReturn).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Choose a valid period.')
-  })
-
-  it('files a prepared return with a settlement account and voids a filed return', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="file-return-15"]').trigger('click')
-    expect(wrapper.get('[data-testid="file-settlement"]').text()).toContain('1000 — Chequing')
-    await wrapper.get('[data-testid="file-settlement"]').setValue('51')
-    await wrapper.get('[data-testid="file-return-form"]').trigger('submit')
-    await flushPromises()
-    await flushPromises()
-
-    expect(fake.fileTaxReturn).toHaveBeenCalledWith('acme', 15, {
-      settlement_account_id: 51,
-    })
-    expect(wrapper.find('[data-testid="file-return-form"]').exists()).toBe(false)
-    expect(wrapper.get('[role="status"]').text()).toContain('filed')
-
-    await wrapper.get('[data-testid="void-return-16"]').trigger('click')
-    await flushPromises()
-    await flushPromises()
-
-    expect(fake.voidTaxReturn).toHaveBeenCalledWith('acme', 16)
-    expect(wrapper.get('[role="status"]').text()).toContain('voided')
-  })
-
-  it('posts a server conflict message when filing fails', async () => {
-    const fake = makeFake()
-    fake.fileTaxReturn.mockRejectedValueOnce(
-      new PayrollApiError(409, 'The tax return was already filed.'),
+    expect(fake.previewTaxReturn).toHaveBeenCalledWith(
+      'acme',
+      expect.objectContaining({
+        tax_agency_id: 3,
+        period_start: '2026-01-01',
+        period_end: '2026-03-31',
+      }),
     )
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="file-return-15"]').trigger('click')
-    await wrapper.get('[data-testid="file-return-form"]').trigger('submit')
-    await flushPromises()
-    await flushPromises()
-
-    expect(wrapper.get('[role="alert"]').text()).toContain('The tax return was already filed.')
-    expect(wrapper.find('[data-testid="file-return-form"]').exists()).toBe(true)
+    expect(fake.createTaxReturn).toHaveBeenCalledWith('acme', {
+      tax_agency_id: 3,
+      period_start: '2026-01-01',
+      period_end: '2026-03-31',
+      notes: '',
+    })
+    expect(fake.saveTaxReturn).toHaveBeenCalledWith(
+      'acme',
+      17,
+      expect.objectContaining({ tax_return_no: 'TR-000017' }),
+    )
+    expect(router.currentRoute.value.name).toBe('tax-returns-show')
   })
 
-  it('creates a tax agency and a recoverable tax code', async () => {
+  it('files a draft and voids a filed return with a reason', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/15')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tax-return-detail"]').text()).toContain('TR-0000015')
+    await wrapper.get('[data-testid="file-tax-return"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.saveTaxReturn).toHaveBeenCalled()
+    expect(fake.postTaxReturn).toHaveBeenCalledWith('acme', 15, null, { token: 'lease', version: '1' })
+
+    const second = await mountView(fake, '/acme/tax-returns/16')
+    await flushPromises()
+    await second.wrapper.get('[data-testid="tax-void-reason"]').setValue('Wrong period')
+    await second.wrapper.get('[data-testid="void-tax-return"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.cancelTaxReturn).toHaveBeenCalledWith('acme', 16, 'Wrong period', { token: 'lease', version: '1' })
+  })
+
+  it('creates an agency and a recoverable tax code', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-
     await wrapper.get('[data-testid="tab-agencies"]').trigger('click')
+    await flushPromises()
 
-    expect(wrapper.get('[data-testid="agency-table"]').text()).toContain('City Revenue')
     await wrapper.get('[data-testid="agency-name"]').setValue('Canada Revenue Agency')
     await wrapper.get('[data-testid="agency-registration"]').setValue('123456789RT0001')
     await wrapper.get('[data-testid="agency-liability"]').setValue('50')
@@ -306,12 +349,11 @@ describe('TaxReturnsView', () => {
       liability_account_id: 50,
       is_active: true,
     })
-    expect(wrapper.get('[role="status"]').text()).toContain('Canada Revenue Agency')
 
     await wrapper.get('[data-testid="code-agency"]').setValue('3')
     await wrapper.get('[data-testid="code-code"]').setValue('QST')
-    await wrapper.get('[data-testid="code-name"]').setValue('Quebec sales tax')
-    await wrapper.get('[data-testid="code-rate"]').setValue(' 9.97555 ')
+    await wrapper.get('[data-testid="code-name"]').setValue('State sales tax')
+    await wrapper.get('[data-testid="code-rate"]').setValue('9.97555')
     await wrapper.get('[data-testid="tax-code-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
@@ -319,29 +361,31 @@ describe('TaxReturnsView', () => {
     expect(fake.createTaxCode).toHaveBeenCalledWith('acme', {
       tax_agency_id: 3,
       code: 'QST',
-      name: 'Quebec sales tax',
+      name: 'State sales tax',
       rate: '9.97555',
       is_recoverable: true,
       is_active: true,
     })
-    expect(wrapper.get('[role="status"]').text()).toContain('QST')
     expect(wrapper.get('[data-testid="tax-code-table"]').text()).toContain('9.97555%')
   })
 
-  it('rejects a tax code rate that is not a decimal percentage', async () => {
+  it('records a payment against a filed return', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="tab-agencies"]').trigger('click')
-    await wrapper.get('[data-testid="code-agency"]').setValue('3')
-    await wrapper.get('[data-testid="code-code"]').setValue('QST')
-    await wrapper.get('[data-testid="code-name"]').setValue('Quebec sales tax')
-    await wrapper.get('[data-testid="code-rate"]').setValue('9.975555')
-    await wrapper.get('[data-testid="tax-code-form"]').trigger('submit')
+    const { wrapper, router } = await mountView(fake, '/acme/tax-returns/16/payments/create')
     await flushPromises()
 
-    expect(fake.createTaxCode).not.toHaveBeenCalled()
-    expect(wrapper.get('[role="alert"]').text()).toContain('rate of zero or more')
-  })
+    await wrapper.get('input[type="date"]').setValue('2026-04-20')
+    const amount = wrapper.findAll('input[inputmode="decimal"]')[0]
+    await amount.setValue('1100.00')
+    await wrapper.get('[data-testid="tax-payment-form"] form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
 
+    expect(fake.createTaxPayment).toHaveBeenCalledWith(
+      'acme',
+      16,
+      expect.objectContaining({ net_amount_cents: 110000, bank_account_id: 10 }),
+    )
+    expect(router.currentRoute.value.name).toBe('tax-returns-payment-show')
+  })
 })

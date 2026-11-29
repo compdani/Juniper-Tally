@@ -166,13 +166,20 @@ export interface AssetSummary {
   record_id?: string
   asset_no: string
   name: string
+  description: string
+  serial_number: string
+  location: string
   acquired_date: string
   in_service_date: string
   cost_cents: number
   salvage_value_cents: number
   useful_life_months: number
   accumulated_depreciation_cents: number
+  auto_depreciate: boolean
   status: AssetStatus
+  disposed_at: string
+  notes: string
+  is_active: boolean
   updated: string
 }
 
@@ -181,32 +188,83 @@ export interface AssetResult {
   record_id?: string
   asset_no: string
   name: string
+  description: string
+  serial_number: string
+  location: string
   acquired_date: string
   in_service_date: string
+  asset_account_id: number
+  accum_depreciation_account_id: number
+  depreciation_expense_account_id: number
   cost_cents: number
   salvage_value_cents: number
   useful_life_months: number
+  auto_depreciate: boolean
   accumulated_depreciation_cents: number
   status: AssetStatus
+  disposed_at: string
+  disposal_notes: string
+  notes: string
+  is_active: boolean
   asset_category_id?: number
   net_book_value_cents?: number
+  updated: string
 }
 
 export interface AssetListResponse {
   items: AssetSummary[]
 }
 
-export interface AssetWritePayload {
-  asset_no?: string
+export interface AssetCategory {
+  id: number
   name: string
+  description: string
+  is_active: boolean
   asset_account_id: number
   accum_depreciation_account_id: number
   depreciation_expense_account_id: number
+  default_useful_life_months: number
+}
+
+export interface AssetCategoryListResponse {
+  items: AssetCategory[]
+}
+
+export interface DepreciationDraft {
+  period: string
+  entry_public_id: number
+  entry_no: string
+  entry_date: string
+  entry_status: string
+  amount_cents: number
+  asset_count: number
+}
+
+export interface DepreciationDraftListResponse {
+  items: DepreciationDraft[]
+}
+
+export interface AssetWritePayload {
+  asset_no?: string
+  name: string
+  description?: string
+  serial_number?: string
+  location?: string
+  asset_category_id?: number
+  asset_account_id: number
+  accum_depreciation_account_id?: number
+  depreciation_expense_account_id?: number
   acquired_date: string
   in_service_date?: string
   cost_cents: number
   salvage_value_cents: number
   useful_life_months: number
+  auto_depreciate?: boolean
+  status?: string
+  disposed_at?: string
+  disposal_notes?: string
+  notes?: string
+  is_active?: boolean
 }
 
 export interface AssetDepreciationResult {
@@ -276,9 +334,10 @@ export interface ReportsApi {
   createCheque(slug: string, payload: ChequeWritePayload): Promise<ChequeResult>
   runChequeAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<ChequeResult>
   listTransfers(slug: string): Promise<TransferListResponse>
+  getTransfer(slug: string, id: number): Promise<TransferSummary>
   createTransfer(slug: string, payload: TransferWritePayload): Promise<TransferSummary>
-  updateTransfer(slug: string, id: number, payload: TransferWritePayload): Promise<TransferSummary>
-  runTransferAction(slug: string, id: number, action: DocumentAction): Promise<TransferSummary>
+  updateTransfer(slug: string, id: number, payload: TransferWritePayload, lease?: ActionLease): Promise<TransferSummary>
+  runTransferAction(slug: string, id: number, action: DocumentAction, lease?: ActionLease): Promise<TransferSummary>
   deleteTransfer(slug: string, id: number): Promise<void>
   getAccountRegister(
     slug: string,
@@ -288,7 +347,11 @@ export interface ReportsApi {
     source?: string,
   ): Promise<AccountRegisterResult>
   listAssets(slug: string): Promise<AssetListResponse>
+  getAsset(slug: string, id: number): Promise<AssetResult>
   createAsset(slug: string, payload: AssetWritePayload): Promise<AssetResult>
+  updateAsset(slug: string, id: number, payload: AssetWritePayload, lease?: ActionLease): Promise<AssetResult>
+  listAssetCategories(slug: string): Promise<AssetCategoryListResponse>
+  listDepreciationDrafts(slug: string): Promise<DepreciationDraftListResponse>
   depreciateAsset(slug: string, id: number, period: string, lease?: ActionLease): Promise<AssetDepreciationResult>
   disposeAsset(
     slug: string,
@@ -410,16 +473,20 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
       return request<TransferListResponse>(documentPath(slug, 'transfers'))
     },
 
+    getTransfer(slug, id) {
+      return request<TransferSummary>(documentPath(slug, 'transfers', id))
+    },
+
     createTransfer(slug, payload) {
       return json<TransferSummary>(documentPath(slug, 'transfers'), 'POST', payload)
     },
 
-    updateTransfer(slug, id, payload) {
-      return json<TransferSummary>(documentPath(slug, 'transfers', id), 'PUT', payload)
+    updateTransfer(slug, id, payload, lease) {
+      return json<TransferSummary>(documentPath(slug, 'transfers', id), 'PUT', payload, lease)
     },
 
-    runTransferAction(slug, id, action) {
-      return json<TransferSummary>(actionPath(slug, 'transfers', id, action), 'POST')
+    runTransferAction(slug, id, action, lease) {
+      return json<TransferSummary>(actionPath(slug, 'transfers', id, action), 'POST', undefined, lease)
     },
 
     deleteTransfer(slug, id) {
@@ -440,8 +507,24 @@ export function createReportsApi(options: ReportsApiOptions = {}): ReportsApi {
       return request<AssetListResponse>(documentPath(slug, 'assets'))
     },
 
+    getAsset(slug, id) {
+      return request<AssetResult>(documentPath(slug, 'assets', id))
+    },
+
     createAsset(slug, payload) {
       return json<AssetResult>(documentPath(slug, 'assets'), 'POST', payload)
+    },
+
+    updateAsset(slug, id, payload, lease) {
+      return json<AssetResult>(documentPath(slug, 'assets', id), 'PUT', payload, lease)
+    },
+
+    listAssetCategories(slug) {
+      return request<AssetCategoryListResponse>(documentPath(slug, 'asset-categories'))
+    },
+
+    listDepreciationDrafts(slug) {
+      return request<DepreciationDraftListResponse>(documentPath(slug, 'assets/depreciation-drafts'))
     },
 
     depreciateAsset(slug, id, period, lease) {

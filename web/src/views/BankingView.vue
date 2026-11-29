@@ -637,6 +637,13 @@ onMounted(loadInitial)
           {{ t('statementImportTitle') }}
         </RouterLink>
         <RouterLink
+          :to="{ name: 'banking-review', params: { company: slug } }"
+          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          data-testid="banking-review-link"
+        >
+          {{ t('reviewTitle') }}
+        </RouterLink>
+        <RouterLink
           :to="{ name: 'banking-rules', params: { company: slug } }"
           class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
           data-testid="banking-rules-link"

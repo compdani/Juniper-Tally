@@ -571,6 +571,8 @@ export interface BillPaymentApplicationInput {
 }
 
 export interface BillPaymentWritePayload {
+  id?: number
+  payment_no?: string
   contact_id: number
   payment_date: string
   paid_from_account_id: number
@@ -580,22 +582,72 @@ export interface BillPaymentWritePayload {
   currency_code?: string
   memo?: string
   applications: BillPaymentApplicationInput[]
+  /** Save and post as one unit, like Laravel BillPaymentPoster. */
+  post?: boolean
 }
 
 export interface BillPaymentResult {
   id: number
+  record_id?: string
   contact_id: number
+  contact_name?: string
   payment_type: string
   payment_no: string
   payment_date: string
   paid_from_account_id: number
+  paid_from_account_name?: string
+  payment_method_id?: number
+  payment_method_name?: string
+  is_cheque?: boolean
   reference: string
   amount_cents: number
+  funding_amount_cents?: number
+  funding_currency_code?: string
+  funding_fx_rate?: string
+  currency_code?: string
+  fx_rate?: string
+  has_home_amount_cents?: boolean
+  home_amount_cents?: number
   memo: string
   status: DocumentStatus
   journal_entry_id?: number
   applications: BillPaymentApplicationInput[]
   updated: string
+}
+
+export interface BillPaymentListResponse {
+  items: BillPaymentResult[]
+}
+
+export interface BillPaymentOptions {
+  contacts: { id: number; record_id: string; display_name: string; account_no: string }[]
+  accounts: { id: number; code: string; name: string; label: string }[]
+  payment_methods: { id: number; name: string; is_cheque: boolean; is_active: boolean; updated: string }[]
+  open_bills: {
+    bill_id: number
+    contact_id: number
+    vendor_name: string
+    bill_no: string
+    bill_date: string
+    due_date: string
+    balance_cents: number
+    currency_code: string
+  }[]
+  home_currency_code: string
+  next_payment_no: string
+}
+
+export interface BillPaymentBatchRow {
+  bill_id: number
+  amount_cents: number
+}
+
+export interface BillPaymentBatchPayload {
+  payment_date: string
+  paid_from_account_id: number
+  payment_method_id?: number
+  memo?: string
+  rows: BillPaymentBatchRow[]
 }
 
 export interface AgingRow {
@@ -829,13 +881,29 @@ export interface DocumentsApi {
   createBill(slug: string, payload: BillWritePayload): Promise<BillResult>
   updateBill(slug: string, id: number, payload: BillWritePayload, lease?: DocumentLease): Promise<BillResult>
   runBillAction(slug: string, id: number, action: DocumentAction, lease?: DocumentLease): Promise<BillResult>
+  listBillPayments(slug: string, filters?: { q?: string; status?: string; contact_id?: number }): Promise<BillPaymentListResponse>
+  getBillPayment(slug: string, id: number): Promise<BillPaymentResult>
+  getBillPaymentOptions(
+    slug: string,
+    filters?: { role?: 'vendor' | 'employee'; contactId?: number },
+  ): Promise<BillPaymentOptions>
   createBillPayment(slug: string, payload: BillPaymentWritePayload): Promise<BillPaymentResult>
+  updateBillPayment(
+    slug: string,
+    id: number,
+    payload: BillPaymentWritePayload,
+    lease?: DocumentLease,
+  ): Promise<BillPaymentResult>
   runBillPaymentAction(
     slug: string,
     id: number,
     action: DocumentAction,
     lease?: DocumentLease,
   ): Promise<BillPaymentResult>
+  createBillPaymentBatch(
+    slug: string,
+    payload: BillPaymentBatchPayload,
+  ): Promise<{ payments: BillPaymentResult[]; count: number }>
   listReimbursements(
     slug: string,
     filters?: { q?: string; status?: string },
@@ -1257,12 +1325,49 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return request<SalesDocumentOptions>(documentPath(slug, `${screen}/options`))
     },
 
+    listBillPayments(slug, filters) {
+      const query = new URLSearchParams()
+      if (filters?.q) query.set('q', filters.q)
+      if (filters?.status) query.set('status', filters.status)
+      if (filters?.contact_id) query.set('contact_id', String(filters.contact_id))
+      const suffix = query.toString()
+      return request<BillPaymentListResponse>(
+        `${documentPath(slug, 'bill-payments')}${suffix ? `?${suffix}` : ''}`,
+      )
+    },
+
+    getBillPayment(slug, id) {
+      return request<BillPaymentResult>(documentPath(slug, 'bill-payments', id))
+    },
+
+    getBillPaymentOptions(slug, filters) {
+      const query = new URLSearchParams()
+      if (filters?.role) query.set('role', filters.role)
+      if (filters?.contactId) query.set('contact_id', String(filters.contactId))
+      const suffix = query.toString()
+      return request<BillPaymentOptions>(
+        `${documentPath(slug, 'bill-payments')}/options${suffix ? `?${suffix}` : ''}`,
+      )
+    },
+
     createBillPayment(slug, payload) {
       return json<BillPaymentResult>(documentPath(slug, 'bill-payments'), 'POST', payload)
     },
 
+    updateBillPayment(slug, id, payload, lease) {
+      return json<BillPaymentResult>(documentPath(slug, 'bill-payments', id), 'PUT', payload, lease)
+    },
+
     runBillPaymentAction(slug, id, action, lease) {
       return json<BillPaymentResult>(actionPath(slug, 'bill-payments', id, action), 'POST', undefined, lease)
+    },
+
+    createBillPaymentBatch(slug, payload) {
+      return json<{ payments: BillPaymentResult[]; count: number }>(
+        `${documentPath(slug, 'bill-payments')}/batch`,
+        'POST',
+        payload,
+      )
     },
 
     getAgingReport(slug, asOf, kind) {

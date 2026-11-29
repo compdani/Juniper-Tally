@@ -1474,3 +1474,7 @@ Details, Laravel differences and auth changes are in `migration/lane-notes/admin
 - A support message and its notifications commit together.
 - Deliberate difference: the first person to register does not become the site admin, as in Laravel. The operator runs `admin:provision`.
 - The site admin's payroll grant is not part of a company backup.
+
+### Bills, payments, assets, banking and tax pages, first part (2026-11-28)
+
+The screens and routes are merged from `migration/lane-notes/bills-assets-banking.md`. The review found one test for all the new routes and two mutations, so rows proven only by that test stay in progress until the follow-up round. The notes' claim that every new route is in the isolation loop is wrong: the loop covers seven lists. A held or lost edit lease on a tax return is answered as such. Open: lease on tax payments, transfer pairing tests, the split dialog, bulk categorize and pay bills, the statement import job, reconciliation exports, saved account preference and the cheque gaps.

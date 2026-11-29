@@ -53,6 +53,7 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 	r.POST(taxReturnsPath+"/{id}/actions/void", func(e *core.RequestEvent) error {
 		return voidTaxReturn(e, policy, service)
 	})
+	registerTaxReturnPageRoutes(r, policy, service)
 	registerPortalRoutes(r, policy, paymentService)
 	registerEmployeePortalRoutes(r, policy, service)
 }
@@ -151,11 +152,40 @@ func voidTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.
 	if err != nil {
 		return e.NotFoundError("The requested tax return wasn't found.", nil)
 	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
 	if e.Request.ContentLength > 0 {
-		var body struct{}
 		if err := decodeStrictJSON(e, &body); err != nil {
 			return err
 		}
+	}
+	if body.Reason != "" {
+		var result ledger.TaxFiling
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			record, err := tx.FindFirstRecordByFilter(ledger.CollectionTaxReturns,
+				"company = {:company} && public_id = {:id} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": id})
+			if err != nil {
+				return err
+			}
+			finish, err := beginStaffActionLease(e, tx, tenant, ledger.CollectionTaxReturns, record.Id)
+			if err != nil {
+				return err
+			}
+			result, err = ledger.NewService(tx, policy).CancelTaxFiling(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, body.Reason)
+			if err != nil {
+				return err
+			}
+			if finish != nil {
+				return finish(tx)
+			}
+			return nil
+		})
+		if err != nil {
+			return taxFilingAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, result)
 	}
 	result, err := service.VoidTaxReturn(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 	if err != nil {
@@ -256,6 +286,7 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 		}
 		items = append(items, ledger.TaxReturnResult{
 			ID:               int64(rec.GetFloat("public_id")),
+			TaxReturnNo:      rec.GetString("tax_return_no"),
 			TaxAgencyID:      relationPublicID(e.App, ledger.CollectionTaxAgencies, rec.GetString("tax_agency")),
 			PeriodStart:      rec.GetString("period_start"),
 			PeriodEnd:        rec.GetString("period_end"),

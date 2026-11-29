@@ -166,6 +166,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/banking', name: 'banking', component: BankingView },
+      { path: '/:company/banking/review', name: 'banking-review', component: { template: '<div />' } },
       { path: '/:company/banking/rules', name: 'banking-rules', component: { template: '<div />' } },
       { path: '/:company/banking/reconcile', name: 'banking-reconcile', component: { template: '<div />' } },
       { path: '/:company/banking/imports', name: 'banking-statement-imports', component: { template: '<div />' } },

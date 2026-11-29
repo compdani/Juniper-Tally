@@ -48,7 +48,9 @@ type FilingLine struct {
 }
 
 type TaxFiling struct {
-	ID              int64               `json:"id"`
+	ID int64 `json:"id"`
+	// RecordID is the edit-lease handle. Only the staff pages fill it.
+	RecordID        string              `json:"record_id,omitempty"`
 	TaxReturnNo     string              `json:"tax_return_no"`
 	TaxAgencyID     int64               `json:"tax_agency_id"`
 	PeriodStart     string              `json:"period_start"`
@@ -126,6 +128,76 @@ func (s *Service) SaveTaxFiling(ctx context.Context, actor *access.Principal, co
 		_, _, err = calculateFiling(ctx, tx, tenant, record)
 		return err
 	})
+}
+
+// PreviewTaxFiling calculates the live figures for unsaved form input without
+// writing anything, mirroring Laravel TaxReturnCalculator::calculate. The
+// returned return carries the same line snapshot, adjustments, buckets and
+// reconciliation the filed return will store.
+func (s *Service) PreviewTaxFiling(ctx context.Context, actor *access.Principal, company string, input FilingInput) (TaxFiling, error) {
+	var out TaxFiling
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return out, access.ErrInvalidActor
+	}
+	err := s.app.RunInTransaction(func(tx core.App) error {
+		opts := taxFilingAuth
+		if actor != nil && actor.Kind == access.ActorAPIKey {
+			opts.AllSections = nil
+		}
+		tenant, err := s.authorizer.AuthorizeInTx(tx, actor, company, opts)
+		if err != nil {
+			return err
+		}
+		start, end, err := parseTaxPeriod(input.PeriodStart, input.PeriodEnd)
+		if err != nil {
+			return err
+		}
+		if utf8.RuneCountInString(input.Notes) > 2000 || utf8.RuneCountInString(input.FilingReference) > 120 {
+			return fmt.Errorf("%w: tax return notes or filing reference is too long", ErrInvalidDocument)
+		}
+		agency, _, err := filingAgency(tx, company, input.TaxAgencyID)
+		if err != nil {
+			return err
+		}
+		col, err := tx.FindCollectionByNameOrId(CollectionTaxReturns)
+		if err != nil {
+			return err
+		}
+		record := core.NewRecord(col)
+		record.Set("company", company)
+		record.Set("status", taxReturnPrepared)
+		record.Set("tax_agency", agency.Id)
+		record.Set("period_start", string(start))
+		record.Set("period_end", string(end))
+		record.Set("filing_reference", strings.TrimSpace(input.FilingReference))
+		record.Set("notes", strings.TrimSpace(input.Notes))
+		if input.Adjustments != nil {
+			record.Set("return_adjustments", *input.Adjustments)
+		}
+		if input.Excluded != nil {
+			record.Set("excluded_journal_lines", *input.Excluded)
+		}
+		reconciliation, _, err := calculateFiling(ctx, tx, tenant, record)
+		if err != nil {
+			return err
+		}
+		out, err = ReadTaxFiling(tx, record, true)
+		if err != nil {
+			return err
+		}
+		lines := []FilingLine{}
+		if err := readFilingJSON(record, "return_line_snapshot", &lines); err != nil {
+			return err
+		}
+		adjustments := []FilingAdjustment{}
+		if err := readFilingJSON(record, "return_adjustments", &adjustments); err != nil {
+			return err
+		}
+		out.Lines, out.Adjustments, out.Reconciliation = &lines, &adjustments, reconciliation
+		out.Status = "draft"
+		return nil
+	})
+	return out, err
 }
 
 func (s *Service) PostTaxFiling(ctx context.Context, actor *access.Principal, company string, id int64, accepted *Cents) (TaxFiling, error) {

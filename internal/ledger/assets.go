@@ -34,6 +34,7 @@ type AssetCategoryResult struct {
 
 // AssetInput creates a fixed asset record.
 type AssetInput struct {
+	ID                         int64  `json:"id,omitempty"`
 	AssetCategoryID            int64  `json:"asset_category_id,omitempty"`
 	AssetNo                    string `json:"asset_no"`
 	Name                       string `json:"name"`
@@ -49,14 +50,28 @@ type AssetInput struct {
 	SalvageValueCents          Cents  `json:"salvage_value_cents"`
 	UsefulLifeMonths           int    `json:"useful_life_months"`
 	AutoDepreciate             bool   `json:"auto_depreciate"`
+	Status                     string `json:"status,omitempty"`
+	DisposedAt                 string `json:"disposed_at,omitempty"`
+	DisposalNotes              string `json:"disposal_notes,omitempty"`
+	Notes                      string `json:"notes,omitempty"`
+	IsActive                   *bool  `json:"is_active,omitempty"`
+	SourceType                 string `json:"source_type,omitempty"`
+	SourceID                   int64  `json:"source_id,omitempty"`
 }
 
 // AssetResult is one fixed asset projection.
 type AssetResult struct {
 	ID                           int64  `json:"id"`
+	RecordID                     string `json:"record_id,omitempty"`
 	AssetCategoryID              int64  `json:"asset_category_id,omitempty"`
 	AssetNo                      string `json:"asset_no"`
 	Name                         string `json:"name"`
+	Description                  string `json:"description"`
+	SerialNumber                 string `json:"serial_number"`
+	Location                     string `json:"location"`
+	AssetAccountID               int64  `json:"asset_account_id"`
+	AccumDepreciationAccountID   int64  `json:"accum_depreciation_account_id"`
+	DepreciationExpenseAccountID int64  `json:"depreciation_expense_account_id"`
 	AcquiredDate                 string `json:"acquired_date"`
 	InServiceDate                string `json:"in_service_date"`
 	CostCents                    Cents  `json:"cost_cents"`
@@ -66,6 +81,11 @@ type AssetResult struct {
 	AccumulatedDepreciationCents Cents  `json:"accumulated_depreciation_cents"`
 	NetBookValueCents            Cents  `json:"net_book_value_cents"`
 	Status                       string `json:"status"`
+	DisposedAt                   string `json:"disposed_at"`
+	DisposalNotes                string `json:"disposal_notes"`
+	Notes                        string `json:"notes"`
+	IsActive                     bool   `json:"is_active"`
+	Updated                      string `json:"updated"`
 }
 
 // AssetDepreciationResult reports the result of monthly straight-line depreciation.
@@ -161,7 +181,9 @@ func (s *Service) SaveAssetCategory(ctx context.Context, actor *access.Principal
 	return out, nil
 }
 
-// SaveAsset creates a fixed asset in the company register.
+// SaveAsset creates a fixed asset (ID==0) or updates one (ID>0) in the
+// company register. Laravel's asset form edits the register record directly;
+// accumulated depreciation is never rewritten here.
 func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, companyID string, input AssetInput) (AssetResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return AssetResult{}, access.ErrInvalidActor
@@ -170,8 +192,33 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 	if name == "" || input.CostCents <= 0 || input.SalvageValueCents < 0 || input.SalvageValueCents > input.CostCents {
 		return AssetResult{}, fmt.Errorf("%w: invalid fixed asset name, cost, or salvage value", ErrInvalidDocument)
 	}
-	if input.UsefulLifeMonths < 1 || input.UsefulLifeMonths > 1200 {
-		return AssetResult{}, fmt.Errorf("%w: useful_life_months must be between 1 and 1200", ErrInvalidDocument)
+	status := strings.TrimSpace(input.Status)
+	if status == "" {
+		status = "active"
+	}
+	switch status {
+	case "active", "fully_depreciated", "disposed", "in-service", "sold", "lost":
+	default:
+		return AssetResult{}, fmt.Errorf("%w: invalid asset status", ErrInvalidDocument)
+	}
+	disposedAt := strings.TrimSpace(input.DisposedAt)
+	if (status == "disposed" || status == "sold" || status == "lost") && disposedAt == "" {
+		return AssetResult{}, fmt.Errorf("%w: a disposed asset needs a disposal date", ErrInvalidDocument)
+	}
+	if disposedAt != "" {
+		if _, err := ParseDateOnly(disposedAt); err != nil {
+			return AssetResult{}, fmt.Errorf("%w: invalid disposed_at", ErrInvalidDocument)
+		}
+	}
+	if input.AutoDepreciate {
+		if input.UsefulLifeMonths < 1 || input.UsefulLifeMonths > 1200 {
+			return AssetResult{}, fmt.Errorf("%w: automatic depreciation needs a useful life between 1 and 1200 months", ErrInvalidDocument)
+		}
+		if strings.TrimSpace(input.InServiceDate) == "" {
+			return AssetResult{}, fmt.Errorf("%w: automatic depreciation needs an in-service date", ErrInvalidDocument)
+		}
+	} else if input.UsefulLifeMonths < 0 || input.UsefulLifeMonths > 1200 {
+		return AssetResult{}, fmt.Errorf("%w: useful_life_months must be between 0 and 1200", ErrInvalidDocument)
 	}
 	acqDate, err := ParseDateOnly(strings.TrimSpace(input.AcquiredDate))
 	if err != nil {
@@ -191,39 +238,65 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 		if err != nil {
 			return err
 		}
+		var rec *core.Record
+		if input.ID > 0 {
+			rec, err = findCompanyRecordByPublicID(txApp, CollectionAssets, tenant.Company.Id, input.ID)
+			if err != nil || isRecordSoftDeleted(rec) {
+				return ErrDocumentNotFound
+			}
+		} else {
+			col, err := txApp.FindCollectionByNameOrId(CollectionAssets)
+			if err != nil {
+				return err
+			}
+			pubID, err := NextSequence(txApp, quickBooksAssetSeqScope)
+			if err != nil {
+				return err
+			}
+			rec = core.NewRecord(col)
+			rec.Set("public_id", pubID)
+			rec.Set("company", tenant.Company.Id)
+			rec.Set("accumulated_depreciation_cents", 0)
+		}
 		assetAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.AssetAccountID)
 		if err != nil || assetAcc == nil {
 			return fmt.Errorf("%w: asset_account %d not found", ErrInvalidDocument, input.AssetAccountID)
 		}
-		accumAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.AccumDepreciationAccountID)
-		if err != nil || accumAcc == nil {
-			return fmt.Errorf("%w: accum_depreciation_account %d not found", ErrInvalidDocument, input.AccumDepreciationAccountID)
+		if assetAcc.GetString("subtype") != "fixed_asset" {
+			return fmt.Errorf("%w: asset_account must be a fixed-asset account", ErrInvalidDocument)
 		}
-		expAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.DepreciationExpenseAcctID)
-		if err != nil || expAcc == nil {
-			return fmt.Errorf("%w: depreciation_expense_account %d not found", ErrInvalidDocument, input.DepreciationExpenseAcctID)
+		accumRecordID := rec.GetString("accum_depreciation_account")
+		expenseRecordID := rec.GetString("depreciation_expense_account")
+		if input.AccumDepreciationAccountID > 0 {
+			accumAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.AccumDepreciationAccountID)
+			if err != nil || accumAcc == nil {
+				return fmt.Errorf("%w: accum_depreciation_account %d not found", ErrInvalidDocument, input.AccumDepreciationAccountID)
+			}
+			accumRecordID = accumAcc.Id
+		}
+		if input.DepreciationExpenseAcctID > 0 {
+			expAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.DepreciationExpenseAcctID)
+			if err != nil || expAcc == nil {
+				return fmt.Errorf("%w: depreciation_expense_account %d not found", ErrInvalidDocument, input.DepreciationExpenseAcctID)
+			}
+			expenseRecordID = expAcc.Id
+		}
+		if input.AutoDepreciate && (accumRecordID == "" || expenseRecordID == "") {
+			return fmt.Errorf("%w: automatic depreciation needs accumulated depreciation and expense accounts", ErrInvalidDocument)
 		}
 
-		col, err := txApp.FindCollectionByNameOrId(CollectionAssets)
-		if err != nil {
-			return err
-		}
-		pubID, err := NextSequence(txApp, quickBooksAssetSeqScope)
-		if err != nil {
-			return err
-		}
 		assetNo := strings.TrimSpace(input.AssetNo)
 		if assetNo == "" {
-			seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":asset_no")
-			if err != nil {
-				return err
+			if input.ID > 0 {
+				assetNo = rec.GetString("asset_no")
+			} else {
+				seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":asset_no")
+				if err != nil {
+					return err
+				}
+				assetNo = fmt.Sprintf("FA-%06d", seq)
 			}
-			assetNo = fmt.Sprintf("FA-%06d", seq)
 		}
-
-		rec := core.NewRecord(col)
-		rec.Set("public_id", pubID)
-		rec.Set("company", tenant.Company.Id)
 		if input.AssetCategoryID > 0 {
 			cat, err := findCompanyRecordByPublicID(txApp, CollectionAssetCategories, tenant.Company.Id, input.AssetCategoryID)
 			if err != nil {
@@ -237,17 +310,23 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 		rec.Set("serial_number", strings.TrimSpace(input.SerialNumber))
 		rec.Set("location", strings.TrimSpace(input.Location))
 		rec.Set("asset_account", assetAcc.Id)
-		rec.Set("accum_depreciation_account", accumAcc.Id)
-		rec.Set("depreciation_expense_account", expAcc.Id)
+		rec.Set("accum_depreciation_account", accumRecordID)
+		rec.Set("depreciation_expense_account", expenseRecordID)
 		rec.Set("acquired_date", string(acqDate))
 		rec.Set("in_service_date", inSvcStr)
 		rec.Set("cost_cents", int64(input.CostCents))
 		rec.Set("salvage_value_cents", int64(input.SalvageValueCents))
 		rec.Set("useful_life_months", input.UsefulLifeMonths)
-		rec.Set("accumulated_depreciation_cents", 0)
 		rec.Set("auto_depreciate", input.AutoDepreciate)
-		rec.Set("is_active", true)
-		rec.Set("status", "active")
+		rec.Set("status", status)
+		rec.Set("disposed_at", disposedAt)
+		rec.Set("disposal_notes", strings.TrimSpace(input.DisposalNotes))
+		rec.Set("notes", strings.TrimSpace(input.Notes))
+		if input.IsActive != nil {
+			rec.Set("is_active", *input.IsActive)
+		} else if input.ID == 0 {
+			rec.Set("is_active", true)
+		}
 		if err := txApp.Save(rec); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: asset_no %q already exists", ErrDocumentConflict, assetNo)
@@ -259,6 +338,31 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 	})
 	if txErr != nil {
 		return AssetResult{}, txErr
+	}
+	return out, nil
+}
+
+// GetAsset returns one company asset projection for the staff detail/edit
+// screen.
+func (s *Service) GetAsset(ctx context.Context, actor *access.Principal, companyID string, assetPublicID int64) (AssetResult, error) {
+	if s == nil || s.app == nil || s.authorizer == nil {
+		return AssetResult{}, access.ErrInvalidActor
+	}
+	var out AssetResult
+	err := s.app.RunInTransaction(func(txApp core.App) error {
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+		if err != nil {
+			return err
+		}
+		record, err := findCompanyRecordByPublicID(txApp, CollectionAssets, tenant.Company.Id, assetPublicID)
+		if err != nil || isRecordSoftDeleted(record) {
+			return ErrDocumentNotFound
+		}
+		out = projectAssetRecord(txApp, record)
+		return nil
+	})
+	if err != nil {
+		return AssetResult{}, err
 	}
 	return out, nil
 }
@@ -511,9 +615,16 @@ func projectAssetRecord(txApp core.App, rec *core.Record) AssetResult {
 	accum := int64(rec.GetFloat("accumulated_depreciation_cents"))
 	return AssetResult{
 		ID:                           int64(rec.GetFloat("public_id")),
+		RecordID:                     rec.Id,
 		AssetCategoryID:              lookupRecordPublicID(txApp, CollectionAssetCategories, rec.GetString("asset_category")),
 		AssetNo:                      rec.GetString("asset_no"),
 		Name:                         rec.GetString("name"),
+		Description:                  rec.GetString("description"),
+		SerialNumber:                 rec.GetString("serial_number"),
+		Location:                     rec.GetString("location"),
+		AssetAccountID:               lookupRecordPublicID(txApp, CollectionAccounts, rec.GetString("asset_account")),
+		AccumDepreciationAccountID:   lookupRecordPublicID(txApp, CollectionAccounts, rec.GetString("accum_depreciation_account")),
+		DepreciationExpenseAccountID: lookupRecordPublicID(txApp, CollectionAccounts, rec.GetString("depreciation_expense_account")),
 		AcquiredDate:                 rec.GetString("acquired_date"),
 		InServiceDate:                rec.GetString("in_service_date"),
 		CostCents:                    Cents(cost),
@@ -523,5 +634,10 @@ func projectAssetRecord(txApp core.App, rec *core.Record) AssetResult {
 		AccumulatedDepreciationCents: Cents(accum),
 		NetBookValueCents:            Cents(cost - accum),
 		Status:                       rec.GetString("status"),
+		DisposedAt:                   rec.GetString("disposed_at"),
+		DisposalNotes:                rec.GetString("disposal_notes"),
+		Notes:                        rec.GetString("notes"),
+		IsActive:                     rec.GetBool("is_active"),
+		Updated:                      rec.GetString("updated"),
 	}
 }

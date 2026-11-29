@@ -1,0 +1,81 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { en } from '@/i18n/en'
+import type { StaffReportApi } from '@/reports/staff'
+import CustomerStatementView from './CustomerStatementView.vue'
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
+
+function makeFake() {
+  const run = vi.fn(async () => ({
+    key: 'reports.contact-statement',
+    currency: 'USD',
+    parameters: { start: '2025-01-01', end: '2026-01-01' },
+    tables: [
+      {
+        key: 'statement',
+        columns: [
+          { key: 'date', label: 'Date', type: 'date' as const },
+          { key: 'doc_no', label: 'Document', type: 'text' as const },
+          { key: 'running', label: 'Running Balance', type: 'cents' as const },
+        ],
+        rows: [
+          { values: { date: '2026-02-01', doc_no: 'INV-1', running: 12500 } },
+        ],
+        totals: { opening: 0, closing: 12500 },
+      },
+    ],
+  }))
+  return { run } as unknown as StaffReportApi
+}
+
+async function mountView(api: StaffReportApi) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:company/customers/:id/statement', name: 'customer-statement-page', component: CustomerStatementView }],
+  })
+  await router.push('/acme/customers/9/statement')
+  await router.isReady()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const wrapper = mount(CustomerStatementView, {
+    props: { api },
+    global: { plugins: [router, i18n] },
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+describe('CustomerStatementView', () => {
+  it('loads the account activity statement and links print/download', async () => {
+    const fake = makeFake()
+    const wrapper = await mountView(fake)
+    expect(fake.run).toHaveBeenCalledWith('acme', 'contact-statement', expect.objectContaining({ contact: '9' }))
+    expect(wrapper.text()).toContain('INV-1')
+    expect(wrapper.text()).toContain('125.00')
+    const links = wrapper.findAll('a').map((link) => link.attributes('href'))
+    expect(links.some((href) => href?.includes('/customers/9/statement/print'))).toBe(true)
+    expect(links.some((href) => href?.includes('/customers/9/statement/download'))).toBe(true)
+  })
+
+  it('emails the statement through the staff endpoint', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ sent: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = await mountView(makeFake())
+    const email = wrapper.get('[data-testid="statement-email"]')
+    await email.get('input[type="email"]').setValue('billing@example.test')
+    await email.trigger('submit')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/lineledger/companies/acme/customers/9/statement/email',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(wrapper.text()).toContain('Statement emailed.')
+    vi.unstubAllGlobals()
+  })
+})

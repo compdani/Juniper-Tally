@@ -151,7 +151,14 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
     createCustomerReceipt: vi.fn(),
     runCustomerReceiptAction: vi.fn(),
     listBills,
-    getBill: vi.fn(async () => ({ ...bill({ id: 2, status: 'posted' }), contact_id: 4, lines: [] })),
+    getBill: vi.fn(async () => ({
+      ...bill({ id: 2, status: 'draft' }),
+      contact_id: 4,
+      lines: [{
+        id: 1, account_id: 5, description: 'Supplies', quantity: '1', unit_price_cents: 50000,
+        line_subtotal_cents: 50000, line_tax_cents: 6500, line_total_cents: 56500, line_order: 1,
+      }],
+    })),
     getBillOptions: vi.fn(async () => ({
       today: todayDateString(),
       payment_accounts: [
@@ -161,6 +168,11 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
       company_currency_code: 'CAD',
     })),
     createBill,
+    updateBill: vi.fn(async (_slug: string, id: number, payload: { bill_no?: string }) => ({
+      ...bill({ id, bill_no: payload.bill_no ?? 'BILL-000002', status: 'draft' }),
+      contact_id: 4,
+      lines: [],
+    })),
     runBillAction,
     createBillPayment,
     runBillPaymentAction,
@@ -172,22 +184,29 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
     accounts,
     listBills,
     createBill,
+    updateBill: vi.fn(async (_slug: string, id: number, payload: { bill_no?: string }) => ({
+      ...bill({ id, bill_no: payload.bill_no ?? 'BILL-000002', status: 'draft' }),
+      contact_id: 4,
+      lines: [],
+    })),
     runBillAction,
     createBillPayment,
     runBillPaymentAction,
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purchases/bills') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/purchases/bills', name: 'purchases-bills', component: BillsView },
       { path: '/:company/purchases/bills/:id', name: 'purchases-bills-show', component: BillsView },
+      { path: '/:company/purchases/bills/create', name: 'purchases-bills-create', component: BillsView },
+      { path: '/:company/purchases/bills/:id/edit', name: 'purchases-bills-edit', component: BillsView },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
-  await router.push('/acme/purchases/bills')
+  await router.push(path)
   await router.isReady()
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
@@ -381,4 +400,22 @@ describe('BillsView', () => {
     expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void', undefined)
     expect(fake.listBills).toHaveBeenCalledTimes(2)
   })
+  it('edits a draft bill through the Laravel edit path', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    await wrapper.get('[data-testid="edit-bill"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="bill-form"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="bill-number"]').setValue('BILL-000002')
+    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.api.updateBill).toHaveBeenCalledWith(
+      'acme',
+      2,
+      expect.objectContaining({ bill_no: 'BILL-000002' }),
+      undefined,
+    )
+  })
+
 })
