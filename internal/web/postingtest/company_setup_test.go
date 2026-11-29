@@ -232,6 +232,25 @@ func TestUSCompanyCreationSeedsLaravelGoldenDefaults(t *testing.T) {
 
 	assertChartMatchesGolden(t, env.app, companyID, golden)
 	assertLookupsMatchGolden(t, env.app, companyID, golden)
+	// The observer's setInventoryDefaults wiring: posting looks these up by
+	// company column, so a new company must point at its system inventory and
+	// COGS accounts.
+	for column, subtype := range map[string]string{
+		"default_inventory_asset_account": "inventory",
+		"default_cogs_account":            "cost_of_goods_sold",
+	} {
+		accountID := company.GetString(column)
+		if accountID == "" {
+			t.Fatalf("%s is not wired after creation", column)
+		}
+		account, err := env.app.FindRecordById(ledger.CollectionAccounts, accountID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if account.GetString("company") != companyID || account.GetString("subtype") != subtype || !account.GetBool("is_system") {
+			t.Fatalf("%s = %s/%s/%v", column, account.GetString("company"), account.GetString("subtype"), account.GetBool("is_system"))
+		}
+	}
 }
 
 func TestUSImportCompanySeedsOnlyThePostingCore(t *testing.T) {

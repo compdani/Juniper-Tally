@@ -1538,3 +1538,7 @@ All three kinds of cheque print at the points of `config/cheque.php`; the tests 
 ### Server tests for rows proven only by Vue tests (2026-11-29)
 
 96 rows have a live-server test each, and the manifest check refuses an implemented row that links only to a Vue test. The work found three defects: the purchase order and vendor credit lists always failed, the asset search read columns that do not exist, and two redirects worked only in the browser. 14 list rows went back to in progress with their difference. `migration/lane-notes/leftovers-e.md` has each row.
+
+### Onboarding, payroll pages, statement preview, override on every form (2026-11-29)
+
+See `migration/lane-notes/leftovers-f.md`. Its leftovers showed features with a table in the schema map that the port does not have (invoice payment requests, automatic customer credits, the company two-factor rule, the duplicate bill warning). `migration/laravel_column_audit.py` lists every Laravel column without a field of that name; a lane resolves each one.

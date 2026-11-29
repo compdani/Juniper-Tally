@@ -333,6 +333,34 @@ describe('CompanySetupView', () => {
     expect(wrapper.get('[data-testid="setup-step-one"]').text()).toContain('This company name is reserved and cannot be used.')
   })
 
+  it('jumps back to a completed step but never forward', async () => {
+    staff([])
+    const { wrapper } = await mountView(makeApi().api)
+    await toStepThree(wrapper)
+    expect(wrapper.get('[data-testid="setup-step-three"]')).toBeTruthy()
+
+    await wrapper.get('[data-testid="setup-step-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-one"]')).toBeTruthy()
+    expect(wrapper.get('[data-testid="setup-step-3"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-two"]')).toBeTruthy()
+  })
+
+  it('validates the tax number before leaving the sales tax step', async () => {
+    staff([])
+    const { wrapper } = await mountView(makeApi().api)
+    await toStepThree(wrapper)
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-five"]')).toBeTruthy()
+
+    await wrapper.get('[data-testid="wizard-tax-number"]').setValue('x'.repeat(51))
+    await wrapper.get('[data-testid="setup-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-step-five"]')).toBeTruthy()
+    expect(wrapper.text()).toContain('50 characters or fewer')
+  })
+
   it('redirects /welcome to the picker once the user belongs to a company', async () => {
     staff([{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }])
     const fake = makeApi()

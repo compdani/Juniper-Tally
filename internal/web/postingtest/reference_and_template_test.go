@@ -548,6 +548,28 @@ func TestItemCategoryHierarchyAndTaxAuthorityCatalog(t *testing.T) {
 	f.do(t, http.MethodPut, categories+"/"+jsonID(childBody.Data.ID),
 		`{"name":"Fasteners","parent_id":`+jsonID(otherRows.Items[0].ID)+`}`, lockCategory(childBody.Data.ID), http.StatusUnprocessableEntity)
 
+	// Delete follows Laravel's rule: a category still used by an item or by a
+	// sub-category is refused, and another company's id is a 404.
+	f.do(t, http.MethodPut, categories+"/"+jsonID(childBody.Data.ID),
+		`{"name":"Fasteners","parent_id":`+jsonID(parent.Data.ID)+`,"is_active":true}`, lockCategory(childBody.Data.ID), http.StatusOK)
+	f.do(t, http.MethodDelete, categories+"/"+jsonID(parent.Data.ID), "", nil, http.StatusUnprocessableEntity)
+	f.do(t, http.MethodDelete, categories+"/"+jsonID(otherRows.Items[0].ID), "", nil, http.StatusNotFound)
+	f.doAs(t, f.customToken, http.MethodDelete, categories+"/"+jsonID(parent.Data.ID), "", nil, http.StatusForbidden)
+	fixtureCompany, err := f.app.FindFirstRecordByFilter("companies", "slug = 'template-fixture'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	usedItem := saveJournalRouteRecord(t, f.app, "items", map[string]any{
+		"public_id": 9001, "company": fixtureCompany.Id, "name": "Bolt", "type": "service", "is_active": true,
+		"item_category": itemCategoryRecordID(t, f.app, childBody.Data.ID),
+	})
+	f.do(t, http.MethodDelete, categories+"/"+jsonID(childBody.Data.ID), "", nil, http.StatusUnprocessableEntity)
+	if err := f.app.Delete(usedItem); err != nil {
+		t.Fatal(err)
+	}
+	f.do(t, http.MethodDelete, categories+"/"+jsonID(childBody.Data.ID), "", nil, http.StatusNoContent)
+	f.do(t, http.MethodDelete, categories+"/"+jsonID(parent.Data.ID), "", nil, http.StatusNoContent)
+
 	// The US authority catalog suggests every state except the ones already
 	// set up, and pre-fills the agencies page rather than creating anything.
 	f.doAs(t, f.customToken, http.MethodGet, base+"/tax-authorities", "", nil, http.StatusForbidden)

@@ -25,7 +25,7 @@ function makeFake() {
           { key: 'running', label: 'Running Balance', type: 'cents' as const },
         ],
         rows: [
-          { values: { date: '2026-02-01', doc_no: 'INV-1', running: 12500 } },
+          { values: { date: '2026-02-01', type: 'Invoice', doc_no: 'INV-1', running: 12500 } },
         ],
         totals: { opening: 0, closing: 12500 },
       },
@@ -55,8 +55,11 @@ describe('CustomerStatementView', () => {
   it('loads the account activity statement and links print/download', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)
+    await wrapper.get('[data-testid="statement-type"]').setValue('activity')
+    await flushPromises()
     expect(fake.run).toHaveBeenCalledWith('acme', 'contact-statement', expect.objectContaining({ contact: '9' }))
     expect(wrapper.text()).toContain('INV-1')
+    expect(wrapper.text()).toContain('2/1/2026')
     expect(wrapper.text()).toContain('125.00')
     const links = wrapper.findAll('a').map((link) => link.attributes('href'))
     expect(links.some((href) => href?.includes('/customers/9/statement/print'))).toBe(true)
@@ -77,5 +80,25 @@ describe('CustomerStatementView', () => {
     )
     expect(wrapper.text()).toContain('Statement emailed.')
     vi.unstubAllGlobals()
+  })
+
+  it('changes the on-screen table when the column picker changes', async () => {
+    const wrapper = await mountView(makeFake())
+    const header = (key: string) => wrapper.find(`[data-testid="statement-column-header-${key}"]`)
+
+    expect(header('memo').exists()).toBe(true)
+    expect(header('po').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="statement-column-memo"]').setValue(false)
+    await wrapper.get('[data-testid="statement-column-po"]').setValue(true)
+    await flushPromises()
+
+    expect(header('memo').exists()).toBe(false)
+    expect(header('po').exists()).toBe(true)
+    expect(header('po').text()).toBe('P.O. #')
+    const print = wrapper.find('a[href*="/statement/print"]')
+    expect(print.attributes('href')).toContain('cols=')
+    expect(print.attributes('href')).toContain('po')
+    expect(print.attributes('href')).not.toContain('memo')
   })
 })

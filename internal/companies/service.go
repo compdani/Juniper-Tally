@@ -289,6 +289,9 @@ func (s *Service) Create(ctx context.Context, actor *access.Principal, input Cre
 			if err != nil {
 				return err
 			}
+			if err := setDefaultInventoryAccounts(txApp, company, selected, accountIDs); err != nil {
+				return err
+			}
 			if err := seedPaymentTerms(txApp, company.Id); err != nil {
 				return err
 			}
@@ -659,6 +662,39 @@ func addOwnerMember(txApp core.App, companyID, userID string) error {
 		return fmt.Errorf("save owner membership: %w", err)
 	}
 	return nil
+}
+
+// setDefaultInventoryAccounts wires the system Inventory Asset and Cost of
+// Goods Sold accounts onto the company, as CompanyObserver::setInventoryDefaults
+// does after seeding. Posting resolves these columns, so leaving them null
+// would make a freshly created company unable to post inventory.
+func setDefaultInventoryAccounts(txApp core.App, company *core.Record, rows []ChartRow, ids map[string]string) error {
+	var inventoryID, cogsID string
+	for _, row := range rows {
+		if !row.IsSystem {
+			continue
+		}
+		switch row.Subtype {
+		case "inventory":
+			if inventoryID == "" {
+				inventoryID = ids[row.Code]
+			}
+		case "cost_of_goods_sold":
+			if cogsID == "" {
+				cogsID = ids[row.Code]
+			}
+		}
+	}
+	if inventoryID == "" && cogsID == "" {
+		return nil
+	}
+	if inventoryID != "" {
+		company.Set("default_inventory_asset_account", inventoryID)
+	}
+	if cogsID != "" {
+		company.Set("default_cogs_account", cogsID)
+	}
+	return txApp.Save(company)
 }
 
 func seedChart(txApp core.App, companyID string, rows []AccountSeed) (map[string]string, error) {

@@ -69,6 +69,7 @@ func newBankRecTestEnv(t *testing.T) *bankRecTestEnv {
 	web.RegisterTaxAndPortalRoutes(router, policy, service)
 	web.RegisterReportingRoutes(router, policy)
 	web.RegisterPayrollRoutes(router, policy, service)
+	web.RegisterJournalRoutes(router, policy, service)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)

@@ -348,6 +348,25 @@ describe('tax API client', () => {
 
   })
 
+  it('issues payroll cheques from a starting number and bank account', async () => {
+    const { api, calls } = client(() =>
+      jsonResponse({ items: [{ id: 9, cheque_no: '9001', status: 'posted' }] }, 201),
+    )
+
+    const result = await api.issuePayrollCheques('acme', 11, {
+      starting_cheque_number: 9001,
+      bank_account_id: 10,
+    })
+
+    expect(result.items[0].cheque_no).toBe('9001')
+    expect(calls[0].url).toBe(`${BASE}/payroll/pay-runs/11/actions/issue-cheques`)
+    expect(calls[0].method).toBe('POST')
+    expect(JSON.parse(String(calls[0].body))).toEqual({
+      starting_cheque_number: 9001,
+      bank_account_id: 10,
+    })
+  })
+
   it('surfaces server validation messages and network failures', async () => {
     const conflict = client(() => jsonResponse({ message: 'The pay run was already posted.' }, 409))
     const error = await conflict.api

@@ -292,6 +292,7 @@ const editorOpen = ref(false)
 const formError = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
 const saving = ref(false)
+const deleting = ref(false)
 const editing = ref<Row | null>(null)
 const pending = ref<Row | null>(null)
 const form = reactive<EditorState>({
@@ -321,6 +322,7 @@ const form = reactive<EditorState>({
 
 // Items are managed on the inventory screen.
 const canEdit = computed(() => active.value !== 'items')
+const canDelete = computed(() => active.value === 'item-categories' && editing.value !== null)
 const editorTitle = computed(() => {
   if (editing.value) {
     return t('listsFormEditTitle')
@@ -534,11 +536,36 @@ async function submit(): Promise<void> {
     statusText.value = t('listsSaved')
     await closeEditor()
     await load()
+    statusText.value = t('listsSaved')
   } catch (err) {
     takeFieldErrors(err)
     formError.value = describe(err)
   } finally {
     saving.value = false
+  }
+}
+
+async function deleteEditing(): Promise<void> {
+  if (!editing.value || active.value !== 'item-categories') {
+    return
+  }
+  deleting.value = true
+  formError.value = ''
+  fieldErrors.value = {}
+  try {
+    await api.remove(slug.value, active.value, editing.value.id, {
+      token: lock.token.value,
+      version: lock.version.value,
+    })
+    statusText.value = t('listsDeleted')
+    await closeEditor()
+    await load()
+    statusText.value = t('listsDeleted')
+  } catch (err) {
+    takeFieldErrors(err)
+    formError.value = describe(err)
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -898,6 +925,16 @@ onMounted(async () => {
       </div>
 
       <div class="mt-5 flex justify-end gap-2">
+        <button
+          v-if="canDelete"
+          type="button"
+          class="mr-auto inline-flex h-9 items-center rounded-md border border-destructive px-3 text-sm text-destructive disabled:opacity-60"
+          data-testid="list-delete"
+          :disabled="saving || deleting"
+          @click="deleteEditing"
+        >
+          {{ deleting ? t('working') : t('listsDelete') }}
+        </button>
         <button
           type="button"
           class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"

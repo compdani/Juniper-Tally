@@ -147,6 +147,7 @@ export interface ReferenceListsApi {
     payload: ReferenceListPayload,
     headers?: ReferenceListWriteHeaders,
   ): Promise<unknown>
+  remove(slug: string, kind: ReferenceListKind, id: number, headers?: ReferenceListWriteHeaders): Promise<unknown>
 }
 
 export interface ReferenceListsApiOptions {
@@ -230,6 +231,12 @@ export function createReferenceListsApi(options: ReferenceListsApiOptions = {}):
       return request(`${API_PREFIX}/${encodeURIComponent(slug)}/reference-lists/${kind}/${id}`, {
         method: 'PUT',
         payload,
+        lock,
+      })
+    },
+    remove(slug, kind, id, lock) {
+      return request(`${API_PREFIX}/${encodeURIComponent(slug)}/reference-lists/${kind}/${id}`, {
+        method: 'DELETE',
         lock,
       })
     },

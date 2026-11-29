@@ -80,10 +80,12 @@ function makeFake() {
   })
   const create = vi.fn(async () => ({ id: 10 }))
   const update = vi.fn(async () => ({ id: 1 }))
-  return { get, create, update } as unknown as ReferenceListsApi & {
+  const remove = vi.fn(async () => undefined)
+  return { get, create, update, remove } as unknown as ReferenceListsApi & {
     get: typeof get
     create: typeof create
     update: typeof update
+    remove: typeof remove
   }
 }
 
@@ -290,6 +292,27 @@ describe('SettingsListsView', () => {
       { name: 'Hardware', parent_id: null, is_active: false },
       { token: 't'.repeat(40), version: 'v1' },
     )
+  })
+
+  it('deletes an unused item category under the editor lease', async () => {
+    const fake = makeFake()
+    const acquire = vi.fn(async () => ({ acquired: true, token: 't'.repeat(40), version: 'v1' }))
+    const { wrapper } = await mountView(
+      fake,
+      { acquire, heartbeat: vi.fn(async () => ({ status: 'held' })), release: vi.fn(async () => undefined) },
+      '/acme/settings/lists?tab=item-categories',
+    )
+
+    await wrapper.get('[data-testid="list-edit-5"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="list-delete"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.remove).toHaveBeenCalledWith('acme', 'item-categories', 5, {
+      token: 't'.repeat(40),
+      version: 'v1',
+    })
+    expect(wrapper.text()).toContain('Category deleted.')
   })
 
   it('surfaces the server error message', async () => {

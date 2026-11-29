@@ -47,21 +47,9 @@ const statementColumns = ref<Record<string, string[]>>({
 })
 
 const optionalColumns = computed(() =>
-  type.value === 'open'
-    ? [
-        { key: 'po', label: t('invoiceSettingsColumnPo') },
-        { key: 'memo', label: t('invoiceSettingsColumnMemo') },
-        { key: 'terms', label: t('invoiceSettingsColumnTerms') },
-        { key: 'due_date', label: t('invoiceSettingsColumnDueDate') },
-        { key: 'days_past_due', label: t('invoiceSettingsColumnDaysPastDue') },
-        { key: 'original', label: t('invoiceSettingsColumnOriginal') },
-        { key: 'paid', label: t('invoiceSettingsColumnPaid') },
-      ]
-    : [
-        { key: 'type', label: t('invoiceSettingsColumnType') },
-        { key: 'po', label: t('invoiceSettingsColumnPo') },
-        { key: 'memo', label: t('invoiceSettingsColumnMemo') },
-      ],
+  statementColumnDefinitions.value
+    .filter((column) => !column.fixed)
+    .map((column) => ({ key: column.key, label: t(column.labelKey) })),
 )
 
 const activeColumnKeys = computed({
@@ -75,6 +63,52 @@ const activeColumnKeys = computed({
       [type.value === 'open' ? 'open-invoices' : 'activity']: keys,
     }
   },
+})
+
+type StatementColumnFormat = 'text' | 'date' | 'cents' | 'number'
+
+interface StatementColumnDefinition {
+  key: string
+  reportKey: string
+  labelKey: string
+  format: StatementColumnFormat
+  numeric: boolean
+  fixed: boolean
+}
+
+// Laravel's StatementColumns registry. The preview and the PDF share the same
+// keys, so this is also the order the PDF prints.
+const statementColumnDefinitions = computed<StatementColumnDefinition[]>(() =>
+  type.value === 'open'
+    ? [
+        { key: 'invoice_date', reportKey: 'invoice_date', labelKey: 'statementColumnDate', format: 'date', numeric: false, fixed: true },
+        { key: 'invoice_no', reportKey: 'invoice_no', labelKey: 'statementColumnInvoiceNumber', format: 'text', numeric: false, fixed: true },
+        { key: 'po', reportKey: 'customer_po', labelKey: 'statementColumnPo', format: 'text', numeric: false, fixed: false },
+        { key: 'memo', reportKey: 'memo', labelKey: 'statementColumnMemo', format: 'text', numeric: false, fixed: false },
+        { key: 'terms', reportKey: 'terms', labelKey: 'statementColumnTerms', format: 'text', numeric: false, fixed: false },
+        { key: 'due_date', reportKey: 'due_date', labelKey: 'statementColumnDueDate', format: 'date', numeric: false, fixed: false },
+        { key: 'days_past_due', reportKey: 'days_past_due', labelKey: 'statementColumnDaysPastDue', format: 'number', numeric: true, fixed: false },
+        { key: 'original', reportKey: 'total', labelKey: 'statementColumnOriginal', format: 'cents', numeric: true, fixed: false },
+        { key: 'paid', reportKey: 'paid', labelKey: 'statementColumnPaid', format: 'cents', numeric: true, fixed: false },
+        { key: 'balance', reportKey: 'balance', labelKey: 'statementColumnBalance', format: 'cents', numeric: true, fixed: true },
+      ]
+    : [
+        { key: 'date', reportKey: 'date', labelKey: 'statementColumnDate', format: 'date', numeric: false, fixed: true },
+        { key: 'type', reportKey: 'type', labelKey: 'statementColumnType', format: 'text', numeric: false, fixed: false },
+        { key: 'doc_no', reportKey: 'doc_no', labelKey: 'statementColumnDocument', format: 'text', numeric: false, fixed: true },
+        { key: 'po', reportKey: 'customer_po', labelKey: 'statementColumnPo', format: 'text', numeric: false, fixed: false },
+        { key: 'memo', reportKey: 'memo', labelKey: 'statementColumnMemo', format: 'text', numeric: false, fixed: false },
+        { key: 'charges', reportKey: 'debit', labelKey: 'statementColumnCharges', format: 'cents', numeric: true, fixed: true },
+        { key: 'payments', reportKey: 'credit', labelKey: 'statementColumnPayments', format: 'cents', numeric: true, fixed: true },
+        { key: 'running', reportKey: 'running', labelKey: 'statementColumnBalance', format: 'cents', numeric: true, fixed: true },
+      ],
+)
+
+const visibleStatementColumns = computed(() => {
+  const chosen = new Set(activeColumnKeys.value)
+  return statementColumnDefinitions.value
+    .filter((column) => column.fixed || chosen.has(column.key))
+    .map((column) => ({ ...column, label: t(column.labelKey) }))
 })
 
 const printPath = computed(
@@ -151,6 +185,41 @@ function cell(value: unknown): string {
   if (typeof value === 'number') return formatCents(value)
   if (value === null || value === undefined) return ''
   return String(value)
+}
+
+function cellFor(column: StatementColumnDefinition, value: unknown): string {
+  if (column.format === 'cents') {
+    return typeof value === 'number' ? formatCents(value) : ''
+  }
+  if (column.format === 'number') {
+    return typeof value === 'number' ? String(Math.trunc(value)) : ''
+  }
+  if (column.format === 'date') {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return value === null || value === undefined ? '' : String(value)
+    }
+    const [year, month, day] = value.split('-')
+    return `${Number(month)}/${Number(day)}/${year}`
+  }
+  return cell(value)
+}
+
+function summaryLabel(values: Record<string, unknown>): string {
+  const label = values.label
+  return typeof label === 'string' && label ? label : ''
+}
+
+function statementTotal(totals: Record<string, unknown>): unknown {
+  if (type.value === 'open') {
+    return totals.total_due ?? totals.balance_forward ?? 0
+  }
+  return totals.closing ?? 0
+}
+
+function totalLabel(totals: Record<string, unknown>): string {
+  const total = statementTotal(totals)
+  if (typeof total === 'number' && total < 0) return t('statementCreditBalance')
+  return type.value === 'open' ? t('statementTotalDue') : t('statementBalanceDue')
 }
 
 watch([type, start, end], () => {
@@ -231,26 +300,52 @@ onMounted(() => {
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('statementLoading') }}</p>
     <div v-else class="mt-6 space-y-6">
       <section v-for="table in tables" :key="table.key" class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
+        <table class="w-full text-left text-sm" data-testid="statement-preview">
           <thead class="bg-muted">
             <tr>
-              <th v-for="column in table.columns" :key="column.key" class="px-3 py-2">{{ column.label }}</th>
+              <th
+                v-for="column in visibleStatementColumns"
+                :key="column.key"
+                class="px-3 py-2"
+                :class="column.numeric ? 'text-right' : 'text-left'"
+                :data-testid="`statement-column-header-${column.key}`"
+              >
+                {{ column.label }}
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="!table.rows.length">
-              <td :colspan="table.columns.length" class="px-3 py-6 text-center text-muted-foreground">{{ t('statementNoRows') }}</td>
+              <td :colspan="visibleStatementColumns.length" class="px-3 py-6 text-center text-muted-foreground">{{ t('statementNoRows') }}</td>
             </tr>
             <tr v-for="(row, index) in table.rows" :key="index" class="border-t border-border">
-              <td v-for="column in table.columns" :key="column.key" class="px-3 py-2" :class="column.type === 'cents' ? 'text-right font-mono' : ''">
-                {{ cell(row.values[column.key]) }}
-              </td>
+              <template v-if="summaryLabel(row.values)">
+                <td :colspan="visibleStatementColumns.length - 1" class="px-3 py-2 italic text-muted-foreground">
+                  {{ summaryLabel(row.values) }}
+                </td>
+                <td class="px-3 py-2 text-right font-mono">
+                  {{ cell(row.values.balance ?? row.values.total) }}
+                </td>
+              </template>
+              <template v-else>
+                <td
+                  v-for="column in visibleStatementColumns"
+                  :key="column.key"
+                  class="px-3 py-2"
+                  :class="column.numeric ? 'text-right font-mono' : ''"
+                >
+                  {{ cellFor(column, row.values[column.reportKey]) }}
+                </td>
+              </template>
             </tr>
           </tbody>
           <tfoot v-if="table.totals">
             <tr class="border-t border-border font-medium">
-              <td v-for="column in table.columns" :key="column.key" class="px-3 py-2" :class="column.type === 'cents' ? 'text-right font-mono' : ''">
-                {{ cell(table.totals[column.key]) }}
+              <td :colspan="visibleStatementColumns.length - 1" class="px-3 py-2 text-right">
+                {{ totalLabel(table.totals) }}
+              </td>
+              <td class="px-3 py-2 text-right font-mono" data-testid="statement-total">
+                {{ cell(statementTotal(table.totals)) }}
               </td>
             </tr>
           </tfoot>

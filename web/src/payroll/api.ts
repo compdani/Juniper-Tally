@@ -455,6 +455,11 @@ export interface PayrollChequeListResponse {
   items: PayrollChequeSummary[]
 }
 
+export interface IssuePayrollChequesInput {
+  starting_cheque_number: number
+  bank_account_id: number
+}
+
 export interface PayrollSchedule {
   id: number
   record_id: string
@@ -684,6 +689,11 @@ export interface PayrollApi {
   createPayRun(slug: string, payload: PayRunWritePayload): Promise<PayRunResult>
   recalculatePayRun(slug: string, id: number, payload: PayRunWritePayload): Promise<PayRunResult>
   postPayRun(slug: string, id: number, accounts: PayRunPostingAccounts): Promise<PayRunResult>
+  issuePayrollCheques(
+    slug: string,
+    id: number,
+    input: IssuePayrollChequesInput,
+  ): Promise<PayrollChequeListResponse>
   voidPayRun(slug: string, id: number): Promise<PayRunResult>
   listPayrollCheques(slug: string): Promise<PayrollChequeListResponse>
   voidPayrollCheque(slug: string, id: number): Promise<void>
@@ -951,6 +961,14 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       return json<PayRunResult>(
         `${documentPath(slug, 'payroll/pay-runs', id)}/actions/void`,
         'POST',
+      )
+    },
+
+    issuePayrollCheques(slug, id, input) {
+      return json<PayrollChequeListResponse>(
+        `${documentPath(slug, 'payroll/pay-runs', id)}/actions/issue-cheques`,
+        'POST',
+        input,
       )
     },
 

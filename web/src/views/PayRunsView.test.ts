@@ -186,6 +186,18 @@ function makeFake() {
   const voidPayrollCheque = vi.fn(async () => {
     cheques = cheques.map((item) => ({ ...item, status: 'voided' }))
   })
+  const issuePayrollCheques = vi.fn(async () => {
+    const issued = {
+      id: 99,
+      cheque_no: '9001',
+      cheque_date: '2026-01-16',
+      payee_name: 'Ada Lovelace',
+      amount_cents: 100000,
+      status: 'posted',
+    }
+    cheques = [issued, ...cheques]
+    return { items: [issued] }
+  })
 
   const api = {
     listPayRuns,
@@ -199,6 +211,7 @@ function makeFake() {
     postPayRun,
     voidPayRun,
     voidPayrollCheque,
+    issuePayrollCheques,
     saveEmployeePayrollProfile: vi.fn(),
     listEmployeeProfiles: vi.fn(),
     getEmployeeProfile: vi.fn(),
@@ -243,6 +256,7 @@ function makeFake() {
     postPayRun,
     voidPayRun,
     voidPayrollCheque,
+    issuePayrollCheques,
   }
 }
 
@@ -408,6 +422,25 @@ describe('PayRunsView', () => {
     await flushPromises()
     expect(fake.voidPayRun).toHaveBeenCalledWith('acme', 1)
     expect(wrapper.get('[role="status"]').text()).toContain('PR-000001')
+  })
+
+  it('writes cheques for a posted pay run from the chosen bank account', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/2')
+
+    await wrapper.get('[data-testid="write-cheques"]').trigger('click')
+    await wrapper.get('[data-testid="starting-cheque-number"]').setValue('9001')
+    await wrapper.get('[data-testid="cheque-bank-account"]').setValue('10')
+    await wrapper.get('[data-testid="write-cheques-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.issuePayrollCheques).toHaveBeenCalledWith('acme', 2, {
+      starting_cheque_number: 9001,
+      bank_account_id: 10,
+    })
+    expect(wrapper.get('[role="status"]').text()).toContain('Cheques written: 1.')
+    expect(wrapper.find('[data-testid="write-cheques-form"]').exists()).toBe(false)
   })
 
   it('shows the server message when an action conflicts', async () => {

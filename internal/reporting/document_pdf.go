@@ -303,6 +303,23 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	pdf.SetTitle(strings.TrimSpace(doc.Title+" "+doc.Number), true)
 	pageWidth, pageHeight := pdf.GetPageSize()
 	width := pageWidth - 24
+	footerReserve := 0.0
+	if doc.layout == "airy" {
+		pdf.SetFont("Go", "", 8)
+		footerReserve = airyFooterHeight(pdf, width, doc.footer)
+		if footerReserve > 0 {
+			pdf.SetAutoPageBreak(true, 12+footerReserve)
+			pdf.SetFooterFunc(func() {
+				pdf.SetAutoPageBreak(false, 0)
+				pdf.SetY(-12 - footerReserve)
+				pdf.SetFont("Go", "", 8)
+				pdf.SetTextColor(75, 85, 99)
+				pdf.MultiCell(0, 4, doc.footer, "", "C", false)
+				pdf.SetTextColor(17, 24, 39)
+				pdf.SetAutoPageBreak(true, 12+footerReserve)
+			})
+		}
+	}
 	pdf.AddPage()
 	pdf.SetTextColor(28, 40, 54)
 	if len(doc.logo) != 0 {
@@ -318,7 +335,7 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 		}
 	}
 	if doc.layout == "airy" {
-		printAiryInvoice(pdf, doc, width, pageHeight)
+		printAiryInvoice(pdf, doc, width, pageHeight, footerReserve)
 		return pdf.Output(out)
 	}
 	titleSize, titleHeight := 22.0, 11.0
@@ -880,15 +897,31 @@ func printChequeVoucher(out io.Writer, doc DocumentPDF) error {
 	return pdf.Output(out)
 }
 
+// airyFooterHeight reserves the bottom page margin the footer prints in. The
+// message wraps at the page width, so a long or multi-line footer reserves every
+// line it will occupy and the line above it never runs into the footer.
+func airyFooterHeight(pdf *fpdf.Fpdf, width float64, footer string) float64 {
+	if strings.TrimSpace(footer) == "" {
+		return 0
+	}
+	lines := pdf.SplitText(footer, width)
+	if len(lines) == 0 {
+		return 0
+	}
+	return float64(len(lines))*4 + 2
+}
+
 // printAiryInvoice ports Laravel's pdf/invoices/airy layout: sender top left
-// and logo top right, a large INVOICE title, bill-to beside the invoice meta,
-// a tinted ACTIVITY band, a dotted rule, then the customer message and payment
-// instructions beside the balance due. It is a distinct two-column page, not a
-// larger-spaced classic invoice.
-func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64) {
+// and logo top right, a large INVOICE title, bill-to (and ship-to when the
+// customer has one) beside the invoice meta, the shipping fields, a tinted
+// ACTIVITY band, a dotted rule, then the customer message and payment
+// instructions beside the balance due. The footer is fixed in the bottom page
+// margin on every page, and the totals move to a fresh page as one block rather
+// than splitting across pages.
+func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight, footerReserve float64) {
 	pdf.SetSubject("Airy invoice layout", false)
 	margin := 12.0
-	left := width * 0.56
+	bottom := pageHeight - margin - footerReserve
 	accent := func() (int, int, int) {
 		if r, g, b, ok := doc.accentRGB(); ok {
 			return r, g, b
@@ -911,17 +944,18 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64
 	pdf.SetTextColor(17, 24, 39)
 	pdf.SetFont("Go", "", 9)
 	y := pdf.GetY()
+	headerWidth := width * 0.56
 	if doc.showCompanyName {
 		pdf.SetFont("Go", "B", 11)
-		pdf.MultiCell(left, 5, doc.Company, "", "L", false)
+		pdf.MultiCell(headerWidth, 5, doc.Company, "", "L", false)
 	}
 	pdf.SetFont("Go", "", 9)
 	if doc.showLegalName && strings.TrimSpace(doc.legalName) != "" {
-		pdf.MultiCell(left, 4.5, doc.legalName, "", "L", false)
+		pdf.MultiCell(headerWidth, 4.5, doc.legalName, "", "L", false)
 	}
 	if doc.showCompanyAddress {
 		for _, line := range doc.CompanyAddress {
-			pdf.MultiCell(left, 4.5, line, "", "L", false)
+			pdf.MultiCell(headerWidth, 4.5, line, "", "L", false)
 		}
 	}
 	for _, contact := range []struct {
@@ -933,11 +967,8 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64
 		{doc.showCompanyWebsite, doc.website},
 	} {
 		if contact.show && strings.TrimSpace(contact.value) != "" {
-			pdf.MultiCell(left, 4.5, contact.value, "", "L", false)
+			pdf.MultiCell(headerWidth, 4.5, contact.value, "", "L", false)
 		}
-	}
-	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
-		pdf.MultiCell(left, 4.5, "Tax No. "+doc.taxNumber, "", "L", false)
 	}
 	drawLogo()
 	if pdf.GetY() < y+20 {
@@ -950,51 +981,164 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64
 	pdf.CellFormat(width, 14, strings.ToUpper(doc.Title), "", 1, "L", false, 0, "")
 	pdf.SetTextColor(17, 24, 39)
 
-	// Bill-to on the left; invoice number and dates on the right.
+	// Invoice-to, ship-to (when present), and the invoice meta beside them.
 	partyY := pdf.GetY() + 2
+	metaLabels := map[string]string{"Customer PO": "P.O. #", "Sales Rep": "Rep"}
+	shippingLabels := map[string]bool{"Ship Date": true, "Ship Via": true, "FOB": true, "Tracking Number": true}
+	var meta []documentText
+	meta = append(meta, documentText{"Invoice no.", doc.Number})
+	if doc.Date != "" {
+		meta = append(meta, documentText{"Date", doc.Date})
+	}
+	for _, detail := range doc.details {
+		if shippingLabels[detail.label] {
+			continue
+		}
+		switch detail.label {
+		case "Payment Method", "Deposit To", "Paid From", "Bank Account", "Vendor Reference", "Reference":
+			continue
+		}
+		label := detail.label
+		if mapped, ok := metaLabels[label]; ok {
+			label = mapped
+		}
+		meta = append(meta, documentText{label, detail.value})
+	}
+
+	leftWidth, shipWidth, metaWidth := width*0.55, 0.0, width*0.45
+	metaX := margin + width - metaWidth
+	if len(doc.ShipTo) > 0 {
+		leftWidth, shipWidth, metaWidth = width*0.3, width*0.3, width*0.4
+		metaX = margin + width - metaWidth
+	}
+
+	pdf.SetXY(margin, partyY)
 	pdf.SetFont("Go", "B", 8)
-	pdf.CellFormat(left, 5, "INVOICE TO", "", 1, "L", false, 0, "")
+	pdf.CellFormat(leftWidth, 5, "INVOICE TO", "", 1, "L", false, 0, "")
 	pdf.SetFont("Go", "", 9)
-	partyEnd := pdf.GetY()
 	for _, line := range append([]string{doc.Recipient}, doc.Address...) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		pdf.MultiCell(left, 4.5, line, "", "L", false)
+		pdf.SetX(margin)
+		pdf.MultiCell(leftWidth, 4.5, line, "", "L", false)
 	}
-	partyEnd = pdf.GetY()
-	pdf.SetY(partyY)
-	meta := []string{"Invoice no.  " + doc.Number}
-	if doc.Date != "" {
-		meta = append(meta, "Date  "+doc.Date)
+	leftEnd := pdf.GetY()
+
+	shipEnd := leftEnd
+	if shipWidth > 0 {
+		shipX := margin + leftWidth + width*0.04
+		pdf.SetXY(shipX, partyY)
+		pdf.SetFont("Go", "B", 8)
+		pdf.CellFormat(shipWidth, 5, "SHIP TO", "", 1, "L", false, 0, "")
+		pdf.SetFont("Go", "", 9)
+		for _, line := range doc.ShipTo {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			pdf.SetX(shipX)
+			pdf.MultiCell(shipWidth, 4.5, line, "", "L", false)
+		}
+		shipEnd = pdf.GetY()
 	}
-	for _, detail := range doc.details {
-		meta = append(meta, detail.label+"  "+detail.value)
-	}
+
+	pdf.SetXY(metaX, partyY)
 	for _, line := range meta {
-		pdf.SetX(margin + left)
-		pdf.CellFormat(width-left, 4.5, line, "", 1, "R", false, 0, "")
+		pdf.SetX(metaX)
+		pdf.CellFormat(metaWidth, 4.5, line.label+"  "+line.value, "", 1, "R", false, 0, "")
 	}
-	if pdf.GetY() < partyEnd {
-		pdf.SetY(partyEnd)
-	}
+	metaEnd := pdf.GetY()
+	pdf.SetY(max(leftEnd, max(shipEnd, metaEnd)))
 	pdf.Ln(5)
+
 	pdf.SetDrawColor(17, 24, 39)
 	pdf.SetLineWidth(0.25)
 	pdf.Line(margin, pdf.GetY(), margin+width, pdf.GetY())
 	pdf.Ln(6)
 
-	// Activity band, relabeling the descriptive column like Laravel's layout.
+	// Shipping fields print as their own band, exactly as the Airy view does.
+	shippingDisplay := map[string]string{"FOB": "F.O.B.", "Tracking Number": "Tracking #"}
+	var shipping []documentText
+	for _, label := range []string{"Ship Date", "Ship Via", "FOB", "Tracking Number"} {
+		for _, detail := range doc.details {
+			if detail.label == label {
+				shown := label
+				if mapped, ok := shippingDisplay[label]; ok {
+					shown = mapped
+				}
+				shipping = append(shipping, documentText{shown, detail.value})
+				break
+			}
+		}
+	}
+	if len(shipping) > 0 {
+		columnWidth := width / 4
+		pdf.SetFont("Go", "B", 8)
+		for _, field := range shipping {
+			pdf.CellFormat(columnWidth, 5, field.label, "", 0, "L", false, 0, "")
+		}
+		pdf.Ln(5)
+		pdf.SetFont("Go", "", 9)
+		for _, field := range shipping {
+			value := field.value
+			if value == "" {
+				value = "—"
+			}
+			pdf.CellFormat(columnWidth, 4.5, value, "", 0, "L", false, 0, "")
+		}
+		pdf.Ln(9)
+	}
+
+	// Activity band. The Airy design prints the item name inside the
+	// descriptive column rather than as a separate Item column.
 	table := doc
 	table.Columns = append([]DocumentColumn(nil), doc.Columns...)
+	table.Rows = append([][]string(nil), doc.Rows...)
+	itemIndex, descriptionIndex := -1, -1
+	for i, column := range table.Columns {
+		switch column.Label {
+		case "Item":
+			itemIndex = i
+		case "Description":
+			descriptionIndex = i
+		}
+	}
+	if itemIndex >= 0 && descriptionIndex >= 0 {
+		for i, row := range table.Rows {
+			if row == nil || itemIndex >= len(row) || descriptionIndex >= len(row) {
+				continue
+			}
+			rowCopy := append([]string{}, row...)
+			item, description := strings.TrimSpace(rowCopy[itemIndex]), rowCopy[descriptionIndex]
+			if item != "" {
+				if strings.TrimSpace(description) != "" {
+					rowCopy[descriptionIndex] = item + "\n" + description
+				} else {
+					rowCopy[descriptionIndex] = item
+				}
+			}
+			table.Rows[i] = append(append([]string{}, rowCopy[:itemIndex]...), rowCopy[itemIndex+1:]...)
+		}
+		table.Columns = append(append([]DocumentColumn{}, table.Columns[:itemIndex]...), table.Columns[itemIndex+1:]...)
+	}
 	for i := range table.Columns {
 		if !table.Columns[i].Numeric {
 			table.Columns[i].Label = "Activity"
 			break
 		}
 	}
-	printDocumentTable(pdf, width, pageHeight-margin-22, table)
+	printDocumentTable(pdf, width, bottom, table)
 	pdf.Ln(2)
+
+	totals := airyTotals(doc)
+	leftHeight := airyLeftHeight(pdf, doc, width)
+	totalsHeight := float64(len(totals))*5.5 + 2
+	blockHeight := max(leftHeight, totalsHeight)
+	if blockHeight > 0 && pdf.GetY()+5+blockHeight > bottom {
+		pdf.AddPage()
+		pdf.SetTextColor(17, 24, 39)
+	}
+
 	pdf.SetDrawColor(107, 114, 128)
 	pdf.SetLineWidth(0.2)
 	pdf.SetDashPattern([]float64{0.6, 1.2}, 0)
@@ -1018,14 +1162,18 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64
 		pdf.SetFont("Go", "", 8.5)
 		pdf.MultiCell(width*0.48, 4, doc.paymentInstructions, "", "L", false)
 	}
-	leftEnd := pdf.GetY()
-	for index, total := range doc.totals {
+	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
+		pdf.SetFont("Go", "", 7)
+		pdf.MultiCell(width*0.48, 4, "Tax No. "+doc.taxNumber, "", "L", false)
+	}
+	leftEnd = pdf.GetY()
+	for index, total := range totals {
 		pdf.SetXY(rightX, bottomY+float64(index)*5.5)
 		pdf.SetFont("Go", "", 9)
 		align := "R"
 		labelWidth := rightWidth * 0.55
 		valueWidth := rightWidth * 0.45
-		if index == len(doc.totals)-1 {
+		if index == len(totals)-1 {
 			pdf.SetFont("Go", "B", 11)
 			pdf.SetTextColor(r, g, b)
 			pdf.CellFormat(labelWidth, 7, strings.ToUpper(total.label), "", 0, "L", false, 0, "")
@@ -1039,10 +1187,79 @@ func printAiryInvoice(pdf *fpdf.Fpdf, doc DocumentPDF, width, pageHeight float64
 	if pdf.GetY() < leftEnd {
 		pdf.SetY(leftEnd)
 	}
-	if doc.footer != "" {
-		pdf.SetY(pageHeight - margin - 8)
-		pdf.SetFont("Go", "", 8)
-		pdf.SetTextColor(75, 85, 99)
-		pdf.MultiCell(width, 4, doc.footer, "", "C", false)
+}
+
+// airyLeftHeight estimates the message, payment instructions and tax-number
+// block so it and the totals move to a new page together.
+func airyLeftHeight(pdf *fpdf.Fpdf, doc DocumentPDF, width float64) float64 {
+	height := 0.0
+	pdf.SetFont("Go", "", 8.5)
+	for _, note := range doc.Notes {
+		height += float64(max(1, len(pdf.SplitText(note, width*0.48)))) * 4
 	}
+	if doc.paymentInstructions != "" && doc.TotalCents() > 0 {
+		height += 4.5 + float64(max(1, len(pdf.SplitText(doc.paymentInstructions, width*0.48))))*4
+	}
+	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
+		height += 4
+	}
+	return height
+}
+
+// airyTotals selects Laravel's Airy total rows: the subtotal and tax/discount
+// breakdown only when there is one, the total then payments and credits, and
+// always the balance due.
+func airyTotals(doc DocumentPDF) []documentText {
+	var subtotal, discount, total, paid, credits, balance *documentText
+	var taxes []documentText
+	for i := range doc.totals {
+		row := doc.totals[i]
+		switch row.label {
+		case "Subtotal":
+			subtotal = &row
+		case "Discount":
+			discount = &row
+		case "Total":
+			total = &row
+		case "Amount Paid":
+			paid = &row
+		case "Reconciled":
+			credits = &row
+		case "Balance Due":
+			balance = &row
+		default:
+			taxes = append(taxes, row)
+		}
+	}
+	if balance == nil && len(doc.totals) > 0 {
+		last := doc.totals[len(doc.totals)-1]
+		balance = &last
+	}
+	var out []documentText
+	negative := func(value string) string {
+		if strings.HasPrefix(value, "-") {
+			return value
+		}
+		return "-" + value
+	}
+	if subtotal != nil && (len(taxes) > 0 || discount != nil) {
+		out = append(out, *subtotal)
+	}
+	if discount != nil {
+		out = append(out, documentText{"Discount", negative(discount.value)})
+	}
+	out = append(out, taxes...)
+	if total != nil && (len(taxes) > 0 || discount != nil || paid != nil || credits != nil) {
+		out = append(out, *total)
+	}
+	if paid != nil {
+		out = append(out, documentText{"Payment", negative(paid.value)})
+	}
+	if credits != nil {
+		out = append(out, documentText{"Credits and adjustments", negative(credits.value)})
+	}
+	if balance != nil {
+		out = append(out, *balance)
+	}
+	return out
 }

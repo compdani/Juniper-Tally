@@ -229,6 +229,15 @@ function validateStepThree(): boolean {
   return true
 }
 
+function validateStepFive(): boolean {
+  fieldErrors.value = {}
+  if (form.taxNumber.trim().length > 50) {
+    fieldErrors.value.tax_number = [t('companySetupTaxNumberTooLong')]
+    return false
+  }
+  return true
+}
+
 function onOrganizationTypeChange(): void {
   if (!nonprofit.value) form.contributionMethod = 'deferral'
 }
@@ -290,6 +299,8 @@ async function next(): Promise<void> {
     if (!nonprofit.value) form.contributionMethod = 'deferral'
   } else if (step.value === 3) {
     if (!validateStepThree()) return
+  } else if (step.value === 5) {
+    if (!validateStepFive()) return
   } else if (step.value === 6) {
     if (form.startMode === 'restore-backup') {
       await router.push('/companies/restore')
@@ -307,6 +318,15 @@ async function next(): Promise<void> {
 function back(): void {
   errorText.value = ''
   if (step.value > 1) step.value -= 1
+}
+
+function jumpTo(target: number): void {
+  // Laravel only allows jumping back to an already-completed step; forward
+  // movement must go through next() so each step is validated.
+  if (target >= 1 && target < step.value) {
+    errorText.value = ''
+    step.value = target
+  }
 }
 
 function payload() {
@@ -392,13 +412,20 @@ onMounted(async () => {
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
 
       <ol v-if="options" class="mt-6 flex flex-wrap gap-2 text-xs" data-testid="setup-steps">
-        <li
-          v-for="item in STEPS"
-          :key="item.number"
-          class="rounded-full border px-2.5 py-1"
-          :class="step === item.number ? 'border-primary text-primary' : step > item.number ? 'border-emerald-600 text-emerald-700' : 'border-border text-muted-foreground'"
-        >
-          {{ item.number }}. {{ t(item.label) }}
+        <li v-for="item in STEPS" :key="item.number">
+          <button
+            type="button"
+            class="rounded-full border px-2.5 py-1"
+            :class="[
+              step === item.number ? 'border-primary text-primary' : step > item.number ? 'border-emerald-600 text-emerald-700' : 'border-border text-muted-foreground',
+              item.number < step ? 'cursor-pointer' : 'cursor-default',
+            ]"
+            :disabled="item.number >= step"
+            :data-testid="`setup-step-${item.number}`"
+            @click="jumpTo(item.number)"
+          >
+            {{ item.number }}. {{ t(item.label) }}
+          </button>
         </li>
       </ol>
 
@@ -562,6 +589,7 @@ onMounted(async () => {
           <label v-if="form.startMode === 'fresh'" class="block text-sm">
             {{ t('companySetupStartDate') }}
             <input v-model="form.startDate" data-testid="start-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+            <span v-if="errorFor('start_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('start_date') }}</span>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupStartDateHint') }}</span>
           </label>
           <fieldset v-else-if="form.startMode === 'import'" class="space-y-3">

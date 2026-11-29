@@ -426,6 +426,9 @@ const clearingAccounts = computed(() =>
     (account) => account.type === 'asset' || account.type === 'liability',
   ),
 )
+const bankAccounts = computed(() =>
+  activeAccounts.value.filter((account) => account.type === 'asset' && account.subtype === 'bank'),
+)
 
 function accountLabel(account: AccountSummary): string {
   return `${account.code} — ${account.name}`
@@ -493,6 +496,52 @@ async function submitPosting(): Promise<void> {
     run.value = result
     closePosting()
     await loadList()
+  })
+}
+
+const chequesOpen = ref(false)
+const startingChequeNumber = ref<number | null>(null)
+const chequeBankAccount = ref<number | null>(null)
+const chequeError = ref('')
+
+function openCheques(): void {
+  chequesOpen.value = true
+  const issued = cheques.value
+    .map((cheque) => Number.parseInt(cheque.cheque_no, 10))
+    .filter((number) => Number.isFinite(number))
+  startingChequeNumber.value = issued.length ? Math.max(...issued) + 1 : 1
+  chequeBankAccount.value = bankAccounts.value[0]?.id ?? null
+  chequeError.value = ''
+}
+
+function closeCheques(): void {
+  chequesOpen.value = false
+  chequeError.value = ''
+}
+
+async function writeCheques(): Promise<void> {
+  if (!run.value) {
+    return
+  }
+  chequeError.value = ''
+  if (!startingChequeNumber.value || startingChequeNumber.value < 1) {
+    chequeError.value = t('payrollChequeStartRequired')
+    return
+  }
+  if (!chequeBankAccount.value) {
+    chequeError.value = t('payrollChequeBankRequired')
+    return
+  }
+  await perform(async () => {
+    const issued = await api.issuePayrollCheques(slug.value, run.value?.id ?? 0, {
+      starting_cheque_number: startingChequeNumber.value ?? 0,
+      bank_account_id: chequeBankAccount.value ?? 0,
+    })
+    run.value = await api.getPayRun(slug.value, run.value?.id ?? 0)
+    const page = await api.listPayrollCheques(slug.value)
+    cheques.value = page.items
+    statusText.value = t('payrollChequesWritten', { count: issued.items.length })
+    closeCheques()
   })
 }
 
@@ -1016,6 +1065,16 @@ async function recalculate(): Promise<void> {
             {{ t('payrollPost') }}
           </button>
           <button
+            v-if="run.status === 'posted' || run.status === 'paid'"
+            type="button"
+            data-testid="write-cheques"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+            @click="openCheques"
+          >
+            {{ t('payrollWriteCheques') }}
+          </button>
+          <button
             v-if="run.status === 'draft' || run.status === 'calculated' || run.status === 'posted'"
             type="button"
             data-testid="void-run"
@@ -1113,6 +1172,61 @@ async function recalculate(): Promise<void> {
               data-testid="cancel-post-run"
               class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
               @click="closePosting"
+            >
+              {{ t('payrollCancel') }}
+            </button>
+          </div>
+        </form>
+
+        <form
+          v-if="chequesOpen"
+          class="mt-6 rounded-lg border border-border bg-card p-5"
+          data-testid="write-cheques-form"
+          @submit.prevent="writeCheques"
+        >
+          <h2 class="text-lg font-semibold">{{ t('payrollWriteChequesHeading', { no: run.pay_run_no }) }}</h2>
+          <Notice v-if="chequeError" kind="error" :message="chequeError" class="mt-3" />
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label class="text-sm font-medium" for="cheque-start">{{ t('payrollStartingChequeNumber') }}</label>
+              <input
+                id="cheque-start"
+                v-model.number="startingChequeNumber"
+                data-testid="starting-cheque-number"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="number"
+                min="1"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="cheque-bank">{{ t('payrollChequeBankAccount') }}</label>
+              <select
+                id="cheque-bank"
+                v-model.number="chequeBankAccount"
+                data-testid="cheque-bank-account"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              >
+                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
+                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                  {{ accountLabel(account) }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="confirm-write-cheques"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('payrollConfirmWriteCheques') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-write-cheques"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closeCheques"
             >
               {{ t('payrollCancel') }}
             </button>

@@ -18,8 +18,11 @@ import (
 )
 
 // The forms Laravel gives a closed-period override (HandlesPeriodLockOverride),
-// for saving and posting only.
+// for saving and posting only. The journal form's "save changes" is a PATCH of
+// a posted entry, the one save Laravel routes through the trait that is not a
+// POST or PUT.
 var periodOverrideForms = regexp.MustCompile(`^` + regexp.QuoteMeta(APIPrefix) + `/companies/[^/]+/(bill-payments|bills|cheques|credit-memos|deposits|expenses|invoices|journal-entries|customer-receipts|reimbursements|sales-receipts|transfers|vendor-credits)(/[0-9]+)?(/payments)?(/actions/(post|update))?$`)
+var periodOverrideJournalSave = regexp.MustCompile(`^` + regexp.QuoteMeta(APIPrefix) + `/companies/[^/]+/journal-entries/[0-9]+$`)
 
 const (
 	periodOverrideHeader = "X-Period-Override"
@@ -80,7 +83,12 @@ func RegisterPeriodOverrideRoutes(r *router.Router[*core.RequestEvent], policy *
 
 	r.BindFunc(func(e *core.RequestEvent) error {
 		method := e.Request.Method
-		if e.Auth == nil || method != http.MethodPost && method != http.MethodPut || !periodOverrideForms.MatchString(e.Request.URL.Path) {
+		path := e.Request.URL.Path
+		form := periodOverrideForms.MatchString(path)
+		if method == http.MethodPatch {
+			form = periodOverrideJournalSave.MatchString(path)
+		}
+		if e.Auth == nil || method != http.MethodPost && method != http.MethodPut && method != http.MethodPatch || !form {
 			return e.Next()
 		}
 		var grant periodOverrideGrant
