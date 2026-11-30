@@ -40,7 +40,7 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, result)
+		return e.JSON(http.StatusOK, projectStaffTransfer(e.App, tenant.Company, result))
 	})
 	r.POST(base+"/transfers", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
@@ -474,7 +474,7 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 		return err
 	}
 	query := e.Request.URL.Query()
-	filter := "company = {:company}"
+	filter := "company = {:company} && deleted_at = ''"
 	params := dbx.Params{"company": tenant.Company.Id}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
 		filter += " && (transfer_no ~ {:search} || memo ~ {:search})"
@@ -500,26 +500,51 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load transfers.", err)
 	}
-	items := make([]map[string]any, 0, len(records))
+	items := make([]staffTransfer, 0, len(records))
 	for _, rec := range records {
-		if rec.GetString("deleted_at") != "" {
-			continue
-		}
-		items = append(items, map[string]any{
-			"id":                int64(rec.GetFloat("public_id")),
-			"record_id":         rec.Id,
-			"transfer_no":       rec.GetString("transfer_no"),
-			"from_account_id":   accountPublicID(e.App, tenant.Company.Id, rec.GetString("from_account")),
-			"to_account_id":     accountPublicID(e.App, tenant.Company.Id, rec.GetString("to_account")),
-			"transfer_date":     rec.GetString("transfer_date"),
-			"memo":              rec.GetString("memo"),
-			"from_amount_cents": int64(rec.GetFloat("from_amount_cents")),
-			"to_amount_cents":   int64(rec.GetFloat("to_amount_cents")),
-			"status":            rec.GetString("status"),
-			"updated":           rec.GetString("updated"),
-		})
+		items = append(items, projectStaffTransfer(e.App, tenant.Company, ledger.TransferResult{
+			ID: rec.GetInt64("public_id"), RecordID: rec.Id,
+			TransferNo: rec.GetString("transfer_no"), TransferDate: rec.GetString("transfer_date"),
+			FromAccountID:    accountPublicID(e.App, tenant.Company.Id, rec.GetString("from_account")),
+			ToAccountID:      accountPublicID(e.App, tenant.Company.Id, rec.GetString("to_account")),
+			FromCurrencyCode: rec.GetString("from_currency_code"), ToCurrencyCode: rec.GetString("to_currency_code"),
+			Memo: rec.GetString("memo"), Status: rec.GetString("status"), Updated: rec.GetString("updated"),
+			FromAmountCents: ledger.Cents(rec.GetInt64("from_amount_cents")),
+			ToAmountCents:   ledger.Cents(rec.GetInt64("to_amount_cents")),
+			HomeAmountCents: ledger.Cents(rec.GetInt64("home_amount_cents")), HasHomeAmount: rec.GetBool("has_home_amount_cents"),
+		}))
 	}
 	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
+}
+
+type staffTransfer struct {
+	ledger.TransferResult
+	FromAccountLabel string `json:"from_account_label"`
+	ToAccountLabel   string `json:"to_account_label"`
+	FromCurrency     string `json:"from_currency_code"`
+	ToCurrency       string `json:"to_currency_code"`
+	HomeCurrency     string `json:"home_currency_code"`
+}
+
+func projectStaffTransfer(app core.App, company *core.Record, transfer ledger.TransferResult) staffTransfer {
+	home := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
+	if home == "" {
+		home = "USD"
+	}
+	account := func(id int64, currency string) (string, string) {
+		if currency == "" {
+			currency = home
+		}
+		record, err := app.FindFirstRecordByFilter(ledger.CollectionAccounts,
+			"company = {:company} && public_id = {:id}", dbx.Params{"company": company.Id, "id": id})
+		if err != nil {
+			return "", currency
+		}
+		return record.GetString("code") + " — " + record.GetString("name"), currency
+	}
+	fromLabel, fromCurrency := account(transfer.FromAccountID, transfer.FromCurrencyCode)
+	toLabel, toCurrency := account(transfer.ToAccountID, transfer.ToCurrencyCode)
+	return staffTransfer{transfer, fromLabel, toLabel, fromCurrency, toCurrency, home}
 }
 
 func accountPublicID(app core.App, companyID, recordID string) int64 {

@@ -49,7 +49,7 @@ const filters: Record<string, Filter> = {
   granularity: { label: 'Forecast interval', options: { week: 'Weekly', month: 'Monthly' } },
   floor: { label: 'Minimum cash balance', type: 'number', step: '0.01' },
   doubtfulDays: { label: 'Doubtful after days overdue', type: 'number', min: 0 },
-  type: { label: 'Balance type', options: { fiscal: 'Fiscal year', cumulative: 'Cumulative' } },
+  balance_type: { label: 'Balance type', options: { fiscal: 'Fiscal year', cumulative: 'Cumulative' } },
   group: { label: 'Group by', options: { none: 'None', account: 'Account', contact: 'Contact', month: 'Month', source: 'Source' } },
   source: { label: 'Source' },
   action: { label: 'Accounting action' },
@@ -65,6 +65,9 @@ export function filterLabel(key: string): string {
 }
 
 export function reportFilter(key: string, parameter: string, view?: string): Filter {
+  if (key === 'reports.trial-balance' && parameter === 'type') {
+    return { label: 'Account type', options: { all: 'All types', asset: 'Asset', liability: 'Liability', equity: 'Equity', income: 'Income', expense: 'Expense' } }
+  }
   if (parameter === 'sort') {
     let options: Record<string, string> = { name: 'Name' }
     if (key === 'reports.account-list') options = { code: 'Code', name: 'Name', type: 'Type', balance: 'Balance' }

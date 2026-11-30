@@ -307,6 +307,7 @@ function buildPayload(): BillPaymentWritePayload | null {
   }
   const total = applications.reduce((sum, row) => sum + row.amount_cents, 0)
   const payload: BillPaymentWritePayload = {
+    payment_type: contactRole.value === 'employee' ? 'employee_reimbursement' : 'vendor',
     contact_id: formContact.value,
     payment_date: formDate.value.trim(),
     paid_from_account_id: formAccount.value,

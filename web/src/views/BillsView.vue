@@ -40,6 +40,7 @@ import {
   prunePurchaseOverrides,
   type PurchaseLineForm,
   type PurchaseTaxCode,
+  purchaseDefaultTaxCodeId,
 } from '@/documents/purchaseDocumentForm'
 import {
   referenceListsApi,
@@ -511,6 +512,13 @@ function applyTerms(): void {
   if (term) {
     formDueDate.value = addDays(formDate.value, Number(term.days ?? 0))
   }
+}
+
+function selectLineAccount(line: LineDraft): void {
+  if (line.tax_code_id) return
+  const account = accounts.value.find((row) => row.id === line.account_id)
+  line.tax_code_id = purchaseDefaultTaxCodeId(account?.default_tax_code_id, taxCodeOptions.value)
+  line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
 }
 
 function applyItem(line: LineDraft): void {
@@ -1079,6 +1087,7 @@ onMounted(loadInitial)
             <select
               v-model.number="line.account_id"
               data-testid="bill-line-account"
+              @change="selectLineAccount(line)"
               class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
               :aria-label="t('documentLineAccount')"
             >

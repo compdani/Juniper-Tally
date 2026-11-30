@@ -624,6 +624,7 @@ export interface BillPaymentApplicationInput {
 
 export interface BillPaymentWritePayload {
   id?: number
+  payment_type?: 'vendor' | 'employee_reimbursement'
   payment_no?: string
   contact_id: number
   payment_date: string

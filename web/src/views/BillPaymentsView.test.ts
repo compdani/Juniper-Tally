@@ -145,6 +145,35 @@ describe('BillPaymentsView', () => {
     expect(router.currentRoute.value.name).toBe('purchases-bill-payments-show')
   })
 
+  it('posts the vendor payment type when paying a vendor', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
+    await wrapper.get('[data-testid="bill-payment-role"]').setValue('vendor')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
+    await wrapper.get('[data-testid="bill-payment-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createBillPayment).toHaveBeenCalledWith('acme', expect.objectContaining({ payment_type: 'vendor', contact_id: 4 }))
+  })
+
+  it('posts the reimbursement payment type when paying an employee', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
+    await wrapper.get('[data-testid="bill-payment-role"]').setValue('employee')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
+    await wrapper.get('[data-testid="bill-payment-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createBillPayment).toHaveBeenCalledWith('acme', expect.objectContaining({
+      payment_type: 'employee_reimbursement', contact_id: 4, post: true,
+      applications: [{ bill_id: 7, amount_cents: 10000 }],
+    }))
+  })
+
   it('pays open bills across suppliers in one batch', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountView(fake, '/acme/purchases/bill-payments/batch')

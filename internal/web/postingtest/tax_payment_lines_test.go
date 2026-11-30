@@ -81,6 +81,15 @@ func TestWebTaxPaymentJournalLines(t *testing.T) {
 		7001: {0, 675},
 	})
 
+	body := fmt.Sprintf(`{"tax_agency_id":%d,"period_start":"2026-05-01","period_end":"2026-05-31"}`, outgoing.TaxAgencyID)
+	_, previewBody := p.do(t, http.MethodPost, p.base+"/tax-returns/preview", body, p.ownerTok, http.StatusOK)
+	preview := decodeJSON[ledger.TaxFiling](t, previewBody)
+	if len(preview.LedgerOnlyLines) != 1 || (preview.Lines != nil && len(*preview.Lines) != 0) ||
+		preview.LedgerOnlyLines[0].EntryID != *payment.JournalEntryID || preview.LedgerOnlyLines[0].LineID == 0 ||
+		preview.LedgerOnlyLines[0].Bucket != "payment" || preview.LedgerOnlyLines[0].AmountCents != -500 {
+		t.Fatalf("preview did not separate the payment from return lines: %+v", preview)
+	}
+
 	refund := p.filedTaxReturn(t, "TR-LINES-IN")
 	_, data = p.do(t, http.MethodPost, fmt.Sprintf("%s%d/payments", path, refund.ID), `{
 		"payment_date": "2026-05-15", "direction": "incoming", "bank_account_id": 7001,

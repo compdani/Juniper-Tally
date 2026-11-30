@@ -1594,3 +1594,7 @@ The check is `migration/lane-notes/parity-check-6.md`; the fixes and review corr
 ### Parity check 7 fixes: API v1 and AI tools (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-7.md`; the fixes are in `migration/lane-notes/parity-fixes-7.md`. No change to what an API key or AI app may call. Difference: AI app access tokens last 15 minutes, where Laravel's last 15 days.
+
+### Parity check 6 fixes, part B (2026-11-29)
+
+The fixes and review corrections are in `migration/lane-notes/parity-fixes-6b.md`. No access changes. The nightly integrity email stays one per company.

@@ -105,6 +105,16 @@ function accountLabel(account: AccountSummary): string {
   return `${account.code} — ${account.name}`
 }
 
+function savedAccountLabel(id: number, label?: string): string | number {
+  if (label) return label
+  const account = accounts.value.find((row) => row.id === id)
+  return account ? accountLabel(account) : id
+}
+
+function savedAmount(cents: number, code?: string): string {
+  return `${formatCents(cents)} ${code || homeCurrency.value || 'USD'}`
+}
+
 function describe(err: unknown): string {
   if (err instanceof ReportsApiError) {
     return err.message || t('transfersUnexpectedError')
@@ -471,11 +481,18 @@ onMounted(load)
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">{{ t('transfersNumber') }}</dt><dd class="font-mono">{{ detail.transfer_no }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('transfersDate') }}</dt><dd>{{ detail.transfer_date }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersFrom') }}</dt><dd>{{ transferAccounts.find((row) => row.id === detail?.from_account_id)?.name || detail.from_account_id }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersTo') }}</dt><dd>{{ transferAccounts.find((row) => row.id === detail?.to_account_id)?.name || detail.to_account_id }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ formatCents(detail.from_amount_cents) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ formatCents(detail.to_amount_cents) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersFrom') }}</dt><dd>{{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersTo') }}</dt><dd>{{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ savedAmount(detail.from_amount_cents, detail.from_currency_code) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ savedAmount(detail.to_amount_cents, detail.to_currency_code) }}</dd></div>
+        <div v-if="detail.has_home_amount_cents && detail.from_currency_code !== detail.to_currency_code">
+          <dt class="text-muted-foreground">Home value</dt>
+          <dd class="font-mono">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</dd>
+        </div>
         <div><dt class="text-muted-foreground">{{ t('transfersStatus') }}</dt><dd>{{ detail.status }}</dd></div>
+        <div v-if="detail.journal_entry_id">
+          <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry</RouterLink>
+        </div>
       </dl>
       <div class="flex flex-wrap gap-2">
         <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
@@ -498,14 +515,15 @@ onMounted(load)
           <tr>
             <th class="px-3 py-2 font-medium">{{ t('transfersNumber') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersDate') }}</th>
-            <th class="px-3 py-2 text-right font-medium">{{ t('transfersAmount') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('transfersFrom') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('transfersTo') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersStatus') }}</th>
             <th class="px-3 py-2"></th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="!transfers.length">
-            <td colspan="5" class="px-3 py-6 text-center text-muted-foreground">{{ t('transfersEmpty') }}</td>
+            <td colspan="6" class="px-3 py-6 text-center text-muted-foreground">{{ t('transfersEmpty') }}</td>
           </tr>
           <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
             <td class="px-3 py-2 font-mono">
@@ -514,7 +532,14 @@ onMounted(load)
               </RouterLink>
             </td>
             <td class="px-3 py-2">{{ transfer.transfer_date }}</td>
-            <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(transfer.from_amount_cents) }}</td>
+            <td class="px-3 py-2">
+              {{ savedAccountLabel(transfer.from_account_id, transfer.from_account_label) }}
+              <div class="font-mono tabular-nums">{{ savedAmount(transfer.from_amount_cents, transfer.from_currency_code) }}</div>
+            </td>
+            <td class="px-3 py-2">
+              {{ savedAccountLabel(transfer.to_account_id, transfer.to_account_label) }}
+              <div class="font-mono tabular-nums">{{ savedAmount(transfer.to_amount_cents, transfer.to_currency_code) }}</div>
+            </td>
             <td class="px-3 py-2">{{ transfer.status }}</td>
             <td class="px-3 py-2 text-right">
               <button

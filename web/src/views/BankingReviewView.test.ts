@@ -89,14 +89,15 @@ function makeFake() {
     createFromStatementLine: vi.fn(async () => ({ id: 1 })),
   } as unknown as BankRulesApi
   const recordLine = vi.fn(async () => ({}))
-  const statement = { recordLine } as unknown as BankStatementImportApi
+  const listOpenBills = vi.fn<BankStatementImportApi['listOpenBills']>(async () => [])
+  const statement = { recordLine, listOpenBills } as unknown as BankStatementImportApi
   const accounts = {
     listAllAccounts: vi.fn(async () => [
       account(1, '1000', 'Chequing'),
       account(2, '1010', 'Savings'),
     ]),
   }
-  return { api, rules, statement, accounts, list, setExcluded, recordLine, transferPairs, recordTransfer, split }
+  return { api, rules, statement, accounts, list, setExcluded, recordLine, listOpenBills, transferPairs, recordTransfer, split }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>) {
@@ -117,6 +118,67 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
 }
 
 describe('BankingReviewView', () => {
+  it('asks for open bills only where one can be paid, and preselects the suggestion', async () => {
+    const fake = makeFake()
+    const bill = { id: 7, bill_no: 'MATCH-7', bill_type: 'vendor' as const, due_date: '2026-05-15', open_balance_cents: 2500 }
+    fake.list.mockResolvedValue([
+      line({ id: 51, suggested_contact_id: 4, suggested_bill_id: 7 }),
+      line({ id: 52, suggested_contact_id: 4, amount_cents: 2500 }),
+      line({ id: 53, suggested_contact_id: 4, match_status: 'ignored' }),
+      line({ id: 54, suggested_contact_id: 4, suggested_bill_allocations: [{ bill_id: 7, amount_cents: 1000 }, { bill_id: 9, amount_cents: 1500 }] }),
+      line({ id: 55 }),
+    ])
+    fake.listOpenBills.mockResolvedValue([bill])
+    const wrapper = await mountView(fake)
+    expect(fake.listOpenBills.mock.calls.map((call) => call[1])).toEqual([51, 54])
+    const picked = (id: number) => (wrapper.get(`[data-testid="review-record-as-${id}"]`).element as HTMLSelectElement).value
+    expect(picked(51)).toBe('7')
+    expect(picked(54)).toBe('allocations')
+    await wrapper.get('[data-testid="add-line-54"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenCalledWith('acme', 54, {
+      account_id: 0, contact_id: 4, bill_allocations: [{ bill_id: 7, amount_cents: 1000 }, { bill_id: 9, amount_cents: 1500 }],
+    })
+  })
+
+  it('loads the open bills of a vendor chosen by hand, and ignores an answer that arrives too late', async () => {
+    const fake = makeFake()
+    const bill = { id: 7, bill_no: 'LATE-7', bill_type: 'vendor' as const, due_date: '2026-05-15', open_balance_cents: 2500 }
+    let answer: (bills: (typeof bill)[]) => void = () => undefined
+    fake.listOpenBills.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    const wrapper = await mountView(fake)
+    const vendor = wrapper.findAll('select').filter((select) => select.text().includes('City Power')).at(-1)!
+    await vendor.setValue('4')
+    expect(fake.listOpenBills).toHaveBeenCalledWith('acme', 51, 4)
+    const first = answer
+    await vendor.findAll('option')[0].setValue()
+    first([bill])
+    await flushPromises()
+    expect(wrapper.find('[data-testid="review-record-as-51"]').exists()).toBe(false)
+    await vendor.setValue('4')
+    answer([bill])
+    await flushPromises()
+    expect(wrapper.get('[data-testid="review-record-as-51"]').text()).toContain('LATE-7')
+  })
+
+  it('offers exact-balance open bills inline and records the selected bill', async () => {
+    const fake = makeFake()
+    fake.list.mockResolvedValue([line({ suggested_contact_id: 4 })])
+    fake.listOpenBills.mockResolvedValue([
+      { id: 7, bill_no: 'MATCH-7', bill_type: 'vendor', due_date: '2026-05-15', open_balance_cents: 2500 },
+      { id: 8, bill_no: 'NOT-EXACT', bill_type: 'vendor', due_date: '2026-05-15', open_balance_cents: 2600 },
+    ])
+    const wrapper = await mountView(fake)
+    const recordAs = wrapper.get('[data-testid="review-record-as-51"]')
+    expect(recordAs.text()).toContain('Pay bill MATCH-7 (25.00)')
+    expect(recordAs.text()).not.toContain('NOT-EXACT')
+    expect(fake.listOpenBills).toHaveBeenCalledWith('acme', 51, 4)
+    await recordAs.setValue('7')
+    await wrapper.get('[data-testid="add-line-51"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, { account_id: 0, contact_id: 4, bill_id: 7 })
+  })
+
   it('lists reviewable lines and records the chosen category', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)

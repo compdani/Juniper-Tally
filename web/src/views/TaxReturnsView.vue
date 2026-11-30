@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaxReturnLedgerLines from '@/components/TaxReturnLedgerLines.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -985,6 +986,7 @@ onMounted(loadInitial)
             </tbody>
           </table>
         </div>
+        <TaxReturnLedgerLines :company="slug" :lines="formPreview?.ledger_only_lines" />
         <div v-if="difference !== 0" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="tax-difference">
           <p>{{ t('taxDifference', { amount: formatCents(difference) }) }}</p>
           <label class="mt-2 flex items-center gap-2">
@@ -1127,6 +1129,7 @@ onMounted(loadInitial)
           <span class="font-mono font-semibold" data-testid="reconciliation-difference">{{ formatCents(reconciliation.difference_cents ?? 0) }}</span>
           <span v-if="(reconciliation.accepted_difference_cents ?? 0) !== 0" class="w-full text-xs text-muted-foreground">{{ t('taxReconciliationAccepted') }}</span>
         </div>
+        <TaxReturnLedgerLines :company="slug" :lines="detail.return.ledger_only_lines" />
       </div>
 
       <p v-if="detail.return.notes" class="text-sm text-muted-foreground">{{ detail.return.notes }}</p>

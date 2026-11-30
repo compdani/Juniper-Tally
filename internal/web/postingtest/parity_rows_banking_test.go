@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -569,6 +570,46 @@ func TestParityRowsTransfers(t *testing.T) {
 			e.customersTok, http.StatusForbidden)
 	})
 
+	t.Run("staff cross-currency transfer projection", func(t *testing.T) {
+		e.t = t
+		created := create("TR-CURRENCY", "2026-10-03", 50000)
+		record, err := e.app.FindFirstRecordByFilter(ledger.CollectionTransfers, "public_id = {:id}", dbx.Params{"id": created.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Set("to_currency_code", "CAD")
+		record.Set("to_amount_cents", 69000)
+		record.Set("has_home_amount_cents", true)
+		record.Set("home_amount_cents", 50000)
+		if err := e.app.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		type projection struct {
+			ledger.TransferResult
+			FromLabel string `json:"from_account_label"`
+			ToLabel   string `json:"to_account_label"`
+			FromCode  string `json:"from_currency_code"`
+			ToCode    string `json:"to_currency_code"`
+			HomeCode  string `json:"home_currency_code"`
+		}
+		var detail projection
+		e.json(http.MethodGet, fmt.Sprintf("%s/%d", base, created.ID), "", e.bankingTok, http.StatusOK, &detail)
+		var list struct {
+			Items []projection `json:"items"`
+		}
+		e.json(http.MethodGet, base+"?q=TR-CURRENCY", "", e.bankingTok, http.StatusOK, &list)
+		if len(list.Items) != 1 {
+			t.Fatalf("list: %+v", list)
+		}
+		for _, row := range []projection{detail, list.Items[0]} {
+			if !strings.HasPrefix(row.FromLabel, "1000 — ") || !strings.HasPrefix(row.ToLabel, "1010 — ") ||
+				row.FromCode != "USD" || row.ToCode != "CAD" || row.HomeCode != "USD" ||
+				row.FromAmountCents != 50000 || row.ToAmountCents != 69000 || !row.HasHomeAmount || row.HomeAmountCents != 50000 {
+				t.Fatalf("cross-currency transfer = %+v", row)
+			}
+		}
+	})
+
 	t.Run("web.transfers.show", func(t *testing.T) {
 		e.t = t
 		created := create("TR-SHOW", "2026-10-03", 7000)
@@ -822,6 +863,27 @@ func TestParityRowsAssetsIndex(t *testing.T) {
 		e.json(http.MethodGet, base+fmt.Sprintf("?cat=%d&q=FA-", category.ID), "", e.accountingTok, http.StatusOK, &page)
 		if page.Meta.Total != 1 || page.Items[0].AssetNo != "FA-1" {
 			t.Fatalf("category filter = %+v", page)
+		}
+		var blankDate ledger.AssetResult
+		e.json(http.MethodPost, base, `{"asset_no":"MISSING-DATE","name":"Manual asset","asset_account_id":1500,"acquired_date":"2026-01-01","cost_cents":2000}`, e.accountingTok, http.StatusCreated, &blankDate)
+		if blankDate.Status != "in-service" || blankDate.InServiceDate != "" {
+			t.Fatalf("manual asset = %+v", blankDate)
+		}
+		legacy, err := e.app.FindFirstRecordByFilter(ledger.CollectionAssets, "asset_no = 'FA-1'")
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy.Set("status", "active")
+		if err := e.app.Save(legacy); err != nil {
+			t.Fatal(err)
+		}
+		e.json(http.MethodGet, base+"?status=in-service", "", e.accountingTok, http.StatusOK, &page)
+		if page.Meta.Total != 3 {
+			t.Fatalf("in-service scope = %+v", page)
+		}
+		legacy.Set("status", "in-service")
+		if err := e.app.Save(legacy); err != nil {
+			t.Fatal(err)
 		}
 		// Status filter.
 		e.json(http.MethodGet, base+"?status=disposed&inactive=1", "", e.accountingTok, http.StatusOK, &page)

@@ -71,6 +71,7 @@ type TaxFiling struct {
 	VoidedAt        *string             `json:"voided_at"`
 	VoidReason      *string             `json:"void_reason"`
 	Lines           *[]FilingLine       `json:"lines,omitempty"`
+	LedgerOnlyLines []FilingLine        `json:"ledger_only_lines,omitempty"`
 	Adjustments     *[]FilingAdjustment `json:"adjustments,omitempty"`
 }
 
@@ -128,7 +129,7 @@ func (s *Service) SaveTaxFiling(ctx context.Context, actor *access.Principal, co
 		if input.Excluded != nil {
 			record.Set("excluded_journal_lines", *input.Excluded)
 		}
-		if _, _, err = calculateFiling(ctx, tx, tenant, record); err != nil {
+		if _, _, err = calculateFiling(ctx, tx, tenant, record, nil); err != nil {
 			return err
 		}
 		// Only keep exclusions that name a line currently on the return, so a
@@ -153,7 +154,7 @@ func (s *Service) SaveTaxFiling(ctx context.Context, actor *access.Principal, co
 			snapshot = nil
 			record.Set("excluded_journal_lines", kept)
 			// Recalculate so the stored totals agree with the cleaned list.
-			if _, _, err = calculateFiling(ctx, tx, tenant, record); err != nil {
+			if _, _, err = calculateFiling(ctx, tx, tenant, record, nil); err != nil {
 				return err
 			}
 		}
@@ -208,7 +209,8 @@ func (s *Service) PreviewTaxFiling(ctx context.Context, actor *access.Principal,
 		if input.Excluded != nil {
 			record.Set("excluded_journal_lines", *input.Excluded)
 		}
-		reconciliation, _, err := calculateFiling(ctx, tx, tenant, record)
+		var ledgerOnly []FilingLine
+		reconciliation, _, err := calculateFiling(ctx, tx, tenant, record, &ledgerOnly)
 		if err != nil {
 			return err
 		}
@@ -225,6 +227,7 @@ func (s *Service) PreviewTaxFiling(ctx context.Context, actor *access.Principal,
 			return err
 		}
 		out.Lines, out.Adjustments, out.Reconciliation = &lines, &adjustments, reconciliation
+		out.LedgerOnlyLines = ledgerOnly
 		out.Status = "draft"
 		return nil
 	})
@@ -244,7 +247,7 @@ func (s *Service) PostTaxFiling(ctx context.Context, actor *access.Principal, co
 		if overlap {
 			return ErrTaxPeriodFiled
 		}
-		reconciliation, lines, err := calculateFiling(ctx, tx, tenant, record)
+		reconciliation, lines, err := calculateFiling(ctx, tx, tenant, record, nil)
 		if err != nil {
 			return err
 		}
@@ -454,7 +457,7 @@ func filingAgency(tx core.App, company string, id int64) (*core.Record, *core.Re
 	return agency, payable, nil
 }
 
-func calculateFiling(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, record *core.Record) (map[string]Cents, []subledgerJournalLine, error) {
+func calculateFiling(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, record *core.Record, ledgerOnly *[]FilingLine) (map[string]Cents, []subledgerJournalLine, error) {
 	agencyID := record.GetString("tax_agency")
 	agency, payable, err := filingAgency(tx, tenant.Company.Id, lookupRecordPublicID(tx, CollectionTaxAgencies, agencyID))
 	if err != nil {
@@ -521,6 +524,14 @@ func calculateFiling(ctx context.Context, tx core.App, tenant *access.Authorized
 			line.Bucket, line.AmountCents, line.DocLabel = bucket, value, line.EntryNo
 			line.LineID = line.ID
 			snapshot = append(snapshot, line)
+		} else if ledgerOnly != nil && bucket != "" {
+			// Laravel's ledgerOnlyLines holds only the classified payment,
+			// adjustment and opening buckets; a line the classifier cannot
+			// place (both a debit and a credit) is dropped from its list.
+			line := row.FilingLine
+			line.LineID, line.Bucket, line.AmountCents = line.ID, bucket, effect
+			line.DocLabel = strings.ReplaceAll(line.SourceType, "_", " ")
+			*ledgerOnly = append(*ledgerOnly, line)
 		}
 	}
 	collected, paid, other := recon["collected_cents"], -recon["itc_cents"], Cents(0)

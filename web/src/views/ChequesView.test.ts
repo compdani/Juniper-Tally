@@ -281,6 +281,48 @@ describe('ChequesView', () => {
     expect((wrapper.get('[data-testid="cheque-memo"]').element as HTMLInputElement).value).toBe('Utilities')
   })
 
+  it('takes the payee as the vendor of a payables line', async () => {
+    const fake = makeFake()
+    fake.accounts.listAllAccounts.mockResolvedValue([
+      account(1, '1000', 'Chequing', 'asset', 'bank'),
+      account(8, '2000', 'Accounts Payable', 'liability', 'accounts_payable'),
+    ])
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+    await wrapper.get('[data-testid="cheque-payee"]').setValue('4')
+    await flushPromises()
+    await wrapper.get('[data-testid="cheque-line-account"]').setValue('8')
+    expect((wrapper.get('[data-testid="cheque-line-contact"]').element as HTMLSelectElement).value).toBe('4')
+  })
+
+  it('uses a purchase account default, preserves a chosen tax, and clears tax on AP', async () => {
+    const fake = makeFake()
+    fake.accounts.listAllAccounts.mockResolvedValue([
+      account(1, '1000', 'Chequing', 'asset', 'bank'),
+      { ...account(4, '4000', 'Sales', 'income', 'income'), default_tax_code_id: 8 },
+      { ...account(7, '6000', 'Utilities'), default_tax_code_id: 7 },
+      { ...account(9, '6100', 'Supplies'), default_tax_code_id: 9 },
+      account(8, '2000', 'Accounts Payable', 'liability', 'accounts_payable'),
+    ])
+    fake.taxCodesApi.get.mockImplementation(async (_slug, kind) => ({
+      kind: kind as 'tax-codes',
+      items: kind === 'tax-codes' ? [
+        taxCode(7, 'GST', '5'), { ...taxCode(8, 'Sale', '7'), applies_to: 'sale_only' }, taxCode(9, 'Second', '9'),
+      ] : [],
+    }))
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+    const accountSelect = wrapper.get('[data-testid="cheque-line-account"]')
+    const tax = wrapper.get<HTMLSelectElement>('[data-testid="cheque-line-tax"]')
+    await accountSelect.setValue('4')
+    expect(tax.element.value).toBe('No tax')
+    await accountSelect.setValue('7')
+    expect(tax.element.value).toBe('7')
+    await accountSelect.setValue('9')
+    expect(tax.element.value).toBe('7')
+    await accountSelect.setValue('8')
+    await accountSelect.setValue('9')
+    expect(tax.element.value).toBe('9')
+  })
+
   it('creates a cheque with tax and computed total', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/cheques/create')

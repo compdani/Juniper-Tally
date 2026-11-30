@@ -105,7 +105,7 @@ const formSerial = ref('')
 const formLocation = ref('')
 const formCategory = ref<number | null>(null)
 const formAuto = ref(false)
-const formStatus = ref('active')
+const formStatus = ref('in-service')
 const formDisposedAt = ref('')
 const formDisposalNotes = ref('')
 const formNotes = ref('')
@@ -208,10 +208,16 @@ function statusLabel(status: string): string {
   switch (status) {
     case 'active':
       return t('assetsStatusActive')
+    case 'in-service':
+      return t('assetsStatusInService')
     case 'fully_depreciated':
       return t('assetsStatusFullyDepreciated')
     case 'disposed':
       return t('assetsStatusDisposed')
+    case 'sold':
+      return t('assetsStatusSold')
+    case 'lost':
+      return t('assetsStatusLost')
     default:
       return status
   }
@@ -220,6 +226,7 @@ function statusLabel(status: string): string {
 function statusClass(status: string): string {
   switch (status) {
     case 'active':
+    case 'in-service':
       return 'bg-positive-bg text-positive'
     case 'disposed':
       return 'bg-muted text-muted-foreground'
@@ -329,7 +336,7 @@ function populateForm(asset: AssetResult): void {
   formLocation.value = asset.location ?? ''
   formCategory.value = asset.asset_category_id ?? null
   formAuto.value = asset.auto_depreciate
-  formStatus.value = asset.status
+  formStatus.value = ['active', 'fully_depreciated'].includes(asset.status) ? 'in-service' : asset.status
   formDisposedAt.value = asset.disposed_at ?? ''
   formDisposalNotes.value = asset.disposal_notes ?? ''
   formNotes.value = asset.notes ?? ''
@@ -371,21 +378,30 @@ function openCreate(): void {
   formCost.value = ''
   formSalvage.value = ''
   formLife.value = ''
-  formAssetAccount.value = preferredAssetAccountId()
-  formAccumAccount.value = preferredAssetAccountId()
-  formExpenseAccount.value = preferredExpenseAccountId()
+  formAssetAccount.value = null
+  formAccumAccount.value = null
+  formExpenseAccount.value = null
   formDescription.value = ''
   formSerial.value = ''
   formLocation.value = ''
   formCategory.value = null
   formAuto.value = false
-  formStatus.value = 'active'
+  formStatus.value = 'in-service'
   formDisposedAt.value = ''
   formDisposalNotes.value = ''
   formNotes.value = ''
   formActive.value = true
   formError.value = ''
   formOpen.value = true
+}
+
+function applyCategoryDefaults(): void {
+  const category = categories.value.find((row) => row.id === formCategory.value)
+  if (!category) return
+  if (!formAssetAccount.value && category.asset_account_id) formAssetAccount.value = category.asset_account_id
+  if (!formAccumAccount.value && category.accum_depreciation_account_id) formAccumAccount.value = category.accum_depreciation_account_id
+  if (!formExpenseAccount.value && category.depreciation_expense_account_id) formExpenseAccount.value = category.depreciation_expense_account_id
+  if (!formLife.value && category.default_useful_life_months) formLife.value = String(category.default_useful_life_months)
 }
 
 function closeForm(): void {
@@ -847,6 +863,7 @@ onMounted(loadInitial)
           <select
             id="asset-category"
             v-model.number="formCategory"
+            @change="applyCategoryDefaults"
             data-testid="asset-category"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
           >
@@ -864,8 +881,6 @@ onMounted(loadInitial)
             data-testid="asset-status"
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
           >
-            <option value="active">{{ t('assetsStatusActive') }}</option>
-            <option value="fully_depreciated">{{ t('assetsStatusFullyDepreciated') }}</option>
             <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
             <option value="sold">{{ t('assetsStatusSold') }}</option>
             <option value="lost">{{ t('assetsStatusLost') }}</option>
@@ -1137,7 +1152,7 @@ onMounted(loadInitial)
         </RouterLink>
         <button type="button" :class="buttonClass" :disabled="busy" @click="openDepreciation(detail as unknown as AssetSummary)">{{ t('assetsDepreciate') }}</button>
         <button
-          v-if="detail.status === 'active' || detail.status === 'fully_depreciated'"
+          v-if="['active', 'in-service'].includes(detail.status) || detail.status === 'fully_depreciated'"
           type="button"
           :class="buttonClass"
           :disabled="busy"
@@ -1191,8 +1206,6 @@ onMounted(loadInitial)
         />
         <select v-model="statusFilter" data-testid="asset-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyAssetFilters">
           <option value="">{{ t('assetsAllStatuses') }}</option>
-          <option value="active">{{ t('assetsStatusActive') }}</option>
-          <option value="fully_depreciated">{{ t('assetsStatusFullyDepreciated') }}</option>
           <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
           <option value="sold">{{ t('assetsStatusSold') }}</option>
           <option value="lost">{{ t('assetsStatusLost') }}</option>
@@ -1282,7 +1295,7 @@ onMounted(loadInitial)
                     {{ t('assetsEdit') }}
                   </RouterLink>
                   <button
-                    v-if="asset.status === 'active'"
+                    v-if="['active', 'in-service'].includes(asset.status) && netBookValue(asset) > asset.salvage_value_cents"
                     type="button"
                     :data-testid="`depreciate-asset-${asset.id}`"
                     class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
@@ -1292,7 +1305,7 @@ onMounted(loadInitial)
                     {{ t('assetsDepreciate') }}
                   </button>
                   <button
-                    v-if="asset.status === 'active' || asset.status === 'fully_depreciated'"
+                    v-if="['active', 'in-service'].includes(asset.status) || asset.status === 'fully_depreciated'"
                     type="button"
                     :data-testid="`dispose-asset-${asset.id}`"
                     class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"

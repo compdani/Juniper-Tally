@@ -743,8 +743,12 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		filter += " && bill_type = 'vendor'"
 	}
 	if status := strings.TrimSpace(query.Get("status")); status != "" && status != "all" {
-		filter += " && status = {:status}"
-		params["status"] = laravelListStatus(collection, status)
+		if collection == ledger.CollectionAssets && status == "in-service" {
+			filter += " && (status = 'in-service' || status = 'active' || status = 'fully_depreciated')"
+		} else {
+			filter += " && status = {:status}"
+			params["status"] = laravelListStatus(collection, status)
+		}
 	} else if query.Get("open") == "1" {
 		filter += " && (status = 'posted' || status = 'partial')"
 	}

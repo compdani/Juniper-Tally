@@ -61,9 +61,10 @@ function makeFake() {
     version: '1',
     noun: 'transfer',
   }))
+  const getTransfer = vi.fn(async () => transfer())
   const api = {
     listTransfers,
-    getTransfer: vi.fn(async () => transfer()),
+    getTransfer,
     createTransfer,
     updateTransfer,
     runTransferAction,
@@ -74,18 +75,19 @@ function makeFake() {
     heartbeat: vi.fn(async () => ({ status: 'held', version: '1' })),
     release: vi.fn(async () => undefined),
   } as unknown as EditLocksApi
-  return { api, locks, listTransfers, createTransfer, updateTransfer, runTransferAction, acquire }
+  return { api, locks, listTransfers, getTransfer, createTransfer, updateTransfer, runTransferAction, acquire }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>, accountRows?: AccountSummary[]) {
+async function mountView(fake: ReturnType<typeof makeFake>, accountRows?: AccountSummary[], path = '/acme/transfers') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/transfers', name: 'banking-transfers', component: TransfersView },
       { path: '/:company/transfers/:id', name: 'banking-transfers-show', component: TransfersView },
+      { path: '/:company/accounting/journal-entries/:id', component: { template: '<div />' } },
     ],
   })
-  await router.push('/acme/transfers')
+  await router.push(path)
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(TransfersView, {
@@ -103,6 +105,41 @@ async function mountView(fake: ReturnType<typeof makeFake>, accountRows?: Accoun
 }
 
 describe('TransfersView', () => {
+  it('renders recorded account labels and currencies in the list and detail', async () => {
+    const fake = makeFake()
+    const row = transfer({
+      from_account_id: 13,
+      to_account_id: 14,
+      from_account_label: '2000 — Former bank',
+      to_account_label: '2100 — CAD card',
+      from_amount_cents: 50000,
+      to_amount_cents: 69000,
+      from_currency_code: 'USD',
+      to_currency_code: 'CAD',
+      home_currency_code: 'USD',
+      home_amount_cents: 50000,
+      has_home_amount_cents: true,
+      journal_entry_id: 70,
+    })
+    fake.listTransfers.mockResolvedValue({ items: [row] })
+    fake.getTransfer.mockResolvedValue(row)
+    const index = await mountView(fake, [])
+    const detail = await mountView(fake, [], '/acme/transfers/1')
+    for (const text of [index.get('[data-testid="transfer-table"]').text(), detail.get('[data-testid="transfer-detail"]').text()]) {
+      expect(text).toContain('2000 — Former bank')
+      expect(text).toContain('2100 — CAD card')
+      expect(text).toContain('500.00 USD')
+      expect(text).toContain('690.00 CAD')
+    }
+    const shell = detail.get('[data-testid="transfer-detail"]')
+    expect(shell.text()).toContain('Home value500.00 USD')
+    expect(shell.get('a').attributes('href')).toBe('/acme/accounting/journal-entries/70')
+    // Both sides in one currency need no separate home value.
+    fake.getTransfer.mockResolvedValue({ ...row, to_currency_code: 'USD' })
+    const same = await mountView(fake, [], '/acme/transfers/1')
+    expect(same.get('[data-testid="transfer-detail"]').text()).not.toContain('Home value')
+  })
+
   it('creates a transfer and posts a draft under an edit lease', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)

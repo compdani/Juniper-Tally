@@ -104,6 +104,8 @@ export interface BankStatementLine {
   created_journal_entry_id: number | null
   suggested_account_id?: number | null
   suggested_contact_id?: number | null
+  suggested_bill_id?: number | null
+  suggested_bill_allocations?: BankStatementBillAllocation[]
   suggested_tax_code_id?: number | null
   suggested_secondary_tax_code_id?: number | null
   suggestion_source?: string

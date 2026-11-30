@@ -176,7 +176,7 @@ func reportParameters(key string) []string {
 	case "reports.balance-sheet", "reports.statement-of-financial-position":
 		return []string{"as_of", "period", "compare"}
 	case "reports.trial-balance":
-		return []string{"as_of", "period", "type"}
+		return []string{"as_of", "period", "type", "balance_type"}
 	case "reports.general-ledger":
 		return []string{"start", "end", "account", "class", "location", "page", "per"}
 	case "reports.transactions":

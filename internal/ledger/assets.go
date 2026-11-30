@@ -195,11 +195,11 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 		return AssetResult{}, fmt.Errorf("%w: invalid fixed asset name, cost, or salvage value", ErrInvalidDocument)
 	}
 	status := strings.TrimSpace(input.Status)
-	if status == "" {
-		status = "active"
+	if status == "" || status == "active" || status == "fully_depreciated" {
+		status = "in-service"
 	}
 	switch status {
-	case "active", "fully_depreciated", "disposed", "in-service", "sold", "lost":
+	case "in-service", "disposed", "sold", "lost":
 	default:
 		return AssetResult{}, fmt.Errorf("%w: invalid asset status", ErrInvalidDocument)
 	}
@@ -227,11 +227,10 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 		return AssetResult{}, fmt.Errorf("%w: invalid acquired_date", ErrInvalidDocument)
 	}
 	inSvcStr := strings.TrimSpace(input.InServiceDate)
-	if inSvcStr == "" {
-		inSvcStr = string(acqDate)
-	}
-	if _, err := ParseDateOnly(inSvcStr); err != nil {
-		return AssetResult{}, fmt.Errorf("%w: invalid in_service_date", ErrInvalidDocument)
+	if inSvcStr != "" {
+		if _, err := ParseDateOnly(inSvcStr); err != nil {
+			return AssetResult{}, fmt.Errorf("%w: invalid in_service_date", ErrInvalidDocument)
+		}
 	}
 
 	var out AssetResult
@@ -487,9 +486,6 @@ func (s *Service) PostAssetDepreciation(ctx context.Context, actor *access.Princ
 
 		newAccum := accum + monthly
 		asset.Set("accumulated_depreciation_cents", newAccum)
-		if newAccum >= depreciable {
-			asset.Set("status", "fully_depreciated")
-		}
 		if err := txApp.Save(asset); err != nil {
 			return err
 		}

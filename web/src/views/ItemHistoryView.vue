@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import { inventoryApi, type InventoryApi, type ItemResult, type ItemHistoryPage } from '@/inventory/api'
+import { inventoryApi, type InventoryApi, type ItemResult, type ItemHistoryPage, type ItemHistoryRow } from '@/inventory/api'
 
 const props = defineProps<{ itemsApi?: Pick<InventoryApi, 'getItem' | 'getItemHistory'> }>()
 const itemsApi = props.itemsApi ?? inventoryApi
@@ -24,6 +24,24 @@ const error = ref('')
 function quantity(value: string | undefined): string {
   if (!value) return '0'
   return String(Number(value))
+}
+
+const sourceRoutes: Record<string, string> = {
+  Bill: 'purchases-bills-show',
+  Invoice: 'sales-invoices-show',
+  CreditMemo: 'credit-memos-show',
+  SalesReceipt: 'sales-receipts-show',
+  Reimbursement: 'reimbursements-show',
+}
+
+function movementSource(row: ItemHistoryRow) {
+  const name = sourceRoutes[row.source]
+  if (name && row.source_id) {
+    return { name, params: { company: company.value, id: row.source_id } }
+  }
+  if (row.journal_entry_id) {
+    return `/${company.value}/accounting/journal-entries/${row.journal_entry_id}`
+  }
 }
 
 function changePage(page: number): void {
@@ -93,7 +111,10 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
             <tr v-for="row in history.items" :key="row.id" :class="{ 'opacity-60': row.reversal }">
               <td class="px-3 py-2">{{ row.movement_date }}</td>
               <td class="px-3 py-2 text-muted-foreground">
-                {{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
+                <RouterLink v-if="movementSource(row)" :to="movementSource(row)!" class="underline">
+                  {{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
+                </RouterLink>
+                <template v-else>{{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template></template>
                 <span v-if="row.reversal" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs">Reversal</span>
               </td>
               <td class="px-3 py-2 text-right tabular-nums" :class="Number(row.qty_change) > 0 ? 'text-positive' : 'text-destructive'">{{ quantity(row.qty_change) }}</td>

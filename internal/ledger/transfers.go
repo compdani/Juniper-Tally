@@ -43,21 +43,23 @@ type TransferInput struct {
 
 // TransferResult is one transfer. Currency fields stay empty for home currency.
 type TransferResult struct {
-	ID              int64  `json:"id"`
-	RecordID        string `json:"record_id,omitempty"`
-	TransferNo      string `json:"transfer_no"`
-	FromAccountID   int64  `json:"from_account_id"`
-	ToAccountID     int64  `json:"to_account_id"`
-	TransferDate    string `json:"transfer_date"`
-	Memo            string `json:"memo"`
-	FromAmountCents Cents  `json:"from_amount_cents"`
-	ToAmountCents   Cents  `json:"to_amount_cents"`
-	HomeAmountCents Cents  `json:"home_amount_cents,omitempty"`
-	HasHomeAmount   bool   `json:"has_home_amount_cents,omitempty"`
-	Status          string `json:"status"`
-	JournalEntryID  int64  `json:"journal_entry_id,omitempty"`
-	Updated         string `json:"updated"`
-	Replayed        bool   `json:"replayed,omitempty"`
+	ID               int64  `json:"id"`
+	RecordID         string `json:"record_id,omitempty"`
+	TransferNo       string `json:"transfer_no"`
+	FromAccountID    int64  `json:"from_account_id"`
+	ToAccountID      int64  `json:"to_account_id"`
+	TransferDate     string `json:"transfer_date"`
+	Memo             string `json:"memo"`
+	FromAmountCents  Cents  `json:"from_amount_cents"`
+	ToAmountCents    Cents  `json:"to_amount_cents"`
+	HomeAmountCents  Cents  `json:"home_amount_cents,omitempty"`
+	HasHomeAmount    bool   `json:"has_home_amount_cents,omitempty"`
+	Status           string `json:"status"`
+	JournalEntryID   int64  `json:"journal_entry_id,omitempty"`
+	Updated          string `json:"updated"`
+	FromCurrencyCode string `json:"-"`
+	ToCurrencyCode   string `json:"-"`
+	Replayed         bool   `json:"replayed,omitempty"`
 }
 
 // SaveTransfer creates or updates a draft transfer.
@@ -399,6 +401,7 @@ func loadTransferResultInTx(txApp core.App, rec *core.Record) (TransferResult, e
 		ID: int64(rec.GetFloat("public_id")), TransferNo: rec.GetString("transfer_no"),
 		FromAccountID: int64(fromAcc.GetFloat("public_id")), ToAccountID: int64(toAcc.GetFloat("public_id")),
 		TransferDate: rec.GetString("transfer_date"), Memo: rec.GetString("memo"),
+		FromCurrencyCode: rec.GetString("from_currency_code"), ToCurrencyCode: rec.GetString("to_currency_code"),
 		FromAmountCents: Cents(rec.GetFloat("from_amount_cents")),
 		ToAmountCents:   Cents(rec.GetFloat("to_amount_cents")),
 		HasHomeAmount:   rec.GetBool("has_home_amount_cents"),

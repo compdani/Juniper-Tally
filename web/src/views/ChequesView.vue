@@ -26,6 +26,7 @@ import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/ap
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
+import { purchaseDefaultTaxCodeId } from '@/documents/purchaseDocumentForm'
 import { taxCentsFromPercent } from '@/documents/salesTax'
 import AppShell from '@/components/AppShell.vue'
 import NewContactField from '@/components/NewContactField.vue'
@@ -232,6 +233,25 @@ function lineContactRole(line: LineDraft): 'customer' | 'vendor' | null {
       return 'vendor'
     default:
       return null
+  }
+}
+
+function selectLineAccount(line: LineDraft): void {
+  const role = lineContactRole(line)
+  if (role) {
+    if (!line.contact_id && contactOptions(role).some((contact) => contact.id === formPayeeContact.value)) {
+      line.contact_id = formPayeeContact.value
+    }
+    line.tax_code_id = null
+    line.secondary_tax_code_id = null
+    line.tax_overrides = {}
+    return
+  }
+  line.contact_id = null
+  line.newContactName = ''
+  if (!line.tax_code_id) {
+    const account = accounts.value.find((row) => row.id === line.account_id)
+    line.tax_code_id = purchaseDefaultTaxCodeId(account?.default_tax_code_id, taxCodes.value)
   }
 }
 
@@ -868,7 +888,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <div class="grid gap-3 sm:grid-cols-6">
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineAccount') }}</span>
-                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="line.contact_id = null; line.newContactName = ''">
+                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="selectLineAccount(line)">
                     <option :value="null">{{ t('chequesLineAccountPlaceholder') }}</option>
                     <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>

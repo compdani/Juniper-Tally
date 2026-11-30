@@ -5,7 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { todayDateString, type AccountSummary } from '@/accounting/api'
 import { en } from '@/i18n/en'
-import type { AssetSummary, ReportsApi } from '@/reports/api'
+import type { AssetCategory, AssetSummary, ReportsApi } from '@/reports/api'
 import FixedAssetsView from './FixedAssetsView.vue'
 
 afterEach(() => {
@@ -97,6 +97,7 @@ function makeFake() {
     gain_loss_cents: -25000,
     journal_entry_id: 43,
   }))
+  const listAssetCategories = vi.fn(async (): Promise<{ items: AssetCategory[] }> => ({ items: [] }))
   const api = {
     listDeposits: vi.fn(),
     createDeposit: vi.fn(),
@@ -109,7 +110,7 @@ function makeFake() {
     createAsset,
     updateAsset: vi.fn(async (_slug: string, id: number) => ({ ...asset({ id }) })),
     getAsset: vi.fn(async () => ({ ...asset(), asset_account_id: 10, accum_depreciation_account_id: 11, depreciation_expense_account_id: 12, description: '', serial_number: '', location: '', auto_depreciate: false, disposed_at: '', disposal_notes: '', notes: '', is_active: true })),
-    listAssetCategories: vi.fn(async () => ({ items: [] })),
+    listAssetCategories,
     listDepreciationDrafts: vi.fn(async () => ({ items: [] })),
     depreciateAsset,
     disposeAsset,
@@ -120,7 +121,7 @@ function makeFake() {
   const accounts = {
     listAllAccounts: vi.fn(async () => ACCOUNTS),
   }
-  return { api, accounts, listAssets, createAsset, depreciateAsset, disposeAsset }
+  return { api, accounts, listAssets, listAssetCategories, createAsset, depreciateAsset, disposeAsset }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/accounting/assets') {
@@ -211,12 +212,50 @@ describe('FixedAssetsView', () => {
       salvage_value_cents: 400000,
       useful_life_months: 60,
       auto_depreciate: false,
-      status: 'active',
+      status: 'in-service',
       is_active: true,
     })
     expect(fake.listAssets).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="asset-form"]').exists()).toBe(false)
     expect(wrapper.get('[role="status"]').text()).toContain('FA-000011')
+  })
+
+  it('offers depreciation only while there is value left, and edits older statuses as in service', async () => {
+    const fake = makeFake()
+    fake.listAssets.mockResolvedValue({ items: [
+      asset({ id: 21, status: 'in-service' }),
+      asset({ id: 22, status: 'in-service', accumulated_depreciation_cents: 3600000 }),
+    ] } as never)
+    const { wrapper } = await mountView(fake)
+    expect(wrapper.find('[data-testid="depreciate-asset-21"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="depreciate-asset-22"]').exists()).toBe(false)
+  })
+
+  it('edits an asset with an older status as in service', async () => {
+    for (const status of ['active', 'fully_depreciated', 'sold']) {
+      const fake = makeFake()
+      const stored = await fake.api.getAsset('acme', 11)
+      vi.mocked(fake.api.getAsset).mockResolvedValue({ ...stored, status })
+      const { wrapper } = await mountView(fake, '/acme/accounting/assets/11/edit')
+      expect((wrapper.get('[data-testid="asset-status"]').element as HTMLSelectElement).value).toBe(status === 'sold' ? 'sold' : 'in-service')
+    }
+  })
+
+  it('fills blank asset fields from the category and keeps existing choices', async () => {
+    const fake = makeFake()
+    fake.listAssetCategories.mockResolvedValue({ items: [
+      { id: 1, name: 'Vehicles', description: '', is_active: true, asset_account_id: 10, accum_depreciation_account_id: 11, depreciation_expense_account_id: 12, default_useful_life_months: 60 },
+      { id: 2, name: 'Equipment', description: '', is_active: true, asset_account_id: 11, accum_depreciation_account_id: 10, depreciation_expense_account_id: 13, default_useful_life_months: 24 },
+    ] })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="new-asset"]').trigger('click')
+    const fields = ['account', 'accum-account', 'expense-account', 'life', 'status', 'in-service']
+    const values = () => fields.map((field) => wrapper.get<HTMLInputElement>(`[data-testid="asset-${field}"]`).element.value)
+    expect(values()).toEqual(['Choose an account', 'Choose an account', 'Choose an account', '', 'in-service', ''])
+    await wrapper.get('[data-testid="asset-category"]').setValue('1')
+    expect(values()).toEqual(['10', '11', '12', '60', 'in-service', ''])
+    await wrapper.get('[data-testid="asset-category"]').setValue('2')
+    expect(values()).toEqual(['10', '11', '12', '60', 'in-service', ''])
   })
 
   it('posts one month of depreciation and reloads the register', async () => {

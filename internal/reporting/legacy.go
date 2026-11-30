@@ -2,6 +2,9 @@ package reporting
 
 import (
 	"context"
+	"net/url"
+	"strconv"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
@@ -45,12 +48,24 @@ func LegacyBuilders(policy *access.Access) map[string]Builder {
 			}
 			table := newTable("trial_balance", Column{"code", "Code", Text}, Column{"name", "Account", Text},
 				Column{"type", "Type", Text}, Column{"debit_cents", "Debit", Cents}, Column{"credit_cents", "Credit", Cents})
+			asOf, _ := time.Parse(time.DateOnly, p.AsOf)
+			month := max(1, tenant.Company.GetInt("fiscal_year_start_month"))
+			start := fiscalStart(asOf, month).Format(time.DateOnly)
+			slug := tenant.Company.GetString("slug")
+			var debit, credit ledger.Cents
 			for _, account := range value.Accounts {
+				if p.AccountType != "" && p.AccountType != account.Type {
+					continue
+				}
+				debit += account.DebitCents
+				credit += account.CreditCents
+				query := url.Values{"account": {strconv.FormatInt(account.ID, 10)}, "start": {start}, "end": {p.AsOf}}
+				drill := companyDrill(slug, "/reports/general-ledger", query)
 				table.Rows = append(table.Rows, Row{Values: map[string]any{
 					"code": account.Code, "name": account.Name, "type": account.Type, "debit_cents": account.DebitCents, "credit_cents": account.CreditCents,
-				}})
+				}, Drills: map[string]Drill{"code": drill, "name": drill}})
 			}
-			table.Totals = map[string]any{"debit_cents": value.TotalDebitCents, "credit_cents": value.TotalCreditCents}
+			table.Totals = map[string]any{"debit_cents": debit, "credit_cents": credit}
 			return []Table{table}, nil
 		},
 		"reports.inventory-valuation": func(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {

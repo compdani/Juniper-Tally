@@ -1,6 +1,7 @@
 package postingtest
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
+	"github.com/xuri/excelize/v2"
 )
 
 func TestParityRowsReports(t *testing.T) {
@@ -89,6 +91,38 @@ func TestParityRowsReports(t *testing.T) {
 		if debits[1000] != 100000 || credits[4000] != 125000 || debits[5000] != 25000 {
 			t.Fatalf("trial balance accounts = debit %+v credit %+v", debits, credits)
 		}
+		filter := "?as_of=2026-12-31&type=asset"
+		reportPath := base + "/view/reports.trial-balance"
+		var report reporting.Result
+		e.json(http.MethodGet, reportPath+filter, "", e.reportsTok, http.StatusOK, &report)
+		table := report.Tables[0]
+		if len(table.Rows) != 1 || table.Rows[0].Values["code"] != "1000" ||
+			table.Totals["debit_cents"] != float64(100000) || table.Totals["credit_cents"] != float64(0) {
+			t.Fatalf("filtered trial balance = %+v", table)
+		}
+		query := "account=1000&end=2026-12-31&start=2026-01-01"
+		for _, column := range []string{"code", "name"} {
+			drill := table.Rows[0].Drills[column]
+			if !strings.HasSuffix(drill.Path, "/companies/parity-co/reports/general-ledger") || drill.Query.Encode() != query {
+				t.Fatalf("%s drill = %+v", column, drill)
+			}
+		}
+		csv := e.do(http.MethodGet, reportPath+"/export/csv"+filter, "", e.reportsTok, http.StatusOK).Body.String()
+		if strings.Contains(csv, "http") || strings.Contains(csv, "4000") || !strings.Contains(csv, "1000.00,0.00") {
+			t.Fatalf("trial balance CSV = %s", csv)
+		}
+		xlsx := e.do(http.MethodGet, reportPath+"/export/xlsx"+filter, "", e.reportsTok, http.StatusOK)
+		book, err := excelize.OpenReader(bytes.NewReader(xlsx.Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer book.Close()
+		rows, err := book.GetRows(book.GetSheetName(0))
+		if err != nil || strings.Contains(fmt.Sprint(rows), "4000") || !strings.Contains(fmt.Sprint(rows), "1000") {
+			t.Fatalf("trial balance workbook = %v, %v", rows, err)
+		}
+		e.do(http.MethodGet, reportPath+"?as_of=2026-12-31&type=nonsense", "", e.reportsTok, http.StatusBadRequest)
+		e.do(http.MethodGet, reportPath+"?as_of=2026-12-31&balance_type=nonsense", "", e.reportsTok, http.StatusBadRequest)
 		e.do(http.MethodGet, base+"/trial-balance?as_of=nope", "", e.reportsTok, http.StatusBadRequest)
 		e.do(http.MethodGet, base+"/trial-balance?as_of=2026-12-31", "", e.customersTok, http.StatusForbidden)
 	})

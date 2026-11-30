@@ -19,7 +19,7 @@ import {
   type BankStatementReviewLine,
   type BankStatementTransferPair,
 } from '@/banking/reviewApi'
-import { bankStatementImportApi, type BankStatementImportApi } from '@/banking/statementImportApi'
+import { bankStatementImportApi, type BankStatementImportApi, type BankStatementOpenBill } from '@/banking/statementImportApi'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 
@@ -66,6 +66,9 @@ const splitRows = ref<Array<{ account_id: number | null; amount: string; tax_cod
 const payBillsLine = ref<BankStatementReviewLine | null>(null)
 const payBillsRows = ref<Array<{ bill_id: number; bill_no: string; balance_cents: number; apply: string }>>([])
 const payBillsTarget = ref(0)
+const billOptions = ref<Record<number, BankStatementOpenBill[]>>({})
+const recordAs = ref<Record<number, string>>({})
+let reviewLoad = 0
 
 const bankAccounts = computed(() =>
   accounts.value.filter((account) => account.active && (account.subtype === 'bank' || account.subtype === 'credit_card')),
@@ -109,7 +112,32 @@ function draft(line: BankStatementReviewLine) {
   return drafts.value[line.id]
 }
 
+async function loadBillOptions(line: BankStatementReviewLine): Promise<void> {
+  const contact = draft(line).contact
+  const slugAtStart = slug.value
+  const loadAtStart = reviewLoad
+  delete billOptions.value[line.id]
+  recordAs.value[line.id] = ''
+  if (!contact || line.amount_cents >= 0 || line.match_status === 'ignored') return
+  const options = await statement.listOpenBills(slugAtStart, line.id, contact)
+  if (slug.value === slugAtStart && loadAtStart === reviewLoad && draft(line).contact === contact) {
+    billOptions.value[line.id] = options.filter((bill) => bill.open_balance_cents === -line.amount_cents)
+  }
+}
+
+async function changeContact(line: BankStatementReviewLine): Promise<void> {
+  recordAs.value[line.id] = ''
+  try {
+    await loadBillOptions(line)
+  } catch (err) {
+    errorText.value = describe(err)
+  }
+}
+
 async function load(): Promise<void> {
+  const currentLoad = ++reviewLoad
+  billOptions.value = {}
+  recordAs.value = {}
   loading.value = true
   loadError.value = ''
   try {
@@ -129,6 +157,15 @@ async function load(): Promise<void> {
     contacts.value = options.contacts
     taxCodes.value = options.purchase_tax_codes ?? []
     seedLineTaxes(reviewLines)
+    await Promise.allSettled(reviewLines.map(async (line) => {
+      await loadBillOptions(line)
+      if (currentLoad !== reviewLoad || draft(line).contact !== line.suggested_contact_id) return
+      if (line.suggested_bill_id && billOptions.value[line.id]?.some((bill) => bill.id === line.suggested_bill_id)) {
+        recordAs.value[line.id] = String(line.suggested_bill_id)
+      } else if (line.suggested_bill_allocations?.length) {
+        recordAs.value[line.id] = 'allocations'
+      }
+    }))
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -179,6 +216,19 @@ function secondaryTaxOptions(line: BankStatementReviewLine) {
 
 async function add(line: BankStatementReviewLine): Promise<void> {
   const selected = draft(line)
+  const selection = recordAs.value[line.id]
+  if (selection) {
+    await perform(async () => {
+      await statement.recordLine(slug.value, line.id, {
+        account_id: 0,
+        ...(selected.contact ? { contact_id: selected.contact } : {}),
+        ...(selection === 'allocations' ? { bill_allocations: line.suggested_bill_allocations } : { bill_id: Number(selection) }),
+      })
+      statusText.value = t('reviewBillPaid')
+      await load()
+    })
+    return
+  }
   if (!selected.account) {
     errorText.value = t('reviewNoCategory')
     return
@@ -322,7 +372,7 @@ async function saveSplit(): Promise<void> {
 }
 
 async function openPayBills(line: BankStatementReviewLine): Promise<void> {
-  const contactId = line.suggested_contact_id ?? draft(line).contact
+  const contactId = draft(line).contact
   if (!contactId) {
     errorText.value = t('reviewChoosePayee')
     return
@@ -355,7 +405,7 @@ async function savePayBills(): Promise<void> {
     errorText.value = t('reviewPayBillsTotal')
     return
   }
-  const contactId = line.suggested_contact_id ?? draft(line).contact
+  const contactId = draft(line).contact
   await perform(async () => {
     await api.setBillSuggestion(slug.value, line.id, { allocations })
     await statement.recordLine(slug.value, line.id, {
@@ -540,9 +590,24 @@ onMounted(load)
                   <option v-for="code in secondaryTaxOptions(line)" :key="code.id" :value="code.id">{{ code.code }}</option>
                 </select>
               </div>
+              <select
+                v-if="(billOptions[line.id]?.length || (line.suggested_bill_allocations?.length && draft(line).contact === line.suggested_contact_id)) && line.match_status !== 'ignored'"
+                v-model="recordAs[line.id]"
+                class="mt-1 w-52 rounded-md border border-border bg-card px-2 py-1 text-xs"
+                :data-testid="`review-record-as-${line.id}`"
+                aria-label="Record as"
+              >
+                <option value="">Record as expense</option>
+                <option v-if="line.suggested_bill_allocations?.length && draft(line).contact === line.suggested_contact_id" value="allocations">
+                  Pay {{ line.suggested_bill_allocations.length }} bills
+                </option>
+                <option v-for="bill in billOptions[line.id]" :key="bill.id" :value="String(bill.id)">
+                  Pay bill {{ bill.bill_no || `#${bill.id}` }} ({{ formatCents(bill.open_balance_cents) }})
+                </option>
+              </select>
             </td>
             <td class="px-3 py-2">
-              <select v-model.number="draft(line).contact" class="w-44 rounded-md border border-border bg-card px-2 py-1">
+              <select v-model.number="draft(line).contact" @change="changeContact(line)" class="w-44 rounded-md border border-border bg-card px-2 py-1">
                 <option :value="null">—</option>
                 <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
               </select>

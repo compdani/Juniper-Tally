@@ -222,6 +222,7 @@ export interface ItemHistoryRow {
   movement_date: string
   source: string
   source_id: number
+  journal_entry_id?: number
   qty_change: string
   unit_cost_cents: number
   value_cents: number

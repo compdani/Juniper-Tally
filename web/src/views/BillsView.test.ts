@@ -93,6 +93,17 @@ const DRAFT = bill({ id: 1, bill_no: 'BILL-000001', status: 'draft' })
 const POSTED = bill({ id: 2, bill_no: 'BILL-000002', status: 'posted', amount_paid_cents: 0 })
 const VOIDED = bill({ id: 3, bill_no: 'BILL-000003', status: 'voided' })
 
+const taxCodesApi = {
+  get: vi.fn(async (_slug: string, kind: string) => ({
+    kind,
+    items: kind === 'tax-codes' ? [
+      { id: 7, code: 'P1', name: 'First', rate: '5', applies_to: 'purchase_only', is_active: true },
+      { id: 8, code: 'P2', name: 'Second', rate: '10', applies_to: 'both', is_active: true },
+      { id: 9, code: 'S1', name: 'Sales', rate: '7', applies_to: 'sale_only', is_active: true },
+    ] : [],
+  })),
+}
+
 function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
   const listBills = vi.fn(async (): Promise<{ items: BillSummary[]; home_currency_code?: string }> => ({ items: bills }))
   const createBill = vi.fn(async (_slug: string, payload: { bill_no?: string }) => ({
@@ -213,7 +224,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purcha
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(BillsView, {
-    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts },
+    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts, taxCodesApi: taxCodesApi as never },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -228,6 +239,24 @@ function dueInDays(days: number): string {
 }
 
 describe('BillsView', () => {
+  it('uses a purchase account default only when the line is blank', async () => {
+    const fake = makeFake()
+    fake.accounts.listAllAccounts.mockResolvedValue([
+      { ...account(5, '5000', 'Supplies', 'expense', 'expense'), default_tax_code_id: 7 },
+      { ...account(6, '5001', 'Utilities', 'expense', 'expense'), default_tax_code_id: 8 },
+      { ...account(7, '5002', 'Miscellaneous', 'expense', 'expense'), default_tax_code_id: 9 },
+    ])
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/create')
+    const accountSelect = wrapper.get('[data-testid="bill-line-account"]')
+    const tax = wrapper.get<HTMLSelectElement>('[data-testid="bill-line-tax-code"]')
+    await accountSelect.setValue('7')
+    expect(tax.element.value).toBe('No tax')
+    await accountSelect.setValue('5')
+    expect(tax.element.value).toBe('7')
+    await accountSelect.setValue('6')
+    expect(tax.element.value).toBe('7')
+  })
+
   it('lists bills with statuses, exact totals, paid, and balance due', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

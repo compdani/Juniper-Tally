@@ -436,6 +436,7 @@ export interface TaxFiling {
   voided_at?: string | null
   void_reason?: string | null
   lines?: TaxFilingLine[]
+  ledger_only_lines?: TaxFilingLine[]
   adjustments?: TaxFilingAdjustment[]
 }
 

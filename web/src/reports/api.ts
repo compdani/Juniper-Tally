@@ -119,6 +119,14 @@ export interface TransferSummary {
   transfer_no: string
   from_account_id: number
   to_account_id: number
+  from_account_label?: string
+  to_account_label?: string
+  from_currency_code?: string
+  to_currency_code?: string
+  home_currency_code?: string
+  has_home_amount_cents?: boolean
+  home_amount_cents?: number
+  journal_entry_id?: number
   transfer_date: string
   memo: string
   from_amount_cents: number

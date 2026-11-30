@@ -35,6 +35,7 @@ type Parameters struct {
 	Location               int64        `json:"location,omitempty"`
 	Fund                   int64        `json:"fund,omitempty"`
 	Rep                    int64        `json:"rep,omitempty"`
+	AccountType            string       `json:"account_type,omitempty"`
 	View                   string       `json:"view,omitempty"`
 	OpenOnly               bool         `json:"open_only,omitempty"`
 	Sort                   string       `json:"sort,omitempty"`
@@ -379,7 +380,22 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 			p.DoubtfulDays = int(min(3650, max(0, days)))
 		}
 	case "reports.trial-balance":
-		p.View = get("type")
+		p.View = get("balance_type")
+		switch get("type") {
+		case "", "all":
+		case "asset", "liability", "equity", "income", "expense":
+			p.AccountType = get("type")
+		case "fiscal", "cumulative":
+			// Older bookmarks stored the balance calculation mode in type.
+			if p.View == "" {
+				p.View = get("type")
+			}
+		default:
+			return Parameters{}, fmt.Errorf("%w: invalid account type", ledger.ErrInvalidCommand)
+		}
+		if p.View != "" && p.View != "fiscal" && p.View != "cumulative" {
+			return Parameters{}, fmt.Errorf("%w: invalid balance type", ledger.ErrInvalidCommand)
+		}
 	case "reports.inventory-movement":
 		p.Start, p.End = get("from"), get("through")
 		if p.End == "" {

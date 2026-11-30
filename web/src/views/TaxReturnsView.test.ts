@@ -273,6 +273,27 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/tax') 
 }
 
 describe('TaxReturnsView', () => {
+  it('shows ledger-only movements separately on the draft return', async () => {
+    const fake = makeFake()
+    fake.getTaxReturn.mockResolvedValue(detail({ ledger_only_lines: [{
+      journal_line_id: 90,
+      journal_entry_id: 44,
+      entry_no: 'JE-44',
+      entry_date: '2026-02-02',
+      source_type: 'tax_return_payment',
+      doc_label: 'Tax return payment',
+      bucket: 'payment',
+      amount_cents: -500,
+      is_reversal: false,
+    }] }))
+    const { wrapper } = await mountView(fake, '/acme/tax-returns/15')
+    const ledger = wrapper.get('[data-testid="tax-ledger-only-lines"]')
+    expect(ledger.text()).toContain('JE-44')
+    expect(ledger.text()).toContain('-5.00')
+    expect(ledger.get('a').attributes('href')).toBe('/acme/accounting/journal-entries/44')
+    expect(ledger.text()).not.toContain('INV-1')
+  })
+
   it('lists tax returns with agency, period and net owing', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -294,6 +315,11 @@ describe('TaxReturnsView', () => {
 
   it('previews live figures, saves a draft, and navigates to the filed view', async () => {
     const fake = makeFake()
+    fake.previewTaxReturn.mockResolvedValue({ ...(await fake.previewTaxReturn()), ledger_only_lines: [{
+      journal_line_id: 91, journal_entry_id: 45, entry_no: 'JE-PREVIEW', entry_date: '2026-02-02', source_type: '', doc_label: '',
+      bucket: 'adjustment', amount_cents: -100, is_reversal: false,
+    }] })
+    fake.previewTaxReturn.mockClear()
     const { wrapper, router } = await mountView(fake, '/acme/tax-returns/create')
 
     expect(fake.taxReturnOptions).toHaveBeenCalledWith('acme')
@@ -303,6 +329,7 @@ describe('TaxReturnsView', () => {
     await wrapper.get('[data-testid="tax-period-end"]').setValue('2026-03-31')
     await flushPromises()
 
+    expect(wrapper.get('[data-testid="tax-ledger-only-lines"]').text()).toContain('JE-PREVIEW')
     await wrapper.get('[data-testid="tax-return-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()

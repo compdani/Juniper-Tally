@@ -52,6 +52,12 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/inventory', name: 'inventory', component: { template: '<div />' } },
+      { path: '/:company/purchases/bills/:id', name: 'purchases-bills-show', component: { template: '<div />' } },
+      { path: '/:company/sales/invoices/:id', name: 'sales-invoices-show', component: { template: '<div />' } },
+      { path: '/:company/reimbursements/:id', name: 'reimbursements-show', component: { template: '<div />' } },
+      { path: '/:company/credit-memos/:id', name: 'credit-memos-show', component: { template: '<div />' } },
+      { path: '/:company/sales-receipts/:id', name: 'sales-receipts-show', component: { template: '<div />' } },
+      { path: '/:company/accounting/journal-entries/:id', component: { template: '<div />' } },
       { path: '/:company/inventory/items/:id', name: 'inventory-item-history', component: ItemHistoryView },
     ],
   })
@@ -85,6 +91,31 @@ describe('ItemHistoryView', () => {
     await flushPromises()
     expect(fake.getItemHistory).toHaveBeenLastCalledWith('acme', 7, 2, expect.any(AbortSignal))
     expect(table.text()).toContain('87.00')
+  })
+
+  it('links every kind of source, and the journal entry when there is no page', async () => {
+    const fake = makeFake()
+    const row = { ...history.items[0]!, reversal: false }
+    fake.getItemHistory.mockResolvedValue({ ...history, items: [
+      { ...row, id: 1, source: 'Invoice', source_id: 21 }, { ...row, id: 2, source: 'Reimbursement', source_id: 22 },
+      { ...row, id: 3, source: 'CreditMemo', source_id: 23 }, { ...row, id: 4, source: 'SalesReceipt', source_id: 24 },
+      { ...row, id: 5, source: 'StockAdjustment', source_id: 9, journal_entry_id: 70 }, { ...row, id: 6, source: 'Manual', source_id: 0 },
+    ] })
+    const { wrapper } = await mountView(fake)
+    expect(wrapper.get('[data-testid="item-history-table"]').findAll('a').map((link) => link.attributes('href'))).toEqual([
+      '/acme/sales/invoices/21', '/acme/reimbursements/22', '/acme/credit-memos/23', '/acme/sales-receipts/24', '/acme/accounting/journal-entries/70',
+    ])
+  })
+
+  it('links source documents with their public ID and the active company', async () => {
+    const fake = makeFake()
+    fake.getItemHistory.mockResolvedValue({ ...history, items: [
+      { ...history.items[0]!, source: 'Bill', source_id: 22, reversal: false },
+    ] })
+    const { wrapper } = await mountView(fake)
+    const link = wrapper.get('[data-testid="item-history-table"] a')
+    expect(link.text()).toBe('Bill #22')
+    expect(link.attributes('href')).toBe('/acme/purchases/bills/22')
   })
 
   it('shows the empty state when there are no movements', async () => {
