@@ -137,6 +137,22 @@ func TestPayrollChequeListIsNotCapped(t *testing.T) {
 			"payee_name": "Pat Employee", "status": "posted", "amount_cents": 100,
 		})
 	}
+	// Another company's check is never listed.
+	foreign := e.contact(9950, "Foreign Employee", map[string]any{"is_employee": true}, e.other)
+	foreignBank := e.account(9951, "1951", "Foreign Bank", "asset", "bank", "debit", e.other)
+	foreignRun := e.record("pay_runs", map[string]any{
+		"public_id": 9952, "company": e.other.Id, "pay_run_no": "RUN-FOREIGN",
+		"pay_frequency": "monthly", "period_start": "2026-09-01", "period_end": "2026-09-30",
+		"pay_date": "2026-09-30", "status": "posted", "gross_cents": 100, "net_cents": 100,
+	})
+	foreignItem := e.record("pay_run_items", map[string]any{
+		"public_id": 9953, "company": e.other.Id, "pay_run": foreignRun.Id, "contact": foreign.Id,
+	})
+	e.record("payroll_cheques", map[string]any{
+		"public_id": 9954, "company": e.other.Id, "pay_run": foreignRun.Id, "pay_run_item": foreignItem.Id,
+		"payee_contact": foreign.Id, "bank_account": foreignBank.Id, "cheque_no": "FOREIGN-1", "cheque_date": "2026-09-30",
+		"payee_name": "Foreign Employee", "status": "posted", "amount_cents": 100,
+	})
 	var list struct {
 		Items []struct {
 			ID       int64 `json:"id"`

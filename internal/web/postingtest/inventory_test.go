@@ -278,6 +278,11 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 		"lines":[{"item_id":1,"qty_change":"-11"}]
 	}`, token, http.StatusCreated))
 	do(http.MethodPost, base+"/stock-adjustments/"+jsonID(short.ID)+"/actions/post", `{"offset_account_id":5000}`, token, http.StatusUnprocessableEntity)
+	// Each adjustment counts only its own lines.
+	both := decodeJSON[stockAdjustmentRows](t, do(http.MethodGet, base+"/stock-adjustments?page=1", "", token, http.StatusOK).Body.Bytes())
+	if len(both.Items) != 2 || both.Items[0].LineCount != 1 || both.Items[1].LineCount != 1 {
+		t.Fatalf("adjustment line counts = %+v", both.Items)
+	}
 
 	voided := decodeAdjustment(t, do(http.MethodPost, base+"/stock-adjustments/1/actions/void", ``, token, http.StatusOK))
 	if voided.Status != "voided" || voided.VoidedAt == "" {
