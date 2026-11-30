@@ -113,7 +113,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
   })
   await flushPromises()
   await flushPromises()
-  return { wrapper }
+  return { wrapper, router }
 }
 
 describe('StaffHomeView dashboard', () => {
@@ -234,5 +234,82 @@ describe('StaffHomeView dashboard', () => {
 
     expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('$248,910')
+  })
+})
+
+describe('StaffHomeView figures and links', () => {
+  const tile = (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'], key: string) => wrapper.get(`[data-testid="dashboard-${key}"]`)
+
+  it('links tiles to reports, or to the pages of a member without them', async () => {
+    for (const [reports, want] of [
+      [true, ['/acme/reports/cash-on-hand', '/acme/reports/open-invoices', '/acme/reports/ap-aging']],
+      [false, ['/acme/banking/register', '/acme/sales/invoices', '/acme/purchases/bills']],
+    ] as const) {
+      const { wrapper } = await mountView(makeFake({ ...FULL, sections: { ...FULL.sections, reports } }))
+      expect(['cash', 'receivable', 'payable'].map((key) => tile(wrapper, key).attributes('href'))).toEqual([...want])
+      wrapper.unmount()
+    }
+  })
+
+  it('shows changes without a sign and warns about bills due', async () => {
+    const { wrapper } = await mountView(makeFake())
+    expect(tile(wrapper, 'cash').text()).toContain('4.2%')
+    expect(tile(wrapper, 'profit').text()).not.toContain('-1.5')
+    expect(tile(wrapper, 'payable').find('.text-red-600').text()).toContain('2')
+    const calm = await mountView(makeFake({ ...FULL, accounts_payable: { cents: 800000, overdue_cents: 0, due_this_week: 0 } }))
+    expect(tile(calm.wrapper, 'payable').find('.text-red-600').exists()).toBe(false)
+  })
+
+  it('uses the company currency', async () => {
+    const { wrapper } = await mountView(makeFake({ ...FULL, currency_code: 'EUR' }))
+    expect(tile(wrapper, 'cash').text()).toContain('€248,910')
+  })
+
+  it('leaves out charts that have nothing to show', async () => {
+    const zero = { ...FULL.profit!, ytd_income_cents: 0, ytd_expense_cents: 0 }
+    const empty = await mountView(makeFake({ ...FULL, cash: { ...FULL.cash!, cents: 0 },
+      accounts_receivable: { ...FULL.accounts_receivable!, cents: 0 }, accounts_payable: { ...FULL.accounts_payable!, cents: 0 }, profit: zero }))
+    expect(empty.wrapper.find('[data-testid="dashboard-position"]').exists()).toBe(false)
+    expect(empty.wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(false)
+    const income = await mountView(makeFake({ ...FULL, profit: { ...zero, ytd_income_cents: 100 } }))
+    expect(income.wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(true)
+  })
+
+  it('keeps the import reminder when the question is declined', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    await wrapper.get('[data-testid="dashboard-dismiss-import"]').trigger('click')
+    await flushPromises()
+    expect(fake.dismiss).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(true)
+  })
+
+  it('never shows one company in another', async () => {
+    const fake = makeFake()
+    let slowDashboard!: (value: Dashboard) => void
+    let slowInsight!: (value: TodayInsight) => void
+    let slowDismiss!: () => void
+    fake.getDashboard.mockReturnValueOnce(new Promise((done) => { slowDashboard = done }))
+    fake.today.mockReturnValueOnce(new Promise((done) => { slowInsight = done }))
+    const { wrapper, router } = await mountView(fake)
+    fake.getDashboard.mockResolvedValue({ ...FULL, cash: { ...FULL.cash!, cents: 500 } })
+    await router.push('/other/dashboard')
+    await flushPromises()
+    expect(fake.getDashboard).toHaveBeenLastCalledWith('other')
+    slowDashboard(FULL)
+    slowInsight({ insight: INSIGHT, enabled: true })
+    await flushPromises()
+    expect(tile(wrapper, 'cash').text()).toContain('$5')
+    expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
+
+    fake.dismiss.mockReturnValueOnce(new Promise<undefined>((done) => { slowDismiss = () => done(undefined) }))
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await wrapper.get('[data-testid="dashboard-dismiss-import"]').trigger('click')
+    await router.push('/acme/dashboard')
+    await flushPromises()
+    slowDismiss()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(true)
   })
 })

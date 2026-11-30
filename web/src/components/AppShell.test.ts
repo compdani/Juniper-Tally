@@ -11,6 +11,7 @@ import { authRecord, tokenWithExp } from '@/auth/testing'
 import { en } from '@/i18n/en'
 import type { Navigation, SearchResponse, WorkspaceApi } from '@/workspace/api'
 import type { Appearance, SettingsApi } from '@/settings/api'
+import { navigationUpdatedEvent } from '@/workspace/api'
 import AppShell from './AppShell.vue'
 
 const mountedShells: Array<{ unmount(): void }> = []
@@ -93,7 +94,7 @@ async function mountShell(fake: ReturnType<typeof makeFake>, appearance?: Appear
   clients.staff.authStore.save(tokenWithExp(60), authRecord())
   useClients(clients)
   rememberMe({
-    id: 'user-1', email: 'ada@example.test', name: 'Ada Lovelace',
+    id: 'user-1', email: 'ada@example.test', name: 'Ada King Lovelace',
     locale: 'en', audience: 'staff', site_admin: siteAdmin, current_company: 'acme',
     companies: [
       { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },
@@ -363,5 +364,118 @@ describe('AppShell navigation and search', () => {
     await wrapper.get('[data-testid="company-switcher-trigger"]').trigger('click')
     const current = wrapper.findAll('[data-testid="company-switcher-item"]').filter((item) => item.attributes('aria-current') === 'true')
     expect(current.map((item) => item.text())).toEqual(['Other Co'])
+  })
+})
+
+describe('AppShell state', () => {
+  const item = (key: string, path: string) => ({ key, label: key, path })
+  const navOf = (...items: ReturnType<typeof item>[]): Navigation => ({ groups: [{ key: 'banking', label: 'Banking', items }] })
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((done) => { resolve = done })
+    return { promise, resolve }
+  }
+  const openSearch = async (wrapper: Awaited<ReturnType<typeof mountShell>>['wrapper'], term: string) => {
+    await wrapper.get('[data-testid="global-search-trigger"]').trigger('click')
+    await wrapper.get('[data-testid="global-search-input"]').setValue(term)
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+  }
+
+  it('marks only the closest menu entry, for its own pages and filters', async () => {
+    const { wrapper, router } = await mountShell(makeFake(navOf(
+      item('banking.register', '/acme/banking/register'), item('bills', '/acme/purchases'), item('orders', '/acme/purchases/orders'),
+      item('overdue', '/acme/reminders?show=overdue'),
+    )))
+    router.addRoute({ path: '/:company/:rest(.*)*', component: { template: '<div />' } })
+    for (const [path, want] of [
+      ['/acme/purchases/orders/7', ['orders']], ['/acme/purchases/5', ['bills']], ['/acme/banking/rules', ['banking.register']],
+      ['/acme/reminders', []], ['/acme/reminders?show=overdue', ['overdue']], ['/acme/purchases-old', []],
+    ] as const) {
+      await router.push(path)
+      await flushPromises()
+      const active = wrapper.findAll('#sidebar-group-banking [aria-current="page"]').map((link) => link.text())
+      expect(active, path).toEqual([...want])
+    }
+  })
+
+  it('shows at most two initials', async () => {
+    const { wrapper } = await mountShell(makeFake())
+    expect(wrapper.get('[data-testid="sidebar-menu-button"]').text()).toMatch(/^AK\s*Ada/)
+  })
+
+  it('opens the company it switched to', async () => {
+    vi.spyOn(companyApi, 'switchCompany').mockResolvedValueOnce({ next: '/other/dashboard' } as never)
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const { wrapper } = await mountShell(makeFake())
+    await wrapper.get('[data-testid="company-switcher-trigger"]').trigger('click')
+    await wrapper.findAll('[data-testid="company-switcher-item"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/other/dashboard')
+  })
+
+  it('ignores a menu that arrives after the company changed', async () => {
+    const fake = makeFake()
+    const slow = deferred<Navigation>()
+    fake.navigation.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(navOf(item('second', '/other/banking/register')))
+    const { wrapper, router } = await mountShell(fake)
+    await router.push('/other/dashboard')
+    await flushPromises()
+    slow.resolve(navOf(item('first', '/acme/banking/register')))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="workspace-navigation"]').text()).toContain('second')
+  })
+
+  it('ignores search results for an earlier term', async () => {
+    vi.useFakeTimers()
+    const fake = makeFake()
+    const slow = deferred<SearchResponse>()
+    fake.search.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({ query: 'second', groups: [] })
+    const { wrapper } = await mountShell(fake)
+    await openSearch(wrapper, 'first')
+    await wrapper.get('[data-testid="global-search-input"]').setValue('second')
+    await vi.advanceTimersByTimeAsync(300)
+    slow.resolve(SEARCH)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="global-search-results"]').text()).not.toContain('NEEDLE-1')
+  })
+
+  it('wraps around the results and starts empty next time', async () => {
+    vi.useFakeTimers()
+    const fake = makeFake()
+    const row = SEARCH.groups[0]!.results[0]!
+    fake.search.mockResolvedValueOnce({ query: 'needle', groups: [{ key: 'invoices', label: 'Invoices', results: [row, { ...row, label: 'NEEDLE-2' }] }] })
+    const { wrapper } = await mountShell(fake)
+    await openSearch(wrapper, 'needle')
+    const input = wrapper.get<HTMLInputElement>('[data-testid="global-search-input"]')
+    const selected = () => wrapper.findAll('[data-testid="global-search-result"]').map((hit) => hit.attributes('aria-selected'))
+    for (const [key, want] of [['ArrowUp', ['false', 'true']], ['ArrowDown', ['true', 'false']], ['ArrowUp', ['false', 'true']]] as const) {
+      await input.trigger('keydown', { key })
+      expect(selected()).toEqual([...want])
+    }
+    await wrapper.get('[data-testid="global-search-result"]').trigger('click')
+    expect(input.element.value).toBe('')
+  })
+
+  it('reloads the menu when its settings change', async () => {
+    const fake = makeFake()
+    await mountShell(fake)
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
+    await flushPromises()
+    expect(fake.navigation).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes an open menu on a click elsewhere and on leaving the page', async () => {
+    const { wrapper, router } = await mountShell(makeFake())
+    const trigger = wrapper.get('[data-testid="company-switcher-trigger"]')
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    await trigger.trigger('click')
+    await router.push('/acme/reminders')
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
   })
 })
