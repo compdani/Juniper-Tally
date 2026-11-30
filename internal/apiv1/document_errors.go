@@ -81,15 +81,6 @@ func int64Value(value *int64) int64 {
 	return *value
 }
 
-func creditMemoLineAwaitsItemPrice(lines []ledger.DocumentLineInput) bool {
-	for _, line := range lines {
-		if line.ItemID != 0 && line.UnitPriceCents == 0 {
-			return true
-		}
-	}
-	return false
-}
-
 func nullableText(raw string) *string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

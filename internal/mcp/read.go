@@ -16,6 +16,9 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
+	"golang.org/x/text/currency"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 var errInvalidArguments = errors.New("Invalid tool arguments.")
@@ -205,13 +208,48 @@ func records(app core.App, tenant *access.AuthorizedTenant, collection, extra, o
 }
 
 func money(company *core.Record, cents ledger.Cents) string {
-	formatted := reporting.DocumentMoney(int64(cents))
-	prefix := "$"
-	if code := company.GetString("currency_code"); code != "" && code != "USD" {
-		prefix = code + " "
+	return moneyInCurrency(company.GetString("currency_code"), cents)
+}
+
+var moneyPrinter = message.NewPrinter(language.AmericanEnglish)
+
+func moneyInCurrency(code string, cents ledger.Cents) string {
+	if code == "" {
+		code = "USD"
 	}
-	if strings.HasPrefix(formatted, "-") {
-		return "-" + prefix + formatted[1:]
+	unit, err := currency.ParseISO(code)
+	prefix, places := code, 2
+	if err == nil {
+		prefix = moneyPrinter.Sprintf("%v", currency.Symbol(unit))
+		places, _ = currency.Standard.Rounding(unit)
+	}
+	if prefix == code {
+		prefix += "\u00a0"
+	}
+	value := int64(cents)
+	// Round with integer arithmetic for currencies with fewer minor units.
+	unitCents := int64(1)
+	for i := places; i < 2; i++ {
+		unitCents *= 10
+	}
+	if unitCents > 1 {
+		if value < 0 {
+			value -= unitCents / 2
+		} else {
+			value += unitCents / 2
+		}
+		value = value / unitCents * unitCents
+	}
+	formatted := reporting.DocumentMoney(value)
+	if places == 0 {
+		formatted = formatted[:len(formatted)-3]
+	} else if places == 1 {
+		formatted = formatted[:len(formatted)-1]
+	} else if places > 2 {
+		formatted += strings.Repeat("0", places-2)
+	}
+	if cents < 0 {
+		return "-" + prefix + strings.TrimPrefix(formatted, "-")
 	}
 	return prefix + formatted
 }

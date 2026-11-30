@@ -104,6 +104,15 @@ func buildOpenAPIDocument(r *router.Router[*core.RequestEvent]) (map[string]any,
 		return nil, errors.New("embedded openapi contract is empty")
 	}
 
+	if info, ok := spec["info"].(map[string]any); ok {
+		if description, ok := info["description"].(string); ok {
+			info["description"] = strings.NewReplacer(
+				"keys may be restricted to `{domain}:{read|write}` abilities (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`, `settings`). A `write` scope implies the matching `read`. A key with no scopes has full access.",
+				"keys require explicit `{resource}:{read|write}` abilities, such as `invoices:read`. A `write` ability implies the matching `read`. Use the explicit `*` ability for full access.",
+				"the standard `Retry-After` and `X-RateLimit-*` headers", "a `Retry-After` header",
+			).Replace(description)
+		}
+	}
 	inlineOpenAPIXOps(spec)
 	filterOpenAPIUnmounted(spec, r)
 	return spec, nil

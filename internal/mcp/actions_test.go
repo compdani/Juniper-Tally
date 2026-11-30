@@ -224,3 +224,46 @@ func TestWriteToolsUseScopedAccountsAndPostingLocks(t *testing.T) {
 		"period_end": date, "status": "filed", "filed_at": time.Now()})
 	assertActionError(t, confirm(token), "filed sales-tax return")
 }
+
+func TestInvoiceProposalAcceptsDiscountLines(t *testing.T) {
+	f := newTestMCP(t)
+	t.Setenv("MCP_WRITE_ENABLED", "true")
+	setCompanyWrites(t, f, true)
+	key := f.credential(1, []string{"*"}, time.Time{}, time.Time{})
+	actionAccounts(f, f.company.Id, 3001)
+	f.save("contacts", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "display_name": "Buyer",
+		"is_customer": true, "is_vendor": true, "is_active": true,
+	})
+	input := map[string]any{
+		"contact_id": 3001, "invoice_date": "2026-07-01", "post": true, "customer_message": "Thanks for the visit",
+		"lines": []map[string]any{
+			{"account_id": 3002, "unit_price": "100.00"},
+			{"account_id": 3002, "unit_price": "-10.00"},
+		},
+	}
+	preview := f.call(ActionsPath, key, "propose-invoice-tool", input)
+	token := proposedToken(t, preview)
+	if text := preview.Content[0].Text; !strings.Contains(text, "$90.00") || !strings.Contains(text, "-$10.00") {
+		t.Fatalf("preview does not show the discount and total: %s", text)
+	}
+	if result := f.call(ActionsPath, key, "confirm-proposal-tool", map[string]any{"token": token}); result.IsError {
+		t.Fatal(result.Content[0].Text)
+	}
+	rows, err := f.app.FindAllRecords("invoices")
+	if err != nil || len(rows) != 1 || rows[0].GetInt64("total_cents") != 9000 || rows[0].GetString("status") != "posted" || rows[0].GetString("customer_message") != "Thanks for the visit" {
+		t.Fatalf("posted invoice differs from the preview: %v, %v", rows, err)
+	}
+	input["lines"] = []map[string]any{{"account_id": 3002, "unit_price": "-10.00"}}
+	invalid := f.call(ActionsPath, key, "propose-invoice-tool", input)
+	if !invalid.IsError {
+		t.Fatal("the tool accepted a net credit as an invoice")
+	}
+	bill := f.call(ActionsPath, key, "propose-bill-tool", map[string]any{
+		"contact_id": 3001, "bill_date": "2026-07-01", "lines": []map[string]any{
+			{"account_id": 3003, "unit_price": "100.00"}, {"account_id": 3003, "unit_price": "-10.00"}},
+	})
+	if !bill.IsError || !strings.Contains(bill.Content[0].Text, "Line 2: invalid") {
+		t.Fatalf("negative bill line: %+v", bill)
+	}
+}

@@ -2,10 +2,13 @@ package apiv1
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -216,7 +219,33 @@ type validationError struct {
 	fields map[string][]string
 }
 
-func (e *validationError) Error() string { return "The given data was invalid." }
+func (e *validationError) Error() string {
+	keys := make([]string, 0, len(e.fields))
+	for key := range e.fields {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	var first string
+	count := 0
+	for _, key := range keys {
+		for _, detail := range e.fields[key] {
+			if count == 0 {
+				first = detail
+			}
+			count++
+		}
+	}
+	switch count {
+	case 0:
+		return "The given data was invalid."
+	case 1:
+		return first
+	case 2:
+		return first + " (and 1 more error)"
+	default:
+		return fmt.Sprintf("%s (and %d more errors)", first, count-1)
+	}
+}
 
 type clientError struct {
 	status int
@@ -273,17 +302,53 @@ func message(e *core.RequestEvent, status int, text string) error {
 	return e.JSON(status, map[string]string{"message": text})
 }
 
+// Public write handlers decode into explicit request structs. Unlisted fields
+// are ignored, including read-only members a caller copied from a response.
 func decodeBody(e *core.RequestEvent, dst any, strict bool) error {
+	return decodeBodyExcept(e, dst, strict)
+}
+
+func decodeBodyExcept(e *core.RequestEvent, dst any, strict bool, excluded ...string) error {
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, 1<<20)
 	decoder := json.NewDecoder(e.Request.Body)
-	if strict {
-		decoder.DisallowUnknownFields()
-	}
-	if err := decoder.Decode(dst); err != nil {
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
 		return err
 	}
-	if decoder.Decode(new(json.RawMessage)) != io.EOF {
+	if decoder.Decode(new(json.RawMessage)) != io.EOF || raw[0] != '{' {
 		return errors.New("expected one JSON object")
 	}
-	return nil
+	// Check the whole document before dropping anything. This also catches a
+	// duplicate inside an unknown field or in an opaque RawMessage.
+	if !jsontext.Value(raw).IsValid() {
+		return errors.New("invalid JSON object")
+	}
+	if len(excluded) != 0 {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return err
+		}
+		for _, field := range excluded {
+			delete(fields, field)
+		}
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		raw = data
+	}
+	return decodeRequestFields(raw, dst, strict)
+}
+
+func decodeRequestFields(raw json.RawMessage, dst any, strict bool) error {
+	return jsonv2.Unmarshal(raw, dst, json.DefaultOptionsV1(),
+		jsonv2.MatchCaseInsensitiveNames(strict), jsonv2.RejectUnknownMembers(strict))
+}
+
+// decodeDocumentBody ignores fields reserved for creation on PUT and PATCH.
+func decodeDocumentBody(e *core.RequestEvent, dst any, createOnly ...string) error {
+	if e.Request.Method != http.MethodPut && e.Request.Method != http.MethodPatch {
+		return decodeBody(e, dst, false)
+	}
+	return decodeBodyExcept(e, dst, false, createOnly...)
 }

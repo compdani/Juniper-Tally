@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -92,7 +93,7 @@ func prepareProposal(app core.App, tenant *access.AuthorizedTenant, kind string,
 		price, err := inputCents(line, "unit_price", false)
 		quantity := display(scalar(line["quantity"]), "1")
 		taxID, taxErr := parseOptionalID(line["tax_code_id"])
-		if err != nil || price < 0 || strings.HasPrefix(quantity, "-") || taxErr != nil {
+		if err != nil || (kind == "bill" && price < 0) || strings.HasPrefix(quantity, "-") || taxErr != nil {
 			return p, &actionError{fmt.Sprintf("Line %d: invalid quantity, unit price, or tax code.", i+1)}
 		}
 		p.Document = append(p.Document, ledger.DocumentLineInput{
@@ -217,6 +218,7 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 	if p.VendorReference != "" {
 		out = append(out, "Vendor reference: "+p.VendorReference)
 	}
+	currency, home, rate := "", "", ""
 	if p.ContactID > 0 {
 		contact, err := resolveByID(app, tenant, "contacts", p.ContactID)
 		role := "customer"
@@ -227,6 +229,14 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 			return "", &actionError{"The referenced " + role + " is unavailable."}
 		}
 		out = append(out, title(role)+": "+contact.GetString("display_name"))
+		currency, home, rate, err = ledger.MCPDocumentCurrency(app, tenant, p.ContactID, p.Date, p.Post)
+		if err != nil && !errors.Is(err, ledger.ErrMissingExchangeRate) {
+			return "", actionLedgerError(err)
+		}
+		out = append(out, "Currency: "+currency)
+		if p.Post && currency != home {
+			out = append(out, "Exchange rate ("+home+" per "+currency+"): "+display(rate, "unavailable"))
+		}
 	}
 	ids, _ := p.references()
 	for i, id := range ids {
@@ -243,7 +253,7 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 		}
 		if len(p.Document) > 0 {
 			line := p.Document[i]
-			out = append(out, fmt.Sprintf("• %s — %s × %s %s", accountLabel(account), line.Quantity, money(c, line.UnitPriceCents), line.Description))
+			out = append(out, fmt.Sprintf("• %s — %s × %s %s", accountLabel(account), line.Quantity, moneyInCurrency(currency, line.UnitPriceCents), line.Description))
 		} else {
 			line := p.Journal[i]
 			out = append(out, fmt.Sprintf("• %s — Debit: %s, Credit: %s %s", accountLabel(account), money(c, line.DebitCents), money(c, line.CreditCents), line.Memo))
@@ -254,7 +264,15 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 		if err != nil {
 			return "", actionLedgerError(err)
 		}
-		return lines(append(out, "Subtotal: "+money(c, sub), "Sales tax: "+money(c, tax), "Total: "+money(c, total)))
+		out = append(out, "Subtotal: "+moneyInCurrency(currency, sub), "Sales tax: "+moneyInCurrency(currency, tax), "Total: "+moneyInCurrency(currency, total))
+		if rate != "" {
+			homeTotal, err := total.MultiplyDecimal(rate, ledger.RoundHalfAwayFromZero)
+			if err != nil {
+				return "", actionLedgerError(err)
+			}
+			out = append(out, "Home total: "+moneyInCurrency(home, homeTotal))
+		}
+		return lines(out)
 	}
 	total, err := ledger.MCPJournalTotal(app, tenant, p.journalInput())
 	if err != nil {
@@ -279,22 +297,16 @@ func commitProposal(ctx context.Context, app core.App, policy *access.Access, te
 		}
 		return fmt.Sprintf("Posted to the ledger as journal entry %s.", result.EntryNo), nil
 	case "invoice":
+		var message *string
+		if p.CustomerMessage != "" {
+			message = &p.CustomerMessage
+		}
 		result, err := svc.SaveInvoice(ctx, actor, c, ledger.InvoiceInput{
 			ContactID: p.ContactID, InvoiceDate: p.Date, DueDate: p.DueDate, Memo: p.Memo,
-			CurrencyCode: tenant.Company.GetString("currency_code"), Lines: p.Document,
+			CustomerMessage: message, Lines: p.Document,
 		})
 		if err != nil {
 			return "", err
-		}
-		if p.CustomerMessage != "" {
-			record, err := resolveByID(app, tenant, "invoices", result.ID)
-			if err != nil {
-				return "", err
-			}
-			record.Set("customer_message", p.CustomerMessage)
-			if err := app.Save(record); err != nil {
-				return "", err
-			}
 		}
 		if !p.Post {
 			return draft, nil
@@ -307,7 +319,7 @@ func commitProposal(ctx context.Context, app core.App, policy *access.Access, te
 	case "bill":
 		result, err := svc.SaveBill(ctx, actor, c, ledger.BillInput{
 			ContactID: p.ContactID, BillType: "vendor", BillDate: p.Date, DueDate: p.DueDate, Memo: p.Memo,
-			VendorReference: p.VendorReference, CurrencyCode: tenant.Company.GetString("currency_code"), Lines: p.Document,
+			VendorReference: p.VendorReference, Lines: p.Document,
 		})
 		if err != nil {
 			return "", err

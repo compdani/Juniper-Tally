@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -271,6 +272,9 @@ func storeReceipt(e *core.RequestEvent, app core.App, tenant *access.AuthorizedT
 	if err := requireDepositAccount(app, tenant.Company.Id, input.DepositToAccountID, ""); err != nil {
 		return 0, nil, err
 	}
+	if err := validateReceiptReferences(app, tenant.Company.Id, input, true); err != nil {
+		return 0, nil, err
+	}
 	// Laravel's ApiController::posting runs create-then-post in one
 	// transaction, so a post that fails (locked period, missing control
 	// account, ...) also rolls back the document it just saved.
@@ -318,6 +322,9 @@ func updateReceipt(e *core.RequestEvent, app core.App, tenant *access.Authorized
 		}
 		input.ID = id
 		if err := requireDepositAccount(app, tenant.Company.Id, input.DepositToAccountID, existing.GetString("deposit_to_account")); err != nil {
+			return err
+		}
+		if err := validateReceiptReferences(app, tenant.Company.Id, input, false); err != nil {
 			return err
 		}
 		if _, err := ledger.NewService(app, policy).SaveCustomerReceipt(e.Request.Context(), tenant.Principal, tenant.Company.Id, input); err != nil {
@@ -554,7 +561,7 @@ type receiptApplicationWrite struct {
 
 func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerReceiptInput, bool, error) {
 	var body receiptWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post", "receipt_no"); err != nil {
 		return ledger.CustomerReceiptInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid receipt."},
 		}}
@@ -563,9 +570,7 @@ func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerRec
 	if body.ContactID < 1 {
 		fields["contact_id"] = []string{"The contact id field is required."}
 	}
-	if strings.TrimSpace(body.ReceiptDate) == "" {
-		fields["receipt_date"] = []string{"The receipt date field is required."}
-	}
+	body.ReceiptDate = validateDocumentDate(body.ReceiptDate, "receipt_date", true, fields)
 	if body.DepositToAccountID < 1 {
 		fields["deposit_to_account_id"] = []string{"The deposit to account id field is required."}
 	}
@@ -593,8 +598,11 @@ func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerRec
 		}
 		if app.AmountCents < 1 {
 			fields[prefix+".amount_cents"] = []string{"The amount cents field must be at least 1."}
+		} else if app.AmountCents > 999999999999 {
+			fields[prefix+".amount_cents"] = []string{"The amount cents field must not be greater than 999999999999."}
+		} else {
+			applied += app.AmountCents
 		}
-		applied += app.AmountCents
 		apps = append(apps, ledger.ReceiptApplicationInput{
 			InvoiceID: app.InvoiceID, AmountCents: ledger.Cents(app.AmountCents),
 		})
@@ -626,14 +634,60 @@ func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerRec
 	}, post, nil
 }
 
+func validateReceiptReferences(app core.App, company string, input ledger.CustomerReceiptInput, creating bool) error {
+	refs := []documentReference{
+		{"contact_id", ledger.CollectionContacts, "deleted_at = '' && is_customer = true", input.ContactID},
+		{"payment_method_id", "payment_methods", "", input.PaymentMethodID},
+	}
+	if err := validateDocumentReferences(app, company, nil, refs...); err != nil {
+		return err
+	}
+	if len(input.Applications) == 0 {
+		return nil
+	}
+	contact, err := app.FindFirstRecordByFilter(ledger.CollectionContacts, "company = {:company} && public_id = {:id}",
+		dbx.Params{"company": company, "id": input.ContactID})
+	if err != nil {
+		return err
+	}
+	status := " && (status = 'posted' || status = 'partial')"
+	if !creating {
+		status = " && (status = 'posted' || status = 'partial' || status = 'paid')"
+	}
+	fields := map[string][]string{}
+	for i, application := range input.Applications {
+		field := fmt.Sprintf("applications.%d.invoice_id", i)
+		invoice, err := app.FindFirstRecordByFilter(ledger.CollectionInvoices,
+			"company = {:company} && public_id = {:id} && deleted_at = ''"+status,
+			dbx.Params{"company": company, "id": application.InvoiceID})
+		if errors.Is(err, sql.ErrNoRows) {
+			fields[field] = []string{"The selected " + strings.ReplaceAll(field, "_", " ") + " is invalid."}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if invoice.GetString("contact") != contact.Id {
+			fields[field] = []string{"Invoice does not belong to the same customer."}
+		}
+	}
+	if len(fields) != 0 {
+		return &validationError{fields}
+	}
+	return nil
+}
+
 func requireDepositAccount(app core.App, companyID string, publicID int64, savedRecordID string) error {
 	rec, err := app.FindFirstRecordByFilter(ledger.CollectionAccounts, "company = {:company} && public_id = {:id}", dbx.Params{
 		"company": companyID, "id": publicID,
 	})
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &validationError{map[string][]string{
 			"deposit_to_account_id": {"The selected deposit to account id is invalid."},
 		}}
+	}
+	if err != nil {
+		return err
 	}
 	if savedRecordID != "" && rec.Id == savedRecordID {
 		return nil

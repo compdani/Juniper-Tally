@@ -3,6 +3,7 @@ package apiv1
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -217,8 +218,17 @@ func showBill(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenan
 }
 
 func storeBill(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, policy *access.Access) (int, any, error) {
-	input, post, err := decodeBillWrite(e)
+	input, post, err := decodeBillWrite(e, "")
 	if err != nil {
+		return 0, nil, err
+	}
+	contactFilter := "deleted_at = '' && is_vendor = true"
+	if input.BillType == "employee_reimbursement" {
+		contactFilter = "deleted_at = '' && is_employee = true"
+	}
+	if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+		documentReference{"contact_id", ledger.CollectionContacts, contactFilter, input.ContactID},
+		documentReference{"terms_id", "payment_terms", "", input.TermsID}); err != nil {
 		return 0, nil, err
 	}
 	// Laravel's ApiController::posting runs create-then-post in one
@@ -266,8 +276,17 @@ func updateBill(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTen
 		default:
 			return &clientError{http.StatusConflict, "Only a draft bill can be edited."}
 		}
-		input, _, err := decodeBillWrite(e)
+		input, _, err := decodeBillWrite(e, existing.GetString("bill_type"))
 		if err != nil {
+			return err
+		}
+		contactFilter := "deleted_at = '' && is_vendor = true"
+		if input.BillType == "employee_reimbursement" {
+			contactFilter = "deleted_at = '' && is_employee = true"
+		}
+		if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+			documentReference{"contact_id", ledger.CollectionContacts, contactFilter, input.ContactID},
+			documentReference{"terms_id", "payment_terms", "", input.TermsID}); err != nil {
 			return err
 		}
 		input.ID = id
@@ -434,7 +453,7 @@ func loadBillLines(ctx context.Context, app core.App, companyID string, billIDs 
 	}
 	for _, row := range rows {
 		grouped[row.BillID] = append(grouped[row.BillID], billLineResource{
-			ID: row.ID, Description: row.Description, Quantity: row.Quantity,
+			ID: row.ID, Description: row.Description, Quantity: formatStoredDocumentQuantity(row.Quantity),
 			UnitPriceCents: row.UnitPrice, AccountID: row.AccountID, ItemID: row.ItemID,
 			LineSubtotalCents: row.Subtotal, LineTaxCents: row.Tax, LineTotalCents: row.Total,
 			TaxCodeID: row.TaxCodeID, SecondaryTaxCodeID: row.SecondaryTaxCodeID, SecondaryTaxCents: row.SecondaryTax,
@@ -444,13 +463,13 @@ func loadBillLines(ctx context.Context, app core.App, companyID string, billIDs 
 }
 
 type billLineWrite struct {
-	Description        string `json:"description"`
-	Quantity           string `json:"quantity"`
-	UnitPriceCents     int64  `json:"unit_price_cents"`
-	AccountID          int64  `json:"account_id"`
-	ItemID             *int64 `json:"item_id"`
-	TaxCodeID          *int64 `json:"tax_code_id"`
-	SecondaryTaxCodeID *int64 `json:"secondary_tax_code_id"`
+	Description        string          `json:"description"`
+	Quantity           json.RawMessage `json:"quantity"`
+	UnitPriceCents     json.RawMessage `json:"unit_price_cents"`
+	AccountID          int64           `json:"account_id"`
+	ItemID             *int64          `json:"item_id"`
+	TaxCodeID          *int64          `json:"tax_code_id"`
+	SecondaryTaxCodeID *int64          `json:"secondary_tax_code_id"`
 }
 
 type billWrite struct {
@@ -466,23 +485,28 @@ type billWrite struct {
 	Lines           []billLineWrite `json:"lines"`
 }
 
-func decodeBillWrite(e *core.RequestEvent) (ledger.BillInput, bool, error) {
+func decodeBillWrite(e *core.RequestEvent, existingType string) (ledger.BillInput, bool, error) {
 	var body billWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post", "bill_no", "bill_type"); err != nil {
 		return ledger.BillInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid bill."},
 		}}
 	}
 	fields := map[string][]string{}
-	billType := storedBillType(body.BillType)
+	billType := existingType
+	if billType == "" {
+		billType = storedBillType(body.BillType)
+	}
 	if billType != "vendor" && billType != "employee_reimbursement" {
 		fields["bill_type"] = []string{"The selected bill type is invalid."}
 	}
 	if body.ContactID < 1 {
 		fields["contact_id"] = []string{"The contact id field is required."}
 	}
-	if strings.TrimSpace(body.BillDate) == "" {
-		fields["bill_date"] = []string{"The bill date field is required."}
+	body.BillDate = validateDocumentDate(body.BillDate, "bill_date", true, fields)
+	body.DueDate = validateDocumentDate(body.DueDate, "due_date", false, fields)
+	if body.BillDate != "" && body.DueDate != "" && body.DueDate < body.BillDate {
+		fields["due_date"] = []string{"The due date field must be a date after or equal to bill date."}
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(body.BillNo)) > 40 {
 		fields["bill_no"] = []string{"The bill no field must not be greater than 40 characters."}
@@ -506,12 +530,8 @@ func decodeBillWrite(e *core.RequestEvent) (ledger.BillInput, bool, error) {
 		if line.AccountID < 1 {
 			fields[prefix+".account_id"] = []string{"The account id field is required."}
 		}
-		if strings.TrimSpace(line.Quantity) == "" {
-			fields[prefix+".quantity"] = []string{"The quantity field is required."}
-		}
-		if line.UnitPriceCents < 0 || line.UnitPriceCents > 999999999999 {
-			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must be between 0 and 999999999999."}
-		}
+		quantity := positiveDocumentQuantity(line.Quantity, prefix+".quantity", fields)
+		price := documentLinePrice(line.UnitPriceCents, prefix, 0, fields)
 		var taxCodeID, secondaryTaxCodeID int64
 		if line.TaxCodeID != nil {
 			taxCodeID = *line.TaxCodeID
@@ -525,7 +545,7 @@ func decodeBillWrite(e *core.RequestEvent) (ledger.BillInput, bool, error) {
 		}
 		lines = append(lines, ledger.DocumentLineInput{
 			AccountID: line.AccountID, Description: line.Description,
-			Quantity: strings.TrimSpace(line.Quantity), UnitPriceCents: ledger.Cents(line.UnitPriceCents),
+			Quantity: quantity, UnitPriceCents: price,
 			ItemID: itemID, TaxCodeID: taxCodeID, SecondaryTaxCodeID: secondaryTaxCodeID,
 		})
 	}

@@ -190,11 +190,15 @@ func TestDepositsV1LifecycleFiltersAndRollback(t *testing.T) {
 		"public_id": 501, "company": a.company.Id, "contact": customer.Id, "receipt_no": "R-1",
 		"receipt_date": "2026-05-01", "deposit_to_account": undep.Id, "amount_cents": int64(4400), "status": "posted",
 	})
+	badReceiptLine := a.request(http.MethodPost, depositsURL, bankingWrite.Plaintext, "",
+		`{"post":false,"bank_account_id":201,"deposit_date":"2026-05-24","lines":[{"customer_receipt_id":501,"account_id":304}]}`,
+		http.StatusUnprocessableEntity)
+	assertFieldError(t, badReceiptLine.Body.Bytes(), "lines.0.account_id")
 	receiptDep := readData[depositResource](t, a.request(http.MethodPost, depositsURL, bankingWrite.Plaintext, "",
-		`{"post":false,"bank_account_id":201,"deposit_date":"2026-05-24","lines":[{"customer_receipt_id":501}]}`,
+		`{"post":false,"bank_account_id":201,"deposit_date":"2026-05-24","lines":[{"customer_receipt_id":501,"account_id":204,"contact_id":401}]}`,
 		http.StatusCreated))
 	if len(receiptDep.Lines) != 1 || receiptDep.Lines[0].CustomerReceiptID == nil || *receiptDep.Lines[0].CustomerReceiptID != 501 ||
-		receiptDep.Lines[0].AccountID != nil || receiptDep.Lines[0].AmountCents != 4400 || receiptDep.AmountCents != 4400 {
+		receiptDep.Lines[0].AccountID != nil || receiptDep.Lines[0].ContactID != nil || receiptDep.Lines[0].AmountCents != 4400 || receiptDep.AmountCents != 4400 {
 		t.Fatalf("receipt deposit = %+v", receiptDep)
 	}
 	a.request(http.MethodPost, depositsURL, bankingWrite.Plaintext, "",

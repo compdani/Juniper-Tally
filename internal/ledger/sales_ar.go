@@ -96,6 +96,7 @@ type DocumentLineInput struct {
 	ServiceDate               string `json:"service_date,omitempty"`
 	Quantity                  string `json:"quantity"`
 	UnitPriceCents            Cents  `json:"unit_price_cents"`
+	UseExplicitPrice          bool   `json:"-"`
 	LineTaxCents              Cents  `json:"line_tax_cents"`
 	TaxOverrideCents          *Cents `json:"tax_override_cents,omitempty"`
 	SecondaryTaxOverrideCents *Cents `json:"secondary_tax_override_cents,omitempty"`

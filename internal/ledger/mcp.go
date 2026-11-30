@@ -8,6 +8,29 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 )
 
+// MCPDocumentCurrency previews the currency of a new invoice or bill and,
+// for a posting, the rate the poster will resolve for the document date.
+func MCPDocumentCurrency(app core.App, tenant *access.AuthorizedTenant, contactID int64, date string, post bool) (currency, home, rate string, err error) {
+	if tenant == nil || tenant.Company == nil || !tenant.Principal.MatchesCompany(tenant.Company.Id) {
+		return "", "", "", access.ErrInvalidActor
+	}
+	contact, err := findCompanyContactByPublicID(app, tenant.Company.Id, contactID)
+	if err != nil {
+		return "", "", "", err
+	}
+	home = normalizedCompanyHomeCurrency(tenant.Company)
+	currency = effectiveBillCurrency(tenant.Company, contact)
+	if currency == home || !post {
+		return currency, home, "", nil
+	}
+	asOf, err := ParseDateOnly(date)
+	if err != nil {
+		return "", "", "", err
+	}
+	rate, err = LookupExchangeRate(app, tenant.Company.Id, currency, home, asOf)
+	return currency, home, rate, err
+}
+
 // MCPDocumentTotals uses the same line and tax validation as saving a document.
 func MCPDocumentTotals(app core.App, tenant *access.AuthorizedTenant, inputs []DocumentLineInput, invoice bool) (Cents, Cents, Cents, error) {
 	if tenant == nil || !tenant.Principal.MatchesCompany(tenant.Company.Id) {

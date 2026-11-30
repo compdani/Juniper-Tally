@@ -365,8 +365,8 @@ func TestItemValidationTenantScopesAndServerManagedFields(t *testing.T) {
 			"default_price_cents", "must be an integer"},
 		{"negative reorder", fmt.Sprintf(`{"name":"Thing","income_account_id":%d,"reorder_point":-1}`, income),
 			"reorder_point", "at least 0"},
-		{"precise reorder", fmt.Sprintf(`{"name":"Thing","income_account_id":%d,"reorder_point":"1.23456"}`, income),
-			"reorder_point", "at most 4 decimal places"},
+		{"fraction syntax", fmt.Sprintf(`{"name":"Thing","income_account_id":%d,"reorder_point":"1/2"}`, income),
+			"reorder_point", "must be a number"},
 		{"text reorder", fmt.Sprintf(`{"name":"Thing","income_account_id":%d,"reorder_point":"abc"}`, income),
 			"reorder_point", "must be a number"},
 		{"negative opening", fmt.Sprintf(`{"name":"Thing","income_account_id":%d,"opening_qty":-1}`, income),
@@ -412,9 +412,12 @@ func TestItemValidationTenantScopesAndServerManagedFields(t *testing.T) {
 	// qty_on_hand, unit_cost_cents, avg_cost_cents, type, and item_category_id are
 	// not in the v1 request. They must never be taken from the body.
 	managed := readData[itemResource](t, a.request(http.MethodPost, itemsURL, writer.Plaintext, "", encodeItemBody(t, map[string]any{
-		"name": "Managed Fields", "income_account_id": income, "qty_on_hand": "99",
+		"name": "Managed Fields", "income_account_id": income, "qty_on_hand": "99", "reorder_point": 1.23456,
 		"avg_cost_cents": 1234, "unit_cost_cents": 5678, "type": "inventory", "item_category_id": 42,
 	}), http.StatusCreated))
+	if managed.ReorderPoint == nil || *managed.ReorderPoint != "1.2346" {
+		t.Fatalf("reorder point was not rounded: %+v", managed)
+	}
 	if managed.QtyOnHand != "0.0000" || managed.UnitCostCents != 0 || managed.TrackInventory {
 		t.Fatalf("server-managed fields leaked into the item: %+v", managed)
 	}

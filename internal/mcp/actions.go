@@ -320,6 +320,8 @@ func actionLedgerError(err error) error {
 		return &actionError{"A filed sales-tax return locks that date. Nothing was written."}
 	case errors.Is(err, ledger.ErrUnbalanced):
 		return &actionError{"The entry did not balance. Nothing was written."}
+	case errors.Is(err, ledger.ErrMissingExchangeRate):
+		return &actionError{"No exchange rate is available for the document date. Nothing was written."}
 	default:
 		return &actionError{"The proposal could not be validated or committed. Nothing was written."}
 	}

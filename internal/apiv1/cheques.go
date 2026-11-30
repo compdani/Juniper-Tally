@@ -522,10 +522,12 @@ func decodeChequeSave(e *core.RequestEvent, create bool) (ledger.V1ChequeSaveInp
 	} else {
 		out.Memo = memo
 	}
-	if len(body.PayeeAddress) > 0 && string(body.PayeeAddress) != "null" {
+	if string(body.PayeeAddress) == "null" {
+		add("payee_address", "The payee address field must be an object.")
+	} else if len(body.PayeeAddress) > 0 {
 		out.Address.Present = true
 		var addr chequeAddressPayload
-		if err := json.Unmarshal(body.PayeeAddress, &addr); err != nil {
+		if err := decodeRequestFields(body.PayeeAddress, &addr, false); err != nil {
 			add("payee_address", "The payee address field must be an object.")
 		} else {
 			out.Address.Line1 = boundedAddress(addr.Line1, "payee_address.line1", 255, add)
@@ -582,7 +584,7 @@ func decodeChequeLines(raw json.RawMessage, add func(string, string)) []ledger.V
 	for i, rawLine := range rawLines {
 		prefix := fmt.Sprintf("lines.%d", i)
 		var lp chequeLinePayload
-		if err := json.Unmarshal(rawLine, &lp); err != nil {
+		if err := decodeRequestFields(rawLine, &lp, false); err != nil {
 			add(prefix, "Each line must be a JSON object.")
 			continue
 		}

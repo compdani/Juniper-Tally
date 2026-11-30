@@ -61,9 +61,8 @@ const bankReconciliationSelect = `
 `
 
 // bankReconciliationResource mirrors App\Http\Resources\Api\V1\BankReconciliationResource.
-// PocketBase staff users use string record IDs without numeric public_ids, so
-// completed_by_user_id stays null in v1 JSON to preserve the OpenAPI integer|null
-// contract without disclosing internal record IDs.
+// The v1 completion endpoint has no staff actor, just like Laravel's API-key
+// controller. Staff completions have PocketBase user IDs with no numeric v1 ID.
 type bankReconciliationResource struct {
 	ID                      int64   `db:"id" json:"id"`
 	AccountID               int64   `db:"account_id" json:"account_id"`
@@ -458,7 +457,7 @@ func decodeOptionalReconciliationAdjustment(
 		return nil
 	}
 	var payload bankReconciliationAdjustmentPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	if err := decodeRequestFields(raw, &payload, false); err != nil {
 		addErr(prefix, fmt.Sprintf("The %s field must be an object.", strings.ReplaceAll(prefix, "_", " ")))
 		return nil
 	}

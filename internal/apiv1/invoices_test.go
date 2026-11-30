@@ -38,7 +38,7 @@ func TestInvoicesV1CustomerPOLifecycleAndAbilityGate(t *testing.T) {
 	if created.Status != "draft" || created.CustomerPO == nil || *created.CustomerPO != "PO-100" || created.TotalCents != 25000 || created.BalanceCents != 25000 || created.JournalEntryID != nil {
 		t.Fatalf("draft = %+v", created)
 	}
-	if created.Lines[0].AccountID != 4000 || created.Lines[0].Quantity != "1" {
+	if created.Lines[0].AccountID != 4000 || created.Lines[0].Quantity != "1.0000" {
 		t.Fatalf("line = %+v", created.Lines[0])
 	}
 

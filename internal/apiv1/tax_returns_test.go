@@ -72,7 +72,7 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	idPath := path + "/" + itoa(created.ID)
 	a.request(http.MethodGet, idPath, payments.Plaintext, "", "", http.StatusForbidden)
 	updated := readData[ledger.TaxFiling](t, a.request(http.MethodPatch, idPath, returns.Plaintext, "",
-		fmt.Sprintf(`{%s,"filing_reference":"May ref","adjustments":[{"kind":"other","account_id":6500,"amount_cents":25}]}`, base), http.StatusOK))
+		fmt.Sprintf(`{%s,"tax_return_no":{"ignored":"on update"},"filing_reference":"May ref","adjustments":[{"kind":"other","account_id":6500,"amount_cents":25}]}`, base), http.StatusOK))
 	if updated.Net != 775 || updated.FilingReference == nil || *updated.FilingReference != "May ref" {
 		t.Fatalf("updated return = %+v", updated)
 	}

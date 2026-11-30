@@ -403,7 +403,7 @@ func TestContactDefaultsAndValidation(t *testing.T) {
 	if err := json.Unmarshal(invalid.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Message != "The given data was invalid." ||
+	if !strings.HasSuffix(payload.Message, " (and 5 more errors)") ||
 		len(payload.Errors["display_name"]) == 0 || len(payload.Errors["email"]) == 0 ||
 		len(payload.Errors["billing_address.country"]) == 0 || len(payload.Errors["default_terms_id"]) == 0 ||
 		len(payload.Errors["default_income_account_id"]) == 0 || len(payload.Errors["default_expense_account_id"]) == 0 {

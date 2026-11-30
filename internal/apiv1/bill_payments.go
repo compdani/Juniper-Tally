@@ -216,7 +216,7 @@ func showBillPayment(e *core.RequestEvent, app core.App, tenant *access.Authoriz
 }
 
 func storeBillPayment(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, policy *access.Access) (int, any, error) {
-	input, post, err := decodeBillPaymentWrite(e)
+	input, post, err := decodeBillPaymentWrite(e, "")
 	if err != nil {
 		return 0, nil, err
 	}
@@ -265,7 +265,7 @@ func updateBillPayment(e *core.RequestEvent, app core.App, tenant *access.Author
 		default:
 			return &clientError{http.StatusConflict, "Only a draft payment can be edited."}
 		}
-		input, _, err := decodeBillPaymentWrite(e)
+		input, _, err := decodeBillPaymentWrite(e, existing.GetString("payment_type"))
 		if err != nil {
 			return err
 		}
@@ -445,15 +445,18 @@ type billPaymentWrite struct {
 	FundingAmountCents int64                 `json:"funding_amount_cents"`
 }
 
-func decodeBillPaymentWrite(e *core.RequestEvent) (ledger.BillPaymentInput, bool, error) {
+func decodeBillPaymentWrite(e *core.RequestEvent, existingType string) (ledger.BillPaymentInput, bool, error) {
 	var body billPaymentWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post", "payment_no", "payment_type"); err != nil {
 		return ledger.BillPaymentInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid bill payment."},
 		}}
 	}
 	fields := map[string][]string{}
-	payType := storedBillType(body.PaymentType)
+	payType := existingType
+	if payType == "" {
+		payType = storedBillType(body.PaymentType)
+	}
 	if payType != "vendor" && payType != "employee_reimbursement" {
 		fields["payment_type"] = []string{"The selected payment type is invalid."}
 	}

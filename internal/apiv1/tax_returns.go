@@ -73,9 +73,27 @@ func saveTaxFiling(e *core.RequestEvent, app core.App, tenant *access.Authorized
 		}
 		status = http.StatusOK
 	}
-	var input ledger.FilingInput
-	if err := decodeBody(e, &input, true); err != nil {
+	var payload struct {
+		ledger.FilingInput
+		Adjustments *[]struct {
+			Kind        string       `json:"kind"`
+			AccountID   int64        `json:"account_id"`
+			AmountCents ledger.Cents `json:"amount_cents"`
+			Memo        string       `json:"memo"`
+		} `json:"adjustments"`
+	}
+	if err := decodeDocumentBody(e, &payload, "tax_return_no"); err != nil {
 		return 0, nil, &validationError{map[string][]string{"body": {"Submit one valid tax return."}}}
+	}
+	input := payload.FilingInput
+	if payload.Adjustments != nil {
+		adjustments := make([]ledger.FilingAdjustment, len(*payload.Adjustments))
+		for i, item := range *payload.Adjustments {
+			adjustments[i] = ledger.FilingAdjustment{
+				Kind: item.Kind, AccountID: item.AccountID, AmountCents: item.AmountCents, Memo: item.Memo,
+			}
+		}
+		input.Adjustments = &adjustments
 	}
 	result, err := ledger.NewService(app, policy).SaveTaxFiling(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input)
 	return status, envelope{Data: taxFilingDetails(result)}, taxFilingError(err)

@@ -3,6 +3,7 @@ package apiv1
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,42 @@ func TestTaxReturnPaymentV1DirectionAccountsAndBounds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a.request(http.MethodPost, path, payments.Plaintext, "", body, http.StatusUnprocessableEntity)
 		})
+	}
+	draft := a.save("tax_returns", map[string]any{
+		"public_id": 9, "company": a.company.Id, "tax_return_no": "TR-DRAFT", "tax_agency": agency.Id,
+		"period_start": "2026-06-01", "period_end": "2026-06-30", "status": "prepared",
+	})
+	other := a.createCompany("other")
+	a.save("payment_methods", map[string]any{"public_id": 77, "company": other.Id, "name": "Other wire", "is_active": true})
+	valid := fmt.Sprintf(`{%s,"direction":"outgoing","bank_account_id":1010,"net_amount_cents":250,"post":false`, base)
+	for field, body := range map[string]string{
+		"tax_return_id":         strings.Replace(valid, `"tax_return_id":1`, fmt.Sprintf(`"tax_return_id":%d`, draft.GetInt64("public_id")), 1) + "}",
+		"bank_account_id":       strings.Replace(valid, `"bank_account_id":1010`, `"bank_account_id":6501`, 1) + "}",
+		"payment_method_id":     valid + `,"payment_method_id":77}`,
+		"penalty_cents":         refused["incoming penalty"],
+		"commission_cents":      refused["incoming commission"],
+		"penalty_account_id":    refused["outgoing penalty no account"],
+		"interest_account_id":   refused["outgoing interest no account"],
+		"commission_account_id": valid + `,"commission_cents":5}`,
+	} {
+		assertFieldError(t, a.request(http.MethodPost, path, payments.Plaintext, "", body, http.StatusUnprocessableEntity).Body.Bytes(), field)
+	}
+	missingNet := a.request(http.MethodPost, path, payments.Plaintext, "",
+		fmt.Sprintf(`{%s,"direction":"outgoing","bank_account_id":1010,"post":false}`, base), http.StatusUnprocessableEntity)
+	assertFieldError(t, missingNet.Body.Bytes(), "net_amount_cents")
+	zero := readData[ledger.TaxPayment](t, a.request(http.MethodPost, path, payments.Plaintext, "",
+		fmt.Sprintf(`{%s,"direction":"outgoing","bank_account_id":1010,"net_amount_cents":0,"payment_no":"KEEP","post":false}`, base),
+		http.StatusCreated))
+	otherReturn := a.save("tax_returns", map[string]any{
+		"public_id": 2, "company": a.company.Id, "tax_return_no": "TR-OTHER",
+		"tax_agency": agency.Id, "period_start": "2026-04-01", "period_end": "2026-04-30",
+		"status": "filed", "filed_at": time.Now().UTC(),
+	})
+	updated := readData[ledger.TaxPayment](t, a.request(http.MethodPatch, fmt.Sprintf("%s/%d", path, zero.ID), payments.Plaintext, "",
+		fmt.Sprintf(`{"tax_return_id":%d,"payment_no":"OTHER","post":true,"payment_date":"2026-06-03","direction":"outgoing","bank_account_id":1010,"net_amount_cents":75}`,
+			otherReturn.GetInt64("public_id")), http.StatusOK))
+	if updated.TaxReturnID != zero.TaxReturnID || updated.PaymentNo != "KEEP" || updated.Status != "draft" || updated.Total != 75 {
+		t.Fatalf("draft update changed a create-only field or lost the editable amount: %+v", updated)
 	}
 
 	paid := readData[ledger.TaxPayment](t, a.request(http.MethodPost, path, payments.Plaintext, "",

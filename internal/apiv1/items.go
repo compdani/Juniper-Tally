@@ -536,6 +536,9 @@ func itemOptionalInteger(raw json.RawMessage, label string, min, max int64) (int
 			return 0, false, ""
 		}
 	}
+	if len(text) > 64 || !stockQuantityNumber.MatchString(text) {
+		return 0, false, "The " + label + " field must be an integer."
+	}
 	rat, ok := new(big.Rat).SetString(text)
 	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
 		return 0, false, "The " + label + " field must be an integer."
@@ -550,9 +553,8 @@ func itemOptionalInteger(raw json.RawMessage, label string, min, max int64) (int
 	return value, true, ""
 }
 
-// itemOptionalQuantity accepts Laravel's numeric rule and returns the trimmed
-// canonical quantity. PocketBase stores four decimal places, so a value that
-// would need rounding is rejected instead of silently losing precision.
+// itemOptionalQuantity rounds to the four decimal places in Laravel's stock
+// quantity columns before passing the value to the inventory service.
 func itemOptionalQuantity(raw json.RawMessage, label string) (string, bool, string) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -568,6 +570,9 @@ func itemOptionalQuantity(raw json.RawMessage, label string) (string, bool, stri
 			return "", false, ""
 		}
 	}
+	if len(text) > 64 || !stockQuantityNumber.MatchString(text) {
+		return "", false, "The " + label + " field must be a number."
+	}
 	rat, ok := new(big.Rat).SetString(text)
 	if !ok {
 		return "", false, "The " + label + " field must be a number."
@@ -576,14 +581,8 @@ func itemOptionalQuantity(raw json.RawMessage, label string) (string, bool, stri
 		return "", false, "The " + label + " field must be at least 0."
 	}
 	scaled := new(big.Rat).Mul(rat, big.NewRat(itemQuantityScale, 1))
-	if !scaled.IsInt() {
-		return "", false, "The " + label + " field must have at most 4 decimal places."
-	}
-	if !scaled.Num().IsInt64() {
-		return "", false, "The " + label + " field must not be greater than 999999999999.9999."
-	}
-	micros := scaled.Num().Int64()
-	if micros > itemQuantityMax {
+	micros, err := strconv.ParseInt(scaled.FloatString(0), 10, 64)
+	if err != nil || micros > itemQuantityMax {
 		return "", false, "The " + label + " field must not be greater than 999999999999.9999."
 	}
 	return itemQuantityFromMicros(micros), true, ""
@@ -679,30 +678,10 @@ func itemRelationPublicID(app core.App, collection, id, companyID string) (*int6
 // casts produce. A malformed stored value is returned unchanged so a corrupt
 // row is visible rather than silently rewritten.
 func itemQuantityText(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		raw = "0"
+	if strings.TrimSpace(raw) == "" {
+		return "0.0000"
 	}
-	rat, ok := new(big.Rat).SetString(raw)
-	if !ok {
-		return raw
-	}
-	scaled := new(big.Rat).Mul(rat, big.NewRat(itemQuantityScale, 1))
-	if !scaled.IsInt() {
-		return raw
-	}
-	num := scaled.Num()
-	negative := num.Sign() < 0
-	if negative {
-		num = new(big.Int).Neg(num)
-	}
-	whole, frac := new(big.Int), new(big.Int)
-	whole.QuoRem(num, big.NewInt(itemQuantityScale), frac)
-	text := fmt.Sprintf("%s.%04d", whole.String(), frac.Int64())
-	if negative {
-		text = "-" + text
-	}
-	return text
+	return formatStoredDocumentQuantity(raw)
 }
 
 func deleteItem(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, _ *access.Access) (int, any, error) {

@@ -594,7 +594,7 @@ func decodeJournalSavePayload(e *core.RequestEvent, isCreate bool) (ledger.V1Jou
 		for i, rawLine := range rawLines {
 			prefix := fmt.Sprintf("lines.%d.", i)
 			var lp journalLinePayload
-			if err := json.Unmarshal(rawLine, &lp); err != nil {
+			if err := decodeRequestFields(rawLine, &lp, false); err != nil {
 				addErr(fmt.Sprintf("lines.%d", i), "Each line must be a JSON object.")
 				continue
 			}

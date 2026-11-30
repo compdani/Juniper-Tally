@@ -199,6 +199,9 @@ func storeDeposit(e *core.RequestEvent, app core.App, tenant *access.AuthorizedT
 	if err != nil {
 		return 0, nil, err
 	}
+	if err := validateDepositReferences(app, tenant.Company.Id, &input); err != nil {
+		return 0, nil, err
+	}
 	id, err := ledger.NewService(app, policy).V1CreateDeposit(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 	if err != nil {
 		return 0, nil, mapV1BankingError(err)
@@ -225,6 +228,9 @@ func updateDeposit(e *core.RequestEvent, app core.App, tenant *access.Authorized
 	err = editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceDeposits, existing.Id, func() error {
 		input, err := decodeDepositSave(e, false)
 		if err != nil {
+			return err
+		}
+		if err := validateDepositReferences(app, tenant.Company.Id, &input); err != nil {
 			return err
 		}
 		input.DepositID = id
@@ -451,6 +457,30 @@ func decodeDepositSave(e *core.RequestEvent, create bool) (ledger.V1DepositSaveI
 	return out, nil
 }
 
+func validateDepositReferences(app core.App, company string, input *ledger.V1DepositSaveInput) error {
+	refs := make([]documentReference, 0, len(input.Lines)*3)
+	for i, line := range input.Lines {
+		prefix := fmt.Sprintf("lines.%d.", i)
+		refs = append(refs,
+			documentReference{prefix + "customer_receipt_id", ledger.CollectionCustomerReceipts, "deleted_at = ''", line.CustomerReceiptID},
+			documentReference{prefix + "account_id", ledger.CollectionAccounts, "deleted_at = ''", line.AccountID},
+			documentReference{prefix + "contact_id", ledger.CollectionContacts, "deleted_at = ''", line.ContactID},
+		)
+	}
+	if err := validateDocumentReferences(app, company, nil, refs...); err != nil {
+		return err
+	}
+	for i := range input.Lines {
+		if input.Lines[i].CustomerReceiptID != 0 {
+			// SaveDeposit validates optional IDs, then stores a receipt line
+			// without the manual account or contact.
+			input.Lines[i].AccountID = 0
+			input.Lines[i].ContactID = 0
+		}
+	}
+	return nil
+}
+
 func decodeDepositLines(raw json.RawMessage, add func(string, string)) []ledger.V1DepositLineInput {
 	var rawLines []json.RawMessage
 	if len(raw) == 0 || string(raw) == "null" {
@@ -473,7 +503,7 @@ func decodeDepositLines(raw json.RawMessage, add func(string, string)) []ledger.
 	for i, rawLine := range rawLines {
 		prefix := fmt.Sprintf("lines.%d", i)
 		var lp depositLinePayload
-		if err := json.Unmarshal(rawLine, &lp); err != nil {
+		if err := decodeRequestFields(rawLine, &lp, false); err != nil {
 			add(prefix, "Each line must be a JSON object.")
 			continue
 		}

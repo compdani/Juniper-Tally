@@ -59,6 +59,18 @@ func companyProfile(_ context.Context, _ core.App, tenant *access.AuthorizedTena
 	if number := value("charity_registration_number"); number != "" {
 		out = append(out, "  Charity registration number: "+number)
 	}
+	switch value("organization_type") {
+	case "club", "non_profit", "charity":
+		label := "Deferral (default)"
+		switch value("contribution_method") {
+		case "deferral":
+			label = "Deferral method"
+		case "restricted_fund":
+			label = "Restricted fund method"
+		}
+		out = append(out, "  Contribution method: "+label)
+	}
+	out = append(out, "  CRA filing: none (non-Canadian, or an organization type with no CRA return).")
 	var enabled []string
 	for _, feature := range []string{"employees", "payroll", "inventory", "fixed_assets", "estimates", "sales_orders", "purchase_orders",
 		"recurring_invoices", "recurring_bills", "classes", "locations", "funds", "budgets", "membership", "fundraising"} {

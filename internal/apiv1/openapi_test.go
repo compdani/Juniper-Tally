@@ -161,6 +161,11 @@ func TestOpenAPIServesOnlyMountedV1Operations(t *testing.T) {
 	if info["title"] != "LineLedger REST API" {
 		t.Fatalf("info.title = %v, want LineLedger REST API", info["title"])
 	}
+	description, _ := info["description"].(string)
+	if !strings.Contains(description, "require explicit") || !strings.Contains(description, "Retry-After") ||
+		strings.Contains(description, "no scopes has full access") || strings.Contains(description, "X-RateLimit-") {
+		t.Fatalf("info.description advertises an incorrect key or rate-limit contract: %s", description)
+	}
 
 	servers, _ := spec["servers"].([]any)
 	if len(servers) != 1 {

@@ -55,6 +55,10 @@ func TestChequesV1LifecycleTaxAndControls(t *testing.T) {
 	a.request(http.MethodPost, chequesURL, bankingWrite.Plaintext, "",
 		`{"bank_account_id":201,"cheque_no":"1000","cheque_date":"2026-05-20","lines":[{"account_id":210,"amount_cents":100}]}`,
 		http.StatusUnprocessableEntity)
+	invalidAddress := a.request(http.MethodPost, chequesURL, bankingWrite.Plaintext, "",
+		`{"post":false,"bank_account_id":201,"cheque_no":"1000","cheque_date":"2026-05-20","payee_contact_id":401,"payee_address":null,"lines":[{"account_id":210,"amount_cents":100}]}`,
+		http.StatusUnprocessableEntity)
+	assertFieldError(t, invalidAddress.Body.Bytes(), "payee_address")
 
 	created := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, bankingWrite.Plaintext, "", chequeBody("1001", 210, 7500, true), http.StatusCreated))
 	if created.Status != "posted" || created.AmountCents != 7500 || created.JournalEntryID == nil || created.PayeeName != "Hydro One" {
@@ -69,9 +73,9 @@ func TestChequesV1LifecycleTaxAndControls(t *testing.T) {
 	}
 
 	draft := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, chequesWrite.Plaintext, "",
-		`{"post":false,"bank_account_id":201,"cheque_no":"1002","cheque_date":"2026-05-21","payee_name":"Draft Payee","lines":[{"account_id":210,"amount_cents":9900}]}`,
+		`{"post":false,"bank_account_id":201,"cheque_no":"1002","cheque_date":"2026-05-21","payee_name":"Draft Payee","lines":[{"account_id":210,"amount_cents":9900,"CONTACT_ID":401}]}`,
 		http.StatusCreated))
-	if draft.Status != "draft" || draft.JournalEntryID != nil {
+	if draft.Status != "draft" || draft.JournalEntryID != nil || draft.Lines[0].ContactID != nil {
 		t.Fatalf("draft = %+v", draft)
 	}
 	updated := readData[chequeResource](t, a.request(http.MethodPatch, chequesURL+"/"+itoa(draft.ID), chequesWrite.Plaintext, "",

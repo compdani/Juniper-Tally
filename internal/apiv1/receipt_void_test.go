@@ -129,10 +129,22 @@ func TestDocumentValidationErrorsAreKeyedLikeLaravel(t *testing.T) {
 		`{"contact_id":`+itoa(contactID)+`,"invoice_date":"2026-05-01","due_date":"2026-05-31","lines":[{"account_id":4000,"quantity":"1","unit_price_cents":1000},{"account_id":4000,"quantity":"1","unit_price_cents":-1500}]}`,
 		http.StatusUnprocessableEntity)
 	assertFieldError(t, credit.Body.Bytes(), "lines")
+	applicationBody := func(invoiceID int64, post bool) string {
+		flag := "false"
+		if post {
+			flag = "true"
+		}
+		return `{"post":` + flag + `,"contact_id":` + itoa(contactID) + `,"receipt_date":"2026-05-02","deposit_to_account_id":1000,"amount_cents":30000,"applications":[{"invoice_id":` + itoa(invoiceID) + `,"amount_cents":25000}]}`
+	}
+	draftApplication := a.request(http.MethodPost, "/api/v1/receipts", receipts.Plaintext, "", applicationBody(draft.ID, false), http.StatusUnprocessableEntity)
+	assertFieldError(t, draftApplication.Body.Bytes(), "applications.0.invoice_id")
 
 	overpay := readData[receiptResource](t, a.request(http.MethodPost, "/api/v1/receipts", receipts.Plaintext, "",
 		`{"post":true,"contact_id":`+itoa(contactID)+`,"receipt_no":"RCPT-TAKEN","receipt_date":"2026-05-02","deposit_to_account_id":`+itoa(int64(bank.GetInt("public_id")))+`,"amount_cents":30000,"applications":[{"invoice_id":`+itoa(invoice.ID)+`,"amount_cents":25000}]}`,
 		http.StatusCreated))
+	paidApplication := a.request(http.MethodPost, "/api/v1/receipts", receipts.Plaintext, "", applicationBody(invoice.ID, false), http.StatusUnprocessableEntity)
+	assertFieldError(t, paidApplication.Body.Bytes(), "applications.0.invoice_id")
+	a.request(http.MethodPatch, "/api/v1/receipts/"+itoa(overpay.ID), receipts.Plaintext, "", applicationBody(invoice.ID, false), http.StatusOK)
 	refundURL := "/api/v1/invoices/" + itoa(invoice.ID) + "/refund"
 	refund := func(extra string) string {
 		return `{"refunded_receipt_id":` + itoa(overpay.ID) + `,"refund_date":"2026-05-03","deposit_to_account_id":` + itoa(int64(undeposited.GetInt("public_id"))) + `,` + extra + `}`

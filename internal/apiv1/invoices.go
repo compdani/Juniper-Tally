@@ -3,6 +3,7 @@ package apiv1
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -235,6 +236,13 @@ func storeInvoice(e *core.RequestEvent, app core.App, tenant *access.AuthorizedT
 	if err != nil {
 		return 0, nil, err
 	}
+	if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+		documentReference{"contact_id", ledger.CollectionContacts, "deleted_at = '' && is_customer = true", input.ContactID},
+		documentReference{"sales_rep_id", ledger.CollectionContacts, "deleted_at = '' && is_employee = true", input.SalesRepID},
+		documentReference{"terms_id", "payment_terms", "", input.TermsID},
+		documentReference{"form_style_id", ledger.CollectionFormStyles, "", int64Value(input.FormStyleID)}); err != nil {
+		return 0, nil, err
+	}
 	// Laravel's ApiController::posting runs create-then-post in one
 	// transaction, so a post that fails (locked period, missing control
 	// account, ...) also rolls back the document it just saved.
@@ -275,6 +283,13 @@ func updateInvoice(e *core.RequestEvent, app core.App, tenant *access.Authorized
 	err = guardInvoiceWrite(app, tenant.Company.Id, existing.Id, func() error {
 		input, _, err := decodeInvoiceWrite(e, false)
 		if err != nil {
+			return err
+		}
+		if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+			documentReference{"contact_id", ledger.CollectionContacts, "deleted_at = '' && is_customer = true", input.ContactID},
+			documentReference{"sales_rep_id", ledger.CollectionContacts, "deleted_at = '' && is_employee = true", input.SalesRepID},
+			documentReference{"terms_id", "payment_terms", "", input.TermsID},
+			documentReference{"form_style_id", ledger.CollectionFormStyles, "", int64Value(input.FormStyleID)}); err != nil {
 			return err
 		}
 		input.ID = id
@@ -444,7 +459,7 @@ func loadInvoiceLines(ctx context.Context, app core.App, companyID string, invoi
 	}
 	for _, row := range rows {
 		grouped[row.InvoiceRecordID] = append(grouped[row.InvoiceRecordID], invoiceLineResource{
-			ID: row.ID, Description: row.Description, Quantity: row.Quantity,
+			ID: row.ID, Description: row.Description, Quantity: formatStoredDocumentQuantity(row.Quantity),
 			UnitPriceCents: row.UnitPriceCents, AccountID: row.AccountID,
 			ItemID: row.ItemID, TaxCodeID: row.TaxCodeID, SecondaryTaxCodeID: row.SecondaryTaxCodeID,
 			LineSubtotalCents: row.LineSubtotalCents, LineTaxCents: row.LineTaxCents,
@@ -469,18 +484,18 @@ type invoiceWrite struct {
 }
 
 type invoiceLineWrite struct {
-	Description        string `json:"description"`
-	Quantity           string `json:"quantity"`
-	UnitPriceCents     int64  `json:"unit_price_cents"`
-	AccountID          int64  `json:"account_id"`
-	ItemID             *int64 `json:"item_id"`
-	TaxCodeID          *int64 `json:"tax_code_id"`
-	SecondaryTaxCodeID *int64 `json:"secondary_tax_code_id"`
+	Description        string          `json:"description"`
+	Quantity           json.RawMessage `json:"quantity"`
+	UnitPriceCents     json.RawMessage `json:"unit_price_cents"`
+	AccountID          int64           `json:"account_id"`
+	ItemID             *int64          `json:"item_id"`
+	TaxCodeID          *int64          `json:"tax_code_id"`
+	SecondaryTaxCodeID *int64          `json:"secondary_tax_code_id"`
 }
 
 func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInput, bool, error) {
 	var body invoiceWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post", "invoice_no"); err != nil {
 		return ledger.InvoiceInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid invoice."},
 		}}
@@ -489,11 +504,17 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 	if body.ContactID < 1 {
 		fields["contact_id"] = []string{"The contact id field is required."}
 	}
-	if strings.TrimSpace(body.InvoiceDate) == "" {
-		fields["invoice_date"] = []string{"The invoice date field is required."}
+	body.InvoiceDate = validateDocumentDate(body.InvoiceDate, "invoice_date", true, fields)
+	body.DueDate = validateDocumentDate(body.DueDate, "due_date", false, fields)
+	if body.InvoiceDate != "" && body.DueDate != "" && body.DueDate < body.InvoiceDate {
+		fields["due_date"] = []string{"The due date field must be a date after or equal to invoice date."}
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(body.InvoiceNo)) > 50 {
 		fields["invoice_no"] = []string{"The invoice no field must not be greater than 50 characters."}
+	}
+	if body.CustomerPO == nil {
+		empty := ""
+		body.CustomerPO = &empty
 	}
 	if body.CustomerPO != nil && utf8.RuneCountInString(strings.TrimSpace(*body.CustomerPO)) > 100 {
 		fields["customer_po"] = []string{"The customer po field must not be greater than 100 characters."}
@@ -518,26 +539,19 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 		itemID := int64Value(line.ItemID)
 		taxID := int64Value(line.TaxCodeID)
 		secondaryID := int64Value(line.SecondaryTaxCodeID)
-		if line.AccountID < 1 && itemID == 0 {
-			fields[prefix+".account_id"] = []string{"The account id field is required."}
+		if line.AccountID < 1 {
+			fields[prefix+".account_id"] = []string{"The " + prefix + ".account_id field is required."}
 		}
-		if strings.TrimSpace(line.Quantity) == "" {
-			fields[prefix+".quantity"] = []string{"The quantity field is required."}
-		}
+		quantity := positiveDocumentQuantity(line.Quantity, prefix+".quantity", fields)
 		// Laravel allows a negative invoice line (a discount posted to a
 		// contra-revenue account) but keeps the same numeric bounds.
-		if line.UnitPriceCents < -999999999999 {
-			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must be at least -999999999999."}
-		}
-		if line.UnitPriceCents > 999999999999 {
-			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must not be greater than 999999999999."}
-		}
+		price := documentLinePrice(line.UnitPriceCents, prefix, -999999999999, fields)
 		if utf8.RuneCountInString(line.Description) > 1000 {
 			fields[prefix+".description"] = []string{"The description field must not be greater than 1000 characters."}
 		}
 		lines = append(lines, ledger.DocumentLineInput{
 			AccountID: line.AccountID, Description: line.Description,
-			Quantity: line.Quantity, UnitPriceCents: ledger.Cents(line.UnitPriceCents),
+			Quantity: quantity, UnitPriceCents: price, UseExplicitPrice: true,
 			ItemID: itemID, TaxCodeID: taxID, SecondaryTaxCodeID: secondaryID,
 		})
 	}
@@ -578,7 +592,7 @@ func refundInvoice(e *core.RequestEvent, app core.App, tenant *access.Authorized
 		Reference          string `json:"reference"`
 		Memo               string `json:"memo"`
 	}
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeBody(e, &body, false); err != nil {
 		return 0, nil, &validationError{map[string][]string{"body": {"Submit one valid refund."}}}
 	}
 	fields := map[string][]string{}

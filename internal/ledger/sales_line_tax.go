@@ -37,7 +37,7 @@ func prepareSalesLines(txApp core.App, companyID string, inputs []DocumentLineIn
 	for i := range prepared {
 		ln := &prepared[i]
 		extra := &extras[i]
-		hadPrice := ln.UnitPriceCents != 0
+		hadPrice := ln.UseExplicitPrice || ln.UnitPriceCents != 0
 		hadTax := ln.TaxCodeID != 0 || ln.SecondaryTaxCodeID != 0
 		if ln.ItemID != 0 {
 			item, err := findCompanyItem(txApp, companyID, ln.ItemID)

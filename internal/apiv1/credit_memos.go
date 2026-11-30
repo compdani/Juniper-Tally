@@ -205,6 +205,11 @@ func storeCreditMemo(e *core.RequestEvent, app core.App, tenant *access.Authoriz
 	if err != nil {
 		return 0, nil, err
 	}
+	if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+		documentReference{"contact_id", ledger.CollectionContacts, "deleted_at = '' && is_customer = true", input.ContactID},
+		documentReference{"sales_rep_id", ledger.CollectionContacts, "deleted_at = '' && is_employee = true", input.SalesRepID}); err != nil {
+		return 0, nil, err
+	}
 	// Laravel's ApiController::posting runs create-then-post in one
 	// transaction, so a post that fails (locked period, missing control
 	// account, ...) also rolls back the document it just saved.
@@ -245,6 +250,11 @@ func updateCreditMemo(e *core.RequestEvent, app core.App, tenant *access.Authori
 	err = editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceCreditMemos, existing.Id, func() error {
 		input, _, err := decodeCreditMemoWrite(e, false)
 		if err != nil {
+			return err
+		}
+		if err := validateDocumentReferences(app, tenant.Company.Id, input.Lines,
+			documentReference{"contact_id", ledger.CollectionContacts, "deleted_at = '' && is_customer = true", input.ContactID},
+			documentReference{"sales_rep_id", ledger.CollectionContacts, "deleted_at = '' && is_employee = true", input.SalesRepID}); err != nil {
 			return err
 		}
 		input.ID = id
@@ -421,7 +431,7 @@ type creditMemoWrite struct {
 type creditMemoLineWrite struct {
 	Description        string          `json:"description"`
 	Quantity           json.RawMessage `json:"quantity"`
-	UnitPriceCents     int64           `json:"unit_price_cents"`
+	UnitPriceCents     json.RawMessage `json:"unit_price_cents"`
 	AccountID          int64           `json:"account_id"`
 	ItemID             *int64          `json:"item_id"`
 	TaxCodeID          *int64          `json:"tax_code_id"`
@@ -430,7 +440,7 @@ type creditMemoLineWrite struct {
 
 func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMemoInput, bool, error) {
 	var body creditMemoWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post", "credit_memo_no"); err != nil {
 		return ledger.CreditMemoInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid credit memo."},
 		}}
@@ -439,9 +449,7 @@ func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMe
 	if body.ContactID < 1 {
 		fields["contact_id"] = []string{"The contact id field is required."}
 	}
-	if strings.TrimSpace(body.CreditMemoDate) == "" {
-		fields["credit_memo_date"] = []string{"The credit memo date field is required."}
-	}
+	body.CreditMemoDate = validateDocumentDate(body.CreditMemoDate, "credit_memo_date", true, fields)
 	if utf8.RuneCountInString(strings.TrimSpace(body.CreditMemoNo)) > 50 {
 		fields["credit_memo_no"] = []string{"The credit memo no field must not be greater than 50 characters."}
 	}
@@ -460,8 +468,8 @@ func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMe
 		itemID := int64Value(line.ItemID)
 		taxID := int64Value(line.TaxCodeID)
 		secondaryID := int64Value(line.SecondaryTaxCodeID)
-		if line.AccountID < 1 && itemID == 0 {
-			fields[prefix+".account_id"] = []string{"The account id field is required."}
+		if line.AccountID < 1 {
+			fields[prefix+".account_id"] = []string{"The " + prefix + ".account_id field is required."}
 			lineFieldError = true
 		}
 		qtyText, qtyOK := creditMemoQuantityText(line.Quantity)
@@ -478,10 +486,8 @@ func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMe
 				canonical = ""
 			}
 		}
-		if line.UnitPriceCents < 0 {
-			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must be at least 0."}
-			lineFieldError = true
-		}
+		price := documentLinePrice(line.UnitPriceCents, prefix, 0, fields)
+		lineFieldError = lineFieldError || len(fields[prefix+".unit_price_cents"]) > 0
 		if utf8.RuneCountInString(line.Description) > 1000 {
 			fields[prefix+".description"] = []string{"The description field must not be greater than 1000 characters."}
 			lineFieldError = true
@@ -491,13 +497,13 @@ func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMe
 		}
 		lines = append(lines, ledger.DocumentLineInput{
 			AccountID: line.AccountID, Description: line.Description,
-			Quantity: canonical, UnitPriceCents: ledger.Cents(line.UnitPriceCents),
+			Quantity: canonical, UnitPriceCents: price, UseExplicitPrice: true,
 			ItemID: itemID, TaxCodeID: taxID, SecondaryTaxCodeID: secondaryID,
 		})
 	}
 	// A malformed line already has a precise field error. The pre-tax subtotal
 	// guard matches InvoiceLineRules and runs only when every line parsed.
-	if !lineFieldError && !creditMemoLineAwaitsItemPrice(lines) {
+	if !lineFieldError {
 		subtotal, err := ledger.CreditMemoPreTaxSubtotalCents(lines)
 		if err != nil || subtotal <= 0 {
 			fields["lines"] = []string{ledger.ErrCreditMemoTotal.Error()}
@@ -563,7 +569,7 @@ func refundCreditMemo(e *core.RequestEvent, app core.App, tenant *access.Authori
 		Reference          string `json:"reference"`
 		Memo               string `json:"memo"`
 	}
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeBody(e, &body, false); err != nil {
 		return 0, nil, &validationError{map[string][]string{"body": {"Submit one valid refund."}}}
 	}
 	fields := map[string][]string{}

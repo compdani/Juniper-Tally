@@ -369,7 +369,7 @@ type transferWrite struct {
 
 func decodeTransferWrite(e *core.RequestEvent) (ledger.TransferInput, bool, error) {
 	var body transferWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeDocumentBody(e, &body, "post"); err != nil {
 		return ledger.TransferInput{}, false, &validationError{map[string][]string{
 			"body": {"Submit one valid transfer."},
 		}}

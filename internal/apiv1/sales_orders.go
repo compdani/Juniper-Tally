@@ -449,13 +449,13 @@ func loadSalesOrderLines(ctx context.Context, app core.App, companyID string, or
 }
 
 type salesOrderLineWrite struct {
-	Description        string `json:"description"`
-	Quantity           string `json:"quantity"`
-	UnitPriceCents     int64  `json:"unit_price_cents"`
-	AccountID          int64  `json:"account_id"`
-	ItemID             *int64 `json:"item_id"`
-	TaxCodeID          *int64 `json:"tax_code_id"`
-	SecondaryTaxCodeID *int64 `json:"secondary_tax_code_id"`
+	Description        string          `json:"description"`
+	Quantity           json.RawMessage `json:"quantity"`
+	UnitPriceCents     json.RawMessage `json:"unit_price_cents"`
+	AccountID          int64           `json:"account_id"`
+	ItemID             *int64          `json:"item_id"`
+	TaxCodeID          *int64          `json:"tax_code_id"`
+	SecondaryTaxCodeID *int64          `json:"secondary_tax_code_id"`
 }
 
 type salesOrderWrite struct {
@@ -470,7 +470,7 @@ type salesOrderWrite struct {
 
 func decodeSalesOrderWrite(e *core.RequestEvent) (ledger.SalesOrderInput, error) {
 	var body salesOrderWrite
-	if err := decodeBody(e, &body, true); err != nil {
+	if err := decodeBody(e, &body, false); err != nil {
 		return ledger.SalesOrderInput{}, &validationError{map[string][]string{
 			"body": {"Submit one valid sales order."},
 		}}
@@ -479,8 +479,10 @@ func decodeSalesOrderWrite(e *core.RequestEvent) (ledger.SalesOrderInput, error)
 	if body.ContactID < 1 {
 		fields["contact_id"] = []string{"The contact id field is required."}
 	}
-	if strings.TrimSpace(body.OrderDate) == "" {
-		fields["order_date"] = []string{"The order date field is required."}
+	body.OrderDate = validateDocumentDate(body.OrderDate, "order_date", true, fields)
+	body.ExpectedDate = validateDocumentDate(body.ExpectedDate, "expected_date", false, fields)
+	if body.OrderDate != "" && body.ExpectedDate != "" && body.ExpectedDate < body.OrderDate {
+		fields["expected_date"] = []string{"The expected date field must be a date after or equal to order date."}
 	}
 	var termsID int64
 	if body.TermsID != nil {
@@ -498,12 +500,8 @@ func decodeSalesOrderWrite(e *core.RequestEvent) (ledger.SalesOrderInput, error)
 		if line.AccountID < 1 {
 			fields[prefix+".account_id"] = []string{"The account id field is required."}
 		}
-		if strings.TrimSpace(line.Quantity) == "" {
-			fields[prefix+".quantity"] = []string{"The quantity field is required."}
-		}
-		if line.UnitPriceCents < 0 {
-			fields[prefix+".unit_price_cents"] = []string{"The unit price cents field must be at least 0."}
-		}
+		quantity := positiveDocumentQuantity(line.Quantity, prefix+".quantity", fields)
+		price := documentLinePrice(line.UnitPriceCents, prefix, 0, fields)
 		if utf8.RuneCountInString(line.Description) > 1000 {
 			fields[prefix+".description"] = []string{"The description field must not be greater than 1000 characters."}
 		}
@@ -519,7 +517,7 @@ func decodeSalesOrderWrite(e *core.RequestEvent) (ledger.SalesOrderInput, error)
 		}
 		lines = append(lines, ledger.SalesOrderLineInput{
 			AccountID: line.AccountID, Description: line.Description,
-			Quantity: line.Quantity, UnitPriceCents: ledger.Cents(line.UnitPriceCents),
+			Quantity: quantity, UnitPriceCents: price,
 			ItemID: itemID, TaxCodeID: taxID, SecondaryTaxCodeID: secondaryID,
 		})
 	}
@@ -540,7 +538,7 @@ func decodeFulfillment(e *core.RequestEvent) ([]ledger.SalesOrderFulfillment, er
 	var body struct {
 		Lines map[string]json.RawMessage `json:"lines"`
 	}
-	if err := decodeBody(e, &body, true); err != nil || len(body.Lines) == 0 {
+	if err := decodeBody(e, &body, false); err != nil || len(body.Lines) == 0 {
 		return nil, &validationError{map[string][]string{
 			"lines": {"The lines field is required."},
 		}}
