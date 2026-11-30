@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { navigationUpdatedEvent } from '@/workspace/api'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   settingsApi,
   SettingsApiError,
@@ -64,6 +65,7 @@ async function save(): Promise<void> {
   saved.value = ''
   try {
     apply(await api.saveNavigation(hiddenKeys(), false, settings.value?.company?.id))
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
     saved.value = t('settingsSidebarSaved')
   } catch (err) {
     error.value = err instanceof SettingsApiError && Object.keys(err.fields).length
@@ -80,6 +82,7 @@ async function reset(): Promise<void> {
   saved.value = ''
   try {
     apply(await api.saveNavigation([], true, settings.value?.company?.id))
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
     saved.value = t('settingsSidebarReset')
   } catch {
     error.value = t('settingsSaveFailed')
@@ -91,7 +94,8 @@ async function reset(): Promise<void> {
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <h1 class="text-2xl font-semibold">{{ t('settingsNavigation') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsNavigationIntro') }}</p>
 
@@ -146,5 +150,6 @@ async function reset(): Promise<void> {
         </button>
       </div>
     </form>
+    </SettingsLayout>
   </AppShell>
 </template>

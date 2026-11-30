@@ -6,7 +6,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   payrollSettingsApi,
   PayrollSettingsError,
@@ -125,8 +125,9 @@ onMounted(load)
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="mx-auto max-w-2xl">
-      <SettingsNav />
+
       <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
       <h1 class="mt-1 text-2xl font-semibold">{{ t('payrollSettingsTitle') }}</h1>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('payrollSettingsIntro') }}</p>
@@ -212,5 +213,6 @@ onMounted(load)
         </button>
       </form>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

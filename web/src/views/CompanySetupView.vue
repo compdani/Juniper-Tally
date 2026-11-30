@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { cachedMe } from '@/auth/session'
-import AppShell from '@/components/AppShell.vue'
+import OnboardingLayout from '@/components/OnboardingLayout.vue'
 import Notice from '@/components/Notice.vue'
 import {
   companyApi,
@@ -403,7 +403,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AppShell>
+  <OnboardingLayout>
     <div class="mx-auto max-w-3xl">
       <h1 class="text-2xl font-semibold">{{ t('companySetupTitle') }}</h1>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('companySetupIntro') }}</p>
@@ -673,5 +673,5 @@ onMounted(async () => {
         </div>
       </form>
     </div>
-  </AppShell>
+  </OnboardingLayout>
 </template>

@@ -83,11 +83,26 @@ func TestSupportTicketLifecycleOwnershipAndNotifications(t *testing.T) {
 		t.Fatal("admin reply did not queue an owner notification")
 	}
 
+	const navigation = "/api/lineledger/companies/acme/navigation"
+	workspace := func(token string) struct {
+		SupportUnread int `json:"support_unread"`
+	} {
+		return decode[struct {
+			SupportUnread int `json:"support_unread"`
+		}](t, env.expect(http.MethodGet, navigation, "", token, http.StatusOK))
+	}
+	if own, foreign := workspace(env.ownerTk).SupportUnread, workspace(otherTk).SupportUnread; own != 1 || foreign != 0 {
+		t.Fatalf("workspace unread count: owner = %d, other member = %d", own, foreign)
+	}
+
 	// The owner opening the ticket clears the unread badge.
 	payload = env.expect(http.MethodGet, "/api/lineledger/support/"+ticket.ID, "", env.ownerTk, http.StatusOK)
 	thread = decode[threadJSON](t, payload)
 	if thread.Ticket.Unread != 0 {
 		t.Fatalf("owner unread after opening = %d", thread.Ticket.Unread)
+	}
+	if got := workspace(env.ownerTk).SupportUnread; got != 0 {
+		t.Fatalf("workspace unread after opening = %d", got)
 	}
 
 	// The owner's reply reopens it and notifies admins again.
@@ -150,6 +165,10 @@ func TestSupportDeskClosedForStaffButAdminCanStillRead(t *testing.T) {
 	})
 	env.expect(http.MethodGet, "/api/lineledger/support", "", env.ownerTk, http.StatusNotFound)
 	env.expect(http.MethodGet, "/api/lineledger/support/"+ticket.Id, "", env.ownerTk, http.StatusNotFound)
+	nav := env.expect(http.MethodGet, "/api/lineledger/companies/acme/navigation", "", env.ownerTk, http.StatusOK)
+	if !strings.Contains(string(nav), `"support_enabled":false`) {
+		t.Fatalf("navigation advertises disabled support: %s", nav)
+	}
 	env.expect(http.MethodGet, "/api/lineledger/admin/support/"+ticket.Id, "", env.adminTk, http.StatusOK)
 }
 

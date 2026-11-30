@@ -17,6 +17,7 @@ import { rememberMe, signOut, validateSession } from '@/auth/session'
 import { tokenAcceptable } from '@/auth/session-store'
 import type { AuthFailure, Me } from '@/auth/types'
 import AuthLayout from '@/components/AuthLayout.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import Notice from '@/components/Notice.vue'
 import { formatRemaining } from '@/format'
 import { failureMessageKey } from '@/i18n/failure'
@@ -455,14 +456,16 @@ onBeforeUnmount(() => {
 
   <div v-else class="min-h-screen bg-background text-foreground">
     <a class="skip-link" href="#main">{{ t('skip') }}</a>
-    <header class="border-b border-sidebar-border bg-sidebar">
-      <div class="mx-auto flex max-w-3xl flex-wrap items-center gap-4 px-4 py-3">
-        <p class="text-lg font-semibold text-primary">{{ t('appName') }}</p>
-        <p class="flex-1 text-sm">{{ title }}</p>
-        <button type="button" class="text-sm underline-offset-2 hover:underline" @click="onSignOut">{{ t('signOut') }}</button>
+    <header class="border-b border-border bg-card">
+      <div class="mx-auto flex max-w-4xl items-center gap-3 px-4 py-4 sm:px-6">
+        <RouterLink :to="portalPath(audience, slug) ?? '/'" class="min-w-0 flex-1 truncate text-lg font-semibold">
+          {{ requested?.name || title }}
+        </RouterLink>
+        <span v-if="me?.name" class="hidden text-sm text-muted-foreground sm:inline">{{ me.name }}</span>
+        <button type="button" class="ui-button ui-button-sm ui-button-ghost shrink-0" @click="onSignOut"><UiIcon name="arrow-right-start-on-rectangle" />{{ t('signOut') }}</button>
       </div>
     </header>
-    <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
+    <main id="main" tabindex="-1" class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <div v-if="mode === 'switch'" class="flex max-w-xl flex-col gap-4">
         <h1 class="text-2xl font-semibold">{{ t('switchTitle') }}</h1>
         <p>{{ t('switchBody', { active: activeCompany?.name ?? activeSlug, requested: requested?.name ?? slug }) }}</p>

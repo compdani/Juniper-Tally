@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import { CompanyApiError } from '@/companies/api'
 import {
@@ -183,6 +184,7 @@ onMounted(() => {
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="mx-auto max-w-2xl">
       <h1 class="text-2xl font-semibold">{{ t('invoiceSettingsTitle') }}</h1>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('invoiceSettingsIntro') }}</p>
@@ -327,5 +329,6 @@ onMounted(() => {
       </form>
       <p v-else-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</p>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

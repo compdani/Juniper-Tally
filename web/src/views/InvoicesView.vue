@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { documentStatusLabel } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
@@ -882,6 +883,7 @@ async function submitRefund(): Promise<void> {
         </h1>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <RouterLink v-if="listing" :to="`/${slug}/reminders`" data-testid="reminders-link" class="ui-button ui-button-ghost"><UiIcon name="bell-alert" />Reminders</RouterLink>
         <RouterLink v-if="listing" :to="{ name: 'sales-invoices-create', params }" data-testid="new-invoice" :class="primary">
           New invoice
         </RouterLink>

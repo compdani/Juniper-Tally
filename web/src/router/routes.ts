@@ -68,7 +68,6 @@ import RecurringDocumentsView from '@/views/RecurringDocumentsView.vue'
 import RecurringJournalsView from '@/views/RecurringJournalsView.vue'
 import ReimbursementsView from '@/views/ReimbursementsView.vue'
 import SessionErrorView from '@/views/SessionErrorView.vue'
-import StaffHomeView from '@/views/StaffHomeView.vue'
 import StaffLoginView from '@/views/StaffLoginView.vue'
 import TaxReturnsView from '@/views/TaxReturnsView.vue'
 import VendorCreditsView from '@/views/VendorCreditsView.vue'
@@ -364,7 +363,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/:company/dashboard',
     name: 'staff-home',
-    component: StaffHomeView,
+    component: () => import('@/views/StaffHomeView.vue'),
     meta: { audience: 'staff', title: 'dashboard' },
   },
   {

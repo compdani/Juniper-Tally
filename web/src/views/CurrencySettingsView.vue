@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import { todayDateString } from '@/accounting/api'
 import {
@@ -198,6 +199,7 @@ watch(slug, () => {
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <p class="text-sm text-muted-foreground">
       <RouterLink :to="`/${slug}/dashboard`" class="text-primary underline-offset-2 hover:underline">{{ company?.name ?? t('dashboard') }}</RouterLink>
     </p>
@@ -350,5 +352,6 @@ watch(slug, () => {
 
       <p class="text-xs text-muted-foreground" data-testid="currency-gaps">{{ t('currenciesGaps') }}</p>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

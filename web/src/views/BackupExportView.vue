@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import { BackupError, backups, type BackupOperation } from '@/backups/api'
 
 const route = useRoute()
@@ -64,7 +64,8 @@ onUnmounted(() => { generation++; clearTimeout(poll) })
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-semibold">Backup &amp; Export</h1>
       <button v-if="ready" type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
@@ -91,5 +92,6 @@ onUnmounted(() => { generation++; clearTimeout(poll) })
         </div>
       </li>
     </ul>
+    </SettingsLayout>
   </AppShell>
 </template>

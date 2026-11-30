@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import AppShell from '@/components/AppShell.vue'
+import OnboardingLayout from '@/components/OnboardingLayout.vue'
 import { backups, type BackupOperation } from '@/backups/api'
 
 const router = useRouter()
@@ -71,7 +71,7 @@ onUnmounted(() => { disposed = true; clearTimeout(poll) })
 </script>
 
 <template>
-  <AppShell>
+  <OnboardingLayout>
     <div class="mx-auto max-w-2xl space-y-5">
       <h1 class="text-2xl font-semibold">Restore from backup</h1>
       <p class="text-sm text-muted-foreground">Upload a signed PocketBase company backup to create a new company. You will be its owner.</p>
@@ -104,5 +104,5 @@ onUnmounted(() => { disposed = true; clearTimeout(poll) })
         </li>
       </ul>
     </div>
-  </AppShell>
+  </OnboardingLayout>
 </template>

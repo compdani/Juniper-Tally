@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import { editLocks, type EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -174,7 +174,8 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('otherNamesTitle') }}</h1>
@@ -267,5 +268,6 @@ onMounted(load)
         </tbody>
       </table>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

@@ -2,12 +2,15 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { formatCents } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import DashboardTips from '@/components/DashboardTips.vue'
+import UiChartPanel from '@/components/ui/UiChartPanel.vue'
+import UiEmptyState from '@/components/ui/UiEmptyState.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import { insightsApi, type InsightsApi, type TodayInsight } from '@/insights/api'
 import {
   workspaceApi,
@@ -34,6 +37,7 @@ const loading = ref(true)
 const loadError = ref('')
 const bannerDismissing = ref(false)
 const bannerError = ref('')
+let loadGeneration = 0
 
 const visibleInsight = computed(() => {
   if (insightDismissed.value) return null
@@ -66,33 +70,40 @@ function describe(error: unknown): string {
 }
 
 async function load(): Promise<void> {
-  if (!slug.value) return
+  const companySlug = slug.value
+  if (!companySlug) return
+  const generation = ++loadGeneration
   loading.value = true
   loadError.value = ''
-  try {
-    dashboard.value = await api.dashboard(slug.value)
-  } catch (error) {
-    loadError.value = describe(error)
-    dashboard.value = null
-  } finally {
-    loading.value = false
-  }
-  try {
-    todayInsight.value = await insightApi.today(slug.value)
+  dashboard.value = null
+  todayInsight.value = null
+  const insight = insightApi.today(companySlug).then((result) => {
+    if (generation !== loadGeneration) return
+    todayInsight.value = result
     syncInsightDismissal()
-  } catch {
-    // The insight card is supplementary; its failure must not hide the books.
-    todayInsight.value = null
+  }).catch(() => {
+    // An unavailable insight does not affect the books.
+  })
+  try {
+    const result = await api.dashboard(companySlug)
+    if (generation === loadGeneration) dashboard.value = result
+  } catch (error) {
+    if (generation === loadGeneration) loadError.value = describe(error)
+  } finally {
+    if (generation === loadGeneration) loading.value = false
   }
+  await insight
 }
 
 async function dismissBanner(): Promise<void> {
   if (!slug.value || bannerDismissing.value) return
+  const companySlug = slug.value
+  if (!window.confirm('Hide this reminder for good? You can still finish the import from company settings.')) return
   bannerDismissing.value = true
   bannerError.value = ''
   try {
-    await api.dismissImportBanner(slug.value)
-    if (dashboard.value) {
+    await api.dismissImportBanner(companySlug)
+    if (dashboard.value && slug.value === companySlug) {
       dashboard.value = { ...dashboard.value, quickbooks_import: undefined }
     }
   } catch (error) {
@@ -110,16 +121,62 @@ async function updateOnboarding(action: OnboardingAction): Promise<void> {
   }
 }
 
-function percentLabel(value: number | null | undefined): string {
-  if (value === null || value === undefined) return ''
-  const rounded = Math.abs(value).toFixed(1)
-  return `${value >= 0 ? '+' : '−'}${rounded}%`
+const currency = computed(() => dashboard.value?.currency_code || 'USD')
+const wholeFormat = computed(() => new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: currency.value, maximumFractionDigits: 0, minimumFractionDigits: 0,
+}))
+const trendFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+function whole(cents: number): string {
+  return wholeFormat.value.format(cents / 100)
 }
 
-function changeClass(value: number | null | undefined): string {
-  if (value === null || value === undefined) return 'text-muted-foreground'
-  return value >= 0 ? 'text-emerald-600' : 'text-red-600'
+function trend(value: number): string {
+  return `${trendFormat.format(Math.abs(value))}%`
 }
+
+const position = computed(() => [
+  { label: 'Cash', cents: dashboard.value?.cash?.cents, color: '#1D9E75' },
+  { label: 'Receivable', cents: dashboard.value?.accounts_receivable?.cents, color: '#2563EB' },
+  { label: 'Payable', cents: dashboard.value?.accounts_payable?.cents, color: '#F59E0B' },
+].filter((item): item is { label: string; cents: number; color: string } => item.cents !== undefined))
+const hasPosition = computed(() => position.value.some(({ cents }) => cents !== 0))
+const hasProfit = computed(() => !!dashboard.value?.profit &&
+  (dashboard.value.profit.ytd_income_cents !== 0 || dashboard.value.profit.ytd_expense_cents !== 0))
+const cashFlow = computed(() => dashboard.value?.cash_flow ?? [])
+const cashSeries = computed(() => cashFlow.value.length ? [
+  { label: 'Inflow', cents: cashFlow.value.map((month) => month.inflow_cents), color: '#1D9E75' },
+  { label: 'Outflow', cents: cashFlow.value.map((month) => month.outflow_cents), color: '#A1A1AA' },
+] : [])
+const kpis = computed(() => {
+  const result = dashboard.value
+  if (!result) return []
+  const reports = result.sections.reports
+  return [
+    ...(result.cash ? [{
+      key: 'cash', title: t('dashboardCash'), cents: result.cash.cents, pct: result.cash.change_pct,
+      detail: t('dashboardNoPriorData'), danger: false,
+      to: reports ? `/${slug.value}/reports/cash-on-hand` : `/${slug.value}/banking/register`,
+    }] : []),
+    ...(result.accounts_receivable ? [{
+      key: 'receivable', title: t('dashboardReceivable'), cents: result.accounts_receivable.cents, pct: null,
+      detail: t('dashboardOpenInvoices', { count: result.accounts_receivable.count ?? 0 }, result.accounts_receivable.count ?? 0), danger: false,
+      to: reports ? `/${slug.value}/reports/open-invoices` : `/${slug.value}/sales/invoices`,
+    }] : []),
+    ...(result.accounts_payable ? [{
+      key: 'payable', title: t('dashboardPayable'), cents: result.accounts_payable.cents, pct: null,
+      detail: result.accounts_payable.due_this_week
+        ? t('dashboardDueThisWeek', { count: result.accounts_payable.due_this_week }) : t('dashboardNoneDue'),
+      danger: Boolean(result.accounts_payable.due_this_week),
+      to: reports ? `/${slug.value}/reports/ap-aging` : `/${slug.value}/purchases/bills`,
+    }] : []),
+    ...(result.profit ? [{
+      key: 'profit', title: t('dashboardNetIncomeMtd'), cents: result.profit.mtd_net_cents, pct: result.profit.mtd_change_pct,
+      detail: t('dashboardNoPriorData'), danger: false, to: `/${slug.value}/reports/income-statement`,
+    }] : []),
+  ]
+})
 
 const importPath = computed(() => (slug.value ? `/${slug.value}/import-from-quickbooks` : '/companies'))
 
@@ -135,25 +192,31 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }} · {{ t('dashboardOverview') }}</p>
-    <h1 class="mt-1 text-2xl font-semibold">{{ t('dashboard') }}</h1>
-    <DashboardTips
-      v-if="dashboard?.onboarding"
-      :key="slug"
-      :onboarding="dashboard.onboarding"
-      :update="updateOnboarding"
-    />
+    <UiPageHeader :title="t('dashboard')" :subtitle="company ? `${company.name} · ${t('dashboardOverview')}` : undefined" />
+    <div v-if="dashboard?.quickbooks_import" class="mb-5 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10" data-testid="dashboard-import-banner">
+      <UiIcon name="arrow-down-tray" class="mt-0.5 size-5 text-amber-600 dark:text-amber-400" />
+      <div class="flex-1">
+        <p class="font-medium text-amber-900 dark:text-amber-200">{{ t('dashboardFinishSetup') }}</p>
+        <p class="mt-1 text-sm text-amber-800 dark:text-amber-200/80">{{ t('dashboardImportNote') }}</p>
+        <RouterLink :to="importPath" class="ui-button ui-button-sm ui-button-primary mt-3" data-testid="dashboard-continue-import">{{ t('dashboardContinueImport') }}</RouterLink>
+        <Notice v-if="bannerError" class="mt-3" kind="error" :message="bannerError" />
+      </div>
+      <button type="button" class="ui-button ui-button-ghost ui-button-icon size-8 min-h-0" :aria-label="t('dashboardDismiss')" :disabled="bannerDismissing" data-testid="dashboard-dismiss-import" @click="dismissBanner">
+        <UiIcon name="x-mark" />
+      </button>
+    </div>
+    <DashboardTips v-if="dashboard?.onboarding" :key="slug" :onboarding="dashboard.onboarding" :update="updateOnboarding" />
 
     <div
       v-if="visibleInsight"
-      class="mt-5 rounded-lg border border-indigo-300 bg-indigo-50 p-4"
+      class="mb-5 rounded-lg border border-indigo-300 bg-indigo-50 p-4 dark:border-indigo-500/40 dark:bg-indigo-500/10"
       data-testid="daily-insight-card"
     >
       <div class="flex items-start gap-3">
-        <span aria-hidden="true" class="mt-0.5 text-lg text-indigo-600">✦</span>
+        <UiIcon name="sparkles" class="mt-0.5 size-5 text-indigo-600 dark:text-indigo-400" />
         <div class="flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <p class="text-xs font-medium uppercase tracking-wide text-indigo-700">{{ t('insightsDailyLabel') }}</p>
+            <p class="text-xs font-medium uppercase text-indigo-700 dark:text-indigo-300">{{ t('insightsDailyLabel') }}</p>
             <span
               v-if="visibleInsight.source === 'ai'"
               class="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white"
@@ -163,20 +226,20 @@ onMounted(load)
               {{ t('insightsAiBadge') }}
             </span>
           </div>
-          <p class="mt-1 font-medium text-indigo-900" data-testid="daily-insight-headline">{{ visibleInsight.headline }}</p>
-          <p class="mt-1 text-sm text-indigo-800/80">{{ visibleInsight.body }}</p>
+          <p class="mt-1 font-medium text-indigo-900 dark:text-indigo-100" data-testid="daily-insight-headline">{{ visibleInsight.headline }}</p>
+          <p class="mt-1 text-sm text-indigo-800/80 dark:text-indigo-200/80">{{ visibleInsight.body }}</p>
           <div class="mt-3 flex flex-wrap items-center gap-2">
             <RouterLink
               v-if="visibleInsight.cta"
               :to="visibleInsight.cta.route"
-              class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+              class="ui-button ui-button-sm ui-button-primary"
               data-testid="daily-insight-cta"
             >
               {{ visibleInsight.cta.label }}
             </RouterLink>
             <RouterLink
               :to="`/${slug}/insights`"
-              class="text-sm underline-offset-2 hover:underline"
+              class="ui-button ui-button-sm ui-button-ghost"
               data-testid="daily-insight-history"
             >
               {{ t('insightsPast') }}
@@ -185,170 +248,73 @@ onMounted(load)
         </div>
         <button
           type="button"
-          class="rounded p-1 text-indigo-700 hover:bg-indigo-100"
+          class="ui-button ui-button-icon ui-button-ghost size-8 min-h-0"
           :aria-label="t('insightsDismiss')"
           data-testid="daily-insight-dismiss"
           @click="dismissInsight"
         >
-          ✕
+          <UiIcon name="x-mark" />
         </button>
       </div>
-    </div>
-
-    <div v-if="dashboard?.quickbooks_import" class="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-4" data-testid="dashboard-import-banner">
-      <p class="font-medium text-amber-900">{{ t('dashboardFinishSetup') }}</p>
-      <p class="mt-1 text-sm text-amber-800">{{ t('dashboardImportNote') }}</p>
-      <div class="mt-3 flex flex-wrap items-center gap-3">
-        <RouterLink
-          :to="importPath"
-          class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-          data-testid="dashboard-continue-import"
-        >
-          {{ t('dashboardContinueImport') }}
-        </RouterLink>
-        <button
-          type="button"
-          class="text-sm underline-offset-2 hover:underline disabled:opacity-60"
-          :disabled="bannerDismissing"
-          data-testid="dashboard-dismiss-import"
-          @click="dismissBanner"
-        >
-          {{ t('dashboardDismiss') }}
-        </button>
-      </div>
-      <Notice v-if="bannerError" class="mt-3" kind="error" :message="bannerError" />
     </div>
 
     <Notice v-if="loadError" class="mt-5" kind="error" :message="loadError" />
     <p v-else-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('dashboardLoading') }}</p>
 
     <template v-else-if="dashboard">
-      <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <RouterLink
-          v-if="dashboard.cash"
-          :to="`/${slug}/banking/register`"
-          class="block rounded-lg border border-border bg-card p-4 hover:bg-muted"
-          data-testid="dashboard-cash"
-        >
-          <p class="text-sm text-muted-foreground">{{ t('dashboardCash') }}</p>
-          <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ formatCents(dashboard.cash.cents) }}</p>
-          <p v-if="dashboard.cash.change_pct !== null" class="mt-1 text-xs" :class="changeClass(dashboard.cash.change_pct)">
-            {{ percentLabel(dashboard.cash.change_pct) }} {{ t('dashboardVs30Days') }}
+      <div v-if="kpis.length" class="mb-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <RouterLink v-for="item in kpis" :key="item.key" :to="item.to" class="min-w-0 rounded-lg bg-muted p-4 transition-colors hover:bg-secondary" :data-testid="`dashboard-${item.key}`">
+          <p class="text-sm text-muted-foreground">{{ item.title }}</p>
+          <p class="mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl">{{ whole(item.cents) }}</p>
+          <p v-if="item.pct != null" class="mt-1 flex items-center gap-1 text-xs tabular-nums" :class="item.pct >= 0 ? 'text-emerald-600 dark:text-emerald-500' : 'text-red-600 dark:text-red-500'">
+            <UiIcon :name="item.pct >= 0 ? 'arrow-up-right' : 'arrow-down-right'" class="size-3" />
+            {{ trend(item.pct) }}
           </p>
-          <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('dashboardNoPriorData') }}</p>
-        </RouterLink>
-
-        <RouterLink
-          v-if="dashboard.accounts_receivable"
-          :to="`/${slug}/reports/aging?kind=receivable`"
-          class="block rounded-lg border border-border bg-card p-4 hover:bg-muted"
-          data-testid="dashboard-receivable"
-        >
-          <p class="text-sm text-muted-foreground">{{ t('dashboardReceivable') }}</p>
-          <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ formatCents(dashboard.accounts_receivable.cents) }}</p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {{ t('dashboardOpenInvoices', { count: dashboard.accounts_receivable.count ?? 0 }) }}
-          </p>
-          <p v-if="dashboard.accounts_receivable.overdue_cents > 0" class="mt-1 text-xs text-red-600">
-            {{ t('dashboardOverdue', { amount: formatCents(dashboard.accounts_receivable.overdue_cents) }) }}
-          </p>
-        </RouterLink>
-
-        <RouterLink
-          v-if="dashboard.accounts_payable"
-          :to="`/${slug}/reports/aging?kind=payable`"
-          class="block rounded-lg border border-border bg-card p-4 hover:bg-muted"
-          data-testid="dashboard-payable"
-        >
-          <p class="text-sm text-muted-foreground">{{ t('dashboardPayable') }}</p>
-          <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ formatCents(dashboard.accounts_payable.cents) }}</p>
-          <p v-if="(dashboard.accounts_payable.due_this_week ?? 0) > 0" class="mt-1 text-xs text-red-600">
-            {{ t('dashboardDueThisWeek', { count: dashboard.accounts_payable.due_this_week ?? 0 }) }}
-          </p>
-          <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('dashboardNoneDue') }}</p>
-          <p v-if="dashboard.accounts_payable.overdue_cents > 0" class="mt-1 text-xs text-red-600">
-            {{ t('dashboardOverdue', { amount: formatCents(dashboard.accounts_payable.overdue_cents) }) }}
-          </p>
-        </RouterLink>
-
-        <RouterLink
-          v-if="dashboard.profit"
-          :to="`/${slug}/reports/financial-statements`"
-          class="block rounded-lg border border-border bg-card p-4 hover:bg-muted"
-          data-testid="dashboard-profit"
-        >
-          <p class="text-sm text-muted-foreground">{{ t('dashboardNetIncomeMtd') }}</p>
-          <p class="mt-1.5 text-2xl font-medium tabular-nums">{{ formatCents(dashboard.profit.mtd_net_cents) }}</p>
-          <p v-if="dashboard.profit.mtd_change_pct !== null" class="mt-1 text-xs" :class="changeClass(dashboard.profit.mtd_change_pct)">
-            {{ percentLabel(dashboard.profit.mtd_change_pct) }} {{ t('dashboardVsPriorMonth') }}
-          </p>
-          <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('dashboardNoPriorData') }}</p>
+          <p v-else class="mt-1 text-xs" :class="item.danger ? 'text-red-600 dark:text-red-500' : 'text-muted-foreground'">{{ item.detail }}</p>
         </RouterLink>
       </div>
 
-      <section v-if="dashboard.profit" class="mt-5 rounded-lg border border-border bg-card p-5" data-testid="dashboard-profit-summary">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 class="font-medium">{{ t('dashboardProfitSummary') }}</h2>
-          <p class="text-xs text-muted-foreground">{{ t('dashboardFiscalYearToDate', { start: dashboard.profit.ytd_start }) }}</p>
-        </div>
-        <dl class="mt-4 grid gap-3 sm:grid-cols-3">
-          <div>
-            <dt class="text-sm text-muted-foreground">{{ t('dashboardIncome') }}</dt>
-            <dd class="mt-1 font-mono text-lg tabular-nums">{{ formatCents(dashboard.profit.ytd_income_cents) }}</dd>
-          </div>
-          <div>
-            <dt class="text-sm text-muted-foreground">{{ t('dashboardExpenses') }}</dt>
-            <dd class="mt-1 font-mono text-lg tabular-nums">{{ formatCents(dashboard.profit.ytd_expense_cents) }}</dd>
-          </div>
-          <div>
-            <dt class="text-sm text-muted-foreground">{{ t('dashboardNetIncome') }}</dt>
-            <dd class="mt-1 font-mono text-lg tabular-nums">{{ formatCents(dashboard.profit.ytd_net_cents) }}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <div v-if="dashboard.cash?.accounts.length" class="mt-5 rounded-lg border border-border bg-card p-5" data-testid="dashboard-bank-balances">
-        <h2 class="font-medium">{{ t('dashboardBankBalances') }}</h2>
-        <ul class="mt-3 divide-y divide-border text-sm">
-          <li v-for="account in dashboard.cash.accounts" :key="`${account.code}-${account.name}`" class="flex items-center justify-between gap-3 py-2">
-            <span>
-              <span class="font-mono text-xs text-muted-foreground">{{ account.code }}</span>
-              <span class="ml-2">{{ account.name }}</span>
-            </span>
-            <span class="font-mono tabular-nums">{{ formatCents(account.balance_cents) }}</span>
-          </li>
-        </ul>
+      <UiChartPanel
+        v-if="dashboard.sections.banking"
+        class="mb-3" data-testid="dashboard-cash-flow" title="Cash flow" period="Last 6 months"
+        :labels="cashFlow.map((month) => month.label)" :series="cashSeries" :currency="currency"
+      />
+      <div v-if="hasProfit || hasPosition" class="mb-3 grid grid-cols-1 gap-3" :class="{ 'xl:grid-cols-2': hasProfit && hasPosition }">
+        <UiChartPanel
+          v-if="hasProfit && dashboard.profit"
+          data-testid="dashboard-profit-summary" title="Income & expenses" period="Fiscal year to date"
+          :labels="['Income', 'Expenses', dashboard.nonprofit ? 'Change in net assets' : 'Net income']"
+          :series="[{
+            label: 'Year to date',
+            cents: [dashboard.profit.ytd_income_cents, dashboard.profit.ytd_expense_cents, dashboard.profit.ytd_net_cents],
+            color: ['#1D9E75', '#EF4444', dashboard.profit.ytd_net_cents < 0 ? '#EF4444' : '#2563EB'],
+          }]"
+          :currency="currency"
+        />
+        <UiChartPanel
+          v-if="hasPosition"
+          data-testid="dashboard-position" title="Cash, receivables & payables" period="As of today"
+          :labels="position.map((item) => item.label)"
+          :series="[{ label: 'As of today', cents: position.map((item) => item.cents), color: position.map((item) => item.color) }]"
+          :currency="currency"
+        />
       </div>
 
-      <section class="mt-5 rounded-lg border border-border bg-card p-5" data-testid="dashboard-recent">
-        <h2 class="font-medium">{{ t('dashboardRecentActivity') }}</h2>
-        <p v-if="!dashboard.recent.length" class="mt-4 text-sm text-muted-foreground">{{ t('dashboardNoTransactions') }}</p>
-        <ul v-else class="mt-3 divide-y divide-border text-sm">
+      <section class="ui-card p-5" data-testid="dashboard-recent">
+        <h2 class="mb-3 font-medium">Recent transactions</h2>
+        <UiEmptyState v-if="!dashboard.recent.length">{{ t('dashboardNoTransactions') }}</UiEmptyState>
+        <ul v-else class="divide-y divide-border text-sm">
           <li v-for="row in dashboard.recent" :key="`${row.kind}-${row.id}`">
-            <RouterLink :to="row.url" class="flex items-center gap-3 py-2.5 hover:bg-muted">
+            <RouterLink :to="row.url" class="-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-muted">
+              <UiIcon :name="row.direction === 'in' ? 'arrow-down-left' : 'arrow-up-right'" class="size-3.5" :class="row.direction === 'in' ? 'text-emerald-600 dark:text-emerald-500' : 'text-muted-foreground'" />
               <span class="flex-1 truncate">{{ row.label }}</span>
-              <span class="shrink-0 text-muted-foreground">{{ row.date }}</span>
-              <span class="w-28 shrink-0 text-right font-mono tabular-nums">
-                {{ row.direction === 'out' ? '−' : '' }}{{ formatCents(row.cents) }}
-              </span>
+              <span class="shrink-0 text-muted-foreground">{{ shortDate.format(new Date(row.date.slice(0, 10) + 'T00:00:00Z')) }}</span>
+              <span class="w-20 shrink-0 text-right tabular-nums sm:w-24">{{ row.direction === 'out' ? '−' : '' }}{{ whole(row.cents) }}</span>
             </RouterLink>
           </li>
         </ul>
       </section>
-
-      <section v-if="dashboard.shortcuts.length" class="mt-5" data-testid="dashboard-shortcuts">
-        <h2 class="font-medium">{{ t('dashboardShortcuts') }}</h2>
-        <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <RouterLink
-            v-for="shortcut in dashboard.shortcuts"
-            :key="shortcut.key"
-            :to="shortcut.path"
-            class="block rounded-lg border border-border bg-card px-4 py-3 text-sm font-medium text-primary hover:bg-muted"
-          >
-            {{ shortcut.label }}
-          </RouterLink>
-        </div>
-      </section>
+      <footer class="mt-8 text-center text-xs text-muted-foreground">{{ t('appName') }}</footer>
     </template>
   </AppShell>
 </template>

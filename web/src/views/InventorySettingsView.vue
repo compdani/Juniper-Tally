@@ -6,7 +6,7 @@ import { useRoute } from 'vue-router'
 import { type AccountingApi } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   inventoryApi,
   type CostingMethod,
@@ -95,7 +95,8 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <h1 class="text-2xl font-semibold">{{ t('inventorySettingsTitle') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('inventorySettingsIntro') }}</p>
 
@@ -157,5 +158,6 @@ onMounted(load)
         {{ saving ? t('working') : t('save') }}
       </button>
     </form>
+    </SettingsLayout>
   </AppShell>
 </template>

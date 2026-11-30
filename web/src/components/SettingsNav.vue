@@ -3,79 +3,53 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { computed } from 'vue'
 
 const { t } = useI18n()
 const route = useRoute()
 
 const personal = [
-  { name: 'profile', label: 'profile' },
-  { name: 'security-settings', label: 'settingsSecurity' },
-  { name: 'settings-companies', label: 'companies' },
-  { name: 'settings-inbox-email', label: 'inboxEmailHeading' },
-  { name: 'report-groups-index', label: 'reportGroupsTitle' },
-  { name: 'appearance-settings', label: 'settingsAppearance' },
-  { name: 'navigation-settings', label: 'settingsNavigation' },
-  { name: 'legal-settings', label: 'settingsLegal' },
+  { path: '/settings/profile', label: 'profileTitle' },
+  { path: '/settings/security', label: 'settingsSecurity' },
+  { path: '/settings/companies', label: 'companies' },
+  { path: '/settings/report-groups', label: 'reportGroupsTitle' },
+  { path: '/settings/appearance', label: 'settingsAppearance' },
+  { path: '/settings/navigation', label: 'settingsNavigation' },
+  { path: '/settings/legal', label: 'settingsLegal' },
+  { path: '/settings/inbox-email', label: 'inboxEmailHeading' },
 ] as const
 
-const companySlug = () => (typeof route.params.company === 'string' ? route.params.company : '')
-const canBackUp = () => {
+const companyLinks = [
+  { path: 'company', label: 'companySettingsTitle' },
+  { path: 'invoices', label: 'invoiceSettingsTitle' },
+  { path: 'currencies', label: 'currenciesTitle' },
+  { path: 'inventory', label: 'inventorySettingsTitle' },
+  { path: 'payroll', label: 'payrollSettingsTitle' },
+] as const
+
+const slug = computed(() => typeof route.params.company === 'string' ? route.params.company : '')
+const canBackUp = computed(() => {
   const me = cachedMe('staff')
-  return !!me && companyBySlug(me, companySlug())?.role === 'owner'
-}
+  return !!me && companyBySlug(me, slug.value)?.role === 'owner'
+})
 </script>
 
 <template>
-  <nav class="mb-8 flex flex-wrap gap-x-4 gap-y-1 border-b border-border pb-3 text-sm" data-testid="settings-nav">
-    <RouterLink
-      v-for="item in personal"
-      :key="item.name"
-      :to="{ name: item.name }"
-      class="underline-offset-2 hover:underline"
-      :class="route.name === item.name ? 'font-semibold text-primary' : 'text-muted-foreground'"
-    >
+  <nav class="flex flex-col gap-0.5 border-b border-border pb-4 md:self-start md:border-b-0" aria-label="Settings" data-testid="settings-nav">
+    <RouterLink v-for="item in personal" :key="item.path" :to="item.path" class="ui-sidebar-item">
       {{ t(item.label) }}
     </RouterLink>
-    <template v-if="companySlug()">
-      <RouterLink
-        :to="{ name: 'settings-company', params: { company: companySlug() } }"
-        class="underline-offset-2 hover:underline"
-        :class="route.name === 'settings-company' ? 'font-semibold text-primary' : 'text-muted-foreground'"
-      >
-        {{ t('companySettingsTitle') }}
+    <template v-if="slug">
+      <p class="mb-1 mt-4 px-3 text-xs font-medium text-muted-foreground">Company</p>
+      <RouterLink v-for="item in companyLinks" :key="item.path" :to="`/${slug}/settings/${item.path}`" class="ui-sidebar-item">
+        {{ t(item.label) }}
       </RouterLink>
-      <RouterLink
-        :to="{ name: 'settings-invoices', params: { company: companySlug() } }"
-        class="underline-offset-2 hover:underline"
-      >
-        {{ t('invoiceSettingsTitle') }}
-      </RouterLink>
-      <RouterLink
-        :to="{ name: 'settings-other-names', params: { company: companySlug() } }"
-        class="underline-offset-2 hover:underline"
-        :class="route.name === 'settings-other-names' ? 'font-semibold text-primary' : 'text-muted-foreground'"
-      >
-        {{ t('otherNamesTitle') }}
-      </RouterLink>
-      <RouterLink
-        :to="{ name: 'settings-inventory', params: { company: companySlug() } }"
-        class="underline-offset-2 hover:underline"
-        :class="route.name === 'settings-inventory' ? 'font-semibold text-primary' : 'text-muted-foreground'"
-      >
-        {{ t('inventorySettingsTitle') }}
-      </RouterLink>
-      <RouterLink
-        :to="{ name: 'settings-payroll', params: { company: companySlug() } }"
-        class="underline-offset-2 hover:underline"
-        :class="route.name === 'settings-payroll' ? 'font-semibold text-primary' : 'text-muted-foreground'"
-      >
-        {{ t('payrollSettingsTitle') }}
-      </RouterLink>
-      <RouterLink v-if="canBackUp()" :to="`/${companySlug()}/settings/backup-and-export`"
-        class="underline-offset-2 hover:underline"
-        :class="route.name === 'settings-backup' ? 'font-semibold text-primary' : 'text-muted-foreground'">
+      <RouterLink v-if="canBackUp" :to="`/${slug}/settings/backup-and-export`" class="ui-sidebar-item">
         {{ t('settingsBackupTitle') }}
       </RouterLink>
+      <p class="mb-1 mt-4 px-3 text-xs font-medium text-muted-foreground">Lists</p>
+      <RouterLink :to="`/${slug}/settings/lists`" class="ui-sidebar-item">{{ t('listsTitle') }}</RouterLink>
+      <RouterLink :to="`/${slug}/settings/lists/other-names`" class="ui-sidebar-item">{{ t('otherNamesTitle') }}</RouterLink>
     </template>
   </nav>
 </template>

@@ -1610,3 +1610,7 @@ The fixes and review corrections are in `migration/lane-notes/parity-fixes-lists
 ### Closing audit and fixes (2026-11-30)
 
 Four closing audits (`migration/lane-notes/closing-audit-A.md` to `-D.md`) rechecked all 84 findings of parity checks 1 to 7 and found none open. They found pages that loaded shared data through another section's route, and smaller differences; the fixes are in `migration/lane-notes/closing-fixes-pickers.md` and `closing-fixes-forms.md`. Auth change, approved by the owner on 2026-11-30: each form's options are served under its own section, without balances; Banking can look up one chosen payee's billing address and account number for a check; `/reference-lists` reads need Lists; controls Laravel's forms do not have are removed. A sole owner of a deleted company can delete their account, as in Laravel. Every company page is tested with the real router and only its own section.
+
+### Interface in the Laravel look: shell and dashboard (2026-11-30)
+
+The notes are in `migration/lane-notes/ui-shell.md`. The app has Laravel's sidebar, colors, font, shared components, dashboard and page frames. Auth change, approved by the owner on 2026-11-30: Banking sees six months of cash movement totals; Employees see posted reimbursements in Recent transactions; members see their current company's branding, their own unread support count and, with Reports, their own favorites; the QuickBooks resume banner needs Settings and Accounting.

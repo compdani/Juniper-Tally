@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   settingsApi,
   SettingsApiError,
@@ -77,7 +77,8 @@ function onEscapeChange(value: boolean): void {
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <h1 class="text-2xl font-semibold">{{ t('settingsAppearance') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsAppearanceIntro') }}</p>
 
@@ -96,6 +97,7 @@ function onEscapeChange(value: boolean): void {
             type="button"
             class="rounded-md border px-3 py-2 text-sm"
             :class="theme === option ? 'border-primary text-primary' : 'border-border'"
+            :aria-pressed="theme === option"
             :data-testid="'theme-' + option"
             @click="chooseTheme(option)"
           >
@@ -153,5 +155,6 @@ function onEscapeChange(value: boolean): void {
         </span>
       </label>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

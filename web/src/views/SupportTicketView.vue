@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { navigationUpdatedEvent } from '@/workspace/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -26,6 +27,7 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     thread.value = await api.myTicket(id.value)
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
   } catch (err) {
     error.value = adminMessage(err)
   } finally {
@@ -40,6 +42,7 @@ async function send(): Promise<void> {
   notice.value = ''
   try {
     thread.value = await api.myReply(id.value, reply.value)
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
     reply.value = ''
     notice.value = t('adminReplySent')
   } catch (err) {

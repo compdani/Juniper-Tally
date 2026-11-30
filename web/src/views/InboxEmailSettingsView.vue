@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import {
   inboxEmailApi,
@@ -81,6 +82,7 @@ onMounted(load)
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <section class="w-full">
       <h1 class="text-xl font-semibold">{{ t('inboxEmailHeading') }}</h1>
       <p class="mb-6 text-sm text-muted-foreground">{{ t('inboxEmailIntro') }}</p>
@@ -164,5 +166,6 @@ onMounted(load)
         </section>
       </div>
     </section>
+    </SettingsLayout>
   </AppShell>
 </template>

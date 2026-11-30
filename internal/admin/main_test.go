@@ -61,7 +61,7 @@ func newEnvWithSupport(t *testing.T, supportEnabled bool) *testEnv {
 	}
 	admin.RegisterRoutes(router, service)
 	web.RegisterCompanyRoutes(router, policy, companies.New(app, policy))
-	web.RegisterWorkspaceRoutes(router, policy)
+	web.RegisterWorkspaceRoutes(router, policy, service.WorkspaceSupport)
 	web.RegisterPayrollRoutes(router, policy, ledger.NewService(app, policy))
 	mux, err := router.BuildMux()
 	if err != nil {

@@ -7,6 +7,7 @@ import { requestStaffEmailChange } from '@/auth/lifecycle'
 import { cachedMe, logoutOtherDevices, rememberMe, signOut } from '@/auth/session'
 import type { AuthFailure } from '@/auth/types'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import { failureMessageKey } from '@/i18n/failure'
 import { SettingsApiError, settingsApi } from '@/settings/api'
@@ -118,6 +119,7 @@ async function onDeleteAccount(): Promise<void> {
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <h1 class="text-2xl font-semibold">{{ t('profileTitle') }}</h1>
     <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
     <p class="mt-2 max-w-xl text-sm text-muted-foreground">{{ t('profileIntro') }}</p>
@@ -218,5 +220,6 @@ async function onDeleteAccount(): Promise<void> {
         </div>
       </form>
     </section>
+    </SettingsLayout>
   </AppShell>
 </template>

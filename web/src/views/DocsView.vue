@@ -10,32 +10,44 @@ const route = useRoute()
 
 const slug = computed(() => (typeof route.params.slug === 'string' ? route.params.slug : ''))
 const page = computed(() => docBySlug.get(slug.value) ?? null)
-const pages = computed(() => [...docPages].sort((a, b) => a.title.localeCompare(b.title)))
+const order = [
+  { label: '', slugs: ['getting-started', 'creating-a-company', 'languages', 'dashboard', 'insights'] },
+  { label: 'Banking', slugs: ['banking'] },
+  { label: 'Fundraising', slugs: ['fundraising'] },
+  { label: 'Sales', slugs: ['customers', 'members', 'estimates', 'sales-orders', 'recurring', 'sales-receipts', 'customer-portal'] },
+  { label: 'Purchases', slugs: ['vendors', 'purchase-orders'] },
+  { label: 'Inventory', slugs: ['inventory'] },
+  { label: 'Employees', slugs: ['employees', 'employee-portal'] },
+  { label: 'Payroll', slugs: ['payroll'] },
+  { label: 'Accounting', slugs: ['accounting', 'opening-balances', 'fixed-assets', 'multi-currency'] },
+  { label: 'Reports', slugs: ['reports', 'budgets', 'tax-returns'] },
+  { label: 'Documents', slugs: ['documents', 'inbox'] },
+  { label: 'Settings & administration', slugs: ['lists', 'settings', 'migration', 'api', 'self-hosting', 'site-administration'] },
+]
+const orderedSlugs = new Set(order.flatMap((group) => group.slugs))
+const groups = [
+  ...order.map(({ label, slugs }) => ({ label, entries: slugs.flatMap((key) => docBySlug.get(key) ?? []) })),
+  { label: 'More documentation', entries: docPages.filter((entry) => !orderedSlugs.has(entry.slug)) },
+].filter((group) => group.entries.length)
+
 </script>
 
 <template>
   <AppShell>
-    <div class="grid gap-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <nav class="text-sm" data-testid="docs-nav" :aria-label="t('docsTitle')">
-        <p class="font-semibold">{{ t('docsTitle') }}</p>
-        <ul class="mt-3 space-y-1">
-          <li v-for="entry in pages" :key="entry.slug">
-            <RouterLink
-              :to="`/docs/${entry.slug}`"
-              class="block rounded px-2 py-1 underline-offset-2 hover:underline"
-              :class="entry.slug === slug ? 'bg-muted font-medium' : ''"
-            >
-              {{ entry.title }}
-            </RouterLink>
-          </li>
-        </ul>
+    <div class="ui-layout-grid">
+      <nav class="border-b border-border pb-4 md:border-b-0" data-testid="docs-nav" :aria-label="t('docsTitle')">
+        <div v-for="group in groups" :key="group.label" class="mb-3 grid gap-0.5">
+          <p v-if="group.label" class="px-3 text-xs font-medium text-muted-foreground">{{ group.label }}</p>
+          <RouterLink v-for="entry in group.entries" :key="entry.slug" :to="`/docs/${entry.slug}`" class="ui-sidebar-item">
+            {{ entry.title }}
+          </RouterLink>
+        </div>
       </nav>
 
       <article v-if="page" data-testid="docs-page" class="max-w-3xl">
-        <p class="text-sm text-muted-foreground">{{ t('docsTitle') }}</p>
-        <h1 class="mt-1 text-3xl font-semibold">{{ page.heading || page.title }}</h1>
-        <p v-if="page.subheading" class="mt-3 text-lg text-muted-foreground">{{ page.subheading }}</p>
-        <div class="mt-6 space-y-4 text-sm leading-6">
+        <h1 class="text-2xl font-semibold">{{ page.heading || page.title }}</h1>
+        <p v-if="page.subheading" class="mt-1 text-sm text-muted-foreground">{{ page.subheading }}</p>
+        <div class="mt-6 space-y-4 border-t border-border pt-6 text-sm leading-6">
           <template v-for="(block, index) in page.blocks" :key="index">
             <h2 v-if="block.type === 'heading'" class="mt-8 text-xl font-semibold first:mt-0">
               {{ block.text }}

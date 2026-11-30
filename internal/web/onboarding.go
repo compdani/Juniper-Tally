@@ -43,16 +43,16 @@ func workspaceOnboarding(workspace *workspaceAccess) onboardingView {
 	}
 	base := "/" + company.GetString("slug")
 	tips := []onboardingTip{
-		{"customize-sidebar", "Customize your sidebar", "Hide features you don’t use and arrange the navigation to suit your work.", "/settings/navigation", "Open navigation settings"},
-		{"bank-register", "Bank register", "Import, categorize and reconcile bank transactions in the register.", base + "/banking/register", "Open bank register"},
+		{"customize-sidebar", "Customize your sidebar", "Did you know you can customize the sidebar and hide features you're not using? Tidy the navigation to match how you work.", "/settings/navigation", "Open navigation settings"},
+		{"bank-register", "Bank register", "The bank register is where you can view and manage your bank transactions. You can import transactions from your bank, categorize them, and reconcile them with your bank statement.", base + "/banking/register", "Open bank register"},
 	}
 	if !workspace.can(auth.SectionBanking) {
 		tips[1].Link = ""
 	}
 	if company.GetBool(companies.FeatureMembership) {
 		tips = append(tips,
-			onboardingTip{"members", "Members", "Add members, assign membership levels and create invoices.", base + "/members", "Open members"},
-			onboardingTip{"membership-levels", "Membership levels", "Create membership tiers with different benefits and prices.", base + "/settings/lists/membership-levels", "Open membership levels"})
+			onboardingTip{"members", "Members", "Manage your organization's membership - add members, choose their membership level and create invoices for them.", base + "/members", "Open members"},
+			onboardingTip{"membership-levels", "Membership Levels", "Manage your organization's membership levels - create different tiers with different benefits and pricing.", base + "/settings/lists/membership-levels", "Open membership levels"})
 		if !workspace.can(auth.SectionCustomers) {
 			tips[2].Link = ""
 		}

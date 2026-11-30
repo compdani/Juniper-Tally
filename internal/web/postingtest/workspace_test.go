@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/maintenance"
+	"github.com/compdani/lineledger/internal/reporting"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
 )
@@ -220,6 +223,17 @@ func TestWorkspaceDashboardGatesWidgetsBySectionAndTenant(t *testing.T) {
 	if raw["quickbooks_import"] == nil {
 		t.Fatal("expected an in-progress import banner")
 	}
+	for _, section := range []string{"settings", "accounting"} {
+		token, _ := env.member(t, section+"-import-banner@example.test", auth.RoleCustom, []string{section})
+		missing := env.do(t, http.MethodGet, base, token, http.StatusOK)
+		if strings.Contains(missing.Body.String(), "quickbooks_import") {
+			t.Fatalf("%s-only member saw the QuickBooks import banner", section)
+		}
+		env.do(t, http.MethodPost, base+"/actions/dismiss-import-banner", token, http.StatusNotFound)
+	}
+	if response := env.do(t, http.MethodGet, base, env.ownerTK, http.StatusOK); !strings.Contains(response.Body.String(), "quickbooks_import") {
+		t.Fatal("refused member dismissed the QuickBooks import banner")
+	}
 	env.do(t, http.MethodPost, base+"/actions/dismiss-import-banner", env.ownerTK, http.StatusNoContent)
 	dismissed := env.do(t, http.MethodGet, base, env.ownerTK, http.StatusOK)
 	raw = map[string]any{}
@@ -254,18 +268,6 @@ func TestWorkspaceNavigationHidesSections(t *testing.T) {
 	if len(nav.Groups) == 0 || nav.Groups[0].Key != "banking" || nav.Groups[0].Label != "Banking" {
 		t.Fatalf("navigation order = %+v", nav.Groups)
 	}
-	foundReminders := false
-	for _, group := range nav.Groups {
-		for _, item := range group.Items {
-			if item.Key == "sales.reminders" {
-				foundReminders = item.Label == "Payment reminders"
-			}
-		}
-	}
-	if !foundReminders {
-		t.Fatal("owner navigation is missing the reminders link")
-	}
-
 	token, _ := env.member(t, "reports-only@example.test", auth.RoleCustom, []string{"reports"})
 	res = env.do(t, http.MethodGet, base, token, http.StatusOK)
 	nav.Groups = nil
@@ -584,4 +586,176 @@ func contactRecordID(t *testing.T, app core.App, companyID string, publicID int6
 		return ""
 	}
 	return record.Id
+}
+
+func TestWorkspaceDashboardExactChartAndKPINumbers(t *testing.T) {
+	env := newWorkspaceTest(t)
+	now := time.Now().UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	env.company.Set("fiscal_year_start_month", int(month.Month()))
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+
+	type line struct {
+		account       *core.Record
+		debit, credit int64
+	}
+	account := func(company *core.Record, id int, kind, subtype, normal string) *core.Record {
+		return saveJournalRouteRecord(t, env.app, "accounts", map[string]any{
+			"company": company.Id, "public_id": id, "code": strconv.Itoa(id), "name": subtype,
+			"type": kind, "subtype": subtype, "normal_balance": normal, "is_active": true,
+		})
+	}
+	bank := account(env.company, 1010, "asset", "bank", "debit")
+	undeposited := account(env.company, 1020, "asset", "undeposited_funds", "debit")
+	receivables := account(env.company, 1100, "asset", "accounts_receivable", "debit")
+	payables := account(env.company, 2000, "liability", "accounts_payable", "credit")
+	opening := account(env.company, 3000, "equity", "equity", "credit")
+	income := account(env.company, 4000, "income", "income", "credit")
+	cogs := account(env.company, 5000, "expense", "cost_of_goods_sold", "debit")
+	foreign := account(env.other, 6010, "asset", "bank", "debit")
+	entry := func(company *core.Record, id int, date time.Time, posted bool, lines ...line) {
+		day := date.Format(time.DateOnly)
+		record := saveJournalRouteRecord(t, env.app, "journal_entries", map[string]any{
+			"company": company.Id, "public_id": id, "entry_no": strconv.Itoa(id), "entry_date": day,
+			"revision": 1, "is_posted": posted,
+		})
+		for i, row := range lines {
+			saveJournalRouteRecord(t, env.app, "journal_lines", map[string]any{
+				"company": company.Id, "journal_entry": record.Id, "account": row.account.Id,
+				"public_id": id*10 + i, "entry_date": day, "is_posted": posted,
+				"debit_cents": row.debit, "credit_cents": row.credit, "line_order": i,
+			})
+		}
+	}
+	entry(env.company, 31, month.AddDate(0, -2, 0), true, line{bank, 10_000, 0}, line{opening, 0, 10_000})
+	entry(env.company, 32, month.AddDate(0, -1, 0), true, line{income, 0, 2_000}, line{receivables, 2_000, 0})
+	entry(env.company, 33, month, true, line{bank, 4_000, 0}, line{income, 0, 4_000})
+	entry(env.company, 34, month, true, line{undeposited, 900, 0}, line{bank, 0, 900})
+	entry(env.company, 35, month, true, line{cogs, 1_500, 0}, line{bank, 0, 1_500})
+	entry(env.company, 36, month, true, line{cogs, 700, 0}, line{payables, 0, 700})
+	entry(env.company, 37, month, false, line{bank, 99_999, 0}, line{income, 0, 99_999})
+	entry(env.other, 38, month, true, line{foreign, 77_777, 0})
+	entry(env.company, 39, month.AddDate(0, -6, 0), true, line{bank, 600, 0}, line{opening, 0, 600})
+
+	contact := saveJournalRouteRecord(t, env.app, "contacts", map[string]any{
+		"company": env.company.Id, "public_id": 71, "display_name": "Summer Supply",
+		"is_customer": true, "is_vendor": true, "is_active": true,
+	})
+	day := month.Format(time.DateOnly)
+	saveJournalRouteRecord(t, env.app, "invoices", map[string]any{
+		"company": env.company.Id, "public_id": 72, "invoice_no": "READY-72", "contact": contact.Id,
+		"invoice_date": day, "due_date": day, "status": "posted", "subtotal_cents": 2_000, "total_cents": 2_000,
+	})
+	saveJournalRouteRecord(t, env.app, "bills", map[string]any{
+		"company": env.company.Id, "public_id": 73, "bill_no": "DUE-73", "contact": contact.Id,
+		"bill_date": day, "due_date": now.AddDate(0, 0, 3).Format(time.DateOnly), "status": "posted",
+		"bill_type": "vendor", "subtotal_cents": 700, "total_cents": 700,
+	})
+
+	const path = web.APIPrefix + "/companies/workspace-co/dashboard"
+	load := func(token string) map[string]json.RawMessage {
+		t.Helper()
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(env.do(t, http.MethodGet, path, token, http.StatusOK).Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	owner := load(env.ownerTK)
+	var cashFlow []reporting.DashboardCashMonth
+	if err := json.Unmarshal(owner["cash_flow"], &cashFlow); err != nil {
+		t.Fatal(err)
+	}
+	var expected []reporting.DashboardCashMonth
+	for i := -5; i <= 0; i++ {
+		expected = append(expected, reporting.DashboardCashMonth{Label: month.AddDate(0, i, 0).Format("Jan")})
+	}
+	expected[3].InflowCents = 10_000
+	expected[5].InflowCents, expected[5].OutflowCents = 4_000, 1_500
+	if !reflect.DeepEqual(cashFlow, expected) {
+		t.Fatalf("cash chart = %+v, want %+v", cashFlow, expected)
+	}
+
+	exact := func(key string, want map[string]float64) {
+		t.Helper()
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal(owner[key], &values); err != nil {
+			t.Fatal(err)
+		}
+		for name, amount := range want {
+			var got float64
+			if err := json.Unmarshal(values[name], &got); err != nil || got != amount {
+				t.Errorf("%s.%s = %s, want %g", key, name, values[name], amount)
+			}
+		}
+	}
+	exact("cash", map[string]float64{"cents": 13_100, "change_pct": 23.6})
+	exact("accounts_receivable", map[string]float64{"cents": 2_000, "count": 1})
+	exact("accounts_payable", map[string]float64{"cents": 700, "due_this_week": 1})
+	exact("profit", map[string]float64{"mtd_income_cents": 4_000, "mtd_expense_cents": 2_200,
+		"mtd_net_cents": 1_800, "mtd_change_pct": -10, "ytd_income_cents": 4_000,
+		"ytd_expense_cents": 2_200, "ytd_net_cents": 1_800})
+	if !strings.Contains(string(owner["recent"]), "/workspace-co/sales/invoices/72") ||
+		!strings.Contains(string(owner["recent"]), "/workspace-co/purchases/bills/73") {
+		t.Fatalf("recent activity = %s", owner["recent"])
+	}
+
+	widgets := []string{"cash", "cash_flow", "accounts_receivable", "accounts_payable", "profit"}
+	visible := map[string][]string{
+		"banking": {"cash", "cash_flow"}, "customers": {"accounts_receivable"}, "vendors": {"accounts_payable"}, "reports": {"profit"},
+	}
+	for section, expectedWidgets := range visible {
+		t.Run(section, func(t *testing.T) {
+			token, _ := env.member(t, section+"-widgets@example.test", auth.RoleCustom, []string{section})
+			body := load(token)
+			for _, key := range widgets {
+				want := false
+				for _, expectedWidget := range expectedWidgets {
+					want = want || expectedWidget == key
+				}
+				if got := body[key] != nil; got != want {
+					t.Errorf("%s visible = %t, want %t", key, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkspaceNavigationFavoritesRespectOwnerCompanyAndSections(t *testing.T) {
+	env := newWorkspaceTest(t)
+	const base = web.APIPrefix + "/companies/workspace-co/navigation"
+	reportTK, reportUser := env.member(t, "report-favorite@example.test", auth.RoleCustom, []string{"reports"})
+	bankTK, bankUser := env.member(t, "bank-favorite@example.test", auth.RoleCustom, []string{"banking"})
+	for _, fact := range []struct{ company, user, key string }{
+		{env.company.Id, env.owner.Id, "reports.cash-flow"},
+		{env.other.Id, env.owner.Id, "reports.general-ledger"},
+		{env.company.Id, reportUser.Id, "reports.audit-log"},
+		{env.company.Id, reportUser.Id, "reports.income-statement"},
+		{env.company.Id, bankUser.Id, "reports.cash-flow"},
+	} {
+		saveJournalRouteRecord(t, env.app, "report_favorites", map[string]any{
+			"company": fact.company, "user": fact.user, "report_key": fact.key,
+		})
+	}
+
+	for _, c := range []struct {
+		token, want string
+		refused     []string
+	}{
+		{env.ownerTK, "favorite.reports.cash-flow", []string{"favorite.reports.general-ledger", "favorite.reports.income-statement"}},
+		{reportTK, "favorite.reports.income-statement", []string{"favorite.reports.audit-log", "favorite.reports.cash-flow"}},
+		{bankTK, "", []string{"favorite.reports.cash-flow", "favorite.reports.income-statement"}},
+	} {
+		body := env.do(t, http.MethodGet, base, c.token, http.StatusOK).Body.String()
+		if !strings.Contains(body, c.want) {
+			t.Errorf("navigation missing %q: %s", c.want, body)
+		}
+		for _, key := range c.refused {
+			if strings.Contains(body, key) {
+				t.Errorf("navigation leaked %q", key)
+			}
+		}
+	}
 }

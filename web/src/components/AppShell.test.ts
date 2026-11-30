@@ -4,6 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createAudienceClients, resetClients, useClients } from '@/auth/clients'
+import { clearRememberedMe, rememberMe } from '@/auth/session'
+import { companyApi } from '@/companies/api'
 import { MemoryStorage } from '@/auth/session-store'
 import { authRecord, tokenWithExp } from '@/auth/testing'
 import { en } from '@/i18n/en'
@@ -11,9 +13,15 @@ import type { Navigation, SearchResponse, WorkspaceApi } from '@/workspace/api'
 import type { Appearance, SettingsApi } from '@/settings/api'
 import AppShell from './AppShell.vue'
 
+const mountedShells: Array<{ unmount(): void }> = []
+
 afterEach(() => {
+  for (const wrapper of mountedShells.splice(0)) wrapper.unmount()
   vi.useRealTimers()
-  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  clearRememberedMe()
+  localStorage.clear()
+  document.body.innerHTML = ''
   resetClients()
 })
 
@@ -80,13 +88,22 @@ function shellSettings(appearance: Appearance = { calculator_mode: 'standard', e
   } as unknown as SettingsApi
 }
 
-async function mountShell(fake: ReturnType<typeof makeFake>, appearance?: Appearance) {
+async function mountShell(fake: ReturnType<typeof makeFake>, appearance?: Appearance, siteAdmin = true) {
   const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
   clients.staff.authStore.save(tokenWithExp(60), authRecord())
   useClients(clients)
+  rememberMe({
+    id: 'user-1', email: 'ada@example.test', name: 'Ada Lovelace',
+    locale: 'en', audience: 'staff', site_admin: siteAdmin, current_company: 'acme',
+    companies: [
+      { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },
+      { id: 'c2', slug: 'other', name: 'Other Co', role: 'viewer' },
+    ],
+  })
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/login', name: 'staff-login', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
       { path: '/:company/reminders', name: 'reminders', component: { template: '<div />' } },
       { path: '/:company/sales/invoices', name: 'sales-invoices', component: { template: '<div />' } },
@@ -97,12 +114,14 @@ async function mountShell(fake: ReturnType<typeof makeFake>, appearance?: Appear
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(AppShell, {
+    attachTo: document.body,
     props: { workspaceApi: fake.api, settings: shellSettings(appearance) },
     global: { plugins: [router, i18n] },
     slots: { default: '<p>Body</p>' },
   })
   await flushPromises()
-  return { wrapper, router }
+  mountedShells.push(wrapper)
+  return { wrapper, router, clients }
 }
 
 describe('AppShell navigation and search', () => {
@@ -130,6 +149,7 @@ describe('AppShell navigation and search', () => {
     const fake = makeFake()
     const { wrapper } = await mountShell(fake)
 
+    await wrapper.get('[data-testid="global-search-trigger"]').trigger('click')
     await wrapper.get('[data-testid="global-search-input"]').setValue('needle')
     vi.advanceTimersByTime(300)
     await flushPromises()
@@ -147,6 +167,7 @@ describe('AppShell navigation and search', () => {
     const fake = makeFake()
     const { wrapper } = await mountShell(fake)
 
+    await wrapper.get('[data-testid="global-search-trigger"]').trigger('click')
     await wrapper.get('[data-testid="global-search-input"]').setValue('n')
     vi.advanceTimersByTime(300)
     await flushPromises()
@@ -160,11 +181,121 @@ describe('AppShell navigation and search', () => {
     await wrapper.get('[data-testid="calculator-trigger"]').trigger('click')
     expect(wrapper.get('[data-testid="calculator-dialog"]').text()).toContain('Calculator')
     expect(wrapper.find('[data-testid="calculator-total"]').exists()).toBe(true)
+    const button = (label: string) => wrapper.get('[data-testid="calculator-dialog"]').findAll('button').find((node) => node.text() === label)!
+    await button('7').trigger('click')
+    await button('+').trigger('click')
+    await wrapper.get('[data-testid="calculator-total"]').trigger('click')
+    expect(wrapper.get('[data-testid="calculator-display"]').text()).toBe('7.00')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="calculator-dialog"]').exists()).toBe(false)
+  })
+
+  it('closes, opens and remembers sidebar groups and marks the active page', async () => {
+    const { wrapper, router } = await mountShell(makeFake())
+    const selector = '[data-sidebar-group="banking"] button'
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('true')
+    await wrapper.get(selector).trigger('click')
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#sidebar-group-banking').isVisible()).toBe(false)
+    const restored = await mountShell(makeFake())
+    expect(restored.wrapper.get(selector).attributes('aria-expanded')).toBe('false')
+    await wrapper.get(selector).trigger('click')
+    await router.push('/acme/banking/register')
+    await flushPromises()
+    expect(wrapper.get('#sidebar-group-banking a').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('#sidebar-group-customers a').attributes('aria-current')).toBeUndefined()
+  })
+
+  it('opens the keyboard palette and follows the selected result', async () => {
+    vi.useFakeTimers()
+    const { wrapper, router } = await mountShell(makeFake())
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
+    await flushPromises()
+    const input = wrapper.get('[data-testid="global-search-input"]')
+    expect(input.element.closest('dialog')?.open).toBe(true)
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('needle')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.get('[data-testid="global-search-result"]').attributes('aria-selected')).toBe('true')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/acme/sales/invoices')
+    expect(input.element.closest('dialog')?.open).toBe(false)
+  })
+
+  it('lists memberships, sends a different company to the switch API and reports failure', async () => {
+    const switchCompany = vi.spyOn(companyApi, 'switchCompany').mockRejectedValueOnce(new Error('unavailable'))
+    const { wrapper } = await mountShell(makeFake())
+    await wrapper.get('[data-testid="company-switcher-trigger"]').trigger('click')
+    const [current, other] = wrapper.findAll('[data-testid="company-switcher-item"]')
+    expect(current?.attributes('aria-current')).toBe('true')
+    await current?.trigger('click')
+    expect(switchCompany).not.toHaveBeenCalled()
+    expect(other?.text()).toBe('Other Co')
+    await other?.trigger('click')
+    await flushPromises()
+    expect(switchCompany).toHaveBeenCalledExactlyOnceWith('other', 'acme')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not switch companies')
+  })
+
+  it('renders account actions with the unread count and clears the staff session on log out', async () => {
+    const { wrapper, router, clients } = await mountShell(makeFake({ ...NAV, support_unread: 2 }))
+    await wrapper.get('[data-testid="sidebar-menu-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="support-link"]').text()).toContain('2')
+    expect(wrapper.get('[data-testid="admin-link"]').attributes('href')).toBe('/admin')
+    expect(wrapper.text()).toContain('ada@example.test')
+    await wrapper.get('[data-testid="logout-button"]').trigger('click')
+    await flushPromises()
+    expect(clients.staff.authStore.token).toBe('')
+    expect(router.currentRoute.value.name).toBe('staff-login')
+  })
+
+  it('keeps site administration and closed support out of the account menu', async () => {
+    const { wrapper } = await mountShell(makeFake({ ...NAV, support_enabled: false }), undefined, false)
+    await wrapper.get('[data-testid="sidebar-menu-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="support-link"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="admin-link"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="logout-button"]').exists()).toBe(true)
+  })
+
+  it('accepts calculator keyboard input and places the result in the last field', async () => {
+    const { wrapper } = await mountShell(makeFake())
+    const input = document.createElement('input')
+    input.value = 'unmodified'
+    document.body.append(input)
+    input.focus()
+    const entered = vi.fn()
+    input.addEventListener('input', entered)
+    await wrapper.get('[data-testid="calculator-trigger"]').trigger('click')
+    const calculator = wrapper.get('[data-testid="calculator-dialog"]')
+    for (const key of ['8', '*', '3', 'Enter']) await calculator.trigger('keydown', { key })
+    expect(wrapper.get('[data-testid="calculator-display"]').text()).toBe('24.00')
+    await calculator.trigger('keydown', { key: 'Enter', metaKey: true })
+    await flushPromises()
+    expect(input.value).toBe('24.00')
+    expect(entered).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="calculator-dialog"]').exists()).toBe(false)
+  })
+
+  it('opens the mobile drawer, makes the page inert and closes with Escape', async () => {
+    const { wrapper, router } = await mountShell(makeFake())
+    const trigger = wrapper.get('[data-testid="sidebar-toggle"]')
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#staff-sidebar').attributes('aria-modal')).toBe('true')
+    expect(trigger.element.closest('[inert]')).not.toBeNull()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(router.currentRoute.value.path).toBe('/acme/dashboard')
   })
 
   it('Escape asks before leaving a changed form', async () => {
     const fake = makeFake()
-    const { router, wrapper } = await mountShell(fake, { calculator_mode: 'standard', escape_goes_back: true })
+    const { router } = await mountShell(fake, { calculator_mode: 'standard', escape_goes_back: true })
     await flushPromises()
     await router.push('/acme/reminders')
     await flushPromises()
@@ -186,7 +317,6 @@ describe('AppShell navigation and search', () => {
     expect(back).not.toHaveBeenCalled()
     form.remove()
     window.confirm = previousConfirm
-    wrapper.unmount()
   })
 
   it('Escape goes back when the preference is on', async () => {
@@ -203,4 +333,34 @@ describe('AppShell navigation and search', () => {
     expect(router.currentRoute.value.fullPath).toBe('/acme/dashboard')
   })
 
+  it('reveals hidden links for this browser only, and puts them back', async () => {
+    const fake = makeFake({ ...NAV, has_hidden: true })
+    const { wrapper } = await mountShell(fake)
+    const toggle = () => wrapper.get('[data-testid="sidebar-show-all"]')
+    expect(toggle().text()).toBe('Show all sections')
+    await toggle().trigger('click')
+    await flushPromises()
+    expect(fake.navigation).toHaveBeenLastCalledWith('acme', true)
+    expect(toggle().text()).toBe('Show fewer')
+    expect(localStorage.getItem('lineledger.sidebar-show-all')).toBe('1')
+    const again = makeFake({ ...NAV, has_hidden: true })
+    await mountShell(again)
+    expect(again.navigation).toHaveBeenLastCalledWith('acme', true)
+    await toggle().trigger('click')
+    await flushPromises()
+    expect(fake.navigation).toHaveBeenLastCalledWith('acme')
+    const plain = await mountShell(makeFake())
+    expect(plain.wrapper.find('[data-testid="sidebar-show-all"]').exists()).toBe(false)
+  })
+
+  it('names the company of the address, not the one opened last', async () => {
+    const fake = makeFake()
+    const { wrapper, router } = await mountShell(fake)
+    await router.push('/other/dashboard')
+    await flushPromises()
+    expect(fake.navigation).toHaveBeenLastCalledWith('other')
+    await wrapper.get('[data-testid="company-switcher-trigger"]').trigger('click')
+    const current = wrapper.findAll('[data-testid="company-switcher-item"]').filter((item) => item.attributes('aria-current') === 'true')
+    expect(current.map((item) => item.text())).toEqual(['Other Co'])
+  })
 })

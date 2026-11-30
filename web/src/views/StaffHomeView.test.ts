@@ -11,7 +11,8 @@ import type { Dashboard, WorkspaceApi } from '@/workspace/api'
 import StaffHomeView from './StaffHomeView.vue'
 
 afterEach(() => {
-  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   clearRememberedMe()
   resetClients()
   globalThis.localStorage.clear()
@@ -22,6 +23,7 @@ const FULL: Dashboard = {
   currency_code: 'USD',
   sections: { banking: true, customers: true, vendors: true, reports: true },
   quickbooks_import: { id: 'run-1', current_step: 3, status: 'in_progress' },
+  cash_flow: [{ label: 'Nov', inflow_cents: 100000, outflow_cents: 35000 }],
   cash: {
     cents: 24891000,
     change_pct: 4.2,
@@ -41,6 +43,13 @@ const FULL: Dashboard = {
     ytd_net_cents: 2000000,
     ytd_start: '2026-01-01',
   },
+  onboarding: {
+    completed: [], dismissed: false, enabled: true,
+    tips: [
+      { key: 'customize-sidebar', title: 'Customize your sidebar', body: 'Organize your links.' },
+      { key: 'bank-register', title: 'Bank register', body: 'Manage bank transactions.' },
+    ],
+  },
   recent: [
     { kind: 'invoice', id: 9, label: 'Invoice INV-1 — Acme', date: '2026-11-27', cents: 120000, direction: 'in', url: '/acme/sales/invoices' },
   ],
@@ -55,7 +64,9 @@ function makeFake(dashboard: Dashboard = FULL) {
   const dismiss = vi.fn(async () => undefined)
   const api = {
     dashboard: getDashboard,
-    updateOnboarding: vi.fn(),
+    updateOnboarding: vi.fn(async (_slug: string, action: { tip: string }) => ({
+      ...dashboard.onboarding, completed: [action.tip],
+    })),
     dismissImportBanner: dismiss,
     navigation: vi.fn(),
     search: vi.fn(),
@@ -106,26 +117,47 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
 }
 
 describe('StaffHomeView dashboard', () => {
-  it('shows the accessible KPI widgets, profit summary, activity and shortcuts', async () => {
+  it('shows whole-dollar KPI tiles, exact chart figures and the recent transaction', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
     expect(fake.getDashboard).toHaveBeenCalledWith('acme')
-    expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('248,910.00')
-    expect(wrapper.get('[data-testid="dashboard-receivable"]').text()).toContain('12,000.00')
-    expect(wrapper.get('[data-testid="dashboard-payable"]').text()).toContain('8,000.00')
-    expect(wrapper.get('[data-testid="dashboard-profit"]').text()).toContain('2,000.00')
-    expect(wrapper.get('[data-testid="dashboard-profit-summary"]').text()).toContain('60,000.00')
-    expect(wrapper.get('[data-testid="dashboard-bank-balances"]').text()).toContain('Checking')
+    expect(wrapper.get('[data-testid="dashboard-cash"] p.tabular-nums').text()).toBe('$248,910')
+    expect(wrapper.get('[data-testid="dashboard-receivable"] p.tabular-nums').text()).toBe('$12,000')
+    expect(wrapper.get('[data-testid="dashboard-receivable"]').text()).toContain('3 open invoices')
+    expect(wrapper.get('[data-testid="dashboard-payable"] p.tabular-nums').text()).toBe('$8,000')
+    expect(wrapper.get('[data-testid="dashboard-profit"] p.tabular-nums').text()).toBe('$2,000')
+    expect(wrapper.get('[data-testid="dashboard-profit"]').text()).toContain('1.5%')
+    expect(wrapper.get('[data-testid="dashboard-cash-flow"] tbody').text()).toContain('Nov$1,000.00$350.00')
+    expect(wrapper.get('[data-testid="dashboard-profit-summary"] tbody').text()).toContain('Income$60,000.00')
+    expect(wrapper.get('[data-testid="dashboard-position"] tbody').text()).toContain('Payable$8,000.00')
     expect(wrapper.get('[data-testid="dashboard-recent"]').text()).toContain('Invoice INV-1')
-    expect(wrapper.get('[data-testid="dashboard-shortcuts"]').text()).toContain('New invoice')
+  })
+
+  it('pages through tips and saves the selected tip as done', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    const tips = wrapper.get('[data-testid="onboarding-tips"]')
+    expect(tips.text()).toContain('1 of 2')
+    await tips.get('button[aria-label="Next"]').trigger('click')
+    expect(tips.text()).toContain('Bank register')
+    expect(tips.text()).toContain('2 of 2')
+    const checkbox = tips.get<HTMLInputElement>('[data-testid="onboarding-check"]')
+    await checkbox.setValue(true)
+    await flushPromises()
+    expect(fake.api.updateOnboarding).toHaveBeenCalledExactlyOnceWith('acme', { tip: 'bank-register', completed: true })
+    expect(checkbox.element.checked).toBe(true)
+    await tips.get('button[aria-label="Previous"]').trigger('click')
+    expect(checkbox.element.checked).toBe(false)
   })
 
   it('omits widgets the member cannot access', async () => {
     const fake = makeFake({
       ...FULL,
       quickbooks_import: undefined,
+      sections: { ...FULL.sections, banking: false, vendors: false, reports: false },
       cash: undefined,
+      cash_flow: undefined,
       accounts_payable: undefined,
       profit: undefined,
       shortcuts: [{ key: 'invoice', label: 'New invoice', path: '/acme/sales/invoices' }],
@@ -135,7 +167,9 @@ describe('StaffHomeView dashboard', () => {
     expect(wrapper.find('[data-testid="dashboard-cash"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dashboard-payable"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dashboard-profit"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="dashboard-bank-balances"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-cash-flow"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="dashboard-position"] tbody').text()).not.toContain('Payable')
     expect(wrapper.find('[data-testid="dashboard-receivable"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
   })
@@ -145,6 +179,7 @@ describe('StaffHomeView dashboard', () => {
     const { wrapper } = await mountView(fake)
 
     expect(wrapper.get('[data-testid="dashboard-import-banner"]').text()).toContain('Finish setting up your company')
+    vi.stubGlobal('confirm', vi.fn(() => true))
     await wrapper.get('[data-testid="dashboard-dismiss-import"]').trigger('click')
     await flushPromises()
 
@@ -198,6 +233,6 @@ describe('StaffHomeView dashboard', () => {
     const { wrapper } = await mountView(fake)
 
     expect(wrapper.find('[data-testid="daily-insight-card"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('248,910.00')
+    expect(wrapper.get('[data-testid="dashboard-cash"]').text()).toContain('$248,910')
   })
 })

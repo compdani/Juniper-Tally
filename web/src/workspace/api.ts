@@ -8,6 +8,7 @@ import { clientFor } from '@/auth/clients'
  */
 
 const API_PREFIX = '/api/lineledger/companies'
+export const navigationUpdatedEvent = 'workspace-navigation-updated'
 
 function companyBase(slug: string): string {
   return `${API_PREFIX}/${encodeURIComponent(slug)}`
@@ -97,12 +98,20 @@ export interface DashboardOnboarding {
 
 export type OnboardingAction = { dismiss: true } | { tip: string; completed: boolean }
 
+export interface DashboardCashMonth {
+  label: string
+  inflow_cents: number
+  outflow_cents: number
+}
+
 export interface Dashboard {
   as_of: string
   currency_code: string
   sections: Record<string, boolean>
   quickbooks_import?: DashboardImport
   onboarding?: DashboardOnboarding
+  cash_flow?: DashboardCashMonth[]
+  nonprofit?: boolean
   cash?: DashboardCash
   accounts_receivable?: DashboardBalance
   accounts_payable?: DashboardBalance
@@ -113,6 +122,7 @@ export interface Dashboard {
 
 export interface NavigationItem {
   key: string
+  icon?: string
   label: string
   path: string
 }
@@ -125,6 +135,14 @@ export interface NavigationGroup {
 
 export interface Navigation {
   groups: NavigationGroup[]
+  company_display_name?: string
+  company_initials?: string
+  company_text_color?: string
+  company_background_color?: string
+  company_logo_url?: string
+  has_hidden?: boolean
+  support_enabled?: boolean
+  support_unread?: number
 }
 
 export interface SearchResult {
@@ -151,7 +169,7 @@ export interface WorkspaceApi {
   dashboard(company: string, signal?: AbortSignal): Promise<Dashboard>
   dismissImportBanner(company: string): Promise<void>
   updateOnboarding(company: string, action: OnboardingAction): Promise<DashboardOnboarding>
-  navigation(company: string, signal?: AbortSignal): Promise<Navigation>
+  navigation(company: string, all?: boolean): Promise<Navigation>
   search(company: string, query: string, signal?: AbortSignal): Promise<SearchResponse>
 }
 
@@ -196,7 +214,7 @@ export function createWorkspaceApi(
       await request('POST', `${companyBase(company)}/dashboard/actions/dismiss-import-banner`)
     },
     updateOnboarding: (company, action) => json<DashboardOnboarding>('PUT', `${companyBase(company)}/dashboard/actions/onboarding`, action),
-    navigation: (company, signal) => json<Navigation>('GET', `${companyBase(company)}/navigation`, undefined, signal),
+    navigation: (company, all) => json<Navigation>('GET', `${companyBase(company)}/navigation${all ? '?all=1' : ''}`),
     search: (company, query, signal) =>
       json<SearchResponse>('GET', `${companyBase(company)}/search?q=${encodeURIComponent(query)}`, undefined, signal),
   }

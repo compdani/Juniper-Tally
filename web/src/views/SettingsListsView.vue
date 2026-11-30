@@ -6,6 +6,7 @@ import { accountingApi, type AccountingApi } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import ListCsvImport from '@/reference/ListCsvImport.vue'
 import InventoryView from './InventoryView.vue'
@@ -621,6 +622,7 @@ onMounted(async () => {
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
@@ -1035,5 +1037,6 @@ onMounted(async () => {
         </tbody>
       </table>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

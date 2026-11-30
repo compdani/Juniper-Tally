@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import { settingsApi, type LegalDocumentRow, type SettingsApi } from '@/settings/api'
 
 const props = defineProps<{ api?: SettingsApi }>()
@@ -36,7 +36,8 @@ function acceptedText(document: LegalDocumentRow): string {
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <h1 class="text-2xl font-semibold">{{ t('settingsLegal') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsLegalIntro') }}</p>
 
@@ -58,5 +59,6 @@ function acceptedText(document: LegalDocumentRow): string {
         </div>
       </li>
     </ul>
+    </SettingsLayout>
   </AppShell>
 </template>

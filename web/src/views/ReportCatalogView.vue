@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { navigationUpdatedEvent } from '@/workspace/api'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
@@ -53,6 +54,7 @@ async function toggleFavorite(report: CatalogReport): Promise<void> {
       await favoritesApi.create(slug, 'favorites', { report_key: report.key, settings: {} })
     }
     favorites.value = (await favoritesApi.list(slug, 'favorites')).items
+    window.dispatchEvent(new Event(navigationUpdatedEvent))
   } catch (err) {
     error.value = savedReportMessage(err)
   } finally {

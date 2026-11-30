@@ -5,16 +5,13 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="min-h-screen bg-background text-foreground">
+  <div class="auth-brand flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground md:p-10">
     <a class="skip-link" href="#main">{{ t('skip') }}</a>
-    <div class="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
-      <div class="mb-6 flex items-center justify-between gap-4">
-        <p class="flex items-center gap-2 text-lg font-semibold text-primary">
-          <img src="/juniper-tally.svg" width="32" height="32" alt="" />
-          {{ t('appName') }}
-        </p>
-      </div>
-      <main id="main" tabindex="-1" class="rounded-lg border border-border bg-card p-6">
+    <div class="flex w-full max-w-sm flex-col gap-6">
+      <RouterLink to="/" class="mx-auto" :aria-label="t('appName')">
+        <img src="/juniper-tally.svg" width="48" height="48" alt="" />
+      </RouterLink>
+      <main id="main" tabindex="-1">
         <slot />
       </main>
     </div>

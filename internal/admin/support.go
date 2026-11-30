@@ -642,3 +642,18 @@ func (s *Service) sendSupportMail(ctx context.Context, lease *jobs.Lease) error 
 		Text:      note.Text,
 	})
 }
+
+// WorkspaceSupport exposes the current staff user's unread admin reply count.
+// The workspace route authenticates the user before passing their ID.
+func (s *Service) WorkspaceSupport(userID string) (bool, int) {
+	if !s.supportEnabled() {
+		return false, 0
+	}
+	var unread int
+	_ = s.app.DB().NewQuery(`
+		SELECT COUNT(*) FROM support_ticket_messages message
+		JOIN support_tickets ticket ON ticket.id = message.support_ticket
+		WHERE ticket.user = {:user} AND message.from_admin = TRUE AND message.read_at = ''
+	`).Bind(dbx.Params{"user": userID}).Row(&unread)
+	return true, unread
+}

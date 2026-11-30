@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,9 @@ const (
 // Each widget is filtered by the caller's live section access, so a member
 // without Banking never receives bank balances even though the page itself is
 // not section-gated (matching Laravel's dashboard route).
-func RegisterWorkspaceRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+func RegisterWorkspaceRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, support ...func(string) (bool, int)) {
+	builders := reporting.StaffBuilders(policy)
+	available := func(key string) bool { return builders[key] != nil }
 	r.GET(dashboardPath, func(e *core.RequestEvent) error {
 		return serveDashboard(e, policy)
 	})
@@ -41,7 +44,7 @@ func RegisterWorkspaceRoutes(r *router.Router[*core.RequestEvent], policy *acces
 		return dismissDashboardImportBanner(e, policy)
 	})
 	r.GET(navigationPath, func(e *core.RequestEvent) error {
-		return serveNavigation(e, policy)
+		return serveNavigation(e, policy, available, support)
 	})
 }
 
@@ -183,17 +186,19 @@ type dashboardImport struct {
 }
 
 type dashboardResponse struct {
-	AsOf             string              `json:"as_of"`
-	CurrencyCode     string              `json:"currency_code"`
-	Sections         map[string]bool     `json:"sections"`
-	QuickBooksImport *dashboardImport    `json:"quickbooks_import,omitempty"`
-	Cash             *dashboardCash      `json:"cash,omitempty"`
-	Receivable       *dashboardBalance   `json:"accounts_receivable,omitempty"`
-	Payable          *dashboardBalance   `json:"accounts_payable,omitempty"`
-	Profit           *dashboardProfit    `json:"profit,omitempty"`
-	Recent           []dashboardActivity `json:"recent"`
-	Shortcuts        []dashboardShortcut `json:"shortcuts"`
-	Onboarding       onboardingView      `json:"onboarding"`
+	AsOf             string                         `json:"as_of"`
+	CurrencyCode     string                         `json:"currency_code"`
+	Sections         map[string]bool                `json:"sections"`
+	QuickBooksImport *dashboardImport               `json:"quickbooks_import,omitempty"`
+	Cash             *dashboardCash                 `json:"cash,omitempty"`
+	Receivable       *dashboardBalance              `json:"accounts_receivable,omitempty"`
+	Payable          *dashboardBalance              `json:"accounts_payable,omitempty"`
+	Profit           *dashboardProfit               `json:"profit,omitempty"`
+	Recent           []dashboardActivity            `json:"recent"`
+	Shortcuts        []dashboardShortcut            `json:"shortcuts"`
+	Onboarding       onboardingView                 `json:"onboarding"`
+	CashFlow         []reporting.DashboardCashMonth `json:"cash_flow,omitempty"`
+	Nonprofit        bool                           `json:"nonprofit,omitempty"`
 }
 
 func serveDashboard(e *core.RequestEvent, policy *access.Access) error {
@@ -214,28 +219,36 @@ func serveDashboard(e *core.RequestEvent, policy *access.Access) error {
 		Recent:       []dashboardActivity{},
 		Shortcuts:    []dashboardShortcut{},
 		Onboarding:   workspaceOnboarding(workspace),
+		Nonprofit:    workspaceNonprofit(company),
 	}
 	for _, section := range auth.AllSections() {
 		response.Sections[string(section)] = workspace.can(section)
 	}
 
-	if run, runErr := e.App.FindFirstRecordByFilter("data_migration_runs",
-		"company = {:company} && status = 'in_progress'", dbx.Params{"company": company.Id}); runErr == nil {
-		response.QuickBooksImport = &dashboardImport{
-			ID:          run.Id,
-			CurrentStep: run.GetInt("current_step"),
-			Status:      run.GetString("status"),
+	if workspace.can(auth.SectionSettings) && workspace.can(auth.SectionAccounting) {
+		if run, runErr := e.App.FindFirstRecordByFilter("data_migration_runs",
+			"company = {:company} && status = 'in_progress'", dbx.Params{"company": company.Id}); runErr == nil {
+			response.QuickBooksImport = &dashboardImport{
+				ID:          run.Id,
+				CurrentStep: run.GetInt("current_step"),
+				Status:      run.GetString("status"),
+			}
 		}
-	}
-	if settings := companySettings(company); settings != nil {
-		if setup, ok := settings["setup"].(map[string]any); ok {
-			if dismissed, ok := setup["migration_banner_dismissed"].(bool); ok && dismissed {
-				response.QuickBooksImport = nil
+		if settings := companySettings(company); settings != nil {
+			if setup, ok := settings["setup"].(map[string]any); ok {
+				if dismissed, ok := setup["migration_banner_dismissed"].(bool); ok && dismissed {
+					response.QuickBooksImport = nil
+				}
 			}
 		}
 	}
 
 	if workspace.can(auth.SectionBanking) {
+		flow, flowErr := reporting.DashboardCashMovement(e.Request.Context(), e.App, company.Id, today)
+		if flowErr != nil {
+			return e.InternalServerError("Couldn't load cash movement.", flowErr)
+		}
+		response.CashFlow = flow
 		response.Cash = dashboardCashWidget(e.Request.Context(), e.App, workspace.tenant, asOf, today.AddDate(0, 0, -30).Format(time.DateOnly))
 		response.Shortcuts = append(response.Shortcuts, dashboardShortcut{Key: "banking", Label: "Bank register", Path: "/" + slug + "/banking/register"})
 	}
@@ -265,11 +278,11 @@ func serveDashboard(e *core.RequestEvent, policy *access.Access) error {
 }
 
 func dashboardCashWidget(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, asOf, prior string) *dashboardCash {
-	tables, err := reporting.CashOnHand(ctx, app, tenant, reporting.Parameters{Period: reporting.Period{AsOf: asOf}})
+	tables, err := reporting.CashOnHand(ctx, app, tenant, reporting.Parameters{Period: reporting.Period{AsOf: asOf}, ExcludeDeletedAccounts: true})
 	if err != nil || len(tables) == 0 {
 		return nil
 	}
-	priorTables, priorErr := reporting.CashOnHand(ctx, app, tenant, reporting.Parameters{Period: reporting.Period{AsOf: prior}})
+	priorTables, priorErr := reporting.CashOnHand(ctx, app, tenant, reporting.Parameters{Period: reporting.Period{AsOf: prior}, ExcludeDeletedAccounts: true})
 	widget := &dashboardCash{Accounts: []dashboardAccount{}}
 	for _, row := range tables[0].Rows {
 		widget.Accounts = append(widget.Accounts, dashboardAccount{
@@ -329,33 +342,34 @@ func dashboardPayableWidget(ctx context.Context, app core.App, tenant *access.Au
 }
 
 func dashboardProfitWidget(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, today time.Time) *dashboardProfit {
-	asOf := today.Format(time.DateOnly)
 	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
 	daysElapsed := today.YearDay() - monthStart.YearDay()
 	priorStart := monthStart.AddDate(0, -1, 0)
 	priorEnd := priorStart.AddDate(0, 0, daysElapsed)
-	mtd, err := reporting.IncomeStatement(ctx, app, tenant, reporting.Parameters{
-		Period: reporting.Period{Start: monthStart.Format(time.DateOnly), End: asOf},
-		Prior:  &reporting.Period{Start: priorStart.Format(time.DateOnly), End: priorEnd.Format(time.DateOnly)},
-	})
+	getTotals := func(start, end time.Time) (int64, int64, error) {
+		return reporting.DashboardIncomeExpense(ctx, app, tenant.Company.Id, reporting.Period{
+			Start: start.Format(time.DateOnly), End: end.Format(time.DateOnly),
+		})
+	}
+	mtdIncome, mtdExpense, err := getTotals(monthStart, today)
+	if err != nil {
+		return nil
+	}
+	priorIncome, priorExpense, err := getTotals(priorStart, priorEnd)
 	if err != nil {
 		return nil
 	}
 	fiscal := fiscalYearStart(today, tenant.Company.GetInt("fiscal_year_start_month"))
-	ytd, err := reporting.IncomeStatement(ctx, app, tenant, reporting.Parameters{
-		Period: reporting.Period{Start: fiscal.Format(time.DateOnly), End: asOf},
-	})
+	ytdIncome, ytdExpense, err := getTotals(fiscal, today)
 	if err != nil {
 		return nil
 	}
-	widget := &dashboardProfit{YtdStart: fiscal.Format(time.DateOnly)}
-	widget.MtdIncomeCents = statementMetric(mtd, "total_income", "current")
-	widget.MtdExpenseCents = statementMetric(mtd, "total_expense", "current") + statementMetric(mtd, "total_cogs", "current")
-	widget.MtdNetCents = statementMetric(mtd, "net_income", "current")
-	widget.MtdChangePct = percentChange(statementMetric(mtd, "net_income", "prior"), widget.MtdNetCents)
-	widget.YtdIncomeCents = statementMetric(ytd, "total_income", "current")
-	widget.YtdExpenseCents = statementMetric(ytd, "total_expense", "current") + statementMetric(ytd, "total_cogs", "current")
-	widget.YtdNetCents = statementMetric(ytd, "net_income", "current")
+	widget := &dashboardProfit{
+		YtdStart:       fiscal.Format(time.DateOnly),
+		MtdIncomeCents: mtdIncome, MtdExpenseCents: mtdExpense, MtdNetCents: mtdIncome - mtdExpense,
+		YtdIncomeCents: ytdIncome, YtdExpenseCents: ytdExpense, YtdNetCents: ytdIncome - ytdExpense,
+		MtdChangePct: percentChange(priorIncome-priorExpense, mtdIncome-mtdExpense),
+	}
 	return widget
 }
 
@@ -380,7 +394,7 @@ func dashboardRecentActivity(ctx context.Context, app core.App, workspace *works
 		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id}).WithContext(ctx).All(&invoices)
 		for _, row := range invoices {
 			add(dashboardActivity{Kind: "invoice", ID: row.ID, Label: strings.TrimSpace("Invoice " + row.No + " — " + row.Name),
-				Date: row.Date, Cents: row.Cents, Direction: "in", URL: "/" + slug + "/sales/invoices"})
+				Date: row.Date, Cents: row.Cents, Direction: "in", URL: "/" + slug + "/sales/invoices/" + strconv.FormatInt(row.ID, 10)})
 		}
 		var receipts []struct {
 			ID    int64  `db:"id"`
@@ -398,29 +412,36 @@ func dashboardRecentActivity(ctx context.Context, app core.App, workspace *works
 		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id}).WithContext(ctx).All(&receipts)
 		for _, row := range receipts {
 			add(dashboardActivity{Kind: "receipt", ID: row.ID, Label: strings.TrimSpace("Receipt " + row.No + " — " + row.Name),
-				Date: row.Date, Cents: row.Cents, Direction: "in", URL: "/" + slug + "/sales/invoices"})
+				Date: row.Date, Cents: row.Cents, Direction: "in", URL: "/" + slug + "/receipts/" + strconv.FormatInt(row.ID, 10)})
 		}
 	}
-	if workspace.can(auth.SectionVendors) {
+	if vendors, employees := workspace.can(auth.SectionVendors), workspace.can(auth.SectionEmployees); vendors || employees {
 		var bills []struct {
 			ID    int64  `db:"id"`
 			No    string `db:"no"`
 			Name  string `db:"name"`
+			Type  string `db:"type"`
 			Date  string `db:"date"`
 			Cents int64  `db:"cents"`
 		}
 		_ = app.DB().NewQuery(`
 			SELECT d.public_id AS id, d.bill_no AS no, COALESCE(c.display_name, '') AS name,
-				d.bill_date AS date, CAST(d.total_cents AS INTEGER) AS cents
+				d.bill_date AS date, d.bill_type AS type, CAST(d.total_cents AS INTEGER) AS cents
 			FROM bills d LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
 			WHERE d.company = {:company} AND d.deleted_at = '' AND d.status NOT IN ('draft', 'voided')
-			  AND d.bill_type = 'vendor'
+			  AND (({:vendors} AND d.bill_type = 'vendor') OR ({:employees} AND d.bill_type = 'employee_reimbursement'))
 			ORDER BY d.bill_date DESC, d.public_id DESC LIMIT 8
-		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id}).WithContext(ctx).All(&bills)
+		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id, "vendors": vendors, "employees": employees}).WithContext(ctx).All(&bills)
 		for _, row := range bills {
+			path := "/purchases/bills/"
+			if row.Type == "employee_reimbursement" {
+				path = "/reimbursements/"
+			}
 			add(dashboardActivity{Kind: "bill", ID: row.ID, Label: strings.TrimSpace("Bill " + row.No + " — " + row.Name),
-				Date: row.Date, Cents: row.Cents, Direction: "out", URL: "/" + slug + "/purchases/bills"})
+				Date: row.Date, Cents: row.Cents, Direction: "out", URL: "/" + slug + path + strconv.FormatInt(row.ID, 10)})
 		}
+	}
+	if workspace.can(auth.SectionVendors) {
 		var payments []struct {
 			ID    int64  `db:"id"`
 			No    string `db:"no"`
@@ -437,7 +458,7 @@ func dashboardRecentActivity(ctx context.Context, app core.App, workspace *works
 		`).Bind(dbx.Params{"company": workspace.tenant.Company.Id}).WithContext(ctx).All(&payments)
 		for _, row := range payments {
 			add(dashboardActivity{Kind: "bill_payment", ID: row.ID, Label: strings.TrimSpace("Payment " + row.No + " — " + row.Name),
-				Date: row.Date, Cents: row.Cents, Direction: "out", URL: "/" + slug + "/purchases/bills"})
+				Date: row.Date, Cents: row.Cents, Direction: "out", URL: "/" + slug + "/purchases/bill-payments/" + strconv.FormatInt(row.ID, 10)})
 		}
 	}
 	if workspace.can(auth.SectionBanking) {
@@ -503,33 +524,43 @@ func sortDashboardActivity(rows []dashboardActivity) {
 
 func dismissDashboardImportBanner(e *core.RequestEvent, policy *access.Access) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
-	workspace, err := newWorkspaceAccess(e, policy)
+	err := e.App.RunInTransaction(func(tx core.App) error {
+		workspace, err := workspaceAccessForApp(e, tx, policy)
+		if err != nil {
+			return err
+		}
+		if !workspace.can(auth.SectionSettings) || !workspace.can(auth.SectionAccounting) {
+			return e.NotFoundError("The requested resource wasn't found.", nil)
+		}
+		company := workspace.tenant.Company
+		settings := companySettings(company)
+		if settings == nil {
+			settings = map[string]any{}
+		}
+		setup, _ := settings["setup"].(map[string]any)
+		if setup == nil {
+			setup = map[string]any{}
+		}
+		setup["migration_banner_dismissed"] = true
+		settings["setup"] = setup
+		encoded, err := json.Marshal(settings)
+		if err != nil {
+			return e.InternalServerError("Couldn't dismiss the import banner.", err)
+		}
+		company.Set("settings", json.RawMessage(encoded))
+		if err := tx.Save(company); err != nil {
+			return e.InternalServerError("Couldn't dismiss the import banner.", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	company := workspace.tenant.Company
-	settings := companySettings(company)
-	if settings == nil {
-		settings = map[string]any{}
-	}
-	setup, _ := settings["setup"].(map[string]any)
-	if setup == nil {
-		setup = map[string]any{}
-	}
-	setup["migration_banner_dismissed"] = true
-	settings["setup"] = setup
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return e.InternalServerError("Couldn't dismiss the import banner.", err)
-	}
-	company.Set("settings", json.RawMessage(encoded))
-	if err := e.App.Save(company); err != nil {
-		return e.InternalServerError("Couldn't dismiss the import banner.", err)
 	}
 	return e.NoContent(http.StatusNoContent)
 }
 
 type navigationItem struct {
+	Icon  string `json:"icon,omitempty"`
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Path  string `json:"path"`
@@ -542,10 +573,18 @@ type navigationGroup struct {
 }
 
 type navigationResponse struct {
-	Groups []navigationGroup `json:"groups"`
+	Groups             []navigationGroup `json:"groups"`
+	CompanyDisplayName string            `json:"company_display_name"`
+	CompanyInitials    string            `json:"company_initials,omitempty"`
+	CompanyTextColor   string            `json:"company_text_color,omitempty"`
+	CompanyBackground  string            `json:"company_background_color,omitempty"`
+	CompanyLogoURL     string            `json:"company_logo_url,omitempty"`
+	HasHidden          bool              `json:"has_hidden,omitempty"`
+	SupportEnabled     *bool             `json:"support_enabled,omitempty"`
+	SupportUnread      int               `json:"support_unread,omitempty"`
 }
 
-func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
+func serveNavigation(e *core.RequestEvent, policy *access.Access, available func(string) bool, support []func(string) (bool, int)) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
 	workspace, err := newWorkspaceAccess(e, policy)
 	if err != nil {
@@ -556,8 +595,17 @@ func serveNavigation(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load the sidebar preferences.", err)
 	}
-	groups = filterNavigation(groups, hidden)
-	return e.JSON(http.StatusOK, navigationResponse{Groups: groups})
+	// "Show all sections" reveals hidden links for this visit; it changes no preference.
+	if e.Request.URL.Query().Get("all") != "1" {
+		groups = filterNavigation(groups, hidden)
+	}
+	response := workspaceNavigation(workspace, groups, available)
+	response.HasHidden = len(hidden) > 0
+	if len(support) > 0 {
+		enabled, unread := support[0](workspace.tenant.Principal.ActorID)
+		response.SupportEnabled, response.SupportUnread = &enabled, unread
+	}
+	return e.JSON(http.StatusOK, response)
 }
 
 // buildNavigation is the catalog shared by the shell and the Sidebar settings
@@ -574,9 +622,18 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 			{Key: "banking.transfers", Label: "Transfers", Path: "/" + slug + "/transfers"},
 		}})
 	}
+	if workspace.feature(companies.FeatureFundraising) && workspace.can(auth.SectionFundraising) {
+		groups = append(groups, navigationGroup{Key: "fundraising", Label: "Fundraising", Items: []navigationItem{
+			{Key: "fundraising.donations", Label: "Donations", Path: "/" + slug + "/donations"},
+			{Key: "fundraising.grants", Label: "Grants", Path: "/" + slug + "/grants"},
+		}})
+	}
 	if workspace.can(auth.SectionCustomers) {
 		salesItems := []navigationItem{
-			{Key: "sales.customers", Label: "Customers", Path: "/" + slug + "/contacts"},
+			{Key: "sales.customers", Label: "Customers", Path: "/" + slug + "/customers"},
+		}
+		if workspace.feature(companies.FeatureMembership) {
+			salesItems = append(salesItems, navigationItem{Key: "sales.members", Label: "Members", Path: "/" + slug + "/members"})
 		}
 		if workspace.feature(companies.FeatureEstimates) {
 			salesItems = append(salesItems, navigationItem{Key: "sales.estimates", Label: "Estimates", Path: "/" + slug + "/estimates"})
@@ -586,28 +643,23 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		}
 		salesItems = append(salesItems,
 			navigationItem{Key: "sales.invoices", Label: "Invoices", Path: "/" + slug + "/sales/invoices"},
+			navigationItem{Key: "sales.invoice_templates", Label: "Invoice templates", Path: "/" + slug + "/invoice-templates"},
 			navigationItem{Key: "sales.sales_receipts", Label: "Sales receipts", Path: "/" + slug + "/sales-receipts"},
 			navigationItem{Key: "sales.credit_memos", Label: "Credit memos", Path: "/" + slug + "/sales/credit-memos"},
-			navigationItem{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"},
 		)
 		if workspace.feature(companies.FeatureRecurringInvoices) {
 			salesItems = append(salesItems, navigationItem{Key: "sales.recurring_invoices", Label: "Recurring", Path: "/" + slug + "/recurring?type=invoice"})
 		}
-		salesItems = append(salesItems, navigationItem{Key: "sales.reminders", Label: "Payment reminders", Path: "/" + slug + "/reminders"})
-		if workspace.feature(companies.FeatureMembership) {
-			salesItems = append(salesItems, navigationItem{Key: "sales.members", Label: "Members", Path: "/" + slug + "/members"})
+		salesItems = append(salesItems, navigationItem{Key: "sales.receipts", Label: "Receipts", Path: "/" + slug + "/receipts"})
+		salesLabel := "Sales"
+		if workspaceNonprofit(workspace.tenant.Company) {
+			salesLabel = "Revenues"
 		}
-		groups = append(groups, navigationGroup{Key: "customers", Label: "Sales", Items: salesItems})
-	}
-	if workspace.feature(companies.FeatureFundraising) && workspace.can(auth.SectionFundraising) {
-		groups = append(groups, navigationGroup{Key: "fundraising", Label: "Fundraising", Items: []navigationItem{
-			{Key: "fundraising.donations", Label: "Donations", Path: "/" + slug + "/donations"},
-			{Key: "fundraising.grants", Label: "Grants", Path: "/" + slug + "/grants"},
-		}})
+		groups = append(groups, navigationGroup{Key: "customers", Label: salesLabel, Items: salesItems})
 	}
 	if workspace.can(auth.SectionVendors) {
 		purchaseItems := []navigationItem{
-			{Key: "purchases.vendors", Label: "Vendors", Path: "/" + slug + "/contacts"},
+			{Key: "purchases.vendors", Label: "Vendors", Path: "/" + slug + "/vendors"},
 		}
 		if workspace.feature(companies.FeaturePurchaseOrders) {
 			purchaseItems = append(purchaseItems, navigationItem{Key: "purchases.purchase_orders", Label: "Purchase orders", Path: "/" + slug + "/purchase-orders"})
@@ -615,6 +667,7 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		purchaseItems = append(purchaseItems,
 			navigationItem{Key: "purchases.bills", Label: "Bills", Path: "/" + slug + "/purchases/bills"},
 			navigationItem{Key: "purchases.vendor_credits", Label: "Vendor credits", Path: "/" + slug + "/vendor-credits"},
+			navigationItem{Key: "purchases.bill_payments", Label: "Bill payments", Path: "/" + slug + "/purchases/bill-payments"},
 			navigationItem{Key: "purchases.expenses", Label: "Expenses", Path: "/" + slug + "/expenses"},
 		)
 		if workspace.feature(companies.FeatureRecurringBills) {
@@ -629,7 +682,7 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 	}
 	if workspace.feature(companies.FeatureEmployees) && workspace.can(auth.SectionEmployees) {
 		groups = append(groups, navigationGroup{Key: "employees", Label: "Employees", Items: []navigationItem{
-			{Key: "employees.employees", Label: "Employees", Path: "/" + slug + "/payroll/employees"},
+			{Key: "employees.employees", Label: "Employees", Path: "/" + slug + "/employees"},
 			{Key: "employees.reimbursements", Label: "Reimbursements", Path: "/" + slug + "/reimbursements"},
 		}})
 	}
@@ -637,6 +690,7 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		groups = append(groups, navigationGroup{Key: "payroll", Label: "Payroll", Items: []navigationItem{
 			{Key: "payroll.overview", Label: "Overview", Path: "/" + slug + "/payroll"},
 			{Key: "payroll.employee_setup", Label: "Employee setup", Path: "/" + slug + "/payroll/employees"},
+			{Key: "payroll.staff_calendar", Label: "Staff calendar", Path: "/" + slug + "/payroll/staff-calendar"},
 			{Key: "payroll.pay_runs", Label: "Pay runs", Path: "/" + slug + "/pay-runs"},
 			{Key: "payroll.register", Label: "Payroll register", Path: "/" + slug + "/payroll/reports/register"},
 		}})
@@ -656,19 +710,6 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		}
 		groups = append(groups, navigationGroup{Key: "accounting", Label: "Accounting", Items: accountingItems})
 	}
-	if workspace.can(auth.SectionDocuments) || workspace.can(auth.SectionInbox) {
-		documentItems := []navigationItem{}
-		if workspace.can(auth.SectionDocuments) {
-			documentItems = append(documentItems,
-				navigationItem{Key: "documents.repository", Label: "Documents", Path: "/" + slug + "/documents"},
-				navigationItem{Key: "documents.attachments", Label: "Attachment index", Path: "/" + slug + "/documents/attached"},
-			)
-		}
-		if workspace.can(auth.SectionInbox) {
-			documentItems = append(documentItems, navigationItem{Key: "documents.inbox", Label: "Inbox", Path: "/" + slug + "/inbox"})
-		}
-		groups = append(groups, navigationGroup{Key: "documents", Label: "Documents", Items: documentItems})
-	}
 	if workspace.can(auth.SectionReports) {
 		reportItems := []navigationItem{
 			{Key: "reports.all_reports", Label: "All Reports", Path: "/" + slug + "/reports"},
@@ -676,13 +717,18 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 		if workspace.feature(companies.FeatureBudgets) {
 			reportItems = append(reportItems, navigationItem{Key: "reports.budgets", Label: "Budgets", Path: "/" + slug + "/budgets"})
 		}
-		reportItems = append(reportItems,
-			navigationItem{Key: "reports.memorized", Label: "Memorized", Path: "/" + slug + "/reports/memorized"},
-			navigationItem{Key: "reports.aging", Label: "Aging", Path: "/" + slug + "/reports/aging"},
-			navigationItem{Key: "reports.statements", Label: "Financial statements", Path: "/" + slug + "/reports/financial-statements"},
-			navigationItem{Key: "reports.trial_balance", Label: "Trial balance", Path: "/" + slug + "/reports/trial-balance"},
-		)
 		groups = append(groups, navigationGroup{Key: "reports", Label: "Reports", Items: reportItems})
+	}
+	if workspace.can(auth.SectionDocuments) {
+		groups = append(groups, navigationGroup{Key: "documents", Label: "Documents", Items: []navigationItem{
+			{Key: "documents.repository", Label: "Repository", Path: "/" + slug + "/documents"},
+			{Key: "documents.attachments", Label: "Attachment index", Path: "/" + slug + "/documents/attached"},
+		}})
+	}
+	if workspace.can(auth.SectionInbox) {
+		groups = append(groups, navigationGroup{Key: "inbox", Label: "Inbox", Items: []navigationItem{
+			{Key: "documents.inbox", Label: "Review queue", Path: "/" + slug + "/inbox"},
+		}})
 	}
 	return groups
 }
@@ -692,7 +738,7 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 func filterNavigation(groups []navigationGroup, hidden map[string]bool) []navigationGroup {
 	out := make([]navigationGroup, 0, len(groups))
 	for _, group := range groups {
-		if hidden[group.Key] {
+		if hidden[group.Key] || (group.Key == "inbox" && hidden["documents"]) {
 			continue
 		}
 		items := make([]navigationItem, 0, len(group.Items))
@@ -708,6 +754,10 @@ func filterNavigation(groups []navigationGroup, hidden map[string]bool) []naviga
 		out = append(out, group)
 	}
 	return out
+}
+
+func workspaceNonprofit(company *core.Record) bool {
+	return slices.Contains([]string{"non_profit", "charity", "club"}, company.GetString("organization_type"))
 }
 
 func companySettings(company *core.Record) map[string]any {
@@ -746,20 +796,6 @@ func valueCents(value any) int64 {
 	default:
 		return 0
 	}
-}
-
-func statementMetric(tables []reporting.Table, metric, column string) int64 {
-	for _, table := range tables {
-		if table.Key != "summary" {
-			continue
-		}
-		for _, row := range table.Rows {
-			if valueString(row.Values["metric"]) == metric {
-				return valueCents(row.Values[column])
-			}
-		}
-	}
-	return 0
 }
 
 func percentChange(previous, current int64) *float64 {

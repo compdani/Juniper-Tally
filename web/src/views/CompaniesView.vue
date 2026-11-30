@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   companyApi,
   CompanyApiError,
@@ -99,7 +99,8 @@ async function switchTo(company: MembershipRow): Promise<void> {
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('companiesTitle') }}</h1>
@@ -186,5 +187,6 @@ async function switchTo(company: MembershipRow): Promise<void> {
       </li>
     </ul>
 
+    </SettingsLayout>
   </AppShell>
 </template>

@@ -158,7 +158,7 @@ func run() error {
 		web.RegisterSessionRoutes(se.Router, policy)
 		web.RegisterPeriodOverrideRoutes(se.Router, policy)
 		backupDownload := web.RegisterBackupRoutes(se.Router, policy, backupOperations)
-		web.RegisterWorkspaceRoutes(se.Router, policy)
+		web.RegisterWorkspaceRoutes(se.Router, policy, adminService.WorkspaceSupport)
 		web.RegisterGlobalSearchRoute(se.Router, policy)
 		web.RegisterReminderRoutes(se.Router, policy)
 		web.RegisterCompanyRoutes(se.Router, policy, companies.New(se.App, policy))

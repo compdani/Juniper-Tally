@@ -6,7 +6,7 @@ import { clientFor } from '@/auth/clients'
 import { logoutOtherDevices } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
-import SettingsNav from '@/components/SettingsNav.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import {
   settingsApi,
   SettingsApiError,
@@ -112,7 +112,8 @@ async function signOutOthers(): Promise<void> {
 
 <template>
   <AppShell>
-    <SettingsNav />
+    <SettingsLayout>
+
     <h1 class="text-2xl font-semibold">{{ t('settingsSecurity') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsSecurityIntro') }}</p>
 
@@ -200,5 +201,6 @@ async function signOutOthers(): Promise<void> {
         </RouterLink>
       </section>
     </template>
+    </SettingsLayout>
   </AppShell>
 </template>

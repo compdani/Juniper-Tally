@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import StripeSettings from '@/stripe/StripeSettings.vue'
 import {
@@ -784,6 +785,7 @@ onMounted(() => {
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="mx-auto max-w-5xl">
       <h1 class="text-2xl font-semibold">{{ t('companySettingsTitle') }}</h1>
       <p class="mt-2 text-sm text-muted-foreground">
@@ -1317,5 +1319,6 @@ onMounted(() => {
         </div>
       </section>
     </div>
+    </SettingsLayout>
   </AppShell>
 </template>

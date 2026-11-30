@@ -658,8 +658,11 @@ func TestNavigationPreferencesFilterTheSidebarAndStayPerUser(t *testing.T) {
 		t.Fatalf("hidden = %#v", saved["hidden"])
 	}
 	nav = env.json(t, http.MethodGet, "/api/lineledger/companies/cedar-ridge-books/navigation", "", env.token, http.StatusOK)
-	if strings.Contains(fmt.Sprint(nav), `"key":"banking"`) || strings.Contains(fmt.Sprint(nav), "banking.transfers") {
-		t.Fatalf("hidden banking group still rendered: %s", nav)
+	for _, rawGroup := range nav["groups"].([]any) {
+		group := rawGroup.(map[string]any)
+		if group["key"] == "banking" {
+			t.Fatalf("hidden banking group still rendered: %v", group)
+		}
 	}
 	other, otherToken := addCompanyStaff(t, &companyTestEnv{app: env.app}, env.company.Id, "other-nav@example.test", string(auth.RoleOwner), nil)
 	otherNav := env.json(t, http.MethodGet, "/api/lineledger/companies/cedar-ridge-books/navigation", "", otherToken, http.StatusOK)
