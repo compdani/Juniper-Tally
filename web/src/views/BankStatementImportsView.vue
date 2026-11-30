@@ -1542,13 +1542,13 @@ onMounted(() => {
           ← {{ t('statementImportBack') }}
         </RouterLink>
         <p v-if="company" class="mt-2 text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('statementImportTitle') }}</h1>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('statementImportTitle') }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('statementImportIntro') }}</p>
       </div>
       <RouterLink
         v-if="company"
         :to="{ name: 'banking-rules', params: { company: slug } }"
-        class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+        class="ui-button ui-button-outline"
         data-testid="statement-rules-link"
       >
         {{ t('statementImportRulesLink') }}
@@ -1571,7 +1571,7 @@ onMounted(() => {
       <div class="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-danger"
           data-testid="statement-warning-confirm"
           :disabled="busy"
           @click="confirmWarning"
@@ -1580,7 +1580,7 @@ onMounted(() => {
         </button>
         <button
           type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           data-testid="statement-warning-cancel"
           @click="pendingWarning = null"
         >
@@ -1609,7 +1609,7 @@ onMounted(() => {
             <select
               id="statement-account"
               v-model="selectedAccountId"
-              class="mt-1 h-10 w-full rounded-md border border-border bg-card px-3 text-sm"
+              class="ui-field mt-1 h-10 px-3 text-sm"
               data-testid="statement-account"
               @change="onAccountChange"
             >
@@ -1637,7 +1637,7 @@ onMounted(() => {
         </p>
         <button
           type="submit"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           data-testid="statement-upload"
           :disabled="busy"
         >
@@ -1650,8 +1650,8 @@ onMounted(() => {
         <p v-if="history.length === 0" class="mt-3 text-sm text-muted-foreground">
           {{ t('statementImportHistoryEmpty') }}
         </p>
-        <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-sm" :aria-label="t('statementImportHistory')">
+        <div v-else class="ui-card mt-3 overflow-x-auto min-w-0">
+          <table class="ui-table min-w-[44rem]" :aria-label="t('statementImportHistory')">
             <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColFile') }}</th>
@@ -1666,9 +1666,9 @@ onMounted(() => {
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="row in history" :key="row.id" :data-testid="`import-row-${row.id}`">
-                <td class="px-3 py-2">{{ row.original_filename || `#${row.id}` }}</td>
-                <td class="px-3 py-2 uppercase">{{ row.source_format }}</td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">{{ row.original_filename || `#${row.id}` }}</td>
+                <td class="px-3 py-2 uppercase wrap-anywhere">{{ row.source_format }}</td>
+                <td class="px-3 py-2 wrap-anywhere">
                   <span
                     class="inline-flex rounded-md px-2 py-0.5 text-xs font-medium"
                     :class="statusClass(row.status)"
@@ -1677,11 +1677,11 @@ onMounted(() => {
                     {{ statusLabel(row.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2">{{ periodLabel(row) }}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{{ row.line_count }}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{{ row.matched_count }}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{{ row.duplicate_count }}</td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">{{ periodLabel(row) }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.line_count }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.matched_count }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.duplicate_count }}</td>
+                <td class="px-3 py-2 wrap-anywhere">
                   <button
                     type="button"
                     class="text-sm font-medium underline-offset-2 hover:underline"
@@ -1760,7 +1760,7 @@ onMounted(() => {
 
         <form
           v-if="detail.status === 'needs_mapping'"
-          class="space-y-4 rounded-lg border border-border bg-card p-4"
+          class="ui-card space-y-4 bg-card p-4"
           data-testid="statement-mapping"
           @submit.prevent="applyMapping"
         >
@@ -1819,7 +1819,7 @@ onMounted(() => {
 
           <div v-if="sampleRows.length" class="overflow-x-auto" data-testid="mapping-sample">
             <h4 class="text-sm font-semibold">{{ t('statementImportSample') }}</h4>
-            <table class="mt-2 w-full text-sm">
+            <table class="ui-table mt-2">
               <thead>
                 <tr>
                   <th v-for="header in headers" :key="header" scope="col" class="px-2 py-1 text-left">
@@ -1829,7 +1829,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-for="(sample, index) in sampleRows" :key="index">
-                  <td v-for="header in headers" :key="header" class="px-2 py-1">
+                  <td v-for="header in headers" :key="header" class="px-2 py-1 wrap-anywhere">
                     {{ sample[header] }}
                   </td>
                 </tr>
@@ -1852,21 +1852,21 @@ onMounted(() => {
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <label for="map-date" class="block text-sm font-medium">{{ t('statementImportDateColumn') }}</label>
-              <select id="map-date" v-model="mapping.dateColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-date">
+              <select id="map-date" v-model="mapping.dateColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-date">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>
             </div>
             <div>
               <label for="map-description" class="block text-sm font-medium">{{ t('statementImportDescriptionColumn') }}</label>
-              <select id="map-description" v-model="mapping.descriptionColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-description">
+              <select id="map-description" v-model="mapping.descriptionColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-description">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>
             </div>
             <div v-if="mapping.amountMode === 'single'">
               <label for="map-amount" class="block text-sm font-medium">{{ t('statementImportAmountColumn') }}</label>
-              <select id="map-amount" v-model="mapping.amountColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-amount">
+              <select id="map-amount" v-model="mapping.amountColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-amount">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>
@@ -1874,14 +1874,14 @@ onMounted(() => {
             <template v-else>
               <div>
                 <label for="map-debit" class="block text-sm font-medium">{{ t('statementImportDebitColumn') }}</label>
-                <select id="map-debit" v-model="mapping.debitColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-debit">
+                <select id="map-debit" v-model="mapping.debitColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-debit">
                   <option value="">{{ t('statementImportColumnNone') }}</option>
                   <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
                 </select>
               </div>
               <div>
                 <label for="map-credit" class="block text-sm font-medium">{{ t('statementImportCreditColumn') }}</label>
-                <select id="map-credit" v-model="mapping.creditColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-credit">
+                <select id="map-credit" v-model="mapping.creditColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-credit">
                   <option value="">{{ t('statementImportColumnNone') }}</option>
                   <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
                 </select>
@@ -1889,27 +1889,27 @@ onMounted(() => {
             </template>
             <div>
               <label for="map-balance" class="block text-sm font-medium">{{ t('statementImportBalanceColumn') }}</label>
-              <select id="map-balance" v-model="mapping.balanceColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              <select id="map-balance" v-model="mapping.balanceColumn" class="ui-field mt-1 h-10 px-3 text-sm">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>
             </div>
             <div>
               <label for="map-check" class="block text-sm font-medium">{{ t('statementImportCheckColumn') }}</label>
-              <select id="map-check" v-model="mapping.checkNumberColumn" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              <select id="map-check" v-model="mapping.checkNumberColumn" class="ui-field mt-1 h-10 px-3 text-sm">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>
             </div>
             <div>
               <label for="map-date-format" class="block text-sm font-medium">{{ t('statementImportDateFormat') }}</label>
-              <select id="map-date-format" v-model="mapping.dateFormat" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-date-format">
+              <select id="map-date-format" v-model="mapping.dateFormat" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-date-format">
                 <option v-for="format in DATE_FORMATS" :key="format" :value="format">{{ format }}</option>
               </select>
             </div>
             <div>
               <label for="map-decimal" class="block text-sm font-medium">{{ t('statementImportDecimal') }}</label>
-              <select id="map-decimal" v-model="mapping.decimalSeparator" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              <select id="map-decimal" v-model="mapping.decimalSeparator" class="ui-field mt-1 h-10 px-3 text-sm">
                 <option value=".">{{ t('statementImportDecimalDot') }}</option>
                 <option value=",">{{ t('statementImportDecimalComma') }}</option>
               </select>
@@ -1927,7 +1927,7 @@ onMounted(() => {
           <div v-if="saveProfile" class="grid gap-4 sm:grid-cols-2">
             <div>
               <label for="profile-name" class="block text-sm font-medium">{{ t('statementImportProfileName') }}</label>
-              <input id="profile-name" v-model="profileName" type="text" class="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm" data-testid="map-profile-name" />
+              <input id="profile-name" v-model="profileName" type="text" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-profile-name" />
             </div>
             <label class="mt-6 flex items-center gap-2 text-sm">
               <input v-model="profileCompanyWide" type="checkbox" />
@@ -1937,7 +1937,7 @@ onMounted(() => {
 
           <button
             type="submit"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="apply-mapping"
             :disabled="busy"
           >
@@ -1948,7 +1948,7 @@ onMounted(() => {
         <div v-if="canMatch" class="flex flex-wrap items-end gap-3" data-testid="statement-match-actions">
           <button
             type="button"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
+            class="ui-button ui-button-outline"
             data-testid="preview-matches"
             :disabled="busy"
             @click="previewMatches"
@@ -1969,7 +1969,7 @@ onMounted(() => {
           </div>
           <button
             type="button"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="persist-matches"
             :disabled="busy"
             @click="persistMatches"
@@ -1989,7 +1989,7 @@ onMounted(() => {
 
         <section
           v-if="importReady"
-          class="space-y-3 rounded-lg border border-border bg-card p-4"
+          class="ui-card space-y-3 bg-card p-4"
           data-testid="statement-commit"
         >
           <div>
@@ -2005,7 +2005,7 @@ onMounted(() => {
           </p>
           <button
             type="button"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="commit-import"
             :disabled="busy"
             @click="commitImport(false)"
@@ -2043,8 +2043,8 @@ onMounted(() => {
           </span>
         </p>
 
-        <div v-if="reviewRows.length" class="overflow-x-auto rounded-lg border border-border" data-testid="statement-lines">
-          <table class="w-full text-sm" :aria-label="t('statementImportLines')">
+        <div v-if="reviewRows.length" class="ui-card overflow-x-auto min-w-0" data-testid="statement-lines">
+          <table class="ui-table" :aria-label="t('statementImportLines')">
             <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColDate') }}</th>
@@ -2063,9 +2063,9 @@ onMounted(() => {
                 :class="row.line.match_status === 'duplicate' ? 'opacity-60' : ''"
               >
                 <td class="px-3 py-2 whitespace-nowrap">{{ row.line.txn_date }}</td>
-                <td class="px-3 py-2">{{ row.line.description }}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{{ formatCents(row.line.amount_cents) }}</td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">{{ row.line.description }}</td>
+                <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatCents(row.line.amount_cents) }}</td>
+                <td class="px-3 py-2 wrap-anywhere">
                   <span :data-testid="`line-status-${row.line.id}`">{{ lineStatusLabel(row.line.match_status) }}</span>
                   <span
                     v-if="row.line.match_status === 'duplicate'"
@@ -2092,12 +2092,12 @@ onMounted(() => {
                     {{ row.line.match_reason }}
                   </p>
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <p>{{ candidateText(row) }}</p>
                   <button
                     v-if="canConfirmMatch(row)"
                     type="button"
-                    class="mt-2 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                    class="ui-button ui-button-outline ui-button-sm mt-2 text-xs"
                     :data-testid="`confirm-match-${row.line.id}`"
                     :disabled="busy"
                     @click="confirmMatch(row)"
@@ -2105,7 +2105,7 @@ onMounted(() => {
                     {{ t('statementImportConfirmMatch') }}
                   </button>
                 </td>
-                <td v-if="showLineActions" class="px-3 py-2 align-top">
+                <td v-if="showLineActions" class="px-3 py-2 align-top wrap-anywhere">
                   <div
                     v-if="canCategorizeLine() || canRecordLine(row.line)"
                     class="flex min-w-56 flex-col gap-2"
@@ -2116,7 +2116,7 @@ onMounted(() => {
                     <select
                       :id="`line-category-${row.line.id}`"
                       :value="explicitCategory(row.line) ?? ''"
-                      class="w-full rounded-md border border-border bg-card px-2 py-1"
+                      class="ui-field px-2 py-1"
                       :data-testid="`line-category-${row.line.id}`"
                       :disabled="busy"
                       @change="onLineCategory(row.line, $event)"
@@ -2160,7 +2160,7 @@ onMounted(() => {
                     <select
                       :id="`line-payee-${row.line.id}`"
                       :value="draftFor(row.line.id).contactId ?? ''"
-                      class="w-full rounded-md border border-border bg-card px-2 py-1"
+                      class="ui-field px-2 py-1"
                       :data-testid="`line-payee-${row.line.id}`"
                       :disabled="busy"
                       @change="onLinePayee(row.line, $event)"
@@ -2257,7 +2257,7 @@ onMounted(() => {
                               type="text"
                               inputmode="decimal"
                               autocomplete="off"
-                              class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1"
+                              class="ui-field mt-1 px-2 py-1"
                               :data-testid="`bill-allocation-${row.line.id}-${bill.id}`"
                               :disabled="busy"
                               @input="onBillAllocation(row.line, bill.id, $event)"
@@ -2281,7 +2281,7 @@ onMounted(() => {
                       <select
                         :id="`line-tax-${row.line.id}`"
                         :value="lineTaxChoice(row.line).primaryId ?? ''"
-                        class="w-full rounded-md border border-border bg-card px-2 py-1"
+                        class="ui-field px-2 py-1"
                         :data-testid="`line-tax-${row.line.id}`"
                         :disabled="busy"
                         @change="onPrimaryTax(row.line, $event)"
@@ -2303,7 +2303,7 @@ onMounted(() => {
                         <select
                           :id="`line-secondary-tax-${row.line.id}`"
                           :value="lineTaxChoice(row.line).secondaryId ?? ''"
-                          class="w-full rounded-md border border-border bg-card px-2 py-1"
+                          class="ui-field px-2 py-1"
                           :data-testid="`line-secondary-tax-${row.line.id}`"
                           :disabled="busy || lineTaxChoice(row.line).primaryId === null"
                           @change="onSecondaryTax(row.line, $event)"
@@ -2351,7 +2351,7 @@ onMounted(() => {
                     <button
                       v-if="canCategorizeLine() && resolvedCategory(row.line)"
                       type="button"
-                      class="self-start rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                      class="ui-button ui-button-outline ui-button-sm self-start text-xs"
                       :data-testid="`line-make-rule-${row.line.id}`"
                       :disabled="busy"
                       :title="t('statementImportAlwaysHint')"
@@ -2362,7 +2362,7 @@ onMounted(() => {
                     <button
                       v-if="canRecordLine(row.line) && (resolvedCategory(row.line) || hasBillSelection(row.line.id))"
                       type="button"
-                      class="self-start rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      class="ui-button ui-button-primary ui-button-sm self-start text-xs"
                       :data-testid="`record-line-${row.line.id}`"
                       :disabled="busy || openBillPanel(row.line)?.status === 'loading'"
                       @click="recordLine(row.line)"

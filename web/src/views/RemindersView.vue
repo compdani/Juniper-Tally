@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { formatCents } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -19,9 +20,7 @@ const api = props.api ?? remindersApi
 
 const { t } = useI18n()
 const route = useRoute()
-const me = computed(() => cachedMe('staff'))
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const list = ref<ReminderList | null>(null)
 const showOptedOut = ref(false)
@@ -104,12 +103,8 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-    <div class="mt-1 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('remindersTitle') }}</h1>
-        <p class="mt-1 max-w-2xl text-sm text-muted-foreground">{{ t('remindersIntro') }}</p>
-      </div>
+    <RouterLink :to="`/${slug}/sales/invoices`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />Invoices</RouterLink>
+    <UiPageHeader :title="t('remindersTitle')" :description="t('remindersIntro')">
       <label class="flex items-center gap-2 text-sm">
         <input
           v-model="showOptedOut"
@@ -119,7 +114,7 @@ onMounted(load)
         />
         {{ t('remindersShowOptedOut') }}
       </label>
-    </div>
+    </UiPageHeader>
 
     <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
     <Notice v-if="actionError" class="mt-4" kind="error" :message="actionError" />
@@ -135,8 +130,8 @@ onMounted(load)
       {{ t('remindersEmpty') }}
     </p>
 
-    <div v-else-if="list" class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-      <table class="w-full text-left text-sm" data-testid="reminders-table">
+    <div v-else-if="list" class="mt-6 ui-card overflow-x-auto">
+      <table class="ui-table" data-testid="reminders-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2 font-medium">{{ t('remindersInvoice') }}</th>
@@ -150,13 +145,13 @@ onMounted(load)
         <tbody>
           <tr v-for="item in list.items" :key="item.invoice_id" class="border-t border-border" data-testid="reminder-row">
             <td class="px-3 py-2 font-mono">
-              <RouterLink :to="`/${slug}/sales/invoices`" class="hover:underline">{{ item.invoice_no }}</RouterLink>
+              <RouterLink :to="`/${slug}/sales/invoices/${item.invoice_id}`" class="text-primary hover:underline whitespace-nowrap">{{ item.invoice_no }}</RouterLink>
             </td>
             <td class="px-3 py-2">
               {{ item.contact_name }}
-              <span v-if="!item.reminder_emails_enabled" class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="reminder-opted-out">
+              <UiBadge v-if="!item.reminder_emails_enabled" class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="reminder-opted-out">
                 {{ t('remindersOff') }}
-              </span>
+              </UiBadge>
             </td>
             <td class="whitespace-nowrap px-3 py-2">
               {{ item.due_date }}
@@ -170,10 +165,10 @@ onMounted(load)
               </span>
             </td>
             <td class="px-3 py-2">
-              <div class="flex justify-end gap-2">
+              <div class="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
-                  class="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                  class="ui-button ui-button-primary ui-button-sm"
                   :disabled="busyId !== null"
                   data-testid="reminder-send"
                   @click="sendNow(item.invoice_id)"

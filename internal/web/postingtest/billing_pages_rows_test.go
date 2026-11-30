@@ -1105,45 +1105,70 @@ func TestWebTransfersShowRow(t *testing.T) {
 // filter and from/to range over HTTP.
 func TestWebBankingRegisterRow(t *testing.T) {
 	p := newPagesEnv(t)
-	p.postEntry(t, "2026-05-01", 7001, 7008, 10000, "Sale")
-	p.postEntry(t, "2026-05-05", 7003, 7001, 2500, "Supplies")
-	p.postEntry(t, "2026-05-10", 7001, 7008, 5000, "Sale 2")
-	_, data := p.do(t, http.MethodGet, p.base+"/accounts/7001/register", "", p.ownerTok, http.StatusOK)
-	var register struct {
-		AccountID           int64 `json:"account_id"`
-		OpeningBalanceCents int64 `json:"opening_balance_cents"`
-		ClosingBalanceCents int64 `json:"closing_balance_cents"`
-		Entries             []struct {
-			EntryDate           string `json:"entry_date"`
-			DebitCents          int64  `json:"debit_cents"`
-			CreditCents         int64  `json:"credit_cents"`
-			RunningBalanceCents int64  `json:"running_balance_cents"`
-		} `json:"entries"`
+	first, lines := p.postEntry(t, "2026-05-01", 7001, 7008, 10000, "Sale")
+	second, _ := p.postEntry(t, "2026-05-05", 7003, 7001, 2500, "Supplies")
+	third, _ := p.postEntry(t, "2026-05-10", 7001, 7008, 5000, "Sale 2")
+	if _, err := p.app.DB().NewQuery(`
+		UPDATE journal_lines SET cleared_at = '2026-05-02' WHERE company = {:company} AND public_id = {:line}
+	`).Bind(dbx.Params{"company": p.company.Id, "line": lines[7001]}).Execute(); err != nil {
+		t.Fatal(err)
 	}
-	register = decodeJSON[struct {
-		AccountID           int64 `json:"account_id"`
-		OpeningBalanceCents int64 `json:"opening_balance_cents"`
-		ClosingBalanceCents int64 `json:"closing_balance_cents"`
-		Entries             []struct {
-			EntryDate           string `json:"entry_date"`
-			DebitCents          int64  `json:"debit_cents"`
-			CreditCents         int64  `json:"credit_cents"`
-			RunningBalanceCents int64  `json:"running_balance_cents"`
-		} `json:"entries"`
-	}](t, data)
+
+	_, data := p.do(t, http.MethodGet, p.base+"/accounts/7001/register", "", p.ownerTok, http.StatusOK)
+	register := decodeJSON[ledger.AccountRegisterResult](t, data)
 	if register.AccountID != 7001 || register.ClosingBalanceCents != 12500 || len(register.Entries) != 3 {
 		t.Fatalf("register = %+v", register)
 	}
 	if register.Entries[0].RunningBalanceCents != 10000 || register.Entries[2].RunningBalanceCents != 12500 {
 		t.Fatalf("running balances = %+v", register.Entries)
 	}
+	if !register.Entries[0].Cleared || register.Entries[1].Cleared || register.Entries[2].Cleared {
+		t.Fatalf("cleared markers = %+v", register.Entries)
+	}
 	_, data = p.do(t, http.MethodGet, p.base+"/accounts/7001/register?from=2026-05-02&to=2026-05-09", "", p.ownerTok, http.StatusOK)
-	if !strings.Contains(string(data), `"opening_balance_cents":10000`) || !strings.Contains(string(data), `"closing_balance_cents":7500`) {
+	rangeRegister := decodeJSON[ledger.AccountRegisterResult](t, data)
+	if rangeRegister.OpeningBalanceCents != 10000 || rangeRegister.ClosingBalanceCents != 7500 ||
+		rangeRegister.LedgerBalanceCents != 12500 || rangeRegister.ClearedBalanceCents != 10000 {
 		t.Fatalf("range register = %s", data)
+	}
+	// A credit account counts up, and a draft is in neither balance.
+	for _, query := range []string{
+		"UPDATE journal_lines SET cleared_at = '2026-05-02' WHERE company = {:company} AND public_id = {:line}",
+		"UPDATE journal_entries SET is_posted = false WHERE company = {:company} AND public_id = {:entry}",
+	} {
+		if _, err := p.app.DB().NewQuery(query).Bind(dbx.Params{"company": p.company.Id, "line": lines[7008], "entry": third}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, data = p.do(t, http.MethodGet, p.base+"/accounts/7008/register", "", p.ownerTok, http.StatusOK)
+	if credit := decodeJSON[ledger.AccountRegisterResult](t, data); credit.LedgerBalanceCents != 10000 || credit.ClearedBalanceCents != 10000 {
+		t.Fatalf("credit register = %s", data)
 	}
 	p.do(t, http.MethodGet, p.base+"/accounts/9999/register", "", p.ownerTok, http.StatusNotFound)
 	_, customerToken := p.createStaffMember(p.company, "Register Customer", "register-customer@example.test", auth.RoleCustom, []string{string(auth.SectionCustomers)})
 	p.do(t, http.MethodGet, p.base+"/accounts/7001/register", "", customerToken, http.StatusForbidden)
+
+	// Every debit of an entry counts, not only its largest.
+	if _, err := p.app.DB().NewQuery("UPDATE journal_lines SET debit_cents = 100, credit_cents = 0 WHERE company = {:company} AND public_id = {:line}").
+		Bind(dbx.Params{"company": p.company.Id, "line": lines[7008]}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	_, data = p.do(t, http.MethodGet, p.base+"/journal-entries?status=posted", "", p.ownerTok, http.StatusOK)
+	list := decodeJSON[struct {
+		Items []struct {
+			ID    int64        `json:"id"`
+			Total ledger.Cents `json:"total_debit_cents"`
+		} `json:"items"`
+	}](t, data)
+	totals := map[int64]ledger.Cents{}
+	for _, entry := range list.Items {
+		totals[entry.ID] = entry.Total
+	}
+	if totals[first] != 10100 || totals[second] != 2500 {
+		t.Fatalf("journal totals = %+v", totals)
+	}
+	_, bankingToken := p.createStaffMember(p.company, "Banking staff", "register-banking@example.test", auth.RoleCustom, []string{string(auth.SectionBanking)})
+	p.do(t, http.MethodGet, p.base+"/journal-entries", "", bankingToken, http.StatusForbidden)
 }
 
 type reviewLineSeed struct {

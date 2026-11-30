@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -20,8 +21,6 @@ const api = props.api ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const now = new Date()
 const month = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
@@ -182,17 +181,20 @@ watch([month, employeeFilter, policyFilter, showPending], () => {
   void load()
 })
 void load()
+function dayTitle(date: string): string {
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(date))
+}
 </script>
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('staffCalendarHeading') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('staffCalendarIntro') }}</p>
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('staffCalendarHeading') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('staffCalendarIntro') }}</p>
       </div>
-      <RouterLink :to="{ name: 'time-off-requests', params: { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+      <RouterLink :to="{ name: 'time-off-requests', params: { company: slug } }" class="ui-button ui-button-outline">
         {{ t('timeOffRequestsHeading') }}
       </RouterLink>
     </div>
@@ -218,9 +220,9 @@ void load()
     <div class="mt-6 rounded-lg border border-border" data-testid="staff-calendar">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
         <div class="flex items-center gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-prev" @click="shiftMonth(-1)">‹</button>
+          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-prev" @click="shiftMonth(-1)" aria-label="Previous month"><UiIcon name="chevron-left" /></button>
           <button type="button" class="rounded-md border border-border px-3 py-1" @click="goToday">{{ t('staffCalendarToday') }}</button>
-          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-next" @click="shiftMonth(1)">›</button>
+          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-next" @click="shiftMonth(1)" aria-label="Next month"><UiIcon name="chevron-right" /></button>
           <h2 class="ml-2 text-lg font-semibold" data-testid="staff-cal-month">{{ monthLabel }}</h2>
         </div>
         <span v-if="loading" class="text-xs text-muted-foreground">{{ t('payrollLoading') }}</span>
@@ -257,24 +259,27 @@ void load()
       </div>
     </div>
 
-    <div v-if="dayDate" class="mt-6 rounded-lg border border-border bg-card p-4" data-testid="staff-day-list">
-      <h2 class="text-lg font-semibold">{{ dayDate }}</h2>
-      <ul class="mt-3 divide-y divide-border">
-        <li v-for="request in requestsByDay.get(dayDate) ?? []" :key="request.id" class="flex flex-wrap items-center justify-between gap-3 py-2">
-          <div>
-            <p class="font-medium">{{ employeeName(request) }}</p>
-            <p class="text-xs text-muted-foreground">{{ policyName(request) }} · {{ request.hours_per_day }}h/day · {{ request.start_date }} → {{ request.end_date }}</p>
-            <span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ request.status }}</span>
-          </div>
-          <div class="flex gap-2">
-            <button v-if="request.status === 'pending'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-manager-approve" @click="decide(request, 'manager-approve')">{{ t('timeOffApproveAbsence') }}</button>
-            <button v-if="request.status === 'pending' || request.status === 'manager_approved'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-approve" @click="decide(request, 'approve')">{{ t('timeOffConfirmPay') }}</button>
-            <button v-if="request.status === 'pending' || request.status === 'manager_approved'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-deny" @click="decide(request, 'deny')">{{ t('timeOffDeny') }}</button>
-          </div>
-        </li>
-        <li v-if="(requestsByDay.get(dayDate) ?? []).length === 0" class="py-2 text-sm text-muted-foreground">{{ t('staffCalendarNoLeave') }}</li>
-      </ul>
-      <button type="button" class="mt-3 text-sm underline" @click="dayDate = null">{{ t('close') }}</button>
-    </div>
+    <UiModal :open="!!dayDate" :label="'Staff calendar day'" class="max-w-lg" @close="dayDate = null">
+      <div v-if="dayDate" class="p-5" data-testid="staff-day-list">
+        <h2 class="text-lg font-semibold">{{ dayTitle(dayDate) }}</h2>
+        <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />
+        <ul class="mt-3 divide-y divide-border">
+          <li v-for="request in requestsByDay.get(dayDate) ?? []" :key="request.id" class="flex flex-wrap items-center justify-between gap-3 py-2">
+            <div>
+              <p class="font-medium">{{ employeeName(request) }}</p>
+              <p class="text-xs text-muted-foreground">{{ policyName(request) }} · {{ request.hours_per_day }}h/day · {{ request.start_date }} → {{ request.end_date }}</p>
+              <UiBadge :tone="request.status === 'approved' ? 'positive' : 'warning'">{{ request.status === 'manager_approved' ? 'Manager approved' : request.status === 'approved' ? 'Approved' : 'Pending' }}</UiBadge>
+            </div>
+            <div class="flex gap-2">
+              <button v-if="request.status === 'pending'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-manager-approve" @click="decide(request, 'manager-approve')">{{ t('timeOffApproveAbsence') }}</button>
+              <button v-if="request.status === 'pending' || request.status === 'manager_approved'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-approve" @click="decide(request, 'approve')">{{ t('timeOffConfirmPay') }}</button>
+              <button v-if="request.status === 'pending' || request.status === 'manager_approved'" type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="cal-deny" @click="decide(request, 'deny')">{{ t('timeOffDeny') }}</button>
+            </div>
+          </li>
+          <li v-if="(requestsByDay.get(dayDate) ?? []).length === 0" class="py-2 text-sm text-muted-foreground">{{ t('staffCalendarNoLeave') }}</li>
+        </ul>
+        <button type="button" class="mt-3 text-sm underline" @click="dayDate = null">{{ t('close') }}</button>
+      </div>
+    </UiModal>
   </AppShell>
 </template>

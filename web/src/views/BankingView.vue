@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
 import { formAccountOptions, type FormAccountOption } from '@/reference/api'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import type { DepositReceiptOption } from '@/banking/api'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -114,6 +117,8 @@ const registerFrom = ref(`${todayDateString().slice(0, 4)}-01-01`)
 const registerTo = ref(todayDateString())
 const registerSource = ref('')
 const register = ref<AccountRegisterResult | null>(null)
+const showCleared = ref(true)
+const displayedRegisterEntries = computed(() => register.value?.entries.filter(entry => showCleared.value || !entry.cleared) ?? [])
 const registerRange = ref({ from: registerFrom.value, to: registerTo.value })
 const registerLoading = ref(false)
 const registerError = ref('')
@@ -139,6 +144,19 @@ const bankAccounts = computed(() => {
   )
   return assets.length ? assets : selectableAccounts.value
 })
+
+function sourceLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    '': 'Journal entry',
+    cheque: 'Check',
+    cheque_void: 'Check void',
+    manual: 'Journal entry',
+    opening_balance: 'Opening balance',
+    ar_payment: 'Customer payment',
+    ap_payment: 'Bill payment',
+  }
+  return labels[kind] ?? identifierLabel(kind)
+}
 
 function sourceDocumentPath(kind: string, id: number | undefined): string | null {
   if (!id) {
@@ -657,39 +675,39 @@ onMounted(loadInitial)
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('bankingTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('bankingIntro') }}</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t(tab === 'register' ? 'bankingTabRegister' : 'bankingTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t(tab === 'register' ? 'bankingRegisterIntro' : 'bankingIntro') }}</p>
       </div>
-      <div v-if="company" class="flex flex-wrap gap-2">
+      <BankingActionsMenu v-if="company" label="Actions" data-testid="banking-actions" :primary="tab === 'register'">
         <RouterLink
           :to="{ name: 'banking-statement-imports', params: { company: slug } }"
-          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          class="ui-menu-item"
           data-testid="banking-statement-import-link"
         >
           {{ t('statementImportTitle') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'banking-review', params: { company: slug } }"
-          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          class="ui-menu-item"
           data-testid="banking-review-link"
         >
           {{ t('reviewTitle') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'banking-rules', params: { company: slug } }"
-          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          class="ui-menu-item"
           data-testid="banking-rules-link"
         >
           {{ t('bankRulesTitle') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'banking-reconcile', params: { company: slug } }"
-          class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          class="ui-menu-item"
           data-testid="banking-reconcile-link"
         >
           {{ t('reconcileTitle') }}
         </RouterLink>
-      </div>
+      </BankingActionsMenu>
     </div>
 
     <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="banking-tabs">
@@ -697,8 +715,7 @@ onMounted(loadInitial)
         type="button"
         role="tab"
         data-testid="tab-deposits"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="tab === 'deposits' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        class="ui-tab"
         :aria-selected="tab === 'deposits'"
         @click="selectTab('deposits')"
       >
@@ -708,8 +725,7 @@ onMounted(loadInitial)
         type="button"
         role="tab"
         data-testid="tab-cheques"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="tab === 'cheques' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        class="ui-tab"
         :aria-selected="tab === 'cheques'"
         @click="selectTab('cheques')"
       >
@@ -719,8 +735,7 @@ onMounted(loadInitial)
         type="button"
         role="tab"
         data-testid="tab-register"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="tab === 'register' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+        class="ui-tab"
         :aria-selected="tab === 'register'"
         @click="selectTab('register')"
       >
@@ -751,7 +766,7 @@ onMounted(loadInitial)
           <button
             type="button"
             data-testid="new-deposit"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             @click="openDepositForm"
           >
@@ -761,7 +776,7 @@ onMounted(loadInitial)
 
         <form
           v-if="depositFormOpen"
-          class="mt-4 rounded-lg border border-border bg-card p-5"
+          class="ui-card mt-4 bg-card p-5"
           data-testid="deposit-form"
           @submit.prevent="saveDeposit"
         >
@@ -774,7 +789,7 @@ onMounted(loadInitial)
                 id="deposit-bank"
                 v-model.number="depositBank"
                 data-testid="deposit-bank"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
               >
                 <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
                 <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
@@ -788,7 +803,7 @@ onMounted(loadInitial)
                 id="deposit-number"
                 v-model="depositNumber"
                 data-testid="deposit-number"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="text"
                 autocomplete="off"
                 :placeholder="t('bankingNumberHint')"
@@ -800,7 +815,7 @@ onMounted(loadInitial)
                 id="deposit-date"
                 v-model="depositDate"
                 data-testid="deposit-date"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="date"
               />
             </div>
@@ -810,7 +825,7 @@ onMounted(loadInitial)
                 id="deposit-memo"
                 v-model="depositMemo"
                 data-testid="deposit-memo"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="text"
                 autocomplete="off"
               />
@@ -842,7 +857,7 @@ onMounted(loadInitial)
               <select
                 v-model.number="line.account_id"
                 data-testid="deposit-line-account"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                class="ui-field px-2 py-2 text-sm"
                 :aria-label="t('bankingLineAccount')"
               >
                 <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
@@ -853,7 +868,7 @@ onMounted(loadInitial)
               <input
                 v-model="line.description"
                 data-testid="deposit-line-description"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                class="ui-field px-2 py-2 text-sm"
                 type="text"
                 :aria-label="t('bankingLineDescription')"
                 :placeholder="t('bankingLineDescription')"
@@ -861,7 +876,7 @@ onMounted(loadInitial)
               <input
                 v-model="line.amount"
                 data-testid="deposit-line-amount"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                class="ui-field px-2 py-2 text-right font-mono text-sm"
                 type="text"
                 inputmode="decimal"
                 :aria-label="t('bankingLineAmount')"
@@ -870,7 +885,7 @@ onMounted(loadInitial)
               <button
                 type="button"
                 data-testid="remove-deposit-line"
-                class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+                class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
                 :disabled="depositLines.length <= 1"
                 @click="removeDepositLine(index)"
               >
@@ -883,7 +898,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="add-deposit-line"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+              class="ui-button ui-button-outline h-9"
               @click="addDepositLine"
             >
               {{ t('bankingAddLine') }}
@@ -900,7 +915,7 @@ onMounted(loadInitial)
             <button
               type="submit"
               data-testid="save-deposit"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy"
             >
               {{ t('bankingSaveDeposit') }}
@@ -908,7 +923,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="cancel-deposit"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline"
               @click="closeDepositForm"
             >
               {{ t('bankingCancel') }}
@@ -928,7 +943,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="deposit-void-yes"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-danger"
               :disabled="busy"
               @click="confirmVoidDeposit"
             >
@@ -937,7 +952,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="deposit-void-no"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline"
               @click="pendingDepositVoid = null"
             >
               {{ t('bankingCancel') }}
@@ -952,8 +967,8 @@ onMounted(loadInitial)
           {{ t('bankingEmptyDeposits') }}
         </p>
 
-        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="deposit-table">
+        <div v-else class="ui-card mt-4 overflow-x-auto bg-card min-w-0">
+          <table class="ui-table min-w-[36rem]" data-testid="deposit-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('bankingColNumber') }}</th>
@@ -971,12 +986,12 @@ onMounted(loadInitial)
                 class="border-t border-border align-top"
                 :data-testid="`deposit-row-${deposit.id}`"
               >
-                <td class="px-3 py-2 font-medium">{{ deposit.deposit_no }}</td>
-                <td class="px-3 py-2">{{ deposit.deposit_date }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 font-medium wrap-anywhere">{{ deposit.deposit_no }}</td>
+                <td class="px-3 py-2 wrap-anywhere">{{ deposit.deposit_date }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(deposit.amount_cents) }}
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <span
                     :data-testid="`deposit-status-${deposit.id}`"
                     class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -985,14 +1000,14 @@ onMounted(loadInitial)
                     {{ statusLabel(deposit.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2">{{ deposit.memo }}</td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">{{ deposit.memo }}</td>
+                <td class="px-3 py-2 wrap-anywhere">
                   <div class="flex flex-wrap gap-2">
                     <button
                       v-if="deposit.status === 'draft'"
                       type="button"
                       :data-testid="`post-deposit-${deposit.id}`"
-                      class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      class="ui-button ui-button-primary h-8 text-xs"
                       :disabled="busy"
                       @click="postDeposit(deposit)"
                     >
@@ -1022,7 +1037,7 @@ onMounted(loadInitial)
           <button
             type="button"
             data-testid="new-cheque"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             @click="openChequeForm"
           >
@@ -1032,7 +1047,7 @@ onMounted(loadInitial)
 
         <form
           v-if="chequeFormOpen"
-          class="mt-4 rounded-lg border border-border bg-card p-5"
+          class="ui-card mt-4 bg-card p-5"
           data-testid="cheque-form"
           @submit.prevent="saveCheque"
         >
@@ -1045,7 +1060,7 @@ onMounted(loadInitial)
                 id="cheque-bank"
                 v-model.number="chequeBank"
                 data-testid="cheque-bank"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
               >
                 <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
                 <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
@@ -1059,7 +1074,7 @@ onMounted(loadInitial)
                 id="cheque-payee"
                 v-model="chequePayee"
                 data-testid="cheque-payee"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="text"
                 autocomplete="off"
               />
@@ -1070,7 +1085,7 @@ onMounted(loadInitial)
                 id="cheque-number"
                 v-model="chequeNumber"
                 data-testid="cheque-number"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="text"
                 autocomplete="off"
                 :placeholder="t('bankingNumberHint')"
@@ -1082,7 +1097,7 @@ onMounted(loadInitial)
                 id="cheque-date"
                 v-model="chequeDate"
                 data-testid="cheque-date"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="date"
               />
             </div>
@@ -1092,7 +1107,7 @@ onMounted(loadInitial)
                 id="cheque-memo"
                 v-model="chequeMemo"
                 data-testid="cheque-memo"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="ui-field mt-1 px-3 py-2"
                 type="text"
                 autocomplete="off"
               />
@@ -1110,7 +1125,7 @@ onMounted(loadInitial)
               <select
                 v-model.number="line.account_id"
                 data-testid="cheque-line-account"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                class="ui-field px-2 py-2 text-sm"
                 :aria-label="t('bankingLineAccount')"
               >
                 <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
@@ -1121,7 +1136,7 @@ onMounted(loadInitial)
               <input
                 v-model="line.description"
                 data-testid="cheque-line-description"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
+                class="ui-field px-2 py-2 text-sm"
                 type="text"
                 :aria-label="t('bankingLineDescription')"
                 :placeholder="t('bankingLineDescription')"
@@ -1129,7 +1144,7 @@ onMounted(loadInitial)
               <input
                 v-model="line.amount"
                 data-testid="cheque-line-amount"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                class="ui-field px-2 py-2 text-right font-mono text-sm"
                 type="text"
                 inputmode="decimal"
                 :aria-label="t('bankingLineAmount')"
@@ -1138,7 +1153,7 @@ onMounted(loadInitial)
               <input
                 v-model="line.tax"
                 data-testid="cheque-line-tax"
-                class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm"
+                class="ui-field px-2 py-2 text-right font-mono text-sm"
                 type="text"
                 inputmode="decimal"
                 :aria-label="t('bankingLineTax')"
@@ -1147,7 +1162,7 @@ onMounted(loadInitial)
               <button
                 type="button"
                 data-testid="remove-cheque-line"
-                class="inline-flex h-9 items-center justify-center rounded-md border border-border px-2 text-xs font-medium disabled:opacity-40"
+                class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
                 :disabled="chequeLines.length <= 1"
                 @click="removeChequeLine(index)"
               >
@@ -1160,7 +1175,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="add-cheque-line"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+              class="ui-button ui-button-outline h-9"
               @click="addChequeLine"
             >
               {{ t('bankingAddLine') }}
@@ -1177,7 +1192,7 @@ onMounted(loadInitial)
             <button
               type="submit"
               data-testid="save-cheque"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy"
             >
               {{ t('bankingSaveCheque') }}
@@ -1185,7 +1200,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="cancel-cheque"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline"
               @click="closeChequeForm"
             >
               {{ t('bankingCancel') }}
@@ -1205,7 +1220,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="cheque-void-yes"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-danger"
               :disabled="busy"
               @click="confirmVoidCheque"
             >
@@ -1214,7 +1229,7 @@ onMounted(loadInitial)
             <button
               type="button"
               data-testid="cheque-void-no"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline"
               @click="pendingChequeVoid = null"
             >
               {{ t('bankingCancel') }}
@@ -1229,8 +1244,8 @@ onMounted(loadInitial)
           {{ t('bankingEmptyCheques') }}
         </p>
 
-        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="cheque-table">
+        <div v-else class="ui-card mt-4 overflow-x-auto bg-card min-w-0">
+          <table class="ui-table min-w-[36rem]" data-testid="cheque-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('bankingColNumber') }}</th>
@@ -1248,13 +1263,13 @@ onMounted(loadInitial)
                 class="border-t border-border align-top"
                 :data-testid="`cheque-row-${cheque.id}`"
               >
-                <td class="px-3 py-2 font-medium">{{ cheque.cheque_no }}</td>
-                <td class="px-3 py-2">{{ cheque.cheque_date }}</td>
-                <td class="px-3 py-2">{{ cheque.payee_name }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 font-medium wrap-anywhere">{{ cheque.cheque_no }}</td>
+                <td class="px-3 py-2 wrap-anywhere">{{ cheque.cheque_date }}</td>
+                <td class="px-3 py-2 wrap-anywhere">{{ cheque.payee_name }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(cheque.amount_cents) }}
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <span
                     :data-testid="`cheque-status-${cheque.id}`"
                     class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1263,14 +1278,14 @@ onMounted(loadInitial)
                     {{ statusLabel(cheque.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <div class="flex flex-wrap gap-2">
                     <DocumentPrintButton :company="slug" :path="`cheques/${cheque.id}/print`" />
                     <button
                       v-if="cheque.status === 'draft'"
                       type="button"
                       :data-testid="`post-cheque-${cheque.id}`"
-                      class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      class="ui-button ui-button-primary h-8 text-xs"
                       :disabled="busy"
                       @click="postCheque(cheque)"
                     >
@@ -1295,15 +1310,14 @@ onMounted(loadInitial)
       </section>
 
       <section v-else class="mt-6" data-testid="banking-register">
-        <h2 class="text-lg font-semibold">{{ t('bankingTabRegister') }}</h2>
         <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="loadRegister">
-          <div class="min-w-[16rem]">
-            <label class="text-sm font-medium" for="register-account">{{ t('bankingRegisterAccount') }}</label>
+          <div class="w-full max-w-[20rem]">
+            <label class="block text-sm font-medium" for="register-account">{{ t('bankingRegisterAccount') }}</label>
             <select
               id="register-account"
               v-model.number="registerAccount"
               data-testid="register-account"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field mt-1 px-3 py-2"
             >
               <option :value="null">{{ t('bankingRegisterAccountPlaceholder') }}</option>
               <option v-for="account in registerAccounts" :key="account.id" :value="account.id">
@@ -1312,7 +1326,7 @@ onMounted(loadInitial)
             </select>
           </div>
           <div>
-            <label class="text-sm font-medium" for="register-from">{{ t('bankingRegisterFrom') }}</label>
+            <label class="block text-sm font-medium" for="register-from">{{ t('bankingRegisterFrom') }}</label>
             <input
               id="register-from"
               v-model="registerFrom"
@@ -1322,7 +1336,7 @@ onMounted(loadInitial)
             />
           </div>
           <div>
-            <label class="text-sm font-medium" for="register-to">{{ t('bankingRegisterTo') }}</label>
+            <label class="block text-sm font-medium" for="register-to">{{ t('bankingRegisterTo') }}</label>
             <input
               id="register-to"
               v-model="registerTo"
@@ -1332,7 +1346,7 @@ onMounted(loadInitial)
             />
           </div>
           <div>
-            <label class="text-sm font-medium" for="register-source">{{ t('bankingRegisterSource') }}</label>
+            <label class="block text-sm font-medium" for="register-source">{{ t('bankingRegisterSource') }}</label>
             <select
               id="register-source"
               v-model="registerSource"
@@ -1352,7 +1366,7 @@ onMounted(loadInitial)
           <button
             type="submit"
             data-testid="register-refresh"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="registerLoading"
           >
             {{ t('bankingRegisterShow') }}
@@ -1365,7 +1379,21 @@ onMounted(loadInitial)
           {{ t('bankingRegisterLoading') }}
         </p>
 
-        <div v-else-if="register" class="mt-4">
+        <div v-else-if="register" class="mt-4 space-y-4">
+          <dl v-if="register.ledger_balance_cents !== undefined" class="grid gap-4 sm:grid-cols-2">
+            <div class="ui-card p-3">
+              <dt class="text-sm text-muted-foreground">Ledger balance</dt>
+              <dd class="font-mono text-lg tabular-nums">{{ formatCents(register.ledger_balance_cents) }}</dd>
+            </div>
+            <div class="ui-card p-3">
+              <dt class="text-sm text-muted-foreground">Cleared balance</dt>
+              <dd class="font-mono text-lg tabular-nums" data-testid="register-cleared-balance">{{ formatCents(register.cleared_balance_cents ?? 0) }}</dd>
+            </div>
+          </dl>
+          <label class="flex w-fit items-center gap-2 text-sm">
+            <input v-model="showCleared" type="checkbox" data-testid="register-show-cleared" />
+            Show cleared
+          </label>
           <p class="text-sm text-muted-foreground">
             {{ t('bankingRegisterRange', { from: registerRange.from, to: registerRange.to }) }}
           </p>
@@ -1377,53 +1405,60 @@ onMounted(loadInitial)
           </p>
 
           <p
-            v-if="!register.entries.length"
+            v-if="!displayedRegisterEntries.length"
             class="mt-4 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
           >
             {{ t('bankingRegisterEmpty') }}
           </p>
 
-          <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-            <table class="w-full text-left text-sm" data-testid="register-table">
+          <div v-else class="ui-card mt-4 overflow-x-auto bg-card min-w-0">
+            <table class="ui-table min-w-[40rem]" data-testid="register-table">
               <thead class="bg-muted">
                 <tr>
-                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColEntry') }}</th>
+                  <th scope="col" class="w-20 text-center">Cleared</th>
                   <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColDate') }}</th>
+                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColEntry') }}</th>
                   <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColMemo') }}</th>
                   <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColSource') }}</th>
-                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColDebit') }}</th>
                   <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColCredit') }}</th>
+                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColDebit') }}</th>
                   <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColBalance') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="(entry, index) in register.entries"
+                  v-for="(entry, index) in displayedRegisterEntries"
                   :key="`${entry.journal_entry_id}-${index}`"
                   class="border-t border-border"
+                  :class="{ 'bg-positive-bg': entry.cleared }"
                   :data-testid="`register-row-${index}`"
                 >
-                  <td class="px-3 py-2 font-mono">{{ entry.entry_no }}</td>
-                  <td class="px-3 py-2">{{ entry.entry_date }}</td>
-                  <td class="px-3 py-2">{{ entry.memo }}</td>
-                  <td class="px-3 py-2">
+                  <td class="px-3 py-2 text-center">
+                    <UiIcon v-if="entry.cleared" name="check" class="inline-block text-positive" />
+                    <span v-else class="inline-block size-4 rounded border border-border" aria-hidden="true"></span>
+                    <span class="sr-only">{{ entry.cleared ? 'Cleared' : 'Not cleared' }}</span>
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">{{ entry.entry_date }}</td>
+                  <td class="px-3 py-2 font-mono wrap-anywhere">{{ entry.entry_no }}</td>
+                  <td class="px-3 py-2 wrap-anywhere">{{ entry.memo }}</td>
+                  <td class="px-3 py-2 wrap-anywhere">
                     <RouterLink
                       v-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
                       :to="sourceDocumentPath(entry.source_kind, entry.source_public_id)!"
                       class="underline-offset-2 hover:underline"
                       :data-testid="`register-source-${index}`"
                     >
-                      {{ entry.source_kind }}
+                      {{ sourceLabel(entry.source_kind) }}
                     </RouterLink>
-                    <span v-else>{{ entry.source_kind }}</span>
+                    <span v-else>{{ sourceLabel(entry.source_kind) }}</span>
                   </td>
-                  <td class="px-3 py-2 text-right font-mono tabular-nums">
-                    {{ entry.debit_cents ? formatCents(entry.debit_cents) : '—' }}
+                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                    {{ entry.credit_cents ? formatCents(entry.credit_cents) : '' }}
                   </td>
-                  <td class="px-3 py-2 text-right font-mono tabular-nums">
-                    {{ entry.credit_cents ? formatCents(entry.credit_cents) : '—' }}
+                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                    {{ entry.debit_cents ? formatCents(entry.debit_cents) : '' }}
                   </td>
-                  <td class="px-3 py-2 text-right font-mono tabular-nums">
+                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                     {{ formatCents(entry.running_balance_cents) }}
                   </td>
                 </tr>

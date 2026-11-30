@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { documentStatusLabel } from '@/format'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
+import { documentStatusLabel, formatShortUSDate } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -236,20 +243,33 @@ onBeforeUnmount(() => void lock.release())
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('donationsTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('donationsIntro') }}</p>
-      </div>
+    <RouterLink v-if="isForm || isShow" :to="{ name: 'donations', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('donationsTitle') }}</RouterLink>
+    <UiPageHeader :title="isShow ? current?.donation_no || t('donationsTitle') : isEdit ? t('donationsEditTitle') : isForm ? t('donationsCreateTitle') : t('donationsTitle')" :description="!isForm && !isShow ? t('donationsIntro') : undefined">
       <RouterLink
-        v-if="!isForm"
+        v-if="!isForm && !isShow"
         :to="{ name: 'donations-create', params: { company: slug } }"
-        class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="donation-new"
       >
         {{ t('donationsNew') }}
       </RouterLink>
-    </div>
+      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
+        <RouterLink
+          v-if="current.status === 'draft'"
+          :to="{ name: 'donations-edit', params: { company: slug, donation: current.id } }"
+          class="ui-button ui-button-outline"
+          data-testid="donation-edit"
+        >
+          {{ t('nonprofitEdit') }}
+        </RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="donation-post" @click="post">
+          {{ t('donationsPost') }}
+        </button>
+        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
+          {{ t('donationsVoid') }}
+        </button>
+      </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
@@ -279,8 +299,8 @@ onBeforeUnmount(() => void lock.release())
         <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="donation-filter">{{ t('nonprofitApply') }}</button>
       </form>
 
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="mt-4 ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('donationsNumber') }}</th>
@@ -294,15 +314,16 @@ onBeforeUnmount(() => void lock.release())
           <tbody class="divide-y divide-border">
             <tr v-for="row in items" :key="row.id" data-testid="donation-row">
               <td class="px-4 py-2">
-                <RouterLink :to="{ name: 'donations-show', params: { company: slug, donation: row.id } }" class="text-primary hover:underline">
+                <RouterLink :to="{ name: 'donations-show', params: { company: slug, donation: row.id } }" class="text-primary hover:underline whitespace-nowrap">
                   {{ row.donation_no }}
                 </RouterLink>
               </td>
               <td class="px-4 py-2">{{ row.contact_name || t('donationsAnonymous') }}</td>
-              <td class="px-4 py-2">{{ row.donation_date }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
-              <td class="px-4 py-2">{{ row.is_restricted ? t('donationsRestricted') : t('donationsUnrestricted') }}</td>
-              <td class="px-4 py-2">{{ documentStatusLabel(row.status) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatShortUSDate(row.donation_date) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
+              <td class="px-4 py-2"><UiBadge v-if="row.is_restricted" tone="warning">{{ t('donationsRestricted') }}</UiBadge>
+                <span v-else class="text-muted-foreground">{{ t('donationsUnrestricted') }}</span></td>
+              <td class="px-4 py-2"><UiBadge :tone="row.status === 'draft' ? 'neutral' : row.status === 'posted' ? 'positive' : 'danger'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
             <tr v-if="!loading && items.length === 0">
               <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('donationsEmpty') }}</td>
@@ -311,52 +332,47 @@ onBeforeUnmount(() => void lock.release())
         </table>
       </div>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeDonationsPage(listMeta.page - 1)">{{ t('nonprofitPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('nonprofitPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeDonationsPage(listMeta.page + 1)">{{ t('nonprofitNext') }}</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+        @change="changeDonationsPage"
+      />
     </template>
 
     <form v-else-if="isForm" class="mt-6 max-w-2xl space-y-4" @submit.prevent="save" data-testid="donation-form">
-      <h2 class="text-lg font-semibold">{{ isEdit ? t('donationsEditTitle') : t('donationsCreateTitle') }}</h2>
       <label class="block text-sm">
         <span class="font-medium">{{ t('donationsDonor') }}</span>
-        <select v-model="form.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-contact">
-          <option :value="null">{{ t('donationsAnonymous') }}</option>
-          <option v-for="donor in options?.donors ?? []" :key="donor.id" :value="donor.id">{{ donor.display_name }}</option>
-        </select>
+        <UiContactCombo v-model="form.contact_id" class="ui-field px-3 py-2" data-testid="donation-contact"
+          :options="comboOptions(options?.donors ?? [], (donor) => ({ value: donor.id, label: donor.display_name }), { value: null, label: t('donationsAnonymous') })" placeholder="Search contacts…"
+        />
       </label>
       <div class="grid gap-4 sm:grid-cols-3">
         <label class="text-sm">
           <span class="font-medium">{{ t('donationsGiftType') }}</span>
-          <select v-model="form.gift_type" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-gift-type">
+          <select v-model="form.gift_type" class="ui-field px-3 py-2" data-testid="donation-gift-type">
             <option value="cash">Cash</option>
             <option value="in_kind">Gift in kind</option>
           </select>
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('donationsDate') }}</span>
-          <input v-model="form.donation_date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-date" />
+          <input v-model="form.donation_date" type="date" class="ui-field px-3 py-2" data-testid="donation-date" />
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('donationsAmount') }}</span>
-          <input v-model="form.amount" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" placeholder="0.00" data-testid="donation-amount" />
+          <input v-model="form.amount" class="ui-field px-3 py-2 font-mono" placeholder="0.00" data-testid="donation-amount" />
         </label>
       </div>
       <label class="block text-sm">
         <span class="font-medium">{{ t('donationsDepositAccount') }}</span>
-        <select v-model="form.deposit_to_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-deposit-account">
-          <option :value="null">{{ t('nonprofitSelectAccount') }}</option>
-          <option v-for="account in options?.deposit_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-        </select>
+        <UiAccountCombo v-model="form.deposit_to_account_id" class="ui-field px-3 py-2" data-testid="donation-deposit-account"
+          :options="comboOptions(options?.deposit_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('nonprofitSelectAccount') })" placeholder="Search accounts…"
+        />
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('donationsRevenueAccount') }}</span>
-        <select v-model="form.revenue_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-revenue-account">
-          <option :value="null">{{ t('donationsDefaultRevenue') }}</option>
-          <option v-for="account in options?.income_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-        </select>
+        <UiAccountCombo v-model="form.revenue_account_id" class="ui-field px-3 py-2" data-testid="donation-revenue-account"
+          :options="comboOptions(options?.income_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('donationsDefaultRevenue') })" placeholder="Search accounts…"
+        />
       </label>
       <label class="flex items-center gap-2 text-sm">
         <input v-model="form.is_restricted" type="checkbox" data-testid="donation-restricted" />
@@ -365,36 +381,34 @@ onBeforeUnmount(() => void lock.release())
       <div v-if="form.is_restricted" class="space-y-4 rounded-lg border border-border p-4">
         <label v-if="options?.tracks_funds" class="block text-sm">
           <span class="font-medium">{{ t('donationsFund') }}</span>
-          <select v-model="form.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-fund">
+          <select v-model="form.fund_id" class="ui-field px-3 py-2" data-testid="donation-fund">
             <option :value="null">{{ t('donationsNoFund') }}</option>
             <option v-for="fund in options?.funds ?? []" :key="fund.id" :value="fund.id">{{ fund.name }}</option>
           </select>
         </label>
         <label v-if="options?.uses_deferral_method" class="block text-sm">
           <span class="font-medium">{{ t('donationsDeferredAccount') }}</span>
-          <select v-model="form.deferred_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-deferred-account">
-            <option :value="null">{{ t('donationsDefaultDeferred') }}</option>
-            <option v-for="account in options?.liability_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-          </select>
+          <UiAccountCombo v-model="form.deferred_account_id" class="ui-field px-3 py-2" data-testid="donation-deferred-account"
+            :options="comboOptions(options?.liability_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('donationsDefaultDeferred') })" placeholder="Search accounts…"
+          />
         </label>
         <label class="block text-sm">
           <span class="font-medium">{{ t('donationsRestriction') }}</span>
-          <textarea v-model="form.restriction_note" rows="2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-restriction-note" />
+          <textarea v-model="form.restriction_note" rows="2" class="ui-field px-3 py-2" data-testid="donation-restriction-note" />
         </label>
       </div>
       <label class="block text-sm">
         <span class="font-medium">{{ t('nonprofitNotes') }}</span>
-        <textarea v-model="form.notes" rows="2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="donation-notes" />
+        <textarea v-model="form.notes" rows="2" class="ui-field px-3 py-2" data-testid="donation-notes" />
       </label>
       <div class="flex justify-end gap-2">
-        <RouterLink :to="{ name: 'donations', params: { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('nonprofitCancel') }}</RouterLink>
+        <RouterLink :to="{ name: 'donations', params: { company: slug } }" class="ui-button ui-button-outline">{{ t('nonprofitCancel') }}</RouterLink>
         <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="busy || lock.blocked.value" data-testid="donation-save">{{ t('donationsSave') }}</button>
       </div>
     </form>
 
     <section v-else-if="current" class="mt-6 max-w-2xl space-y-4" data-testid="donation-show">
       <div class="flex flex-wrap items-center gap-3">
-        <h2 class="text-xl font-semibold">{{ current.donation_no }}</h2>
         <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="donation-status">{{ documentStatusLabel(current.status) }}</span>
         <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('donationsRestricted') }}</span>
       </div>
@@ -413,22 +427,7 @@ onBeforeUnmount(() => void lock.release())
       >
         {{ t('donationsViewJournal', { id: current.journal_entry_id }) }}
       </RouterLink>
-      <div class="flex flex-wrap gap-2">
-        <RouterLink
-          v-if="current.status === 'draft'"
-          :to="{ name: 'donations-edit', params: { company: slug, donation: current.id } }"
-          class="rounded-md border border-border px-4 py-2 text-sm"
-          data-testid="donation-edit"
-        >
-          {{ t('nonprofitEdit') }}
-        </RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy || lock.blocked.value" data-testid="donation-post" @click="post">
-          {{ t('donationsPost') }}
-        </button>
-        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
-          {{ t('donationsVoid') }}
-        </button>
-      </div>
+
     </section>
   </AppShell>
 </template>

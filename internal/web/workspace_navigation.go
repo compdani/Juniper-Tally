@@ -84,7 +84,7 @@ var navigationIcons = map[string]string{
 	"sales.recurring_invoices": "arrow-path",
 	"purchases.vendors":        "building-storefront", "purchases.purchase_orders": "clipboard-document-check", "purchases.bills": "document-text",
 	"purchases.bill_payments": "credit-card", "purchases.vendor_credits": "receipt-refund", "purchases.expenses": "banknotes", "purchases.recurring_bills": "arrow-path",
-	"inventory.stock_on_hand": "archive-box", "employees.employees": "identification", "employees.reimbursements": "receipt-percent",
+	"inventory.stock_on_hand": "archive-box", "inventory.adjustments": "adjustments-horizontal", "employees.employees": "identification", "employees.reimbursements": "receipt-percent",
 	"payroll.staff_calendar": "calendar-days", "payroll.overview": "banknotes", "payroll.employee_setup": "identification", "payroll.pay_runs": "calendar-days", "payroll.register": "clipboard-document-check",
 	"accounting.chart_of_accounts": "book-open", "accounting.journal": "document-text", "accounting.journal_templates": "document-duplicate",
 	"accounting.recurring_entries": "arrow-path", "accounting.fixed_assets": "cube", "accounting.opening_balances": "scale",

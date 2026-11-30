@@ -211,6 +211,7 @@ type StockAdjustmentLineResult struct {
 
 // StockAdjustmentResult is a stock adjustment and its lines.
 type StockAdjustmentResult struct {
+	LineCount      int                         `json:"line_count,omitempty"`
 	ID             int64                       `json:"id"`
 	AdjustmentNo   string                      `json:"adjustment_no"`
 	AdjustmentDate string                      `json:"adjustment_date"`

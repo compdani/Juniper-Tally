@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { cachedMe } from '@/auth/session'
@@ -151,14 +152,8 @@ watch(() => [props.slug, props.contact.id], load)
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" @click.self="emit('close')">
-    <section
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="portal-staff-heading"
-      data-testid="portal-staff-panel"
-      class="mt-16 w-full max-w-lg rounded-lg border border-border bg-card p-5 shadow-lg"
-    >
+  <UiModal :open="true" :label="t('portalStaffTitle')" class="max-w-lg" @close="emit('close')">
+    <section data-testid="portal-staff-panel" class="p-5 sm:p-6">
       <div class="flex items-start justify-between gap-3">
         <div>
           <h2 id="portal-staff-heading" class="text-lg font-semibold">{{ t('portalStaffTitle') }}</h2>
@@ -260,5 +255,5 @@ watch(() => [props.slug, props.contact.id], load)
       </template>
       <p v-else class="mt-4 text-sm text-destructive" data-testid="portal-staff-error">{{ error || t('portalStaffError') }}</p>
     </section>
-  </div>
+  </UiModal>
 </template>

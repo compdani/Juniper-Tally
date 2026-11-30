@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
@@ -44,6 +46,16 @@ function movementSource(row: ItemHistoryRow) {
   }
 }
 
+function movementLabel(source: string): string {
+  const labels: Record<string, string> = {
+    StockAdjustment: 'Stock adjustment',
+    CreditMemo: 'Credit memo',
+    SalesReceipt: 'Sales receipt',
+    OpeningBalance: 'Opening balance',
+  }
+  return labels[source] || source || 'Manual'
+}
+
 function changePage(page: number): void {
   void router.push({ query: { ...route.query, page: String(page) } })
 }
@@ -76,7 +88,7 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
 
 <template>
   <AppShell>
-    <RouterLink :to="`/${company}/inventory`" class="text-sm font-medium text-primary hover:underline">Back to inventory</RouterLink>
+    <RouterLink :to="`/${company}/inventory`" class="ui-button ui-button-ghost ui-button-sm"><UiIcon name="arrow-left" /> Back to inventory</RouterLink>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading item history…</p>
 
@@ -86,7 +98,7 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
           <h1 class="text-2xl font-semibold">{{ item.name }}</h1>
           <p class="mt-1 text-sm text-muted-foreground">
             {{ item.sku || '—' }}
-            <span v-if="!item.track_inventory" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs">Not tracked</span>
+            <UiBadge v-if="!item.track_inventory" class="ml-2">Not tracked</UiBadge>
           </p>
         </div>
         <div class="text-right">
@@ -95,8 +107,8 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
         </div>
       </div>
 
-      <div v-if="history?.items.length" class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="min-w-full whitespace-nowrap text-sm" data-testid="item-history-table">
+      <div v-if="history?.items.length" class="mt-6 ui-card overflow-x-auto">
+        <table class="ui-table" data-testid="item-history-table">
           <thead class="bg-muted text-left">
             <tr>
               <th scope="col" class="px-3 py-2">Date</th>
@@ -109,17 +121,17 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in history.items" :key="row.id" :class="{ 'opacity-60': row.reversal }">
-              <td class="px-3 py-2">{{ row.movement_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ row.movement_date }}</td>
               <td class="px-3 py-2 text-muted-foreground">
                 <RouterLink v-if="movementSource(row)" :to="movementSource(row)!" class="underline">
-                  {{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
+                  {{ movementLabel(row.source) }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
                 </RouterLink>
-                <template v-else>{{ row.source }}<template v-if="row.source_id"> #{{ row.source_id }}</template></template>
-                <span v-if="row.reversal" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs">Reversal</span>
+                <template v-else>{{ movementLabel(row.source) }}<template v-if="row.source_id"> #{{ row.source_id }}</template></template>
+                <UiBadge v-if="row.reversal" class="ml-2">Reversal</UiBadge>
               </td>
-              <td class="px-3 py-2 text-right tabular-nums" :class="Number(row.qty_change) > 0 ? 'text-positive' : 'text-destructive'">{{ quantity(row.qty_change) }}</td>
-              <td class="px-3 py-2 text-right tabular-nums">{{ formatCents(row.unit_cost_cents) }}</td>
-              <td class="px-3 py-2 text-right tabular-nums">{{ formatCents(row.value_cents) }}</td>
+              <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap" :class="Number(row.qty_change) > 0 ? 'text-positive' : 'text-destructive'">{{ quantity(row.qty_change) }}</td>
+              <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatCents(row.unit_cost_cents) }}</td>
+              <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatCents(row.value_cents) }}</td>
               <td class="px-3 py-2 text-muted-foreground">{{ row.notes }}</td>
             </tr>
           </tbody>

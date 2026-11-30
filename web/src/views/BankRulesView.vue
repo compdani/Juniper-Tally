@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -227,14 +230,6 @@ function onMatchType(event: Event): void {
   form.value.matchType = isMatchType(value) ? value : 'contains'
 }
 
-function onAccount(event: Event): void {
-  form.value.accountId = numericId((event.target as HTMLSelectElement).value)
-}
-
-function onContact(event: Event): void {
-  form.value.contactId = numericId((event.target as HTMLSelectElement).value)
-}
-
 function cancelForm(): void {
   formOpen.value = false
   formError.value = ''
@@ -376,12 +371,12 @@ onMounted(() => {
           ← {{ t('bankRulesBack') }}
         </RouterLink>
         <p v-if="company" class="mt-2 text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('bankRulesTitle') }}</h1>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('bankRulesTitle') }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('bankRulesIntro') }}</p>
       </div>
       <button
         type="button"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-primary"
         data-testid="new-bank-rule"
         :disabled="busy || loading"
         @click="openCreate"
@@ -399,137 +394,132 @@ onMounted(() => {
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('bankRulesLoading') }}</p>
 
     <template v-else>
-      <form
-        v-if="formOpen"
-        class="mt-6 space-y-4 rounded-lg border border-border bg-card p-5"
-        data-testid="bank-rule-form"
-        @submit.prevent="save"
-      >
-        <h2 class="text-lg font-semibold">{{ form.id ? t('bankRulesEdit') : t('bankRulesNew') }}</h2>
-        <Notice v-if="formError" kind="error" :message="formError" />
+      <UiModal v-if="formOpen" open :label="form.id ? t('bankRulesEdit') : t('bankRulesNew')" class="max-w-lg" @close="cancelForm">
+        <form
+          class="space-y-4 p-5"
+          data-testid="bank-rule-form"
+          @submit.prevent="save"
+        >
+          <h2 class="text-lg font-semibold">{{ form.id ? t('bankRulesEdit') : t('bankRulesNew') }}</h2>
+          <Notice v-if="formError" kind="error" :message="formError" />
 
-        <div>
-          <label class="text-sm font-medium" for="bank-rule-name">{{ t('bankRulesName') }}</label>
-          <input
-            id="bank-rule-name"
-            v-model="form.name"
-            type="text"
-            required
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            data-testid="bank-rule-name"
-          />
-        </div>
-
-        <div class="grid gap-4 md:grid-cols-2">
           <div>
-            <label class="text-sm font-medium" for="bank-rule-match-type">{{ t('bankRulesMatch') }}</label>
-            <select
-              id="bank-rule-match-type"
-              :value="form.matchType"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              data-testid="bank-rule-match-type"
-              @change="onMatchType"
-            >
-              <option v-for="matchType in matchTypes" :key="matchType" :value="matchType">
-                {{ matchLabel(matchType) }}
-              </option>
-            </select>
-          </div>
-          <div>
-            <label class="text-sm font-medium" for="bank-rule-pattern">{{ t('bankRulesPattern') }}</label>
+            <label class="text-sm font-medium" for="bank-rule-name">{{ t('bankRulesName') }}</label>
             <input
-              id="bank-rule-pattern"
-              v-model="form.pattern"
+              id="bank-rule-name"
+              v-model="form.name"
               type="text"
               required
               maxlength="255"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              data-testid="bank-rule-pattern"
+              class="ui-field mt-1 px-3 py-2"
+              data-testid="bank-rule-name"
             />
           </div>
-        </div>
 
-        <div>
-          <label class="text-sm font-medium" for="bank-rule-account">{{ t('bankRulesAccount') }}</label>
-          <select
-            id="bank-rule-account"
-            :value="form.accountId ?? ''"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            data-testid="bank-rule-account"
-            @change="onAccount"
-          >
-            <option value="">{{ t('bankRulesAccountPlaceholder') }}</option>
-            <option v-for="account in categoryOptions" :key="account.id" :value="account.id">
-              {{ accountLabel(account) }}
-            </option>
-          </select>
-          <p v-if="!categoryOptions.length" class="mt-1 text-xs text-muted-foreground">
-            {{ t('bankRulesNoCategories') }}
-          </p>
-        </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <label class="text-sm font-medium" for="bank-rule-match-type">{{ t('bankRulesMatch') }}</label>
+              <select
+                id="bank-rule-match-type"
+                :value="form.matchType"
+                class="ui-field mt-1 px-3 py-2"
+                data-testid="bank-rule-match-type"
+                @change="onMatchType"
+              >
+                <option v-for="matchType in matchTypes" :key="matchType" :value="matchType">
+                  {{ matchLabel(matchType) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="bank-rule-pattern">{{ t('bankRulesPattern') }}</label>
+              <input
+                id="bank-rule-pattern"
+                v-model="form.pattern"
+                type="text"
+                required
+                maxlength="255"
+                class="ui-field mt-1 px-3 py-2"
+                data-testid="bank-rule-pattern"
+              />
+            </div>
+          </div>
 
-        <div>
-          <label class="text-sm font-medium" for="bank-rule-contact">{{ t('bankRulesContact') }}</label>
-          <select
-            id="bank-rule-contact"
-            :value="form.contactId ?? ''"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            data-testid="bank-rule-contact"
-            @change="onContact"
-          >
-            <option value="">{{ t('bankRulesContactNone') }}</option>
-            <option v-for="contact in contactOptions" :key="contact.id" :value="contact.id">
-              {{ contact.display_name }}
-            </option>
-          </select>
-          <p class="mt-1 text-xs text-muted-foreground">{{ t('bankRulesContactHint') }}</p>
-        </div>
-
-        <div class="grid gap-4 md:grid-cols-2">
           <div>
-            <label class="text-sm font-medium" for="bank-rule-priority">{{ t('bankRulesPriority') }}</label>
-            <input
-              id="bank-rule-priority"
-              v-model="form.priority"
-              type="number"
-              min="0"
-              step="1"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              data-testid="bank-rule-priority"
+            <label class="text-sm font-medium" for="bank-rule-account">{{ t('bankRulesAccount') }}</label>
+            <UiAccountCombo
+              id="bank-rule-account"
+              :model-value="form.accountId"
+              :options="categoryOptions.map(account => ({ id: account.id, label: accountLabel(account) }))"
+              :placeholder="t('bankRulesAccountPlaceholder')"
+              class="mt-1"
+              data-testid="bank-rule-account"
+              @update:model-value="form.accountId = numericId($event)"
             />
-            <p class="mt-1 text-xs text-muted-foreground">{{ t('bankRulesPriorityHint') }}</p>
+            <p v-if="!categoryOptions.length" class="mt-1 text-xs text-muted-foreground">
+              {{ t('bankRulesNoCategories') }}
+            </p>
           </div>
-          <div class="flex items-end">
-            <label class="inline-flex items-center gap-2 text-sm font-medium">
-              <input v-model="form.active" type="checkbox" data-testid="bank-rule-active" />
-              {{ t('bankRulesActive') }}
-            </label>
+
+          <div>
+            <label class="text-sm font-medium" for="bank-rule-contact">{{ t('bankRulesContact') }}</label>
+            <UiContactCombo
+              id="bank-rule-contact"
+              :model-value="form.contactId"
+              :options="contactOptions.map(contact => ({ id: contact.id, label: contact.display_name }))"
+              :placeholder="t('bankRulesContactNone')"
+              class="mt-1"
+              data-testid="bank-rule-contact"
+              @update:model-value="form.contactId = numericId($event)"
+            />
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('bankRulesContactHint') }}</p>
           </div>
-        </div>
 
-        <div class="flex justify-end gap-2">
-          <button
-            type="button"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium"
-            data-testid="bank-rule-cancel"
-            @click="cancelForm"
-          >
-            {{ t('bankRulesCancel') }}
-          </button>
-          <button
-            type="submit"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-            data-testid="bank-rule-save"
-            :disabled="busy"
-          >
-            {{ t('bankRulesSave') }}
-          </button>
-        </div>
-      </form>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <label class="text-sm font-medium" for="bank-rule-priority">{{ t('bankRulesPriority') }}</label>
+              <input
+                id="bank-rule-priority"
+                v-model="form.priority"
+                type="number"
+                min="0"
+                step="1"
+                class="ui-field mt-1 px-3 py-2"
+                data-testid="bank-rule-priority"
+              />
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('bankRulesPriorityHint') }}</p>
+            </div>
+            <div class="flex items-end">
+              <label class="inline-flex items-center gap-2 text-sm font-medium">
+                <input v-model="form.active" type="checkbox" data-testid="bank-rule-active" />
+                {{ t('bankRulesActive') }}
+              </label>
+            </div>
+          </div>
 
-      <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm" :aria-label="t('bankRulesTitle')">
+          <div class="flex justify-end gap-2">
+            <button
+              type="button"
+              class="ui-button ui-button-outline"
+              data-testid="bank-rule-cancel"
+              @click="cancelForm"
+            >
+              {{ t('bankRulesCancel') }}
+            </button>
+            <button
+              type="submit"
+              class="ui-button ui-button-primary"
+              data-testid="bank-rule-save"
+              :disabled="busy"
+            >
+              {{ t('bankRulesSave') }}
+            </button>
+          </div>
+        </form>
+      </UiModal>
+
+      <div class="ui-card mt-6 overflow-x-auto min-w-0">
+        <table class="ui-table min-w-[44rem]" :aria-label="t('bankRulesTitle')">
           <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
             <tr>
               <th scope="col" class="px-3 py-2">{{ t('bankRulesColPriority') }}</th>
@@ -543,7 +533,7 @@ onMounted(() => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="!rules.length">
-              <td colspan="7" class="px-3 py-8 text-center text-muted-foreground">{{ t('bankRulesEmpty') }}</td>
+              <td colspan="7" class="px-3 py-8 text-center text-muted-foreground wrap-anywhere">{{ t('bankRulesEmpty') }}</td>
             </tr>
             <tr
               v-for="rule in rules"
@@ -551,17 +541,17 @@ onMounted(() => {
               data-testid="bank-rule-row"
               :class="rule.is_active ? '' : 'opacity-50'"
             >
-              <td class="px-3 py-2 font-mono" :data-testid="`bank-rule-priority-${rule.id}`">{{ rule.priority }}</td>
-              <td class="px-3 py-2">{{ rule.name }}</td>
-              <td class="px-3 py-2 text-muted-foreground">{{ whenText(rule) }}</td>
-              <td class="px-3 py-2 text-muted-foreground">{{ categoryText(rule) }}</td>
-              <td class="px-3 py-2 text-muted-foreground" data-testid="bank-rule-vendor">
+              <td class="px-3 py-2 font-mono wrap-anywhere" :data-testid="`bank-rule-priority-${rule.id}`">{{ rule.priority }}</td>
+              <td class="px-3 py-2 wrap-anywhere">{{ rule.name }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ whenText(rule) }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ categoryText(rule) }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-anywhere" data-testid="bank-rule-vendor">
                 {{ contactById(rule.action_contact_id)?.display_name || '—' }}
               </td>
-              <td class="px-3 py-2" :data-testid="`bank-rule-enabled-${rule.id}`">
+              <td class="px-3 py-2 wrap-anywhere" :data-testid="`bank-rule-enabled-${rule.id}`">
                 {{ rule.is_active ? t('bankRulesActive') : t('bankRulesInactive') }}
               </td>
-              <td class="px-3 py-2 text-right">
+              <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                 <div class="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"

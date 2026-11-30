@@ -656,6 +656,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { audience: 'staff', title: 'inventoryTitle' },
   },
   {
+    path: '/:company/inventory/adjustments',
+    name: 'inventory-adjustments',
+    component: InventoryView,
+    meta: { audience: 'staff', title: 'inventoryAdjustmentsHeading' },
+  },
+  {
     path: '/:company/inventory/items/:id',
     name: 'inventory-item-history',
     component: ItemHistoryView,

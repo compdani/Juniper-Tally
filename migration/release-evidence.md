@@ -1618,3 +1618,7 @@ The notes are in `migration/lane-notes/ui-shell.md`. The app has Laravel's sideb
 ### Printed reports and inspection fixes (2026-11-30)
 
 The notes are in `migration/lane-notes/ui-reports.md`; the visual inspection that found the problems is summarized there. Report addresses open directly, report and document PDFs follow the Blade layouts, filters use pickers, and a page of a section the member does not have says so. Auth change, approved by the owner on 2026-11-30: `/me` returns the member's own sections and the disabled ones; report readers get option names for their filters. Still generic: the combined income statement, balance sheet and cash flow PDFs.
+
+### Page interiors, first pass (2026-11-30)
+
+Sales, purchases and banking pages follow their Blade views; notes in `migration/lane-notes/ui-pages-*.md`, remaining differences listed there and assigned to a second pass. Auth: no section or route widened. Existing responses gained figures for members who already have the section: cleared marks and ledger/cleared balances (Banking register), entry totals (Accounting journal list), pay run of a check (Payroll), line counts (Inventory adjustments). `comboSearch.ts` ports Laravel's account picker order. 93 screen breaks on the moved controls: 47 caught, 46 open for the second pass, listed in `migration/lane-notes/ui-pages-review.md`.

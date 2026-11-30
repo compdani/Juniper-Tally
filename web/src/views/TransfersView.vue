@@ -12,6 +12,7 @@ import {
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
@@ -344,11 +345,15 @@ onMounted(load)
   <AppShell>
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
     <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-2xl font-semibold">{{ t('transfersTitle') }}</h1>
+      <div>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ showMode && detail ? 'Transfer ' + detail.transfer_no : formMode ? (editing ? 'Edit transfer' : t('transfersNew')) : t('transfersTitle') }}</h1>
+        <p v-if="!formMode && !showMode" class="text-sm text-muted-foreground">Move money between bank and cash accounts.</p>
+      </div>
       <button
+        v-if="!formMode && !showMode"
         type="button"
         data-testid="new-transfer"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         @click="openCreate"
       >
         {{ t('transfersNew') }}
@@ -367,18 +372,18 @@ onMounted(load)
 
     <form
       v-if="formOpen"
-      class="mt-6 rounded-lg border border-border bg-card p-4"
+      class="ui-card mt-6 bg-card p-4"
       data-testid="transfer-form"
       @submit.prevent="save(false)"
     >
-      <h2 class="text-lg font-semibold">{{ editing ? t('transfersEdit') : t('transfersNew') }}</h2>
+
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <label class="text-sm font-medium">
           {{ t('transfersFrom') }}
           <select
             v-model.number="formFrom"
             data-testid="transfer-from"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
               {{ accountLabel(account) }}
@@ -390,7 +395,7 @@ onMounted(load)
           <select
             v-model.number="formTo"
             data-testid="transfer-to"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
               {{ accountLabel(account) }}
@@ -402,7 +407,7 @@ onMounted(load)
           <input
             v-model="formDate"
             data-testid="transfer-date"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="date"
           />
         </label>
@@ -411,7 +416,7 @@ onMounted(load)
           <input
             v-model="formAmount"
             data-testid="transfer-amount"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            class="ui-field mt-1 px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
           />
@@ -421,7 +426,7 @@ onMounted(load)
           <input
             v-model="formToAmount"
             data-testid="transfer-to-amount"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            class="ui-field mt-1 px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
           />
@@ -434,7 +439,7 @@ onMounted(load)
           <input
             v-model="formNumber"
             data-testid="transfer-number"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </label>
@@ -443,7 +448,7 @@ onMounted(load)
           <input
             v-model="formMemo"
             data-testid="transfer-memo"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </label>
@@ -453,7 +458,7 @@ onMounted(load)
         <button
           type="submit"
           data-testid="save-transfer"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
+          class="ui-button ui-button-outline"
           :disabled="busy || lock.blocked.value"
         >
           {{ t('transfersSave') }}
@@ -461,7 +466,7 @@ onMounted(load)
         <button
           type="button"
           data-testid="post-transfer-submit"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           :disabled="busy || lock.blocked.value"
           @click="save(true)"
         >
@@ -469,7 +474,7 @@ onMounted(load)
         </button>
         <button
           type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm"
+          class="ui-button ui-button-outline"
           @click="closeForm"
         >
           {{ t('bankingCancel') }}
@@ -504,44 +509,65 @@ onMounted(load)
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
     <template v-if="!showMode && !formMode">
       <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyTransferSearch">
-        <input v-model="search" type="search" data-testid="transfer-search" placeholder="Search transfer #…" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
-        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">Search</button>
+        <input v-model="search" type="search" data-testid="transfer-search" placeholder="Search transfer #…" class="ui-field max-w-md px-3 py-2 text-sm" />
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
     </template>
 
-    <div v-if="!showMode && !formMode" class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="transfer-table">
-      <table class="w-full text-left text-sm">
+    <div v-if="!showMode && !formMode && transfers.length" class="mt-4 space-y-3 lg:hidden">
+      <RouterLink
+        v-for="transfer in transfers"
+        :key="transfer.id"
+        :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }"
+        class="ui-card block p-4 hover:bg-muted"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <span class="font-mono font-semibold">{{ transfer.transfer_no }}</span>
+          <UiBadge :tone="transfer.status === 'posted' ? 'positive' : transfer.status === 'draft' ? 'warning' : 'neutral'">{{ documentStatusLabel(transfer.status) }}</UiBadge>
+        </div>
+        <p class="mt-1 text-sm text-muted-foreground wrap-anywhere">{{ savedAccountLabel(transfer.from_account_id, transfer.from_account_label) }} → {{ savedAccountLabel(transfer.to_account_id, transfer.to_account_label) }}</p>
+        <div class="mt-3 flex flex-wrap items-end justify-between gap-2">
+          <span class="text-xs text-muted-foreground">{{ transfer.transfer_date }}</span>
+          <span class="font-mono font-semibold tabular-nums">{{ savedAmount(transfer.from_amount_cents, transfer.from_currency_code) }}</span>
+        </div>
+      </RouterLink>
+    </div>
+    <div v-if="!showMode && !formMode" class="ui-card mt-4 min-w-0 overflow-x-auto" :class="{ 'hidden lg:block': transfers.length }" data-testid="transfer-table">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
-            <th class="px-3 py-2 font-medium">{{ t('transfersNumber') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersDate') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('transfersNumber') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersFrom') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersTo') }}</th>
+            <th class="px-3 py-2 text-right font-medium">{{ t('transfersAmount') }}</th>
             <th class="px-3 py-2 font-medium">{{ t('transfersStatus') }}</th>
             <th class="px-3 py-2"></th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="!transfers.length">
-            <td colspan="6" class="px-3 py-6 text-center text-muted-foreground">{{ t('transfersEmpty') }}</td>
+            <td colspan="7" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('transfersEmpty') }}</td>
           </tr>
           <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
-            <td class="px-3 py-2 font-mono">
+            <td class="whitespace-nowrap">{{ transfer.transfer_date }}</td>
+            <td class="px-3 py-2 font-mono wrap-anywhere">
               <RouterLink :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }" class="underline">
                 {{ transfer.transfer_no }}
               </RouterLink>
             </td>
-            <td class="px-3 py-2">{{ transfer.transfer_date }}</td>
-            <td class="px-3 py-2">
+            <td class="px-3 py-2 wrap-anywhere">
               {{ savedAccountLabel(transfer.from_account_id, transfer.from_account_label) }}
-              <div class="font-mono tabular-nums">{{ savedAmount(transfer.from_amount_cents, transfer.from_currency_code) }}</div>
             </td>
-            <td class="px-3 py-2">
+            <td class="px-3 py-2 wrap-anywhere">
               {{ savedAccountLabel(transfer.to_account_id, transfer.to_account_label) }}
-              <div class="font-mono tabular-nums">{{ savedAmount(transfer.to_amount_cents, transfer.to_currency_code) }}</div>
+              <div v-if="transfer.from_currency_code !== transfer.to_currency_code" class="font-mono text-xs tabular-nums">
+                {{ savedAmount(transfer.to_amount_cents, transfer.to_currency_code) }}
+              </div>
             </td>
-            <td class="px-3 py-2">{{ documentStatusLabel(transfer.status) }}</td>
-            <td class="px-3 py-2 text-right">
+            <td class="text-right font-mono whitespace-nowrap tabular-nums">{{ savedAmount(transfer.from_amount_cents, transfer.from_currency_code) }}</td>
+            <td><UiBadge :tone="transfer.status === 'posted' ? 'positive' : transfer.status === 'draft' ? 'warning' : 'neutral'">{{ documentStatusLabel(transfer.status) }}</UiBadge></td>
+            <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
               <button
                 v-if="transfer.status === 'draft'"
                 type="button"
@@ -576,9 +602,9 @@ onMounted(load)
     </div>
 
     <div v-if="!showMode && !formMode && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeTransferPage(listMeta.page - 1)">Previous</button>
+      <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || loading" @click="changeTransferPage(listMeta.page - 1)">Previous</button>
       <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
-      <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTransferPage(listMeta.page + 1)">Next</button>
+      <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTransferPage(listMeta.page + 1)">Next</button>
     </div>
   </AppShell>
 </template>

@@ -12,7 +12,7 @@ async function move(event: KeyboardEvent): Promise<void> {
     emit('toggle')
     await nextTick()
   }
-  const items = [...panel.value?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)') ?? []]
+  const items = [...panel.value?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input[type=checkbox]:not(:disabled)') ?? []]
   if (!items.length) return
   const index = items.findIndex((item) => item === document.activeElement)
   items[index < 0 ? (direction > 0 ? 0 : items.length - 1) : (index + direction + items.length) % items.length]?.focus()

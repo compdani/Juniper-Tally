@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import UiRowActions from '@/components/ui/UiActionMenu.vue'
+import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo.vue'
+import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
@@ -30,8 +34,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const mode = computed(() => String(route.name))
 const isIndex = computed(() => mode.value === 'purchases-bill-payments')
 const isBatch = computed(() => mode.value === 'purchases-bill-payments-batch')
@@ -170,7 +172,7 @@ function statusLabel(status: string): string {
     case 'void':
       return t('documentStatusVoided')
     default:
-      return status
+      return '—'
   }
 }
 
@@ -418,30 +420,71 @@ onMounted(loadInitial)
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <RouterLink v-if="!isIndex" :to="`/${slug}/purchases/bill-payments`" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+      <UiIcon name="arrow-left" /> {{ t('billPaymentsTitle') }}
+    </RouterLink>
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">
-          {{ isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : t('billPaymentsTitle') }}
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
+          {{ isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : isShow && detail ? `Payment ${detail.payment_no}` : t('billPaymentsTitle') }}
         </h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('billPaymentsIntro') }}</p>
+        <p v-if="isIndex || isBatch" class="mt-1 text-sm text-muted-foreground">{{ t(isBatch ? 'billPaymentsBatchIntro' : 'billPaymentsIntro') }}</p>
+        <template v-if="isShow && detail">
+          <p class="mt-1 text-sm text-muted-foreground">{{ detail.contact_name }} · {{ detail.payment_date }} · From {{ detail.paid_from_account_name }}</p>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <UiBadge :tone="detail.status === 'draft' ? 'warning' : detail.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(detail.status) }}</UiBadge>
+            <UiBadge>{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</UiBadge>
+            <UiBadge v-if="detail.journal_entry_id">
+              <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry #{{ detail.journal_entry_id }}</RouterLink>
+            </UiBadge>
+          </div>
+        </template>
       </div>
       <div v-if="isIndex" class="flex flex-wrap gap-2">
         <RouterLink
           :to="{ name: 'purchases-bill-payments-batch', params: { company: slug } }"
-          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           data-testid="bill-payments-batch-link"
         >
           {{ t('billPaymentsBatch') }}
         </RouterLink>
         <RouterLink
           :to="{ name: 'purchases-bill-payments-create', params: { company: slug } }"
-          class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+          class="ui-button ui-button-primary"
           data-testid="new-bill-payment"
         >
-          {{ t('billPaymentsNew') }}
+          <UiIcon name="plus" />
+        {{ t('billPaymentsNew') }}
         </RouterLink>
       </div>
+      <UiRowActions v-if="isShow && detail" label="Payment actions" caption="Actions" data-testid="payment-actions-menu" v-slot="{ close }">
+        <DocumentPrintButton :company="slug" :path="`bill-payments/${detail.id}/print`" :label="t('billPaymentsPrint')" />
+        <DocumentPrintButton
+          v-if="detail.is_cheque && detail.reference"
+          :company="slug"
+          :path="`bill-payments/${detail.id}/print-cheque`"
+          :label="t('billPaymentsPrintCheque')"
+        />
+        <RouterLink
+          v-if="detail.status !== 'voided'"
+          :to="{ name: 'purchases-bill-payments-edit', params: { company: slug, id: String(detail.id) } }"
+          class="ui-menu-item"
+          data-testid="edit-bill-payment"
+        >
+          {{ t('billPaymentsEdit') }}
+        </RouterLink>
+        <button
+          v-if="detail.status === 'posted'"
+          type="button"
+          class="ui-menu-item text-destructive disabled:opacity-50"
+          :disabled="busy"
+          data-testid="void-bill-payment"
+          @click="close(); voidPayment(detail)"
+        >
+          {{ t('billPaymentsVoid') }}
+        </button>
+      </UiRowActions>
     </div>
 
     <div class="mt-4 space-y-3">
@@ -459,8 +502,22 @@ onMounted(loadInitial)
         :placeholder="t('billPaymentsSearch')"
       />
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
-      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border" data-testid="bill-payment-table">
-        <table class="w-full text-left text-sm">
+      <div v-if="!loading" class="mt-4 space-y-3 lg:hidden">
+        <UiDocumentListCard
+          v-for="payment in payments"
+          :key="payment.id"
+          :to="{ name: 'purchases-bill-payments-show', params: { company: slug, id: payment.id } }"
+          :number="payment.payment_no"
+          :name="payment.contact_name"
+          :date="payment.payment_date"
+          :total="formatCents(payment.amount_cents)"
+        >
+          <UiBadge :tone="payment.status === 'draft' ? 'warning' : payment.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(payment.status) }}</UiBadge>
+        </UiDocumentListCard>
+        <p v-if="!payments.length" class="py-8 text-center text-sm text-muted-foreground">{{ t('billPaymentsEmpty') }}</p>
+      </div>
+      <div v-if="!loading" class="ui-card mt-4 hidden overflow-x-auto lg:block" data-testid="bill-payment-table">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2">{{ t('billPaymentsDate') }}</th>
@@ -477,7 +534,7 @@ onMounted(loadInitial)
               <td colspan="7" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsEmpty') }}</td>
             </tr>
             <tr v-for="payment in payments" :key="payment.id" class="border-t border-border">
-              <td class="px-3 py-2">{{ payment.payment_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ payment.payment_date }}</td>
               <td class="px-3 py-2 font-mono">
                 <RouterLink
                   :to="{ name: 'purchases-bill-payments-show', params: { company: slug, id: String(payment.id) } }"
@@ -489,8 +546,8 @@ onMounted(loadInitial)
               <td class="px-3 py-2">{{ payment.contact_name || payment.contact_id }}</td>
               <td class="px-3 py-2">{{ payment.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</td>
               <td class="px-3 py-2">{{ payment.paid_from_account_name || payment.paid_from_account_id }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ formatCents(payment.amount_cents) }}</td>
-              <td class="px-3 py-2">{{ statusLabel(payment.status) }}</td>
+              <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(payment.amount_cents) }}</td>
+              <td class="px-3 py-2"><UiBadge :tone="payment.status === 'draft' ? 'warning' : payment.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(payment.status) }}</UiBadge></td>
             </tr>
           </tbody>
         </table>
@@ -505,43 +562,41 @@ onMounted(loadInitial)
 
     <form
       v-else-if="isForm"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
+      class="mt-4 space-y-5"
       data-testid="bill-payment-form"
       @submit.prevent="save(false)"
     >
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="grid gap-4 md:grid-cols-2">
         <label class="text-sm font-medium">
-          {{ t('billPaymentsType') }}
+          Pay to
           <select
             v-model="contactRole"
             data-testid="bill-payment-role"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
             @change="onContactRoleChange"
           >
             <option value="vendor">{{ t('billPaymentsVendor') }}</option>
             <option value="employee">{{ t('billPaymentsEmployee') }}</option>
           </select>
         </label>
-        <label class="text-sm font-medium">
-          {{ t('billPaymentsPayee') }}
-          <select
-            v-model.number="formContact"
+        <div class="text-sm font-medium">
+          <label for="payment-contact">{{ t(contactRole === 'employee' ? 'billPaymentsEmployee' : 'billPaymentsVendor') }}</label>
+          <UiContactCombo
+            id="payment-contact"
+            v-model="formContact"
             data-testid="bill-payment-contact"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            @change="onContactChange"
-          >
-            <option :value="null">{{ t('billPaymentsPayeePlaceholder') }}</option>
-            <option v-for="contact in options?.contacts ?? []" :key="contact.id" :value="contact.id">
-              {{ contact.display_name }}
-            </option>
-          </select>
-        </label>
+            class="mt-1"
+            @update:model-value="onContactChange"
+            :placeholder="t('billPaymentsPayeePlaceholder')"
+            :options="(options?.contacts ?? []).map((option) => ({ id: option.id, label: option.display_name }))"
+          />
+        </div>
         <label class="text-sm font-medium">
           {{ t('billPaymentsNumber') }}
           <input
             v-model="formNumber"
             data-testid="bill-payment-number"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
           />
         </label>
         <label class="text-sm font-medium">
@@ -550,31 +605,29 @@ onMounted(loadInitial)
             v-model="formDate"
             type="date"
             data-testid="bill-payment-date"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
           />
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsPaidFrom') }}
-          <select
-            v-model.number="formAccount"
+          <UiAccountCombo
+            v-model="formAccount"
             data-testid="bill-payment-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">
-              {{ account.label }}
-            </option>
-          </select>
+            class="mt-1"
+            :aria-label="t('billPaymentsPaidFrom')" :placeholder="t('billPaymentsPaidFrom')"
+            :options="(options?.accounts ?? []).map((option) => ({ id: option.id, label: option.label }))"
+          />
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsMethod') }}
           <select
             v-model.number="formMethod"
             data-testid="bill-payment-method"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
           >
             <option :value="null">{{ t('billPaymentsMethodNone') }}</option>
             <option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">
-              {{ method.name }}<span v-if="method.is_cheque"> ({{ t('billPaymentsCheque') }})</span>
+              {{ method.is_cheque ? method.name.replace(/cheque/gi, 'Check') : method.name }}
             </option>
           </select>
         </label>
@@ -583,7 +636,7 @@ onMounted(loadInitial)
           <input
             v-model="formReference"
             data-testid="bill-payment-reference"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
           />
         </label>
         <label class="text-sm font-medium sm:col-span-2">
@@ -591,7 +644,7 @@ onMounted(loadInitial)
           <input
             v-model="formMemo"
             data-testid="bill-payment-memo"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="mt-1 ui-field px-3 py-2"
           />
         </label>
       </div>
@@ -612,8 +665,9 @@ onMounted(loadInitial)
         </dl>
       </div>
 
-      <div class="mt-5 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
+      <h2 class="text-lg font-semibold">Open bills</h2>
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2">{{ t('billPaymentsBill') }}</th>
@@ -628,8 +682,8 @@ onMounted(loadInitial)
             </tr>
             <tr v-for="bill in openBills" :key="bill.bill_id" class="border-t border-border">
               <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
-              <td class="px-3 py-2">{{ bill.due_date }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ formatCents(bill.balance_cents) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">
                 <div class="flex items-center justify-end gap-2">
                   <input
@@ -688,61 +742,49 @@ onMounted(loadInitial)
     </form>
 
     <section v-else-if="isShow && detail" class="mt-6 space-y-4" data-testid="bill-payment-detail">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
-        <div><dt class="text-muted-foreground">{{ t('billPaymentsPayee') }}</dt><dd>{{ detail.contact_name || detail.contact_id }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('billPaymentsDate') }}</dt><dd>{{ detail.payment_date }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('billPaymentsPaidFrom') }}</dt><dd>{{ detail.paid_from_account_name || detail.paid_from_account_id }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('billPaymentsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
+      <dl class="mb-5 grid gap-4 text-sm sm:grid-cols-3">
+        <div>
+          <dt class="text-muted-foreground">{{ t('billPaymentsAmount') }}</dt>
+          <dd class="mt-1 text-lg font-mono tabular-nums">{{ formatCents(detail.amount_cents) }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">{{ t('billPaymentsMethod') }}</dt>
+          <dd class="mt-1">{{ detail.payment_method_name || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">{{ t('billPaymentsReference') }}</dt>
+          <dd class="mt-1 wrap-anywhere">{{ detail.reference || '—' }}</dd>
+        </div>
       </dl>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted">
-            <tr>
-              <th class="px-3 py-2">{{ t('billPaymentsBill') }}</th>
-              <th class="px-3 py-2">{{ t('billPaymentsDue') }}</th>
-              <th class="px-3 py-2 text-right">{{ t('billPaymentsApplied') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="application in detail.applications" :key="application.bill_id" class="border-t border-border">
-              <td class="px-3 py-2 font-mono">{{ (application as unknown as { bill_no?: string }).bill_no || application.bill_id }}</td>
-              <td class="px-3 py-2">{{ (application as unknown as { due_date?: string }).due_date || '' }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ formatCents(application.amount_cents) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
-        <dt class="font-semibold">{{ t('billPaymentsAmount') }}</dt>
-        <dd class="text-right font-semibold">{{ formatCents(detail.amount_cents) }}</dd>
-      </dl>
-      <div class="flex flex-wrap items-center gap-2">
-        <DocumentPrintButton :company="slug" :path="`bill-payments/${detail.id}/print`" :label="t('billPaymentsPrint')" />
-        <DocumentPrintButton
-          v-if="detail.is_cheque && detail.reference"
-          :company="slug"
-          :path="`bill-payments/${detail.id}/print-cheque`"
-          :label="t('billPaymentsPrintCheque')"
-        />
-        <RouterLink
-          v-if="detail.status !== 'voided'"
-          :to="{ name: 'purchases-bill-payments-edit', params: { company: slug, id: String(detail.id) } }"
-          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
-          data-testid="edit-bill-payment"
-        >
-          {{ t('billPaymentsEdit') }}
-        </RouterLink>
-        <button
-          v-if="detail.status === 'posted'"
-          type="button"
-          class="inline-flex h-10 items-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive"
-          :disabled="busy"
-          data-testid="void-bill-payment"
-          @click="voidPayment(detail)"
-        >
-          {{ t('billPaymentsVoid') }}
-        </button>
-      </div>
+      <template v-if="detail.applications.length">
+        <h2 class="text-lg font-semibold">Applied to</h2>
+        <div class="ui-card overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted">
+              <tr>
+                <th scope="col">{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : t('billPaymentsBill') }}</th>
+                <th scope="col">{{ t('billPaymentsDue') }}</th>
+                <th scope="col" class="text-right">{{ t('billPaymentsApplied') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="application in detail.applications" :key="application.bill_id">
+                <td class="font-mono">
+                  <RouterLink
+                    v-if="application.bill_id"
+                    :to="detail.payment_type === 'employee_reimbursement' ? `/${slug}/reimbursements/${application.bill_id}` : `/${slug}/purchases/bills/${application.bill_id}`"
+                    class="underline"
+                  >{{ application.bill_no || application.bill_id }}</RouterLink>
+                  <span v-else>{{ application.bill_no || '—' }}</span>
+                </td>
+                <td class="whitespace-nowrap">{{ application.due_date || '—' }}</td>
+                <td class="text-right font-mono whitespace-nowrap">{{ formatCents(application.amount_cents) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
     </section>
 
     <form
@@ -754,28 +796,30 @@ onMounted(loadInitial)
       <div class="grid gap-3 sm:grid-cols-3">
         <label class="text-sm font-medium">
           {{ t('billPaymentsPaidFrom') }}
-          <select v-model.number="batchAccount" data-testid="batch-account" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-            <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">{{ account.label }}</option>
-          </select>
+          <UiAccountCombo
+            v-model="batchAccount" data-testid="batch-account" class="mt-1"
+            :aria-label="t('billPaymentsPaidFrom')" :placeholder="t('billPaymentsPaidFrom')"
+            :options="(options?.accounts ?? []).map((option) => ({ id: option.id, label: option.label }))"
+          />
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsDate') }}
-          <input v-model="batchDate" type="date" data-testid="batch-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+          <input v-model="batchDate" type="date" data-testid="batch-date" class="mt-1 ui-field px-3 py-2" />
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsMethod') }}
-          <select v-model.number="batchMethod" data-testid="batch-method" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+          <select v-model.number="batchMethod" data-testid="batch-method" class="mt-1 ui-field px-3 py-2">
             <option :value="null">{{ t('billPaymentsMethodNone') }}</option>
             <option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">{{ method.name }}</option>
           </select>
         </label>
         <label class="text-sm font-medium sm:col-span-2">
           {{ t('billPaymentsMemo') }}
-          <input v-model="batchMemo" data-testid="batch-memo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+          <input v-model="batchMemo" data-testid="batch-memo" class="mt-1 ui-field px-3 py-2" />
         </label>
       </div>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2">{{ t('billPaymentsVendor') }}</th>
@@ -792,8 +836,8 @@ onMounted(loadInitial)
             <tr v-for="bill in options?.open_bills ?? []" :key="bill.bill_id" class="border-t border-border">
               <td class="px-3 py-2">{{ bill.vendor_name }}</td>
               <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
-              <td class="px-3 py-2">{{ bill.due_date }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ formatCents(bill.balance_cents) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">
                 <div class="flex items-center justify-end gap-2">
                   <input
@@ -814,7 +858,7 @@ onMounted(loadInitial)
       </div>
       <p v-if="batchError" class="text-sm text-destructive" data-testid="batch-error">{{ batchError }}</p>
       <div class="flex items-center gap-3">
-        <button type="submit" data-testid="batch-pay" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">
+        <button type="submit" data-testid="batch-pay" class="ui-button ui-button-primary">
           {{ t('billPaymentsPay') }}
         </button>
         <span class="text-sm text-muted-foreground">{{ t('billPaymentsTotal') }}: {{ formatCents(batchTotal) }}</span>

@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import '@/styles/sales.css'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -82,6 +91,8 @@ const referenceLabels: Record<string, string> = {
 }
 
 const roleFilter = ref<RoleFilter>(props.initialRole ?? '')
+const contactDetail = computed(() => route.params.contact && contacts.value[0]?.is_customer ? contacts.value[0] : undefined)
+const customerLayout = computed(() => props.initialRole === 'customer' || Boolean(contactDetail.value?.is_customer))
 const pageTitle = computed(() => {
   switch (props.initialRole) {
     case 'customer':
@@ -350,7 +361,7 @@ function changeContactPage(page: number): void {
 
 function openBalance(contact: ContactRecord): number {
   const role = roleFilter.value || props.initialRole
-  return role === 'customer' ? contact.ar_balance_cents ?? 0 : contact.ap_balance_cents ?? 0
+  return role === 'customer' || customerLayout.value ? contact.ar_balance_cents ?? 0 : contact.ap_balance_cents ?? 0
 }
 
 let listRequest = 0
@@ -738,22 +749,24 @@ async function loadReferenceData(): Promise<boolean> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ pageTitle }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('contactsIntro') }}</p>
-      </div>
+    <RouterLink v-if="contactDetail?.is_customer" :to="`/${slug}/customers`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> Customers
+    </RouterLink>
+    <UiPageHeader :title="contactDetail?.display_name || pageTitle"
+      :subtitle="customerLayout ? undefined : company?.name"
+      :description="contactDetail ? undefined : customerLayout ? 'People and companies you invoice.' : t('contactsIntro')"
+    >
       <button
+        v-if="!contactDetail"
         type="button"
         data-testid="new-contact"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-primary"
         :disabled="busy"
         @click="openCreate"
       >
-        {{ t('contactsNew') }}
+        <UiIcon name="plus" /> {{ customerLayout ? 'New customer' : t('contactsNew') }}
       </button>
-    </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="pickerError" kind="error" :message="pickerError" />
@@ -779,534 +792,557 @@ async function loadReferenceData(): Promise<boolean> {
       </div>
     </div>
 
-    <form
+    <component
+      :is="customerLayout ? UiModal : 'div'"
       v-if="formOpen"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
-      data-testid="contact-form"
-      @submit.prevent="submitForm"
+      v-bind="customerLayout ? { open: true, label: editing ? 'Edit customer' : 'New customer', class: 'max-w-3xl' } : {}"
+      @close="closeForm"
     >
-      <h2 class="text-lg font-semibold">
-        {{ editing ? t('contactsFormEditTitle') : t('contactsFormCreateTitle') }}
-      </h2>
-      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-      <div class="mt-4 grid gap-4 sm:grid-cols-2">
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="contact-display-name">
-            {{ t('contactsDisplayName') }}
-          </label>
-          <input
-            id="contact-display-name"
-            v-model="form.displayName"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-company-name">
-            {{ t('contactsCompanyName') }}
-          </label>
-          <input
-            id="contact-company-name"
-            v-model="form.companyName"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-tax-number">
-            {{ t('contactsTaxNumber') }}
-          </label>
-          <input
-            id="contact-tax-number"
-            v-model="form.taxNumber"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div v-if="currencyOptions.length > 0">
-          <label class="text-sm font-medium" for="contact-currency">
-            {{ t('contactsCurrency') }}
-          </label>
-          <select
-            id="contact-currency"
-            v-model="form.currencyCode"
-            data-testid="contact-currency"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option v-for="option in currencyOptions" :key="option.code" :value="option.code">
-              {{ option.label }}
-            </option>
-          </select>
-          <p class="mt-1 text-xs text-muted-foreground">{{ t('contactsCurrencyHint') }}</p>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-first-name">
-            {{ t('contactsFirstName') }}
-          </label>
-          <input
-            id="contact-first-name"
-            v-model="form.firstName"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-last-name">
-            {{ t('contactsLastName') }}
-          </label>
-          <input
-            id="contact-last-name"
-            v-model="form.lastName"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-job-title">{{ t('contactsJobTitle') }}</label>
-          <input
-            id="contact-job-title"
-            v-model="form.jobTitle"
-            data-testid="contact-job-title"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-email">{{ t('contactsEmail') }}</label>
-          <input
-            id="contact-email"
-            v-model="form.email"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="email"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-phone">{{ t('contactsPhone') }}</label>
-          <input
-            id="contact-phone"
-            v-model="form.phone"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="tel"
-            autocomplete="off"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-mobile">{{ t('contactsMobile') }}</label>
-          <input
-            id="contact-mobile"
-            v-model="form.mobile"
-            data-testid="contact-mobile"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="tel"
-            autocomplete="off"
-          />
-        </div>
-        <div v-if="form.isVendor">
-          <label class="text-sm font-medium" for="contact-account-no">{{ t('contactsAccountNo') }}</label>
-          <input
-            id="contact-account-no"
-            v-model="form.accountNo"
-            data-testid="contact-account-no"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-        <div v-if="form.isCustomer">
-          <label class="text-sm font-medium" for="contact-credit-limit">{{ t('contactsCreditLimit') }}</label>
-          <input
-            id="contact-credit-limit"
-            v-model="form.creditLimit"
-            data-testid="contact-credit-limit"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-locale">{{ t('contactsLocale') }}</label>
-          <select
-            id="contact-locale"
-            v-model="form.locale"
-            data-testid="contact-locale"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option value="">{{ t('contactsLocaleDefault') }}</option>
-            <option value="en">{{ t('contactsLocaleEnglish') }}</option>
-          </select>
-        </div>
-        <div v-if="form.isCustomer">
-          <label class="text-sm font-medium" for="contact-parent">{{ t('contactsParent') }}</label>
-          <select
-            id="contact-parent"
-            v-model.number="form.parentId"
-            data-testid="contact-parent"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="null">{{ t('contactsParentNone') }}</option>
-            <option v-for="row in parentOptions" :key="row.id" :value="row.id">{{ row.display_name }}</option>
-          </select>
-        </div>
-      </div>
-
-      <div v-if="form.isCustomer" class="mt-4 space-y-2 rounded-md border border-border p-4">
-        <p class="text-sm font-medium">{{ t('contactsEmailPreferences') }}</p>
-        <label class="flex items-center gap-2 text-sm">
-          <input v-model="form.invoiceEmailsEnabled" data-testid="contact-invoice-emails" type="checkbox" />
-          {{ t('contactsInvoiceEmails') }}
-        </label>
-        <label class="flex items-center gap-2 text-sm">
-          <input v-model="form.reminderEmailsEnabled" data-testid="contact-reminder-emails" type="checkbox" />
-          {{ t('contactsReminderEmails') }}
-        </label>
-      </div>
-
-      <fieldset class="mt-5">
-        <legend class="text-sm font-medium">{{ t('contactsRoles') }}</legend>
-        <div class="mt-2 flex flex-wrap gap-4 text-sm">
-          <label class="flex items-center gap-2">
-            <input
-              v-model="form.isCustomer"
-              data-testid="contact-role-customer"
-              type="checkbox"
-            />
-            {{ t('contactsRoleCustomer') }}
-          </label>
-          <label class="flex items-center gap-2">
-            <input v-model="form.isVendor" data-testid="contact-role-vendor" type="checkbox" />
-            {{ t('contactsRoleVendor') }}
-          </label>
-          <label class="flex items-center gap-2">
-            <input v-model="form.isEmployee" data-testid="contact-role-employee" type="checkbox" />
-            {{ t('contactsRoleEmployee') }}
-          </label>
-        </div>
-      </fieldset>
-
-      <label v-if="form.isVendor" class="mt-4 flex items-center gap-2 text-sm">
-        <input v-model="form.track1099" data-testid="contact-track-1099" type="checkbox" />
-        {{ t('contactsTrack1099') }}
-      </label>
-
-      <div class="mt-5 grid gap-5 sm:grid-cols-2">
-        <fieldset class="rounded-md border border-border p-4">
-          <legend class="px-1 text-sm font-medium">{{ t('contactsBillingHeading') }}</legend>
-          <div class="space-y-3">
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-line1">
-                {{ t('contactsAddressLine1') }}
-              </label>
-              <input
-                id="contact-billing-line1"
-                v-model="form.billingLine1"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-line2">
-                {{ t('contactsAddressLine2') }}
-              </label>
-              <input
-                id="contact-billing-line2"
-                v-model="form.billingLine2"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-city">
-                {{ t('contactsCity') }}
-              </label>
-              <input
-                id="contact-billing-city"
-                v-model="form.billingCity"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-region">
-                {{ t('contactsRegion') }}
-              </label>
-              <input
-                id="contact-billing-region"
-                v-model="form.billingRegion"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-postal-code">
-                {{ t('contactsPostalCode') }}
-              </label>
-              <input
-                id="contact-billing-postal-code"
-                v-model="form.billingPostalCode"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-billing-country">
-                {{ t('contactsCountry') }}
-              </label>
-              <input
-                id="contact-billing-country"
-                v-model="form.billingCountry"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset class="rounded-md border border-border p-4">
-          <legend class="px-1 text-sm font-medium">{{ t('contactsShippingHeading') }}</legend>
-          <div class="space-y-3">
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-line1">
-                {{ t('contactsAddressLine1') }}
-              </label>
-              <input
-                id="contact-shipping-line1"
-                v-model="form.shippingLine1"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-line2">
-                {{ t('contactsAddressLine2') }}
-              </label>
-              <input
-                id="contact-shipping-line2"
-                v-model="form.shippingLine2"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-city">
-                {{ t('contactsCity') }}
-              </label>
-              <input
-                id="contact-shipping-city"
-                v-model="form.shippingCity"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-region">
-                {{ t('contactsRegion') }}
-              </label>
-              <input
-                id="contact-shipping-region"
-                v-model="form.shippingRegion"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-postal-code">
-                {{ t('contactsPostalCode') }}
-              </label>
-              <input
-                id="contact-shipping-postal-code"
-                v-model="form.shippingPostalCode"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="contact-shipping-country">
-                {{ t('contactsCountry') }}
-              </label>
-              <input
-                id="contact-shipping-country"
-                v-model="form.shippingCountry"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-          </div>
-        </fieldset>
-      </div>
-
-      <div v-if="pickerRole === 'customer' || pickerRole === 'vendor'" class="mt-5 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label class="text-sm font-medium" for="contact-default-terms">{{ t('contactsDefaultTerms') }}</label>
-          <select
-            id="contact-default-terms"
-            v-model.number="form.defaultTermsId"
-            data-testid="contact-default-terms"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="0">{{ t('contactsDefaultNone') }}</option>
-            <option v-for="term in paymentTerms" :key="term.id" :value="term.id">{{ term.name }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="contact-default-tax">{{ t('contactsDefaultTaxCode') }}</label>
-          <select
-            id="contact-default-tax"
-            v-model.number="form.defaultTaxCodeId"
-            data-testid="contact-default-tax"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="0">{{ t('contactsDefaultNone') }}</option>
-            <option v-for="code in taxCodes" :key="code.id" :value="code.id">
-              {{ code.code }} — {{ code.name }}
-            </option>
-          </select>
-        </div>
-        <div v-if="pickerRole === 'customer'">
-          <label class="text-sm font-medium" for="contact-default-method">{{ t('contactsDefaultPaymentMethod') }}</label>
-          <select
-            id="contact-default-method"
-            v-model.number="form.preferredPaymentMethodId"
-            data-testid="contact-default-method"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="0">{{ t('contactsDefaultNone') }}</option>
-            <option v-for="method in paymentMethods" :key="method.id" :value="method.id">
-              {{ method.name }}
-            </option>
-          </select>
-        </div>
-        <div v-if="form.isVendor">
-          <label class="text-sm font-medium" for="contact-default-expense">{{ t('contactsDefaultExpenseAccount') }}</label>
-          <select
-            id="contact-default-expense"
-            v-model.number="form.defaultExpenseAccountId"
-            data-testid="contact-default-expense"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="0">{{ t('contactsDefaultNone') }}</option>
-            <option v-for="account in defaultExpenseAccounts" :key="account.id" :value="account.id">
-              {{ account.code }} — {{ account.name }}
-            </option>
-          </select>
-        </div>
-      </div>
-
-      <div
-        v-if="!editing && form.isCustomer"
-        class="mt-5 space-y-3 rounded-md border border-border p-4"
-        data-testid="contact-opening-balance"
+      <form
+        :class="customerLayout ? 'p-5 sm:p-6' : 'mt-6 ui-card bg-card p-5'"
+        data-testid="contact-form"
+        @submit.prevent="submitForm"
       >
-        <p class="text-sm font-medium">{{ t('contactsOpeningBalance') }}</p>
-        <p class="text-xs text-muted-foreground">{{ t('contactsOpeningBalanceHint') }}</p>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="text-xs text-muted-foreground" for="contact-opening-balance">
-              {{ t('contactsOpeningBalanceAmount') }}
+        <h2 class="text-lg font-semibold">
+          {{ customerLayout ? (editing ? 'Edit customer' : 'New customer') : (editing ? t('contactsFormEditTitle') : t('contactsFormCreateTitle')) }}
+        </h2>
+        <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <div class="sm:col-span-2">
+            <label class="text-sm font-medium" for="contact-display-name">
+              {{ t('contactsDisplayName') }}
             </label>
             <input
-              id="contact-opening-balance"
-              v-model="form.openingBalance"
-              data-testid="contact-opening-balance-amount"
+              id="contact-display-name"
+              v-model="form.displayName"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-company-name">
+              {{ t('contactsCompanyName') }}
+            </label>
+            <input
+              id="contact-company-name"
+              v-model="form.companyName"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-tax-number">
+              {{ t('contactsTaxNumber') }}
+            </label>
+            <input
+              id="contact-tax-number"
+              v-model="form.taxNumber"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div v-if="currencyOptions.length > 0">
+            <label class="text-sm font-medium" for="contact-currency">
+              {{ t('contactsCurrency') }}
+            </label>
+            <select
+              id="contact-currency"
+              v-model="form.currencyCode"
+              data-testid="contact-currency"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option v-for="option in currencyOptions" :key="option.code" :value="option.code">
+                {{ option.label }}
+              </option>
+            </select>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('contactsCurrencyHint') }}</p>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-first-name">
+              {{ t('contactsFirstName') }}
+            </label>
+            <input
+              id="contact-first-name"
+              v-model="form.firstName"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-last-name">
+              {{ t('contactsLastName') }}
+            </label>
+            <input
+              id="contact-last-name"
+              v-model="form.lastName"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-job-title">{{ t('contactsJobTitle') }}</label>
+            <input
+              id="contact-job-title"
+              v-model="form.jobTitle"
+              data-testid="contact-job-title"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-email">{{ t('contactsEmail') }}</label>
+            <input
+              id="contact-email"
+              v-model="form.email"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="email"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-phone">{{ t('contactsPhone') }}</label>
+            <input
+              id="contact-phone"
+              v-model="form.phone"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="tel"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-mobile">{{ t('contactsMobile') }}</label>
+            <input
+              id="contact-mobile"
+              v-model="form.mobile"
+              data-testid="contact-mobile"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="tel"
+              autocomplete="off"
+            />
+          </div>
+          <div v-if="form.isVendor">
+            <label class="text-sm font-medium" for="contact-account-no">{{ t('contactsAccountNo') }}</label>
+            <input
+              id="contact-account-no"
+              v-model="form.accountNo"
+              data-testid="contact-account-no"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+          <div v-if="form.isCustomer">
+            <label class="text-sm font-medium" for="contact-credit-limit">{{ t('contactsCreditLimit') }}</label>
+            <input
+              id="contact-credit-limit"
+              v-model="form.creditLimit"
+              data-testid="contact-credit-limit"
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
               type="text"
               inputmode="decimal"
             />
           </div>
           <div>
-            <label class="text-xs text-muted-foreground" for="contact-opening-balance-date">
-              {{ t('contactsOpeningBalanceDate') }}
-            </label>
-            <input
-              id="contact-opening-balance-date"
-              v-model="form.openingBalanceDate"
-              data-testid="contact-opening-balance-date"
+            <label class="text-sm font-medium" for="contact-locale">{{ t('contactsLocale') }}</label>
+            <select
+              id="contact-locale"
+              v-model="form.locale"
+              data-testid="contact-locale"
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              type="date"
+            >
+              <option value="">{{ t('contactsLocaleDefault') }}</option>
+              <option value="en">{{ t('contactsLocaleEnglish') }}</option>
+            </select>
+          </div>
+          <div v-if="form.isCustomer">
+            <label class="text-sm font-medium" for="contact-parent">{{ t('contactsParent') }}</label>
+            <UiContactCombo v-if="customerLayout"
+              id="contact-parent"
+              v-model="form.parentId"
+              data-testid="contact-parent"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              :options="comboOptions(parentOptions, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: t('contactsParentNone') })" placeholder="Search customers…"
             />
+            <select v-else
+              id="contact-parent"
+              v-model.number="form.parentId"
+              data-testid="contact-parent"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('contactsParentNone') }}</option>
+              <option v-for="row in parentOptions" :key="row.id" :value="row.id">{{ row.display_name }}</option>
+            </select>
           </div>
         </div>
-      </div>
 
-      <div class="mt-5">
-        <label class="text-sm font-medium" for="contact-notes">{{ t('contactsNotes') }}</label>
-        <textarea
-          id="contact-notes"
-          v-model="form.notes"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          rows="3"
-        />
-      </div>
+        <div v-if="form.isCustomer" class="mt-4 space-y-2 rounded-md border border-border p-4">
+          <p class="text-sm font-medium">{{ t('contactsEmailPreferences') }}</p>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="form.invoiceEmailsEnabled" data-testid="contact-invoice-emails" type="checkbox" />
+            {{ t('contactsInvoiceEmails') }}
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input v-model="form.reminderEmailsEnabled" data-testid="contact-reminder-emails" type="checkbox" />
+            {{ t('contactsReminderEmails') }}
+          </label>
+        </div>
 
-      <label class="mt-4 flex items-center gap-2 text-sm">
-        <input v-model="form.active" data-testid="contact-active" type="checkbox" />
-        {{ t('contactsActiveLabel') }}
-      </label>
+        <fieldset class="mt-5">
+          <legend class="text-sm font-medium">{{ t('contactsRoles') }}</legend>
+          <div class="mt-2 flex flex-wrap gap-4 text-sm">
+            <label class="flex items-center gap-2">
+              <input
+                v-model="form.isCustomer"
+                data-testid="contact-role-customer"
+                type="checkbox"
+              />
+              {{ t('contactsRoleCustomer') }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="form.isVendor" data-testid="contact-role-vendor" type="checkbox" />
+              {{ t('contactsRoleVendor') }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="form.isEmployee" data-testid="contact-role-employee" type="checkbox" />
+              {{ t('contactsRoleEmployee') }}
+            </label>
+          </div>
+        </fieldset>
 
-      <div class="mt-5 flex flex-wrap gap-2">
-        <button
-          type="submit"
-          data-testid="save-contact"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-          :disabled="busy"
+        <label v-if="form.isVendor" class="mt-4 flex items-center gap-2 text-sm">
+          <input v-model="form.track1099" data-testid="contact-track-1099" type="checkbox" />
+          {{ t('contactsTrack1099') }}
+        </label>
+
+        <div class="mt-5 grid gap-5 sm:grid-cols-2">
+          <fieldset class="rounded-md border border-border p-4">
+            <legend class="px-1 text-sm font-medium">{{ t('contactsBillingHeading') }}</legend>
+            <div class="space-y-3">
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-line1">
+                  {{ t('contactsAddressLine1') }}
+                </label>
+                <input
+                  id="contact-billing-line1"
+                  v-model="form.billingLine1"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-line2">
+                  {{ t('contactsAddressLine2') }}
+                </label>
+                <input
+                  id="contact-billing-line2"
+                  v-model="form.billingLine2"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-city">
+                  {{ t('contactsCity') }}
+                </label>
+                <input
+                  id="contact-billing-city"
+                  v-model="form.billingCity"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-region">
+                  {{ t('contactsRegion') }}
+                </label>
+                <input
+                  id="contact-billing-region"
+                  v-model="form.billingRegion"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-postal-code">
+                  {{ t('contactsPostalCode') }}
+                </label>
+                <input
+                  id="contact-billing-postal-code"
+                  v-model="form.billingPostalCode"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-billing-country">
+                  {{ t('contactsCountry') }}
+                </label>
+                <input
+                  id="contact-billing-country"
+                  v-model="form.billingCountry"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="rounded-md border border-border p-4">
+            <legend class="px-1 text-sm font-medium">{{ t('contactsShippingHeading') }}</legend>
+            <div class="space-y-3">
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-line1">
+                  {{ t('contactsAddressLine1') }}
+                </label>
+                <input
+                  id="contact-shipping-line1"
+                  v-model="form.shippingLine1"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-line2">
+                  {{ t('contactsAddressLine2') }}
+                </label>
+                <input
+                  id="contact-shipping-line2"
+                  v-model="form.shippingLine2"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-city">
+                  {{ t('contactsCity') }}
+                </label>
+                <input
+                  id="contact-shipping-city"
+                  v-model="form.shippingCity"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-region">
+                  {{ t('contactsRegion') }}
+                </label>
+                <input
+                  id="contact-shipping-region"
+                  v-model="form.shippingRegion"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-postal-code">
+                  {{ t('contactsPostalCode') }}
+                </label>
+                <input
+                  id="contact-shipping-postal-code"
+                  v-model="form.shippingPostalCode"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-xs text-muted-foreground" for="contact-shipping-country">
+                  {{ t('contactsCountry') }}
+                </label>
+                <input
+                  id="contact-shipping-country"
+                  v-model="form.shippingCountry"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+          </fieldset>
+        </div>
+
+        <div v-if="pickerRole === 'customer' || pickerRole === 'vendor'" class="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="text-sm font-medium" for="contact-default-terms">{{ t('contactsDefaultTerms') }}</label>
+            <select
+              id="contact-default-terms"
+              v-model.number="form.defaultTermsId"
+              data-testid="contact-default-terms"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('contactsDefaultNone') }}</option>
+              <option v-for="term in paymentTerms" :key="term.id" :value="term.id">{{ term.name }}</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="contact-default-tax">{{ t('contactsDefaultTaxCode') }}</label>
+            <UiCombo v-if="customerLayout"
+              id="contact-default-tax"
+              v-model="form.defaultTaxCodeId"
+              data-testid="contact-default-tax"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} — ${code.name}` }), { value: 0, label: t('contactsDefaultNone') })" placeholder="Search tax codes…"
+            />
+            <select v-else
+              id="contact-default-tax"
+              v-model.number="form.defaultTaxCodeId"
+              data-testid="contact-default-tax"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('contactsDefaultNone') }}</option>
+              <option v-for="code in taxCodes" :key="code.id" :value="code.id">
+                {{ code.code }} — {{ code.name }}
+              </option>
+            </select>
+          </div>
+          <div v-if="pickerRole === 'customer'">
+            <label class="text-sm font-medium" for="contact-default-method">{{ t('contactsDefaultPaymentMethod') }}</label>
+            <select
+              id="contact-default-method"
+              v-model.number="form.preferredPaymentMethodId"
+              data-testid="contact-default-method"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('contactsDefaultNone') }}</option>
+              <option v-for="method in paymentMethods" :key="method.id" :value="method.id">
+                {{ method.name }}
+              </option>
+            </select>
+          </div>
+          <div v-if="form.isVendor">
+            <label class="text-sm font-medium" for="contact-default-expense">{{ t('contactsDefaultExpenseAccount') }}</label>
+            <select
+              id="contact-default-expense"
+              v-model.number="form.defaultExpenseAccountId"
+              data-testid="contact-default-expense"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="0">{{ t('contactsDefaultNone') }}</option>
+              <option v-for="account in defaultExpenseAccounts" :key="account.id" :value="account.id">
+                {{ account.code }} — {{ account.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div
+          v-if="!editing && form.isCustomer"
+          class="mt-5 space-y-3 rounded-md border border-border p-4"
+          data-testid="contact-opening-balance"
         >
-          {{ t('contactsSave') }}
-        </button>
-        <button
-          type="button"
-          data-testid="cancel-contact"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-          @click="closeForm"
-        >
-          {{ t('contactsCancel') }}
-        </button>
-      </div>
-    </form>
+          <p class="text-sm font-medium">{{ t('contactsOpeningBalance') }}</p>
+          <p class="text-xs text-muted-foreground">{{ t('contactsOpeningBalanceHint') }}</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label class="text-xs text-muted-foreground" for="contact-opening-balance">
+                {{ t('contactsOpeningBalanceAmount') }}
+              </label>
+              <input
+                id="contact-opening-balance"
+                v-model="form.openingBalance"
+                data-testid="contact-opening-balance-amount"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                type="text"
+                inputmode="decimal"
+              />
+            </div>
+            <div>
+              <label class="text-xs text-muted-foreground" for="contact-opening-balance-date">
+                {{ t('contactsOpeningBalanceDate') }}
+              </label>
+              <input
+                id="contact-opening-balance-date"
+                v-model="form.openingBalanceDate"
+                data-testid="contact-opening-balance-date"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="date"
+              />
+            </div>
+          </div>
+        </div>
 
-    <div v-if="editing" class="mt-4 rounded-lg border border-border bg-card p-5" data-testid="contact-attachments">
-      <AttachmentsPanel document-type="contact" :document-id="editing.id" :slug="slug" />
-    </div>
+        <div class="mt-5">
+          <label class="text-sm font-medium" for="contact-notes">{{ t('contactsNotes') }}</label>
+          <textarea
+            id="contact-notes"
+            v-model="form.notes"
+            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            rows="3"
+          />
+        </div>
 
-    <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
-      <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('contactsRoleFilter')">
-        <button
-          v-for="tab in roleTabs"
-          :key="tab.value || 'all'"
-          type="button"
-          role="tab"
-          :aria-selected="roleFilter === tab.value"
-          :data-testid="`filter-role-${tab.value || 'all'}`"
-          class="inline-flex h-9 items-center justify-center rounded-md border px-3 text-sm font-medium"
-          :class="
-            roleFilter === tab.value
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-border bg-card text-foreground'
-          "
-          @click="roleFilter = tab.value"
-        >
-          {{ t(tab.labelKey) }}
-        </button>
-      </div>
+        <label class="mt-4 flex items-center gap-2 text-sm">
+          <input v-model="form.active" data-testid="contact-active" type="checkbox" />
+          {{ t('contactsActiveLabel') }}
+        </label>
 
-      <div class="flex flex-wrap items-end gap-2">
+        <div v-if="editing" class="mt-4 border-t border-border pt-4" data-testid="contact-attachments">
+          <AttachmentsPanel document-type="contact" :document-id="editing.id" :slug="slug" />
+        </div>
+
+        <div class="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="submit"
+            data-testid="save-contact"
+            class="ui-button ui-button-primary"
+            :disabled="busy"
+          >
+            {{ t('contactsSave') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-contact"
+            class="ui-button ui-button-outline"
+            @click="closeForm"
+          >
+            {{ t('contactsCancel') }}
+          </button>
+        </div>
+      </form>
+    </component>
+
+    <div v-if="!contactDetail" class="mt-2 flex min-w-0 flex-wrap items-end gap-3">
+      <component :is="customerLayout ? 'details' : 'div'" :class="customerLayout ? 'order-last' : undefined">
+        <summary v-if="customerLayout" class="ui-button ui-button-ghost cursor-pointer">Contact roles</summary>
+        <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('contactsRoleFilter')">
+          <button
+            v-for="tab in roleTabs"
+            :key="tab.value || 'all'"
+            type="button"
+            role="tab"
+            :aria-selected="roleFilter === tab.value"
+            :data-testid="`filter-role-${tab.value || 'all'}`"
+            class="inline-flex h-9 items-center justify-center rounded-md border px-3 text-sm font-medium"
+            :class="
+              roleFilter === tab.value
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border bg-card text-foreground'
+            "
+            @click="roleFilter = tab.value"
+          >
+            {{ t(tab.labelKey) }}
+          </button>
+        </div>
+
+      </component>
+      <div class="flex min-w-0 flex-wrap items-end gap-3">
         <div>
           <label class="text-xs text-muted-foreground" for="contact-active-filter">
             {{ t('contactsStatusFilter') }}
@@ -1322,9 +1358,9 @@ async function loadReferenceData(): Promise<boolean> {
             <option value="inactive">{{ t('contactsFilterInactive') }}</option>
           </select>
         </div>
-        <form class="flex items-end gap-2" data-testid="contact-search-form" @submit.prevent="applySearch">
-          <div>
-            <label class="text-xs text-muted-foreground" for="contact-search">
+        <form class="flex min-w-0 flex-wrap items-end gap-2" data-testid="contact-search-form" @submit.prevent="applySearch">
+          <div class="min-w-0">
+            <label class="sr-only" for="contact-search">
               {{ t('contactsSearch') }}
             </label>
             <input
@@ -1333,6 +1369,7 @@ async function loadReferenceData(): Promise<boolean> {
               data-testid="contact-search"
               class="mt-1 block h-9 rounded-md border border-border bg-card px-3 text-sm"
               type="search"
+              :placeholder="customerLayout ? 'Search name or email…' : t('contactsSearch')"
               autocomplete="off"
             />
           </div>
@@ -1353,6 +1390,7 @@ async function loadReferenceData(): Promise<boolean> {
             {{ t('contactsSearchClear') }}
           </button>
         </form>
+
       </div>
     </div>
 
@@ -1363,20 +1401,45 @@ async function loadReferenceData(): Promise<boolean> {
         v-if="!contacts.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
       >
-        {{ t('contactsEmpty') }}
+        {{ customerLayout ? 'No customers yet.' : t('contactsEmpty') }}
       </p>
 
-      <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="contacts-table">
+      <section v-else-if="contactDetail" class="ui-card max-w-3xl p-5" data-testid="contact-detail">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="font-semibold">Contact details</h2>
+            <p v-if="contactDetail.company_name" class="mt-1 text-sm text-muted-foreground break-words">{{ contactDetail.company_name }}</p>
+          </div>
+          <button class="ui-button ui-button-outline" type="button" data-testid="edit-contact" @click="openEdit(contactDetail)">Edit</button>
+        </div>
+        <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+          <div class="min-w-0"><dt class="text-muted-foreground">Email</dt><dd class="break-all">{{ contactDetail.email || '—' }}</dd></div>
+          <div><dt class="text-muted-foreground">Phone</dt><dd>{{ contactDetail.phone || '—' }}</dd></div>
+          <div><dt class="text-muted-foreground">Billing address</dt><dd>{{ [contactDetail.billing_line1, contactDetail.billing_line2, contactDetail.billing_city, contactDetail.billing_region, contactDetail.billing_postal_code].filter(Boolean).join(', ') || '—' }}</dd></div>
+          <div><dt class="text-muted-foreground">Status</dt><dd>{{ contactDetail.active ? t('contactsActiveBadge') : t('contactsInactiveBadge') }}</dd></div>
+        </dl>
+        <p v-if="contactDetail.notes" class="mt-4 text-sm whitespace-pre-wrap">{{ contactDetail.notes }}</p>
+        <div class="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+          <RouterLink :to="`/${slug}/customers/${contactDetail.id}/statement`" class="ui-button ui-button-outline" data-testid="contact-statement-link">Statement…</RouterLink>
+          <button type="button" class="ui-button ui-button-ghost" data-testid="portal-contact" @click="portalContact = contactDetail">Customer portal</button>
+          <button type="button" class="ui-button ui-button-ghost" data-testid="merge-contact" @click="openMerge(contactDetail)">Merge…</button>
+          <DocumentPrintButton :company="slug" :path="`customers/${contactDetail.id}/statement/print`" label="Print statement" />
+          <DocumentPrintButton :company="slug" :path="`customers/${contactDetail.id}/statement/download`" download label="Download statement" />
+          <RouterLink v-if="contactDetail.is_vendor" :to="`/${slug}/reports/vendor-activity?contact=${contactDetail.id}`"
+            class="ui-button ui-button-ghost" data-testid="contact-vendor-activity-link">{{ t('contactsVendorActivity') }}</RouterLink>
+        </div>
+      </section>
+      <div v-else class="mt-4 ui-card" :class="customerLayout ? 'sales-card-list' : 'overflow-x-auto'">
+        <table class="ui-table" :class="customerLayout ? 'sales-customer-table' : undefined" role="table" data-testid="contacts-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">
                 <button type="button" data-testid="contacts-sort-name" class="underline-offset-2 hover:underline" @click="sortContacts('name')">{{ t('contactsColName') }}</button>
               </th>
-              <th class="px-3 py-2 font-medium">{{ t('contactsColRoles') }}</th>
+              <th v-if="!customerLayout" class="px-3 py-2 font-medium">{{ t('contactsColRoles') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColEmail') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColPhone') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('contactsColStatus') }}</th>
+              <th v-if="!customerLayout" class="px-3 py-2 font-medium">{{ t('contactsColStatus') }}</th>
               <th class="px-3 py-2 text-right font-medium">
                 <button type="button" data-testid="contacts-sort-open-balance" class="underline-offset-2 hover:underline" @click="sortContacts('open_balance')">{{ t('contactsColOpenBalance') }}</button>
               </th>
@@ -1390,13 +1453,16 @@ async function loadReferenceData(): Promise<boolean> {
               class="border-t border-border"
               :data-testid="`contact-row-${contact.id}`"
             >
-              <td class="px-3 py-2">
-                <span class="font-medium">{{ contact.display_name }}</span>
+              <td data-card="title" class="px-3 py-2 break-words">
+                <RouterLink v-if="customerLayout" :to="`/${slug}/contacts/${contact.id}`" class="font-medium hover:underline" data-testid="contact-detail-link">{{ contact.display_name }}</RouterLink>
+                <span v-else class="font-medium">{{ contact.display_name }}</span>
                 <span v-if="contact.company_name" class="block text-xs text-muted-foreground">
                   {{ contact.company_name }}
                 </span>
+                <p v-if="customerLayout && contact.parent_name" class="text-xs text-muted-foreground">Sub-customer of {{ contact.parent_name }}</p>
+                <span v-if="customerLayout && !contact.active" class="text-xs text-muted-foreground">{{ t('contactsInactiveBadge') }}</span>
               </td>
-              <td class="px-3 py-2">
+              <td v-if="!customerLayout" class="px-3 py-2">
                 <div class="flex flex-wrap gap-1">
                   <span
                     v-if="contact.is_customer"
@@ -1418,9 +1484,9 @@ async function loadReferenceData(): Promise<boolean> {
                   </span>
                 </div>
               </td>
-              <td class="px-3 py-2">{{ contact.email || '—' }}</td>
-              <td class="px-3 py-2">{{ contact.phone || '—' }}</td>
-              <td class="px-3 py-2">
+              <td data-card="detail" :title="contact.email" class="px-3 py-2 break-all text-muted-foreground lg:truncate">{{ contact.email || '—' }}</td>
+              <td data-card="detail" class="px-3 py-2 whitespace-nowrap text-muted-foreground">{{ contact.phone || '—' }}</td>
+              <td v-if="!customerLayout" class="px-3 py-2">
                 <span
                   v-if="contact.active"
                   class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
@@ -1431,20 +1497,25 @@ async function loadReferenceData(): Promise<boolean> {
                   {{ t('contactsInactiveBadge') }}
                 </span>
               </td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(openBalance(contact)) }}</td>
-              <td class="px-3 py-2 text-right">
-                <div class="flex justify-end gap-3">
+              <td data-card="amount" class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+                <RouterLink v-if="customerLayout" :to="`/${slug}/customers/${contact.id}/statement`" class="hover:underline" data-testid="contact-open-balance" title="Generate a statement">{{ formatCents(openBalance(contact)) }}</RouterLink>
+                <span v-else>{{ formatCents(openBalance(contact)) }}</span>
+              </td>
+              <td data-card="badge" class="px-3 py-2 text-right">
+                <component :is="customerLayout ? UiRowActions : 'div'"
+                  v-bind="customerLayout ? { label: `Actions for ${contact.display_name}`, testid: 'customer-actions-button' } : { class: 'flex flex-wrap justify-end gap-3' }">
+
                   <RouterLink
                     v-if="contact.is_customer"
                     :to="`/${slug}/customers/${contact.id}/statement`"
                     data-testid="contact-statement-link"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
-                  >{{ t('contactsStatement') }}</RouterLink>
+                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                  >{{ customerLayout ? 'Statement…' : t('contactsStatement') }}</RouterLink>
                   <RouterLink
                     v-if="contact.is_vendor"
                     :to="`/${slug}/reports/vendor-activity?contact=${contact.id}`"
                     data-testid="contact-vendor-activity-link"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
                   >{{ t('contactsVendorActivity') }}</RouterLink>
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" label="Print statement" />
                   <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" download label="Download statement" />
@@ -1452,7 +1523,7 @@ async function loadReferenceData(): Promise<boolean> {
                     v-if="contact.is_customer"
                     type="button"
                     data-testid="portal-contact"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
                     @click="portalContact = contact"
                   >
                     {{ t('portalStaffTitle') }}
@@ -1460,7 +1531,7 @@ async function loadReferenceData(): Promise<boolean> {
                   <button
                     type="button"
                     data-testid="edit-contact"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
                     @click="openEdit(contact)"
                   >
                     {{ t('contactsEdit') }}
@@ -1468,12 +1539,12 @@ async function loadReferenceData(): Promise<boolean> {
                   <button
                     type="button"
                     data-testid="merge-contact"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
                     @click="openMerge(contact)"
                   >
-                    {{ t('contactsMerge') }}
+                    {{ customerLayout ? 'Merge…' : t('contactsMerge') }}
                   </button>
-                </div>
+                </component>
               </td>
             </tr>
           </tbody>
@@ -1481,27 +1552,10 @@ async function loadReferenceData(): Promise<boolean> {
       </div>
 
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="contacts-pagination">
-        <button
-          type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
-          :disabled="listMeta.page <= 1 || loading"
-          data-testid="contacts-previous"
-          @click="changeContactPage(listMeta.page - 1)"
-        >
-          {{ t('contactsPrevious') }}
-        </button>
-        <span class="text-muted-foreground">{{ t('contactsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button
-          type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
-          :disabled="listMeta.page >= listMeta.total_pages || loading"
-          data-testid="contacts-next"
-          @click="changeContactPage(listMeta.page + 1)"
-        >
-          {{ t('contactsNext') }}
-        </button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading" data-testid="contacts-pagination" previous-testid="contacts-previous" next-testid="contacts-next"
+        @change="changeContactPage"
+      />
     </template>
 
     <PortalStaffPanel
@@ -1511,21 +1565,13 @@ async function loadReferenceData(): Promise<boolean> {
       @close="portalContact = null"
     />
 
-    <div
-      v-if="mergeOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      @click.self="closeMerge"
+    <UiModal v-if="mergeOpen" :open="true" :label="customerLayout ? 'Merge customer' : t('contactsMergeTitle')"
+      class="max-w-lg" @close="closeMerge"
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="merge-contact-heading"
-        data-testid="merge-panel"
-        class="mt-16 w-full max-w-lg rounded-lg border border-border bg-card p-5 shadow-lg"
-      >
+      <section data-testid="merge-panel" class="p-5 sm:p-6">
         <div class="flex items-start justify-between gap-3">
           <h2 id="merge-contact-heading" class="text-lg font-semibold">
-            {{ t('contactsMergeTitle') }}
+            {{ customerLayout ? 'Merge customer' : t('contactsMergeTitle') }}
           </h2>
           <button
             type="button"
@@ -1554,21 +1600,13 @@ async function loadReferenceData(): Promise<boolean> {
               <label class="text-sm font-medium" for="merge-target">
                 {{ t('contactsMergeTarget') }}
               </label>
-              <select
+              <UiContactCombo
                 id="merge-target"
-                v-model.number="mergeTargetId"
+                v-model="mergeTargetId"
                 data-testid="merge-target"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('contactsMergeChooseTarget') }}</option>
-                <option
-                  v-for="contact in mergeTargetOptions"
-                  :key="contact.id"
-                  :value="contact.id"
-                >
-                  {{ mergeTargetLabel(contact) }}
-                </option>
-              </select>
+                :options="comboOptions(mergeTargetOptions, (contact) => ({ value: contact.id, label: mergeTargetLabel(contact) }), { value: null, label: t('contactsMergeChooseTarget') })" placeholder="Search contacts…"
+              />
             </div>
           </template>
 
@@ -1576,7 +1614,7 @@ async function loadReferenceData(): Promise<boolean> {
             <button
               type="button"
               data-testid="confirm-merge"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-danger"
               :disabled="mergeBusy || mergeLoading || mergeTargetId === null"
               @click="confirmMerge"
             >
@@ -1585,7 +1623,7 @@ async function loadReferenceData(): Promise<boolean> {
             <button
               type="button"
               data-testid="cancel-merge"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline"
               @click="closeMerge"
             >
               {{ t('contactsCancel') }}
@@ -1623,6 +1661,6 @@ async function loadReferenceData(): Promise<boolean> {
           </button>
         </div>
       </section>
-    </div>
+    </UiModal>
   </AppShell>
 </template>

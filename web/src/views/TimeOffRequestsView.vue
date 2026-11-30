@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import { todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
@@ -24,8 +25,6 @@ const api = props.api ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const requests = ref<TimeOffRequest[]>([])
 const employees = ref<PayrollOption[]>([])
@@ -198,18 +197,19 @@ void load()
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('timeOffRequestsHeading') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('timeOffRequestsIntro') }}</p>
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeOffRequestsHeading') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeOffRequestsIntro') }}</p>
       </div>
-      <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="new-time-off-request" @click="openCreate">
+      <button type="button" class="ui-button ui-button-primary" data-testid="new-time-off-request" @click="openCreate">
+        <UiIcon name="plus" />
         {{ t('timeOffNewRequest') }}
       </button>
     </div>
 
-    <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
+    <Notice v-if="errorText && !showForm && !deciding" class="mt-4" kind="error" :message="errorText" />
     <Notice v-if="statusText" class="mt-4" kind="status" :message="statusText" />
 
     <div class="mt-4 flex flex-wrap gap-3 text-sm">
@@ -227,48 +227,51 @@ void load()
       </select>
     </div>
 
-    <div v-if="showForm" class="mt-6 rounded-lg border border-border bg-card p-4">
-      <h2 class="text-lg font-semibold">{{ editingRequestId ? t('timeOffEditRequest') : t('timeOffNewRequest') }}</h2>
-      <div class="mt-4 grid gap-4 sm:grid-cols-2">
-        <label class="text-sm">
-          {{ t('payrollEmployee') }}
-          <select v-model="form.contact_id" data-testid="request-employee" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
-            <option v-for="employee in employees" :key="employee.id" :value="String(employee.id)">{{ employee.name }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffType') }}
-          <select v-model="form.time_off_policy_id" data-testid="request-policy" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollAccountNone') }}</option>
-            <option v-for="policy in policies" :key="policy.id" :value="String(policy.id)">{{ policy.name }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffFirstDay') }}
-          <input v-model="form.start_date" type="date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffLastDay') }}
-          <input v-model="form.end_date" type="date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffHoursPerDay') }}
-          <input v-model="form.hours_per_day" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
-        <label class="text-sm sm:col-span-2">
-          {{ t('timeOffNote') }}
-          <textarea v-model="form.note" rows="2" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
+    <UiModal :open="showForm" :label="t(editingRequestId ? 'timeOffEditRequest' : 'timeOffNewRequest')" class="max-w-2xl" @close="showForm = false">
+      <div v-if="showForm" class="p-5">
+        <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
+        <h2 class="text-lg font-semibold">{{ editingRequestId ? t('timeOffEditRequest') : t('timeOffNewRequest') }}</h2>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <label class="text-sm">
+            {{ t('payrollEmployee') }}
+            <select v-model="form.contact_id" data-testid="request-employee" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
+              <option v-for="employee in employees" :key="employee.id" :value="String(employee.id)">{{ employee.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffType') }}
+            <select v-model="form.time_off_policy_id" data-testid="request-policy" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollAccountNone') }}</option>
+              <option v-for="policy in policies" :key="policy.id" :value="String(policy.id)">{{ policy.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffFirstDay') }}
+            <input v-model="form.start_date" type="date" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffLastDay') }}
+            <input v-model="form.end_date" type="date" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffHoursPerDay') }}
+            <input v-model="form.hours_per_day" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+          <label class="text-sm sm:col-span-2">
+            {{ t('timeOffNote') }}
+            <textarea v-model="form.note" rows="2" class="mt-1 ui-field px-3 py-2" />
+          </label>
+        </div>
+        <div class="mt-4 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" :disabled="busy" data-testid="request-save" @click="save">{{ t('save') }}</button>
+          <button type="button" class="ui-button ui-button-outline" @click="showForm = false">{{ t('cancel') }}</button>
+        </div>
       </div>
-      <div class="mt-4 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy" data-testid="request-save" @click="save">{{ t('save') }}</button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="showForm = false">{{ t('cancel') }}</button>
-      </div>
-    </div>
+    </UiModal>
 
-    <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+    <div class="mt-6 ui-card overflow-x-auto">
+      <table class="ui-table">
         <thead class="bg-muted text-left">
           <tr>
             <th class="px-4 py-2">{{ t('payrollEmployee') }}</th>
@@ -286,8 +289,8 @@ void load()
             <td class="px-4 py-2">{{ request.employee_name || employeeName(request.contact_id) }}</td>
             <td class="px-4 py-2">{{ request.policy_name || policyName(request.time_off_policy_id) }}</td>
             <td class="px-4 py-2 whitespace-nowrap">{{ request.start_date }} → {{ request.end_date }}</td>
-            <td class="px-4 py-2 text-right font-mono">{{ request.total_hours }}</td>
-            <td class="px-4 py-2"><span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ statusLabels[request.status as TimeOffRequestStatus] ?? request.status }}</span></td>
+            <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ request.total_hours }}</td>
+            <td class="px-4 py-2"><UiBadge :tone="request.status === 'approved' ? 'positive' : request.status === 'pending' ? 'warning' : request.status === 'manager_approved' ? 'info' : 'neutral'">{{ statusLabels[request.status as TimeOffRequestStatus] ?? '—' }}</UiBadge></td>
             <td class="px-4 py-2 text-right">
               <button
                 v-if="request.status === 'pending' || request.status === 'manager_approved'"
@@ -305,44 +308,46 @@ void load()
       </table>
     </div>
 
-    <div v-if="deciding" class="mt-6 rounded-lg border border-border bg-card p-4" data-testid="time-off-decision">
-      <h2 class="text-lg font-semibold">{{ deciding.employee_name || employeeName(deciding.contact_id) }} · {{ deciding.policy_name || policyName(deciding.time_off_policy_id) }}</h2>
-      <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-        <p><span class="text-muted-foreground">{{ t('timeOffDates') }}:</span> {{ deciding.start_date }} → {{ deciding.end_date }}</p>
-        <p><span class="text-muted-foreground">{{ t('timeOffHours') }}:</span> {{ deciding.total_hours }}</p>
-        <p><span class="text-muted-foreground">{{ t('payrollColStatus') }}:</span> {{ statusLabels[deciding.status as TimeOffRequestStatus] ?? deciding.status }}</p>
-        <p><span class="text-muted-foreground">{{ t('timeOffApprover') }}:</span> {{ deciding.manager_decided_by_name || t('timeOffAnyPayrollUser') }}</p>
+    <UiModal :open="!!deciding" :label="t('timeOffReview')" class="max-w-2xl" @close="deciding = null">
+      <div v-if="deciding" class="p-5" data-testid="time-off-decision">
+        <h2 class="text-lg font-semibold">{{ deciding.employee_name || employeeName(deciding.contact_id) }} · {{ deciding.policy_name || policyName(deciding.time_off_policy_id) }}</h2>
+        <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+          <p><span class="text-muted-foreground">{{ t('timeOffDates') }}:</span> {{ deciding.start_date }} → {{ deciding.end_date }}</p>
+          <p><span class="text-muted-foreground">{{ t('timeOffHours') }}:</span> {{ deciding.total_hours }}</p>
+          <p><span class="text-muted-foreground">{{ t('payrollColStatus') }}:</span> {{ statusLabels[deciding.status as TimeOffRequestStatus] ?? '—' }}</p>
+          <p><span class="text-muted-foreground">{{ t('timeOffApprover') }}:</span> {{ deciding.manager_decided_by_name || t('timeOffAnyPayrollUser') }}</p>
+        </div>
+        <p v-if="deciding.employee_note" class="mt-3 rounded-md bg-muted px-3 py-2 text-sm">{{ deciding.employee_note }}</p>
+        <p v-if="deciding.manager_note" class="mt-2 text-sm text-muted-foreground">{{ t('timeOffManagerNote', { note: deciding.manager_note }) }}</p>
+        <p v-if="deciding.decision_note" class="mt-2 text-sm text-muted-foreground">{{ t('timeOffFinalNote', { note: deciding.decision_note }) }}</p>
+        <div v-if="projection" class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="balance-projection">
+          {{ t('timeOffProjection', { current: projection.current.toFixed(2), pending: projection.pending.toFixed(2), projected: projection.projected.toFixed(2) }) }}
+          <p v-if="projection.projected < 0" class="mt-1 text-amber-600">{{ t('timeOffNegativeWarning') }}</p>
+        </div>
+        <label v-if="deciding.status === 'pending' || deciding.status === 'manager_approved' || deciding.status === 'approved'" class="mt-3 block text-sm">
+          {{ t('timeOffDecisionNote') }}
+          <textarea v-model="decideNote" rows="2" data-testid="decide-note" class="mt-1 ui-field px-3 py-2" />
+        </label>
+        <label v-if="deciding.status === 'pending' || deciding.status === 'manager_approved'" class="mt-3 flex items-center gap-2 text-sm">
+          <input v-model="generateEntries" type="checkbox" data-testid="generate-entries" />
+          {{ t('timeOffGenerateEntries') }}
+        </label>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <template v-if="deciding.status === 'pending'">
+            <button type="button" class="ui-button ui-button-primary" data-testid="approve-request" @click="decide('approve')">{{ t('timeOffApproveConfirmPay') }}</button>
+            <button type="button" class="ui-button ui-button-outline" data-testid="manager-approve-request" @click="decide('manager-approve')">{{ t('timeOffApproveAbsence') }}</button>
+            <button type="button" class="ui-button ui-button-outline" data-testid="deny-request" @click="decide('deny')">{{ t('timeOffDeny') }}</button>
+          </template>
+          <template v-else-if="deciding.status === 'manager_approved'">
+            <button type="button" class="ui-button ui-button-primary" data-testid="approve-request" @click="decide('approve')">{{ t('timeOffConfirmPay') }}</button>
+            <button type="button" class="ui-button ui-button-outline" data-testid="deny-request" @click="decide('deny')">{{ t('timeOffDeny') }}</button>
+          </template>
+          <template v-else-if="deciding.status === 'approved'">
+            <button type="button" class="ui-button ui-button-outline" data-testid="cancel-request" @click="decide('cancel')">{{ t('timeOffCancelRequest') }}</button>
+          </template>
+          <button type="button" class="ui-button ui-button-outline" @click="deciding = null">{{ t('cancel') }}</button>
+        </div>
       </div>
-      <p v-if="deciding.employee_note" class="mt-3 rounded-md bg-muted px-3 py-2 text-sm">{{ deciding.employee_note }}</p>
-      <p v-if="deciding.manager_note" class="mt-2 text-sm text-muted-foreground">{{ t('timeOffManagerNote', { note: deciding.manager_note }) }}</p>
-      <p v-if="deciding.decision_note" class="mt-2 text-sm text-muted-foreground">{{ t('timeOffFinalNote', { note: deciding.decision_note }) }}</p>
-      <div v-if="projection" class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="balance-projection">
-        {{ t('timeOffProjection', { current: projection.current.toFixed(2), pending: projection.pending.toFixed(2), projected: projection.projected.toFixed(2) }) }}
-        <p v-if="projection.projected < 0" class="mt-1 text-amber-600">{{ t('timeOffNegativeWarning') }}</p>
-      </div>
-      <label v-if="deciding.status === 'pending' || deciding.status === 'manager_approved' || deciding.status === 'approved'" class="mt-3 block text-sm">
-        {{ t('timeOffDecisionNote') }}
-        <textarea v-model="decideNote" rows="2" data-testid="decide-note" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-      </label>
-      <label v-if="deciding.status === 'pending' || deciding.status === 'manager_approved'" class="mt-3 flex items-center gap-2 text-sm">
-        <input v-model="generateEntries" type="checkbox" data-testid="generate-entries" />
-        {{ t('timeOffGenerateEntries') }}
-      </label>
-      <div class="mt-4 flex flex-wrap gap-2">
-        <template v-if="deciding.status === 'pending'">
-          <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="approve-request" @click="decide('approve')">{{ t('timeOffApproveConfirmPay') }}</button>
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="manager-approve-request" @click="decide('manager-approve')">{{ t('timeOffApproveAbsence') }}</button>
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deny-request" @click="decide('deny')">{{ t('timeOffDeny') }}</button>
-        </template>
-        <template v-else-if="deciding.status === 'manager_approved'">
-          <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="approve-request" @click="decide('approve')">{{ t('timeOffConfirmPay') }}</button>
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deny-request" @click="decide('deny')">{{ t('timeOffDeny') }}</button>
-        </template>
-        <template v-else-if="deciding.status === 'approved'">
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cancel-request" @click="decide('cancel')">{{ t('timeOffCancelRequest') }}</button>
-        </template>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="deciding = null">{{ t('cancel') }}</button>
-      </div>
-    </div>
+    </UiModal>
   </AppShell>
 </template>

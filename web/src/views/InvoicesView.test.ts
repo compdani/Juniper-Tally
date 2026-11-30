@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboRoot, comboValue, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -148,7 +149,12 @@ describe('InvoicesView', () => {
     expect(wrapper.get('[data-testid="invoice-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="invoice-status-2"]').text()).toBe('Posted')
     expect(wrapper.get('[data-testid="invoice-status-3"]').text()).toBe('Void')
+    const firstMenu = wrapper.get('[data-testid="invoice-row-1"] [data-testid="invoice-row-actions"]')
+    await firstMenu.trigger('click')
     expect(wrapper.find('[data-testid="post-invoice-1"]').exists()).toBe(true)
+    await firstMenu.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-testid="post-invoice-1"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="invoice-row-2"] [data-testid="invoice-row-actions"]').trigger('click')
     expect(wrapper.find('[data-testid="receive-invoice-2"]').exists()).toBe(true)
   })
 
@@ -157,6 +163,7 @@ describe('InvoicesView', () => {
     const locks = fakeLocks(true)
     const { wrapper } = await mountView(fake, '/acme/sales/invoices', locks as unknown as EditLocksApi)
 
+    await wrapper.get('[data-testid="invoice-row-1"] [data-testid="invoice-row-actions"]').trigger('click')
     await wrapper.get('[data-testid="post-invoice-1"]').trigger('click')
     await flushPromises()
 
@@ -170,6 +177,7 @@ describe('InvoicesView', () => {
     const locks = fakeLocks(false)
     const { wrapper } = await mountView(fake, '/acme/sales/invoices', locks as unknown as EditLocksApi)
 
+    await wrapper.get('[data-testid="invoice-row-1"] [data-testid="invoice-row-actions"]').trigger('click')
     await wrapper.get('[data-testid="post-invoice-1"]').trigger('click')
     await flushPromises()
 
@@ -181,9 +189,10 @@ describe('InvoicesView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
 
+    await wrapper.get('[data-testid="invoice-customer"]').setValue('Fresh')
     await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
     await wrapper.get('[data-testid="invoice-new-customer"]').setValue('Fresh Customer')
-    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await selectCombo(wrapper.get('[data-testid="invoice-line-account"]'), '3')
     await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
     await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('10.00')
     await flushPromises()
@@ -200,21 +209,23 @@ describe('InvoicesView', () => {
   it('clears a typed customer when the user chooses an existing customer', async () => {
     const { wrapper } = await mountView(makeFake(), '/acme/sales/invoices/create')
     expect(wrapper.find('[data-testid="invoice-new-customer"]').exists()).toBe(false)
+    const customer = () => wrapper.get('[data-testid="invoice-customer"]')
+    await customer().setValue('Discarded name')
     await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
-    await wrapper.get('[data-testid="invoice-new-customer"]').setValue('Discarded name')
-    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
-    expect(wrapper.find('[data-testid="invoice-new-customer-start"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="invoice-customer"]').setValue('')
-    await wrapper.get('[data-testid="invoice-new-customer-start"]').trigger('click')
-    expect((wrapper.get('[data-testid="invoice-new-customer"]').element as HTMLInputElement).value).toBe('')
+    await comboRoot(wrapper.get('[data-testid="invoice-new-customer"]')).get('[aria-label="Cancel new name"]').trigger('click')
+    await selectCombo(customer(), '9')
+    expect(wrapper.find('[data-testid="invoice-new-customer"]').exists()).toBe(false)
+    expect(comboValue(customer())).toBe('9')
+    await selectCombo(customer(), '')
+    expect((customer().element as HTMLInputElement).value).toBe('')
   })
 
   it('creates an invoice with terms, sales rep, dimensions and per-line discounts', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/sales/invoices/create')
 
-    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
-    await wrapper.get('[data-testid="invoice-line-account"]').setValue('3')
+    await selectCombo(wrapper.get('[data-testid="invoice-customer"]'), '9')
+    await selectCombo(wrapper.get('[data-testid="invoice-line-account"]'), '3')
     await wrapper.get('[data-testid="invoice-line-description"]').setValue('Adjusted')
     await wrapper.get('[data-testid="invoice-line-quantity"]').setValue('1')
     await wrapper.get('[data-testid="invoice-line-unit-price"]').setValue('100.00')
@@ -309,7 +320,7 @@ describe('InvoicesView', () => {
     expect(wrapper.findAll('[data-testid="invoice-line"]')).toHaveLength(2)
     expect((wrapper.get('[data-testid="invoice-line-quantity"]').element as HTMLInputElement).value).toBe('10')
 
-    await wrapper.get('[data-testid="invoice-customer"]').setValue('9')
+    await selectCombo(wrapper.get('[data-testid="invoice-customer"]'), '9')
     await wrapper.get('[data-testid="invoice-form-style"]').setValue('22')
     await wrapper.get('[data-testid="invoice-ship-date"]').setValue('2026-02-03')
     await wrapper.get('[data-testid="invoice-ship-via"]').setValue('Purolator')
@@ -380,6 +391,7 @@ describe('InvoicesView', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch
     try {
       const { wrapper } = await mountView(fake, '/acme/sales/invoices/2')
+      await wrapper.get('[data-testid="invoice-actions-menu"]').trigger('click')
       await wrapper.get('[data-testid="send-invoice-email"]').trigger('click')
       expect((wrapper.get('[data-testid="send-invoice-message"]').element as HTMLTextAreaElement).value).toBe(
         'Please find your invoice attached.',

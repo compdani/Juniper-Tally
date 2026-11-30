@@ -691,13 +691,13 @@ onMounted(loadInitial)
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('assetsTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('assetsIntro') }}</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ detail && mode === 'accounting-assets-show' ? detail.name : formOpen ? (editingAsset ? 'Edit asset' : t('assetsNew')) : t('assetsTitle') }}</h1>
+        <p v-if="!formOpen && mode !== 'accounting-assets-show'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('assetsIntro') }}</p>
       </div>
       <button
         type="button"
         data-testid="new-asset"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-primary"
         :disabled="busy"
         @click="openCreate"
       >
@@ -730,11 +730,10 @@ onMounted(loadInitial)
 
     <form
       v-if="formOpen"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
+      class="ui-card mt-6 bg-card p-5"
       data-testid="asset-form"
       @submit.prevent="saveAsset"
     >
-      <h2 class="text-lg font-semibold">{{ t('assetsFormHeading') }}</h2>
       <p v-if="formSource?.source_type && formSource.source_id" class="mt-2 text-sm">
         Source <RouterLink class="underline" :to="sourceLink(formSource.source_type, formSource.source_id)">{{ sourceName(formSource.source_type) }} #{{ formSource.source_id }}</RouterLink>
       </p>
@@ -746,7 +745,7 @@ onMounted(loadInitial)
             id="asset-name"
             v-model="formName"
             data-testid="asset-name"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
             autocomplete="off"
           />
@@ -757,7 +756,7 @@ onMounted(loadInitial)
             id="asset-number"
             v-model="formNumber"
             data-testid="asset-number"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
             autocomplete="off"
             :placeholder="t('assetsNumberHint')"
@@ -769,7 +768,7 @@ onMounted(loadInitial)
             id="asset-life"
             v-model="formLife"
             data-testid="asset-life"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="number"
             min="1"
             max="1200"
@@ -781,7 +780,7 @@ onMounted(loadInitial)
             id="asset-acquired"
             v-model="formAcquired"
             data-testid="asset-acquired"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="date"
           />
         </div>
@@ -791,7 +790,7 @@ onMounted(loadInitial)
             id="asset-in-service"
             v-model="formInService"
             data-testid="asset-in-service"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="date"
           />
         </div>
@@ -801,7 +800,7 @@ onMounted(loadInitial)
             id="asset-cost"
             v-model="formCost"
             data-testid="asset-cost"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            class="ui-field mt-1 px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
           />
@@ -812,7 +811,7 @@ onMounted(loadInitial)
             id="asset-salvage"
             v-model="formSalvage"
             data-testid="asset-salvage"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            class="ui-field mt-1 px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
           />
@@ -823,7 +822,7 @@ onMounted(loadInitial)
             id="asset-account"
             v-model.number="formAssetAccount"
             data-testid="asset-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
             <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
@@ -837,7 +836,7 @@ onMounted(loadInitial)
             id="asset-accum-account"
             v-model.number="formAccumAccount"
             data-testid="asset-accum-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
             <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
@@ -851,7 +850,7 @@ onMounted(loadInitial)
             id="asset-expense-account"
             v-model.number="formExpenseAccount"
             data-testid="asset-expense-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
             <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
@@ -866,7 +865,7 @@ onMounted(loadInitial)
             v-model.number="formCategory"
             @change="applyCategoryDefaults"
             data-testid="asset-category"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsCategoryNone') }}</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">
@@ -880,7 +879,7 @@ onMounted(loadInitial)
             id="asset-status"
             v-model="formStatus"
             data-testid="asset-status"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
             <option value="sold">{{ t('assetsStatusSold') }}</option>
@@ -894,7 +893,7 @@ onMounted(loadInitial)
             id="asset-serial"
             v-model="formSerial"
             data-testid="asset-serial"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </div>
@@ -904,7 +903,7 @@ onMounted(loadInitial)
             id="asset-location"
             v-model="formLocation"
             data-testid="asset-location"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </div>
@@ -914,7 +913,7 @@ onMounted(loadInitial)
             id="asset-disposed-at"
             v-model="formDisposedAt"
             data-testid="asset-disposed-at"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="date"
           />
         </div>
@@ -924,7 +923,7 @@ onMounted(loadInitial)
             id="asset-description"
             v-model="formDescription"
             data-testid="asset-description"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </div>
@@ -934,7 +933,7 @@ onMounted(loadInitial)
             id="asset-notes"
             v-model="formNotes"
             data-testid="asset-notes"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </div>
@@ -944,7 +943,7 @@ onMounted(loadInitial)
             id="asset-disposal-notes"
             v-model="formDisposalNotes"
             data-testid="asset-disposal-notes"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
           />
         </div>
@@ -961,7 +960,7 @@ onMounted(loadInitial)
         <button
           type="submit"
           data-testid="save-asset"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           :disabled="busy"
         >
           {{ t('assetsSave') }}
@@ -969,7 +968,7 @@ onMounted(loadInitial)
         <button
           type="button"
           data-testid="cancel-asset"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           @click="closeForm"
         >
           {{ t('assetsCancel') }}
@@ -979,7 +978,7 @@ onMounted(loadInitial)
 
     <form
       v-if="depreciationAsset"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
+      class="ui-card mt-6 bg-card p-5"
       data-testid="depreciation-form"
       @submit.prevent="postDepreciation"
     >
@@ -1001,7 +1000,7 @@ onMounted(loadInitial)
           id="depreciation-period"
           v-model="depreciationPeriod"
           data-testid="depreciation-period"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-1 px-3 py-2"
           type="month"
         />
       </div>
@@ -1009,7 +1008,7 @@ onMounted(loadInitial)
         <button
           type="submit"
           data-testid="post-depreciation"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           :disabled="busy"
         >
           {{ t('assetsPostDepreciation') }}
@@ -1017,7 +1016,7 @@ onMounted(loadInitial)
         <button
           type="button"
           data-testid="cancel-depreciation"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           @click="closeDepreciation"
         >
           {{ t('assetsCancel') }}
@@ -1046,7 +1045,7 @@ onMounted(loadInitial)
             id="disposal-date"
             v-model="disposalDate"
             data-testid="disposal-date"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="date"
           />
         </div>
@@ -1056,7 +1055,7 @@ onMounted(loadInitial)
             id="disposal-proceeds"
             v-model="disposalProceeds"
             data-testid="disposal-proceeds"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+            class="ui-field mt-1 px-3 py-2 text-right font-mono"
             type="text"
             inputmode="decimal"
           />
@@ -1069,7 +1068,7 @@ onMounted(loadInitial)
             id="disposal-proceeds-account"
             v-model.number="disposalProceedsAccount"
             data-testid="disposal-proceeds-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsProceedsAccountNone') }}</option>
             <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
@@ -1085,7 +1084,7 @@ onMounted(loadInitial)
             id="disposal-gainloss-account"
             v-model.number="disposalGainLossAccount"
             data-testid="disposal-gainloss-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
           >
             <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
             <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
@@ -1099,7 +1098,7 @@ onMounted(loadInitial)
             id="disposal-memo"
             v-model="disposalMemo"
             data-testid="disposal-memo"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1 px-3 py-2"
             type="text"
             autocomplete="off"
           />
@@ -1109,7 +1108,7 @@ onMounted(loadInitial)
         <button
           type="submit"
           data-testid="confirm-disposal"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-danger"
           :disabled="busy"
         >
           {{ t('assetsDispose') }}
@@ -1117,7 +1116,7 @@ onMounted(loadInitial)
         <button
           type="button"
           data-testid="cancel-disposal"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           @click="closeDisposal"
         >
           {{ t('assetsCancel') }}
@@ -1146,7 +1145,7 @@ onMounted(loadInitial)
       <div class="flex flex-wrap gap-2">
         <RouterLink
           :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(detail.id) } }"
-          class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           data-testid="edit-asset"
         >
           {{ t('assetsEdit') }}
@@ -1169,9 +1168,9 @@ onMounted(loadInitial)
       <AttachmentsPanel :slug="slug" document-type="asset" :document-id="detail.id" />
     </section>
 
-    <section v-if="!loading && depreciationDrafts.length" class="mt-6 rounded-lg border border-border p-4" data-testid="depreciation-drafts">
+    <section v-if="!loading && depreciationDrafts.length" class="ui-card mt-6 p-4" data-testid="depreciation-drafts">
       <h2 class="text-lg font-semibold">{{ t('assetsDraftsHeading') }}</h2>
-      <table class="mt-3 w-full text-left text-sm">
+      <table class="ui-table mt-3">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2">{{ t('assetsPeriod') }}</th>
@@ -1182,14 +1181,14 @@ onMounted(loadInitial)
         </thead>
         <tbody>
           <tr v-for="draft in depreciationDrafts" :key="draft.entry_public_id" class="border-t border-border">
-            <td class="px-3 py-2">{{ draft.period }}</td>
-            <td class="px-3 py-2 font-mono">
+            <td class="px-3 py-2 wrap-anywhere">{{ draft.period }}</td>
+            <td class="px-3 py-2 font-mono wrap-anywhere">
               <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(draft.entry_public_id) } }" class="underline">
                 {{ draft.entry_no }}
               </RouterLink>
             </td>
-            <td class="px-3 py-2 text-right font-mono">{{ formatCents(draft.amount_cents) }}</td>
-            <td class="px-3 py-2">{{ documentStatusLabel(draft.entry_status) }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(draft.amount_cents) }}</td>
+            <td class="px-3 py-2 wrap-anywhere">{{ documentStatusLabel(draft.entry_status) }}</td>
           </tr>
         </tbody>
       </table>
@@ -1202,7 +1201,7 @@ onMounted(loadInitial)
           type="search"
           data-testid="asset-search"
           :placeholder="t('assetsSearchPlaceholder')"
-          class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm"
+          class="ui-field max-w-md px-3 py-2 text-sm"
           @change="applyAssetFilters"
         />
         <select v-model="statusFilter" data-testid="asset-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyAssetFilters">
@@ -1229,8 +1228,8 @@ onMounted(loadInitial)
         {{ t('assetsEmpty') }}
       </p>
 
-      <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="asset-table">
+      <div v-else class="ui-card mt-6 overflow-x-auto bg-card min-w-0">
+        <table class="ui-table min-w-[48rem]" data-testid="asset-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">
@@ -1261,23 +1260,23 @@ onMounted(loadInitial)
               class="border-t border-border align-top"
               :data-testid="`asset-row-${asset.id}`"
             >
-              <td class="px-3 py-2 font-medium">{{ asset.asset_no }}</td>
-              <td class="px-3 py-2">{{ asset.name }}</td>
-              <td class="px-3 py-2">{{ asset.acquired_date }}</td>
-              <td class="px-3 py-2">{{ asset.in_service_date || '—' }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">
+              <td class="px-3 py-2 font-medium wrap-anywhere">{{ asset.asset_no }}</td>
+              <td class="px-3 py-2 wrap-anywhere">{{ asset.name }}</td>
+              <td class="px-3 py-2 wrap-anywhere">{{ asset.acquired_date }}</td>
+              <td class="px-3 py-2 wrap-anywhere">{{ asset.in_service_date || '—' }}</td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 {{ formatCents(asset.cost_cents) }}
               </td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">
+              <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 {{ formatCents(asset.accumulated_depreciation_cents) }}
               </td>
               <td
-                class="px-3 py-2 text-right font-mono tabular-nums"
+                class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
                 :data-testid="`asset-nbv-${asset.id}`"
               >
                 {{ formatCents(netBookValue(asset)) }}
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 wrap-anywhere">
                 <span
                   :data-testid="`asset-status-${asset.id}`"
                   class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1286,11 +1285,11 @@ onMounted(loadInitial)
                   {{ statusLabel(asset.status) }}
                 </span>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 wrap-anywhere">
                 <div class="flex flex-wrap gap-2">
                   <RouterLink
                     :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(asset.id) } }"
-                    class="inline-flex h-8 items-center justify-center rounded-md border border-border px-3 text-xs font-medium"
+                    class="ui-button ui-button-outline h-8 text-xs"
                     :data-testid="`edit-asset-${asset.id}`"
                   >
                     {{ t('assetsEdit') }}
@@ -1299,7 +1298,7 @@ onMounted(loadInitial)
                     v-if="['active', 'in-service'].includes(asset.status) && netBookValue(asset) > asset.salvage_value_cents"
                     type="button"
                     :data-testid="`depreciate-asset-${asset.id}`"
-                    class="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                    class="ui-button ui-button-primary h-8 text-xs"
                     :disabled="busy"
                     @click="openDepreciation(asset)"
                   >
@@ -1325,7 +1324,7 @@ onMounted(loadInitial)
       <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="asset-pagination">
         <button
           type="button"
-          class="rounded-md border border-border px-3 py-2 disabled:opacity-60"
+          class="ui-button ui-button-outline"
           :disabled="listMeta.page <= 1 || busy"
           data-testid="asset-previous"
           @click="changeAssetPage(listMeta.page - 1)"
@@ -1337,7 +1336,7 @@ onMounted(loadInitial)
         </span>
         <button
           type="button"
-          class="rounded-md border border-border px-3 py-2 disabled:opacity-60"
+          class="ui-button ui-button-outline"
           :disabled="listMeta.page >= listMeta.total_pages || busy"
           data-testid="asset-next"
           @click="changeAssetPage(listMeta.page + 1)"

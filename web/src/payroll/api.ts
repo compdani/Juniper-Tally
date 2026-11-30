@@ -520,6 +520,7 @@ export interface TaxPaymentWritePayload {
 
 export interface PayrollChequeSummary {
   id: number
+  pay_run_id?: number
   cheque_no: string
   cheque_date: string
   status: string

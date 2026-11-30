@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -125,12 +126,12 @@ describe('ReimbursementsView', () => {
   it('creates a reimbursement with an employee and taxed expense lines', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/reimbursements/create')
-    await wrapper.get('[data-testid="reimbursement-employee"]').setValue('5')
-    await wrapper.get('[data-testid="reimbursement-line-account"]').setValue('6')
+    await chooseCombo(wrapper.get('[data-testid="reimbursement-employee"]'), '5')
+    await chooseCombo(wrapper.get('[data-testid="reimbursement-line-account"]'), '6')
     await wrapper.get('[data-testid="reimbursement-line-description"]').setValue('Mileage')
     await wrapper.get('[data-testid="reimbursement-line-quantity"]').setValue('1')
     await wrapper.get('[data-testid="reimbursement-line-unit-price"]').setValue('100.00')
-    await wrapper.get('[data-testid="reimbursement-line-tax-code"]').setValue('9')
+    await chooseCombo(wrapper.get('[data-testid="reimbursement-line-tax-code"]'), '9')
     await flushPromises()
     await wrapper.get('[data-testid="reimbursement-form"]').trigger('submit')
     await flushPromises()

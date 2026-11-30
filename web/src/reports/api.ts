@@ -160,6 +160,7 @@ export interface AccountRegisterEntry {
   debit_cents: number
   credit_cents: number
   running_balance_cents: number
+  cleared?: boolean
 }
 
 export interface RegisterAccount {
@@ -174,6 +175,8 @@ export interface AccountRegisterResult {
   account_name: string
   opening_balance_cents: number
   closing_balance_cents: number
+  ledger_balance_cents?: number
+  cleared_balance_cents?: number
   entries: AccountRegisterEntry[]
 }
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -108,7 +110,7 @@ function sourceLabel(file: FolderFile): string {
     tax_return: t('taxReturnsTitle'),
     contact: t('contactsTitle'),
   }
-  return labels[file.document_type] ?? file.document_type
+  return labels[file.document_type] ?? identifierLabel(file.document_type)
 }
 
 function formatSize(bytes: number): string {
@@ -127,18 +129,18 @@ onMounted(() => load(1))
     <section class="w-full">
       <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 class="text-xl font-semibold">{{ t('attachmentIndexHeading') }}</h1>
+          <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('attachmentIndexHeading') }}</h1>
           <p class="text-sm text-muted-foreground">{{ t('attachmentIndexIntro') }}</p>
         </div>
         <RouterLink
           :to="{ name: 'documents', params: { company: slug } }"
-          class="rounded-md border border-border px-3 py-1.5 text-sm"
+          class="ui-button ui-button-outline ui-button-sm"
         >
           {{ t('documentsRepository') }}
         </RouterLink>
       </div>
 
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="errorText && !(editing)" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
 
       <label class="mb-4 block max-w-md">
@@ -146,15 +148,15 @@ onMounted(() => load(1))
         <input
           v-model="search"
           type="search"
-          class="w-full rounded-md border border-border px-3 py-1.5 text-sm"
+          class="ui-field px-3 py-1.5 text-sm"
           :placeholder="t('attachmentSearchPlaceholder')"
           data-testid="attachment-search"
           @input="scheduleSearch"
         />
       </label>
 
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card overflow-x-auto min-w-0">
+        <table class="ui-table min-w-[36rem]">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('documentsFile') }}</th>
@@ -167,23 +169,23 @@ onMounted(() => load(1))
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="loading">
-              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('loading') }}</td>
+              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('loading') }}</td>
             </tr>
             <tr v-else-if="page.items.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ t('attachmentIndexEmpty') }}</td>
+              <td colspan="6" class="px-4 py-8 text-center text-muted-foreground wrap-anywhere">{{ t('attachmentIndexEmpty') }}</td>
             </tr>
             <tr v-for="file in page.items" v-else :key="file.id" data-testid="attachment-row">
-              <td class="px-4 py-2">
+              <td class="px-4 py-2 wrap-anywhere">
                 <button type="button" class="text-left font-medium hover:underline" @click="download(file)">
                   {{ file.original_filename }}
                 </button>
               </td>
-              <td class="px-4 py-2">
+              <td class="px-4 py-2 wrap-anywhere">
                 <button type="button" class="text-left hover:underline" data-testid="attachment-description" @click="openDescription(file)">
                   {{ file.description || t('attachmentAddDescription') }}
                 </button>
               </td>
-              <td class="px-4 py-2">
+              <td class="px-4 py-2 wrap-anywhere">
                 <span class="text-muted-foreground">{{ sourceLabel(file) }}</span>
                 <RouterLink
                   v-if="sourceTarget(file)"
@@ -194,7 +196,7 @@ onMounted(() => load(1))
                 </RouterLink>
                 <span v-else class="ml-1 font-mono">{{ sourceNumber(file) }}</span>
               </td>
-              <td class="px-4 py-2 text-muted-foreground">{{ file.uploaded_by_name || '—' }}</td>
+              <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ file.uploaded_by_name || '—' }}</td>
               <td class="px-4 py-2 text-right whitespace-nowrap">{{ file.created.slice(0, 10) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatSize(file.size_bytes) }}</td>
             </tr>
@@ -205,26 +207,29 @@ onMounted(() => load(1))
       <div class="mt-4 flex items-center justify-between text-sm">
         <span class="text-muted-foreground">{{ t('attachmentTotal', { count: page.total }) }}</span>
         <div class="flex items-center gap-2">
-          <button type="button" class="rounded-md border border-border px-2 py-1" :disabled="page.page <= 1" @click="load(page.page - 1)">
+          <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page.page <= 1" @click="load(page.page - 1)">
             {{ t('previous') }}
           </button>
           <span>{{ page.page }} / {{ totalPages }}</span>
-          <button type="button" class="rounded-md border border-border px-2 py-1" :disabled="page.page >= totalPages" @click="load(page.page + 1)">
+          <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page.page >= totalPages" @click="load(page.page + 1)">
             {{ t('next') }}
           </button>
         </div>
       </div>
 
-      <div v-if="editing" class="mt-6 rounded-lg border border-border p-4">
-        <h2 class="mb-2 font-medium">{{ t('attachmentEditDescription') }}</h2>
-        <textarea v-model="description" rows="3" class="w-full max-w-md rounded-md border border-border px-3 py-1.5" data-testid="attachment-description-input" />
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="editing = null">{{ t('cancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground" data-testid="attachment-description-submit" @click="saveDescription">
-            {{ t('save') }}
-          </button>
+      <UiModal v-if="editing" open :label="t('attachmentEditDescription')" class="max-w-md" @close="editing = null">
+        <div class="p-4">
+          <h2 class="mb-2 font-medium">{{ t('attachmentEditDescription') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <textarea v-model="description" rows="3" class="ui-field max-w-md px-3 py-1.5" data-testid="attachment-description-input" />
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="editing = null">{{ t('cancel') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="attachment-description-submit" @click="saveDescription">
+              {{ t('save') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
     </section>
   </AppShell>
 </template>

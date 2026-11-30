@@ -217,6 +217,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: P
     history: createMemoryHistory(),
     routes: [
       { path: '/:company/inventory', name: 'inventory', component: InventoryView },
+      { path: '/:company/inventory/adjustments', name: 'inventory-adjustments', component: InventoryView },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
     ],
   })
@@ -285,14 +286,16 @@ describe('InventoryView', () => {
     const table = wrapper.get('[data-testid="item-table"]').text()
     expect(table).toContain('SKU-2')
     expect(table).toContain('Widget')
-    expect(table).toContain('Inventory')
-    expect(table).toContain('Service')
-    expect(table).toContain('No')
     expect(wrapper.get('[data-testid="item-qty-2"]').text()).toBe('10')
     expect(wrapper.get('[data-testid="item-avg-cost-2"]').text()).toBe('5.00')
-    expect(wrapper.get('[data-testid="item-status-2"]').text()).toBe('Active')
-    expect(wrapper.get('[data-testid="item-status-3"]').text()).toBe('Inactive')
     expect(wrapper.get('[data-testid="category-list"]').text()).toContain('Parts')
+    const { wrapper: catalog } = await mountView(fake, { catalogOnly: true })
+    const catalogTable = catalog.get('[data-testid="item-table"]').text()
+    expect(catalogTable).toContain('Inventory')
+    expect(catalogTable).toContain('Service')
+    expect(catalogTable).toContain('No')
+    expect(catalog.get('[data-testid="item-status-2"]').text()).toBe('Active')
+    expect(catalog.get('[data-testid="item-status-3"]').text()).toBe('Inactive')
   })
 
   it('creates an item with exact cent price, a reorder point, and a category', async () => {

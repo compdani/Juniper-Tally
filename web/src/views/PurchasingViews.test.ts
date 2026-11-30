@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo, comboValue, openCombo } from '@/components/ui/comboTestUtils'
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -130,7 +131,7 @@ const credit: VendorCreditResult = {
 }
 
 function makeFake() {
-  const listPurchaseOrders = vi.fn(async () => ({ items: [order] }))
+  const listPurchaseOrders = vi.fn(async () => ({ items: [order], meta: { page: 1, per_page: 25, total: 26, total_pages: 2 } }))
   const getPurchaseOrder = vi.fn(async () => order)
   const createPurchaseOrder = vi.fn(async () => order)
   const updatePurchaseOrder = vi.fn(async () => order)
@@ -142,7 +143,7 @@ function makeFake() {
   }))
   const runPurchaseOrderAction = vi.fn(async () => ({ ...order, status: 'cancelled' }))
   const deletePurchaseOrder = vi.fn(async () => undefined)
-  const listVendorCredits = vi.fn(async () => ({ items: [credit] }))
+  const listVendorCredits = vi.fn(async () => ({ items: [credit], meta: { page: 1, per_page: 25, total: 26, total_pages: 2 } }))
   const getVendorCredit = vi.fn(async () => credit)
   const createVendorCredit = vi.fn(async () => credit)
   const updateVendorCredit = vi.fn(async () => credit)
@@ -276,6 +277,28 @@ describe('PurchaseOrdersView', () => {
   })
 })
 
+it('keeps a purchase-order search when moving to the next page', async () => {
+  const fake = makeFake()
+  const { wrapper, router } = await mountPurchase(fake, '/acme/purchase-orders?q=Supply')
+  await wrapper.get('[data-testid="purchase-order-next"]').trigger('click')
+  await flushPromises()
+  expect(fake.listPurchaseOrders).toHaveBeenLastCalledWith('acme', undefined, {
+    q: 'Supply', page: 2, per_page: 25,
+  })
+  expect(router.currentRoute.value.query).toEqual({ q: 'Supply', page: '2' })
+})
+
+it('keeps a vendor credit status filter when moving to the next page', async () => {
+  const fake = makeFake()
+  const { wrapper, router } = await mountCredit(fake, '/acme/vendor-credits?status=draft')
+  await wrapper.get('[data-testid="vendor-credit-next"]').trigger('click')
+  await flushPromises()
+  expect(fake.listVendorCredits).toHaveBeenLastCalledWith('acme', {
+    q: undefined, status: 'draft', page: 2, per_page: 25,
+  })
+  expect(router.currentRoute.value.query).toEqual({ status: 'draft', page: '2' })
+})
+
 describe('PurchaseOrdersView vendor and account defaults', () => {
   it('does not offer archived vendors', async () => {
     const fake = makeFake()
@@ -287,7 +310,7 @@ describe('PurchaseOrdersView vendor and account defaults', () => {
       [mountCredit, '/acme/vendor-credits/create', 'vendor-credit-vendor'],
     ] as const) {
       const { wrapper } = await mount(fake, path)
-      const options = wrapper.get(`[data-testid="${id}"]`).text()
+      const options = (await openCombo(wrapper.get(`[data-testid="${id}"]`))).text()
       expect(options).toContain('Acme Supply')
       expect(options).not.toContain('Archived Supply')
     }
@@ -297,11 +320,11 @@ describe('PurchaseOrdersView vendor and account defaults', () => {
     const fake = makeFake()
     const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/create')
     await wrapper.get('[data-testid="purchase-order-line-unit-price"]').setValue('100.00')
-    await wrapper.get('[data-testid="purchase-order-vendor"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="purchase-order-vendor"]'), '4')
     await flushPromises()
 
     expect((wrapper.get('[data-testid="purchase-order-terms"]').element as HTMLSelectElement).value).toBe('3')
-    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    expect(comboValue(wrapper.get('[data-testid="purchase-order-line-tax"]'))).toBe('8')
     expect(wrapper.get('[data-testid="purchase-order-tax"]').text()).toContain('13.00')
   })
 
@@ -315,21 +338,21 @@ describe('PurchaseOrdersView vendor and account defaults', () => {
     ])
     const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/create')
 
-    await wrapper.get('[data-testid="purchase-order-line-account"]').setValue('6')
+    await chooseCombo(wrapper.get('[data-testid="purchase-order-line-account"]'), '6')
     await flushPromises()
-    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    expect(comboValue(wrapper.get('[data-testid="purchase-order-line-tax"]'))).toBe('8')
 
     // A tax already chosen stays.
-    await wrapper.get('[data-testid="purchase-order-line-account"]').setValue('9')
-    expect((wrapper.get('[data-testid="purchase-order-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    await chooseCombo(wrapper.get('[data-testid="purchase-order-line-account"]'), '9')
+    expect(comboValue(wrapper.get('[data-testid="purchase-order-line-tax"]'))).toBe('8')
 
     await wrapper.get('[data-testid="add-purchase-order-line"]').trigger('click')
     const accountsSelect = wrapper.findAll('[data-testid="purchase-order-line-account"]')
-    await accountsSelect[1].setValue('7')
-    expect((wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+    await chooseCombo(accountsSelect[1], '7')
+    expect(comboValue(wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1])).toBe('')
 
-    await accountsSelect[1].setValue('8')
-    expect((wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+    await chooseCombo(accountsSelect[1], '8')
+    expect(comboValue(wrapper.findAll('[data-testid="purchase-order-line-tax"]')[1])).toBe('')
   })
 })
 
@@ -342,13 +365,13 @@ describe('VendorCreditsView', () => {
       { ...account(8, '5030', 'Retired default'), default_tax_code_id: 10 },
     ])
     const { wrapper } = await mountCredit(fake, '/acme/vendor-credits/create')
-    const tax = () => (wrapper.get('[data-testid="vendor-credit-line-tax"]').element as HTMLSelectElement).value
+    const tax = () => comboValue(wrapper.get('[data-testid="vendor-credit-line-tax"]'))
     const line = wrapper.get('[data-testid="vendor-credit-line-account"]')
-    await line.setValue('8')
+    await chooseCombo(line, '8')
     expect(tax()).not.toBe('10')
-    await line.setValue('6')
+    await chooseCombo(line, '6')
     expect(tax()).toBe('8')
-    await line.setValue('7')
+    await chooseCombo(line, '7')
     expect(tax()).toBe('8')
   })
 
@@ -356,10 +379,10 @@ describe('VendorCreditsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountCredit(fake, '/acme/vendor-credits/create')
     await wrapper.get('[data-testid="vendor-credit-line-unit-price"]').setValue('100.00')
-    await wrapper.get('[data-testid="vendor-credit-vendor"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="vendor-credit-vendor"]'), '4')
     await flushPromises()
 
-    expect((wrapper.get('[data-testid="vendor-credit-line-tax"]').element as HTMLSelectElement).value).toBe('8')
+    expect(comboValue(wrapper.get('[data-testid="vendor-credit-line-tax"]'))).toBe('8')
     expect(wrapper.get('[data-testid="vendor-credit-total"]').text()).toContain('113.00')
   })
 

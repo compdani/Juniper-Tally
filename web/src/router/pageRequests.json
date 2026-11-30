@@ -218,6 +218,14 @@
   "/reports/inventory-valuation?as_of=2026-05-04",
   "/stock-adjustments?page=1"
  ],
+ "inventory-adjustments": [
+  "/form-options/inventory/accounts",
+  "/item-categories?limit=100",
+  "/items?limit=100",
+  "/items?page=1",
+  "/reports/inventory-valuation?as_of=2026-05-04",
+  "/stock-adjustments?page=1"
+ ],
  "inventory-item-history": [
   "/inventory/items/1/history?page=1",
   "/items/1"
@@ -366,6 +374,7 @@
  "pay-runs-show": [
   "/form-options/pay-runs/accounts?editing_id=1",
   "/form-options/pay-runs/contacts?editing_id=1",
+  "/payroll/cheques",
   "/payroll/pay-runs/1"
  ],
  "pay-runs-edit": [

@@ -451,7 +451,9 @@ const stockAdjustmentSelectSQL = `
 	SELECT adjustment.public_id AS id, adjustment.adjustment_no, adjustment.adjustment_date,
 	       adjustment.reason, adjustment.notes, adjustment.status,
 	       COALESCE(journal.public_id, 0) AS journal_entry_id,
-	       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated
+	       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated,
+           (SELECT COUNT(*) FROM stock_adjustment_lines AS line
+            WHERE line.stock_adjustment = adjustment.id AND line.company = adjustment.company) AS line_count
 	FROM stock_adjustments AS adjustment
 	LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry AND journal.company = adjustment.company
 `
@@ -726,6 +728,7 @@ func (row itemListRow) itemResult() ledger.ItemResult {
 }
 
 type stockAdjustmentListRow struct {
+	LineCount      int    `db:"line_count"`
 	ID             int64  `db:"id"`
 	RecordID       string `db:"record_id"`
 	AdjustmentNo   string `db:"adjustment_no"`
@@ -759,6 +762,7 @@ func (row stockAdjustmentListRow) result(lines []ledger.StockAdjustmentLineResul
 		PostedAt:       row.PostedAt,
 		VoidedAt:       row.VoidedAt,
 		Lines:          lines,
+		LineCount:      row.LineCount,
 		Created:        row.Created,
 		Updated:        row.Updated,
 	}

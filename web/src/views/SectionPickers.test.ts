@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { comboLabels } from '@/components/ui/comboTestSupport'
+import { openCombo } from '@/components/ui/comboTestUtils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -125,8 +127,20 @@ describe('page-owned form options with real API clients', () => {
     expect(denied).toEqual([])
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Net 14')
-    expect(wrapper.text()).toContain('Scoped account')
-    expect(wrapper.text()).toMatch(/Scoped tax|ST/)
+    if (page === 'estimates' || page === 'sales-orders') {
+      const prefix = page === 'estimates' ? 'estimate' : 'sales-order'
+      const labels = (kind: string) => comboLabels(wrapper.get(`[data-testid="${prefix}-line-${kind}"]`))
+      expect((await labels('account')).join(' ')).toContain('Scoped account')
+      expect((await labels('tax')).join(' ')).toMatch(/Scoped tax|ST/)
+    } else if (page === 'bills' || page === 'purchase-orders') {
+      const account = await openCombo(wrapper.get('[data-testid$="-line-account"]'))
+      const tax = await openCombo(wrapper.get('[data-testid$="-line-tax"], [data-testid="bill-line-tax-code"]'))
+      expect(account.text()).toContain('Scoped account')
+      expect(tax.text()).toMatch(/Scoped tax|ST/)
+    } else {
+      expect(wrapper.text()).toContain('Scoped account')
+      expect(wrapper.text()).toMatch(/Scoped tax|ST/)
+    }
     wrapper.unmount()
   })
 
@@ -156,8 +170,8 @@ describe('page-owned form options with real API clients', () => {
       '/features': { features: {} },
     })
     expect(denied).toEqual([])
-    expect(wrapper.text()).toContain('Scoped vendor')
-    expect(wrapper.text()).toMatch(/Scoped tax|ST/)
+    expect((await openCombo(wrapper.get('[data-testid="vendor-credit-vendor"]'))).text()).toContain('Scoped vendor')
+    expect((await openCombo(wrapper.get('[data-testid="vendor-credit-line-tax"]'))).text()).toMatch(/Scoped tax|ST/)
     wrapper.unmount()
   })
 

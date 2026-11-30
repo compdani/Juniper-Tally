@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { documentStatusLabel } from '@/format'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import { documentStatusLabel, formatShortUSDate } from '@/format'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -250,20 +256,22 @@ onBeforeUnmount(() => void lock.release())
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('membersSectionTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('membersSectionIntro') }}</p>
-      </div>
+    <RouterLink v-if="isForm || isShow" :to="{ name: 'members', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('membersSectionTitle') }}</RouterLink>
+    <UiPageHeader :title="isShow ? current?.contact_name || t('membersSectionTitle') : isEdit ? t('membersEditTitle') : isForm ? t('membersCreateTitle') : t('membersSectionTitle')" :description="!isForm && !isShow ? t('membersSectionIntro') : undefined">
       <RouterLink
-        v-if="!isForm"
+        v-if="!isForm && !isShow"
         :to="{ name: 'members-create', params: { company: slug } }"
-        class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="member-new"
       >
         {{ t('membersNew') }}
       </RouterLink>
-    </div>
+      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
+        <RouterLink :to="{ name: 'members-edit', params: { company: slug, member: current.id } }" class="ui-button ui-button-outline" data-testid="member-edit">{{ t('nonprofitEdit') }}</RouterLink>
+        <button type="button" class="ui-button ui-button-outline" :disabled="busy || lock.blocked.value" data-testid="member-renew" @click="renew">{{ t('membersRenew') }}</button>
+        <button type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="member-bill-dues" @click="billDues">{{ t('membersBillDues') }}</button>
+      </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
@@ -287,8 +295,8 @@ onBeforeUnmount(() => void lock.release())
         </label>
         <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="member-filter">{{ t('nonprofitApply') }}</button>
       </form>
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="mt-4 ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('membersNumber') }}</th>
@@ -302,13 +310,13 @@ onBeforeUnmount(() => void lock.release())
           <tbody class="divide-y divide-border">
             <tr v-for="row in items" :key="row.id" :class="{ 'opacity-50': !row.is_active }" data-testid="member-row">
               <td class="px-4 py-2">
-                <RouterLink :to="{ name: 'members-show', params: { company: slug, member: row.id } }" class="text-primary hover:underline">{{ row.member_no }}</RouterLink>
+                <RouterLink :to="{ name: 'members-show', params: { company: slug, member: row.id } }" class="text-primary hover:underline whitespace-nowrap">{{ row.member_no }}</RouterLink>
               </td>
               <td class="px-4 py-2">{{ row.contact_name }}</td>
               <td class="px-4 py-2">{{ row.level_name || '—' }}</td>
-              <td class="px-4 py-2">{{ row.effective_status }}</td>
-              <td class="px-4 py-2">{{ row.expires_on || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.open_dues_cents) }}</td>
+              <td class="px-4 py-2"><UiBadge :tone="row.effective_status === 'active' ? 'positive' : row.effective_status === 'lapsed' ? 'warning' : row.effective_status === 'expired' ? 'danger' : 'neutral'">{{ documentStatusLabel(row.effective_status) }}</UiBadge></td>
+              <td class="px-4 py-2">{{ formatShortUSDate(row.expires_on) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.open_dues_cents) }}</td>
             </tr>
             <tr v-if="!loading && items.length === 0">
               <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('membersEmpty') }}</td>
@@ -316,64 +324,65 @@ onBeforeUnmount(() => void lock.release())
           </tbody>
         </table>
       </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+        @change="changeMembersPage"
+      />
     </template>
 
     <form v-else-if="isForm" class="mt-6 max-w-2xl space-y-4" @submit.prevent="save" data-testid="member-form">
-      <h2 class="text-lg font-semibold">{{ isEdit ? t('membersEditTitle') : t('membersCreateTitle') }}</h2>
       <template v-if="!isEdit">
         <div class="flex gap-4 text-sm">
           <label class="flex items-center gap-2"><input v-model="contactMode" type="radio" value="new" data-testid="member-contact-mode-new" />{{ t('membersNewContact') }}</label>
           <label class="flex items-center gap-2"><input v-model="contactMode" type="radio" value="existing" data-testid="member-contact-mode-existing" />{{ t('membersExistingContact') }}</label>
         </div>
         <div v-if="contactMode === 'new'" class="grid gap-4 sm:grid-cols-2">
-          <label class="text-sm"><span class="font-medium">{{ t('membersName') }}</span><input v-model="newContact.display_name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-new-name" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersCompanyName') }}</span><input v-model="newContact.company_name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-new-company" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersEmail') }}</span><input v-model="newContact.email" type="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-new-email" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersPhone') }}</span><input v-model="newContact.phone" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-new-phone" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersAddress1') }}</span><input v-model="newContact.billing_line1" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-new-line1" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersAddress2') }}</span><input v-model="newContact.billing_line2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersCity') }}</span><input v-model="newContact.billing_city" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersRegion') }}</span><input v-model="newContact.billing_region" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersPostal') }}</span><input v-model="newContact.billing_postal_code" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersCountry') }}</span><input v-model="newContact.billing_country" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 uppercase" data-testid="member-new-country" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersName') }}</span><input v-model="newContact.display_name" class="ui-field px-3 py-2" data-testid="member-new-name" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersCompanyName') }}</span><input v-model="newContact.company_name" class="ui-field px-3 py-2" data-testid="member-new-company" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersEmail') }}</span><input v-model="newContact.email" type="email" class="ui-field px-3 py-2" data-testid="member-new-email" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersPhone') }}</span><input v-model="newContact.phone" class="ui-field px-3 py-2" data-testid="member-new-phone" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersAddress1') }}</span><input v-model="newContact.billing_line1" class="ui-field px-3 py-2" data-testid="member-new-line1" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersAddress2') }}</span><input v-model="newContact.billing_line2" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersCity') }}</span><input v-model="newContact.billing_city" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersRegion') }}</span><input v-model="newContact.billing_region" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersPostal') }}</span><input v-model="newContact.billing_postal_code" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersCountry') }}</span><input v-model="newContact.billing_country" maxlength="2" class="ui-field px-3 py-2 uppercase" data-testid="member-new-country" /></label>
         </div>
       </template>
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersContact') }}</span>
-        <select v-model="form.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-contact">
-          <option :value="null">{{ t('membersSelectContact') }}</option>
-          <option v-for="contact in options?.contacts ?? []" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
-        </select>
+        <UiContactCombo v-model="form.contact_id" class="ui-field px-3 py-2" data-testid="member-contact"
+          :options="comboOptions(options?.contacts ?? [], (contact) => ({ value: contact.id, label: contact.display_name }), { value: null, label: t('membersSelectContact') })" placeholder="Search contacts…"
+        />
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersLevel') }}</span>
-        <select v-model="form.membership_level_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-level">
+        <select v-model="form.membership_level_id" class="ui-field px-3 py-2" data-testid="member-level">
           <option :value="null">{{ t('membersNoLevel') }}</option>
           <option v-for="level in options?.levels ?? []" :key="level.id" :value="level.id">{{ level.name }} ({{ formatCents(level.default_dues_cents) }})</option>
         </select>
       </label>
       <div class="grid gap-4 sm:grid-cols-3">
-        <label class="text-sm"><span class="font-medium">{{ t('membersJoined') }}</span><input v-model="form.joined_on" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-joined" /></label>
-        <label class="text-sm"><span class="font-medium">{{ t('membersStarted') }}</span><input v-model="form.started_on" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-started" /></label>
-        <label class="text-sm"><span class="font-medium">{{ t('membersExpires') }}</span><input v-model="form.expires_on" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-expires" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersJoined') }}</span><input v-model="form.joined_on" type="date" class="ui-field px-3 py-2" data-testid="member-joined" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersStarted') }}</span><input v-model="form.started_on" type="date" class="ui-field px-3 py-2" data-testid="member-started" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersExpires') }}</span><input v-model="form.expires_on" type="date" class="ui-field px-3 py-2" data-testid="member-expires" /></label>
       </div>
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersDuesOverride') }}</span>
-        <input v-model="form.dues" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" :placeholder="t('membersDuesPlaceholder')" data-testid="member-dues" />
+        <input v-model="form.dues" class="ui-field px-3 py-2 font-mono" :placeholder="t('membersDuesPlaceholder')" data-testid="member-dues" />
       </label>
       <label class="flex items-center gap-2 text-sm"><input v-model="form.auto_renew" type="checkbox" data-testid="member-auto-renew" /><span>{{ t('membersAutoRenew') }}</span></label>
-      <label class="block text-sm"><span class="font-medium">{{ t('nonprofitNotes') }}</span><textarea v-model="form.notes" rows="2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="member-notes" /></label>
+      <label class="block text-sm"><span class="font-medium">{{ t('nonprofitNotes') }}</span><textarea v-model="form.notes" rows="2" class="ui-field px-3 py-2" data-testid="member-notes" /></label>
       <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" data-testid="member-active" /><span>{{ t('membersActive') }}</span></label>
       <div class="flex justify-end gap-2">
-        <RouterLink :to="{ name: 'members', params: { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('nonprofitCancel') }}</RouterLink>
+        <RouterLink :to="{ name: 'members', params: { company: slug } }" class="ui-button ui-button-outline">{{ t('nonprofitCancel') }}</RouterLink>
         <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="busy || lock.blocked.value" data-testid="member-save">{{ t('membersSaveButton') }}</button>
       </div>
     </form>
 
     <section v-else-if="current" class="mt-6 max-w-3xl space-y-4" data-testid="member-show">
       <div class="flex flex-wrap items-center gap-3">
-        <h2 class="text-xl font-semibold">{{ current.contact_name }}</h2>
-        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="member-status">{{ current.effective_status }}</span>
+        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="member-status">{{ documentStatusLabel(current.effective_status) }}</span>
       </div>
       <p class="text-sm text-muted-foreground">{{ current.member_no }} · {{ current.level_name || t('membersNoLevel') }}</p>
       <dl class="grid grid-cols-2 gap-4 rounded-lg border border-border p-5 text-sm sm:grid-cols-4">
@@ -385,14 +394,10 @@ onBeforeUnmount(() => void lock.release())
       <p v-if="current.auto_renew" class="text-sm text-muted-foreground" data-testid="member-auto-renew-note">
         {{ current.next_renewal_date ? t('membersNextRenewal', { date: current.next_renewal_date }) : t('membersAutoRenewPending') }}
       </p>
-      <div class="flex flex-wrap gap-2">
-        <RouterLink :to="{ name: 'members-edit', params: { company: slug, member: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="member-edit">{{ t('nonprofitEdit') }}</RouterLink>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" :disabled="busy || lock.blocked.value" data-testid="member-renew" @click="renew">{{ t('membersRenew') }}</button>
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy || lock.blocked.value" data-testid="member-bill-dues" @click="billDues">{{ t('membersBillDues') }}</button>
-      </div>
+
       <h3 class="mt-6 text-lg font-semibold">{{ t('membersDuesInvoices') }}</h3>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('membersInvoiceNo') }}</th>
@@ -407,10 +412,10 @@ onBeforeUnmount(() => void lock.release())
               <td class="px-4 py-2">
                 <RouterLink :to="{ name: 'sales-invoices-edit', params: { company: slug, id: invoice.id } }" class="text-primary hover:underline">{{ invoice.invoice_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2">{{ invoice.invoice_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ invoice.invoice_date }}</td>
               <td class="px-4 py-2">{{ documentStatusLabel(invoice.status) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.balance_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.balance_cents) }}</td>
             </tr>
             <tr v-if="current.invoices.length === 0">
               <td colspan="5" class="px-4 py-6 text-center text-muted-foreground">{{ t('membersNoInvoices') }}</td>
@@ -419,11 +424,7 @@ onBeforeUnmount(() => void lock.release())
         </table>
       </div>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeMembersPage(listMeta.page - 1)">{{ t('nonprofitPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('nonprofitPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeMembersPage(listMeta.page + 1)">{{ t('nonprofitNext') }}</button>
-      </div>
+
     </section>
   </AppShell>
 </template>

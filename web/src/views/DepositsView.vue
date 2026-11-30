@@ -26,6 +26,8 @@ import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/ap
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { type ClassificationRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -258,15 +260,9 @@ function statusLabel(status: string): string {
   }
 }
 
-function statusClass(status: string): string {
-  switch (status) {
-    case 'posted':
-      return 'bg-positive-bg text-positive'
-    case 'voided':
-      return 'bg-danger-bg text-destructive'
-    default:
-      return 'border border-border bg-card'
-  }
+function statusTone(status: string): 'neutral' | 'positive' | 'warning' {
+  if (status === 'draft') return 'warning'
+  return status === 'posted' ? 'positive' : 'neutral'
 }
 
 function accountLabel(id: number | null | undefined): string {
@@ -650,16 +646,21 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
         <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
           {{ t('bankingLink') }}
         </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ isCreate ? t('depositsCreateHeading') : isEdit ? t('depositsEditHeading') : isShow ? (current?.deposit_no || t('depositsTitle')) : t('depositsTitle') }}
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
+          {{ isCreate ? t('depositsCreateHeading') : isEdit ? t('depositsEditHeading') : isShow ? (current ? 'Deposit ' + current.deposit_no : t('depositsTitle')) : t('depositsTitle') }}
         </h1>
+        <p v-if="!isForm && !isShow" class="text-sm text-muted-foreground">{{ t('depositsIntro') }}</p>
+        <p v-else-if="isShow && current" class="text-sm text-muted-foreground">{{ current.deposit_date }} · {{ current.bank_account_name }}</p>
       </div>
       <RouterLink
         v-if="!isForm && !isShow"
         :to="{ name: 'deposits-create', params: { company: slug } }"
-        class="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="new-deposit"
-      >{{ t('depositsNew') }}</RouterLink>
+      >
+        <UiIcon name="plus" class="size-4" />
+        {{ t('depositsNew') }}
+      </RouterLink>
     </div>
 
     <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
@@ -668,15 +669,33 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('depositsLoading') }}</p>
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
-      <p class="text-sm text-muted-foreground">{{ t('depositsIntro') }}</p>
       <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applyDepositSearch">
-        <input v-model="search" type="search" :placeholder="t('depositsSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="deposit-search">
-        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+        <input v-model="search" type="search" :placeholder="t('depositsSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="deposit-search">
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
 
       <p v-if="deposits.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('depositsEmpty') }}</p>
-      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm" data-testid="deposit-table">
+      <div v-if="deposits.length" class="mt-4 space-y-3 lg:hidden">
+        <RouterLink
+          v-for="deposit in deposits"
+          :key="deposit.id"
+          :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }"
+          class="ui-card block p-4 hover:bg-muted"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <span class="font-mono font-semibold">{{ deposit.deposit_no }}</span>
+            <UiBadge :tone="statusTone(deposit.status)">{{ statusLabel(deposit.status) }}</UiBadge>
+          </div>
+          <p class="mt-1 text-sm wrap-anywhere">{{ deposit.memo }}</p>
+          <p class="mt-1 text-sm text-muted-foreground wrap-anywhere">{{ deposit.bank_account_name }}</p>
+          <div class="mt-3 flex flex-wrap items-end justify-between gap-2">
+            <span class="text-xs text-muted-foreground">{{ deposit.deposit_date }}</span>
+            <span class="font-mono font-semibold tabular-nums">{{ formatCents(deposit.amount_cents) }}</span>
+          </div>
+        </RouterLink>
+      </div>
+      <div v-if="deposits.length" class="ui-card mt-4 hidden min-w-0 overflow-x-auto lg:block">
+        <table class="ui-table" data-testid="deposit-table">
           <thead class="bg-muted"><tr>
             <th class="px-4 py-2 text-left">{{ t('depositsColDate') }}</th>
             <th class="px-4 py-2 text-left">{{ t('depositsColNumber') }}</th>
@@ -688,14 +707,14 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <tbody class="divide-y divide-border">
             <tr v-for="deposit in deposits" :key="deposit.id" :data-testid="`deposit-row-${deposit.id}`">
               <td class="px-4 py-2 whitespace-nowrap">{{ deposit.deposit_date }}</td>
-              <td class="px-4 py-2 font-mono">
+              <td class="px-4 py-2 font-mono wrap-anywhere">
                 <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="underline">{{ deposit.deposit_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2 text-muted-foreground">{{ deposit.bank_account_name }}</td>
-              <td class="px-4 py-2">{{ deposit.memo || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(deposit.amount_cents) }}</td>
-              <td class="px-4 py-2">
-                <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(deposit.status)" :data-testid="`deposit-status-${deposit.id}`">{{ statusLabel(deposit.status) }}</span>
+              <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ deposit.bank_account_name }}</td>
+              <td class="px-4 py-2 wrap-anywhere">{{ deposit.memo || '—' }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(deposit.amount_cents) }}</td>
+              <td class="px-4 py-2 wrap-anywhere">
+                <UiBadge :tone="statusTone(deposit.status)" :data-testid="`deposit-status-${deposit.id}`">{{ statusLabel(deposit.status) }}</UiBadge>
               </td>
             </tr>
           </tbody>
@@ -703,9 +722,9 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
       </div>
 
       <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="deposit-pagination">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="deposit-previous" @click="changeDepositPage(listMeta.page - 1)">{{ t('depositsPrevious') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || busy" data-testid="deposit-previous" @click="changeDepositPage(listMeta.page - 1)">{{ t('depositsPrevious') }}</button>
         <span class="text-muted-foreground">{{ t('depositsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="deposit-next" @click="changeDepositPage(listMeta.page + 1)">{{ t('depositsNext') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="deposit-next" @click="changeDepositPage(listMeta.page + 1)">{{ t('depositsNext') }}</button>
       </div>
     </section>
 
@@ -717,22 +736,22 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsBankAccount') }}</span>
-              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-bank">
+              <select v-model="formBank" class="ui-field mt-1 px-3 py-2" data-testid="deposit-bank">
                 <option :value="null">{{ t('depositsBankPlaceholder') }}</option>
                 <option v-for="account in bankOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
               </select>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsNumber') }}</span>
-              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-number">
+              <input v-model="formNumber" class="ui-field mt-1 px-3 py-2" data-testid="deposit-number">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsDate') }}</span>
-              <input v-model="formDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-date">
+              <input v-model="formDate" type="date" class="ui-field mt-1 px-3 py-2" data-testid="deposit-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsMemo') }}</span>
-              <input v-model="formMemo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="deposit-memo">
+              <input v-model="formMemo" class="ui-field mt-1 px-3 py-2" data-testid="deposit-memo">
             </label>
           </div>
 
@@ -751,8 +770,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             <Notice v-if="receiptsError" kind="error" :message="receiptsError" class="mt-3" />
             <p v-if="receiptsLoading" class="mt-3 text-sm text-muted-foreground" role="status">{{ t('depositsLoading') }}</p>
             <p v-else-if="receiptRows.length === 0" class="mt-3 text-sm text-muted-foreground">{{ t('depositsReceiptsNone') }}</p>
-            <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border">
-              <table class="w-full text-sm" data-testid="deposit-receipts">
+            <div v-else class="ui-card mt-3 overflow-x-auto min-w-0">
+              <table class="ui-table" data-testid="deposit-receipts">
                 <thead class="bg-muted"><tr>
                   <th class="px-3 py-2 text-left" scope="col">
                     <input type="checkbox" :checked="allReceiptsSelected" :disabled="foreignBank && !allReceiptsSelected"
@@ -769,13 +788,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 </tr></thead>
                 <tbody class="divide-y divide-border">
                   <tr v-for="row in sortedReceipts" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
-                    <td class="px-3 py-2"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
-                    <td class="px-3 py-2">{{ row.date || '—' }}</td>
-                    <td class="px-3 py-2 font-mono">{{ row.number }}</td>
-                    <td class="px-3 py-2">{{ row.contact || '—' }}</td>
-                    <td class="px-3 py-2">{{ row.payment || '—' }}</td>
-                    <td class="px-3 py-2">{{ row.reference || '—' }}</td>
-                    <td class="px-3 py-2 text-right font-mono">{{ formatCents(row.amountCents) }}</td>
+                    <td class="px-3 py-2 wrap-anywhere"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.date || '—' }}</td>
+                    <td class="px-3 py-2 font-mono wrap-anywhere">{{ row.number }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.contact || '—' }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.payment || '—' }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.reference || '—' }}</td>
+                    <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(row.amountCents) }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -788,48 +807,48 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 <h2 class="text-lg font-semibold">{{ t('depositsOtherHeading') }}</h2>
                 <p class="text-sm text-muted-foreground">{{ t('depositsOtherIntro') }}</p>
               </div>
-              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="deposit-add-line" @click="addManualLine">{{ t('depositsAddLine') }}</button>
+              <button type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="deposit-add-line" @click="addManualLine">{{ t('depositsAddLine') }}</button>
             </div>
-            <div v-for="(line, index) in formManualLines" :key="line.key" class="rounded-lg border border-border p-3">
+            <div v-for="(line, index) in formManualLines" :key="line.key" class="ui-card p-3">
               <div class="grid gap-3 sm:grid-cols-6">
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('depositsLineAccount') }}</span>
-                  <select v-model="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-account' : undefined">
+                  <select v-model="line.account_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-account' : undefined">
                     <option :value="null">{{ t('depositsLineAccountPlaceholder') }}</option>
                     <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
                 </label>
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('depositsLineDescription') }}</span>
-                  <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-description' : undefined">
+                  <input v-model="line.description" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-description' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('depositsLineAmount') }}</span>
-                  <input v-model="line.amount" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-amount' : undefined">
+                  <input v-model="line.amount" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-amount' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('depositsLineContact') }}</span>
-                  <select v-model="line.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
+                  <select v-model="line.contact_id" class="ui-field mt-1 px-2 py-1.5">
                     <option :value="null">{{ t('depositsLineContactPlaceholder') }}</option>
                     <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
                   </select>
                 </label>
                 <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                   <span>{{ t('documentLineClass') }}</span>
-                  <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-class' : undefined">
+                  <select v-model="line.class_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-class' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
                   <span>{{ t('documentLineLocation') }}</span>
-                  <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-location' : undefined">
+                  <select v-model="line.location_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <div class="flex items-end justify-end text-xs sm:col-span-1">
-                  <button type="button" class="rounded-md border border-border px-2 py-1" @click="removeManualLine(index)">{{ t('depositsRemoveLine') }}</button>
+                  <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="removeManualLine(index)">{{ t('depositsRemoveLine') }}</button>
                 </div>
               </div>
             </div>
@@ -840,13 +859,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </div>
 
           <div class="flex flex-wrap gap-3">
-            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="deposit-save">
+            <button type="submit" class="ui-button ui-button-primary" data-testid="deposit-save">
               {{ isEdit ? t('depositsSave') : t('depositsSaveDraft') }}
             </button>
-            <button v-if="!isEdit" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-save-post" @click="save(true)">
+            <button v-if="!isEdit" type="button" class="ui-button ui-button-outline" data-testid="deposit-save-post" @click="save(true)">
               {{ t('depositsSaveAndPost') }}
             </button>
-            <RouterLink :to="{ name: isEdit && current ? 'deposits-show' : 'deposits', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+            <RouterLink :to="{ name: isEdit && current ? 'deposits-show' : 'deposits', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="ui-button ui-button-outline">
               {{ t('depositsCancel') }}
             </RouterLink>
           </div>
@@ -856,10 +875,10 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
 
     <section v-else-if="current" class="mt-5" data-testid="deposit-show">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</span>
-        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
-        <RouterLink :to="{ name: 'deposits-create', params: { company: slug }, query: { from: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="deposit-duplicate">Duplicate</RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
+        <UiBadge :tone="statusTone(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</UiBadge>
+        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
+        <RouterLink :to="{ name: 'deposits-create', params: { company: slug }, query: { from: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-duplicate">Duplicate</RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
         <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-void" @click="runAction('void')">{{ t('depositsVoid') }}</button>
         <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-delete" @click="runAction('delete')">{{ t('depositsDelete') }}</button>
       </div>
@@ -871,8 +890,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
         <p v-if="current.journal_entry_id" class="text-sm"><span class="text-muted-foreground">{{ t('depositsJournalEntry') }}:</span> #{{ current.journal_entry_id }}</p>
       </div>
 
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card mt-4 overflow-x-auto min-w-0">
+        <table class="ui-table">
           <thead class="bg-muted"><tr>
             <th class="px-4 py-2 text-left">{{ t('depositsLineAccount') }}</th>
             <th class="px-4 py-2 text-left">{{ t('depositsLineDescription') }}</th>
@@ -882,11 +901,11 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </tr></thead>
           <tbody class="divide-y divide-border">
             <tr v-for="line in current.lines" :key="line.id">
-              <td class="px-4 py-2">{{ line.sales_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.sales_receipt_no || ''}` : line.customer_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.receipt_no || ''}` : accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2">{{ line.description || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
-              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
-              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
+              <td class="px-4 py-2 wrap-anywhere">{{ line.sales_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.sales_receipt_no || ''}` : line.customer_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.receipt_no || ''}` : accountLabel(line.account_id) }}</td>
+              <td class="px-4 py-2 wrap-anywhere">{{ line.description || '—' }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
+              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2 wrap-anywhere">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
+              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2 wrap-anywhere">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
             </tr>
           </tbody>
         </table>

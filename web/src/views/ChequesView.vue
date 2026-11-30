@@ -27,6 +27,8 @@ import { useServerEditLock } from '@/editlock/useEditLock'
 import { type ClassificationRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
 import { purchaseDefaultTaxCodeId } from '@/documents/purchaseDocumentForm'
 import { taxCentsFromPercent } from '@/documents/salesTax'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import AppShell from '@/components/AppShell.vue'
 import NewContactField from '@/components/NewContactField.vue'
 import PayeeBadges from '@/components/PayeeBadges.vue'
@@ -205,15 +207,9 @@ function statusLabel(status: string): string {
   }
 }
 
-function statusClass(status: string): string {
-  switch (status) {
-    case 'posted':
-      return 'bg-positive-bg text-positive'
-    case 'voided':
-      return 'bg-danger-bg text-destructive'
-    default:
-      return 'border border-border bg-card'
-  }
+function statusTone(status: string): 'neutral' | 'positive' | 'warning' {
+  if (status === 'draft') return 'warning'
+  return status === 'posted' ? 'positive' : 'neutral'
 }
 
 function accountLabel(id: number | null): string {
@@ -747,16 +743,21 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
         <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
           {{ t('bankingLink') }}
         </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ isCreate ? t('chequesCreateHeading') : isEdit ? t('chequesEditHeading') : isShow ? (current?.cheque_no || t('chequesTitle')) : t('chequesTitle') }}
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
+          {{ isCreate ? t('chequesCreateHeading') : isEdit ? t('chequesEditHeading') : isShow ? (current ? 'Check #' + current.cheque_no : t('chequesTitle')) : t('chequesTitle') }}
         </h1>
+        <p v-if="!isForm && !isShow" class="text-sm text-muted-foreground">{{ t('chequesIntro') }}</p>
+        <p v-else-if="isShow && current" class="text-sm text-muted-foreground">{{ current.cheque_date }} · {{ current.bank_account_name }}</p>
       </div>
       <RouterLink
         v-if="!isForm && !isShow"
         :to="{ name: 'cheques-create', params: { company: slug } }"
-        class="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="new-cheque"
-      >{{ t('chequesNew') }}</RouterLink>
+      >
+        <UiIcon name="plus" class="size-4" />
+        {{ t('chequesNew') }}
+      </RouterLink>
     </div>
 
     <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
@@ -765,15 +766,35 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('chequesLoading') }}</p>
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
-      <p class="text-sm text-muted-foreground">{{ t('chequesIntro') }}</p>
       <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applyChequeSearch">
-        <input v-model="search" type="search" :placeholder="t('chequesSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="cheque-search">
-        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+        <input v-model="search" type="search" :placeholder="t('chequesSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="cheque-search">
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
 
       <p v-if="cheques.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('chequesEmpty') }}</p>
-      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm" data-testid="cheque-table">
+      <div v-if="cheques.length" class="mt-4 space-y-3 lg:hidden">
+        <RouterLink
+          v-for="cheque in cheques"
+          :key="`${cheque.type ?? 'expense'}-${cheque.id}`"
+          :to="cheque.type === 'payroll'
+            ? { name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id ?? 0) } }
+            : { name: 'cheques-show', params: { company: slug, id: cheque.id } }"
+          class="ui-card block p-4 hover:bg-muted"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <span class="font-mono font-semibold">{{ cheque.cheque_no }}</span>
+            <UiBadge :tone="statusTone(cheque.status)">{{ statusLabel(cheque.status) }}</UiBadge>
+          </div>
+          <p class="mt-1 text-sm wrap-anywhere">{{ cheque.payee_name }}</p>
+          <p class="mt-1 text-sm text-muted-foreground wrap-anywhere">{{ cheque.bank_account_name }}</p>
+          <div class="mt-3 flex flex-wrap items-end justify-between gap-2">
+            <span class="text-xs text-muted-foreground">{{ cheque.cheque_date }}</span>
+            <span class="font-mono font-semibold tabular-nums">{{ formatCents(cheque.amount_cents) }}</span>
+          </div>
+        </RouterLink>
+      </div>
+      <div v-if="cheques.length" class="ui-card mt-4 hidden min-w-0 overflow-x-auto lg:block">
+        <table class="ui-table" data-testid="cheque-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('chequesColDate') }}</th>
@@ -788,7 +809,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <tbody class="divide-y divide-border">
             <tr v-for="cheque in cheques" :key="`${cheque.type ?? 'expense'}-${cheque.id}`" :data-testid="cheque.type === 'payroll' ? `payroll-cheque-row-${cheque.id}` : `cheque-row-${cheque.id}`">
               <td class="px-4 py-2 whitespace-nowrap">{{ cheque.cheque_date }}</td>
-              <td class="px-4 py-2 font-mono">
+              <td class="px-4 py-2 font-mono wrap-anywhere">
                 <RouterLink v-if="cheque.type === 'payroll'" :to="{ name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id ?? 0) } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
                 <RouterLink v-else :to="{ name: 'cheques-show', params: { company: slug, id: cheque.id } }" class="underline">{{ cheque.cheque_no }}</RouterLink>
                 <RouterLink v-if="cheque.type !== 'payroll'" :to="{ name: 'cheques-create', params: { company: slug }, query: { from: cheque.id } }" class="ml-2 underline">
@@ -796,14 +817,14 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 </RouterLink>
                 <span v-if="cheque.type === 'payroll'" class="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('chequesPayrollBadge') }}</span>
               </td>
-              <td class="px-4 py-2">{{ cheque.payee_name }}</td>
-              <td v-if="companyFeatures.enabled('features_payroll')" class="px-4 py-2 text-muted-foreground">
+              <td class="px-4 py-2 wrap-anywhere">{{ cheque.payee_name }}</td>
+              <td v-if="companyFeatures.enabled('features_payroll')" class="px-4 py-2 text-muted-foreground wrap-anywhere">
                 <RouterLink v-if="cheque.pay_run_id" :to="{ name: 'pay-runs-show', params: { company: slug, id: String(cheque.pay_run_id) } }" class="underline">{{ cheque.pay_run_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2 text-muted-foreground">{{ cheque.bank_account_name }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(cheque.amount_cents) }}</td>
-              <td class="px-4 py-2">
-                <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(cheque.status)" :data-testid="`cheque-status-${cheque.id}`">{{ statusLabel(cheque.status) }}</span>
+              <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ cheque.bank_account_name }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(cheque.amount_cents) }}</td>
+              <td class="px-4 py-2 wrap-anywhere">
+                <UiBadge :tone="statusTone(cheque.status)" :data-testid="`cheque-status-${cheque.id}`">{{ statusLabel(cheque.status) }}</UiBadge>
               </td>
             </tr>
           </tbody>
@@ -811,9 +832,9 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
       </div>
 
       <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="cheque-pagination">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="cheque-previous" @click="changeChequePage(listMeta.page - 1)">{{ t('chequesPrevious') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || busy" data-testid="cheque-previous" @click="changeChequePage(listMeta.page - 1)">{{ t('chequesPrevious') }}</button>
         <span class="text-muted-foreground">{{ t('chequesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="cheque-next" @click="changeChequePage(listMeta.page + 1)">{{ t('chequesNext') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="cheque-next" @click="changeChequePage(listMeta.page + 1)">{{ t('chequesNext') }}</button>
       </div>
     </section>
 
@@ -827,29 +848,29 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesBankAccount') }}</span>
-              <select v-model="formBank" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-bank" @change="checkChequeNumber(isCreate)">
+              <select v-model="formBank" class="ui-field mt-1 px-3 py-2" data-testid="cheque-bank" @change="checkChequeNumber(isCreate)">
                 <option :value="null">{{ t('chequesBankPlaceholder') }}</option>
                 <option v-for="account in bankOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
               </select>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesNumber') }}</span>
-              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-number" @input="duplicateNumber = false" @blur="checkChequeNumber()">
+              <input v-model="formNumber" class="ui-field mt-1 px-3 py-2" data-testid="cheque-number" @input="duplicateNumber = false" @blur="checkChequeNumber()">
               <span v-if="duplicateNumber" class="mt-1 block text-sm text-amber-700 dark:text-amber-300" data-testid="duplicate-cheque-warning">
                 Already used on this account. Fine for DD / EFT / e-transfer. Check it if this is a paper check.
               </span>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesDate') }}</span>
-              <input v-model="formDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-date">
+              <input v-model="formDate" type="date" class="ui-field mt-1 px-3 py-2" data-testid="cheque-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesMemo') }}</span>
-              <input v-model="formMemo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-memo">
+              <input v-model="formMemo" class="ui-field mt-1 px-3 py-2" data-testid="cheque-memo">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesPayee') }}</span>
-              <select v-model="formPayeeContact" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee" @change="choosePayee">
+              <select v-model="formPayeeContact" class="ui-field mt-1 px-3 py-2" data-testid="cheque-payee" @change="choosePayee">
                 <option :value="null">{{ t('chequesPayeePlaceholder') }}</option>
                 <option v-for="contact in contacts.filter((row) => row.is_customer || row.is_vendor || row.is_employee || row.is_other_name)" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
               </select>
@@ -860,7 +881,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </NewContactField>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesPayeeName') }}</span>
-              <input v-model="formPayeeName" :placeholder="t('chequesPayeeNamePlaceholder')" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="cheque-payee-name">
+              <input v-model="formPayeeName" :placeholder="t('chequesPayeeNamePlaceholder')" class="ui-field mt-1 px-3 py-2" data-testid="cheque-payee-name">
             </label>
           </div>
 
@@ -868,27 +889,27 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             <legend class="px-1 text-sm font-medium">{{ t('chequesPayeeAddress') }}</legend>
             <label class="block text-xs">
               <span>{{ t('chequesAddressLine1') }}</span>
-              <input v-model="formPayeeLine1" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line1">
+              <input v-model="formPayeeLine1" :disabled="payeeDefaultsLoading" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-line1">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressLine2') }}</span>
-              <input v-model="formPayeeLine2" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line2">
+              <input v-model="formPayeeLine2" :disabled="payeeDefaultsLoading" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-line2">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressCity') }}</span>
-              <input v-model="formPayeeCity" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-city">
+              <input v-model="formPayeeCity" :disabled="payeeDefaultsLoading" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-city">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressRegion') }}</span>
-              <input v-model="formPayeeRegion" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-region">
+              <input v-model="formPayeeRegion" :disabled="payeeDefaultsLoading" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-region">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressPostal') }}</span>
-              <input v-model="formPayeePostalCode" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-postal">
+              <input v-model="formPayeePostalCode" :disabled="payeeDefaultsLoading" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-postal">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressCountry') }}</span>
-              <input v-model="formPayeeCountry" :disabled="payeeDefaultsLoading" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-country">
+              <input v-model="formPayeeCountry" :disabled="payeeDefaultsLoading" maxlength="2" class="ui-field mt-1 px-2 py-1.5" data-testid="cheque-payee-country">
             </label>
             <label v-if="formPayeeContact && !formNewPayee.trim()" class="flex items-center gap-2 text-sm sm:col-span-3">
               <input v-model="formUpdatePayeeAddress" type="checkbox">
@@ -899,20 +920,20 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <div class="space-y-3">
             <div class="flex items-center justify-between">
               <h2 class="text-lg font-semibold">{{ t('chequesLinesHeading') }}</h2>
-              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="cheque-add-line" @click="addLine">{{ t('chequesAddLine') }}</button>
+              <button type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="cheque-add-line" @click="addLine">{{ t('chequesAddLine') }}</button>
             </div>
-            <div v-for="(line, index) in formLines" :key="line.key" class="rounded-lg border border-border p-3">
+            <div v-for="(line, index) in formLines" :key="line.key" class="ui-card p-3">
               <div class="grid gap-3 sm:grid-cols-6">
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineAccount') }}</span>
-                  <select v-model.number="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="selectLineAccount(line)">
+                  <select v-model.number="line.account_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-account' : undefined" @change="selectLineAccount(line)">
                     <option :value="null">{{ t('chequesLineAccountPlaceholder') }}</option>
                     <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
                 </label>
                 <label v-if="lineContactRole(line)" class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineContact') }}</span>
-                  <select v-model.number="line.contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-contact' : undefined">
+                  <select v-model.number="line.contact_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-contact' : undefined">
                     <option :value="null">{{ t('chequesLineContactPlaceholder') }}</option>
                     <option v-for="contact in contactOptions(lineContactRole(line))" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
                   </select>
@@ -926,51 +947,51 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 />
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('chequesLineDescription') }}</span>
-                  <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-description' : undefined">
+                  <input v-model="line.description" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-description' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('chequesLineAmount') }}</span>
-                  <input v-model="line.amount" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-amount' : undefined">
+                  <input v-model="line.amount" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-amount' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('chequesLineTax') }}</span>
-                  <select v-model="line.tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax' : undefined">
+                  <select v-model="line.tax_code_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax' : undefined">
                     <option :value="null">{{ t('chequesLineTaxNone') }}</option>
                     <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                 </label>
                 <label v-if="line.tax_code_id" class="block text-xs">
                   <span>{{ t('chequesLineTaxOverride') }}</span>
-                  <input v-model="line.tax_overrides[String(line.tax_code_id)]" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax-override' : undefined">
+                  <input v-model="line.tax_overrides[String(line.tax_code_id)]" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-tax-override' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('documentLineSecondTax') }}</span>
-                  <select v-model="line.secondary_tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax' : undefined">
+                  <select v-model="line.secondary_tax_code_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax' : undefined">
                     <option :value="null">{{ t('chequesLineTaxNone') }}</option>
                     <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                 </label>
                 <label v-if="line.secondary_tax_code_id" class="block text-xs">
                   <span>{{ t('chequesLineTaxOverride') }}</span>
-                  <input v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax-override' : undefined">
+                  <input v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-secondary-tax-override' : undefined">
                 </label>
                 <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                   <span>{{ t('documentLineClass') }}</span>
-                  <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined">
+                  <select v-model="line.class_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
                   <span>{{ t('documentLineLocation') }}</span>
-                  <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-location' : undefined">
+                  <select v-model="line.location_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <div class="flex items-end justify-between gap-2 text-xs sm:col-span-2">
                   <span class="text-muted-foreground">{{ t('chequesLineAmount') }}: <span class="font-mono">{{ formatCents(lineAmounts(line).total) }}</span></span>
-                  <button type="button" class="rounded-md border border-border px-2 py-1" @click="removeLine(index)">{{ t('chequesRemoveLine') }}</button>
+                  <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="removeLine(index)">{{ t('chequesRemoveLine') }}</button>
                 </div>
               </div>
             </div>
@@ -982,7 +1003,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             document-type="cheque"
             :document-id="current.id"
           />
-          <div v-else class="rounded-lg border border-border p-4">
+          <div v-else class="ui-card p-4">
             <label class="text-sm font-medium" for="cheque-new-attachments">{{ t('chequesAttachments') }}</label>
             <input
               id="cheque-new-attachments"
@@ -1002,13 +1023,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </div>
 
           <div class="flex flex-wrap gap-3">
-            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="cheque-save">
+            <button type="submit" class="ui-button ui-button-primary" data-testid="cheque-save">
               {{ isEdit ? t('chequesSave') : t('chequesSaveDraft') }}
             </button>
-            <button v-if="!isEdit" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cheque-save-post" @click="save(true)">
+            <button v-if="!isEdit" type="button" class="ui-button ui-button-outline" data-testid="cheque-save-post" @click="save(true)">
               {{ t('chequesSaveAndPost') }}
             </button>
-            <RouterLink :to="{ name: isEdit && current ? 'cheques-show' : 'cheques', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+            <RouterLink :to="{ name: isEdit && current ? 'cheques-show' : 'cheques', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="ui-button ui-button-outline">
               {{ t('chequesCancel') }}
             </RouterLink>
           </div>
@@ -1018,13 +1039,13 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
 
     <section v-else-if="current" class="mt-5" data-testid="cheque-show">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="cheque-show-status">{{ statusLabel(current.status) }}</span>
+        <UiBadge :tone="statusTone(current.status)" data-testid="cheque-show-status">{{ statusLabel(current.status) }}</UiBadge>
         <DocumentPrintButton :company="slug" :path="`cheques/${current.id}/print`" :label="t('chequesPrint')" />
-        <RouterLink v-if="current" :to="{ name: 'cheques-create', params: { company: slug }, query: { from: current.id } }" class="rounded-md border border-border px-3 py-2 text-sm">
+        <RouterLink v-if="current" :to="{ name: 'cheques-create', params: { company: slug }, query: { from: current.id } }" class="ui-button ui-button-outline">
           Duplicate
         </RouterLink>
-        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'cheques-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="cheque-edit">{{ t('chequesEdit') }}</RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="cheque-post" @click="runAction('post')">{{ t('chequesPost') }}</button>
+        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'cheques-edit', params: { company: slug, id: current.id } }" class="ui-button ui-button-outline" data-testid="cheque-edit">{{ t('chequesEdit') }}</RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" data-testid="cheque-post" @click="runAction('post')">{{ t('chequesPost') }}</button>
         <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="cheque-void" @click="runAction('void')">{{ t('chequesVoid') }}</button>
         <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="cheque-delete" @click="runAction('delete')">{{ t('chequesDelete') }}</button>
       </div>
@@ -1037,8 +1058,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
         <p v-if="current.journal_entry_id" class="text-sm"><span class="text-muted-foreground">{{ t('chequesJournalEntry') }}:</span> #{{ current.journal_entry_id }}</p>
       </div>
 
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card mt-4 overflow-x-auto min-w-0">
+        <table class="ui-table">
           <thead class="bg-muted"><tr>
             <th class="px-4 py-2 text-left">{{ t('chequesLineAccount') }}</th>
             <th class="px-4 py-2 text-left">{{ t('chequesLineDescription') }}</th>
@@ -1049,12 +1070,12 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </tr></thead>
           <tbody class="divide-y divide-border">
             <tr v-for="line in current.lines" :key="line.id">
-              <td class="px-4 py-2">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2">{{ line.description || '—' }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'cheque_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.tax_cents + line.secondary_tax_cents) }}</td>
-              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
-              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
+              <td class="px-4 py-2 wrap-anywhere">{{ accountLabel(line.account_id) }}</td>
+              <td class="px-4 py-2 wrap-anywhere">{{ line.description || '—' }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'cheque_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.tax_cents + line.secondary_tax_cents) }}</td>
+              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2 wrap-anywhere">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
+              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2 wrap-anywhere">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
             </tr>
           </tbody>
         </table>

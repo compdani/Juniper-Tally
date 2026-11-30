@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -22,8 +22,6 @@ const api = props.api ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const policies = ref<TimeOffPolicy[]>([])
 const loading = ref(false)
@@ -193,76 +191,80 @@ void load()
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('timeOffPoliciesHeading') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('timeOffPoliciesIntro') }}</p>
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeOffPoliciesHeading') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeOffPoliciesIntro') }}</p>
       </div>
-      <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="new-policy" @click="openCreate">
+      <button type="button" class="ui-button ui-button-primary" data-testid="new-policy" @click="openCreate">
+        <UiIcon name="plus" />
         {{ t('timeOffNewPolicy') }}
       </button>
     </div>
 
-    <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
+    <Notice v-if="errorText && !showForm" class="mt-4" kind="error" :message="errorText" />
     <Notice v-if="statusText" class="mt-4" kind="status" :message="statusText" />
 
-    <div v-if="showForm" class="mt-6 rounded-lg border border-border bg-card p-4">
-      <h2 class="text-lg font-semibold">{{ editingId ? t('timeOffEditPolicy') : t('timeOffNewPolicy') }}</h2>
-      <div class="mt-4 grid gap-4 sm:grid-cols-2">
-        <label class="text-sm">
-          {{ t('timeOffPolicyName') }}
-          <input v-model="form.name" data-testid="policy-name" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffPolicyCode') }}
-          <input v-model="form.code" data-testid="policy-code" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffCategory') }}
-          <select v-model="form.category" data-testid="policy-category" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option v-for="[value, label] in categories" :key="value" :value="value">{{ label }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffUnit') }}
-          <select v-model="form.unit" data-testid="policy-unit" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="hours">Hours</option>
-            <option value="dollars">Dollars</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffAccrualMethod') }}
-          <select v-model="form.accrual_method" data-testid="policy-accrual-method" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option v-for="[value, label] in accrualMethods" :key="value" :value="value">{{ label }}</option>
-          </select>
-        </label>
-        <label v-if="rateLabel" class="text-sm">
-          {{ rateLabel }}
-          <input v-model="form.rate" data-testid="policy-rate" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffAnnualCap', { unit: unitLabel }) }}
-          <input v-model="form.annual_cap" data-testid="policy-cap" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeOffCarryover', { unit: unitLabel }) }}
-          <input v-model="form.carryover" data-testid="policy-carryover" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
+    <UiModal :open="showForm" :label="t(editingId ? 'timeOffEditPolicy' : 'timeOffNewPolicy')" class="max-w-2xl" @close="showForm = false; void lock.release()">
+      <div v-if="showForm" class="p-5">
+        <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
+        <h2 class="text-lg font-semibold">{{ editingId ? t('timeOffEditPolicy') : t('timeOffNewPolicy') }}</h2>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <label class="text-sm">
+            {{ t('timeOffPolicyName') }}
+            <input v-model="form.name" data-testid="policy-name" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffPolicyCode') }}
+            <input v-model="form.code" data-testid="policy-code" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffCategory') }}
+            <select v-model="form.category" data-testid="policy-category" class="mt-1 ui-field px-3 py-2">
+              <option v-for="[value, label] in categories" :key="value" :value="value">{{ label }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffUnit') }}
+            <select v-model="form.unit" data-testid="policy-unit" class="mt-1 ui-field px-3 py-2">
+              <option value="hours">Hours</option>
+              <option value="dollars">Dollars</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffAccrualMethod') }}
+            <select v-model="form.accrual_method" data-testid="policy-accrual-method" class="mt-1 ui-field px-3 py-2">
+              <option v-for="[value, label] in accrualMethods" :key="value" :value="value">{{ label }}</option>
+            </select>
+          </label>
+          <label v-if="rateLabel" class="text-sm">
+            {{ rateLabel }}
+            <input v-model="form.rate" data-testid="policy-rate" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffAnnualCap', { unit: unitLabel }) }}
+            <input v-model="form.annual_cap" data-testid="policy-cap" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeOffCarryover', { unit: unitLabel }) }}
+            <input v-model="form.carryover" data-testid="policy-carryover" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+        </div>
+        <div class="mt-4 flex flex-wrap gap-6 text-sm">
+          <label class="flex items-center gap-2"><input v-model="form.paid" type="checkbox" data-testid="policy-paid" /> {{ t('timeOffPaid') }}</label>
+          <label class="flex items-center gap-2"><input v-model="form.is_default" type="checkbox" data-testid="policy-default" /> {{ t('timeOffDefault') }}</label>
+          <label class="flex items-center gap-2"><input v-model="form.is_active" type="checkbox" data-testid="policy-active" /> {{ t('payrollActive') }}</label>
+        </div>
+        <div class="mt-4 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" :disabled="busy" data-testid="policy-save" @click="save">{{ t('save') }}</button>
+          <button type="button" class="ui-button ui-button-outline" @click="showForm = false; void lock.release()">{{ t('cancel') }}</button>
+        </div>
       </div>
-      <div class="mt-4 flex flex-wrap gap-6 text-sm">
-        <label class="flex items-center gap-2"><input v-model="form.paid" type="checkbox" data-testid="policy-paid" /> {{ t('timeOffPaid') }}</label>
-        <label class="flex items-center gap-2"><input v-model="form.is_default" type="checkbox" data-testid="policy-default" /> {{ t('timeOffDefault') }}</label>
-        <label class="flex items-center gap-2"><input v-model="form.is_active" type="checkbox" data-testid="policy-active" /> {{ t('payrollActive') }}</label>
-      </div>
-      <div class="mt-4 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy" data-testid="policy-save" @click="save">{{ t('save') }}</button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="showForm = false; void lock.release()">{{ t('cancel') }}</button>
-      </div>
-    </div>
+    </UiModal>
 
-    <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+    <div class="mt-6 ui-card overflow-x-auto">
+      <table class="ui-table">
         <thead class="bg-muted text-left">
           <tr>
             <th class="px-4 py-2">{{ t('timeOffPolicyName') }}</th>
@@ -277,8 +279,8 @@ void load()
           <tr v-else-if="policies.length === 0"><td colspan="5" class="px-4 py-6 text-center text-muted-foreground">{{ t('timeOffPoliciesEmpty') }}</td></tr>
           <tr v-for="policy in policies" :key="policy.id" :class="policy.is_active ? '' : 'opacity-50'" data-testid="policy-row">
             <td class="px-4 py-2 font-medium">{{ policy.name }} <span class="text-xs text-muted-foreground">{{ policy.code }}</span></td>
-            <td class="px-4 py-2">{{ policy.category }}</td>
-            <td class="px-4 py-2">{{ policy.accrual_method }}</td>
+            <td class="px-4 py-2">{{ categories.find(([value]) => value === policy.category)?.[1] ?? 'Other' }}</td>
+            <td class="px-4 py-2">{{ accrualMethods.find(([value]) => value === policy.accrual_method)?.[1] ?? 'Manual' }}</td>
             <td class="px-4 py-2">{{ policy.paid ? t('yes') : t('no') }}</td>
             <td class="px-4 py-2 text-right"><button type="button" class="text-sm underline" data-testid="policy-edit" @click="openEdit(policy)">{{ t('edit') }}</button></td>
           </tr>

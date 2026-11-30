@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -159,7 +160,7 @@ describe('ExpensesView', () => {
     const wrapper = await mountAt('/acme/expenses/create', fake.api)
     await wrapper.get('[data-testid="expense-new-payee-start"]').trigger('click')
     await wrapper.get('[data-testid="expense-new-payee"]').setValue('One-off Payee')
-    await wrapper.get('[data-testid="line-account"]').setValue('20')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), '20')
     await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
     await wrapper.get('[data-testid="save-draft"]').trigger('click')
     await flushPromises()
@@ -177,12 +178,12 @@ describe('ExpensesView', () => {
     await wrapper.get('[data-testid="expense-reference"]').setValue('E-1')
     await wrapper.get('[data-testid="expense-payee-name"]').setValue('Cafe')
     await wrapper.get('[data-testid="expense-memo"]').setValue('lunch')
-    await wrapper.get('[data-testid="line-account"]').setValue('20')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), '20')
     await wrapper.get('[data-testid="line-description"]').setValue('Meals')
     await wrapper.get('[data-testid="line-amount"]').setValue('100.00')
-    await wrapper.get('[data-testid="line-tax"]').setValue('1')
+    await chooseCombo(wrapper.get('[data-testid="line-tax"]'), '1')
     await wrapper.get('[data-testid="line-tax-override"]').setValue('0.00')
-    await wrapper.get('[data-testid="line-secondary-tax"]').setValue('2')
+    await chooseCombo(wrapper.get('[data-testid="line-secondary-tax"]'), '2')
     expect(wrapper.get('[data-testid="expense-total"]').text()).toBe('107.00')
     expect(wrapper.get('[data-testid="expense-tax-row"]').text()).toContain('7.00')
 
@@ -221,7 +222,7 @@ describe('ExpensesView', () => {
       .mockResolvedValueOnce(expense({ status: 'posted' }))
     const wrapper = await mountAt('/acme/expenses/create', fake.api)
     await wrapper.get('[data-testid="expense-payee-name"]').setValue('Cafe')
-    await wrapper.get('[data-testid="line-account"]').setValue('20')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), '20')
     await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
     await wrapper.get('[data-testid="expense-form"]').trigger('submit')
     await flushPromises()
@@ -281,10 +282,10 @@ describe('ExpensesView', () => {
     fake.postExpense.mockResolvedValue(posted)
     fake.getExpense.mockResolvedValue(posted)
     const wrapper = await mountAt('/acme/expenses/create', fake.api)
-    await wrapper.get('[data-testid="expense-account"]').setValue('8')
+    await chooseCombo(wrapper.get('[data-testid="expense-account"]'), '8')
     await wrapper.get('[data-testid="expense-fx-rate"]').setValue('1.35')
     await wrapper.get('[data-testid="expense-payee-name"]').setValue('Cafe')
-    await wrapper.get('[data-testid="line-account"]').setValue('20')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), '20')
     await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
     await wrapper.get('[data-testid="expense-form"]').trigger('submit')
     await flushPromises()

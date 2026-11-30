@@ -25,6 +25,7 @@ async function open(component: Component, path: string, name: string, reply: (ur
   }))
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: `/:company${path.replace(/\d+/, ':id')}`, component, name },
+    ...(name === 'inventory' ? [{ path: '/:company/inventory/adjustments', component, name: 'inventory-adjustments' }] : []),
     { path: '/:rest(.*)*', component: { template: '<i />' }, name: 'staff-home' },
   ] })
   await router.push(`/acme${path}`)
@@ -33,7 +34,7 @@ async function open(component: Component, path: string, name: string, reply: (ur
     stubs: { AppShell: { template: '<main><slot /></main>' }, RouterLink: { template: '<a><slot /></a>' }, AttachmentsPanel: true, DocumentPrintButton: true },
   } })
   for (let i = 0; i < 4; i++) await flushPromises()
-  return { wrapper, calls }
+  return { wrapper, calls, router }
 }
 
 const stock = (id: number, extra = {}) => ({
@@ -42,13 +43,13 @@ const stock = (id: number, extra = {}) => ({
 })
 
 it('shows the server’s page of tracked stock, with search, low stock and paging', async () => {
-  const { wrapper, calls } = await open(InventoryView, '/inventory', 'inventory', (url) => {
+  const { wrapper, calls, router } = await open(InventoryView, '/inventory', 'inventory', (url) => {
     const page = Number(url.searchParams.get('page'))
     if (url.pathname.endsWith('/items')) return page
       ? { items: [stock(page, { low_stock: true })], meta: { page, per_page: 25, total: 30, total_pages: 2 }, total_value_cents: 777700 }
       : { items: [stock(1), stock(90, { track_inventory: false })], next_after: null }
     if (url.pathname.endsWith('/stock-adjustments')) return {
-      items: [{ id: page, adjustment_no: `ADJ-${page}`, adjustment_date: '2026-05-01', reason: 'recount', status: 'draft', lines: [] }], meta: { page, per_page: 25, total: 30, total_pages: 2 },
+      items: [{ id: page, adjustment_no: `ADJ-${page}`, adjustment_date: '2026-05-01', reason: 'recount', line_count: 3, status: 'draft', lines: [] }], meta: { page, per_page: 25, total: 30, total_pages: 2 },
     }
     if (url.pathname.endsWith('/inventory-valuation')) return { items: [], total_valuation_cents: 0, ledger_inventory_balance_cents: 0, difference_cents: 0, costing_method: 'fifo', as_of: '2026-05-04' }
     return undefined
@@ -76,8 +77,11 @@ it('shows the server’s page of tracked stock, with search, low stock and pagin
   await settle()
   expect(last('/items')).toBe('/items?page=1&q=bolt&low=1')
 
-  await wrapper.findAll('[role="tab"]')[1].trigger('click')
+  await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
   await settle()
+  expect(router.currentRoute.value.path).toBe('/acme/inventory/adjustments')
+  expect(wrapper.get('h1').text()).toBe(en.inventoryAdjustmentsHeading)
+  expect(wrapper.get('[data-testid="adjustment-row-1"]').findAll('td')[3].text()).toBe('3')
   await pager(en.inventoryAdjustmentsHeading)[1].trigger('click')
   await settle()
   expect(last('/stock-adjustments')).toBe('/stock-adjustments?page=2')
@@ -85,6 +89,9 @@ it('shows the server’s page of tracked stock, with search, low stock and pagin
   await wrapper.get(`input[aria-label="${en.inventoryAdjustmentSearch}"]`).element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
   await settle()
   expect(last('/stock-adjustments')).toBe('/stock-adjustments?page=1&q=damage')
+  await router.push('/acme/inventory')
+  await settle()
+  expect(wrapper.get('h1').text()).toBe(en.inventoryTitle)
   wrapper.unmount()
 })
 

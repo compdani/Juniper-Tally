@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
 import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -426,7 +427,7 @@ onMounted(load)
 <template>
   <AppShell>
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-    <h1 class="mt-1 text-2xl font-semibold">{{ t('reviewTitle') }}</h1>
+    <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('reviewTitle') }}</h1>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('reviewIntro') }}</p>
 
     <div class="mt-4 space-y-3">
@@ -449,9 +450,9 @@ onMounted(load)
       </label>
     </div>
 
-    <section v-if="pairs.length && !showExcluded" class="mt-6 rounded-lg border border-border p-4" data-testid="review-transfer-pairs">
+    <section v-if="pairs.length && !showExcluded" class="ui-card mt-6 p-4" data-testid="review-transfer-pairs">
       <h2 class="text-lg font-semibold">{{ t('reviewTransferPairs') }}</h2>
-      <table class="mt-3 w-full text-left text-sm">
+      <table class="ui-table mt-3">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2">{{ t('reviewAccount') }}</th>
@@ -462,10 +463,10 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="pair in pairs" :key="`${pair.out_id}-${pair.in_id}`" class="border-t border-border">
-            <td class="px-3 py-2">{{ pair.out_account_name }} → {{ pair.in_account_name }}</td>
-            <td class="px-3 py-2">{{ pair.txn_date }}</td>
-            <td class="px-3 py-2 text-right font-mono">{{ formatCents(pair.amount_cents) }}</td>
-            <td class="px-3 py-2 text-right">
+            <td class="px-3 py-2 wrap-anywhere">{{ pair.out_account_name }} → {{ pair.in_account_name }}</td>
+            <td class="px-3 py-2 wrap-anywhere">{{ pair.txn_date }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(pair.amount_cents) }}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
               <button type="button" class="text-sm underline" :data-testid="`record-transfer-${pair.out_id}`" @click="recordTransfer(pair)">
                 {{ t('reviewRecordTransfer') }}
               </button>
@@ -475,52 +476,56 @@ onMounted(load)
       </table>
     </section>
 
-    <section v-if="splitLine" class="mt-6 rounded-lg border border-border p-4" data-testid="review-split-panel">
-      <h2 class="text-lg font-semibold">{{ t('reviewSplitTitle') }} · {{ splitLine.description }}</h2>
-      <div v-for="(row, index) in splitRows" :key="index" class="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
-        <select v-model.number="row.account_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-account-${index}`">
-          <option :value="null">{{ t('reviewCategory') }}</option>
-          <option v-for="category in usableCategories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
-        </select>
-        <input v-model="row.amount" class="rounded-md border border-border bg-card px-2 py-1 text-right font-mono" inputmode="decimal" />
-        <select v-if="splitLine.amount_cents < 0" v-model.number="row.tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-tax-${index}`">
-          <option :value="null">—</option>
-          <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.name }}</option>
-        </select>
-        <select v-if="splitLine.amount_cents < 0" v-model.number="row.secondary_tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-secondary-tax-${index}`">
-          <option :value="null">—</option>
-          <option v-for="code in taxCodes.filter((entry) => entry.id !== row.tax_code_id)" :key="code.id" :value="code.id">{{ code.name }}</option>
-        </select>
-        <button type="button" class="text-sm underline" @click="removeSplitRow(index)">{{ t('reviewRemove') }}</button>
-      </div>
-      <p class="mt-2 text-sm text-muted-foreground">{{ t('reviewSplitTarget') }}: {{ formatCents(Math.abs(splitLine.amount_cents)) }}</p>
-      <div class="mt-3 flex gap-2">
-        <button type="button" class="text-sm underline" @click="addSplitRow">{{ t('reviewAddLine') }}</button>
-        <button type="button" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground" data-testid="review-split-save" @click="saveSplit">{{ t('reviewSplitSave') }}</button>
-        <button type="button" class="text-sm underline" @click="splitLine = null">{{ t('billPaymentsCancel') }}</button>
-      </div>
-    </section>
+    <UiModal v-if="splitLine" open :label="t('reviewSplitTitle')" class="max-w-[760px]" @close="splitLine = null">
+      <section class="p-4" data-testid="review-split-panel">
+        <h2 class="text-lg font-semibold">{{ t('reviewSplitTitle') }} · {{ splitLine.description }}</h2>
+        <div v-for="(row, index) in splitRows" :key="index" class="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+          <select v-model.number="row.account_id" class="rounded-md border border-border px-2 py-1" :data-testid="`review-split-account-${index}`">
+            <option :value="null">{{ t('reviewCategory') }}</option>
+            <option v-for="category in usableCategories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
+          </select>
+          <input v-model="row.amount" class="rounded-md border border-border bg-card px-2 py-1 text-right font-mono" inputmode="decimal" />
+          <select v-if="splitLine.amount_cents < 0" v-model.number="row.tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-tax-${index}`">
+            <option :value="null">—</option>
+            <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.name }}</option>
+          </select>
+          <select v-if="splitLine.amount_cents < 0" v-model.number="row.secondary_tax_code_id" class="rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-split-secondary-tax-${index}`">
+            <option :value="null">—</option>
+            <option v-for="code in taxCodes.filter((entry) => entry.id !== row.tax_code_id)" :key="code.id" :value="code.id">{{ code.name }}</option>
+          </select>
+          <button type="button" class="text-sm underline" @click="removeSplitRow(index)">{{ t('reviewRemove') }}</button>
+        </div>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('reviewSplitTarget') }}: {{ formatCents(Math.abs(splitLine.amount_cents)) }}</p>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="text-sm underline" @click="addSplitRow">{{ t('reviewAddLine') }}</button>
+          <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="review-split-save" @click="saveSplit">{{ t('reviewSplitSave') }}</button>
+          <button type="button" class="text-sm underline" @click="splitLine = null">{{ t('billPaymentsCancel') }}</button>
+        </div>
+      </section>
+    </UiModal>
 
-    <section v-if="payBillsLine" class="mt-6 rounded-lg border border-border p-4" data-testid="review-pay-bills-panel">
-      <h2 class="text-lg font-semibold">{{ t('reviewPayBillsTitle') }} · {{ payBillsLine.description }}</h2>
-      <table class="mt-3 w-full text-left text-sm">
-        <thead class="bg-muted"><tr><th class="px-2 py-1">{{ t('billPaymentsNumber') }}</th><th class="px-2 py-1 text-right">{{ t('reviewBalance') }}</th><th class="px-2 py-1 text-right">{{ t('reviewApply') }}</th></tr></thead>
-        <tbody>
-          <tr v-for="row in payBillsRows" :key="row.bill_id" class="border-t border-border">
-            <td class="px-2 py-1 font-mono">{{ row.bill_no }}</td>
-            <td class="px-2 py-1 text-right font-mono">{{ formatCents(row.balance_cents) }}</td>
-            <td class="px-2 py-1 text-right"><input v-model="row.apply" class="w-24 rounded-md border border-border bg-card px-2 py-1 text-right font-mono" inputmode="decimal" /></td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="mt-2 text-sm text-muted-foreground">{{ t('reviewApplyTotal') }}: {{ formatCents(payBillsTotal()) }} / {{ formatCents(payBillsTarget) }}</p>
-      <div class="mt-3 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground" data-testid="review-pay-bills-save" @click="savePayBills">{{ t('reviewPayBillsSave') }}</button>
-        <button type="button" class="text-sm underline" @click="payBillsLine = null">{{ t('billPaymentsCancel') }}</button>
-      </div>
-    </section>
+    <UiModal v-if="payBillsLine" open :label="t('reviewPayBillsTitle')" class="max-w-[680px]" @close="payBillsLine = null">
+      <section class="p-4" data-testid="review-pay-bills-panel">
+        <h2 class="text-lg font-semibold">{{ t('reviewPayBillsTitle') }} · {{ payBillsLine.description }}</h2>
+        <table class="ui-table mt-3">
+          <thead class="bg-muted"><tr><th class="px-2 py-1">{{ t('billPaymentsNumber') }}</th><th class="px-2 py-1 text-right">{{ t('reviewBalance') }}</th><th class="px-2 py-1 text-right">{{ t('reviewApply') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="row in payBillsRows" :key="row.bill_id" class="border-t border-border">
+              <td class="px-2 py-1 font-mono wrap-anywhere">{{ row.bill_no }}</td>
+              <td class="px-2 py-1 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(row.balance_cents) }}</td>
+              <td class="px-2 py-1 text-right whitespace-nowrap tabular-nums"><input v-model="row.apply" class="w-24 rounded-md border border-border px-2 py-1 text-right font-mono" inputmode="decimal" /></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('reviewApplyTotal') }}: {{ formatCents(payBillsTotal()) }} / {{ formatCents(payBillsTarget) }}</p>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="review-pay-bills-save" @click="savePayBills">{{ t('reviewPayBillsSave') }}</button>
+          <button type="button" class="text-sm underline" @click="payBillsLine = null">{{ t('billPaymentsCancel') }}</button>
+        </div>
+      </section>
+    </UiModal>
 
-    <section class="mt-4 flex flex-wrap items-end gap-2 rounded-lg border border-border p-3" data-testid="review-bulk">
+    <section class="ui-card mt-4 flex flex-wrap items-end gap-2 p-3" data-testid="review-bulk">
       <button type="button" class="text-sm underline" @click="selectAll">{{ t('reviewSelectAll') }}</button>
       <button type="button" class="text-sm underline" @click="clearSelected">{{ t('reviewClear') }}</button>
       <span class="text-sm text-muted-foreground">{{ t('reviewSelected', { count: selected.length }) }}</span>
@@ -532,14 +537,14 @@ onMounted(load)
         <option :value="null">—</option>
         <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
       </select>
-      <button type="button" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground" :disabled="!bulkCategory || !selected.length" data-testid="review-bulk-categorize" @click="bulkCategorize">{{ t('reviewCategorize') }}</button>
+      <button type="button" class="ui-button ui-button-primary ui-button-sm" :disabled="!bulkCategory || !selected.length" data-testid="review-bulk-categorize" @click="bulkCategorize">{{ t('reviewCategorize') }}</button>
       <button type="button" class="text-sm underline" :disabled="!selected.length" @click="bulkExcluded(true)">{{ t('reviewExclude') }}</button>
       <button type="button" class="text-sm underline" :disabled="!selected.length" @click="bulkExcluded(false)">{{ t('reviewInclude') }}</button>
     </section>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
-    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border" data-testid="review-table">
-      <table class="w-full text-left text-sm">
+    <div v-else class="ui-card mt-6 overflow-x-auto min-w-0" data-testid="review-table">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2"></th>
@@ -555,15 +560,15 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-if="!lines.length">
-            <td colspan="9" class="px-3 py-6 text-center text-muted-foreground">{{ t('reviewEmpty') }}</td>
+            <td colspan="9" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('reviewEmpty') }}</td>
           </tr>
           <tr v-for="line in lines" :key="line.id" class="border-t border-border" :data-testid="`review-line-${line.id}`">
-            <td class="px-3 py-2"><input type="checkbox" :checked="selected.includes(line.id)" :data-testid="`review-select-${line.id}`" @change="toggleSelected(line.id)" /></td>
+            <td class="px-3 py-2 wrap-anywhere"><input type="checkbox" :checked="selected.includes(line.id)" :data-testid="`review-select-${line.id}`" @change="toggleSelected(line.id)" /></td>
             <td class="px-3 py-2 whitespace-nowrap">{{ line.txn_date }}</td>
-            <td class="px-3 py-2">{{ line.account_code }} — {{ line.account_name }}</td>
-            <td class="px-3 py-2">{{ line.description }}</td>
-            <td class="px-3 py-2 text-right font-mono">{{ formatCents(line.amount_cents) }}</td>
-            <td class="px-3 py-2">
+            <td class="px-3 py-2 wrap-anywhere">{{ line.account_code }} — {{ line.account_name }}</td>
+            <td class="px-3 py-2 wrap-anywhere">{{ line.description }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
+            <td class="px-3 py-2 wrap-anywhere">
               <select v-model.number="draft(line).account" class="w-52 rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-category-${line.id}`">
                 <option :value="null">{{ t('reviewCategory') }}</option>
                 <option v-for="category in usableCategories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
@@ -606,13 +611,13 @@ onMounted(load)
                 </option>
               </select>
             </td>
-            <td class="px-3 py-2">
+            <td class="px-3 py-2 wrap-anywhere">
               <select v-model.number="draft(line).contact" @change="changeContact(line)" class="w-44 rounded-md border border-border bg-card px-2 py-1">
                 <option :value="null">—</option>
                 <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
               </select>
             </td>
-            <td class="px-3 py-2">
+            <td class="px-3 py-2 wrap-anywhere">
               {{ statusLabel(line.match_status) }}
               <span v-if="line.covered_rule_name" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs" :data-testid="`review-rule-badge-${line.id}`">{{ t('reviewRuleCovered', { name: line.covered_rule_name }) }}</span>
               <div
@@ -623,7 +628,7 @@ onMounted(load)
                 {{ line.match_reason }}
               </div>
             </td>
-            <td class="px-3 py-2 text-right">
+            <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
               <button v-if="line.match_status !== 'ignored'" type="button" class="text-sm underline" :data-testid="`add-line-${line.id}`" @click="add(line)">
                 {{ t('reviewAdd') }}
               </button>

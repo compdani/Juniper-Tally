@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
+import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
+import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { formReferenceOptions } from '@/reference/api'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -56,11 +61,13 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const me = computed(() => cachedMe('staff'))
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+const company = computed(() => {
+  const me = cachedMe('staff')
+  return me ? companyBySlug(me, slug.value) : undefined
+})
 const companyFeatures = useCompanyFeatures(slug)
 void companyFeatures.load()
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const mode = computed(() => {
   switch (route.name) {
     case 'expenses-create':
@@ -262,7 +269,7 @@ function statusLabel(status: string): string {
     case 'void':
       return t('expensesStatusVoid')
     default:
-      return status
+      return '—'
   }
 }
 
@@ -389,9 +396,9 @@ function onSelectId(event: Event): number | null {
   return raw ? Number(raw) : null
 }
 
-function onPaymentAccountChange(event: Event): void {
+function onPaymentAccountChange(id: number | null): void {
   const previousCurrency = paymentCurrency.value
-  paymentAccountId.value = onSelectId(event)
+  paymentAccountId.value = id
   if (paymentCurrency.value !== previousCurrency) {
     fxRate.value = ''
   }
@@ -404,30 +411,15 @@ function lineAccountFits(currencyCode: string): boolean {
 
 const selectedPayee = computed(() => options.value.payees.find((payee) => payee.id === payeeContactId.value))
 
-function onPayeeChange(event: Event): void {
-  const raw = (event.target as HTMLSelectElement).value
-  if (!raw) {
-    payeeContactId.value = null
-    payeeName.value = ''
-    return
-  }
-  const id = Number(raw)
+function onPayeeChange(id: number | null): void {
   payeeContactId.value = id
   const payee = options.value.payees.find((item) => item.id === id)
-  if (payee) {
-    payeeName.value = payee.name
-    if (!memo.value && payee.account_no) memo.value = payee.account_no
-  }
+  payeeName.value = payee?.name ?? ''
+  if (!memo.value && payee?.account_no) memo.value = payee.account_no
 }
 
-function setLineAccount(line: ExpenseLineForm, event: Event): void {
-  const raw = (event.target as HTMLSelectElement).value
-  line.accountId = raw ? Number(raw) : null
-}
-
-function setLineTax(line: ExpenseLineForm, field: 'taxCodeId' | 'secondaryTaxCodeId', event: Event): void {
-  const raw = (event.target as HTMLSelectElement).value
-  line[field] = raw ? Number(raw) : null
+function setLineTax(line: ExpenseLineForm, field: 'taxCodeId' | 'secondaryTaxCodeId', id: number | null): void {
+  line[field] = id
   if (line.taxCodeId !== null && line.taxCodeId === line.secondaryTaxCodeId) {
     line.secondaryTaxCodeId = null
     line.secondaryTaxOverride = ''
@@ -992,10 +984,10 @@ onBeforeUnmount(() => {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
           <template v-if="mode === 'create'">{{ t('expensesNewTitle') }}</template>
           <template v-else-if="mode === 'edit'">{{ t('expensesEditTitle') }}</template>
           <template v-else-if="mode === 'show'">
@@ -1003,7 +995,7 @@ onBeforeUnmount(() => {
           </template>
           <template v-else>{{ t('expensesTitle') }}</template>
         </h1>
-        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('expensesIntro') }}</p>
+        <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">{{ t('expensesIntro') }}</p>
         <p v-else-if="mode === 'show' && detail" class="mt-2 text-sm text-muted-foreground">
           {{ detail.payee_name }}
           · {{ detail.expense_date }}
@@ -1016,9 +1008,10 @@ onBeforeUnmount(() => {
       <RouterLink
         v-if="mode === 'list'"
         :to="`/${slug}/expenses/create`"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="new-expense"
       >
+        <UiIcon name="plus" />
         {{ t('expensesNew') }}
       </RouterLink>
       <RouterLink
@@ -1050,52 +1043,52 @@ onBeforeUnmount(() => {
         <input
           v-model="search"
           data-testid="expense-search"
-          class="w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field px-3 py-2"
           type="search"
           :placeholder="t('expensesSearch')"
         />
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         <span class="sr-only">{{ t('expensesColStatus') }}</span>
-        <select v-model="statusFilter" data-testid="expense-status-filter" class="rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="statusFilter" data-testid="expense-status-filter" class="ui-field max-w-full sm:w-auto">
           <option value="">{{ t('expensesAllStatuses') }}</option>
           <option value="draft">{{ t('expensesStatusDraft') }}</option>
           <option value="posted">{{ t('expensesStatusPosted') }}</option>
           <option value="void">{{ t('expensesStatusVoid') }}</option>
         </select>
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         <span class="sr-only">{{ t('expensesPaymentMethod') }}</span>
-        <select v-model="methodFilter" data-testid="expense-method-filter" class="rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="methodFilter" data-testid="expense-method-filter" class="ui-field max-w-full sm:w-auto">
           <option value="">{{ t('expensesAllMethods') }}</option>
           <option v-for="method in options.payment_methods" :key="method.id" :value="String(method.id)">
             {{ namedLabel(method.id, options.payment_methods) }}
           </option>
         </select>
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         <span class="sr-only">{{ t('expensesPaidFrom') }}</span>
-        <select v-model="accountFilter" data-testid="expense-account-filter" class="rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="accountFilter" data-testid="expense-account-filter" class="ui-field max-w-full sm:w-auto">
           <option value="">{{ t('expensesAllAccounts') }}</option>
           <option v-for="account in options.payment_accounts" :key="account.id" :value="String(account.id)">
             {{ optionText(account.code, account.name, account.active) }}
           </option>
         </select>
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         <span class="sr-only">{{ t('expensesColPayee') }}</span>
-        <select v-model="payeeFilter" data-testid="expense-payee-filter" class="rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="payeeFilter" data-testid="expense-payee-filter" class="ui-field max-w-full sm:w-auto">
           <option value="">{{ t('expensesAllPayees') }}</option>
           <option v-for="payee in options.payees" :key="payee.id" :value="String(payee.id)">
             {{ namedLabel(payee.id, options.payees) }}
           </option>
         </select>
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         {{ t('expensesFromDate') }}
         <input v-model="fromDate" data-testid="expense-from" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
       </label>
-      <label class="block text-sm">
+      <label class="block min-w-0 max-w-full text-sm">
         {{ t('expensesToDate') }}
         <input v-model="toDate" data-testid="expense-to" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
       </label>
@@ -1130,8 +1123,8 @@ onBeforeUnmount(() => {
           </div>
         </RouterLink>
       </div>
-      <div v-if="items.length" class="hidden overflow-x-auto rounded-lg border border-border lg:block">
-        <table class="w-full text-sm" data-testid="expense-table">
+      <div v-if="items.length" class="hidden ui-card overflow-x-auto lg:block">
+        <table class="ui-table" data-testid="expense-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left font-medium">{{ t('expensesColDate') }}</th>
@@ -1152,7 +1145,7 @@ onBeforeUnmount(() => {
               <td class="px-4 py-2">{{ expense.payee_name }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ accountLabel(expense.payment_account_id, options.payment_accounts) }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ expense.payment_method_id ? namedLabel(expense.payment_method_id, options.payment_methods) : t('expensesNoMethod') }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ money(expense.amount_cents) }} {{ expense.currency_code || homeCurrency }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ money(expense.amount_cents) }} {{ expense.currency_code || homeCurrency }}</td>
               <td class="px-4 py-2">
                 <span class="rounded-full px-2 py-0.5 text-xs" :data-testid="`expense-status-${expense.id}`" :class="statusClass(expense.status)">
                   {{ statusLabel(expense.status) }}
@@ -1180,7 +1173,7 @@ onBeforeUnmount(() => {
     >
       <p>{{ lockMessage }}</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="expense-lock-reload" @click="load">
+        <button type="button" class="ui-button ui-button-outline" data-testid="expense-lock-reload" @click="load">
           {{ t('expensesLockReload') }}
         </button>
         <button
@@ -1195,7 +1188,7 @@ onBeforeUnmount(() => {
         <RouterLink
           v-if="detail"
           :to="`/${slug}/expenses/${detail.id}`"
-          class="rounded-md border border-border px-4 py-2 text-sm"
+          class="ui-button ui-button-outline"
           data-testid="expense-lock-view"
         >
           {{ t('expensesLockView') }}
@@ -1224,23 +1217,19 @@ onBeforeUnmount(() => {
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label class="block text-sm font-medium">
           {{ t('expensesPaidFrom') }}
-          <select
-            :value="paymentAccountId ?? ''"
+          <UiAccountCombo
+            :model-value="paymentAccountId"
             data-testid="expense-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal"
-            required
-            @change="onPaymentAccountChange"
-          >
-            <option value="">{{ t('expensesSelect') }}</option>
-            <option v-for="account in options.payment_accounts" :key="account.id" :value="account.id">
-              {{ optionText(account.code, account.name, account.active) }}
-            </option>
-          </select>
+            :aria-label="t('expensesPaidFrom')"
+            :placeholder="t('expensesSelect')"
+            :options="options.payment_accounts.map((option) => ({ id: option.id, label: optionText(option.code, option.name, option.active) }))"
+            @update:model-value="onPaymentAccountChange"
+          />
           <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesPaidFromHint') }}</span>
         </label>
         <label v-if="foreignPayment" class="block text-sm font-medium">
           {{ t('expensesFXRate') }}
-          <input v-model="fxRate" data-testid="expense-fx-rate" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" inputmode="decimal" maxlength="20" autocomplete="off" />
+          <input v-model="fxRate" data-testid="expense-fx-rate" class="mt-1 ui-field px-3 py-2 font-normal" type="text" inputmode="decimal" maxlength="20" autocomplete="off" />
           <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesFXRateHint') }}</span>
         </label>
         <label class="block text-sm font-medium">
@@ -1248,7 +1237,7 @@ onBeforeUnmount(() => {
           <select
             :value="paymentMethodId ?? ''"
             data-testid="expense-method"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal"
+            class="mt-1 ui-field px-3 py-2 font-normal"
             @change="paymentMethodId = onSelectId($event)"
           >
             <option value="">{{ t('expensesNone') }}</option>
@@ -1259,27 +1248,26 @@ onBeforeUnmount(() => {
         </label>
         <label class="block text-sm font-medium">
           {{ t('expensesDate') }}
-          <input v-model="expenseDate" data-testid="expense-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="date" required />
+          <input v-model="expenseDate" data-testid="expense-date" class="mt-1 ui-field px-3 py-2 font-normal" type="date" required />
         </label>
         <label class="block text-sm font-medium">
           {{ t('expensesReference') }}
-          <input v-model="reference" data-testid="expense-reference" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" maxlength="120" autocomplete="off" />
+          <input v-model="reference" data-testid="expense-reference" class="mt-1 ui-field px-3 py-2 font-normal" type="text" maxlength="120" autocomplete="off" />
           <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesReferenceHint') }}</span>
         </label>
         <div class="md:col-span-2 grid gap-4 md:grid-cols-2">
           <label class="block text-sm font-medium">
             {{ t('expensesPaidTo') }}
-            <select
-              :value="payeeContactId ?? ''"
+            <UiContactCombo
+              :model-value="payeeContactId"
               data-testid="expense-payee"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal"
-              @change="onPayeeChange"
-            >
-              <option value="">{{ t('expensesPayeeNameOnly') }}</option>
-              <option v-for="payee in options.payees" :key="payee.id" :value="payee.id">
-                {{ namedLabel(payee.id, options.payees) }}
-              </option>
-            </select>
+              :aria-label="t('expensesPaidTo')"
+              :placeholder="t('expensesPayeeNameOnly')"
+              :options="options.payees.map((option) => ({ id: option.id, label: namedLabel(option.id, options.payees) }))"
+              @update:model-value="onPayeeChange"
+              allow-create
+              @create="newPayeeName = $event"
+            />
               <PayeeBadges :payee="selectedPayee" />
           </label>
           <NewContactField v-model="newPayeeName" :selected="payeeContactId" label="Add an Other name" testid="expense-new-payee" :placeholder="t('newPayeePlaceholder')" >
@@ -1287,19 +1275,19 @@ onBeforeUnmount(() => {
             </NewContactField>
           <label class="block text-sm font-medium">
             {{ t('expensesPayeeName') }}
-            <input v-model="payeeName" data-testid="expense-payee-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" :required="!newPayeeName.trim()" maxlength="255" autocomplete="off" />
+            <input v-model="payeeName" data-testid="expense-payee-name" class="mt-1 ui-field px-3 py-2 font-normal" type="text" :required="!newPayeeName.trim()" maxlength="255" autocomplete="off" />
             <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesPayeeRequired') }}</span>
           </label>
         </div>
       </div>
       <label class="block text-sm font-medium">
         {{ t('expensesMemo') }}
-        <input v-model="memo" data-testid="expense-memo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" autocomplete="off" />
+        <input v-model="memo" data-testid="expense-memo" class="mt-1 ui-field px-3 py-2 font-normal" type="text" autocomplete="off" />
       </label>
 
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
-          <thead class="bg-muted">
+      <div class="ui-card">
+        <table class="ui-table">
+          <thead class="hidden bg-muted lg:table-header-group">
             <tr>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineDescription') }}</th>
@@ -1311,61 +1299,54 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="(line, index) in lines" :key="line.key" data-testid="expense-line">
-              <td class="px-2 py-2 align-top">
-                <select
-                  :value="line.accountId ?? ''"
+            <tr class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0" v-for="(line, index) in lines" :key="line.key" data-testid="expense-line">
+              <td class="block lg:table-cell px-2 py-2 align-top">
+                <UiAccountCombo
+                  :model-value="line.accountId"
                   data-testid="line-account"
-                  class="w-full min-w-40 rounded-md border border-border bg-card px-2 py-2"
-                  @change="setLineAccount(line, $event)"
-                >
-                  <option value="">{{ t('expensesSelect') }}</option>
-                  <option v-for="account in options.line_accounts" :key="account.id" :value="account.id" :disabled="!lineAccountFits(account.currency_code)">
-                    {{ optionText(account.code, account.name, account.active) }}
-                  </option>
-                </select>
+                  :aria-label="t('documentLineAccount')"
+                  :placeholder="t('expensesSelect')"
+                  :options="options.line_accounts.filter((option) => lineAccountFits(option.currency_code)).map((option) => ({ id: option.id, label: optionText(option.code, option.name, option.active) }))"
+                  @update:model-value="line.accountId = $event"
+                />
               </td>
-              <td class="px-2 py-2 align-top">
-                <input v-model="line.description" data-testid="line-description" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-2" type="text" />
+              <td class="block lg:table-cell px-2 py-2 align-top">
+                <input v-model="line.description" data-testid="line-description" :aria-label="t('documentLineDescription')" :placeholder="t('documentLineDescription')" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2" type="text" />
               </td>
-              <td class="px-2 py-2 align-top">
-                <input v-model="line.amount" data-testid="line-amount" class="w-28 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
+              <td class="block lg:table-cell px-2 py-2 align-top">
+                <input v-model="line.amount" data-testid="line-amount" :aria-label="t('expensesColAmount')" placeholder="0.00" class="w-full lg:w-24 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
               </td>
-              <td class="px-2 py-2 align-top">
-                <select
-                  :value="line.taxCodeId ?? ''"
+              <td class="block lg:table-cell px-2 py-2 align-top">
+                <UiTaxCombo
+                  :model-value="line.taxCodeId"
                   data-testid="line-tax"
-                  class="w-full min-w-36 rounded-md border border-border bg-card px-2 py-2"
-                  @change="setLineTax(line, 'taxCodeId', $event)"
-                >
-                  <option value="">{{ t('expensesNone') }}</option>
-                  <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ taxOptionText(code) }}</option>
-                </select>
+                  :aria-label="t('documentLineTax')"
+                  :placeholder="t('expensesNone')"
+                  :options="options.tax_codes.map((option) => ({ id: option.id, label: taxOptionText(option) }))"
+                  @update:model-value="setLineTax(line, 'taxCodeId', $event)"
+                />
                 <input
                   v-model="line.taxOverride"
                   data-testid="line-tax-override"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono"
+                  class="mt-1 ui-field px-2 py-2 text-right font-mono"
                   type="text"
                   inputmode="decimal"
                   :placeholder="t('expensesTaxOverride')"
                   :aria-label="t('expensesTaxOverride')"
                   :disabled="line.taxCodeId === null"
                 />
-                <select
-                  :value="line.secondaryTaxCodeId ?? ''"
+                <UiTaxCombo
+                  :model-value="line.secondaryTaxCodeId"
                   data-testid="line-secondary-tax"
-                  class="mt-1 w-full min-w-36 rounded-md border border-border bg-card px-2 py-2"
-                  @change="setLineTax(line, 'secondaryTaxCodeId', $event)"
-                >
-                  <option value="">{{ t('expensesSecondaryTax') }}</option>
-                  <option v-for="code in options.tax_codes" :key="`s-${code.id}`" :value="code.id" :disabled="code.id === line.taxCodeId">
-                    {{ taxOptionText(code) }}
-                  </option>
-                </select>
+                  :aria-label="t('documentLineSecondTax')"
+                  :placeholder="t('expensesSecondaryTax')"
+                  :options="options.tax_codes.filter((option) => option.id !== line.taxCodeId).map((option) => ({ id: option.id, label: taxOptionText(option) }))"
+                  @update:model-value="setLineTax(line, 'secondaryTaxCodeId', $event)"
+                />
                 <input
                   v-model="line.secondaryTaxOverride"
                   data-testid="line-secondary-tax-override"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono"
+                  class="mt-1 ui-field px-2 py-2 text-right font-mono"
                   type="text"
                   inputmode="decimal"
                   :placeholder="t('expensesTaxOverride')"
@@ -1374,22 +1355,22 @@ onBeforeUnmount(() => {
                 />
                 <span class="mt-1 block text-xs text-muted-foreground">{{ t('expensesTaxOverrideHint') }}</span>
               </td>
-              <td class="px-2 py-2 text-right align-top font-mono" data-testid="line-total">
+              <td class="block lg:table-cell px-2 py-2 text-right align-top font-mono" data-testid="line-total">
                 {{ money(previews[index]?.totalCents) }}
               </td>
                             <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 align-top">
                 <div class="grid gap-1">
-                  <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
+                  <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
-                  <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
+                  <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </div>
               </td>
-<td class="px-2 py-2 text-right align-top">
+<td class="block lg:table-cell px-2 py-2 text-right align-top">
                 <button type="button" class="text-sm underline-offset-2 hover:underline" data-testid="remove-line" :disabled="lines.length <= 1" @click="removeLine(line.key)">
                   {{ t('expensesRemoveLine') }}
                 </button>
@@ -1399,12 +1380,12 @@ onBeforeUnmount(() => {
           <tfoot class="bg-muted">
             <tr v-for="row in formTaxRows" :key="row.id" data-testid="expense-tax-row">
               <td colspan="4" class="px-2 py-2 text-right font-medium">{{ row.label }}</td>
-              <td class="px-2 py-2 text-right font-mono">{{ money(row.taxCents) }}</td>
+              <td class="block lg:table-cell px-2 py-2 text-right font-mono whitespace-nowrap">{{ money(row.taxCents) }}</td>
               <td></td>
             </tr>
             <tr>
               <td colspan="4" class="px-2 py-2 text-right font-semibold">{{ t('documentTotal') }}</td>
-              <td class="px-2 py-2 text-right font-mono font-semibold" data-testid="expense-total">{{ money(formTotal) }}</td>
+              <td class="block lg:table-cell px-2 py-2 text-right font-mono font-semibold whitespace-nowrap" data-testid="expense-total">{{ money(formTotal) }}</td>
               <td></td>
             </tr>
           </tfoot>
@@ -1433,21 +1414,21 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="add-line" @click="addLine">
+        <button type="button" class="ui-button ui-button-outline" data-testid="add-line" @click="addLine">
           {{ t('documentAddLine') }}
         </button>
         <div class="flex flex-wrap gap-2">
           <button
             v-if="currentId()"
             type="button"
-            class="rounded-md border border-border px-4 py-2 text-sm"
+            class="ui-button ui-button-outline"
             data-testid="delete-expense"
             :disabled="busy || editLocked"
             @click="pendingDelete = true"
           >
             {{ t('expensesDelete') }}
           </button>
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="save-draft" :disabled="busy || editLocked" @click="saveDraft">
+          <button type="button" class="ui-button ui-button-outline" data-testid="save-draft" :disabled="busy || editLocked" @click="saveDraft">
             {{ t('expensesSaveDraft') }}
           </button>
           <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="post-expense" :disabled="busy || editLocked">
@@ -1504,7 +1485,7 @@ onBeforeUnmount(() => {
         <button
           v-if="detail.status === 'draft'"
           type="button"
-          class="rounded-md border border-border px-4 py-2 text-sm"
+          class="ui-button ui-button-outline"
           data-testid="delete-expense"
           @click="pendingDelete = true"
         >
@@ -1513,15 +1494,15 @@ onBeforeUnmount(() => {
         <button
           v-if="detail.status === 'posted'"
           type="button"
-          class="rounded-md border border-border px-4 py-2 text-sm"
+          class="ui-button ui-button-outline"
           data-testid="void-expense"
           @click="openVoid"
         >
           {{ t('expensesVoid') }}
         </button>
       </div>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
@@ -1539,8 +1520,8 @@ onBeforeUnmount(() => {
                 <span v-if="line.tax_code_id">{{ taxName(line.tax_code_id) }}</span>
                 <span v-if="line.secondary_tax_code_id" class="block">{{ taxName(line.secondary_tax_code_id) }}</span>
               </td>
-              <td class="px-4 py-2 text-right font-mono">{{ money(line.amount_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ money(line.amount_cents) }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">
                 {{ money(line.tax_cents) }}
                 <span v-if="line.secondary_tax_cents" class="block">{{ money(line.secondary_tax_cents) }}</span>
               </td>
@@ -1562,48 +1543,54 @@ onBeforeUnmount(() => {
       <AttachmentsPanel :slug="slug" document-type="expense" :document-id="detail.id" />
     </section>
 
-    <div v-if="pendingDelete" class="mt-4 rounded-lg border border-border bg-card p-4" role="dialog" data-testid="confirm-delete">
-      <p>{{ t('expensesConfirmDelete') }}</p>
-      <div class="mt-3 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="confirm-delete-accept" :disabled="busy" @click="removeDraft">
-          {{ t('expensesDelete') }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="confirm-delete-cancel" @click="pendingDelete = false">
-          {{ t('expensesCancel') }}
-        </button>
+    <UiModal :open="!!pendingDelete" label="Delete expense" class="max-w-lg" @close="pendingDelete = false">
+      <div v-if="pendingDelete" class="p-5" data-testid="confirm-delete">
+        <p>{{ t('expensesConfirmDelete') }}</p>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" data-testid="confirm-delete-accept" :disabled="busy" @click="removeDraft">
+            {{ t('expensesDelete') }}
+          </button>
+          <button type="button" class="ui-button ui-button-outline" data-testid="confirm-delete-cancel" @click="pendingDelete = false">
+            {{ t('expensesCancel') }}
+          </button>
+        </div>
       </div>
-    </div>
+    </UiModal>
 
-    <div v-if="pendingVoid" class="mt-4 rounded-lg border border-border bg-card p-4" role="dialog" data-testid="confirm-void">
-      <p>{{ t('expensesConfirmVoid') }}</p>
-      <label class="mt-3 block text-sm font-medium">
-        {{ t('expensesVoidDate') }}
-        <input v-model="voidDate" data-testid="void-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2 font-normal" type="date" />
-      </label>
-      <label class="mt-3 block text-sm font-medium">
-        {{ t('expensesVoidMemo') }}
-        <input v-model="voidMemo" data-testid="void-memo" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2 font-normal" type="text" />
-      </label>
-      <div class="mt-3 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="confirm-void-accept" :disabled="busy" @click="submitVoid(false)">
-          {{ t('expensesVoid') }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="pendingVoid = false">
-          {{ t('expensesCancel') }}
-        </button>
+    <UiModal :open="!!pendingVoid" label="Void expense" class="max-w-lg" @close="pendingVoid = false">
+      <div v-if="pendingVoid" class="p-5" data-testid="confirm-void">
+        <p>{{ t('expensesConfirmVoid') }}</p>
+        <label class="mt-3 block text-sm font-medium">
+          {{ t('expensesVoidDate') }}
+          <input v-model="voidDate" data-testid="void-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2 font-normal" type="date" />
+        </label>
+        <label class="mt-3 block text-sm font-medium">
+          {{ t('expensesVoidMemo') }}
+          <input v-model="voidMemo" data-testid="void-memo" class="mt-1 block ui-field px-3 py-2 font-normal" type="text" />
+        </label>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" data-testid="confirm-void-accept" :disabled="busy" @click="submitVoid(false)">
+            {{ t('expensesVoid') }}
+          </button>
+          <button type="button" class="ui-button ui-button-outline" @click="pendingVoid = false">
+            {{ t('expensesCancel') }}
+          </button>
+        </div>
       </div>
-    </div>
+    </UiModal>
 
-    <div v-if="pendingWarning" class="mt-4 rounded-lg border border-border bg-card p-4" role="dialog" data-testid="confirm-warning">
-      <p>{{ t('expensesConfirmWarning') }}</p>
-      <div class="mt-3 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="confirm-warning-accept" :disabled="busy" @click="acceptWarning">
-          {{ t('expensesContinue') }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="confirm-warning-cancel" @click="pendingWarning = null">
-          {{ t('expensesCancel') }}
-        </button>
+    <UiModal :open="!!pendingWarning" label="Confirm expense" class="max-w-lg" @close="pendingWarning = null">
+      <div v-if="pendingWarning" class="p-5" data-testid="confirm-warning">
+        <p>{{ t('expensesConfirmWarning') }}</p>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" data-testid="confirm-warning-accept" :disabled="busy" @click="acceptWarning">
+            {{ t('expensesContinue') }}
+          </button>
+          <button type="button" class="ui-button ui-button-outline" data-testid="confirm-warning-cancel" @click="pendingWarning = null">
+            {{ t('expensesCancel') }}
+          </button>
+        </div>
       </div>
-    </div>
+    </UiModal>
   </AppShell>
 </template>

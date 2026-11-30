@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from '@vue/test-utils'
+import { comboLabels, selectCombo } from '@/components/ui/comboTestSupport'
+import { chooseCombo } from '@/components/ui/comboTestUtils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -76,11 +78,18 @@ async function open(component: Component, path: string, name: string, side: numb
     stubs: { AppShell: { template: '<main><slot /></main>' }, RouterLink: { template: '<a><slot /></a>' }, AttachmentsPanel: true, DocumentPrintButton: true },
   } })
   for (let i = 0; i < 4; i++) await flushPromises()
-  const field = (id: string) => wrapper.get<HTMLSelectElement>(`[data-testid="${id}"]`)
-  const value = (id: string) => Number(field(id).element.value) || 0
+  const field = (id: string) => wrapper.get<HTMLInputElement | HTMLSelectElement>(`[data-testid="${id}"]`)
+  const value = (id: string) => {
+    const control = field(id)
+    if (control.attributes('role') !== 'combobox') return Number(control.element.value) || 0
+    return Number(control.attributes('data-value') ?? control.attributes('data-selected-id')) || 0
+  }
   const set = async (id: string, next: number) => {
     const select = field(id)
-    await (next ? select.setValue(String(next)) : select.findAll('option')[0].setValue())
+    if (select.attributes('role') !== 'combobox') await select.setValue(next ? String(next) : select.findAll('option')[0]!.element.getAttribute('value') ?? '')
+    else if (select.element.closest('[data-ui-combo]')) await selectCombo(select, next ? String(next) : '')
+    else if (next) await chooseCombo(select, next)
+    else await new DOMWrapper(select.element.parentElement!).get('button[aria-label="Clear selection"]').trigger('click')
     await flushPromises()
   }
   return { wrapper, value, set, wrong, writes }
@@ -163,7 +172,15 @@ describe('defaults on document forms', () => {
       if (failed) expect(wrapper.text()).toContain('Denied by section')
       if (target().exists()) {
         await set(form.contact, 20)
-        await set(form.item, 35)
+        if (failed && label === 'estimates') {
+          expect(await comboLabels(wrapper.get(`[data-testid="${form.item}"]`))).toEqual(['No item'])
+        } else if (!failed) {
+          await set(form.item, 35)
+        } else if (label === 'bills') {
+          await set(form.account!, 19)
+          await wrapper.get('[data-testid="bill-line-description"]').setValue('Manual purchase')
+          await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('12.00')
+        }
         await target().trigger('submit')
         await flushPromises()
       }

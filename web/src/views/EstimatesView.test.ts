@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboValue, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -225,13 +226,13 @@ describe('EstimatesView', () => {
     const { wrapper, router } = await mountView(fake, '/acme/estimates/create')
 
     expect((wrapper.get('[data-testid="estimate-date"]').element as HTMLInputElement).value).toBe(todayDateString())
-    await wrapper.get('[data-testid="estimate-customer"]').setValue('4')
-    await wrapper.get('[data-testid="estimate-line-account"]').setValue('5')
+    await selectCombo(wrapper.get('[data-testid="estimate-customer"]'), '4')
+    await selectCombo(wrapper.get('[data-testid="estimate-line-account"]'), '5')
     await wrapper.get('[data-testid="estimate-line-description"]').setValue('Discounted service')
     await wrapper.get('[data-testid="estimate-line-quantity"]').setValue('2')
     await wrapper.get('[data-testid="estimate-line-unit-price"]').setValue('100.00')
     await wrapper.get('[data-testid="estimate-line-discount"]').setValue('10')
-    await wrapper.get('[data-testid="estimate-line-tax"]').setValue('7')
+    await selectCombo(wrapper.get('[data-testid="estimate-line-tax"]'), '7')
     await flushPromises()
 
     // Gross 20,000; 10% discount 2,000; net 18,000; 5% tax 900.
@@ -268,7 +269,7 @@ describe('EstimatesView', () => {
 
     expect(fake.getEstimate).toHaveBeenCalledWith('acme', 1)
     expect((wrapper.get('[data-testid="estimate-number"]').element as HTMLInputElement).value).toBe('EST-000001')
-    expect((wrapper.get('[data-testid="estimate-customer"]').element as HTMLSelectElement).value).toBe('4')
+    expect(comboValue(wrapper.get('[data-testid="estimate-customer"]'))).toBe('4')
     expect((wrapper.get('[data-testid="estimate-line-description"]').element as HTMLInputElement).value).toBe('Service A')
 
     await wrapper.get('[data-testid="estimate-memo"]').setValue('Revised memo')
@@ -288,12 +289,15 @@ describe('EstimatesView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/estimates/1')
 
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     expect(wrapper.find('[data-testid="edit-estimate"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="convert-estimate"]').trigger('click')
     await flushPromises()
     expect(fake.runEstimateAction).toHaveBeenCalledWith('acme', 1, 'convert')
     expect(wrapper.get('[role="status"]').text()).toContain('converted to an invoice')
 
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="convert-estimate-to-order"]').trigger('click')
     await flushPromises()
     expect(fake.runEstimateAction).toHaveBeenCalledWith('acme', 1, 'convert-to-sales-order')
@@ -303,11 +307,13 @@ describe('EstimatesView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/estimates/1')
 
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="accept-estimate"]').trigger('click')
     await flushPromises()
     expect(fake.runEstimateAction).toHaveBeenCalledWith('acme', 1, 'accept')
     expect(wrapper.get('[role="status"]').text()).toContain('Estimate accepted')
 
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="reject-estimate"]').trigger('click')
     await flushPromises()
     expect(fake.runEstimateAction).toHaveBeenCalledWith('acme', 1, 'reject')
@@ -323,6 +329,7 @@ describe('EstimatesView', () => {
       converted_sales_order_id: undefined,
     }))
     const { wrapper } = await mountView(fake, '/acme/estimates/1')
+    await wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     expect(wrapper.find('[data-testid="edit-estimate"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="convert-estimate"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="delete-estimate"]').exists()).toBe(false)
@@ -332,6 +339,7 @@ describe('EstimatesView', () => {
     window.confirm = confirm as never
     fake.getEstimate.mockResolvedValue(estimate({ id: 1, status: 'pending', effective_status: 'pending' }))
     const next = await mountView(fake, '/acme/estimates/1')
+    await next.wrapper.get('[data-testid="estimate-actions-menu"]').trigger('click')
     await next.wrapper.get('[data-testid="delete-estimate"]').trigger('click')
     await flushPromises()
     expect(confirm).toHaveBeenCalled()

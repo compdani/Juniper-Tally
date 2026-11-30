@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -127,7 +128,7 @@ onMounted(load)
   <AppShell>
     <section class="w-full">
       <div class="mb-6">
-        <h1 class="text-xl font-semibold">{{ t('inboxHeading') }}</h1>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('inboxHeading') }}</h1>
         <p class="text-sm text-muted-foreground">{{ t('inboxIntro') }}</p>
       </div>
 
@@ -149,7 +150,7 @@ onMounted(load)
         <button
           v-if="chosen.length"
           type="button"
-          class="mt-3 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          class="ui-button ui-button-primary ui-button-sm mt-3"
           :disabled="uploading"
           data-testid="inbox-upload-submit"
           @click="upload"
@@ -158,8 +159,8 @@ onMounted(load)
         </button>
       </div>
 
-      <div class="overflow-hidden rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="ui-card overflow-hidden min-w-0">
+        <table class="ui-table min-w-[34rem]">
           <thead class="bg-muted text-left text-muted-foreground">
             <tr>
               <th class="px-4 py-2 font-medium">{{ t('documentsFile') }}</th>
@@ -171,27 +172,27 @@ onMounted(load)
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="loading">
-              <td colspan="5" class="px-4 py-6 text-center text-muted-foreground">{{ t('loading') }}</td>
+              <td colspan="5" class="px-4 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('loading') }}</td>
             </tr>
             <tr v-else-if="items.length === 0">
-              <td colspan="5" class="px-4 py-12 text-center text-muted-foreground" data-testid="inbox-empty">{{ t('inboxEmpty') }}</td>
+              <td colspan="5" class="px-4 py-12 text-center text-muted-foreground wrap-anywhere" data-testid="inbox-empty">{{ t('inboxEmpty') }}</td>
             </tr>
             <tr v-for="item in items" v-else :key="item.id" data-testid="inbox-row">
-              <td class="px-4 py-3">
+              <td class="px-4 py-3 wrap-anywhere">
                 <div class="font-medium">{{ item.original_filename || t('inboxDocument') }}</div>
-                <div class="text-xs text-muted-foreground">{{ item.source }}</div>
+                <div class="text-xs text-muted-foreground">{{ identifierLabel(item.source) }}</div>
               </td>
-              <td class="px-4 py-3">{{ item.extracted?.vendor || item.suggested_contact_name || '—' }}</td>
-              <td class="px-4 py-3 font-mono">{{ money(item) }}</td>
-              <td class="px-4 py-3">
+              <td class="px-4 py-3 wrap-anywhere">{{ item.extracted?.vendor || item.suggested_contact_name || '—' }}</td>
+              <td class="px-4 py-3 font-mono wrap-anywhere">{{ money(item) }}</td>
+              <td class="px-4 py-3 wrap-anywhere">
                 <span class="rounded bg-muted px-2 py-0.5 text-xs">{{ statusLabel(item.status) }}</span>
               </td>
-              <td class="px-4 py-3 text-right">
+              <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
                 <div class="flex items-center justify-end gap-2">
                   <RouterLink
                     v-if="item.status === 'needs_review' || item.status === 'failed'"
                     :to="{ name: 'inbox-item', params: { company: slug, id: item.id } }"
-                    class="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground"
+                    class="ui-button ui-button-primary ui-button-sm text-xs"
                     data-testid="inbox-review-link"
                   >
                     {{ t('inboxReview') }}

@@ -1,5 +1,16 @@
 <script setup lang="ts">
 import { documentStatusLabel } from '@/format'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import UiItemCombo from '@/components/ui/UiItemCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
@@ -40,7 +51,6 @@ import {
   type SalesOrdersApi,
 } from '@/salesOrders/api'
 import AppShell from '@/components/AppShell.vue'
-import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -730,22 +740,27 @@ async function deleteOrder(): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <RouterLink v-if="!isForm && !isShow" :to="{ name: 'sales-invoices', params: { company: slug } }" class="text-sm text-primary hover:underline">
-          {{ t('invoicesTitle') }}
+    <RouterLink v-if="isForm || isShow" :to="{ name: 'sales-orders', params: { company: slug } }" class="text-sm text-primary hover:underline">
+          {{ t('salesOrdersTitle') }}
         </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : isShow ? (current?.order_no || t('salesOrdersTitle')) : t('salesOrdersTitle') }}
-        </h1>
-      </div>
+    <UiPageHeader :title="isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : isShow ? (current ? `Sales Order ${current.order_no}` : t('salesOrdersTitle')) : t('salesOrdersTitle')" :description="!isForm && !isShow ? t('salesOrdersIntro') : undefined">
       <RouterLink
         v-if="!isForm && !isShow"
         :to="{ name: 'sales-orders-create', params: { company: slug } }"
-        class="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="new-sales-order"
-      >{{ t('salesOrdersNew') }}</RouterLink>
-    </div>
+      ><UiIcon name="plus" /> {{ t('salesOrdersNew') }}</RouterLink>
+      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="sales-order-show-status">{{ statusLabel(current.status) }}</span>
+        <DocumentPrintButton :company="slug" :path="`sales-orders/${current.id}/print`" :label="t('salesOrdersPrint')" />
+        <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-button ui-button-primary" data-testid="sales-order-fulfill" @click="startFulfill">{{ t('salesOrdersCreateInvoice') }}</button>
+        <UiRowActions v-if="current.status === 'open' || current.status === 'partial'" label="Actions" text="Actions" testid="sales-order-actions-menu">
+          <RouterLink v-if="current.status === 'open'" :to="{ name: 'sales-orders-edit', params: { company: slug, id: current.id } }" class="ui-menu-item" data-testid="sales-order-edit">{{ t('salesOrdersEdit') }}</RouterLink>
+          <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-menu-item" data-testid="sales-order-cancel" @click="cancelOrder">{{ t('salesOrdersCancelOrder') }}</button>
+          <button v-if="current.status === 'open' && current.invoices.length === 0" type="button" class="ui-menu-item" data-testid="sales-order-delete" @click="deleteOrder">{{ t('salesOrdersDelete') }}</button>
+        </UiRowActions>
+      </div>
+    </UiPageHeader>
 
     <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
     <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
@@ -753,9 +768,8 @@ async function deleteOrder(): Promise<void> {
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('salesOrdersLoading') }}</p>
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
-      <p class="text-sm text-muted-foreground">{{ t('salesOrdersIntro') }}</p>
       <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applySalesOrderFilters">
-        <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search">
+        <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search">
         <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter" @change="applySalesOrderFilters">
           <option value="all">{{ t('salesOrdersAllStatuses') }}</option>
           <option value="open">{{ t('salesOrdersStatusOpen') }}</option>
@@ -763,42 +777,41 @@ async function deleteOrder(): Promise<void> {
           <option value="closed">{{ t('salesOrdersStatusClosed') }}</option>
           <option value="cancelled">{{ t('salesOrdersStatusCancelled') }}</option>
         </select>
-        <button type="submit" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('submit') }}</button>
+        <button type="submit" class="ui-button ui-button-outline">{{ t('submit') }}</button>
       </form>
 
       <p v-if="visibleOrders.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('salesOrdersEmpty') }}</p>
-      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm" data-testid="sales-order-table">
-          <thead class="bg-muted"><tr>
-            <th class="px-4 py-2 text-left">{{ t('salesOrdersColDate') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('salesOrdersColNumber') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('salesOrdersColCustomer') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('salesOrdersColExpected') }}</th>
-            <th class="px-4 py-2 text-right">{{ t('salesOrdersColTotal') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('salesOrdersColStatus') }}</th>
+      <div v-else class="mt-4 ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table" data-testid="sales-order-table">
+          <thead role="rowgroup" class="bg-muted"><tr role="row">
+            <th role="columnheader" class="px-4 py-2 text-left">{{ t('salesOrdersColDate') }}</th>
+            <th role="columnheader" class="px-4 py-2 text-left">{{ t('salesOrdersColNumber') }}</th>
+            <th role="columnheader" class="px-4 py-2 text-left">{{ t('salesOrdersColCustomer') }}</th>
+            <th role="columnheader" class="px-4 py-2 text-left">{{ t('salesOrdersColExpected') }}</th>
+            <th role="columnheader" class="px-4 py-2 text-right">{{ t('salesOrdersColTotal') }}</th>
+            <th role="columnheader" class="px-4 py-2 text-left">{{ t('salesOrdersColStatus') }}</th>
           </tr></thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="order in visibleOrders" :key="order.id" :data-testid="`sales-order-row-${order.id}`">
-              <td class="px-4 py-2 whitespace-nowrap">{{ order.order_date }}</td>
-              <td class="px-4 py-2 font-mono">
-                <RouterLink :to="{ name: 'sales-orders-show', params: { company: slug, id: order.id } }" class="underline">{{ order.order_no }}</RouterLink>
+          <tbody role="rowgroup" class="divide-y divide-border">
+            <tr role="row" v-for="order in visibleOrders" :key="order.id" :data-testid="`sales-order-row-${order.id}`">
+              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ order.order_date }}</td>
+              <td role="cell" data-card="title" class="px-4 py-2 font-mono">
+                <RouterLink :to="{ name: 'sales-orders-show', params: { company: slug, id: order.id } }" class="underline whitespace-nowrap">{{ order.order_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2">{{ order.contact_name }}</td>
-              <td class="px-4 py-2 whitespace-nowrap">{{ order.expected_date || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(order.total_cents) }}</td>
-              <td class="px-4 py-2">
-                <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(order.status)" :data-testid="`sales-order-status-${order.id}`">{{ statusLabel(order.status) }}</span>
+              <td role="cell" data-card="detail" class="px-4 py-2">{{ order.contact_name }}</td>
+              <td role="cell" data-card="secondary" class="px-4 py-2 whitespace-nowrap">{{ order.expected_date || '—' }}</td>
+              <td role="cell" data-card="amount" class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(order.total_cents) }}</td>
+              <td role="cell" data-card="badge" class="px-4 py-2">
+                <UiBadge :data-testid="`sales-order-status-${order.id}`" :tone="order.status === 'partial' ? 'warning' : order.status === 'closed' ? 'positive' : order.status === 'open' ? 'info' : 'neutral'">{{ statusLabel(order.status) }}</UiBadge>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="sales-order-pagination">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="sales-order-previous" @click="changeSalesOrderPage(listMeta.page - 1)">{{ t('salesOrdersPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('salesOrdersPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="sales-order-next" @click="changeSalesOrderPage(listMeta.page + 1)">{{ t('salesOrdersNext') }}</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="busy" data-testid="sales-order-pagination" previous-testid="sales-order-previous" next-testid="sales-order-next"
+        @change="changeSalesOrderPage"
+      />
     </section>
 
     <section v-else-if="isForm" class="mt-5">
@@ -809,66 +822,64 @@ async function deleteOrder(): Promise<void> {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersCustomer') }}</span>
-              <select v-model="formCustomer" @change="chooseCustomer" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-customer">
-                <option :value="null">{{ t('salesOrdersCustomerPlaceholder') }}</option>
-                <option v-for="customer in customers" :key="customer.id" :value="customer.id">{{ customer.display_name }}</option>
-              </select>
+              <UiContactCombo v-model="formCustomer" @change="chooseCustomer" class="ui-field px-3 py-2" data-testid="sales-order-customer"
+                :options="comboOptions(customers, (customer) => ({ value: customer.id, label: customer.display_name }), { value: null, label: t('salesOrdersCustomerPlaceholder') })" v-model:new-name="formNewCustomer" new-name-testid="sales-order-new-customer" create-label="customer" placeholder="Search or type to add new…"
+              />
             </label>
-            <NewContactField v-model="formNewCustomer" :selected="formCustomer" :label="t('newCustomerName')" testid="sales-order-new-customer" :placeholder="t('newCustomerPlaceholder')" />
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersNumber') }}</span>
-              <input v-model="formNumber" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-number">
+              <input v-model="formNumber" class="ui-field px-3 py-2" data-testid="sales-order-number">
               <span class="mt-1 block text-xs text-muted-foreground">{{ t('salesOrdersNumberHint') }}</span>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersDate') }}</span>
-              <input v-model="formDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-date">
+              <input v-model="formDate" type="date" class="ui-field px-3 py-2" data-testid="sales-order-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersExpected') }}</span>
-              <input v-model="formExpected" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-expected">
+              <input v-model="formExpected" type="date" class="ui-field px-3 py-2" data-testid="sales-order-expected">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersTerms') }}</span>
-              <select v-model="formTerms" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-terms">
+              <select v-model="formTerms" class="ui-field px-3 py-2" data-testid="sales-order-terms">
                 <option :value="null">{{ t('salesOrdersTermsNone') }}</option>
                 <option v-for="term in terms" :key="term.id" :value="term.id">{{ term.name }}</option>
               </select>
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersCustomerPO') }}</span>
-              <input v-model="formCustomerPO" maxlength="100" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-customer-po">
+              <input v-model="formCustomerPO" maxlength="100" class="ui-field px-3 py-2" data-testid="sales-order-customer-po">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersShipDate') }}</span>
-              <input v-model="formShipDate" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-ship-date">
+              <input v-model="formShipDate" type="date" class="ui-field px-3 py-2" data-testid="sales-order-ship-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersShipVia') }}</span>
-              <input v-model="formShipVia" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-ship-via">
+              <input v-model="formShipVia" maxlength="255" class="ui-field px-3 py-2" data-testid="sales-order-ship-via">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersFob') }}</span>
-              <input v-model="formFob" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-fob">
+              <input v-model="formFob" maxlength="255" class="ui-field px-3 py-2" data-testid="sales-order-fob">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersTrackingNo') }}</span>
-              <input v-model="formTrackingNo" maxlength="255" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-tracking-no">
+              <input v-model="formTrackingNo" maxlength="255" class="ui-field px-3 py-2" data-testid="sales-order-tracking-no">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersSalesRep') }}</span>
-              <select v-model="formSalesRep" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-rep">
+              <select v-model="formSalesRep" class="ui-field px-3 py-2" data-testid="sales-order-rep">
                 <option :value="null">{{ t('salesOrdersSalesRepNone') }}</option>
                 <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.display_name }}</option>
               </select>
             </label>
             <label class="block text-sm sm:col-span-2">
               <span class="font-medium">{{ t('salesOrdersMemo') }}</span>
-              <input v-model="formMemo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-memo">
+              <input v-model="formMemo" class="ui-field px-3 py-2" data-testid="sales-order-memo">
             </label>
             <label class="block text-sm sm:col-span-2">
               <span class="font-medium">{{ t('salesOrdersCustomerMessage') }}</span>
-              <input v-model="formMessage" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-message">
+              <input v-model="formMessage" class="ui-field px-3 py-2" data-testid="sales-order-message">
             </label>
           </div>
 
@@ -877,87 +888,115 @@ async function deleteOrder(): Promise<void> {
               <h2 class="text-lg font-semibold">{{ t('documentLinesHeading') }}</h2>
               <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="sales-order-add-line" @click="addLine">{{ t('salesOrdersAddLine') }}</button>
             </div>
-            <div v-for="(line, index) in formLines" :key="line.key" class="rounded-lg border border-border p-3">
-              <div class="grid gap-3 sm:grid-cols-6">
-                <label class="block text-xs sm:col-span-2">
-                  <span>{{ t('salesOrdersLineItem') }}</span>
-                  <select v-model="line.item_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-item' : undefined" @change="onItem(line)">
-                    <option :value="null">{{ t('salesOrdersLineNoItem') }}</option>
-                    <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
-                  </select>
-                </label>
-                <label class="block text-xs sm:col-span-2">
-                  <span>{{ t('salesOrdersLineAccount') }}</span>
-                  <select v-model="line.account_id" @change="onAccount(line)" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined">
-                    <option :value="null">{{ t('salesOrdersLineChooseAccount') }}</option>
-                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-                  </select>
-                </label>
-                <label class="block text-xs sm:col-span-2">
-                  <span>{{ t('salesOrdersLineDescription') }}</span>
-                  <input v-model="line.description" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-description' : undefined">
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('documentLineServiceDate') }}</span>
-                  <input v-model="line.service_date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('salesOrdersLineQuantity') }}</span>
-                  <input v-model="line.quantity" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-quantity' : undefined">
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('salesOrdersLineUnitPrice') }}</span>
-                  <input v-model="line.unit_price" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('salesOrdersLineDiscount') }}</span>
-                  <input v-model="line.discount_pct" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-discount' : undefined">
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('salesOrdersLineTax') }}</span>
-                  <select v-model="line.tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-tax' : undefined">
-                    <option :value="null">{{ t('salesOrdersLineNoTax') }}</option>
-                    <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
-                  </select>
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('salesOrdersLineSecondaryTax') }}</span>
-                  <select v-model="line.secondary_tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-secondary-tax' : undefined">
-                    <option :value="null">{{ t('salesOrdersLineNoTax') }}</option>
-                    <option v-for="code in taxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
-                  </select>
-                </label>
-                <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
-                  <span>{{ t('documentLineClass') }}</span>
-                  <select v-model="line.class_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                </label>
-                <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
-                  <span>{{ t('documentLineLocation') }}</span>
-                  <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                </label>
-                <div class="flex items-end justify-between gap-2 text-xs sm:col-span-2">
-                  <span class="text-muted-foreground">{{ t('salesOrdersLineTotal') }}: <span class="font-mono">{{ formatCents(lineAmounts(line).total) }}</span></span>
-                  <button type="button" class="rounded-md border border-border px-2 py-1" @click="removeLine(index)">{{ t('salesOrdersRemoveLine') }}</button>
-                </div>
-              </div>
+            <div class="ui-card sales-line-editor">
+              <table class="ui-table table-fixed" aria-label="Line items" role="table">
+                <thead role="rowgroup" class="bg-muted">
+                  <tr role="row">
+                    <th scope="col" role="columnheader" class="sales-col-item">Item</th>
+                    <th scope="col" role="columnheader" class="sales-col-description">Description</th>
+                    <th scope="col" role="columnheader" class="sales-col-account">Account</th>
+                    <th scope="col" role="columnheader" class="sales-col-quantity text-right">Qty</th>
+                    <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
+                    <th scope="col" role="columnheader" class="sales-col-tax">Tax</th>
+                    <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
+                    <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+                  </tr>
+                </thead>
+                <tbody v-for="(line, index) in formLines" :key="line.key" role="rowgroup">
+                  <tr role="row" class="sales-line-primary">
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineItem') }}</span></span>
+                        <UiItemCombo v-model="line.item_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-item' : undefined" @change="onItem(line)"
+                          :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: t('salesOrdersLineNoItem') })" placeholder="Search items…"
+                        />
+                      </label>
+                    </td>
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineDescription') }}</span></span>
+                        <input v-model="line.description" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-description' : undefined">
+                      </label>
+                    </td>
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineAccount') }}</span></span>
+                        <UiAccountCombo v-model="line.account_id" @change="onAccount(line)" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined"
+                          :options="comboOptions(selectableAccounts, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('salesOrdersLineChooseAccount') })" placeholder="Search accounts…"
+                        />
+                      </label>
+                    </td>
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineQuantity') }}</span></span>
+                        <input v-model="line.quantity" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-quantity' : undefined">
+                      </label>
+                    </td>
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineUnitPrice') }}</span></span>
+                        <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
+                      </label>
+                    </td>
+                    <td role="cell">
+                      <label class="block min-w-0 text-sm">
+                        <span class="sales-line-label"><span>{{ t('salesOrdersLineTax') }}</span></span>
+                        <UiCombo v-model="line.tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-tax' : undefined"
+                          :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('salesOrdersLineNoTax') })" placeholder="Search tax codes…"
+                        />
+                      </label>
+                    </td>
+                    <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
+                    <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">{{ t('salesOrdersRemoveLine') }}</button></td>
+                  </tr>
+                  <tr role="row" class="sales-line-details">
+                    <td role="cell" colspan="8">
+                      <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                        <label class="block min-w-0 text-xs text-muted-foreground">
+                          <span>{{ t('documentLineServiceDate') }}</span>
+                          <input v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
+                        </label>
+                        <label class="block min-w-0 text-xs text-muted-foreground">
+                          <span>{{ t('salesOrdersLineDiscount') }}</span>
+                          <input v-model="line.discount_pct" inputmode="decimal" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-discount' : undefined">
+                        </label>
+                        <label class="block min-w-0 text-xs text-muted-foreground">
+                          <span>{{ t('salesOrdersLineSecondaryTax') }}</span>
+                          <UiCombo v-model="line.secondary_tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-secondary-tax' : undefined"
+                            :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('salesOrdersLineNoTax') })" placeholder="Search tax codes…"
+                          />
+                        </label>
+                        <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">
+                          <span>{{ t('documentLineClass') }}</span>
+                          <select v-model="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
+                            <option :value="null">{{ t('documentLineNone') }}</option>
+                            <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                          </select>
+                        </label>
+                        <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">
+                          <span>{{ t('documentLineLocation') }}</span>
+                          <select v-model="line.location_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
+                            <option :value="null">{{ t('documentLineNone') }}</option>
+                            <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+                          </select>
+                        </label>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div class="flex flex-wrap justify-end gap-6 text-sm">
+          <div class="sales-totals flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm">
             <span>{{ t('salesOrdersSubtotal') }}: <span class="font-mono" data-testid="sales-order-subtotal">{{ formatCents(formTotals.subtotal) }}</span></span>
             <span>{{ t('salesOrdersTax') }}: <span class="font-mono" data-testid="sales-order-tax">{{ formatCents(formTotals.tax) }}</span></span>
             <span class="font-semibold">{{ t('salesOrdersTotal') }}: <span class="font-mono" data-testid="sales-order-total">{{ formatCents(formTotals.total) }}</span></span>
           </div>
 
           <div class="flex flex-wrap gap-3">
-            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="sales-order-save">{{ t('salesOrdersSave') }}</button>
-            <RouterLink :to="{ name: isEdit && current ? 'sales-orders-show' : 'sales-orders', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">
+            <button type="submit" class="ui-button ui-button-primary" data-testid="sales-order-save">{{ t('salesOrdersSave') }}</button>
+            <RouterLink :to="{ name: isEdit && current ? 'sales-orders-show' : 'sales-orders', params: isEdit && current ? { company: slug, id: current.id } : { company: slug } }" class="ui-button ui-button-outline">
               {{ t('salesOrdersCancel') }}
             </RouterLink>
           </div>
@@ -966,14 +1005,7 @@ async function deleteOrder(): Promise<void> {
     </section>
 
     <section v-else-if="current" class="mt-5" data-testid="sales-order-show">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="sales-order-show-status">{{ statusLabel(current.status) }}</span>
-        <DocumentPrintButton :company="slug" :path="`sales-orders/${current.id}/print`" :label="t('salesOrdersPrint')" />
-        <RouterLink v-if="current.status === 'open'" :to="{ name: 'sales-orders-edit', params: { company: slug, id: current.id } }" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="sales-order-edit">{{ t('salesOrdersEdit') }}</RouterLink>
-        <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="sales-order-fulfill" @click="startFulfill">{{ t('salesOrdersCreateInvoice') }}</button>
-        <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="sales-order-cancel" @click="cancelOrder">{{ t('salesOrdersCancelOrder') }}</button>
-        <button v-if="current.status === 'open' && current.invoices.length === 0" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="sales-order-delete" @click="deleteOrder">{{ t('salesOrdersDelete') }}</button>
-      </div>
+
 
       <div class="mt-4 grid gap-4 sm:grid-cols-3">
         <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersCustomer') }}:</span> {{ current.contact_name }}</p>
@@ -989,7 +1021,7 @@ async function deleteOrder(): Promise<void> {
         <h2 class="text-lg font-semibold">{{ t('salesOrdersFulfillHeading') }}</h2>
         <p class="mt-1 text-sm text-muted-foreground">{{ t('salesOrdersFulfillIntro') }}</p>
         <div class="mt-3 overflow-x-auto">
-          <table class="w-full text-sm">
+          <table class="ui-table">
             <thead class="bg-muted"><tr>
               <th class="px-3 py-2 text-left">{{ t('salesOrdersLineDescription') }}</th>
               <th class="px-3 py-2 text-right">{{ t('salesOrdersQuantityOrdered') }}</th>
@@ -1000,9 +1032,9 @@ async function deleteOrder(): Promise<void> {
             <tbody class="divide-y divide-border">
               <tr v-for="line in current.lines" :key="line.id">
                 <td class="px-3 py-2">{{ line.description || '—' }}</td>
-                <td class="px-3 py-2 text-right font-mono">{{ trimQty(line.quantity) }}</td>
-                <td class="px-3 py-2 text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
-                <td class="px-3 py-2 text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.quantity) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
                 <td class="px-3 py-2 text-right">
                   <input
                     v-if="Number(trimQty(line.qty_backordered)) > 0"
@@ -1018,13 +1050,13 @@ async function deleteOrder(): Promise<void> {
           </table>
         </div>
         <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="fulfilling = false">{{ t('salesOrdersFulfillCancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" :disabled="fulfillingBusy" data-testid="sales-order-fulfill-submit" @click="fulfill">{{ t('salesOrdersFulfillCreate') }}</button>
+          <button type="button" class="ui-button ui-button-outline" @click="fulfilling = false">{{ t('salesOrdersFulfillCancel') }}</button>
+          <button type="button" class="ui-button ui-button-primary" :disabled="fulfillingBusy" data-testid="sales-order-fulfill-submit" @click="fulfill">{{ t('salesOrdersFulfillCreate') }}</button>
         </div>
       </div>
 
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="mt-4 ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted"><tr>
             <th class="px-4 py-2 text-left">{{ t('salesOrdersLineDescription') }}</th>
             <th class="px-4 py-2 text-left">{{ t('salesOrdersLineAccount') }}</th>
@@ -1039,12 +1071,12 @@ async function deleteOrder(): Promise<void> {
             <tr v-for="line in current.lines" :key="line.id" data-testid="sales-order-line">
               <td class="px-4 py-2">{{ line.description || '—' }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ trimQty(line.quantity) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(line.line_total_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.quantity) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_total_cents) }}</td>
             </tr>
           </tbody>
         </table>
@@ -1058,8 +1090,8 @@ async function deleteOrder(): Promise<void> {
 
       <div v-if="current.invoices.length" class="mt-6">
         <h2 class="text-lg font-semibold">{{ t('salesOrdersInvoicesHeading') }}</h2>
-        <div class="mt-2 overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-sm">
+        <div class="mt-2 ui-card overflow-x-auto">
+          <table class="ui-table">
             <thead class="bg-muted"><tr>
               <th class="px-4 py-2 text-left">{{ t('salesOrdersColInvoiceNumber') }}</th>
               <th class="px-4 py-2 text-left">{{ t('salesOrdersColInvoiceDate') }}</th>
@@ -1071,8 +1103,8 @@ async function deleteOrder(): Promise<void> {
                 <td class="px-4 py-2 font-mono">
                   <RouterLink :to="{ name: 'sales-invoices', params: { company: slug } }" class="underline">{{ invoice.invoice_no }}</RouterLink>
                 </td>
-                <td class="px-4 py-2">{{ invoice.invoice_date }}</td>
-                <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
+                <td class="px-4 py-2 whitespace-nowrap">{{ invoice.invoice_date }}</td>
+                <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
                 <td class="px-4 py-2 capitalize">{{ documentStatusLabel(invoice.status) }}</td>
               </tr>
             </tbody>

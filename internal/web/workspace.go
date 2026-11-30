@@ -678,6 +678,7 @@ func buildNavigation(workspace *workspaceAccess) []navigationGroup {
 	if workspace.feature(companies.FeatureInventory) && workspace.can(auth.SectionInventory) {
 		groups = append(groups, navigationGroup{Key: "inventory", Label: "Inventory", Items: []navigationItem{
 			{Key: "inventory.stock_on_hand", Label: "Stock on hand", Path: "/" + slug + "/inventory"},
+			{Key: "inventory.adjustments", Label: "Adjustments", Path: "/" + slug + "/inventory/adjustments"},
 		}})
 	}
 	if workspace.feature(companies.FeatureEmployees) && workspace.can(auth.SectionEmployees) {

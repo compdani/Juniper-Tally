@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -225,26 +228,26 @@ onMounted(load)
 
       <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex items-center gap-2">
-          <h1 class="text-xl font-semibold">{{ view?.folder.name ?? t('loading') }}</h1>
+          <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ view?.folder.name ?? t('loading') }}</h1>
           <span v-if="view?.folder.shared" class="rounded bg-muted px-2 py-0.5 text-xs">{{ t('documentsShared') }}</span>
         </div>
-        <div v-if="view?.can_manage" class="flex flex-wrap gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="new-subfolder-button" @click="openSubfolder">
+        <BankingActionsMenu v-if="view?.can_manage" label="Actions" data-testid="folder-actions">
+          <button type="button" class="ui-menu-item" data-testid="new-subfolder-button" @click="openSubfolder">
             {{ t('documentsNewSubfolder') }}
           </button>
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="rename-folder-button" @click="openRename">
+          <button type="button" class="ui-menu-item" data-testid="rename-folder-button" @click="openRename">
             {{ t('documentsRename') }}
           </button>
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="share-folder-button" @click="openShare">
+          <button type="button" class="ui-menu-item" data-testid="share-folder-button" @click="openShare">
             {{ t('documentsShare') }}
           </button>
-          <button type="button" class="rounded-md border border-destructive px-3 py-1.5 text-sm" data-testid="delete-folder-button" @click="removeFolder">
+          <button type="button" class="ui-menu-item text-destructive" data-testid="delete-folder-button" @click="removeFolder">
             {{ t('documentsDeleteFolder') }}
           </button>
-        </div>
+        </BankingActionsMenu>
       </div>
 
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="errorText && !(renameOpen || shareOpen || subfolderOpen || fileEditOpen)" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
 
       <div v-if="loading" class="py-8 text-sm text-muted-foreground">{{ t('loading') }}</div>
@@ -257,12 +260,12 @@ onMounted(load)
             class="rounded-lg border border-border p-4 hover:bg-muted"
             data-testid="subfolder-card"
           >
-            <span class="block font-medium">📁 {{ child.name }}</span>
+            <span class="flex items-center gap-2 font-medium"><UiIcon name="folder" class="size-5 shrink-0 text-amber-500" />{{ child.name }}</span>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('documentsFileCount', { count: child.file_count }) }}</span>
           </RouterLink>
         </div>
 
-        <div class="space-y-2 rounded-lg border border-border p-4" data-testid="folder-files">
+        <div class="ui-card space-y-2 p-4" data-testid="folder-files">
           <h2 class="text-sm font-semibold">{{ t('documentsFiles') }}</h2>
           <p v-if="files.length === 0" class="text-sm text-muted-foreground">{{ t('documentsNoFiles') }}</p>
           <div
@@ -309,7 +312,7 @@ onMounted(load)
             <button
               v-if="uploadFilesInput.length"
               type="button"
-              class="w-fit rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+              class="ui-button ui-button-primary ui-button-sm w-fit"
               :disabled="busy"
               data-testid="document-upload"
               @click="upload"
@@ -320,62 +323,74 @@ onMounted(load)
         </div>
       </template>
 
-      <div v-if="renameOpen" class="mt-6 rounded-lg border border-border p-4">
-        <h2 class="mb-2 font-medium">{{ t('documentsRename') }}</h2>
-        <input v-model="renameName" class="w-full max-w-md rounded-md border border-border px-3 py-1.5" data-testid="rename-input" />
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="renameOpen = false">{{ t('cancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground" data-testid="rename-submit" @click="rename">
-            {{ t('save') }}
-          </button>
+      <UiModal v-if="renameOpen" open :label="t('documentsRename')" class="max-w-md" @close="renameOpen = false">
+        <div class="p-4">
+          <h2 class="mb-2 font-medium">{{ t('documentsRename') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <input v-model="renameName" class="ui-field max-w-md px-3 py-1.5" data-testid="rename-input" />
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="renameOpen = false">{{ t('cancel') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="rename-submit" @click="rename">
+              {{ t('save') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
 
-      <div v-if="shareOpen" class="mt-6 rounded-lg border border-border p-4">
-        <h2 class="mb-1 font-medium">{{ t('documentsShare') }}</h2>
-        <p class="mb-3 text-sm text-muted-foreground">{{ t('documentsShareHint') }}</p>
-        <label v-for="member in view?.member_options ?? []" :key="member.id" class="flex items-center gap-2 text-sm">
-          <input v-model="shareIDs" type="checkbox" :value="member.id" />
-          {{ member.name }}
-        </label>
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="shareOpen = false">{{ t('cancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground" data-testid="share-submit" @click="saveSharing">
-            {{ t('save') }}
-          </button>
+      <UiModal v-if="shareOpen" open :label="t('documentsShare')" class="max-w-md" @close="shareOpen = false">
+        <div class="p-4">
+          <h2 class="mb-1 font-medium">{{ t('documentsShare') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <p class="mb-3 text-sm text-muted-foreground">{{ t('documentsShareHint') }}</p>
+          <label v-for="member in view?.member_options ?? []" :key="member.id" class="flex items-center gap-2 text-sm">
+            <input v-model="shareIDs" type="checkbox" :value="member.id" />
+            {{ member.name }}
+          </label>
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="shareOpen = false">{{ t('cancel') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="share-submit" @click="saveSharing">
+              {{ t('save') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
 
-      <div v-if="subfolderOpen" class="mt-6 rounded-lg border border-border p-4">
-        <h2 class="mb-2 font-medium">{{ t('documentsNewSubfolder') }}</h2>
-        <input v-model="subfolderName" class="w-full max-w-md rounded-md border border-border px-3 py-1.5" data-testid="subfolder-name-input" />
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="subfolderOpen = false">{{ t('cancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground" data-testid="create-subfolder-submit" @click="createSubfolder">
-            {{ t('create') }}
-          </button>
+      <UiModal v-if="subfolderOpen" open :label="t('documentsNewSubfolder')" class="max-w-md" @close="subfolderOpen = false">
+        <div class="p-4">
+          <h2 class="mb-2 font-medium">{{ t('documentsNewSubfolder') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <input v-model="subfolderName" class="ui-field max-w-md px-3 py-1.5" data-testid="subfolder-name-input" />
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="subfolderOpen = false">{{ t('cancel') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="create-subfolder-submit" @click="createSubfolder">
+              {{ t('create') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
 
-      <div v-if="fileEditOpen" class="mt-6 rounded-lg border border-border p-4">
-        <h2 class="mb-2 font-medium">{{ t('documentsEditFile') }}</h2>
-        <label class="mb-1 block text-sm" for="file-name">{{ t('documentsFileName') }}</label>
-        <input id="file-name" v-model="editName" class="w-full max-w-md rounded-md border border-border px-3 py-1.5" data-testid="file-name-input" />
-        <label class="mb-1 mt-3 block text-sm" for="file-description">{{ t('documentsDescription') }}</label>
-        <textarea
-          id="file-description"
-          v-model="editDescription"
-          rows="3"
-          class="w-full max-w-md rounded-md border border-border px-3 py-1.5"
-          data-testid="file-description-input"
-        />
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="fileEditOpen = false">{{ t('cancel') }}</button>
-          <button type="button" class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground" data-testid="file-save-submit" @click="saveFile">
-            {{ t('save') }}
-          </button>
+      <UiModal v-if="fileEditOpen" open :label="t('documentsEditFile')" class="max-w-md" @close="fileEditOpen = false">
+        <div class="p-4">
+          <h2 class="mb-2 font-medium">{{ t('documentsEditFile') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <label class="mb-1 block text-sm" for="file-name">{{ t('documentsFileName') }}</label>
+          <input id="file-name" v-model="editName" class="ui-field max-w-md px-3 py-1.5" data-testid="file-name-input" />
+          <label class="mb-1 mt-3 block text-sm" for="file-description">{{ t('documentsDescription') }}</label>
+          <textarea
+            id="file-description"
+            v-model="editDescription"
+            rows="3"
+            class="ui-field max-w-md px-3 py-1.5"
+            data-testid="file-description-input"
+          />
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="fileEditOpen = false">{{ t('cancel') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="file-save-submit" @click="saveFile">
+              {{ t('save') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
     </section>
   </AppShell>
 </template>

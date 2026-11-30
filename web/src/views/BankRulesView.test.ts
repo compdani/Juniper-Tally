@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { AccountSummary } from '@/accounting/api'
@@ -181,7 +181,8 @@ describe('BankRulesView', () => {
     expect(match).toContain('Equals')
     expect(match).toContain('Matches regex')
     expect(match).toContain('Same payee (ignores numbers and dates)')
-    const categories = wrapper.get('[data-testid="bank-rule-account"]').text()
+    await wrapper.get('[data-testid="bank-rule-account"]').trigger('click')
+    const categories = wrapper.get('[role="listbox"]').text()
     expect(categories).toContain('6000 — Utilities')
     expect(categories).toContain('1000 — Chequing')
     expect(categories).not.toContain('Receivable')
@@ -189,8 +190,10 @@ describe('BankRulesView', () => {
     expect(categories).not.toContain('Undeposited')
     expect(categories).not.toContain('Equity')
     expect(categories).not.toContain('Closed')
-    expect(wrapper.get('[data-testid="bank-rule-contact"]').text()).toContain('Hydro')
-    expect(wrapper.get('[data-testid="bank-rule-contact"]').text()).toContain('Northwind')
+    await wrapper.get('[data-testid="bank-rule-account"]').trigger('blur')
+    await wrapper.get('[data-testid="bank-rule-contact"]').trigger('click')
+    expect(wrapper.get('[role="listbox"]').text()).toContain('Hydro')
+    expect(wrapper.get('[role="listbox"]').text()).toContain('Northwind')
 
     await router.push('/north/banking/rules')
     await flushPromises()
@@ -210,8 +213,10 @@ describe('BankRulesView', () => {
     await wrapper.get('[data-testid="bank-rule-name"]').setValue('Stripe payouts')
     await wrapper.get('[data-testid="bank-rule-match-type"]').setValue('starts_with')
     await wrapper.get('[data-testid="bank-rule-pattern"]').setValue('STRIPE')
-    await wrapper.get('[data-testid="bank-rule-account"]').setValue('7')
-    await wrapper.get('[data-testid="bank-rule-contact"]').setValue('3')
+    await wrapper.get('[data-testid="bank-rule-account"]').setValue('Utilities')
+    await wrapper.get('[data-testid="bank-rule-account"]').trigger('keydown', { key: 'Enter' })
+    await wrapper.get('[data-testid="bank-rule-contact"]').setValue('Hydro')
+    await wrapper.get('[data-testid="bank-rule-contact"]').trigger('keydown', { key: 'Enter' })
     await wrapper.get('[data-testid="bank-rule-priority"]').setValue('2')
     await wrapper.get('[data-testid="bank-rule-active"]').setValue(false)
     await wrapper.get('[data-testid="bank-rule-form"]').trigger('submit')
@@ -233,8 +238,8 @@ describe('BankRulesView', () => {
     await flushPromises()
     expect((wrapper.get('[data-testid="bank-rule-name"]').element as HTMLInputElement).value).toBe('Hydro')
     expect((wrapper.get('[data-testid="bank-rule-match-type"]').element as HTMLSelectElement).value).toBe('merchant_key')
-    expect(wrapper.get('[data-testid="bank-rule-account"]').text()).toContain('6000 — Utilities')
-    await wrapper.get('[data-testid="bank-rule-contact"]').setValue('')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bank-rule-account"]').element.value).toBe('6000 — Utilities')
+    await new DOMWrapper(wrapper.get('[data-testid="bank-rule-contact"]').element.parentElement!).get('[aria-label="Clear selection"]').trigger('click')
     await wrapper.get('[data-testid="bank-rule-priority"]').setValue('1')
     await wrapper.get('[data-testid="bank-rule-form"]').trigger('submit')
     await flushPromises()
@@ -256,8 +261,8 @@ describe('BankRulesView', () => {
     await wrapper.get('[data-testid="bank-rule-edit-4"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="bank-rule-account"]').text()).toContain('6100 — Closed')
-    expect(wrapper.get('[data-testid="bank-rule-contact"]').text()).toContain('Retired vendor')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bank-rule-account"]').element.value).toBe('6100 — Closed')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bank-rule-contact"]').element.value).toBe('Retired vendor')
   })
 
   it('shows field errors and deletes a rule without posting', async () => {
@@ -273,11 +278,16 @@ describe('BankRulesView', () => {
     await wrapper.get('[data-testid="bank-rule-name"]').setValue('Lookahead')
     await wrapper.get('[data-testid="bank-rule-match-type"]').setValue('regex')
     await wrapper.get('[data-testid="bank-rule-pattern"]').setValue('(?=cheque)')
-    await wrapper.get('[data-testid="bank-rule-account"]').setValue('7')
+    await wrapper.get('[data-testid="bank-rule-account"]').setValue('Utilities')
+    await wrapper.get('[data-testid="bank-rule-account"]').trigger('keydown', { key: 'Enter' })
     await wrapper.get('[data-testid="bank-rule-form"]').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('The match pattern is not a valid regular expression.')
 
+    const form = wrapper.get('[data-testid="bank-rule-form"]')
+    form.element.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="bank-rule-form"]').exists()).toBe(false)
     await wrapper.get('[data-testid="bank-rule-delete-4"]').trigger('click')
     await wrapper.get('[data-testid="bank-rule-delete-yes-4"]').trigger('click')
     await flushPromises()

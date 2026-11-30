@@ -217,6 +217,14 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 		t.Fatalf("draft = %+v", draft)
 	}
 
+	type stockAdjustmentRows struct {
+		Items []ledger.StockAdjustmentResult `json:"items"`
+	}
+	listed := decodeJSON[stockAdjustmentRows](t, do(http.MethodGet, base+"/stock-adjustments?page=1", "", token, http.StatusOK).Body.Bytes())
+	if len(listed.Items) != 1 || listed.Items[0].ID != draft.ID || listed.Items[0].LineCount != 1 || len(listed.Items[0].Lines) != 0 {
+		t.Fatalf("adjustment list = %+v", listed)
+	}
+
 	company.Set("lock_date", "2026-11-01")
 	if err := app.Save(company); err != nil {
 		t.Fatal(err)

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboLabels, comboValue, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -343,12 +344,12 @@ describe('RecurringDocumentsView', () => {
     const second = wrapper.get<HTMLSelectElement>('[data-testid="recurring-line-tax-1"]')
     const terms = wrapper.get<HTMLSelectElement>('[data-testid="recurring-terms"]')
     const contact = wrapper.get('[data-testid="recurring-contact"]')
-    await first.setValue('6')
-    await contact.setValue('22')
-    expect(second.element.value).toBe('0')
-    await contact.setValue('21')
-    expect(first.element.value).toBe('6')
-    expect(second.element.value).toBe('3')
+    await selectCombo(first, '6')
+    await selectCombo(contact, '22')
+    expect(comboValue(second)).toBe('0')
+    await selectCombo(contact, '21')
+    expect(comboValue(first)).toBe('6')
+    expect(comboValue(second)).toBe('3')
     expect(terms.element.value).toBe('4')
   })
 
@@ -356,9 +357,9 @@ describe('RecurringDocumentsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring/create?type=invoice', fake)
 
-    await wrapper.get('[data-testid="recurring-contact"]').setValue('11')
+    await selectCombo(wrapper.get('[data-testid="recurring-contact"]'), '11')
     await wrapper.get('[data-testid="recurring-name"]').setValue('Monthly retainer')
-    await wrapper.get('[data-testid="recurring-line-item-0"]').setValue('5')
+    await selectCombo(wrapper.get('[data-testid="recurring-line-item-0"]'), '5')
     await flushPromises()
     await wrapper.get('[data-testid="recurring-line-quantity-0"]').setValue('2')
     await wrapper.get('[data-testid="recurring-line-price-0"]').setValue('150.00')
@@ -388,9 +389,9 @@ describe('RecurringDocumentsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring/create?type=bill', fake)
 
-    await wrapper.get('[data-testid="recurring-contact"]').setValue('12')
+    await selectCombo(wrapper.get('[data-testid="recurring-contact"]'), '12')
     await wrapper.get('[data-testid="recurring-vendor-reference"]').setValue('INV-77')
-    await wrapper.get('[data-testid="recurring-line-account-0"]').setValue('2')
+    await selectCombo(wrapper.get('[data-testid="recurring-line-account-0"]'), '2')
     await wrapper.get('[data-testid="recurring-line-quantity-0"]').setValue('1')
     await wrapper.get('[data-testid="recurring-line-price-0"]').setValue('75.00')
     await wrapper.get('[data-testid="recurring-document-form"]').trigger('submit')
@@ -436,6 +437,7 @@ describe('RecurringDocumentsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring/rd-1', fake)
 
+    await wrapper.get('[data-testid="recurring-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="recurring-document-pause"]').trigger('click')
     await flushPromises()
     expect(fake.pauseDocument).toHaveBeenCalledWith(
@@ -446,6 +448,7 @@ describe('RecurringDocumentsView', () => {
     )
     expect(fake.updateDocument).not.toHaveBeenCalled()
 
+    await wrapper.get('[data-testid="recurring-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="recurring-document-resume"]').trigger('click')
     await flushPromises()
     expect(fake.resumeDocument).toHaveBeenCalledWith(
@@ -493,8 +496,8 @@ describe('RecurringDocumentsView', () => {
     )
     const { wrapper } = await mountAt('/acme/recurring/create?type=invoice', fake)
 
-    await wrapper.get('[data-testid="recurring-contact"]').setValue('11')
-    await wrapper.get('[data-testid="recurring-line-account-0"]').setValue('1')
+    await selectCombo(wrapper.get('[data-testid="recurring-contact"]'), '11')
+    await selectCombo(wrapper.get('[data-testid="recurring-line-account-0"]'), '1')
     await wrapper.get('[data-testid="recurring-document-form"]').trigger('submit')
     await flushPromises()
 
@@ -505,6 +508,6 @@ describe('RecurringDocumentsView', () => {
   it('loads items from the Customers and Vendors picker', async () => {
     const { wrapper } = await mountAt('/acme/recurring/create', makeFake(), false)
     await flushPromises()
-    expect(wrapper.get('[data-testid="recurring-line-item-0"]').text()).toContain('Picker item')
+    expect(await comboLabels(wrapper.get('[data-testid="recurring-line-item-0"]'))).toContain('CONSULT — Picker item')
   })
 })

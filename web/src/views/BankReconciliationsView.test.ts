@@ -463,6 +463,20 @@ describe('BankReconciliationsView', () => {
     expect(wrapper.get('[data-testid="summary-ending"]').text()).toBe('450.00')
   })
 
+  it('closes the begin and edit dialogs on cancel', async () => {
+    for (const [session, open] of [[null, 'open-begin-reconciliation'], [makeSession(), 'open-edit-details']] as const) {
+      const { wrapper } = await mountView(session ? makeFakeApi(makeWorkspace({ current: session })) : makeFakeApi())
+      const opened = () => wrapper.findAll('dialog').filter((dialog) => (dialog.element as HTMLDialogElement).open)
+      await wrapper.get(`[data-testid="${open}"]`).trigger('click')
+      await flushPromises()
+      expect(opened(), open).toHaveLength(1)
+      await opened()[0]!.trigger('cancel')
+      await flushPromises()
+      expect(opened(), open).toHaveLength(0)
+      wrapper.unmount()
+    }
+  })
+
   it('requires confirmation before cancelling an in-progress reconciliation or undoing the latest', async () => {
     const fakeActive = makeFakeApi(makeWorkspace({ current: makeSession() }))
     const { wrapper: activeWrapper } = await mountView(fakeActive)

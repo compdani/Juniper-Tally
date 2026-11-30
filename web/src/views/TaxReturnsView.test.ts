@@ -360,7 +360,7 @@ describe('TaxReturnsView', () => {
     const { wrapper } = await mountView(fake, '/acme/tax-returns/15')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="tax-return-detail"]').text()).toContain('TR-0000015')
+    expect(wrapper.get('main h1').text()).toBe('Tax return TR-0000015')
     await wrapper.get('[data-testid="file-tax-return"]').trigger('click')
     await flushPromises()
     await flushPromises()
@@ -443,7 +443,7 @@ describe('TaxReturnsView', () => {
     const { wrapper } = await mountView(fake, '/acme/tax-returns/16/payments/create')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="tax-payment-form"] h2').text()).toBe('Record tax refund')
+    expect(wrapper.get('main h1').text()).toBe('Record tax refund')
     const direction = wrapper.get('[data-testid="tax-payment-direction"]').element as HTMLSelectElement
     expect(direction.value).toBe('incoming')
     const net = wrapper.get('[data-testid="tax-payment-net"]').element as HTMLInputElement
@@ -532,7 +532,7 @@ describe('TaxReturnsView', () => {
     await flushPromises()
 
     const detail = wrapper.get('[data-testid="tax-payment-detail"]')
-    expect(detail.text()).toContain('Tax payment TRP-000091')
+    expect(wrapper.get('main h1').text()).toBe('Tax payment TRP-000091')
     expect(detail.text()).toContain('Net tax remitted')
     expect(detail.text()).toContain('1,000.00')
     expect(detail.text()).toContain('Penalty')

@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { documentStatusLabel } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -274,20 +282,39 @@ onBeforeUnmount(() => void lock.release())
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('grantsTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('grantsIntro') }}</p>
-      </div>
+    <RouterLink v-if="isForm || isShow" :to="{ name: 'grants', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('grantsTitle') }}</RouterLink>
+    <UiPageHeader :title="isShow ? current?.grant_no || t('grantsTitle') : isEdit ? t('grantsEditTitle') : isForm ? t('grantsCreateTitle') : t('grantsTitle')" :description="!isForm && !isShow ? t('grantsIntro') : undefined">
       <RouterLink
-        v-if="!isForm"
+        v-if="!isForm && !isShow"
         :to="{ name: 'grants-create', params: { company: slug } }"
-        class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="grant-new"
       >
         {{ t('grantsNew') }}
       </RouterLink>
-    </div>
+      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
+        <RouterLink
+          v-if="current.status === 'draft'"
+          :to="{ name: 'grants-edit', params: { company: slug, grant: current.id } }"
+          class="ui-button ui-button-outline"
+          data-testid="grant-edit"
+        >
+          {{ t('nonprofitEdit') }}
+        </RouterLink>
+        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="grant-post" @click="postAward">{{ t('grantsPost') }}</button>
+        <button
+          v-if="current.status !== 'draft' && current.status !== 'void' && options?.uses_deferral_method && current.is_restricted && current.deferred_balance_cents > 0"
+          type="button"
+          class="ui-button ui-button-primary"
+          :disabled="busy || lock.blocked.value"
+          data-testid="grant-recognize"
+          @click="openRecognize"
+        >
+          {{ t('grantsRecognize') }}
+        </button>
+        <button v-if="current.status !== 'draft' && current.status !== 'void'" type="button" class="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700" :disabled="busy || lock.blocked.value" data-testid="grant-void" @click="voidGrant">{{ t('grantsVoid') }}</button>
+      </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
@@ -317,8 +344,8 @@ onBeforeUnmount(() => void lock.release())
         </label>
         <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="grant-filter">{{ t('nonprofitApply') }}</button>
       </form>
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+      <div class="mt-4 ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('grantsNumber') }}</th>
@@ -332,13 +359,13 @@ onBeforeUnmount(() => void lock.release())
           <tbody class="divide-y divide-border">
             <tr v-for="row in items" :key="row.id" data-testid="grant-row">
               <td class="px-4 py-2">
-                <RouterLink :to="{ name: 'grants-show', params: { company: slug, grant: row.id } }" class="text-primary hover:underline">{{ row.grant_no }}</RouterLink>
+                <RouterLink :to="{ name: 'grants-show', params: { company: slug, grant: row.id } }" class="text-primary hover:underline whitespace-nowrap">{{ row.grant_no }}</RouterLink>
               </td>
               <td class="px-4 py-2">{{ row.name }}</td>
               <td class="px-4 py-2">{{ row.funder_name || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.award_amount_cents) }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.deferred_balance_cents) }}</td>
-              <td class="px-4 py-2">{{ documentStatusLabel(row.status) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.award_amount_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.deferred_balance_cents) }}</td>
+              <td class="px-4 py-2"><UiBadge :tone="row.status === 'draft' ? 'neutral' : row.status === 'active' ? 'info' : row.status === 'completed' ? 'positive' : 'danger'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
             <tr v-if="!loading && items.length === 0">
               <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('grantsEmpty') }}</td>
@@ -346,50 +373,50 @@ onBeforeUnmount(() => void lock.release())
           </tbody>
         </table>
       </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+        @change="changeGrantsPage"
+      />
     </template>
 
     <form v-else-if="isForm" class="mt-6 max-w-2xl space-y-4" @submit.prevent="save" data-testid="grant-form">
-      <h2 class="text-lg font-semibold">{{ isEdit ? t('grantsEditTitle') : t('grantsCreateTitle') }}</h2>
       <label class="block text-sm">
         <span class="font-medium">{{ t('grantsName') }}</span>
-        <input v-model="form.name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-name" />
+        <input v-model="form.name" class="ui-field px-3 py-2" data-testid="grant-name" />
       </label>
       <div class="grid gap-4 sm:grid-cols-2">
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsFunder') }}</span>
-          <select v-model="form.funder_contact_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-funder">
-            <option :value="null">{{ t('grantsNoFunder') }}</option>
-            <option v-for="funder in options?.funders ?? []" :key="funder.id" :value="funder.id">{{ funder.display_name }}</option>
-          </select>
+          <UiContactCombo v-model="form.funder_contact_id" class="ui-field px-3 py-2" data-testid="grant-funder"
+            :options="comboOptions(options?.funders ?? [], (funder) => ({ value: funder.id, label: funder.display_name }), { value: null, label: t('grantsNoFunder') })" placeholder="Search contacts…"
+          />
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsAward') }}</span>
-          <input v-model="form.award" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" placeholder="0.00" data-testid="grant-award" />
+          <input v-model="form.award" class="ui-field px-3 py-2 font-mono" placeholder="0.00" data-testid="grant-award" />
         </label>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsPeriodStart') }}</span>
-          <input v-model="form.period_start" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-period-start" />
+          <input v-model="form.period_start" type="date" class="ui-field px-3 py-2" data-testid="grant-period-start" />
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsPeriodEnd') }}</span>
-          <input v-model="form.period_end" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-period-end" />
+          <input v-model="form.period_end" type="date" class="ui-field px-3 py-2" data-testid="grant-period-end" />
         </label>
       </div>
       <label class="block text-sm">
         <span class="font-medium">{{ t('grantsDepositAccount') }}</span>
-        <select v-model="form.deposit_to_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-deposit-account">
-          <option :value="null">{{ t('nonprofitSelectAccount') }}</option>
-          <option v-for="account in options?.asset_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-        </select>
+        <UiAccountCombo v-model="form.deposit_to_account_id" class="ui-field px-3 py-2" data-testid="grant-deposit-account"
+          :options="comboOptions(options?.asset_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('nonprofitSelectAccount') })" placeholder="Search accounts…"
+        />
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('grantsRevenueAccount') }}</span>
-        <select v-model="form.revenue_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-revenue-account">
-          <option :value="null">{{ t('grantsDefaultRevenue') }}</option>
-          <option v-for="account in options?.income_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-        </select>
+        <UiAccountCombo v-model="form.revenue_account_id" class="ui-field px-3 py-2" data-testid="grant-revenue-account"
+          :options="comboOptions(options?.income_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('grantsDefaultRevenue') })" placeholder="Search accounts…"
+        />
       </label>
       <label class="flex items-center gap-2 text-sm">
         <input v-model="form.is_restricted" type="checkbox" data-testid="grant-restricted" />
@@ -398,21 +425,20 @@ onBeforeUnmount(() => void lock.release())
       <div v-if="form.is_restricted" class="space-y-4 rounded-lg border border-border p-4">
         <label v-if="options?.tracks_funds" class="block text-sm">
           <span class="font-medium">{{ t('grantsFund') }}</span>
-          <select v-model="form.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-fund">
+          <select v-model="form.fund_id" class="ui-field px-3 py-2" data-testid="grant-fund">
             <option :value="null">{{ t('grantsNoFund') }}</option>
             <option v-for="fund in options?.funds ?? []" :key="fund.id" :value="fund.id">{{ fund.name }}</option>
           </select>
         </label>
         <label v-if="options?.uses_deferral_method" class="block text-sm">
           <span class="font-medium">{{ t('grantsDeferredAccount') }}</span>
-          <select v-model="form.deferred_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-deferred-account">
-            <option :value="null">{{ t('grantsDefaultDeferred') }}</option>
-            <option v-for="account in options?.liability_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-          </select>
+          <UiAccountCombo v-model="form.deferred_account_id" class="ui-field px-3 py-2" data-testid="grant-deferred-account"
+            :options="comboOptions(options?.liability_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('grantsDefaultDeferred') })" placeholder="Search accounts…"
+          />
         </label>
         <label v-if="options?.uses_deferral_method" class="block text-sm">
           <span class="font-medium">{{ t('grantsRecognitionMethod') }}</span>
-          <select v-model="form.recognition_method" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-recognition-method">
+          <select v-model="form.recognition_method" class="ui-field px-3 py-2" data-testid="grant-recognition-method">
             <option value="manual">{{ t('grantsManual') }}</option>
             <option value="straight_line">{{ t('grantsStraightLine') }}</option>
           </select>
@@ -424,17 +450,16 @@ onBeforeUnmount(() => void lock.release())
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('nonprofitNotes') }}</span>
-        <textarea v-model="form.notes" rows="2" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-notes" />
+        <textarea v-model="form.notes" rows="2" class="ui-field px-3 py-2" data-testid="grant-notes" />
       </label>
       <div class="flex justify-end gap-2">
-        <RouterLink :to="{ name: 'grants', params: { company: slug } }" class="rounded-md border border-border px-4 py-2 text-sm">{{ t('nonprofitCancel') }}</RouterLink>
+        <RouterLink :to="{ name: 'grants', params: { company: slug } }" class="ui-button ui-button-outline">{{ t('nonprofitCancel') }}</RouterLink>
         <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="busy || lock.blocked.value" data-testid="grant-save">{{ t('grantsSave') }}</button>
       </div>
     </form>
 
     <section v-else-if="current" class="mt-6 max-w-3xl space-y-4" data-testid="grant-show">
       <div class="flex flex-wrap items-center gap-3">
-        <h2 class="text-xl font-semibold">{{ current.grant_no }}</h2>
         <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="grant-status">{{ documentStatusLabel(current.status) }}</span>
         <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('grantsRestricted') }}</span>
       </div>
@@ -452,31 +477,10 @@ onBeforeUnmount(() => void lock.release())
       >
         {{ t('grantsViewJournal', { id: current.award_journal_entry_id }) }}
       </RouterLink>
-      <div class="flex flex-wrap gap-2">
-        <RouterLink
-          v-if="current.status === 'draft'"
-          :to="{ name: 'grants-edit', params: { company: slug, grant: current.id } }"
-          class="rounded-md border border-border px-4 py-2 text-sm"
-          data-testid="grant-edit"
-        >
-          {{ t('nonprofitEdit') }}
-        </RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy || lock.blocked.value" data-testid="grant-post" @click="postAward">{{ t('grantsPost') }}</button>
-        <button
-          v-if="current.status !== 'draft' && current.status !== 'void' && options?.uses_deferral_method && current.is_restricted && current.deferred_balance_cents > 0"
-          type="button"
-          class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
-          :disabled="busy || lock.blocked.value"
-          data-testid="grant-recognize"
-          @click="openRecognize"
-        >
-          {{ t('grantsRecognize') }}
-        </button>
-        <button v-if="current.status !== 'draft' && current.status !== 'void'" type="button" class="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700" :disabled="busy || lock.blocked.value" data-testid="grant-void" @click="voidGrant">{{ t('grantsVoid') }}</button>
-      </div>
 
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('grantsRecognitionDate') }}</th>
@@ -486,9 +490,9 @@ onBeforeUnmount(() => void lock.release())
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in current.recognitions.filter((item) => !item.voided_at)" :key="row.id" data-testid="grant-recognition-row">
-              <td class="px-4 py-2">{{ row.recognition_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ row.recognition_date }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ row.memo || '—' }}</td>
-              <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
             </tr>
             <tr v-if="current.recognitions.filter((item) => !item.voided_at).length === 0">
               <td colspan="3" class="px-4 py-6 text-center text-muted-foreground">{{ t('grantsNoRecognitions') }}</td>
@@ -497,31 +501,29 @@ onBeforeUnmount(() => void lock.release())
         </table>
       </div>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" @click="changeGrantsPage(listMeta.page - 1)">{{ t('nonprofitPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('nonprofitPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeGrantsPage(listMeta.page + 1)">{{ t('nonprofitNext') }}</button>
-      </div>
 
-      <form v-if="recognizing" class="space-y-3 rounded-lg border border-border p-5" data-testid="grant-recognize-form" @submit.prevent="recognize">
+
+      <UiModal v-if="recognizing" :open="true" :label="t('grantsRecognize')" class="max-w-md" @close="recognizing = false">
+        <form class="space-y-4 p-5 sm:p-6" data-testid="grant-recognize-form" @submit.prevent="recognize">
         <h3 class="text-lg font-semibold">{{ t('grantsRecognizeTitle') }}</h3>
         <label class="block text-sm">
           <span class="font-medium">{{ t('grantsAmount') }}</span>
-          <input v-model="recognition.amount" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" data-testid="grant-recognize-amount" />
+          <input v-model="recognition.amount" class="ui-field px-3 py-2 font-mono" data-testid="grant-recognize-amount" />
         </label>
         <label class="block text-sm">
           <span class="font-medium">{{ t('grantsRecognitionDate') }}</span>
-          <input v-model="recognition.date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-recognize-date" />
+          <input v-model="recognition.date" type="date" class="ui-field px-3 py-2" data-testid="grant-recognize-date" />
         </label>
         <label class="block text-sm">
           <span class="font-medium">{{ t('nonprofitNotes') }}</span>
-          <input v-model="recognition.memo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="grant-recognize-memo" />
+          <input v-model="recognition.memo" class="ui-field px-3 py-2" data-testid="grant-recognize-memo" />
         </label>
         <div class="flex justify-end gap-2">
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="recognizing = false">{{ t('nonprofitCancel') }}</button>
+          <button type="button" class="ui-button ui-button-outline" @click="recognizing = false">{{ t('nonprofitCancel') }}</button>
           <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy" data-testid="grant-recognize-confirm">{{ t('grantsRecognize') }}</button>
         </div>
       </form>
+      </UiModal>
     </section>
   </AppShell>
 </template>

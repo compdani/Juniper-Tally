@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { documentStatusLabel } from '@/format'
+import UiModal from '@/components/ui/UiModal.vue'
+import PayrollChecksTable from '@/payroll/PayrollChecksTable.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { formAccountOptions, type FormAccountOption, formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -10,10 +12,7 @@ import {
   todayDateString,
   type AccountingApi,
 } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
-import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import {
@@ -48,8 +47,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 type Mode = 'list' | 'create' | 'show' | 'edit'
 const mode = computed<Mode>(() => {
@@ -133,7 +130,7 @@ function statusLabel(status: string): string {
     case 'voided':
       return t('payrollStatusVoided')
     default:
-      return status
+      return '—'
   }
 }
 
@@ -169,6 +166,7 @@ const earningTypes = ref<PayRunEarningType[]>([])
 const schedules = ref<PayrollSchedule[]>([])
 const accounts = ref<FormAccountOption[]>([])
 const cheques = ref<PayrollChequeSummary[]>([])
+const runChecks = computed(() => cheques.value.filter((check) => check.pay_run_id === run.value?.id))
 const run = ref<PayRunResult | null>(null)
 const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const listPage = ref(
@@ -239,8 +237,11 @@ async function load(): Promise<void> {
       await Promise.all([loadEmployees(), loadEmployeeProfiles(), loadSchedules(), loadAccounts(), loadEarningTypes()])
       seedCreateRows()
     } else if (mode.value === 'show') {
-      const [detail] = await Promise.all([api.getPayRun(slug.value, runId.value), loadAccounts()])
+      const [detail, checks] = await Promise.all([
+        api.getPayRun(slug.value, runId.value), api.listPayrollCheques(slug.value), loadAccounts(),
+      ])
       run.value = detail
+      cheques.value = checks.items
       await loadEmployees()
     } else if (mode.value === 'edit') {
       const [detail] = await Promise.all([
@@ -326,8 +327,12 @@ async function voidCheque(cheque: PayrollChequeSummary): Promise<void> {
   await perform(async () => {
     await api.voidPayrollCheque(slug.value, cheque.id)
     statusText.value = t('payrollChequeVoided')
-    const page = await api.listPayrollCheques(slug.value)
-    cheques.value = page.items
+    const [checks, detail] = await Promise.all([
+      api.listPayrollCheques(slug.value),
+      mode.value === 'show' ? api.getPayRun(slug.value, runId.value) : undefined,
+    ])
+    cheques.value = checks.items
+    if (detail) run.value = detail
   })
 }
 
@@ -751,10 +756,10 @@ async function recalculate(): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
           {{
             mode === 'create'
               ? t('payrollFormHeading')
@@ -765,14 +770,14 @@ async function recalculate(): Promise<void> {
                   : t('payrollRunsHeading')
           }}
         </h1>
-        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
-          {{ t('payrollHubRunsNote') }}
+        <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">
+          {{ t('payrollRunsIntro') }}
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <RouterLink
           :to="{ name: 'payroll', params: { company: slug } }"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
         >
           {{ t('payrollBackToPayroll') }}
         </RouterLink>
@@ -780,15 +785,16 @@ async function recalculate(): Promise<void> {
           v-if="mode === 'list'"
           :to="{ name: 'pay-runs-create', params: { company: slug } }"
           data-testid="new-pay-run"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+          class="ui-button ui-button-primary"
         >
-          {{ t('payrollNewRun') }}
+          <UiIcon name="plus" />
+        {{ t('payrollNewRun') }}
         </RouterLink>
         <RouterLink
           v-else
           :to="{ name: 'pay-runs', params: { company: slug } }"
           data-testid="back-to-runs"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
         >
           {{ t('payrollBackToRuns') }}
         </RouterLink>
@@ -814,7 +820,7 @@ async function recalculate(): Promise<void> {
               id="run-status-filter"
               v-model="statusFilter"
               data-testid="run-status-filter"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
               @change="applyPayRunFilter"
             >
               <option value="">{{ t('payrollFilterAll') }}</option>
@@ -835,8 +841,8 @@ async function recalculate(): Promise<void> {
           {{ statusFilter ? t('payrollNoRunsFiltered') : t('payrollRunsEmpty') }}
         </p>
 
-        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="pay-run-table">
+        <div v-else class="mt-6 ui-card overflow-x-auto">
+          <table class="ui-table" data-testid="pay-run-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColRunNo') }}</th>
@@ -866,9 +872,9 @@ async function recalculate(): Promise<void> {
                     {{ item.pay_run_no }}
                   </button>
                 </td>
-                <td class="px-3 py-2">{{ item.pay_date }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ item.pay_date }}</td>
                 <td class="px-3 py-2">{{ item.period_start }} – {{ item.period_end }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums" :data-testid="`run-employees-${item.id}`">{{ item.lines_count ?? 0 }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap" :data-testid="`run-employees-${item.id}`">{{ item.lines_count ?? 0 }}</td>
                 <td
                   class="px-3 py-2 text-right font-mono tabular-nums"
                   :data-testid="`run-gross-${item.id}`"
@@ -923,66 +929,12 @@ async function recalculate(): Promise<void> {
           <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="pay-run-next" @click="changePayRunPage(listMeta.page + 1)">{{ t('payrollNext') }}</button>
         </div>
 
-        <h2 class="mt-8 text-lg font-semibold">{{ t('payrollChequesHeading') }}</h2>
-        <p
-          v-if="!cheques.length"
-          class="mt-3 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
-          data-testid="payroll-cheques-empty"
-        >
-          {{ t('payrollChequesEmpty') }}
-        </p>
-        <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="payroll-cheque-table">
-            <thead class="bg-muted">
-              <tr>
-                <th class="px-3 py-2 font-medium">{{ t('payrollChequeNo') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollChequeDate') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollChequePayee') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollChequeAmount') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollChequeStatus') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('payrollColActions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="cheque in cheques"
-                :key="cheque.id"
-                class="border-t border-border"
-                :data-testid="`payroll-cheque-row-${cheque.id}`"
-              >
-                <td class="px-3 py-2 font-medium">{{ cheque.cheque_no }}</td>
-                <td class="px-3 py-2">{{ cheque.cheque_date }}</td>
-                <td class="px-3 py-2">{{ cheque.payee_name }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ payrollMoney(cheque.amount_cents) }}
-                </td>
-                <td class="px-3 py-2">{{ documentStatusLabel(cheque.status) }}</td>
-                <td class="px-3 py-2">
-                  <DocumentPrintButton
-                    :company="slug"
-                    :path="`payroll-cheques/${cheque.id}/print`"
-                    :label="t('payrollPrintCheque')"
-                    :data-testid="`print-cheque-${cheque.id}`"
-                  />
-                  <button
-                    v-if="cheque.status !== 'voided'"
-                    type="button"
-                    :data-testid="`void-cheque-${cheque.id}`"
-                    class="inline-flex h-8 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-60"
-                    :disabled="busy"
-                    @click="voidCheque(cheque)"
-                  >
-                    {{ t('payrollVoidCheque') }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <PayrollChecksTable :checks="cheques" :slug="slug" :busy="busy" @void="voidCheque" />
       </section>
 
       <section v-else-if="mode === 'create' || mode === 'edit'" class="mt-6" data-testid="pay-run-form">
         <Notice v-if="formError" kind="error" :message="formError" class="mb-4" />
+        <h2 class="mb-3 text-lg font-semibold">{{ t('payrollPeriodHeading') }}</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="text-sm font-medium" for="run-schedule">{{ t('payrollSchedule') }}</label>
@@ -990,7 +942,7 @@ async function recalculate(): Promise<void> {
               id="run-schedule"
               v-model="scheduleId"
               data-testid="run-schedule"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
             >
               <option value="">{{ t('payrollAccountNone') }}</option>
               <option v-for="schedule in schedules" :key="schedule.id" :value="schedule.id">
@@ -1004,7 +956,7 @@ async function recalculate(): Promise<void> {
               id="run-frequency"
               v-model="runFrequency"
               data-testid="run-frequency"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
             >
               <option v-for="frequency in PAY_FREQUENCIES" :key="frequency" :value="frequency">
                 {{ frequencyLabel(frequency) }}
@@ -1017,7 +969,7 @@ async function recalculate(): Promise<void> {
               id="run-bank"
               v-model.number="bankAccountId"
               data-testid="run-bank"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
             >
               <option value="">{{ t('payrollAccountNone') }}</option>
               <option v-for="account in runBankAccounts" :key="account.id" :value="account.id">
@@ -1033,7 +985,7 @@ async function recalculate(): Promise<void> {
               id="run-period-start"
               v-model="periodStart"
               data-testid="run-period-start"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
               type="date"
             />
           </div>
@@ -1043,7 +995,7 @@ async function recalculate(): Promise<void> {
               id="run-period-end"
               v-model="periodEnd"
               data-testid="run-period-end"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
               type="date"
             />
           </div>
@@ -1053,7 +1005,7 @@ async function recalculate(): Promise<void> {
               id="run-pay-date"
               v-model="payDate"
               data-testid="run-pay-date"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="mt-1 ui-field px-3 py-2"
               type="date"
             />
           </div>
@@ -1112,7 +1064,7 @@ async function recalculate(): Promise<void> {
                     :id="`line-hours-${index}`"
                     v-model="row.hours"
                     :data-testid="`line-hours-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    class="mt-1 ui-field px-3 py-2 text-right font-mono"
                     type="text"
                     inputmode="decimal"
                     :disabled="!row.selected"
@@ -1126,7 +1078,7 @@ async function recalculate(): Promise<void> {
                     :id="`line-pay-${index}`"
                     v-model="row.regularPay"
                     :data-testid="`line-pay-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    class="mt-1 ui-field px-3 py-2 text-right font-mono"
                     type="text"
                     inputmode="decimal"
                     :disabled="!row.selected"
@@ -1202,7 +1154,7 @@ async function recalculate(): Promise<void> {
             v-if="editMode"
             type="button"
             data-testid="save-pay-run"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy || !rows.length"
             @click="saveEditedRun"
           >
@@ -1212,7 +1164,7 @@ async function recalculate(): Promise<void> {
             v-else
             type="button"
             data-testid="save-pay-run"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy || !employees.length"
             @click="createRun"
           >
@@ -1220,7 +1172,7 @@ async function recalculate(): Promise<void> {
           </button>
           <RouterLink
             :to="{ name: 'pay-runs', params: { company: slug } }"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            class="ui-button ui-button-outline"
           >
             {{ t('payrollCancel') }}
           </RouterLink>
@@ -1245,7 +1197,10 @@ async function recalculate(): Promise<void> {
         <p v-if="run.status === 'draft'" class="mt-3 text-sm text-muted-foreground">
           {{ t('payrollRunDraftNote') }}
         </p>
-        <p v-else-if="run.status === 'posted'" class="mt-3 text-sm text-muted-foreground">
+        <p v-else-if="run.status === 'calculated'" class="mt-3 text-sm text-muted-foreground">
+          Review the calculated deductions, then post the pay run.
+        </p>
+        <p v-else-if="run.status === 'posted' || run.status === 'paid'" class="mt-3 text-sm text-muted-foreground">
           {{ t('payrollRunPostedNote') }}
         </p>
         <p v-else-if="run.status === 'voided'" class="mt-3 text-sm text-muted-foreground">{{ t('payrollRunVoidedNote') }}</p>
@@ -1278,7 +1233,7 @@ async function recalculate(): Promise<void> {
             v-if="run.status === 'draft' || run.status === 'calculated'"
             :to="{ name: 'pay-runs-edit', params: { company: slug, id: run.id } }"
             data-testid="edit-run"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            class="ui-button ui-button-outline"
           >
             {{ t('payrollEditRun') }}
           </RouterLink>
@@ -1306,7 +1261,7 @@ async function recalculate(): Promise<void> {
             v-if="run.status === 'draft' || run.status === 'calculated'"
             type="button"
             data-testid="post-run"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             @click="openPosting"
           >
@@ -1334,93 +1289,97 @@ async function recalculate(): Promise<void> {
           </button>
         </div>
 
-        <form
-          v-if="postingOpen"
-          class="mt-6 rounded-lg border border-border bg-card p-5"
-          data-testid="post-run-form"
-          @submit.prevent="submitPosting"
-        >
-          <h2 class="text-lg font-semibold">{{ t('payrollPostHeading', { no: run.pay_run_no }) }}</h2>
-          <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
-          <div class="mt-5 flex flex-wrap gap-2">
-            <button
-              type="submit"
-              data-testid="confirm-post-run"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy"
-            >
-              {{ t('payrollConfirmPost') }}
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-post-run"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-              @click="closePosting"
-            >
-              {{ t('payrollCancel') }}
-            </button>
-          </div>
-        </form>
-
-        <form
-          v-if="chequesOpen"
-          class="mt-6 rounded-lg border border-border bg-card p-5"
-          data-testid="write-cheques-form"
-          @submit.prevent="writeCheques"
-        >
-          <h2 class="text-lg font-semibold">{{ t('payrollWriteChequesHeading', { no: run.pay_run_no }) }}</h2>
-          <Notice v-if="chequeError" kind="error" :message="chequeError" class="mt-3" />
-          <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label class="text-sm font-medium" for="cheque-start">{{ t('payrollStartingChequeNumber') }}</label>
-              <input
-                id="cheque-start"
-                v-model.number="startingChequeNumber"
-                data-testid="starting-cheque-number"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="number"
-                min="1"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="cheque-bank">{{ t('payrollChequeBankAccount') }}</label>
-              <select
-                id="cheque-bank"
-                v-model.number="chequeBankAccount"
-                data-testid="cheque-bank-account"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+        <UiModal :open="postingOpen" :label="t('payrollPost')" class="max-w-lg" @close="closePosting">
+          <form
+            v-if="postingOpen"
+            class="space-y-3 p-5"
+            data-testid="post-run-form"
+            @submit.prevent="submitPosting"
+          >
+            <h2 class="text-lg font-semibold">{{ t('payrollPostHeading', { no: run.pay_run_no }) }}</h2>
+            <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
+            <div class="mt-5 flex flex-wrap gap-2">
+              <button
+                type="submit"
+                data-testid="confirm-post-run"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
               >
-                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
-                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
+                {{ t('payrollConfirmPost') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-post-run"
+                class="ui-button ui-button-outline"
+                @click="closePosting"
+              >
+                {{ t('payrollCancel') }}
+              </button>
             </div>
-          </div>
-          <div class="mt-5 flex flex-wrap gap-2">
-            <button
-              type="submit"
-              data-testid="confirm-write-cheques"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy"
-            >
-              {{ t('payrollConfirmWriteCheques') }}
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-write-cheques"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-              @click="closeCheques"
-            >
-              {{ t('payrollCancel') }}
-            </button>
-          </div>
-        </form>
+          </form>
+        </UiModal>
+
+        <UiModal :open="chequesOpen" :label="t('payrollWriteCheques')" class="max-w-lg" @close="closeCheques">
+          <form
+            v-if="chequesOpen"
+            class="space-y-3 p-5"
+            data-testid="write-cheques-form"
+            @submit.prevent="writeCheques"
+          >
+            <h2 class="text-lg font-semibold">{{ t('payrollWriteChequesHeading', { no: run.pay_run_no }) }}</h2>
+            <Notice v-if="chequeError" kind="error" :message="chequeError" class="mt-3" />
+            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label class="text-sm font-medium" for="cheque-start">{{ t('payrollStartingChequeNumber') }}</label>
+                <input
+                  id="cheque-start"
+                  v-model.number="startingChequeNumber"
+                  data-testid="starting-cheque-number"
+                  class="mt-1 ui-field px-3 py-2"
+                  type="number"
+                  min="1"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="cheque-bank">{{ t('payrollChequeBankAccount') }}</label>
+                <select
+                  id="cheque-bank"
+                  v-model.number="chequeBankAccount"
+                  data-testid="cheque-bank-account"
+                  class="mt-1 ui-field px-3 py-2"
+                >
+                  <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
+                  <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                    {{ accountLabel(account) }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div class="mt-5 flex flex-wrap gap-2">
+              <button
+                type="submit"
+                data-testid="confirm-write-cheques"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('payrollConfirmWriteCheques') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-write-cheques"
+                class="ui-button ui-button-outline"
+                @click="closeCheques"
+              >
+                {{ t('payrollCancel') }}
+              </button>
+            </div>
+          </form>
+        </UiModal>
 
         <h2 class="mt-8 text-lg font-semibold">{{ t('payrollRunCalcPreview') }}</h2>
         <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollRunPreviewNote') }}</p>
-        <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="pay-run-lines">
+        <div class="mt-3 ui-card overflow-x-auto">
+          <table class="ui-table" data-testid="pay-run-lines">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('payrollLineEmployee') }}</th>
@@ -1442,23 +1401,23 @@ async function recalculate(): Promise<void> {
                 :data-testid="`run-line-row-${item.contact_id}`"
               >
                 <td class="px-3 py-2 font-medium">{{ employeeName(item.contact_id) }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ item.hours }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{{ item.hours }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.regular_pay_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.vacation_pay_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.gross_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.tax_withheld_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.employee_deductions_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ payrollMoney(item.net_pay_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right">
@@ -1476,6 +1435,7 @@ async function recalculate(): Promise<void> {
             </tbody>
           </table>
         </div>
+        <PayrollChecksTable v-if="runChecks.length" :checks="runChecks" :slug="slug" :busy="busy" @void="voidCheque" />
       </section>
 
       <p

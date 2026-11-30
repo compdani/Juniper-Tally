@@ -157,6 +157,7 @@ export interface StockAdjustmentLineResult {
 }
 
 export interface StockAdjustmentResult {
+  line_count?: number
   id: number
   adjustment_no: string
   adjustment_date: string

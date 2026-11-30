@@ -665,7 +665,7 @@ export interface BillPaymentResult {
   memo: string
   status: DocumentStatus
   journal_entry_id?: number
-  applications: BillPaymentApplicationInput[]
+  applications: Array<BillPaymentApplicationInput & { bill_no?: string; due_date?: string }>
   updated: string
 }
 

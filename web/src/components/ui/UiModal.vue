@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{ open: boolean; label: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -10,6 +10,10 @@ watch([() => props.open, dialog], ([open, element]) => {
   if (open && !element.open) element.showModal()
   else if (!open && element.open) element.close()
 }, { flush: 'post' })
+
+onBeforeUnmount(() => {
+  if (dialog.value?.open) dialog.value.close()
+})
 </script>
 
 <template>

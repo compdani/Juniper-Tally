@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { selectCombo } from '@/components/ui/comboTestSupport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -67,9 +68,7 @@ describe('SalesReceiptsView', () => {
       await router.push('/acme/sales-receipts/create')
       await flushPromises()
       expect(wrapper.text()).toContain('New sales receipt')
-      const item = wrapper.findAll('select').find((el) => el.text().includes('No item'))
-      expect(item).toBeDefined()
-      await item!.setValue('30')
+      await selectCombo(wrapper.get('[data-testid="sales-receipt-line-item"]'), '30')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
       expect(createSalesReceipt).toHaveBeenCalledWith('acme', expect.objectContaining({
@@ -91,7 +90,10 @@ describe('SalesReceiptsView', () => {
         await button!.trigger('click')
         await flushPromises()
       }
+      const actions = () => wrapper.get('[data-testid="sales-receipt-actions-menu"]').trigger('click')
+      await actions()
       await click('Post')
+      await actions()
       await click('Void')
       expect(runSalesReceiptAction).toHaveBeenCalledTimes(1)
       await click('Confirm void')

@@ -60,7 +60,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		return listPayRuns(e, policy)
 	})
 	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
-		return listPayrollRecords(e, policy, ledger.CollectionPayrollCheques, "cheque_no,cheque_date,status,payee_name,amount_cents")
+		return listPayrollCheques(e, policy)
 	})
 	r.GET(APIPrefix+"/companies/{slug}/payroll-cheques/{id}/print", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
@@ -265,25 +265,33 @@ func listPayRuns(e *core.RequestEvent, policy *access.Access) error {
 	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
-func listPayrollRecords(e *core.RequestEvent, policy *access.Access, collection, fieldsCSV string) error {
+func listPayrollCheques(e *core.RequestEvent, policy *access.Access) error {
 	tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
 	if err != nil {
 		return err
 	}
-	// Laravel loads every cheque for the run (pay-runs show has no pager), so
-	// return the whole list instead of silently stopping at the first 100.
-	records, err := e.App.FindRecordsByFilter(collection, "company = {:company}", "-public_id", 0, 0, dbx.Params{"company": tenant.Company.Id})
-	if err != nil {
-		return e.InternalServerError("Couldn't load payroll records.", err)
+	type chequeRow struct {
+		ID          int64        `db:"id" json:"id"`
+		PayRunID    int64        `db:"pay_run_id" json:"pay_run_id"`
+		ChequeNo    string       `db:"cheque_no" json:"cheque_no"`
+		ChequeDate  string       `db:"cheque_date" json:"cheque_date"`
+		Status      string       `db:"status" json:"status"`
+		PayeeName   string       `db:"payee_name" json:"payee_name"`
+		AmountCents ledger.Cents `db:"amount_cents" json:"amount_cents"`
 	}
-	fields := strings.Split(fieldsCSV, ",")
-	items := make([]map[string]any, 0, len(records))
-	for _, record := range records {
-		item := map[string]any{"id": record.GetInt64("public_id")}
-		for _, name := range fields {
-			item[name] = record.Get(name)
-		}
-		items = append(items, item)
+	items := []chequeRow{}
+	// Laravel shows every check for a run. Preserve the full company list so
+	// the pay-run detail can show its checks and the next check number.
+	err = e.App.DB().NewQuery(`
+		SELECT cheque.public_id AS id, COALESCE(run.public_id, 0) AS pay_run_id,
+		       cheque.cheque_no, cheque.cheque_date, cheque.status, cheque.payee_name, cheque.amount_cents
+		FROM payroll_cheques AS cheque
+		LEFT JOIN pay_runs AS run ON run.id = cheque.pay_run AND run.company = cheque.company
+		WHERE cheque.company = {:company}
+		ORDER BY cheque.public_id DESC
+	`).Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(e.Request.Context()).All(&items)
+	if err != nil {
+		return e.InternalServerError("Couldn't load payroll checks.", err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"items": items})
 }

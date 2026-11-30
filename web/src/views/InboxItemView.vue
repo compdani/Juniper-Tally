@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -279,7 +280,7 @@ onMounted(load)
       <RouterLink :to="{ name: 'inbox', params: { company: slug } }" class="text-sm text-muted-foreground hover:underline">
         ← {{ t('inboxBack') }}
       </RouterLink>
-      <h1 class="mt-2 text-xl font-semibold">{{ t('inboxReviewHeading') }}</h1>
+      <h1 class="mt-2 text-2xl leading-tight font-semibold tracking-tight">{{ t('inboxReviewHeading') }}</h1>
       <p class="mb-4 text-sm text-muted-foreground">{{ t('inboxReviewIntro') }}</p>
 
       <Notice v-if="errorText" kind="error" :message="errorText" />
@@ -302,9 +303,9 @@ onMounted(load)
         </div>
 
         <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div class="rounded-lg border border-border p-4">
+          <div class="ui-card p-4">
             <h2 class="font-medium">{{ item.original_filename || t('inboxDocument') }}</h2>
-            <p class="text-xs text-muted-foreground">{{ item.mime }} · {{ item.source }}</p>
+            <p class="text-xs text-muted-foreground">{{ item.mime }} · {{ identifierLabel(item.source) }}</p>
             <div v-if="previewURL" class="mt-3">
               <img
                 v-if="item.attachment?.is_image"
@@ -313,16 +314,16 @@ onMounted(load)
                 class="max-h-96 w-full rounded border border-border object-contain"
                 data-testid="inbox-preview-image"
               />
-              <button v-else type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="inbox-open-document" @click="openPreview">
+              <button v-else type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="inbox-open-document" @click="openPreview">
                 {{ t('inboxOpenDocument') }}
               </button>
             </div>
           </div>
 
-          <div class="space-y-3 rounded-lg border border-border p-4">
+          <div class="ui-card space-y-3 p-4">
             <label class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('inboxCreateAs') }}</span>
-              <select v-model="documentType" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-document-type">
+              <select v-model="documentType" class="ui-field px-2 py-1.5" data-testid="inbox-document-type">
                 <option value="bill">{{ t('inboxTypeBill') }}</option>
                 <option value="expense">{{ t('inboxTypeExpense') }}</option>
                 <option value="reimbursement">{{ t('inboxTypeReimbursement') }}</option>
@@ -331,24 +332,24 @@ onMounted(load)
             </label>
             <label class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('inboxVendor') }}</span>
-              <input v-model="vendor" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-vendor" />
+              <input v-model="vendor" class="ui-field px-2 py-1.5" data-testid="inbox-vendor" />
             </label>
             <template v-if="documentType !== 'bank'">
               <label class="block text-sm">
                 <span class="mb-1 block font-medium">{{ documentType === 'reimbursement' ? t('inboxEmployee') : t('inboxContact') }}</span>
-                <select v-model="contactID" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-contact">
+                <select v-model="contactID" class="ui-field px-2 py-1.5" data-testid="inbox-contact">
                   <option :value="null">{{ t('inboxSelectContact') }}</option>
                   <option v-for="contact in offeredContacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
                 </select>
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block font-medium">{{ t('inboxDate') }}</span>
-                <input v-model="date" type="date" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-date" />
+                <input v-model="date" type="date" class="ui-field px-2 py-1.5" data-testid="inbox-date" />
               </label>
             </template>
             <label v-if="documentType === 'expense'" class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('inboxPaidFrom') }}</span>
-              <select v-model="paymentAccountID" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-payment-account">
+              <select v-model="paymentAccountID" class="ui-field px-2 py-1.5" data-testid="inbox-payment-account">
                 <option :value="null">{{ t('inboxSelectAccount') }}</option>
                 <option v-for="account in options?.payment_accounts ?? []" :key="account.id" :value="account.id">
                   {{ account.code }} — {{ account.name }}
@@ -357,7 +358,7 @@ onMounted(load)
             </label>
             <label v-if="documentType === 'bank'" class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('inboxBankTransaction') }}</span>
-              <select v-model="bankLineID" class="w-full rounded-md border border-border px-2 py-1.5" data-testid="inbox-bank-line">
+              <select v-model="bankLineID" class="ui-field px-2 py-1.5" data-testid="inbox-bank-line">
                 <option :value="null">{{ t('inboxSelectTransaction') }}</option>
                 <option v-for="line in options?.bank_lines ?? []" :key="line.id" :value="line.id">
                   {{ line.txn_date }} · {{ (Math.abs(line.amount_cents) / 100).toFixed(2) }} · {{ line.description }}
@@ -368,8 +369,8 @@ onMounted(load)
           </div>
         </div>
 
-        <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-sm">
+        <div class="ui-card mt-4 overflow-x-auto min-w-0">
+          <table class="ui-table">
             <thead class="bg-muted text-left">
               <tr>
                 <th class="px-2 py-2">{{ t('inboxCategoryAccount') }}</th>
@@ -382,20 +383,20 @@ onMounted(load)
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="(line, index) in lines" :key="index" data-testid="inbox-line-row">
-                <td class="px-2 py-2">
-                  <select v-model="line.account_id" class="w-full rounded-md border border-border px-2 py-1" data-testid="inbox-line-account">
+                <td class="px-2 py-2 wrap-anywhere">
+                  <select v-model="line.account_id" class="ui-field px-2 py-1" data-testid="inbox-line-account">
                     <option :value="null">{{ t('inboxSelectAccount') }}</option>
                     <option v-for="account in offeredAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
                 </td>
-                <td class="px-2 py-2">
-                  <input v-model="line.description" class="w-full rounded-md border border-border px-2 py-1" />
+                <td class="px-2 py-2 wrap-anywhere">
+                  <input v-model="line.description" class="ui-field px-2 py-1" />
                 </td>
-                <td class="px-2 py-2 text-right">
+                <td class="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                   <input v-model="line.amount" class="w-24 rounded-md border border-border px-2 py-1 text-right" data-testid="inbox-line-amount" />
                 </td>
-                <td class="px-2 py-2">
-                  <select v-model="line.tax_code_id" class="w-full rounded-md border border-border px-1 py-1" data-testid="inbox-line-tax">
+                <td class="px-2 py-2 wrap-anywhere">
+                  <select v-model="line.tax_code_id" class="ui-field px-1 py-1" data-testid="inbox-line-tax">
                     <option :value="null">{{ t('inboxNoTax') }}</option>
                     <option v-for="code in offeredTaxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
@@ -405,7 +406,7 @@ onMounted(load)
                     class="mt-1 w-24 rounded-md border border-border px-1 py-1 text-right text-xs"
                     :placeholder="t('inboxAuto')"
                   />
-                  <select v-model="line.secondary_tax_code_id" class="mt-1 w-full rounded-md border border-border px-1 py-1" data-testid="inbox-line-secondary-tax">
+                  <select v-model="line.secondary_tax_code_id" class="ui-field mt-1 px-1 py-1" data-testid="inbox-line-secondary-tax">
                     <option :value="null">{{ t('inboxNoSecondTax') }}</option>
                     <option v-for="code in offeredTaxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
@@ -416,21 +417,21 @@ onMounted(load)
                     :placeholder="t('inboxAuto')"
                   />
                 </td>
-                <td class="px-2 py-2 text-right font-mono" data-testid="inbox-line-total">{{ (lineTotal(line) / 100).toFixed(2) }}</td>
-                <td class="px-2 py-2 text-right">
+                <td class="px-2 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="inbox-line-total">{{ (lineTotal(line) / 100).toFixed(2) }}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                   <button type="button" class="text-xs text-muted-foreground hover:underline" @click="removeLine(index)">{{ t('remove') }}</button>
                 </td>
               </tr>
             </tbody>
             <tfoot class="bg-muted">
               <tr v-for="(row, index) in taxBreakdown" :key="index">
-                <td colspan="4" class="px-2 py-1 text-right text-sm">{{ row.label }} ({{ row.rate }}%)</td>
-                <td class="px-2 py-1 text-right font-mono text-sm">{{ (row.cents / 100).toFixed(2) }}</td>
+                <td colspan="4" class="px-2 py-1 text-right text-sm whitespace-nowrap tabular-nums">{{ row.label }} ({{ row.rate }}%)</td>
+                <td class="px-2 py-1 text-right font-mono text-sm whitespace-nowrap tabular-nums">{{ (row.cents / 100).toFixed(2) }}</td>
                 <td></td>
               </tr>
               <tr>
-                <td colspan="4" class="px-2 py-2 text-right font-semibold">{{ t('inboxTotal') }}</td>
-                <td class="px-2 py-2 text-right font-mono font-semibold" data-testid="inbox-total">{{ (totalCents / 100).toFixed(2) }}</td>
+                <td colspan="4" class="px-2 py-2 text-right font-semibold whitespace-nowrap tabular-nums">{{ t('inboxTotal') }}</td>
+                <td class="px-2 py-2 text-right font-mono font-semibold whitespace-nowrap tabular-nums" data-testid="inbox-total">{{ (totalCents / 100).toFixed(2) }}</td>
                 <td></td>
               </tr>
             </tfoot>
@@ -438,12 +439,12 @@ onMounted(load)
         </div>
 
         <div class="mt-4 flex items-center justify-between">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="inbox-add-line" @click="addLine">
+          <button type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="inbox-add-line" @click="addLine">
             {{ t('inboxAddLine') }}
           </button>
           <button
             type="button"
-            class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+            class="ui-button ui-button-primary ui-button-sm"
             :disabled="busy"
             data-testid="inbox-create-draft"
             @click="promote"

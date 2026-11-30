@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { en } from '@/i18n/en'
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import type { StaffReportApi } from '@/reports/staff'
 import CustomerStatementView from './CustomerStatementView.vue'
 
@@ -52,7 +53,7 @@ async function mountView(api: StaffReportApi) {
 }
 
 describe('CustomerStatementView', () => {
-  it('loads the account activity statement and links print/download', async () => {
+  it('loads the account activity statement and provides PDF paths to the authenticated document control', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)
     expect(fake.statement).toHaveBeenCalledWith('acme', 9, expect.objectContaining({ type: 'open-invoices', range: 'all' }), expect.any(AbortSignal))
@@ -62,21 +63,26 @@ describe('CustomerStatementView', () => {
     expect(wrapper.text()).toContain('INV-1')
     expect(wrapper.text()).toContain('2/1/2026')
     expect(wrapper.text()).toContain('125.00')
-    const links = wrapper.findAll('a').map((link) => link.attributes('href'))
-    expect(links.some((href) => href?.includes('/customers/9/statement/print'))).toBe(true)
-    expect(links.some((href) => href?.includes('/customers/9/statement/download'))).toBe(true)
+    const [view, download] = wrapper.findAllComponents(DocumentPrintButton)
+    expect(view!.props('company')).toBe('acme')
+    expect(view!.props('path')).toContain('customers/9/statement/print?')
+    expect(download!.props('path')).toContain('customers/9/statement/download?')
+    expect(download!.props('download')).toBe(true)
   })
 
   it('emails the statement through the staff endpoint', async () => {
     const fetch = vi.fn(async (_url: RequestInfo | URL, _request?: RequestInit) => new Response(JSON.stringify({ sent: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetch)
     const wrapper = await mountView(makeFake())
-    const email = wrapper.get('[data-testid="statement-email"]')
-    await email.get('input[type="email"]').setValue('billing@example.test')
+    await wrapper.get('[data-testid="statement-columns-button"]').trigger('click')
     await wrapper.get('[data-testid="statement-column-memo"]').setValue(false)
     await wrapper.get('[data-testid="statement-column-po"]').setValue(true)
     await wrapper.get('[data-testid="statement-start"]').setValue('2025-06-01')
     await flushPromises()
+    await wrapper.get('[data-testid="statement-columns-button"]').trigger('click')
+    await wrapper.get('[data-testid="statement-email-open"]').trigger('click')
+    const email = wrapper.get('[data-testid="statement-email"]')
+    await email.get('input[type="email"]').setValue('billing@example.test')
     await email.get('[data-testid="statement-cc-self"]').setValue(true)
     await email.trigger('submit')
     await flushPromises()
@@ -100,6 +106,7 @@ describe('CustomerStatementView', () => {
     expect(header('memo').exists()).toBe(true)
     expect(header('po').exists()).toBe(false)
 
+    await wrapper.get('[data-testid="statement-columns-button"]').trigger('click')
     await wrapper.get('[data-testid="statement-column-memo"]').setValue(false)
     await wrapper.get('[data-testid="statement-column-po"]').setValue(true)
     await flushPromises()
@@ -107,9 +114,9 @@ describe('CustomerStatementView', () => {
     expect(header('memo').exists()).toBe(false)
     expect(header('po').exists()).toBe(true)
     expect(header('po').text()).toBe('P.O. #')
-    const print = wrapper.find('a[href*="/statement/print"]')
-    expect(print.attributes('href')).toContain('cols=')
-    expect(print.attributes('href')).toContain('po')
-    expect(print.attributes('href')).not.toContain('memo')
+    const print = wrapper.getComponent(DocumentPrintButton)
+    expect(print.props('path')).toContain('cols=')
+    expect(print.props('path')).toContain('po')
+    expect(print.props('path')).not.toContain('memo')
   })
 })

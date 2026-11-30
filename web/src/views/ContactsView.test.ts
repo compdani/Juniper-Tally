@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboLabels, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -406,15 +407,15 @@ describe('ContactsView', () => {
 
     const panel = wrapper.get('[data-testid="merge-panel"]')
     expect(panel.text()).toContain('Merge Duplicate Contact into another contact.')
-    const options = panel.findAll('[data-testid="merge-target"] option')
-    expect(options.map((option) => option.text())).toEqual([
+    const options = await comboLabels(panel.get('[data-testid="merge-target"]'))
+    expect(options).toEqual([
       'Choose a contact',
       'Survivor Contact — keep@example.test',
       'Unrelated Contact',
     ])
 
     expect(wrapper.get('[data-testid="confirm-merge"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-testid="merge-target"]').setValue('2')
+    await selectCombo(wrapper.get('[data-testid="merge-target"]'), '2')
     await wrapper.get('[data-testid="confirm-merge"]').trigger('click')
     await flushPromises()
 

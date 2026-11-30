@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -105,18 +106,18 @@ async function fillLine(
   values: { account: string; description: string; quantity: string; price: string; tax?: string },
 ) {
   const line = wrapper.findAll('[data-testid="credit-memo-line"]')[index]
-  await line.get('[data-testid="credit-memo-line-account"]').setValue(values.account)
+  await selectCombo(line.get('[data-testid="credit-memo-line-account"]'), values.account)
   await line.get('[data-testid="credit-memo-line-description"]').setValue(values.description)
   await line.get('[data-testid="credit-memo-line-quantity"]').setValue(values.quantity)
   await line.get('[data-testid="credit-memo-line-unit-price"]').setValue(values.price)
-  if (values.tax !== undefined) await line.get('[data-testid="credit-memo-line-tax"]').setValue(values.tax)
+  if (values.tax !== undefined) await selectCombo(line.get('[data-testid="credit-memo-line-tax"]'), values.tax)
 }
 
 describe('CreditMemosView', () => {
   it('posts a credit memo with a negative quantity at its net total', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    await wrapper.get('[data-testid="credit-memo-customer"]').setValue('9')
+    await selectCombo(wrapper.get('[data-testid="credit-memo-customer"]'), '9')
 
     const rows = [
       ['4000', 'Premium service', '1', '995.00'],
@@ -157,7 +158,7 @@ describe('CreditMemosView', () => {
   it('refuses to save a credit memo whose lines net to zero', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    await wrapper.get('[data-testid="credit-memo-customer"]').setValue('9')
+    await selectCombo(wrapper.get('[data-testid="credit-memo-customer"]'), '9')
     await fillLine(wrapper, 0, { account: '4000', description: 'Plus', quantity: '1', price: '100.00', tax: '' })
     await wrapper.get('[data-testid="add-credit-memo-line"]').trigger('click')
     await fillLine(wrapper, 1, { account: '4000', description: 'Minus', quantity: '-2', price: '50.00', tax: '' })
@@ -172,7 +173,7 @@ describe('CreditMemosView', () => {
   it('refuses to post a credit memo whose tax-inclusive total is below zero', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
-    await wrapper.get('[data-testid="credit-memo-customer"]').setValue('9')
+    await selectCombo(wrapper.get('[data-testid="credit-memo-customer"]'), '9')
     await fillLine(wrapper, 0, { account: '4000', description: 'Plus', quantity: '1', price: '100.00', tax: '' })
     await wrapper.get('[data-testid="add-credit-memo-line"]').trigger('click')
     await fillLine(wrapper, 1, { account: '4000', description: 'Minus', quantity: '-1', price: '95.00', tax: '-11.40' })

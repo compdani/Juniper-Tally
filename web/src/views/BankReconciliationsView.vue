@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -739,7 +740,7 @@ onMounted(() => {
             ← {{ t('reconcileBackToList') }}
           </button>
           <p v-if="company" class="mt-2 text-sm text-muted-foreground">{{ company.name }}</p>
-          <h1 class="mt-1 text-2xl font-semibold">
+          <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">
             {{ t('reconcileDetailHeading', { id: detail.id }) }}
           </h1>
           <p class="mt-1 text-sm text-muted-foreground">
@@ -793,7 +794,7 @@ onMounted(() => {
           <button
             type="button"
             data-testid="undo-confirm-yes"
-            class="inline-flex h-9 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-danger h-9"
             :disabled="busy"
             @click="confirmUndo"
           >
@@ -802,7 +803,7 @@ onMounted(() => {
           <button
             type="button"
             data-testid="undo-confirm-no"
-            class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            class="ui-button ui-button-outline h-9"
             @click="pendingUndoId = null"
           >
             {{ t('reconcileActionClose') }}
@@ -811,25 +812,25 @@ onMounted(() => {
       </div>
 
       <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileBeginningBalance') }}</p>
           <p class="mt-1 font-mono text-lg tabular-nums" data-testid="detail-beginning">
             {{ formatCents(detail.beginning_balance_cents) }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileEndingBalance') }}</p>
           <p class="mt-1 font-mono text-lg tabular-nums" data-testid="detail-ending">
             {{ formatCents(detail.ending_balance_cents) }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileClearedBalance') }}</p>
           <p class="mt-1 font-mono text-lg tabular-nums" data-testid="detail-cleared">
             {{ formatCents(detail.cleared_balance_cents) }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileDifference') }}</p>
           <p
             class="mt-1 font-mono text-lg tabular-nums"
@@ -842,7 +843,7 @@ onMounted(() => {
       </div>
 
       <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileServiceCharge') }}</p>
           <p class="mt-1 font-mono tabular-nums">
             {{ formatCents(detail.service_charge_cents) }}
@@ -854,7 +855,7 @@ onMounted(() => {
             {{ detail.service_charge_entry_no }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileInterestEarned') }}</p>
           <p class="mt-1 font-mono tabular-nums">
             {{ formatCents(detail.interest_earned_cents) }}
@@ -866,14 +867,14 @@ onMounted(() => {
             {{ detail.interest_earned_entry_no }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileCompletedLabel') }}</p>
           <p class="mt-1 text-sm">{{ detail.completed_at || '—' }}</p>
           <p v-if="detail.completed_by_name" class="text-xs text-muted-foreground">
             {{ detail.completed_by_name }}
           </p>
         </div>
-        <div class="rounded-lg border border-border bg-card p-3">
+        <div class="ui-card bg-card p-3">
           <p class="text-xs text-muted-foreground">{{ t('reconcileItemsCleared') }}</p>
           <p class="mt-1 text-sm">
             {{
@@ -887,11 +888,11 @@ onMounted(() => {
       </div>
 
       <div class="grid gap-4 lg:grid-cols-2">
-        <div class="overflow-x-auto rounded-lg border border-border bg-card">
+        <div class="ui-card overflow-x-auto bg-card min-w-0">
           <div class="border-b border-border bg-muted px-3 py-2">
             <h2 class="text-sm font-semibold">{{ t('reconcilePaneDeposits') }}</h2>
           </div>
-          <table class="w-full text-sm" data-testid="detail-deposits-table">
+          <table class="ui-table" data-testid="detail-deposits-table">
             <thead class="bg-muted text-xs uppercase text-muted-foreground">
               <tr>
                 <th class="px-3 py-2 text-left">{{ t('reconcileColDate') }}</th>
@@ -903,8 +904,8 @@ onMounted(() => {
             <tbody class="divide-y divide-border">
               <tr v-for="line in detail.deposits" :key="line.id">
                 <td class="whitespace-nowrap px-3 py-2">{{ line.entry_date }}</td>
-                <td class="px-3 py-2 font-mono text-xs">{{ line.entry_no }}</td>
-                <td class="px-3 py-2 text-muted-foreground">{{ line.memo }}</td>
+                <td class="px-3 py-2 font-mono text-xs wrap-anywhere">{{ line.entry_no }}</td>
+                <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ line.memo }}</td>
                 <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                   <span
                     v-if="line.amount_missing"
@@ -918,15 +919,15 @@ onMounted(() => {
                 </td>
               </tr>
               <tr v-if="!detail.deposits.length">
-                <td colspan="4" class="px-3 py-6 text-center text-muted-foreground">
+                <td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">
                   {{ t('reconcileDetailPaneEmpty') }}
                 </td>
               </tr>
             </tbody>
             <tfoot>
               <tr class="border-t border-border bg-muted font-semibold">
-                <td colspan="3" class="px-3 py-2">{{ t('reconcileSubtotal') }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums" data-testid="detail-deposits-subtotal">
+                <td colspan="3" class="px-3 py-2 wrap-anywhere">{{ t('reconcileSubtotal') }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap" data-testid="detail-deposits-subtotal">
                   {{ formatCents(detail.deposits_total_cents) }}
                 </td>
               </tr>
@@ -934,11 +935,11 @@ onMounted(() => {
           </table>
         </div>
 
-        <div class="overflow-x-auto rounded-lg border border-border bg-card">
+        <div class="ui-card overflow-x-auto bg-card min-w-0">
           <div class="border-b border-border bg-muted px-3 py-2">
             <h2 class="text-sm font-semibold">{{ t('reconcilePanePayments') }}</h2>
           </div>
-          <table class="w-full text-sm" data-testid="detail-payments-table">
+          <table class="ui-table" data-testid="detail-payments-table">
             <thead class="bg-muted text-xs uppercase text-muted-foreground">
               <tr>
                 <th class="px-3 py-2 text-left">{{ t('reconcileColDate') }}</th>
@@ -950,8 +951,8 @@ onMounted(() => {
             <tbody class="divide-y divide-border">
               <tr v-for="line in detail.payments" :key="line.id">
                 <td class="whitespace-nowrap px-3 py-2">{{ line.entry_date }}</td>
-                <td class="px-3 py-2 font-mono text-xs">{{ line.entry_no }}</td>
-                <td class="px-3 py-2 text-muted-foreground">{{ line.memo }}</td>
+                <td class="px-3 py-2 font-mono text-xs wrap-anywhere">{{ line.entry_no }}</td>
+                <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ line.memo }}</td>
                 <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                   <span
                     v-if="line.amount_missing"
@@ -965,15 +966,15 @@ onMounted(() => {
                 </td>
               </tr>
               <tr v-if="!detail.payments.length">
-                <td colspan="4" class="px-3 py-6 text-center text-muted-foreground">
+                <td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">
                   {{ t('reconcileDetailPaneEmpty') }}
                 </td>
               </tr>
             </tbody>
             <tfoot>
               <tr class="border-t border-border bg-muted font-semibold">
-                <td colspan="3" class="px-3 py-2">{{ t('reconcileSubtotal') }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums" data-testid="detail-payments-subtotal">
+                <td colspan="3" class="px-3 py-2 wrap-anywhere">{{ t('reconcileSubtotal') }}</td>
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap" data-testid="detail-payments-subtotal">
                   {{ formatCents(detail.payments_total_cents) }}
                 </td>
               </tr>
@@ -990,7 +991,7 @@ onMounted(() => {
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-          <h1 class="mt-1 text-2xl font-semibold">{{ t('reconcileTitle') }}</h1>
+          <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('reconcileTitle') }}</h1>
           <p class="mt-1 text-sm text-muted-foreground" data-testid="reconcile-subtitle">
             <template v-if="lastCompleted">
               {{ t('reconcileLastReconciled', { date: lastCompleted.statement_date }) }}
@@ -1016,7 +1017,7 @@ onMounted(() => {
             id="reconcile-account-select"
             v-model.number="selectedAccountId"
             data-testid="reconcile-account-select"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+            class="ui-field mt-1 px-3 py-2 text-sm"
             :disabled="busy"
             @change="onAccountChange"
           >
@@ -1041,7 +1042,7 @@ onMounted(() => {
           <button
             type="button"
             data-testid="open-begin-reconciliation"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             @click="openBeginForm"
           >
@@ -1051,7 +1052,7 @@ onMounted(() => {
           <button
             type="button"
             data-testid="undo-last-reconciliation"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            class="ui-button ui-button-outline"
             :disabled="busy || !latestCompletedId"
             @click="requestUndo(latestCompletedId)"
           >
@@ -1069,7 +1070,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="undo-confirm-yes"
-              class="inline-flex h-9 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-danger h-9"
               :disabled="busy"
               @click="confirmUndo"
             >
@@ -1078,7 +1079,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="undo-confirm-no"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline h-9"
               @click="pendingUndoId = null"
             >
               {{ t('reconcileActionClose') }}
@@ -1087,213 +1088,214 @@ onMounted(() => {
         </div>
 
         <!-- Begin Reconciliation Form -->
-        <form
-          v-if="formMode === 'begin'"
-          class="space-y-5 rounded-lg border border-border bg-card p-5"
-          data-testid="begin-reconciliation-form"
-          @submit.prevent="submitBegin"
-        >
-          <div>
-            <h2 class="text-lg font-semibold">{{ t('reconcileBeginHeading') }}</h2>
-            <p class="mt-1 text-sm text-muted-foreground">{{ t('reconcileBeginIntro') }}</p>
-          </div>
-
-          <Notice v-if="formError" kind="error" :message="formError" />
-
-          <div class="rounded-lg border border-dashed border-border bg-muted/40 p-3">
-            <label class="text-sm font-medium" for="begin-statement-file">
-              {{ t('reconcileStatementDrop') }}
-            </label>
-            <input
-              id="begin-statement-file"
-              data-testid="statement-autofill-input"
-              type="file"
-              accept=".pdf,.ofx,.qfx,.qbo"
-              class="mt-1 w-full text-sm"
-              @change="onStatementSelected"
-            />
-            <p class="mt-1 text-xs text-muted-foreground">{{ t('reconcileStatementDropHint') }}</p>
-            <p v-if="statementReading" class="mt-1 text-sm text-muted-foreground">
-              {{ t('reconcileStatementReading') }}
-            </p>
-            <p
-              v-else-if="statementFileName && statementNotice"
-              class="mt-1 text-sm"
-              :class="statementNoticeKind === 'success' ? 'text-positive' : 'text-destructive'"
-              data-testid="statement-autofill-notice"
-            >
-              {{ statementFileName }} — {{ statementNotice }}
-            </p>
-            <p
-              v-else-if="statementNotice"
-              class="mt-1 text-sm text-destructive"
-              data-testid="statement-autofill-notice"
-            >
-              {{ statementNotice }}
-            </p>
-          </div>
-
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <UiModal v-if="formMode === 'begin'" open :label="t('reconcileBeginHeading')" class="max-w-[640px]" @close="closeForm">
+          <form
+            class="space-y-5 p-5"
+            data-testid="begin-reconciliation-form"
+            @submit.prevent="submitBegin"
+          >
             <div>
-              <label class="text-sm font-medium" for="begin-statement-date">
-                {{ t('reconcileStatementDate') }}
+              <h2 class="text-lg font-semibold">{{ t('reconcileBeginHeading') }}</h2>
+              <p class="mt-1 text-sm text-muted-foreground">{{ t('reconcileBeginIntro') }}</p>
+            </div>
+
+            <Notice v-if="formError" kind="error" :message="formError" />
+
+            <div class="ui-card border-dashed bg-muted/40 p-3">
+              <label class="text-sm font-medium" for="begin-statement-file">
+                {{ t('reconcileStatementDrop') }}
               </label>
               <input
-                id="begin-statement-date"
-                v-model="statementDate"
-                data-testid="statement-date-input"
-                type="date"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                id="begin-statement-file"
+                data-testid="statement-autofill-input"
+                type="file"
+                accept=".pdf,.ofx,.qfx,.qbo"
+                class="mt-1 w-full text-sm"
+                @change="onStatementSelected"
+              />
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('reconcileStatementDropHint') }}</p>
+              <p v-if="statementReading" class="mt-1 text-sm text-muted-foreground">
+                {{ t('reconcileStatementReading') }}
+              </p>
+              <p
+                v-else-if="statementFileName && statementNotice"
+                class="mt-1 text-sm"
+                :class="statementNoticeKind === 'success' ? 'text-positive' : 'text-destructive'"
+                data-testid="statement-autofill-notice"
+              >
+                {{ statementFileName }} — {{ statementNotice }}
+              </p>
+              <p
+                v-else-if="statementNotice"
+                class="mt-1 text-sm text-destructive"
+                data-testid="statement-autofill-notice"
+              >
+                {{ statementNotice }}
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="text-sm font-medium" for="begin-statement-date">
+                  {{ t('reconcileStatementDate') }}
+                </label>
+                <input
+                  id="begin-statement-date"
+                  v-model="statementDate"
+                  data-testid="statement-date-input"
+                  type="date"
+                  class="ui-field mt-1 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <span class="text-sm font-medium">{{ t('reconcileBeginningBalance') }}</span>
+                <div
+                  class="mt-1 rounded-md border border-border bg-muted px-3 py-2 font-mono text-sm tabular-nums"
+                  data-testid="begin-beginning-balance"
+                >
+                  {{ formatCents(workspace?.defaults?.beginning_balance_cents ?? 0) }}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-sm font-medium" for="begin-ending-balance">
+                {{ t('reconcileEndingBalance') }}
+              </label>
+              <input
+                id="begin-ending-balance"
+                v-model="endingBalance"
+                data-testid="ending-balance-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="0.00"
+                autocomplete="off"
+                class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm sm:max-w-xs"
               />
             </div>
-            <div>
-              <span class="text-sm font-medium">{{ t('reconcileBeginningBalance') }}</span>
-              <div
-                class="mt-1 rounded-md border border-border bg-muted px-3 py-2 font-mono text-sm tabular-nums"
-                data-testid="begin-beginning-balance"
+
+            <div class="ui-card p-4">
+              <h3 class="text-sm font-semibold">{{ t('reconcileServiceCharge') }}</h3>
+              <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-sc-amount">
+                    {{ t('reconcileAmount') }}
+                  </label>
+                  <input
+                    id="begin-sc-amount"
+                    v-model="serviceChargeAmount"
+                    data-testid="service-charge-amount-input"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    autocomplete="off"
+                    class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-sc-date">
+                    {{ t('reconcileDate') }}
+                  </label>
+                  <input
+                    id="begin-sc-date"
+                    v-model="serviceChargeDate"
+                    data-testid="service-charge-date-input"
+                    type="date"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-sc-account">
+                    {{ t('reconcileAccount') }}
+                  </label>
+                  <select
+                    id="begin-sc-account"
+                    v-model.number="serviceChargeAccountId"
+                    data-testid="service-charge-account-select"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  >
+                    <option :value="null">{{ t('reconcileAccountNone') }}</option>
+                    <option v-for="acc in expenseAccounts" :key="acc.id" :value="acc.id">
+                      {{ pickerAccountLabel(acc) }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="ui-card p-4">
+              <h3 class="text-sm font-semibold">{{ t('reconcileInterestEarned') }}</h3>
+              <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-int-amount">
+                    {{ t('reconcileAmount') }}
+                  </label>
+                  <input
+                    id="begin-int-amount"
+                    v-model="interestAmount"
+                    data-testid="interest-amount-input"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    autocomplete="off"
+                    class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-int-date">
+                    {{ t('reconcileDate') }}
+                  </label>
+                  <input
+                    id="begin-int-date"
+                    v-model="interestDate"
+                    data-testid="interest-date-input"
+                    type="date"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="begin-int-account">
+                    {{ t('reconcileAccount') }}
+                  </label>
+                  <select
+                    id="begin-int-account"
+                    v-model.number="interestAccountId"
+                    data-testid="interest-account-select"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  >
+                    <option :value="null">{{ t('reconcileAccountNone') }}</option>
+                    <option v-for="acc in incomeAccounts" :key="acc.id" :value="acc.id">
+                      {{ pickerAccountLabel(acc) }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                data-testid="cancel-begin-form"
+                class="ui-button ui-button-outline"
+                @click="closeForm"
               >
-                {{ formatCents(workspace?.defaults?.beginning_balance_cents ?? 0) }}
-              </div>
+                {{ t('reconcileActionClose') }}
+              </button>
+              <button
+                type="submit"
+                data-testid="submit-begin-reconciliation"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('reconcileActionContinue') }}
+              </button>
             </div>
-          </div>
-
-          <div>
-            <label class="text-sm font-medium" for="begin-ending-balance">
-              {{ t('reconcileEndingBalance') }}
-            </label>
-            <input
-              id="begin-ending-balance"
-              v-model="endingBalance"
-              data-testid="ending-balance-input"
-              type="text"
-              inputmode="decimal"
-              placeholder="0.00"
-              autocomplete="off"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm sm:max-w-xs"
-            />
-          </div>
-
-          <div class="rounded-lg border border-border p-4">
-            <h3 class="text-sm font-semibold">{{ t('reconcileServiceCharge') }}</h3>
-            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-sc-amount">
-                  {{ t('reconcileAmount') }}
-                </label>
-                <input
-                  id="begin-sc-amount"
-                  v-model="serviceChargeAmount"
-                  data-testid="service-charge-amount-input"
-                  type="text"
-                  inputmode="decimal"
-                  placeholder="0.00"
-                  autocomplete="off"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-sc-date">
-                  {{ t('reconcileDate') }}
-                </label>
-                <input
-                  id="begin-sc-date"
-                  v-model="serviceChargeDate"
-                  data-testid="service-charge-date-input"
-                  type="date"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-sc-account">
-                  {{ t('reconcileAccount') }}
-                </label>
-                <select
-                  id="begin-sc-account"
-                  v-model.number="serviceChargeAccountId"
-                  data-testid="service-charge-account-select"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                >
-                  <option :value="null">{{ t('reconcileAccountNone') }}</option>
-                  <option v-for="acc in expenseAccounts" :key="acc.id" :value="acc.id">
-                    {{ pickerAccountLabel(acc) }}
-                  </option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="rounded-lg border border-border p-4">
-            <h3 class="text-sm font-semibold">{{ t('reconcileInterestEarned') }}</h3>
-            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-int-amount">
-                  {{ t('reconcileAmount') }}
-                </label>
-                <input
-                  id="begin-int-amount"
-                  v-model="interestAmount"
-                  data-testid="interest-amount-input"
-                  type="text"
-                  inputmode="decimal"
-                  placeholder="0.00"
-                  autocomplete="off"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-int-date">
-                  {{ t('reconcileDate') }}
-                </label>
-                <input
-                  id="begin-int-date"
-                  v-model="interestDate"
-                  data-testid="interest-date-input"
-                  type="date"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="begin-int-account">
-                  {{ t('reconcileAccount') }}
-                </label>
-                <select
-                  id="begin-int-account"
-                  v-model.number="interestAccountId"
-                  data-testid="interest-account-select"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                >
-                  <option :value="null">{{ t('reconcileAccountNone') }}</option>
-                  <option v-for="acc in incomeAccounts" :key="acc.id" :value="acc.id">
-                    {{ pickerAccountLabel(acc) }}
-                  </option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              data-testid="cancel-begin-form"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-              @click="closeForm"
-            >
-              {{ t('reconcileActionClose') }}
-            </button>
-            <button
-              type="submit"
-              data-testid="submit-begin-reconciliation"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy"
-            >
-              {{ t('reconcileActionContinue') }}
-            </button>
-          </div>
-        </form>
+          </form>
+        </UiModal>
 
         <!-- History Table -->
-        <div class="overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-sm" data-testid="reconciliation-history-table">
+        <div class="ui-card overflow-x-auto bg-card min-w-0">
+          <table class="ui-table" data-testid="reconciliation-history-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 text-left font-medium">{{ t('reconcileColStatementDate') }}</th>
@@ -1322,26 +1324,26 @@ onMounted(() => {
                     {{ rec.statement_date }}
                   </button>
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(rec.beginning_balance_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(rec.ending_balance_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ rec.service_charge_cents ? formatCents(rec.service_charge_cents) : '—' }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ rec.interest_earned_cents ? formatCents(rec.interest_earned_cents) : '—' }}
                 </td>
-                <td class="px-3 py-2 text-muted-foreground">
+                <td class="px-3 py-2 text-muted-foreground wrap-anywhere">
                   {{ rec.completed_at || '—' }}
                   <span v-if="rec.completed_by_name"> — {{ rec.completed_by_name }}</span>
                 </td>
-                <td class="px-3 py-2 text-right">
+                <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                   <button
                     type="button"
-                    class="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted"
+                    class="ui-button ui-button-outline h-8 text-xs"
                     @click="openDetail(rec.id)"
                   >
                     {{ t('reconcileActionViewDetail') }}
@@ -1349,7 +1351,7 @@ onMounted(() => {
                 </td>
               </tr>
               <tr v-if="!history.length">
-                <td colspan="7" class="px-3 py-8 text-center text-muted-foreground">
+                <td colspan="7" class="px-3 py-8 text-center text-muted-foreground wrap-anywhere">
                   {{ t('reconcileHistoryEmpty') }}
                 </td>
               </tr>
@@ -1385,7 +1387,7 @@ onMounted(() => {
         />
 
         <div
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3"
+          class="ui-card flex flex-wrap items-center justify-between gap-3 bg-muted p-3"
           data-testid="active-session-bar"
         >
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
@@ -1405,7 +1407,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="open-edit-details"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted disabled:opacity-60"
+              class="ui-button ui-button-outline h-9"
               :disabled="busy"
               @click="openEditForm"
             >
@@ -1414,7 +1416,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="leave-reconciliation"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+              class="ui-button ui-button-outline h-9"
               @click="leaveSession"
             >
               {{ t('reconcileActionLeave') }}
@@ -1441,7 +1443,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="cancel-confirm-yes"
-              class="inline-flex h-9 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-danger h-9"
               :disabled="busy"
               @click="confirmCancel"
             >
@@ -1450,7 +1452,7 @@ onMounted(() => {
             <button
               type="button"
               data-testid="cancel-confirm-no"
-              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              class="ui-button ui-button-outline h-9"
               @click="pendingCancel = false"
             >
               {{ t('reconcileActionClose') }}
@@ -1459,186 +1461,187 @@ onMounted(() => {
         </div>
 
         <!-- Edit Details Form -->
-        <form
-          v-if="formMode === 'edit'"
-          class="space-y-5 rounded-lg border border-border bg-card p-5"
-          data-testid="edit-reconciliation-form"
-          @submit.prevent="submitEditDetails"
-        >
-          <div>
-            <h2 class="text-lg font-semibold">{{ t('reconcileEditHeading') }}</h2>
-            <p class="mt-1 text-sm text-muted-foreground">{{ t('reconcileEditIntro') }}</p>
-          </div>
-
-          <Notice v-if="formError" kind="error" :message="formError" />
-
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <UiModal v-if="formMode === 'edit'" open :label="t('reconcileEditHeading')" class="max-w-[640px]" @close="closeForm">
+          <form
+            class="space-y-5 p-5"
+            data-testid="edit-reconciliation-form"
+            @submit.prevent="submitEditDetails"
+          >
             <div>
-              <label class="text-sm font-medium" for="edit-statement-date">
-                {{ t('reconcileStatementDate') }}
-              </label>
-              <input
-                id="edit-statement-date"
-                v-model="statementDate"
-                data-testid="edit-statement-date-input"
-                type="date"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-              />
+              <h2 class="text-lg font-semibold">{{ t('reconcileEditHeading') }}</h2>
+              <p class="mt-1 text-sm text-muted-foreground">{{ t('reconcileEditIntro') }}</p>
             </div>
-            <div>
-              <label class="text-sm font-medium" for="edit-beginning-balance">
-                {{ t('reconcileBeginningBalance') }}
-              </label>
-              <input
-                id="edit-beginning-balance"
-                v-model="beginningBalance"
-                data-testid="edit-beginning-balance-input"
-                type="text"
-                inputmode="decimal"
-                placeholder="0.00"
-                autocomplete="off"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="edit-ending-balance">
-                {{ t('reconcileEndingBalance') }}
-              </label>
-              <input
-                id="edit-ending-balance"
-                v-model="endingBalance"
-                data-testid="edit-ending-balance-input"
-                type="text"
-                inputmode="decimal"
-                placeholder="0.00"
-                autocomplete="off"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
-              />
-            </div>
-          </div>
 
-          <div class="rounded-lg border border-border p-4">
-            <h3 class="text-sm font-semibold">{{ t('reconcileServiceCharge') }}</h3>
-            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Notice v-if="formError" kind="error" :message="formError" />
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-sc-amount">
-                  {{ t('reconcileAmount') }}
+                <label class="text-sm font-medium" for="edit-statement-date">
+                  {{ t('reconcileStatementDate') }}
                 </label>
                 <input
-                  id="edit-sc-amount"
-                  v-model="serviceChargeAmount"
-                  data-testid="edit-service-charge-amount-input"
+                  id="edit-statement-date"
+                  v-model="statementDate"
+                  data-testid="edit-statement-date-input"
+                  type="date"
+                  class="ui-field mt-1 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="edit-beginning-balance">
+                  {{ t('reconcileBeginningBalance') }}
+                </label>
+                <input
+                  id="edit-beginning-balance"
+                  v-model="beginningBalance"
+                  data-testid="edit-beginning-balance-input"
                   type="text"
                   inputmode="decimal"
                   placeholder="0.00"
                   autocomplete="off"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
+                  class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
                 />
               </div>
               <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-sc-date">
-                  {{ t('reconcileDate') }}
+                <label class="text-sm font-medium" for="edit-ending-balance">
+                  {{ t('reconcileEndingBalance') }}
                 </label>
                 <input
-                  id="edit-sc-date"
-                  v-model="serviceChargeDate"
-                  data-testid="edit-service-charge-date-input"
-                  type="date"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-sc-account">
-                  {{ t('reconcileAccount') }}
-                </label>
-                <select
-                  id="edit-sc-account"
-                  v-model.number="serviceChargeAccountId"
-                  data-testid="edit-service-charge-account-select"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                >
-                  <option :value="null">{{ t('reconcileAccountNone') }}</option>
-                  <option v-for="acc in expenseAccounts" :key="acc.id" :value="acc.id">
-                    {{ pickerAccountLabel(acc) }}
-                  </option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="rounded-lg border border-border p-4">
-            <h3 class="text-sm font-semibold">{{ t('reconcileInterestEarned') }}</h3>
-            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-int-amount">
-                  {{ t('reconcileAmount') }}
-                </label>
-                <input
-                  id="edit-int-amount"
-                  v-model="interestAmount"
-                  data-testid="edit-interest-amount-input"
+                  id="edit-ending-balance"
+                  v-model="endingBalance"
+                  data-testid="edit-ending-balance-input"
                   type="text"
                   inputmode="decimal"
                   placeholder="0.00"
                   autocomplete="off"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono text-sm"
+                  class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
                 />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-int-date">
-                  {{ t('reconcileDate') }}
-                </label>
-                <input
-                  id="edit-int-date"
-                  v-model="interestDate"
-                  data-testid="edit-interest-date-input"
-                  type="date"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-medium text-muted-foreground" for="edit-int-account">
-                  {{ t('reconcileAccount') }}
-                </label>
-                <select
-                  id="edit-int-account"
-                  v-model.number="interestAccountId"
-                  data-testid="edit-interest-account-select"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                >
-                  <option :value="null">{{ t('reconcileAccountNone') }}</option>
-                  <option v-for="acc in incomeAccounts" :key="acc.id" :value="acc.id">
-                    {{ pickerAccountLabel(acc) }}
-                  </option>
-                </select>
               </div>
             </div>
-          </div>
 
-          <div class="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              data-testid="cancel-edit-form"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-              @click="closeForm"
-            >
-              {{ t('reconcileActionClose') }}
-            </button>
-            <button
-              type="submit"
-              data-testid="submit-edit-details"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy"
-            >
-              {{ t('reconcileActionSaveChanges') }}
-            </button>
-          </div>
-        </form>
+            <div class="ui-card p-4">
+              <h3 class="text-sm font-semibold">{{ t('reconcileServiceCharge') }}</h3>
+              <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-sc-amount">
+                    {{ t('reconcileAmount') }}
+                  </label>
+                  <input
+                    id="edit-sc-amount"
+                    v-model="serviceChargeAmount"
+                    data-testid="edit-service-charge-amount-input"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    autocomplete="off"
+                    class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-sc-date">
+                    {{ t('reconcileDate') }}
+                  </label>
+                  <input
+                    id="edit-sc-date"
+                    v-model="serviceChargeDate"
+                    data-testid="edit-service-charge-date-input"
+                    type="date"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-sc-account">
+                    {{ t('reconcileAccount') }}
+                  </label>
+                  <select
+                    id="edit-sc-account"
+                    v-model.number="serviceChargeAccountId"
+                    data-testid="edit-service-charge-account-select"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  >
+                    <option :value="null">{{ t('reconcileAccountNone') }}</option>
+                    <option v-for="acc in expenseAccounts" :key="acc.id" :value="acc.id">
+                      {{ pickerAccountLabel(acc) }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="ui-card p-4">
+              <h3 class="text-sm font-semibold">{{ t('reconcileInterestEarned') }}</h3>
+              <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-int-amount">
+                    {{ t('reconcileAmount') }}
+                  </label>
+                  <input
+                    id="edit-int-amount"
+                    v-model="interestAmount"
+                    data-testid="edit-interest-amount-input"
+                    type="text"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    autocomplete="off"
+                    class="ui-field mt-1 px-3 py-2 text-right font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-int-date">
+                    {{ t('reconcileDate') }}
+                  </label>
+                  <input
+                    id="edit-int-date"
+                    v-model="interestDate"
+                    data-testid="edit-interest-date-input"
+                    type="date"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label class="text-xs font-medium text-muted-foreground" for="edit-int-account">
+                    {{ t('reconcileAccount') }}
+                  </label>
+                  <select
+                    id="edit-int-account"
+                    v-model.number="interestAccountId"
+                    data-testid="edit-interest-account-select"
+                    class="ui-field mt-1 px-3 py-2 text-sm"
+                  >
+                    <option :value="null">{{ t('reconcileAccountNone') }}</option>
+                    <option v-for="acc in incomeAccounts" :key="acc.id" :value="acc.id">
+                      {{ pickerAccountLabel(acc) }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                data-testid="cancel-edit-form"
+                class="ui-button ui-button-outline"
+                @click="closeForm"
+              >
+                {{ t('reconcileActionClose') }}
+              </button>
+              <button
+                type="submit"
+                data-testid="submit-edit-details"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('reconcileActionSaveChanges') }}
+              </button>
+            </div>
+          </form>
+        </UiModal>
 
         <!-- Two-Pane Line Selection Grid -->
         <div class="grid gap-4 lg:grid-cols-2">
           <!-- Payments Pane -->
-          <div class="overflow-x-auto rounded-lg border border-border bg-card">
+          <div class="ui-card overflow-x-auto bg-card min-w-0">
             <div class="flex items-center justify-between border-b border-border bg-muted px-3 py-2">
               <h2 class="text-sm font-semibold">{{ t('reconcilePanePayments') }}</h2>
               <div class="flex gap-2">
@@ -1662,7 +1665,7 @@ onMounted(() => {
                 </button>
               </div>
             </div>
-            <table class="w-full text-sm" data-testid="payments-table">
+            <table class="ui-table" data-testid="payments-table">
               <thead class="bg-muted text-xs uppercase text-muted-foreground">
                 <tr>
                   <th class="w-10 px-3 py-2 text-center">{{ t('reconcileColMark') }}</th>
@@ -1716,7 +1719,7 @@ onMounted(() => {
                   :class="line.marked ? 'bg-positive-bg/60' : ''"
                   :data-testid="`payment-row-${line.id}`"
                 >
-                  <td class="px-3 py-2 text-center">
+                  <td class="px-3 py-2 text-center wrap-anywhere">
                     <button
                       type="button"
                       :data-testid="`toggle-line-${line.id}`"
@@ -1740,9 +1743,9 @@ onMounted(() => {
                     </button>
                   </td>
                   <td class="whitespace-nowrap px-3 py-2">{{ line.entry_date }}</td>
-                  <td class="px-3 py-2 font-mono text-xs">{{ line.entry_no }}</td>
-                  <td class="px-3 py-2 text-muted-foreground">{{ line.memo }}</td>
-                  <td class="px-3 py-2 text-muted-foreground">{{ paymentMethodDisplay(line) }}</td>
+                  <td class="px-3 py-2 font-mono text-xs wrap-anywhere">{{ line.entry_no }}</td>
+                  <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ line.memo }}</td>
+                  <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ paymentMethodDisplay(line) }}</td>
                   <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                     <span
                       v-if="line.amount_missing"
@@ -1756,7 +1759,7 @@ onMounted(() => {
                   </td>
                 </tr>
                 <tr v-if="!sortedPayments.length">
-                  <td colspan="6" class="px-3 py-8 text-center text-muted-foreground">
+                  <td colspan="6" class="px-3 py-8 text-center text-muted-foreground wrap-anywhere">
                     {{ t('reconcilePaneEmpty') }}
                   </td>
                 </tr>
@@ -1765,7 +1768,7 @@ onMounted(() => {
           </div>
 
           <!-- Deposits Pane -->
-          <div class="overflow-x-auto rounded-lg border border-border bg-card">
+          <div class="ui-card overflow-x-auto bg-card min-w-0">
             <div class="flex items-center justify-between border-b border-border bg-muted px-3 py-2">
               <h2 class="text-sm font-semibold">{{ t('reconcilePaneDeposits') }}</h2>
               <div class="flex gap-2">
@@ -1789,7 +1792,7 @@ onMounted(() => {
                 </button>
               </div>
             </div>
-            <table class="w-full text-sm" data-testid="deposits-table">
+            <table class="ui-table" data-testid="deposits-table">
               <thead class="bg-muted text-xs uppercase text-muted-foreground">
                 <tr>
                   <th class="w-10 px-3 py-2 text-center">{{ t('reconcileColMark') }}</th>
@@ -1833,7 +1836,7 @@ onMounted(() => {
                   :class="line.marked ? 'bg-positive-bg/60' : ''"
                   :data-testid="`deposit-row-${line.id}`"
                 >
-                  <td class="px-3 py-2 text-center">
+                  <td class="px-3 py-2 text-center wrap-anywhere">
                     <button
                       type="button"
                       :data-testid="`toggle-line-${line.id}`"
@@ -1857,8 +1860,8 @@ onMounted(() => {
                     </button>
                   </td>
                   <td class="whitespace-nowrap px-3 py-2">{{ line.entry_date }}</td>
-                  <td class="px-3 py-2 font-mono text-xs">{{ line.entry_no }}</td>
-                  <td class="px-3 py-2 text-muted-foreground">{{ line.memo }}</td>
+                  <td class="px-3 py-2 font-mono text-xs wrap-anywhere">{{ line.entry_no }}</td>
+                  <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ line.memo }}</td>
                   <td class="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                     <span
                       v-if="line.amount_missing"
@@ -1872,7 +1875,7 @@ onMounted(() => {
                   </td>
                 </tr>
                 <tr v-if="!sortedDeposits.length">
-                  <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">
+                  <td colspan="5" class="px-3 py-8 text-center text-muted-foreground wrap-anywhere">
                     {{ t('reconcilePaneEmpty') }}
                   </td>
                 </tr>
@@ -1883,7 +1886,7 @@ onMounted(() => {
 
         <!-- Sticky Summary Bar -->
         <div
-          class="sticky bottom-0 rounded-lg border border-border bg-card p-4 shadow-sm"
+          class="ui-card sticky bottom-0 bg-card p-4 shadow-sm"
           data-testid="reconciliation-summary"
         >
           <div class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm md:grid-cols-4">
@@ -1938,7 +1941,7 @@ onMounted(() => {
               <button
                 type="button"
                 data-testid="reconcile-now"
-                class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                class="ui-button ui-button-primary"
                 :disabled="busy || current.difference_cents !== 0"
                 @click="reconcileNow"
               >

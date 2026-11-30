@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import UiDropdown from '@/components/ui/UiDropdown.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { formatCents } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import { clientFor } from '@/auth/clients'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { createStaffReportApi, type ReportTable, type StaffReportApi } from '@/reports/staff'
 import { ReportsApiError } from '@/reports/api'
 import { invoiceSettingsApi } from '@/companies/invoiceSettings'
@@ -19,8 +22,6 @@ const route = useRoute()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const contactId = computed(() => Number(route.params.id))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const presets = {
   custom: 'Custom',
@@ -41,6 +42,8 @@ function defaultPreset(kind: 'open' | 'activity'): keyof typeof presets {
   return kind === 'open' ? 'all' : 'this_fiscal_year_to_date'
 }
 
+const columnsOpen = ref(false)
+const emailOpen = ref(false)
 const type = ref<'open' | 'activity'>('open')
 const preset = ref<keyof typeof presets>('all')
 const start = ref('')
@@ -138,7 +141,7 @@ const printPath = computed(
   () => {
     const query = new URLSearchParams({ ...dates.value, type: type.value })
     query.set('cols', activeColumnKeys.value.length ? activeColumnKeys.value.join(',') : 'none')
-    return `/api/lineledger/companies/${encodeURIComponent(slug.value)}/customers/${contactId.value}/statement/print?` + query.toString()
+    return `customers/${contactId.value}/statement/print?` + query.toString()
   },
 )
 const downloadPath = computed(() => printPath.value.replace('/statement/print', '/statement/download'))
@@ -198,6 +201,7 @@ async function send(): Promise<void> {
       throw new Error(payload?.message || t('statementNoRows'))
     }
     statusText.value = t('statementSent')
+    emailOpen.value = false
   } catch (err) {
     errorText.value = err instanceof Error ? err.message : t('statementNoRows')
   } finally {
@@ -289,20 +293,36 @@ watch(slug, () => {
 
 <template>
   <AppShell>
-    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-    <h1 class="mt-1 text-2xl font-semibold">{{ t('statementTitle') }}</h1>
-    <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('statementIntro') }}</p>
-
-    <fieldset v-if="!loading" class="mt-4 rounded-lg border border-border bg-card p-4" data-testid="statement-column-picker">
-      <legend class="px-1 text-sm font-medium">{{ t('statementColumnsTitle') }}</legend>
-      <p class="mt-1 text-xs text-muted-foreground">{{ t('statementColumnsHint') }}</p>
-      <div class="mt-3 flex flex-wrap gap-4">
-        <label v-for="column in optionalColumns" :key="column.key" class="flex items-center gap-2 text-sm">
-          <input v-model="activeColumnKeys" type="checkbox" :value="column.key" :data-testid="`statement-column-${column.key}`" />
-          {{ column.label }}
-        </label>
+    <RouterLink :to="`/${slug}/customers`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> Customers
+    </RouterLink>
+    <UiPageHeader :title="t('statementTitle')" :description="t('statementIntro')">
+      <div class="flex flex-wrap gap-2">
+        <div @keydown.esc.stop="columnsOpen = false">
+        <UiDropdown :open="columnsOpen" end @toggle="columnsOpen = !columnsOpen" @close="columnsOpen = false">
+          <template #trigger="{ expanded }">
+            <button type="button" class="ui-button ui-button-ghost" data-testid="statement-columns-button"
+              :aria-expanded="expanded" @click="columnsOpen = !columnsOpen" @keydown.esc.stop="columnsOpen = false"
+            >
+              <UiIcon name="table-cells" /> Columns <UiIcon name="chevron-down" />
+            </button>
+          </template>
+          <fieldset class="grid gap-1 p-2" data-testid="statement-column-picker">
+            <legend class="sr-only">{{ t('statementColumnsTitle') }}</legend>
+            <label v-for="column in optionalColumns" :key="column.key" class="flex items-center gap-2 text-sm">
+              <input v-model="activeColumnKeys" type="checkbox" :value="column.key" :data-testid="`statement-column-${column.key}`" />
+              {{ column.label }}
+            </label>
+          </fieldset>
+        </UiDropdown>
+        </div>
+        <DocumentPrintButton :company="slug" :path="printPath" label="View PDF" data-testid="statement-print" />
+        <DocumentPrintButton :company="slug" :path="downloadPath" :label="t('statementDownload')" download data-testid="statement-download" />
+        <button type="button" class="ui-button ui-button-primary" data-testid="statement-email-open" @click="emailOpen = true">
+          <UiIcon name="envelope" /> Email…
+        </button>
       </div>
-    </fieldset>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
@@ -313,35 +333,31 @@ watch(slug, () => {
     <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <label class="text-sm font-medium">
         {{ t('statementType') }}
-        <select v-model="type" data-testid="statement-type" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="type" data-testid="statement-type" class="ui-field px-3 py-2">
           <option value="open">{{ t('statementTypeOpen') }}</option>
           <option value="activity">{{ t('statementTypeActivity') }}</option>
         </select>
       </label>
       <label class="text-sm font-medium">
         Date range
-        <select v-model="preset" data-testid="statement-range" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+        <select v-model="preset" data-testid="statement-range" class="ui-field px-3 py-2">
           <option v-for="(label, key) in presets" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
       <label class="text-sm font-medium">
         {{ t('statementFrom') }}
-        <input v-model="start" type="date" data-testid="statement-start" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" @input="preset = 'custom'" />
+        <input v-model="start" type="date" data-testid="statement-start" class="ui-field px-3 py-2" @input="preset = 'custom'" />
       </label>
       <label class="text-sm font-medium">
         {{ t('statementTo') }}
-        <input v-model="end" type="date" data-testid="statement-end" @input="preset = 'custom'" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+        <input v-model="end" type="date" data-testid="statement-end" @input="preset = 'custom'" class="ui-field px-3 py-2" />
       </label>
-      <div class="flex items-end gap-2">
-        <a :href="printPath" target="_blank" rel="noopener" class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium">{{ t('statementPrint') }}</a>
-        <a :href="downloadPath" class="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm font-medium">{{ t('statementDownload') }}</a>
-      </div>
     </div>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('statementLoading') }}</p>
     <div v-else class="mt-6 space-y-6">
-      <section v-for="table in tables" :key="table.key" class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm" data-testid="statement-preview">
+      <section v-for="table in tables" :key="table.key" class="ui-card overflow-x-auto">
+        <table class="ui-table" data-testid="statement-preview">
           <thead class="bg-muted">
             <tr>
               <th
@@ -364,7 +380,7 @@ watch(slug, () => {
                 <td :colspan="visibleStatementColumns.length - 1" class="px-3 py-2 italic text-muted-foreground">
                   {{ summaryLabel(row.values) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono">
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">
                   {{ cell(row.values.balance ?? row.values.total) }}
                 </td>
               </template>
@@ -373,7 +389,7 @@ watch(slug, () => {
                   v-for="column in visibleStatementColumns"
                   :key="column.key"
                   class="px-3 py-2"
-                  :class="column.numeric ? 'text-right font-mono' : ''"
+                  :class="column.numeric ? 'whitespace-nowrap text-right font-mono' : ''"
                 >
                   {{ cellFor(column, row.values[column.reportKey]) }}
                 </td>
@@ -385,7 +401,7 @@ watch(slug, () => {
               <td :colspan="visibleStatementColumns.length - 1" class="px-3 py-2 text-right">
                 {{ totalLabel(table.totals) }}
               </td>
-              <td class="px-3 py-2 text-right font-mono" data-testid="statement-total">
+              <td class="px-3 py-2 whitespace-nowrap text-right font-mono" data-testid="statement-total">
                 {{ cell(statementTotal(table.totals)) }}
               </td>
             </tr>
@@ -394,17 +410,22 @@ watch(slug, () => {
       </section>
     </div>
 
-    <form class="mt-8 max-w-2xl rounded-lg border border-border bg-card p-5" data-testid="statement-email" @submit.prevent="send">
+    <UiModal v-if="emailOpen" :open="true" :label="t('statementEmail')" class="max-w-xl" @close="emailOpen = false">
+    <form class="p-5 sm:p-6" data-testid="statement-email" @submit.prevent="send">
       <h2 class="text-lg font-semibold">{{ t('statementEmail') }}</h2>
+      <p class="mt-1 text-sm text-muted-foreground">They get a one-click link to view their statement online, with the PDF attached exactly as previewed.</p>
+      <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
-        <label class="text-sm font-medium">{{ t('statementToEmail') }}<input v-model="toEmail" type="email" multiple class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
-        <label class="text-sm font-medium">{{ t('statementCcEmail') }}<input v-model="ccEmail" type="email" multiple class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
+        <label class="text-sm font-medium">{{ t('statementToEmail') }}<input v-model="toEmail" type="email" multiple class="ui-field px-3 py-2" /></label>
+        <label class="text-sm font-medium">{{ t('statementCcEmail') }}<input v-model="ccEmail" type="email" multiple class="ui-field px-3 py-2" /></label>
         <label class="flex items-center gap-2 text-sm sm:col-span-2"><input v-model="ccSelf" type="checkbox" data-testid="statement-cc-self" />CC my business email</label>
-        <label class="text-sm font-medium sm:col-span-2">{{ t('statementMessage') }}<textarea v-model="message" rows="3" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" /></label>
+        <label class="text-sm font-medium sm:col-span-2">{{ t('statementMessage') }}<textarea v-model="message" rows="3" class="ui-field px-3 py-2" /></label>
       </div>
-      <button type="submit" class="mt-4 inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="sending">
-        {{ t('statementSend') }}
-      </button>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" class="ui-button ui-button-ghost" @click="emailOpen = false">Close</button>
+        <button type="submit" class="ui-button ui-button-primary" :disabled="sending">{{ t('statementSend') }}</button>
+      </div>
     </form>
+    </UiModal>
   </AppShell>
 </template>

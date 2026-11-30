@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import UiItemCombo from '@/components/ui/UiItemCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { documentStatusLabel } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
@@ -6,7 +18,6 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
-import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
@@ -119,8 +130,8 @@ function changeSalesReceiptPage(page: number): void {
   listPage.value = Math.max(1, page)
   void loadSalesReceiptList()
 }
-const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm'
-const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
+const field = 'ui-field px-3 py-2 text-sm'
+const button = 'ui-button ui-button-outline'
 
 function describe(err: unknown): string {
   if (err instanceof DocumentsApiError && err.payload && typeof err.payload === 'object' && 'errors' in err.payload) {
@@ -331,20 +342,22 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <RouterLink v-if="!listing" :to="{ name: 'sales-receipts', params }" class="text-sm text-primary hover:underline">
-          Sales receipts
-        </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ listing ? 'Sales receipts' : editing ? 'Edit sales receipt' : form ? 'New sales receipt' : receipt?.sales_receipt_no || 'Sales receipt' }}
-        </h1>
-      </div>
-      <RouterLink v-if="listing" :to="{ name: 'sales-receipts-create', params }" :class="button">New sales receipt</RouterLink>
+    <RouterLink v-if="!listing" :to="{ name: 'sales-receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> Sales receipts
+    </RouterLink>
+    <UiPageHeader :title="listing ? 'Sales receipts' : editing ? 'Edit sales receipt' : form ? 'New sales receipt' : (receipt ? `Sales receipt ${receipt.sales_receipt_no}` : 'Sales receipt')" :description="listing ? 'Paid-in-full sales — revenue and cash booked in one step.' : !form && receipt ? [receipt.contact_name, receipt.receipt_date].filter(Boolean).join(' · ') : undefined">
+      <RouterLink v-if="listing" :to="{ name: 'sales-receipts-create', params }" class="ui-button ui-button-primary"><UiIcon name="plus" /> New sales receipt</RouterLink>
       <DocumentPrintButton :company="slug" :path="`sales-receipts/${receipt.id}/print`" v-if="receipt && !form" />
-      <RouterLink v-if="receipt && !form && receipt.status !== 'voided'"
-        :to="{ name: 'sales-receipts-edit', params: { ...params, id: receipt.id } }" :class="button">Edit</RouterLink>
-    </div>
+      <div v-if="receipt && !form" class="flex flex-wrap items-center gap-2">
+        <UiRowActions label="Actions" text="Actions" testid="sales-receipt-actions-menu">
+          <RouterLink v-if="receipt.status !== 'voided'"
+        :to="{ name: 'sales-receipts-edit', params: { ...params, id: receipt.id } }" class="ui-menu-item">Edit</RouterLink>
+          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="confirming = 'delete'">Delete draft</button>
+          <button v-if="receipt.status === 'posted'" type="button" class="ui-menu-item" :disabled="busy" @click="confirming = 'void'">Void</button>
+        </UiRowActions>
+      </div>
+    </UiPageHeader>
     <Notice kind="error" class="mt-4" :message="error" />
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading sales receipts…</p>
     <section v-else-if="listing" class="mt-5">
@@ -352,29 +365,34 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         <input v-model="search" type="search" aria-label="Search sales receipts" placeholder="Search receipts" :class="field" class="max-w-sm" @change="applySalesReceiptSearch">
         <button type="button" :class="button" @click="applySalesReceiptSearch">Search</button>
       </div>
-      <div v-if="visibleReceipts.length" class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted"><tr>
-            <th class="p-3">Receipt #</th><th class="p-3">Date</th><th class="p-3">Customer</th><th class="p-3">Deposited to</th><th class="p-3">Status</th><th class="p-3 text-right">Total</th>
+      <div v-if="visibleReceipts.length" class="ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table">
+          <thead role="rowgroup" class="bg-muted"><tr role="row">
+            <th role="columnheader" class="p-3">Date</th>
+            <th role="columnheader" class="p-3 whitespace-nowrap">Receipt #</th>
+            <th role="columnheader" class="p-3">Customer</th>
+            <th role="columnheader" class="p-3">Deposited to</th>
+            <th role="columnheader" class="p-3 text-right">Total</th>
+            <th role="columnheader" class="p-3">Status</th>
           </tr></thead>
-          <tbody>
-            <tr v-for="row in visibleReceipts" :key="row.id" class="border-t border-border">
-              <td class="p-3"><RouterLink class="text-primary hover:underline" :to="{ name: 'sales-receipts-show', params: { ...params, id: row.id } }">{{ row.sales_receipt_no }}</RouterLink></td>
-              <td class="p-3">{{ row.receipt_date }}</td><td class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
-              <td class="p-3">{{ row.deposit_account_name }}</td>
-              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }} {{ row.currency_code }}</td>
+          <tbody role="rowgroup">
+            <tr role="row" v-for="row in visibleReceipts" :key="row.id" class="border-t border-border">
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.receipt_date }}</td>
+              <td role="cell" data-card="title" class="p-3"><RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'sales-receipts-show', params: { ...params, id: row.id } }">{{ row.sales_receipt_no }}</RouterLink></td>
+              <td role="cell" data-card="detail" class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
+              <td role="cell" data-card="secondary" class="p-3">{{ row.deposit_account_name }}</td>
+              <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.total_cents) }} {{ row.currency_code }}</td>
+              <td role="cell" data-card="badge" class="p-3 capitalize"><UiBadge :tone="row.status === 'draft' ? 'warning' : row.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-else class="text-sm text-muted-foreground">No sales receipts found.</p>
+      <p v-else class="ui-card px-4 py-8 text-center text-sm text-muted-foreground">No sales receipts yet.</p>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" :class="button" :disabled="listMeta.page <= 1 || busy" @click="changeSalesReceiptPage(listMeta.page - 1)">Previous</button>
-        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
-        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || busy" @click="changeSalesReceiptPage(listMeta.page + 1)">Next</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="busy"
+        @change="changeSalesReceiptPage"
+      />
     </section>
 
     <form v-else-if="form && (!editing || (receipt && receipt.status !== 'voided'))" class="mt-5 space-y-5" @submit.prevent="save(false)">
@@ -382,11 +400,10 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="space-y-1 text-sm">Customer
-            <select v-model="customer" data-testid="sales-receipt-customer" :class="field" @change="chooseCustomer"><option :value="null">Cash sale</option>
-              <option v-for="row in customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
-            </select>
+            <UiContactCombo v-model="customer" data-testid="sales-receipt-customer" :class="field" @change="chooseCustomer"
+              :options="comboOptions(customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Cash sale' })" v-model:new-name="newCustomerName" new-name-testid="sales-receipt-new-customer" create-label="customer" placeholder="Search or type to add new…"
+            />
           </label>
-          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="sales-receipt-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Receipt #
             <input v-model="number" maxlength="40" placeholder="Assigned on save" :class="field">
           </label>
@@ -394,9 +411,9 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
             <input v-model="date" type="date" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Deposit to
-            <select v-model="deposit" required :class="field"><option :value="null" disabled>Select an account</option>
-              <option v-for="row in bankAccounts" :key="row.id" :value="row.id">{{ row.code }} · {{ row.name }}</option>
-            </select>
+            <UiAccountCombo v-model="deposit" required :class="field"
+              :options="comboOptions(bankAccounts, (row) => ({ value: row.id, label: `${row.code} · ${row.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
+            />
           </label>
           <label class="space-y-1 text-sm">Payment method
             <select v-model="method" :class="field"><option :value="null">None</option>
@@ -409,40 +426,90 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         </div>
         <label class="block space-y-1 text-sm">Memo<textarea v-model="memo" rows="2" :class="field" /></label>
         <div class="space-y-3">
-          <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label class="text-sm">Item<select v-model="line.item_id" data-testid="sales-receipt-line-item" :class="field" @change="chooseItem(line, index)">
-              <option :value="null">No item</option>
-              <option v-for="item in selectableItems" :key="item.id" :value="item.id">{{ item.name }}</option>
-            </select></label>
-            <label class="text-sm">Income account<select v-model="line.account_id" :class="field">
-              <option :value="null" disabled>Select an account</option>
-              <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select></label>
-            <label class="text-sm sm:col-span-2">Description<input v-model="line.description" :class="field"></label>
-            <label class="text-sm">Quantity<input v-model="line.quantity" inputmode="decimal" :class="field"></label>
-            <label class="text-sm">Unit price<input v-model="line.unit_price" inputmode="decimal" :class="field"></label>
-            <label class="text-sm">Discount %<input v-model="line.discount" inputmode="decimal" :class="field" @input="line.fixedDiscount = 0"></label>
-            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class<select v-model.number="line.class_id" :class="field">
-              <option :value="null">None</option><option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select></label>
-            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location<select v-model.number="line.location_id" :class="field">
-              <option :value="null">None</option><option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select></label>
-            <label class="text-sm">Fund<select v-model.number="line.fund_id" :class="field">
-              <option :value="null">None</option><option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select></label>
-            <label class="text-sm">Tax<select v-model="line.tax_code_id" data-testid="sales-receipt-line-tax" :class="field">
-              <option :value="null">None</option><option v-for="tax in taxes" :key="tax.id" :value="tax.id">{{ tax.code }} · {{ tax.rate }}%</option>
-            </select></label>
-            <label v-if="taxes.length > 1 || line.secondary_tax_code_id" class="text-sm">Secondary tax<select v-model="line.secondary_tax_code_id" data-testid="sales-receipt-line-secondary-tax" :class="field">
-              <option :value="null">None</option><option v-for="tax in taxes" :key="tax.id" :value="tax.id">{{ tax.code }} · {{ tax.rate }}%</option>
-            </select></label>
-            <div class="flex items-end justify-end gap-4 lg:col-start-4">
-              <output class="py-2 text-sm tabular-nums" aria-label="Line total">{{ formatCents(estimate(line) ?? 0) }}</output>
-              <button v-if="lines.length > 1" type="button" :class="button" @click="lines.splice(index, 1)">Remove</button>
-            </div>
+          <div class="ui-card sales-line-editor">
+            <table class="ui-table table-fixed" aria-label="Line items" role="table">
+              <thead role="rowgroup" class="bg-muted">
+                <tr role="row">
+                  <th scope="col" role="columnheader" class="sales-col-item">Item</th>
+                  <th scope="col" role="columnheader" class="sales-col-description">Description</th>
+                  <th scope="col" role="columnheader" class="sales-col-account">Account</th>
+                  <th scope="col" role="columnheader" class="sales-col-quantity text-right">Qty</th>
+                  <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
+                  <th scope="col" role="columnheader" class="sales-col-tax">Tax</th>
+                  <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
+                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+                </tr>
+              </thead>
+              <tbody v-for="(line, index) in lines" :key="line.key" role="rowgroup">
+                <tr role="row" class="sales-line-primary">
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Item</span>
+                      <UiItemCombo v-model="line.item_id" data-testid="sales-receipt-line-item" :class="field" @change="chooseItem(line, index)"
+                        :options="comboOptions(selectableItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Description</span>
+                      <input v-model="line.description" :class="field">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Income account</span>
+                      <UiAccountCombo v-model="line.account_id" :class="field"
+                        :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Quantity</span>
+                      <input v-model="line.quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Unit price</span>
+                      <input v-model="line.unit_price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Tax</span>
+                      <UiCombo v-model="line.tax_code_id" data-testid="sales-receipt-line-tax" :class="field"
+                        :options="comboOptions(taxes, (tax) => ({ value: tax.id, label: `${tax.code} · ${tax.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums" aria-label="Line total">{{ formatCents(estimate(line) ?? 0) }}</output></td>
+                  <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" class="ui-button ui-button-ghost ui-button-sm" @click="lines.splice(index, 1)">Remove</button></td>
+                </tr>
+                <tr role="row" class="sales-line-details">
+                  <td role="cell" colspan="8">
+                    <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                      <label class="block min-w-0 text-xs text-muted-foreground">Discount %<input v-model="line.discount" inputmode="decimal" :class="field" @input="line.fixedDiscount = 0"></label>
+                      <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class<select v-model.number="line.class_id" :class="field">
+                        <option :value="null">None</option><option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select></label>
+                      <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location<select v-model.number="line.location_id" :class="field">
+                        <option :value="null">None</option><option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select></label>
+                      <label class="block min-w-0 text-xs text-muted-foreground">Fund<select v-model.number="line.fund_id" :class="field">
+                        <option :value="null">None</option><option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select></label>
+                      <label v-if="taxes.length > 1 || line.secondary_tax_code_id" class="block min-w-0 text-xs text-muted-foreground">Secondary tax<UiCombo v-model="line.secondary_tax_code_id" data-testid="sales-receipt-line-secondary-tax" :class="field"
+                        :options="comboOptions(taxes, (tax) => ({ value: tax.id, label: `${tax.code} · ${tax.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                      /></label>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <div class="flex items-center justify-between">
+          <div class="sales-totals flex flex-wrap items-center justify-between gap-3">
             <button type="button" :class="button" @click="lines.push(newLine())">Add line</button>
             <p class="font-semibold tabular-nums">Total {{ formatCents(total) }}</p>
           </div>
@@ -463,12 +530,17 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         <div><dt class="text-muted-foreground">Reference</dt><dd>{{ receipt.reference || '—' }}</dd></div>
       </dl>
       <p v-if="receipt.memo" class="whitespace-pre-wrap text-sm">{{ receipt.memo }}</p>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted"><tr><th class="p-3">Description</th><th class="p-3 text-right">Quantity</th><th class="p-3 text-right">Amount</th></tr></thead>
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
+          <thead class="bg-muted"><tr>
+            <th class="p-3">Description</th><th class="p-3 text-right">Qty</th>
+            <th class="p-3 text-right">Unit price</th><th class="p-3 text-right">Tax</th><th class="p-3 text-right">Amount</th>
+          </tr></thead>
           <tbody><tr v-for="line in receipt.lines" :key="line.id" class="border-t border-border">
             <td class="p-3">{{ line.description || 'Sale' }}</td><td class="p-3 text-right">{{ line.quantity }}</td>
-            <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_subtotal_cents) }}</td>
+            <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
+            <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
+            <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
           </tr></tbody>
         </table>
       </div>
@@ -477,18 +549,16 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         <dt>Tax</dt><dd class="text-right">{{ formatCents(receipt.tax_cents) }}</dd>
         <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{{ formatCents(receipt.total_cents) }} {{ receipt.currency_code }}</dd>
       </dl>
-      <div class="flex flex-wrap gap-2">
-        <button v-if="receipt.status === 'draft'" type="button" :class="button" :disabled="busy" @click="act('post')">Post</button>
-        <button v-if="receipt.status === 'draft'" type="button" :class="button" :disabled="busy" @click="confirming = 'delete'">Delete draft</button>
-        <button v-if="receipt.status === 'posted'" type="button" :class="button" :disabled="busy" @click="confirming = 'void'">Void</button>
-      </div>
-      <div v-if="confirming" class="space-y-3 rounded-lg border border-border p-4 text-sm">
+
+      <UiModal v-if="confirming" :open="true" :label="confirming === 'void' ? 'Void sales receipt' : 'Delete draft sales receipt'" class="max-w-md" @close="confirming = null">
+        <div class="space-y-4 p-5 text-sm sm:p-6">
         <p>{{ confirming === 'void' ? 'Void this sales receipt and reverse its posting?' : 'Delete this draft sales receipt?' }}</p>
         <div class="flex gap-2">
           <button type="button" :class="button" :disabled="busy" @click="act(confirming)">{{ confirming === 'void' ? 'Confirm void' : 'Confirm delete' }}</button>
           <button type="button" :class="button" :disabled="busy" @click="confirming = null">Cancel</button>
         </div>
       </div>
+      </UiModal>
       <AttachmentsPanel :slug="slug" document-type="sales_receipt" :document-id="receipt.id" />
     </section>
   </AppShell>

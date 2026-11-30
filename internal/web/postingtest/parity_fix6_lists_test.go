@@ -139,11 +139,15 @@ func TestPayrollChequeListIsNotCapped(t *testing.T) {
 	}
 	var list struct {
 		Items []struct {
-			ID int64 `json:"id"`
+			ID       int64 `json:"id"`
+			PayRunID int64 `json:"pay_run_id"`
 		} `json:"items"`
 	}
 	e.json(http.MethodGet, e.base("parity-co")+"/payroll/cheques", "", e.payrollTok, http.StatusOK, &list)
 	if len(list.Items) != 101 {
 		t.Fatalf("payroll cheque list = %d rows, want 101", len(list.Items))
+	}
+	if list.Items[0].ID != 9800 || list.Items[0].PayRunID != 9600 || list.Items[100].PayRunID != 9500 {
+		t.Fatalf("payroll checks lost their pay-run IDs: first %+v; last %+v", list.Items[0], list.Items[100])
 	}
 }

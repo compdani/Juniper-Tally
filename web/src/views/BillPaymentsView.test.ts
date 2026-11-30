@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -110,8 +111,7 @@ describe('BillPaymentsView', () => {
   it('shows the vendor available-credit panel and the AP statement link', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
-    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
-    await wrapper.get('[data-testid="bill-payment-contact"]').trigger('change')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
     await flushPromises()
     expect(fake.getBillPaymentOptions).toHaveBeenCalled()
     const panel = wrapper.get('[data-testid="payment-credit-summary"]')
@@ -125,7 +125,7 @@ describe('BillPaymentsView', () => {
   it('records and posts one payment for the selected bills', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountView(fake, '/acme/purchases/bill-payments/create')
-    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
     await flushPromises()
     await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
     await wrapper.get('[data-testid="bill-payment-form"]').trigger('submit')
@@ -150,7 +150,7 @@ describe('BillPaymentsView', () => {
     const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
     await wrapper.get('[data-testid="bill-payment-role"]').setValue('vendor')
     await flushPromises()
-    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
     await flushPromises()
     await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
     await wrapper.get('[data-testid="bill-payment-form"]').trigger('submit')
@@ -163,7 +163,7 @@ describe('BillPaymentsView', () => {
     const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
     await wrapper.get('[data-testid="bill-payment-role"]').setValue('employee')
     await flushPromises()
-    await wrapper.get('[data-testid="bill-payment-contact"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
     await flushPromises()
     await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
     await wrapper.get('[data-testid="bill-payment-form"]').trigger('submit')

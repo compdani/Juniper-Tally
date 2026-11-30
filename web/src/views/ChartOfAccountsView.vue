@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
+import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { referenceListsApi } from '@/reference/api'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -115,6 +119,7 @@ interface AccountFormState {
 }
 
 const taxCodes = ref<TaxCodeResult[]>([])
+const importOpen = ref(false)
 const formOpen = ref(false)
 const editing = ref<AccountSummary | null>(null)
 const formError = ref('')
@@ -269,6 +274,24 @@ const accountRows = computed<AccountRow[]>(() => {
   }
   return rows
 })
+
+const accountGroups = computed(() => {
+  const groups = new Map<string, AccountRow[]>()
+  for (const row of accountRows.value) {
+    const group = groups.get(row.account.type) ?? []
+    group.push(row)
+    groups.set(row.account.type, group)
+  }
+  return [...groups].map(([type, rows]) => ({ type, rows }))
+})
+
+const groupLabels: Record<string, string> = {
+  asset: 'Assets',
+  liability: 'Liabilities',
+  equity: 'Equity',
+  income: 'Income',
+  expense: 'Expenses',
+}
 
 const parentOptions = computed(() => {
   const excluded = new Set<number>()
@@ -572,23 +595,30 @@ async function loadTaxCodes(): Promise<void> {
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('accountsTitle') }}</h1>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('accountsTitle') }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('accountsIntro') }}</p>
       </div>
-      <button
-        type="button"
-        data-testid="new-account"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-        :disabled="busy"
-        @click="openCreate"
-      >
-        {{ t('accountsNew') }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="ui-button ui-button-outline" data-testid="open-account-import" @click="importOpen = true">
+          <UiIcon name="arrow-up-right" class="size-4" />
+          Import
+        </button>
+        <button
+          type="button"
+          data-testid="new-account"
+          class="ui-button ui-button-primary"
+          :disabled="busy"
+          @click="openCreate"
+        >
+          <UiIcon name="plus" class="size-4" />
+          {{ t('accountsNew') }}
+        </button>
+      </div>
     </div>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="errorText && !(importOpen)" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
@@ -611,153 +641,154 @@ async function loadTaxCodes(): Promise<void> {
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('accountsLoading') }}</p>
 
-    <div v-else class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <div v-else class="mt-6">
       <div class="space-y-4">
-        <form
-          v-if="formOpen"
-          class="rounded-lg border border-border bg-card p-5"
-          data-testid="account-form"
-          @submit.prevent="submitForm"
-        >
-          <h2 class="text-lg font-semibold">
-            {{ editing ? t('accountsFormEditTitle') : t('accountsFormCreateTitle') }}
-          </h2>
-          <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-          <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label class="text-sm font-medium" for="account-code">{{ t('accountsCode') }}</label>
-              <input
-                id="account-code"
-                v-model="form.code"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
+        <UiModal v-if="formOpen" open :label="editing ? t('accountsFormEditTitle') : t('accountsFormCreateTitle')" class="max-w-xl" @close="closeForm">
+          <form
+            class="bg-card p-5"
+            data-testid="account-form"
+            @submit.prevent="submitForm"
+          >
+            <h2 class="text-lg font-semibold">
+              {{ editing ? t('accountsFormEditTitle') : t('accountsFormCreateTitle') }}
+            </h2>
+            <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label class="text-sm font-medium" for="account-code">{{ t('accountsCode') }}</label>
+                <input
+                  id="account-code"
+                  v-model="form.code"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="account-name">{{ t('accountsName') }}</label>
+                <input
+                  id="account-name"
+                  v-model="form.name"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="account-subtype">{{ t('accountsSubtype') }}</label>
+                <select
+                  id="account-subtype"
+                  v-model="form.subtype"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option v-for="option in ACCOUNT_SUBTYPES" :key="option.value" :value="option.value">
+                    {{ t(option.labelKey) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="account-parent">{{ t('accountsParent') }}</label>
+                <select
+                  id="account-parent"
+                  v-model.number="form.parentId"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="0">{{ t('accountsParentNone') }}</option>
+                  <option v-for="option in parentOptions" :key="option.id" :value="option.id">
+                    {{ accountOptionLabel(option) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="account-default-tax">
+                  {{ t('accountsDefaultTaxCode') }}
+                </label>
+                <select
+                  id="account-default-tax"
+                  v-model.number="form.defaultTaxCodeId"
+                  data-testid="account-default-tax"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="0">{{ t('accountsDefaultTaxNone') }}</option>
+                  <option v-for="code in taxCodes.filter((row) => row.is_active)" :key="code.id" :value="code.id">
+                    {{ code.code }} — {{ code.name }} ({{ code.rate }}%)
+                  </option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="account-description">
+                  {{ t('accountsDescription') }}
+                </label>
+                <textarea
+                  id="account-description"
+                  v-model="form.description"
+                  class="ui-field mt-1 px-3 py-2"
+                  rows="2"
+                />
+              </div>
             </div>
-            <div>
-              <label class="text-sm font-medium" for="account-name">{{ t('accountsName') }}</label>
-              <input
-                id="account-name"
-                v-model="form.name"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="account-subtype">{{ t('accountsSubtype') }}</label>
-              <select
-                id="account-subtype"
-                v-model="form.subtype"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option v-for="option in ACCOUNT_SUBTYPES" :key="option.value" :value="option.value">
-                  {{ t(option.labelKey) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="account-parent">{{ t('accountsParent') }}</label>
-              <select
-                id="account-parent"
-                v-model.number="form.parentId"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="0">{{ t('accountsParentNone') }}</option>
-                <option v-for="option in parentOptions" :key="option.id" :value="option.id">
-                  {{ accountOptionLabel(option) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="account-default-tax">
-                {{ t('accountsDefaultTaxCode') }}
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <label v-if="showCurrency" class="grid gap-1 text-sm">
+                Currency
+                <select v-model="form.currencyCode" data-testid="account-currency" :disabled="editing?.has_activity" class="rounded-md border border-border px-3 py-2">
+                  <option value="">{{ homeCurrency }} (home)</option>
+                  <option v-if="form.currencyCode && !currencyOptions.includes(form.currencyCode)" :value="form.currencyCode">{{ form.currencyCode }}</option>
+                  <option v-for="code in currencyOptions" :key="code" :value="code">{{ code }}</option>
+                </select>
               </label>
-              <select
-                id="account-default-tax"
-                v-model.number="form.defaultTaxCodeId"
-                data-testid="account-default-tax"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="0">{{ t('accountsDefaultTaxNone') }}</option>
-                <option v-for="code in taxCodes.filter((row) => row.is_active)" :key="code.id" :value="code.id">
-                  {{ code.code }} — {{ code.name }} ({{ code.rate }}%)
-                </option>
-              </select>
-            </div>
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="account-description">
-                {{ t('accountsDescription') }}
+              <label v-if="showCashFlow" class="grid gap-1 text-sm">
+                Cash flow activity
+                <select v-model="form.cashFlowActivity" data-testid="account-cash-flow" class="rounded-md border border-border bg-card px-3 py-2">
+                  <option value="">Account subtype default</option>
+                  <option value="operating">Operating Activities</option>
+                  <option value="investing">Investing Activities</option>
+                  <option value="financing">Financing Activities</option>
+                </select>
               </label>
-              <textarea
-                id="account-description"
-                v-model="form.description"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                rows="2"
-              />
+              <template v-if="openingEligible && !foreignCurrency">
+                <label class="grid gap-1 text-sm">
+                  Opening balance (optional)
+                  <input v-model="form.openingBalance" data-testid="account-opening-balance" inputmode="decimal" placeholder="0.00" class="rounded-md border border-border bg-card px-3 py-2" />
+                </label>
+                <label class="grid gap-1 text-sm">
+                  As of
+                  <input v-model="form.openingDate" data-testid="account-opening-date" type="date" class="rounded-md border border-border bg-card px-3 py-2" />
+                </label>
+              </template>
             </div>
-          </div>
-          <div class="mt-4 grid gap-3 sm:grid-cols-2">
-            <label v-if="showCurrency" class="grid gap-1 text-sm">
-              Currency
-              <select v-model="form.currencyCode" data-testid="account-currency" :disabled="editing?.has_activity" class="rounded-md border border-border bg-card px-3 py-2">
-                <option value="">{{ homeCurrency }} (home)</option>
-                <option v-if="form.currencyCode && !currencyOptions.includes(form.currencyCode)" :value="form.currencyCode">{{ form.currencyCode }}</option>
-                <option v-for="code in currencyOptions" :key="code" :value="code">{{ code }}</option>
-              </select>
+            <p v-if="openingEligible && foreignCurrency" class="mt-2 text-sm text-muted-foreground">Record a foreign-currency opening balance with a journal entry at the correct exchange rate.</p>
+            <label v-if="showTransfers" class="mt-3 flex items-center gap-2 text-sm">
+              <input v-model="form.useInTransfers" data-testid="account-use-in-transfers" type="checkbox" />
+              Include in transfers
             </label>
-            <label v-if="showCashFlow" class="grid gap-1 text-sm">
-              Cash flow activity
-              <select v-model="form.cashFlowActivity" data-testid="account-cash-flow" class="rounded-md border border-border bg-card px-3 py-2">
-                <option value="">Account subtype default</option>
-                <option value="operating">Operating Activities</option>
-                <option value="investing">Investing Activities</option>
-                <option value="financing">Financing Activities</option>
-              </select>
+            <label v-if="showExpenseSource" class="mt-3 flex items-center gap-2 text-sm">
+              <input v-model="form.useForExpenses" data-testid="account-use-for-expenses" type="checkbox" />
+              Use to pay expenses
             </label>
-            <template v-if="openingEligible && !foreignCurrency">
-              <label class="grid gap-1 text-sm">
-                Opening balance (optional)
-                <input v-model="form.openingBalance" data-testid="account-opening-balance" inputmode="decimal" placeholder="0.00" class="rounded-md border border-border bg-card px-3 py-2" />
-              </label>
-              <label class="grid gap-1 text-sm">
-                As of
-                <input v-model="form.openingDate" data-testid="account-opening-date" type="date" class="rounded-md border border-border bg-card px-3 py-2" />
-              </label>
-            </template>
-          </div>
-          <p v-if="openingEligible && foreignCurrency" class="mt-2 text-sm text-muted-foreground">Record a foreign-currency opening balance with a journal entry at the correct exchange rate.</p>
-          <label v-if="showTransfers" class="mt-3 flex items-center gap-2 text-sm">
-            <input v-model="form.useInTransfers" data-testid="account-use-in-transfers" type="checkbox" />
-            Include in transfers
-          </label>
-          <label v-if="showExpenseSource" class="mt-3 flex items-center gap-2 text-sm">
-            <input v-model="form.useForExpenses" data-testid="account-use-for-expenses" type="checkbox" />
-            Use to pay expenses
-          </label>
-          <label class="mt-4 flex items-center gap-2 text-sm">
-            <input v-model="form.active" data-testid="account-active" type="checkbox" />
-            {{ t('accountsActiveLabel') }}
-          </label>
-          <div class="mt-5 flex flex-wrap gap-2">
-            <button
-              type="submit"
-              data-testid="save-account"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy"
-            >
-              {{ t('accountsSave') }}
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-account"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-              @click="closeForm"
-            >
-              {{ t('accountsCancel') }}
-            </button>
-          </div>
-        </form>
+            <label class="mt-4 flex items-center gap-2 text-sm">
+              <input v-model="form.active" data-testid="account-active" type="checkbox" />
+              {{ t('accountsActiveLabel') }}
+            </label>
+            <div class="mt-5 flex flex-wrap gap-2">
+              <button
+                type="submit"
+                data-testid="save-account"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('accountsSave') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-account"
+                class="ui-button ui-button-outline"
+                @click="closeForm"
+              >
+                {{ t('accountsCancel') }}
+              </button>
+            </div>
+          </form>
+        </UiModal>
 
         <div class="flex flex-wrap items-center gap-4">
           <input
@@ -765,7 +796,7 @@ async function loadTaxCodes(): Promise<void> {
             type="search"
             data-testid="accounts-search"
             :placeholder="t('accountsSearchPlaceholder')"
-            class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm"
+            class="ui-field max-w-md px-3 py-2 text-sm"
           />
           <label class="flex items-center gap-2 text-sm">
             <input v-model="showInactive" type="checkbox" data-testid="accounts-show-inactive" />
@@ -777,46 +808,49 @@ async function loadTaxCodes(): Promise<void> {
           {{ t('accountsEmpty') }}
         </p>
 
-        <div v-else class="overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="accounts-table">
+        <div v-else class="ui-card min-w-0 bg-card">
+          <table class="ui-table" data-testid="accounts-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColCode') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColName') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('accountsColType') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('accountsColSubtype') }}</th>
-                <th v-if="multicurrency" class="px-3 py-2 font-medium">Currency</th>
-                <th class="px-3 py-2 font-medium">{{ t('accountsColStatus') }}</th>
+                <th class="hidden lg:table-cell">{{ t('accountsColSubtype') }}</th>
+                <th v-if="multicurrency" class="hidden lg:table-cell">Currency</th>
+                <th class="hidden lg:table-cell">{{ t('accountsColStatus') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('accountsColBalance') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('accountsColActions') }}</th>
+                <th class="w-12"><span class="sr-only">{{ t('accountsColActions') }}</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody v-for="group in accountGroups" :key="group.type">
+              <tr>
+                <th scope="rowgroup" :colspan="multicurrency ? 7 : 6" class="bg-secondary text-sm font-semibold">
+                  {{ groupLabels[group.type] || typeLabel(group.type) }}
+                </th>
+              </tr>
               <tr
-                v-for="row in accountRows"
+                v-for="row in group.rows"
                 :key="row.account.id"
                 class="border-t border-border"
                 :data-testid="`account-row-${row.account.id}`"
                 :data-depth="row.depth"
               >
-                <td class="px-3 py-2 font-mono">
+                <td class="px-3 py-2 font-mono wrap-anywhere">
                   <RouterLink
                     :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
                     class="hover:underline"
                     data-testid="account-ledger-link"
                   >{{ row.account.code }}</RouterLink>
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <RouterLink
                     :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
                     class="hover:underline"
                     :style="{ paddingLeft: `${row.depth}rem` }"
                   >{{ row.account.name }}</RouterLink>
                 </td>
-                <td class="px-3 py-2">{{ typeLabel(row.account.type) }}</td>
-                <td class="px-3 py-2">{{ subtypeLabel(row.account.subtype) }}</td>
-                <td v-if="multicurrency" class="px-3 py-2">{{ row.account.currency_code || homeCurrency }}</td>
-                <td class="px-3 py-2">
+                <td class="hidden wrap-anywhere lg:table-cell">{{ subtypeLabel(row.account.subtype) }}</td>
+                <td v-if="multicurrency" class="hidden lg:table-cell">{{ row.account.currency_code || homeCurrency }}</td>
+                <td class="hidden wrap-anywhere lg:table-cell">
                   <span
                     v-if="row.account.active"
                     class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
@@ -833,27 +867,35 @@ async function loadTaxCodes(): Promise<void> {
                     {{ t('accountsSystemBadge') }}
                   </span>
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(row.account.balance_cents) }}
                 </td>
-                <td class="px-3 py-2 text-right">
-                  <button
-                    type="button"
-                    data-testid="edit-account"
-                    class="text-sm font-medium text-primary underline-offset-2 hover:underline"
-                    @click="openEdit(row.account)"
-                  >
-                    {{ t('accountsEdit') }}
-                  </button>
-                  <button
-                    v-if="row.account.active && !row.account.system"
-                    type="button"
-                    data-testid="merge-account"
-                    class="ml-3 text-sm font-medium text-muted-foreground underline-offset-2 hover:underline"
-                    @click="openMerge(row.account)"
-                  >
-                    {{ t('accountsMerge') }}
-                  </button>
+                <td>
+                  <BankingActionsMenu :label="t('accountsColActions') + ' · ' + row.account.name" compact data-testid="account-row-actions">
+                    <RouterLink
+                      :to="`/${slug}/reports/general-ledger?account=${row.account.id}`"
+                      class="ui-menu-item"
+                    >
+                      View ledger
+                    </RouterLink>
+                    <button
+                      type="button"
+                      data-testid="edit-account"
+                      class="ui-menu-item"
+                      @click="openEdit(row.account)"
+                    >
+                      {{ t('accountsEdit') }}
+                    </button>
+                    <button
+                      v-if="row.account.active && !row.account.system"
+                      type="button"
+                      data-testid="merge-account"
+                      class="ui-menu-item"
+                      @click="openMerge(row.account)"
+                    >
+                      {{ t('accountsMerge') }}
+                    </button>
+                  </BankingActionsMenu>
                 </td>
               </tr>
             </tbody>
@@ -861,128 +903,137 @@ async function loadTaxCodes(): Promise<void> {
         </div>
       </div>
 
-      <section class="rounded-lg border border-border bg-card p-5" :aria-labelledby="'chart-import-heading'">
-        <h2 id="chart-import-heading" class="text-lg font-semibold">{{ t('accountsImportTitle') }}</h2>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('accountsImportIntro') }}</p>
-        <div class="mt-4 space-y-3">
-          <div>
-            <label class="text-sm font-medium" for="chart-file">{{ t('accountsImportChoose') }}</label>
-            <input
-              id="chart-file"
-              type="file"
-              accept=".csv,text/csv"
-              class="mt-1 block w-full text-sm"
-              @change="onChartFileChange"
-            />
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              data-testid="chart-preview"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-medium text-primary disabled:opacity-60"
-              :disabled="busy || !chartFile"
-              @click="uploadChart('preview')"
-            >
-              {{ t('accountsImportPreview') }}
-            </button>
-            <button
-              type="button"
-              data-testid="chart-commit"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-              :disabled="busy || !chartFile"
-              @click="uploadChart('commit')"
-            >
-              {{ t('accountsImportCommit') }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="chartResult" class="mt-5 rounded-md border border-border" data-testid="chart-import-panel">
-          <div class="border-b border-border px-4 py-3">
-            <h3 class="text-sm font-semibold">
-              {{ chartCommit ? t('accountsImportCommittedTitle') : t('accountsImportPreviewTitle') }}
-            </h3>
-            <p v-if="chartResult.is_dry_run" class="mt-1 text-xs text-muted-foreground">
-              {{ t('accountsImportDryRun') }}
-            </p>
+      <UiModal v-if="importOpen" open :label="t('accountsImportTitle')" class="max-w-2xl" @close="importOpen = false">
+        <section class="bg-card p-5" :aria-labelledby="'chart-import-heading'">
+          <h2 id="chart-import-heading" class="text-lg font-semibold">{{ t('accountsImportTitle') }}</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('accountsImportIntro') }}</p>
+          <div class="mt-4 space-y-3">
+            <div>
+              <label class="text-sm font-medium" for="chart-file">{{ t('accountsImportChoose') }}</label>
+              <input
+                id="chart-file"
+                type="file"
+                accept=".csv,text/csv"
+                class="mt-1 block w-full text-sm"
+                @change="onChartFileChange"
+              />
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="chart-preview"
+                class="inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-medium text-primary disabled:opacity-60"
+                :disabled="busy || !chartFile"
+                @click="uploadChart('preview')"
+              >
+                {{ t('accountsImportPreview') }}
+              </button>
+              <button
+                type="button"
+                data-testid="chart-commit"
+                class="ui-button ui-button-primary"
+                :disabled="busy || !chartFile"
+                @click="uploadChart('commit')"
+              >
+                {{ t('accountsImportCommit') }}
+              </button>
+            </div>
           </div>
 
-          <dl class="grid grid-cols-2 gap-3 px-4 py-3">
-            <div>
-              <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryRows') }}</dt>
-              <dd class="text-sm font-medium">{{ chartResult.summary.rows }}</dd>
+          <div v-if="chartResult" class="mt-5 rounded-md border border-border" data-testid="chart-import-panel">
+            <div class="border-b border-border px-4 py-3">
+              <h3 class="text-sm font-semibold">
+                {{ chartCommit ? t('accountsImportCommittedTitle') : t('accountsImportPreviewTitle') }}
+              </h3>
+              <p v-if="chartResult.is_dry_run" class="mt-1 text-xs text-muted-foreground">
+                {{ t('accountsImportDryRun') }}
+              </p>
             </div>
-            <div>
-              <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryCreated') }}</dt>
-              <dd class="text-sm font-medium">{{ chartResult.summary.created }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummarySkipped') }}</dt>
-              <dd class="text-sm font-medium">{{ chartResult.summary.skipped_existing }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryWouldCreate') }}</dt>
-              <dd class="text-sm font-medium">{{ chartResult.summary.would_create }}</dd>
-            </div>
-            <div>
-              <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryErrors') }}</dt>
-              <dd class="text-sm font-medium">{{ chartResult.summary.errors }}</dd>
-            </div>
-          </dl>
 
-          <div v-if="chartResult.errors.length" class="border-t border-border px-4 py-3">
-            <h4 class="text-sm font-semibold text-destructive">
-              {{ t('accountsImportErrorsTitle', { count: chartResult.errors.length }) }}
-            </h4>
-            <ol class="mt-2 space-y-1 text-sm">
-              <li v-for="(diagnostic, index) in chartResult.errors" :key="index">
-                <span v-if="diagnostic.row > 0" class="font-medium">
-                  {{ t('accountsImportErrorRow', { row: diagnostic.row }) }}
-                </span>
-                {{ diagnostic.message }}
-              </li>
-            </ol>
-          </div>
+            <dl class="grid grid-cols-2 gap-3 px-4 py-3">
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryRows') }}</dt>
+                <dd class="text-sm font-medium">{{ chartResult.summary.rows }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryCreated') }}</dt>
+                <dd class="text-sm font-medium">{{ chartResult.summary.created }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummarySkipped') }}</dt>
+                <dd class="text-sm font-medium">{{ chartResult.summary.skipped_existing }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryWouldCreate') }}</dt>
+                <dd class="text-sm font-medium">{{ chartResult.summary.would_create }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t('accountsImportSummaryErrors') }}</dt>
+                <dd class="text-sm font-medium">{{ chartResult.summary.errors }}</dd>
+              </div>
+            </dl>
 
-          <div v-if="chartResult.preview_rows.length" class="overflow-x-auto border-t border-border">
-            <table class="w-full text-left text-sm" data-testid="chart-preview-table">
-              <thead class="bg-muted">
-                <tr>
-                  <th class="px-3 py-2 font-medium">{{ t('accountsImportColRow') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('accountsImportColCode') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('accountsImportColName') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('accountsImportColParent') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('accountsImportColAction') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in chartResult.preview_rows"
-                  :key="row.row"
-                  class="border-t border-border"
-                >
-                  <td class="px-3 py-2">{{ row.row }}</td>
-                  <td class="px-3 py-2 font-mono">{{ row.code }}</td>
-                  <td class="px-3 py-2">{{ row.name }}</td>
-                  <td class="px-3 py-2">{{ row.parent ?? '—' }}</td>
-                  <td class="px-3 py-2">{{ row.action }}</td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="px-4 py-2 text-xs text-muted-foreground">
-              {{ t('accountsImportPreviewCount', { count: chartResult.preview_rows.length }) }}
-            </p>
+            <div v-if="chartResult.errors.length" class="border-t border-border px-4 py-3">
+              <h4 class="text-sm font-semibold text-destructive">
+                {{ t('accountsImportErrorsTitle', { count: chartResult.errors.length }) }}
+              </h4>
+              <ol class="mt-2 space-y-1 text-sm">
+                <li v-for="(diagnostic, index) in chartResult.errors" :key="index">
+                  <span v-if="diagnostic.row > 0" class="font-medium">
+                    {{ t('accountsImportErrorRow', { row: diagnostic.row }) }}
+                  </span>
+                  {{ diagnostic.message }}
+                </li>
+              </ol>
+            </div>
+
+            <div v-if="chartResult.preview_rows.length" class="overflow-x-auto border-t border-border">
+              <table class="ui-table" data-testid="chart-preview-table">
+                <thead class="bg-muted">
+                  <tr>
+                    <th class="px-3 py-2 font-medium">{{ t('accountsImportColRow') }}</th>
+                    <th class="px-3 py-2 font-medium">{{ t('accountsImportColCode') }}</th>
+                    <th class="px-3 py-2 font-medium">{{ t('accountsImportColName') }}</th>
+                    <th class="px-3 py-2 font-medium">{{ t('accountsImportColParent') }}</th>
+                    <th class="px-3 py-2 font-medium">{{ t('accountsImportColAction') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in chartResult.preview_rows"
+                    :key="row.row"
+                    class="border-t border-border"
+                  >
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.row }}</td>
+                    <td class="px-3 py-2 font-mono wrap-anywhere">{{ row.code }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.name }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ row.parent ?? '—' }}</td>
+                    <td class="px-3 py-2 wrap-anywhere">{{ identifierLabel(row.action) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="px-4 py-2 text-xs text-muted-foreground">
+                {{ t('accountsImportPreviewCount', { count: chartResult.preview_rows.length }) }}
+              </p>
+            </div>
           </div>
-        </div>
-      </section>
+          <div class="mt-4 flex justify-end">
+            <button type="button" class="ui-button ui-button-ghost" @click="importOpen = false">{{ t('close') }}</button>
+          </div>
+        </section>
+      </UiModal>
     </div>
 
-    <div
+    <UiModal
       v-if="mergeSource"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+      open
+      :label="t('accountsMerge')"
+      class="max-w-lg"
       data-testid="account-merge-dialog"
+      @close="closeMerge"
     >
-      <div class="w-full max-w-lg rounded-lg border border-border bg-card p-5 shadow-lg">
+      <div class="p-5">
         <h2 class="text-lg font-semibold">
           {{ t('accountsMergeTitle', { code: mergeSource.code, name: mergeSource.name }) }}
         </h2>
@@ -995,7 +1046,7 @@ async function loadTaxCodes(): Promise<void> {
           id="account-merge-target"
           v-model.number="mergeTargetId"
           data-testid="account-merge-target"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-1 px-3 py-2"
         >
           <option :value="0">{{ t('accountsMergeTargetPlaceholder') }}</option>
           <option v-for="option in mergeTargets" :key="option.id" :value="option.id">
@@ -1013,7 +1064,7 @@ async function loadTaxCodes(): Promise<void> {
           <button
             type="button"
             data-testid="submit-account-merge"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             @click="submitMerge"
           >
@@ -1022,13 +1073,13 @@ async function loadTaxCodes(): Promise<void> {
           <button
             type="button"
             data-testid="cancel-account-merge"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+            class="ui-button ui-button-outline"
             @click="closeMerge"
           >
             {{ t('accountsCancel') }}
           </button>
         </div>
       </div>
-    </div>
+    </UiModal>
   </AppShell>
 </template>

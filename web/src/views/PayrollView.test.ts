@@ -23,7 +23,8 @@ async function mountView() {
       { path: '/:company/time-off-requests', name: 'time-off-requests', component: { template: '<div />' } },
       { path: '/:company/payroll/staff-calendar', name: 'payroll-staff-calendar', component: { template: '<div />' } },
       {
-        path: '/:company/payroll/reports/remittances',
+        path: '/:company/payroll/reports/register',
+        name: 'report-payroll-register',
         component: { template: '<div />' },
       },
     ],
@@ -40,6 +41,7 @@ async function mountView() {
 describe('PayrollView hub', () => {
   it('links every ported payroll screen', async () => {
     const { wrapper } = await mountView()
+    expect(wrapper.get('[data-testid="payroll-hub-reports"]').attributes('href')).toBe('/acme/payroll/reports/register')
 
     expect(wrapper.get('[data-testid="payroll-hub-employees"]').attributes('href')).toBe(
       '/acme/payroll/employees',

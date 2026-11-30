@@ -1,8 +1,19 @@
 <script setup lang="ts">
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import UiItemCombo from '@/components/ui/UiItemCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { documentStatusLabel } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
-import NewContactField from '@/components/NewContactField.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -115,9 +126,9 @@ const refundBank = ref<number | null>(null)
 const refundMethodID = ref<number | null>(null)
 const refundReference = ref('')
 
-const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm'
-const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
-const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
+const field = 'ui-field px-3 py-2 text-sm'
+const button = 'ui-button ui-button-outline'
+const primary = 'ui-button ui-button-primary'
 
 const visibleRows = computed(() => rows.value)
 
@@ -524,24 +535,28 @@ async function submitRefund(): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <RouterLink v-if="!listing" :to="{ name: 'credit-memos', params }" class="text-sm text-primary hover:underline">
-          Credit memos
-        </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : memoRecord?.credit_memo_no || 'Credit memo' }}
-        </h1>
-      </div>
+    <RouterLink v-if="!listing" :to="{ name: 'credit-memos', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> Credit memos
+    </RouterLink>
+    <UiPageHeader :title="listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')" :description="listing ? 'Customer credit memos.' : !form && memoRecord ? [memoRecord.contact_name, memoRecord.credit_memo_date].filter(Boolean).join(' · ') : undefined">
       <div class="flex flex-wrap items-center gap-2">
-        <RouterLink v-if="listing" :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo">New credit memo</RouterLink>
+        <RouterLink v-if="listing" :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo"><UiIcon name="plus" /> New credit memo</RouterLink>
         <DocumentPrintButton :company="slug" :path="`credit-memos/${memoRecord.id}/print`" v-if="memoRecord && !form" />
         <button v-if="memoRecord && !form && memoRecord.status !== 'voided'" type="button" :class="button"
           @click="router.push({ name: 'credit-memos-edit', params: { ...params, id: memoRecord.id } })">
           Edit
         </button>
       </div>
-    </div>
+      <div v-if="memoRecord && !form" class="flex flex-wrap items-center gap-2">
+        <button v-if="memoRecord.status === 'posted' && memoRecord.total_cents - (memoRecord.refunded_cents ?? 0) > 0"
+          type="button" data-testid="refund-credit-memo" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+        <UiRowActions label="Actions" text="Actions" testid="credit-memo-actions-menu">
+          <button v-if="memoRecord.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+          <button v-if="memoRecord.status !== 'voided' && memoRecord.status !== 'draft'" type="button" class="ui-menu-item"
+          :disabled="busy" @click="confirming = 'void'">Void</button>
+        </UiRowActions>
+      </div>
+    </UiPageHeader>
     <Notice kind="error" class="mt-4" :message="error" />
     <Notice kind="status" class="mt-4" :message="notice" />
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading credit memos…</p>
@@ -556,34 +571,33 @@ async function submitRefund(): Promise<void> {
           <option value="void">Void</option>
         </select>
       </div>
-      <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted"><tr>
-            <th class="p-3">Date</th><th class="p-3">Credit memo #</th><th class="p-3">Customer</th>
-            <th class="p-3 text-right">Total</th><th class="p-3">Status</th>
+      <div v-if="visibleRows.length" class="ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table">
+          <thead role="rowgroup" class="bg-muted"><tr role="row">
+            <th role="columnheader" class="p-3">Date</th><th role="columnheader" class="p-3 whitespace-nowrap">Credit memo #</th><th role="columnheader" class="p-3">Customer</th>
+            <th role="columnheader" class="p-3 text-right">Total</th><th role="columnheader" class="p-3">Status</th>
           </tr></thead>
-          <tbody>
-            <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
-              <td class="p-3">{{ row.credit_memo_date }}</td>
-              <td class="p-3 font-mono">
-                <RouterLink class="text-primary hover:underline" :to="{ name: 'credit-memos-show', params: { ...params, id: row.id } }">
+          <tbody role="rowgroup">
+            <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border">
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.credit_memo_date }}</td>
+              <td role="cell" data-card="title" class="p-3 font-mono">
+                <RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'credit-memos-show', params: { ...params, id: row.id } }">
                   {{ row.credit_memo_no }}
                 </RouterLink>
               </td>
-              <td class="p-3">{{ row.contact_name || row.contact_id }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
-              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
+              <td role="cell" data-card="detail" class="p-3">{{ row.contact_name || row.contact_id }}</td>
+              <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
+              <td role="cell" data-card="badge" class="p-3 capitalize"><UiBadge :tone="row.status === 'draft' ? 'warning' : row.status === 'posted' ? 'info' : 'neutral'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-else class="text-sm text-muted-foreground">No credit memos found.</p>
+      <p v-else class="ui-card px-4 py-8 text-center text-sm text-muted-foreground">No credit memos yet.</p>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" :class="button" :disabled="listMeta.page <= 1 || loading" @click="changeCreditMemoPage(listMeta.page - 1)">Previous</button>
-        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
-        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeCreditMemoPage(listMeta.page + 1)">Next</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+        @change="changeCreditMemoPage"
+      />
     </section>
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
@@ -605,12 +619,10 @@ async function submitRefund(): Promise<void> {
         </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
-            <select v-model="customer" @change="chooseCustomer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field">
-              <option :value="null">Select a customer</option>
-              <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
-            </select>
+            <UiContactCombo v-model="customer" @change="chooseCustomer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field"
+              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="credit-memo-new-customer" create-label="customer" placeholder="Search or type to add new…"
+            />
           </label>
-          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="credit-memo-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Credit memo #
             <input v-model="number" maxlength="40" :class="field">
           </label>
@@ -632,67 +644,103 @@ async function submitRefund(): Promise<void> {
         </div>
 
         <div class="space-y-3">
-          <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="credit-memo-line">
-            <label v-if="showField('show_item_column')" class="text-sm">Item
-              <select v-model.number="line.item_id" data-testid="credit-memo-line-item" :class="field" @change="chooseItem(line)">
-                <option :value="null">No item</option>
-                <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
-              </select>
-            </label>
-            <label v-if="showField('show_account_column')" class="text-sm">Account
-              <select v-model.number="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)">
-                <option :value="null" disabled>Select an account</option>
-                <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-              </select>
-            </label>
-            <label class="text-sm sm:col-span-2">Description
-              <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
-            </label>
-            <label v-if="showField('show_service_date_column')" class="text-sm">Service date
-              <input v-model="line.service_date" type="date" :class="field">
-            </label>
-            <label v-if="showField('show_qty_column')" class="text-sm">Quantity
-              <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field">
-            </label>
-            <label class="text-sm">Unit price
-              <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field">
-            </label>
-            <label v-if="showField('show_tax_column')" class="text-sm">Tax
-              <select v-model.number="line.tax_code_id" data-testid="credit-memo-line-tax-code" :class="field">
-                <option :value="null">None</option>
-                <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
-              </select>
-            </label>
-            <label v-if="showField('show_tax_column')" class="text-sm">Second tax
-              <select v-model.number="line.secondary_tax_code_id" data-testid="credit-memo-line-secondary-tax" :class="field">
-                <option :value="null">None</option>
-                <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
-              </select>
-            </label>
-            <label class="text-sm">Discount %
-              <input v-model="line.discount_pct" inputmode="decimal" :class="field">
-            </label>
-            <label class="text-sm">Tax amount (uncoded)
-              <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
-            </label>
-            <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
-              <select v-model.number="line.class_id" :class="field">
-                <option :value="null">None</option>
-                <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </label>
-            <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
-              <select v-model.number="line.location_id" :class="field">
-                <option :value="null">None</option>
-                <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </label>
-            <div class="flex items-end justify-end gap-4 lg:col-span-2">
-              <output class="py-2 text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output>
-              <button v-if="lines.length > 1" type="button" :class="button" @click="removeLine(index)">Remove</button>
-            </div>
+          <div class="ui-card sales-line-editor">
+            <table class="ui-table table-fixed" aria-label="Line items" role="table">
+              <thead role="rowgroup" class="bg-muted">
+                <tr role="row">
+                  <th scope="col" role="columnheader" v-if="showField('show_item_column')" class="sales-col-item">Item</th>
+                  <th scope="col" role="columnheader" class="sales-col-description">Description</th>
+                  <th scope="col" role="columnheader" v-if="showField('show_account_column')" class="sales-col-account">Account</th>
+                  <th scope="col" role="columnheader" v-if="showField('show_qty_column')" class="sales-col-quantity text-right">Qty</th>
+                  <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
+                  <th scope="col" role="columnheader" v-if="showField('show_tax_column')" class="sales-col-tax">Tax</th>
+                  <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
+                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+                </tr>
+              </thead>
+              <tbody v-for="(line, index) in lines" :key="line.key" data-testid="credit-memo-line" role="rowgroup">
+                <tr role="row" class="sales-line-primary">
+                  <td role="cell" v-if="showField('show_item_column')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Item</span>
+                      <UiItemCombo v-model="line.item_id" data-testid="credit-memo-line-item" :class="field" @change="chooseItem(line)"
+                        :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Description</span>
+                      <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
+                    </label>
+                  </td>
+                  <td role="cell" v-if="showField('show_account_column')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Account</span>
+                      <UiAccountCombo v-model="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)"
+                        :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell" v-if="showField('show_qty_column')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Quantity</span>
+                      <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Unit price</span>
+                      <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    </label>
+                  </td>
+                  <td role="cell" v-if="showField('show_tax_column')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Tax</span>
+                      <UiCombo v-model="line.tax_code_id" data-testid="credit-memo-line-tax-code" :class="field"
+                        :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
+                  <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">Remove</button></td>
+                </tr>
+                <tr role="row" class="sales-line-details">
+                  <td role="cell" :colspan="4 + Number(showField('show_item_column')) + Number(showField('show_account_column')) + Number(showField('show_qty_column')) + Number(showField('show_tax_column'))">
+                    <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                      <label v-if="showField('show_service_date_column')" class="block min-w-0 text-xs text-muted-foreground">Service date
+                        <input v-model="line.service_date" type="date" :class="field">
+                      </label>
+                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs text-muted-foreground">Second tax
+                        <UiCombo v-model="line.secondary_tax_code_id" data-testid="credit-memo-line-secondary-tax" :class="field"
+                          :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                        />
+                      </label>
+                      <label class="block min-w-0 text-xs text-muted-foreground">Discount %
+                        <input v-model="line.discount_pct" inputmode="decimal" :class="field">
+                      </label>
+                      <label class="block min-w-0 text-xs text-muted-foreground">Tax amount (uncoded)
+                        <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
+                      </label>
+                      <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class
+                        <select v-model.number="line.class_id" :class="field">
+                          <option :value="null">None</option>
+                          <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+                        </select>
+                      </label>
+                      <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location
+                        <select v-model.number="line.location_id" :class="field">
+                          <option :value="null">None</option>
+                          <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+                        </select>
+                      </label>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <div class="flex items-center justify-between">
+          <div class="sales-totals flex flex-wrap items-center justify-between gap-3">
             <button type="button" data-testid="add-credit-memo-line" :class="button" @click="addLine">Add line</button>
             <div class="flex gap-4 text-sm">
               <span>Subtotal: <span class="font-mono tabular-nums" data-testid="credit-memo-subtotal">{{ formatCents(totals.subtotal) }}</span></span>
@@ -723,8 +771,8 @@ async function submitRefund(): Promise<void> {
         <div v-if="memoRecord.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ memoRecord.sales_rep_name || memoRecord.sales_rep_id }}</dd></div>
       </dl>
       <p v-if="memoRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ memoRecord.memo }}</p>
-      <div class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
           <thead class="bg-muted"><tr>
             <th class="p-3">Description</th><th class="p-3">Account</th>
             <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
@@ -735,9 +783,9 @@ async function submitRefund(): Promise<void> {
               <td class="p-3">{{ line.description }}</td>
               <td class="p-3">{{ accountName(line.account_id) }}</td>
               <td class="p-3 text-right">{{ line.quantity }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
+              <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
+              <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
             </tr>
           </tbody>
         </table>
@@ -752,58 +800,54 @@ async function submitRefund(): Promise<void> {
         <h2 class="font-semibold">Refunds</h2>
         <ul class="mt-2 space-y-1">
           <li v-for="refund in memoRecord.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between">
-            <span>{{ refund.kind === 'cheque' ? 'Cheque' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
+            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
             <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
           </li>
         </ul>
       </div>
 
-      <div class="flex flex-wrap gap-2">
-        <button v-if="memoRecord.status === 'posted' && memoRecord.total_cents - (memoRecord.refunded_cents ?? 0) > 0"
-          type="button" data-testid="refund-credit-memo" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
-        <button v-if="memoRecord.status === 'draft'" type="button" :class="button" :disabled="busy" @click="act('post')">Post</button>
-        <button v-if="memoRecord.status !== 'voided' && memoRecord.status !== 'draft'" type="button" :class="button"
-          :disabled="busy" @click="confirming = 'void'">Void</button>
-      </div>
 
-      <form v-if="refunding && options" data-testid="refund-form" class="space-y-3 rounded-lg border border-border p-4" @submit.prevent="submitRefund">
-        <h2 class="font-semibold">Refund to client</h2>
-        <Notice v-if="refundError" kind="error" :message="refundError" />
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label class="text-sm">Method
-            <select v-model="refundMethod" :class="field">
-              <option value="card">Card</option>
-              <option value="cheque">Cheque</option>
-            </select>
-          </label>
-          <label class="text-sm">Amount
-            <input v-model="refundAmount" inputmode="decimal" required :class="field">
-          </label>
-          <label class="text-sm">Date
-            <input v-model="refundDate" type="date" required :class="field">
-          </label>
-          <label v-if="refundMethod === 'card'" class="text-sm">Refund from
-            <select v-model.number="refundDeposit" required :class="field">
-              <option v-for="account in depositAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select>
-          </label>
-          <label v-if="refundMethod === 'cheque'" class="text-sm">Bank account
-            <select v-model.number="refundBank" required :class="field">
-              <option v-for="account in bankAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">Payment method
-            <select v-model.number="refundMethodID" :class="field">
-              <option :value="null">None</option>
-              <option v-for="row in options.payment_methods" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-        </div>
-        <div class="flex gap-2">
-          <button type="submit" :class="primary" :disabled="busy">Record refund</button>
-          <button type="button" :class="button" @click="refunding = false">Cancel</button>
-        </div>
-      </form>
+
+      <UiModal v-if="refunding && options" :open="true" label="Refund to client" class="max-w-xl" @close="refunding = false">
+        <form data-testid="refund-form" class="space-y-4 p-5 sm:p-6" @submit.prevent="submitRefund">
+          <h2 class="font-semibold">Refund to client</h2>
+          <Notice v-if="refundError" kind="error" :message="refundError" />
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label class="text-sm">Method
+              <select v-model="refundMethod" :class="field">
+                <option value="card">Card</option>
+                <option value="cheque">Check</option>
+              </select>
+            </label>
+            <label class="text-sm">Amount
+              <input v-model="refundAmount" inputmode="decimal" required :class="field">
+            </label>
+            <label class="text-sm">Date
+              <input v-model="refundDate" type="date" required :class="field">
+            </label>
+            <label v-if="refundMethod === 'card'" class="text-sm">Refund from
+              <UiAccountCombo v-model="refundDeposit" required :class="field"
+                :options="comboOptions(depositAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }))" placeholder="Search accounts…"
+              />
+            </label>
+            <label v-if="refundMethod === 'cheque'" class="text-sm">Bank account
+              <UiAccountCombo v-model="refundBank" required :class="field"
+                :options="comboOptions(bankAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }))" placeholder="Search accounts…"
+              />
+            </label>
+            <label class="text-sm">Payment method
+              <select v-model.number="refundMethodID" :class="field">
+                <option :value="null">None</option>
+                <option v-for="row in options.payment_methods" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="flex gap-2">
+            <button type="submit" :class="primary" :disabled="busy">Record refund</button>
+            <button type="button" :class="button" @click="refunding = false">Cancel</button>
+          </div>
+        </form>
+      </UiModal>
 
       <div v-if="confirming" class="space-y-3 rounded-lg border border-border p-4 text-sm">
         <p>Void this credit memo and reverse its posting?</p>

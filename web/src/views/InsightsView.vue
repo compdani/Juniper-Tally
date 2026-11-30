@@ -123,11 +123,11 @@ onMounted(load)
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
     <div class="mt-1 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">{{ t('insightsTitle') }}</h1>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('insightsTitle') }}</h1>
         <p class="mt-1 max-w-2xl text-sm text-muted-foreground">{{ t('insightsIntro') }}</p>
       </div>
 
-      <div v-if="history" class="max-w-md space-y-2 rounded-lg border border-border p-3">
+      <div v-if="history" class="ui-card max-w-md space-y-2 p-3">
         <label class="flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -253,7 +253,7 @@ onMounted(load)
         <div v-if="history.total > history.per_page" class="mt-4 flex items-center gap-3 text-sm">
           <button
             type="button"
-            class="rounded border border-border px-3 py-1 disabled:opacity-50"
+            class="ui-button ui-button-outline ui-button-sm"
             :disabled="page <= 1"
             @click="go(page - 1)"
           >
@@ -262,7 +262,7 @@ onMounted(load)
           <span class="text-muted-foreground">{{ t('insightsPageOf', { page, pages: Math.ceil(history.total / history.per_page) }) }}</span>
           <button
             type="button"
-            class="rounded border border-border px-3 py-1 disabled:opacity-50"
+            class="ui-button ui-button-outline ui-button-sm"
             :disabled="!history.has_more"
             @click="go(page + 1)"
           >

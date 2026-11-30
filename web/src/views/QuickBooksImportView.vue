@@ -630,14 +630,14 @@ onBeforeUnmount(stopReplayPoll)
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('quickbooksImportTitle') }}</h1>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('quickbooksImportTitle') }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('quickbooksImportIntro') }}</p>
       </div>
       <div v-if="run" class="flex flex-wrap gap-2">
         <button
           type="button"
           data-testid="finish-later"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium hover:bg-muted"
+          class="ui-button ui-button-outline"
           @click="finishLater"
         >
           {{ t('quickbooksFinishLater') }}
@@ -653,13 +653,36 @@ onBeforeUnmount(stopReplayPoll)
       </div>
     </div>
 
+    <fieldset v-if="run" class="mt-5">
+      <legend class="sr-only">{{ t('quickbooksMode') }}</legend>
+      <div class="flex flex-wrap gap-2">
+        <label
+          v-for="mode in (['opening_balance', 'full_history'] as const)"
+          :key="mode"
+          class="ui-button ui-button-sm cursor-pointer focus-within:outline-2 has-[:disabled]:cursor-default has-[:disabled]:opacity-60"
+          :class="setup.mode === mode ? 'ui-button-primary' : 'ui-button-ghost'"
+        >
+          <input
+            v-model="setup.mode"
+            type="radio"
+            :value="mode"
+            class="sr-only"
+            :disabled="!run.is_fresh || busy"
+            @change="onModeChange"
+          />
+          {{ t(mode === 'opening_balance' ? 'quickbooksModeOpening' : 'quickbooksModeFull') }}
+        </label>
+      </div>
+      <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksModeLocked') }}</p>
+    </fieldset>
+
     <div v-if="abandonConfirm" class="mt-4 rounded-md border border-destructive bg-danger-bg p-4">
       <p class="text-sm font-medium">{{ t('quickbooksAbandonConfirm') }}</p>
       <div class="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           data-testid="abandon-confirm"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-danger"
           :disabled="busy"
           @click="abandon"
         >
@@ -667,7 +690,7 @@ onBeforeUnmount(stopReplayPoll)
         </button>
         <button
           type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
           @click="abandonConfirm = false"
         >
           {{ t('quickbooksAbandonNo') }}
@@ -685,7 +708,7 @@ onBeforeUnmount(stopReplayPoll)
 
     <div v-else-if="run" class="mt-6 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
       <nav :aria-label="t('quickbooksStepsNav')">
-        <ol class="space-y-1" data-testid="step-nav">
+        <ol class="ui-card space-y-1 bg-card p-3" data-testid="step-nav">
           <li v-for="(step, index) in steps" :key="step">
             <button
               type="button"
@@ -695,7 +718,10 @@ onBeforeUnmount(stopReplayPoll)
               :disabled="busy"
               @click="selectStep(step)"
             >
-              <span>{{ index + 1 }}. {{ stepLabel(step) }}</span>
+              <span class="inline-flex min-w-0 items-center gap-2">
+                <span class="grid size-6 shrink-0 place-items-center rounded-full border border-border text-xs tabular-nums" aria-hidden="true">{{ index + 1 }}</span>
+                {{ stepLabel(step) }}
+              </span>
               <span
                 v-if="stepState(run, step) === 'committed'"
                 class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
@@ -713,41 +739,14 @@ onBeforeUnmount(stopReplayPoll)
         </ol>
       </nav>
 
-      <section class="rounded-lg border border-border bg-card p-5" :aria-labelledby="'wizard-step-heading'">
+      <section class="ui-card bg-card p-5" :aria-labelledby="'wizard-step-heading'">
         <h2 id="wizard-step-heading" class="text-lg font-semibold">{{ stepLabel(active) }}</h2>
 
         <!-- Setup -->
         <div v-if="active === 'setup'">
           <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksSetupIntro') }}</p>
           <form class="mt-4 space-y-5" @submit.prevent="saveSetup">
-            <fieldset>
-              <legend class="text-sm font-medium">{{ t('quickbooksMode') }}</legend>
-              <div class="mt-2 space-y-2">
-                <label class="flex items-center gap-2 text-sm">
-                  <input
-                    v-model="setup.mode"
-                    type="radio"
-                    value="opening_balance"
-                    :disabled="!run.is_fresh || busy"
-                    @change="onModeChange"
-                  />
-                  {{ t('quickbooksModeOpening') }}
-                </label>
-                <label class="flex items-center gap-2 text-sm">
-                  <input
-                    v-model="setup.mode"
-                    type="radio"
-                    value="full_history"
-                    :disabled="!run.is_fresh || busy"
-                    @change="onModeChange"
-                  />
-                  {{ t('quickbooksModeFull') }}
-                </label>
-              </div>
-              <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">
-                {{ t('quickbooksModeLocked') }}
-              </p>
-            </fieldset>
+
 
             <fieldset v-if="setup.mode === 'opening_balance'" class="space-y-3">
               <legend class="text-sm font-medium">{{ t('quickbooksOpeningOptions') }}</legend>
@@ -756,7 +755,7 @@ onBeforeUnmount(stopReplayPoll)
                 <input
                   id="conversion-date"
                   v-model="setup.conversionDate"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  class="ui-field mt-1 px-3 py-2"
                   type="date"
                   required
                 />
@@ -778,7 +777,7 @@ onBeforeUnmount(stopReplayPoll)
                 <input
                   id="history-start-date"
                   v-model="setup.historyStartDate"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  class="ui-field mt-1 px-3 py-2"
                   type="date"
                 />
               </div>
@@ -787,7 +786,7 @@ onBeforeUnmount(stopReplayPoll)
                 <select
                   id="source-format"
                   v-model="setup.sourceFormat"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                  class="ui-field mt-1 px-3 py-2"
                 >
                   <option value="csv">{{ t('quickbooksSourceCsv') }}</option>
                   <option value="iif">{{ t('quickbooksSourceIif') }}</option>
@@ -810,7 +809,7 @@ onBeforeUnmount(stopReplayPoll)
             <button
               type="submit"
               data-testid="save-setup"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy"
             >
               {{ t('quickbooksSaveContinue') }}
@@ -835,7 +834,7 @@ onBeforeUnmount(stopReplayPoll)
               <select
                 :id="`control-${role.key}`"
                 v-model="mapping[role.key]"
-                class="w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                class="ui-field px-3 py-2 text-sm"
                 :data-role="role.key"
               >
                 <option :value="null">{{ t('quickbooksControlNone') }}</option>
@@ -847,7 +846,7 @@ onBeforeUnmount(stopReplayPoll)
             <button
               type="submit"
               data-testid="save-control-accounts"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy"
             >
               {{ t('quickbooksControlSave') }}
@@ -884,7 +883,7 @@ onBeforeUnmount(stopReplayPoll)
             <button
               type="button"
               data-testid="finalize"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy || run.status === 'completed'"
               @click="finalizeRun"
             >
@@ -907,7 +906,7 @@ onBeforeUnmount(stopReplayPoll)
               <button
                 type="button"
                 data-testid="finalize"
-                class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                class="ui-button ui-button-primary"
                 :disabled="busy || run.status === 'completed'"
                 @click="finalizeRun"
               >
@@ -929,7 +928,7 @@ onBeforeUnmount(stopReplayPoll)
                 <button
                   type="button"
                   data-testid="rollback-confirm"
-                  class="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                  class="ui-button ui-button-danger"
                   :disabled="busy"
                   @click="rollback"
                 >
@@ -937,7 +936,7 @@ onBeforeUnmount(stopReplayPoll)
                 </button>
                 <button
                   type="button"
-                  class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+                  class="ui-button ui-button-outline"
                   @click="rollbackConfirm = false"
                 >
                   {{ t('quickbooksAbandonNo') }}
@@ -1018,7 +1017,7 @@ onBeforeUnmount(stopReplayPoll)
                 v-if="replayRunning"
                 type="button"
                 data-testid="replay-cancel"
-                class="mt-2 inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+                class="ui-button ui-button-outline mt-2 h-9"
                 @click="cancelReplay"
               >
                 {{ t('quickbooksReplayCancel') }}
@@ -1029,7 +1028,7 @@ onBeforeUnmount(stopReplayPoll)
               <button
                 type="submit"
                 data-testid="preview"
-                class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                class="ui-button ui-button-primary"
                 :disabled="busy || !canUpload"
               >
                 {{ t('quickbooksPreview') }}
@@ -1047,7 +1046,7 @@ onBeforeUnmount(stopReplayPoll)
                 v-if="isOptionalStep(active)"
                 type="button"
                 data-testid="skip-step"
-                class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+                class="ui-button ui-button-outline"
                 :disabled="busy"
                 @click="skipCurrentStep"
               >
@@ -1095,7 +1094,7 @@ onBeforeUnmount(stopReplayPoll)
             </div>
 
             <div v-if="previewRows.length" class="overflow-x-auto border-t border-border">
-              <table class="w-full text-left text-sm" data-testid="preview-table">
+              <table class="ui-table" data-testid="preview-table">
                 <thead class="bg-muted">
                   <tr>
                     <th v-for="column in columns" :key="column" class="px-3 py-2 font-medium">
@@ -1105,7 +1104,7 @@ onBeforeUnmount(stopReplayPoll)
                 </thead>
                 <tbody>
                   <tr v-for="(row, index) in previewRows" :key="index" class="border-t border-border">
-                    <td v-for="column in columns" :key="column" class="px-3 py-2">
+                    <td v-for="column in columns" :key="column" class="px-3 py-2 wrap-anywhere">
                       {{ displayCell(row[column]) }}
                     </td>
                   </tr>

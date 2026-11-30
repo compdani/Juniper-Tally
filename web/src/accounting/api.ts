@@ -80,6 +80,7 @@ export interface JournalSummary {
   revision: number
   posted: boolean
   voided: boolean
+  total_debit_cents?: number
 }
 
 export interface JournalLine {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -71,23 +73,25 @@ onMounted(load)
     <section class="w-full">
       <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 class="text-xl font-semibold">{{ t('documentsHeading') }}</h1>
+          <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('documentsHeading') }}</h1>
           <p class="text-sm text-muted-foreground">{{ t('documentsIntro') }}</p>
         </div>
         <div class="flex items-center gap-2">
           <RouterLink
             :to="{ name: 'documents-attached', params: { company: slug } }"
-            class="rounded-md border border-border px-3 py-1.5 text-sm"
+            class="ui-button ui-button-outline ui-button-sm"
             data-testid="attachment-index-link"
           >
+            <UiIcon name="paper-clip" class="size-4" />
             {{ t('attachmentIndexHeading') }}
           </RouterLink>
           <button
             type="button"
-            class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
+            class="ui-button ui-button-primary ui-button-sm"
             data-testid="new-folder-button"
             @click="openCreate"
           >
+            <UiIcon name="folder-plus" class="size-4" />
             {{ t('documentsNewFolder') }}
           </button>
         </div>
@@ -108,7 +112,7 @@ onMounted(load)
           class="flex items-start gap-3 rounded-lg border border-border p-4 hover:bg-muted"
           data-testid="folder-card"
         >
-          <span class="mt-0.5 text-2xl" aria-hidden="true">📁</span>
+          <UiIcon name="folder" class="mt-0.5 size-6 shrink-0 text-amber-500" />
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ folder.name }}</span>
             <span class="mt-1 block text-xs text-muted-foreground">
@@ -121,33 +125,35 @@ onMounted(load)
         </RouterLink>
       </div>
 
-      <div v-if="showCreate" class="mt-6 rounded-lg border border-border p-4" data-testid="new-folder-form">
-        <h2 class="mb-2 font-medium">{{ t('documentsNewFolder') }}</h2>
-        <p class="mb-3 text-sm text-muted-foreground">{{ t('documentsPrivateHint') }}</p>
-        <label class="mb-1 block text-sm" for="folder-name">{{ t('documentsFolderName') }}</label>
-        <input
-          id="folder-name"
-          v-model="folderName"
-          class="w-full max-w-md rounded-md border border-border px-3 py-1.5"
-          data-testid="folder-name-input"
-          @keyup.enter="createFolder"
-        />
-        <p v-if="createError" class="mt-2 text-sm text-red-600">{{ createError }}</p>
-        <div class="mt-4 flex gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" @click="showCreate = false">
-            {{ t('cancel') }}
-          </button>
-          <button
-            type="button"
-            class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-            :disabled="creating"
-            data-testid="create-folder-submit"
-            @click="createFolder"
-          >
-            {{ t('create') }}
-          </button>
+      <UiModal v-if="showCreate" open :label="t('documentsNewFolder')" class="max-w-md" @close="showCreate = false">
+        <div class="p-4" data-testid="new-folder-form">
+          <h2 class="mb-2 font-medium">{{ t('documentsNewFolder') }}</h2>
+          <p class="mb-3 text-sm text-muted-foreground">{{ t('documentsPrivateHint') }}</p>
+          <label class="mb-1 block text-sm" for="folder-name">{{ t('documentsFolderName') }}</label>
+          <input
+            id="folder-name"
+            v-model="folderName"
+            class="ui-field max-w-md px-3 py-1.5"
+            data-testid="folder-name-input"
+            @keyup.enter="createFolder"
+          />
+          <p v-if="createError" class="mt-2 text-sm text-red-600">{{ createError }}</p>
+          <div class="mt-4 flex gap-2">
+            <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="showCreate = false">
+              {{ t('cancel') }}
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button-primary ui-button-sm"
+              :disabled="creating"
+              data-testid="create-folder-submit"
+              @click="createFolder"
+            >
+              {{ t('create') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </UiModal>
     </section>
   </AppShell>
 </template>

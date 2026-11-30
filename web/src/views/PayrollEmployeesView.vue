@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { formatCents, parseDecimalToCents } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { useCompanyFeatures } from '@/companies/features'
@@ -44,8 +43,6 @@ const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const companyFeatures = useCompanyFeatures(slug)
 void companyFeatures.load()
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const setupContactId = computed(() => Number(route.params.contact ?? 0))
 const setupMode = computed(() => route.name === 'payroll-employee-setup')
 
@@ -570,20 +567,20 @@ async function sendPortalInvite(): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">
-          {{ setupMode ? t('payrollSetupHeading') : t('payrollEmployeesHeading') }}
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
+          {{ setupMode ? contact?.display_name || t('payrollSetupHeading') : t('payrollEmployeesHeading') }}
         </h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">
-          {{ setupMode ? t('payrollSetupIntro') : t('payrollEmployeesIntro') }}
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ setupMode ? 'Payroll profile' : t('payrollEmployeesIntro') }}
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <RouterLink
           :to="{ name: 'payroll', params: { company: slug } }"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
         >
           {{ t('payrollBackToPayroll') }}
         </RouterLink>
@@ -591,9 +588,9 @@ async function sendPortalInvite(): Promise<void> {
           v-if="setupMode"
           :to="{ name: 'payroll-employees', params: { company: slug } }"
           data-testid="back-to-employees"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+          class="ui-button ui-button-outline"
         >
-          {{ t('back') }}
+          <UiIcon name="arrow-left" /> {{ t('back') }}
         </RouterLink>
       </div>
     </div>
@@ -612,7 +609,7 @@ async function sendPortalInvite(): Promise<void> {
           <input
             v-model="search"
             data-testid="employee-search"
-            class="w-full rounded-md border border-border bg-card px-3 py-2 sm:max-w-md"
+            class="ui-field px-3 py-2 sm:max-w-md"
             type="search"
             :placeholder="t('payrollSearchEmployees')"
           />
@@ -629,8 +626,8 @@ async function sendPortalInvite(): Promise<void> {
         >
           {{ t('payrollNoEmployeesFound') }}
         </p>
-        <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="employees-table">
+        <div v-else class="mt-4 ui-card overflow-x-auto">
+          <table class="ui-table" data-testid="employees-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('payrollColEmployee') }}</th>
@@ -666,7 +663,7 @@ async function sendPortalInvite(): Promise<void> {
                       : '—'
                   }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
+                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ rateFor(employee.id) }}
                 </td>
                 <td class="px-3 py-2 text-right">
@@ -691,16 +688,12 @@ async function sendPortalInvite(): Promise<void> {
 
       <section v-else class="mt-6" data-testid="profile-form-section">
         <form
-          class="rounded-lg border border-border bg-card p-5"
+          class="min-w-0"
           data-testid="profile-form"
           @submit.prevent="saveProfile"
         >
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold">
-              {{ contact ? contactLabel(contact) : t('payrollProfileFormHeading') }}
-            </h2>
+          <div v-if="profileId" class="flex justify-end">
             <button
-              v-if="profileId"
               type="button"
               class="inline-flex h-8 items-center rounded-md border border-border bg-card px-3 text-xs font-medium"
               :disabled="inviting"
@@ -714,205 +707,217 @@ async function sendPortalInvite(): Promise<void> {
           <Notice v-if="inviteError" kind="error" :message="inviteError" class="mt-3" />
           <Notice v-if="inviteStatus" kind="status" :message="inviteStatus" class="mt-3" />
 
-          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="profile-frequency">
-                {{ t('payrollFrequency') }}
-              </label>
-              <select
-                id="profile-frequency"
-                v-model="profileFrequency"
-                data-testid="profile-frequency"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option v-for="frequency in PAY_FREQUENCIES" :key="frequency" :value="frequency">
-                  {{ frequencyLabel(frequency) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-pay-type">{{ t('payrollPayType') }}</label>
-              <select
-                id="profile-pay-type"
-                v-model="profilePayType"
-                data-testid="profile-pay-type"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option value="salary">{{ t('payrollPayTypeSalary') }}</option>
-                <option value="hourly">{{ t('payrollPayTypeHourly') }}</option>
-                <option value="commission">{{ t('payrollPayTypeCommission') }}</option>
-              </select>
-            </div>
-            <div v-if="profilePayType === 'salary'">
-              <label class="text-sm font-medium" for="profile-annual-salary">{{ t('payrollAnnualSalary') }}</label>
-              <input
-                id="profile-annual-salary"
-                v-model="profileAnnualSalary"
-                data-testid="profile-annual-salary"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <template v-else-if="profilePayType === 'hourly'">
+          <section class="ui-card mt-5 p-5">
+            <h2 class="mb-4 text-lg font-semibold">Identity</h2>
+            <div class="grid gap-4 md:grid-cols-2">
               <div>
-                <label class="text-sm font-medium" for="profile-hourly-rate">{{ t('payrollHourlyRate') }}</label>
+                <label class="text-sm font-medium" for="profile-tax-id">{{ t('payrollTaxId') }}</label>
                 <input
-                  id="profile-hourly-rate"
-                  v-model="profileHourlyRate"
-                  data-testid="profile-hourly-rate"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  id="profile-tax-id"
+                  v-model="profileTaxId"
+                  data-testid="profile-tax-id"
+                  class="mt-1 ui-field px-3 py-2 font-mono"
+                  type="password"
+                  maxlength="128"
+                  autocomplete="off"
+                  :placeholder="hasSavedTaxId ? t('payrollTaxIdOnFile') : t('payrollTaxIdHint')"
+                />
+                <p
+                  v-if="hasSavedTaxId"
+                  class="mt-1 text-xs text-muted-foreground"
+                  data-testid="profile-tax-id-on-file"
+                >
+                  {{ t('payrollTaxIdOnFile') }}
+                </p>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-date-of-birth">
+                  {{ t('payrollDateOfBirth') }}
+                </label>
+                <input
+                  id="profile-date-of-birth"
+                  v-model="profileDateOfBirth"
+                  data-testid="profile-date-of-birth"
+                  class="mt-1 ui-field px-3 py-2"
+                  type="date"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-hire-date">{{ t('payrollHireDate') }}</label>
+                <input
+                  id="profile-hire-date"
+                  v-model="profileHireDate"
+                  data-testid="profile-hire-date"
+                  class="mt-1 ui-field px-3 py-2"
+                  type="date"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-termination-date">Termination date</label>
+                <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 ui-field px-3 py-2" type="date" />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-employee-id">
+                  {{ t('payrollEmployeeId') }}
+                </label>
+                <input
+                  id="profile-employee-id"
+                  v-model="profileEmployeeId"
+                  data-testid="profile-employee-id"
+                  class="mt-1 ui-field px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-job-title">
+                  {{ t('payrollJobTitle') }}
+                </label>
+                <input
+                  id="profile-job-title"
+                  v-model="profileJobTitle"
+                  data-testid="profile-job-title"
+                  class="mt-1 ui-field px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+          </section>
+          <section class="ui-card mt-5 p-5">
+            <h2 class="mb-4 text-lg font-semibold">Pay</h2>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div>
+                <label class="text-sm font-medium" for="profile-schedule">Pay schedule</label>
+                <select id="profile-schedule" v-model="profileScheduleID" data-testid="profile-schedule" class="mt-1 ui-field px-3 py-2">
+                  <option :value="null">None</option>
+                  <option v-for="row in profileOptions.payroll_schedules.filter((option) => option.is_active !== false || option.id === profileScheduleID)" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-frequency">
+                  {{ t('payrollFrequency') }}
+                </label>
+                <select
+                  id="profile-frequency"
+                  v-model="profileFrequency"
+                  data-testid="profile-frequency"
+                  class="mt-1 ui-field px-3 py-2"
+                >
+                  <option v-for="frequency in PAY_FREQUENCIES" :key="frequency" :value="frequency">
+                    {{ frequencyLabel(frequency) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-pay-type">{{ t('payrollPayType') }}</label>
+                <select
+                  id="profile-pay-type"
+                  v-model="profilePayType"
+                  data-testid="profile-pay-type"
+                  class="mt-1 ui-field px-3 py-2"
+                >
+                  <option value="salary">{{ t('payrollPayTypeSalary') }}</option>
+                  <option value="hourly">{{ t('payrollPayTypeHourly') }}</option>
+                  <option value="commission">{{ t('payrollPayTypeCommission') }}</option>
+                </select>
+              </div>
+              <div v-if="profilePayType === 'salary'">
+                <label class="text-sm font-medium" for="profile-annual-salary">{{ t('payrollAnnualSalary') }}</label>
+                <input
+                  id="profile-annual-salary"
+                  v-model="profileAnnualSalary"
+                  data-testid="profile-annual-salary"
+                  class="mt-1 ui-field px-3 py-2 text-right font-mono"
                   type="text"
                   inputmode="decimal"
                 />
               </div>
-              <div>
-                <label class="text-sm font-medium" for="profile-default-hours">{{ t('payrollDefaultHours') }}</label>
-                <input
-                  id="profile-default-hours"
-                  v-model="profileDefaultHours"
-                  data-testid="profile-default-hours"
-                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                  type="text"
-                  inputmode="decimal"
-                />
-              </div>
-            </template>
-            <p v-else class="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
-              {{ t('payrollCommissionOnlyNote') }}
-            </p>
-            <div>
-              <label class="text-sm font-medium" for="profile-vacation">
-                {{ t('payrollVacationRate') }}
-              </label>
-              <input
-                id="profile-vacation"
-                v-model="profileVacation"
-                data-testid="profile-vacation"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-hire-date">{{ t('payrollHireDate') }}</label>
-              <input
-                id="profile-hire-date"
-                v-model="profileHireDate"
-                data-testid="profile-hire-date"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="date"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-date-of-birth">
-                {{ t('payrollDateOfBirth') }}
-              </label>
-              <input
-                id="profile-date-of-birth"
-                v-model="profileDateOfBirth"
-                data-testid="profile-date-of-birth"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="date"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-employee-id">
-                {{ t('payrollEmployeeId') }}
-              </label>
-              <input
-                id="profile-employee-id"
-                v-model="profileEmployeeId"
-                data-testid="profile-employee-id"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-job-title">
-                {{ t('payrollJobTitle') }}
-              </label>
-              <input
-                id="profile-job-title"
-                v-model="profileJobTitle"
-                data-testid="profile-job-title"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-termination-date">Termination date</label>
-              <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
-            </div>
-            <div v-if="companyFeatures.enabled('features_classes')">
-              <label class="text-sm font-medium" for="profile-class">Class</label>
-              <select id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">None</option>
-                <option v-for="row in profileOptions.classes.filter((option) => option.is_active !== false || option.id === profileClassID)" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </div>
-            <div v-if="companyFeatures.enabled('features_locations')">
-              <label class="text-sm font-medium" for="profile-location">Location</label>
-              <select id="profile-location" v-model="profileLocationID" data-testid="profile-location" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">None</option>
-                <option v-for="row in profileOptions.locations.filter((option) => option.is_active !== false || option.id === profileLocationID)" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-schedule">Pay schedule</label>
-              <select id="profile-schedule" v-model="profileScheduleID" data-testid="profile-schedule" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">None</option>
-                <option v-for="row in profileOptions.payroll_schedules.filter((option) => option.is_active !== false || option.id === profileScheduleID)" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-wage-account">Wage expense account</label>
-              <select id="profile-wage-account" v-model="profileWageAccountID" data-testid="profile-wage-account" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">Company default</option>
-                <option v-for="row in profileOptions.wage_expense_accounts.filter((option) => option.is_active !== false || option.id === profileWageAccountID)" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="profile-tax-id">{{ t('payrollTaxId') }}</label>
-              <input
-                id="profile-tax-id"
-                v-model="profileTaxId"
-                data-testid="profile-tax-id"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
-                type="password"
-                maxlength="128"
-                autocomplete="off"
-                :placeholder="hasSavedTaxId ? t('payrollTaxIdOnFile') : t('payrollTaxIdHint')"
-              />
-              <p
-                v-if="hasSavedTaxId"
-                class="mt-1 text-xs text-muted-foreground"
-                data-testid="profile-tax-id-on-file"
-              >
-                {{ t('payrollTaxIdOnFile') }}
+              <template v-else-if="profilePayType === 'hourly'">
+                <div>
+                  <label class="text-sm font-medium" for="profile-hourly-rate">{{ t('payrollHourlyRate') }}</label>
+                  <input
+                    id="profile-hourly-rate"
+                    v-model="profileHourlyRate"
+                    data-testid="profile-hourly-rate"
+                    class="mt-1 ui-field px-3 py-2 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                  />
+                </div>
+                <div>
+                  <label class="text-sm font-medium" for="profile-default-hours">{{ t('payrollDefaultHours') }}</label>
+                  <input
+                    id="profile-default-hours"
+                    v-model="profileDefaultHours"
+                    data-testid="profile-default-hours"
+                    class="mt-1 ui-field px-3 py-2 text-right font-mono"
+                    type="text"
+                    inputmode="decimal"
+                  />
+                </div>
+              </template>
+              <p v-else class="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
+                {{ t('payrollCommissionOnlyNote') }}
               </p>
             </div>
-          </div>
-
-          <div class="mt-4 flex flex-wrap items-end gap-5">
-            <label class="text-sm">
-              {{ t('payrollVacationPolicy') }}
-              <select
-                v-model="profileVacationPolicy"
-                data-testid="profile-vacation-policy"
-                class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option value="accrue">{{ t('payrollVacationAccrue') }}</option>
-                <option value="pay_each_cheque">{{ t('payrollVacationPayEachCheque') }}</option>
-              </select>
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-              <input v-model="profileActive" data-testid="profile-active" type="checkbox" />
-              {{ t('payrollActive') }}
-            </label>
-          </div>
+          </section>
+          <section class="ui-card mt-5 p-5">
+            <h2 class="mb-4 text-lg font-semibold">Vacation &amp; posting</h2>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div>
+                <label class="text-sm font-medium" for="profile-vacation">
+                  {{ t('payrollVacationRate') }}
+                </label>
+                <input
+                  id="profile-vacation"
+                  v-model="profileVacation"
+                  data-testid="profile-vacation"
+                  class="mt-1 ui-field px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="profile-wage-account">Wage expense account</label>
+                <select id="profile-wage-account" v-model="profileWageAccountID" data-testid="profile-wage-account" class="mt-1 ui-field px-3 py-2">
+                  <option :value="null">Company default</option>
+                  <option v-for="row in profileOptions.wage_expense_accounts.filter((option) => option.is_active !== false || option.id === profileWageAccountID)" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </div>
+              <div v-if="companyFeatures.enabled('features_classes')">
+                <label class="text-sm font-medium" for="profile-class">Class</label>
+                <select id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 ui-field px-3 py-2">
+                  <option :value="null">None</option>
+                  <option v-for="row in profileOptions.classes.filter((option) => option.is_active !== false || option.id === profileClassID)" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </div>
+              <div v-if="companyFeatures.enabled('features_locations')">
+                <label class="text-sm font-medium" for="profile-location">Location</label>
+                <select id="profile-location" v-model="profileLocationID" data-testid="profile-location" class="mt-1 ui-field px-3 py-2">
+                  <option :value="null">None</option>
+                  <option v-for="row in profileOptions.locations.filter((option) => option.is_active !== false || option.id === profileLocationID)" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </div>
+            </div>
+            <div class="mt-4 flex flex-wrap items-end gap-5">
+              <label class="text-sm">
+                {{ t('payrollVacationPolicy') }}
+                <select
+                  v-model="profileVacationPolicy"
+                  data-testid="profile-vacation-policy"
+                  class="mt-1 w-full min-w-[220px] rounded-md border border-border bg-card px-3 py-2"
+                >
+                  <option value="accrue">{{ t('payrollVacationAccrue') }}</option>
+                  <option value="pay_each_cheque">{{ t('payrollVacationPayEachCheque') }}</option>
+                </select>
+              </label>
+              <label class="inline-flex items-center gap-2 text-sm">
+                <input v-model="profileActive" data-testid="profile-active" type="checkbox" />
+                {{ t('payrollActive') }}
+              </label>
+            </div>
+          </section>
 
           <h3 class="mt-8 text-lg font-semibold">{{ t('payrollBankedOvertimeHeading') }}</h3>
           <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollBankedOvertimeIntro') }}</p>
@@ -925,11 +930,11 @@ async function sendPortalInvite(): Promise<void> {
           <div v-if="profileBankedOvertimeEnabled" class="mt-4 grid gap-4 sm:grid-cols-2">
             <label class="text-sm">
               {{ t('payrollBankedOvertimeAgreementDate') }}
-              <input v-model="profileBankedOvertimeAgreementDate" data-testid="profile-banked-agreement-date" type="date" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+              <input v-model="profileBankedOvertimeAgreementDate" data-testid="profile-banked-agreement-date" type="date" class="mt-1 ui-field px-3 py-2" />
             </label>
             <label class="text-sm">
               {{ t('payrollBankedOvertimeMultiplier') }}
-              <select v-model.number="profileBankedOvertimeMultiplierBp" data-testid="profile-banked-multiplier" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+              <select v-model.number="profileBankedOvertimeMultiplierBp" data-testid="profile-banked-multiplier" class="mt-1 ui-field px-3 py-2">
                 <option :value="null">{{ t('payrollBankedOvertimeDefaultRate') }}</option>
                 <option :value="10000">1.0×</option>
                 <option :value="15000">1.5×</option>
@@ -947,7 +952,7 @@ async function sendPortalInvite(): Promise<void> {
                 id="profile-approver"
                 v-model="profileApprover"
                 data-testid="profile-approver"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                class="mt-1 ui-field px-3 py-2"
               >
                 <option value="">{{ t('payrollTimeOffApproverAny') }}</option>
                 <option v-for="member in profileOptions.members" :key="member.user_id" :value="member.user_id">
@@ -1035,9 +1040,9 @@ async function sendPortalInvite(): Promise<void> {
               <tbody>
                 <tr v-for="balance in timeOffBalances" :key="balance.code" class="border-t border-border">
                   <td class="px-3 py-2 font-medium">{{ balance.name }}</td>
-                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'balance') }}</td>
-                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'accrued') }}</td>
-                  <td class="px-3 py-2 text-right font-mono">{{ balanceValue(balance, 'used') }}</td>
+                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ balanceValue(balance, 'balance') }}</td>
+                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ balanceValue(balance, 'accrued') }}</td>
+                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ balanceValue(balance, 'used') }}</td>
                 </tr>
               </tbody>
             </table>
@@ -1066,7 +1071,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-kind-${index}`"
                     v-model="row.kind"
                     :data-testid="`recurring-kind-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    class="mt-1 ui-field px-3 py-2"
                   >
                     <option value="earning">{{ t('payrollRecurringKindEarning') }}</option>
                     <option value="deduction">{{ t('payrollRecurringKindDeduction') }}</option>
@@ -1080,7 +1085,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-type-${index}`"
                     v-model="row.type"
                     :data-testid="`recurring-type-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    class="mt-1 ui-field px-3 py-2"
                   >
                     <option value="">{{ t('payrollRecurringTypeSelect') }}</option>
                     <option
@@ -1100,7 +1105,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-code-${index}`"
                     v-model="row.code"
                     :data-testid="`recurring-code-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+                    class="mt-1 ui-field px-3 py-2 font-mono"
                     type="text"
                     autocomplete="off"
                   />
@@ -1111,7 +1116,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-name-${index}`"
                     v-model="row.name"
                     :data-testid="`recurring-name-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    class="mt-1 ui-field px-3 py-2"
                     type="text"
                     autocomplete="off"
                   />
@@ -1124,7 +1129,7 @@ async function sendPortalInvite(): Promise<void> {
                       :id="`recurring-basis-${index}`"
                       v-model="row.calcBasis"
                       :data-testid="`recurring-basis-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                      class="mt-1 ui-field px-3 py-2"
                     >
                       <option value="hours">{{ t('payrollAccrualBasisHours') }}</option>
                       <option value="dollars">{{ t('payrollAccrualBasisDollars') }}</option>
@@ -1144,7 +1149,7 @@ async function sendPortalInvite(): Promise<void> {
                       v-if="accrualUsesPercent(row)"
                       v-model="row.percent"
                       :data-testid="`recurring-percent-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      class="mt-1 ui-field px-3 py-2 text-right font-mono"
                       type="text"
                       inputmode="decimal"
                     />
@@ -1153,7 +1158,7 @@ async function sendPortalInvite(): Promise<void> {
                       v-else
                       v-model="row.amount"
                       :data-testid="`recurring-amount-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      class="mt-1 ui-field px-3 py-2 text-right font-mono"
                       type="text"
                       inputmode="decimal"
                     />
@@ -1166,7 +1171,7 @@ async function sendPortalInvite(): Promise<void> {
                       :id="`recurring-calc-${index}`"
                       v-model="row.calcType"
                       :data-testid="`recurring-calc-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                      class="mt-1 ui-field px-3 py-2"
                     >
                       <option value="fixed">{{ t('payrollRecurringCalcFixed') }}</option>
                       <option value="percent_of_gross">{{ t('payrollRecurringCalcPercent') }}</option>
@@ -1181,7 +1186,7 @@ async function sendPortalInvite(): Promise<void> {
                       v-if="row.calcType === 'percent_of_gross'"
                       v-model="row.percent"
                       :data-testid="`recurring-percent-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      class="mt-1 ui-field px-3 py-2 text-right font-mono"
                       type="text"
                       inputmode="decimal"
                     />
@@ -1190,7 +1195,7 @@ async function sendPortalInvite(): Promise<void> {
                       v-else
                       v-model="row.amount"
                       :data-testid="`recurring-amount-${index}`"
-                      class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                      class="mt-1 ui-field px-3 py-2 text-right font-mono"
                       type="text"
                       inputmode="decimal"
                     />
@@ -1203,7 +1208,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-expense-${index}`"
                     v-model="row.expenseAccountId"
                     :data-testid="`recurring-expense-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    class="mt-1 ui-field px-3 py-2"
                   >
                     <option value="">{{ t('payrollAccountDefault') }}</option>
                     <option v-for="account in profileOptions.expense_accounts.filter((option) => option.is_active !== false || String(option.id) === row.expenseAccountId)" :key="account.id" :value="String(account.id)">
@@ -1217,7 +1222,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-liability-${index}`"
                     v-model="row.liabilityAccountId"
                     :data-testid="`recurring-liability-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                    class="mt-1 ui-field px-3 py-2"
                   >
                     <option value="">{{ t('payrollAccountDefault') }}</option>
                     <option v-for="account in profileOptions.liability_accounts.filter((option) => option.is_active !== false || String(option.id) === row.liabilityAccountId)" :key="account.id" :value="String(account.id)">
@@ -1231,7 +1236,7 @@ async function sendPortalInvite(): Promise<void> {
                     :id="`recurring-max-${index}`"
                     v-model="row.annualMaximum"
                     :data-testid="`recurring-max-${index}`"
-                    class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                    class="mt-1 ui-field px-3 py-2 text-right font-mono"
                     type="text"
                     inputmode="decimal"
                   />
@@ -1358,7 +1363,7 @@ async function sendPortalInvite(): Promise<void> {
             <button
               type="submit"
               data-testid="save-profile"
-              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary"
               :disabled="busy"
             >
               {{ t('payrollSaveProfile') }}

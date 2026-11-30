@@ -2,7 +2,7 @@
 import { formAccountOptions, formReferenceOptions } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useCompanyFeatures } from '@/companies/features'
 import { referenceListsApi, type ClassificationRow, type LocationRow, type ReferenceListsApi, type ListAccountOption } from '@/reference/api'
 import {
@@ -12,10 +12,11 @@ import {
   todayDateString,
   type AccountingApi,
 } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import {
   InventoryApiError,
   inventoryApi,
@@ -51,6 +52,7 @@ const taxApi = props.taxApi ?? payrollApi
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const companyFeatures = useCompanyFeatures(slug)
@@ -59,12 +61,11 @@ const trackLocations = computed(() => companyFeatures.features.value.features_lo
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
 const reference = props.lists ?? formReferenceOptions('inventory')
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 type Tab = 'items' | 'adjustments' | 'valuation'
 
-const tab = ref<Tab>('items')
+const adjustmentsRoute = 'inventory-adjustments'
+const tab = ref<Tab>(!props.catalogOnly && route.name === adjustmentsRoute ? 'adjustments' : 'items')
 
 const items = ref<ItemResult[]>([])
 const trackedItems = ref<ItemResult[]>([])
@@ -224,7 +225,7 @@ function statusLabel(status: StockAdjustmentStatus): string {
     case 'voided':
       return t('inventoryStatusVoided')
     default:
-      return status
+      return '—'
   }
 }
 
@@ -320,6 +321,11 @@ async function loadInitial(): Promise<void> {
 }
 
 function selectTab(next: Tab): void {
+  if (next === 'adjustments' && route.name !== adjustmentsRoute) {
+    void router.push(`/${slug.value}/inventory/adjustments`)
+  } else if (next !== 'adjustments' && route.name === adjustmentsRoute) {
+    void router.push(`/${slug.value}/inventory`)
+  }
   if (tab.value === next) {
     return
   }
@@ -775,7 +781,7 @@ function layerSummary(layer: InventoryLayerView): string {
 watch(
   () => route.params.company,
   () => {
-    tab.value = 'items'
+    tab.value = route.name === adjustmentsRoute ? 'adjustments' : 'items'
     itemSearch.value = ''
     lowStockOnly.value = false
     adjustmentSearch.value = ''
@@ -785,6 +791,14 @@ watch(
     void loadInitial()
   },
 )
+
+watch(() => route.name, (name, previous) => {
+  if (props.catalogOnly) return
+  if (name === adjustmentsRoute) tab.value = 'adjustments'
+  if (previous === adjustmentsRoute && name === 'inventory' && tab.value === 'adjustments') {
+    tab.value = 'items'
+  }
+})
 
 onMounted(() => {
   void loadInitial()
@@ -809,13 +823,36 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
 
 <template>
   <component :is="catalogOnly ? 'div' : AppShell">
-    <div v-if="!catalogOnly" class="flex flex-wrap items-start justify-between gap-4">
+    <header v-if="!catalogOnly" class="mb-5 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('inventoryTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('inventoryIntro') }}</p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
+          {{ t(tab === 'adjustments' ? 'inventoryAdjustmentsHeading' : tab === 'valuation' ? 'inventoryTabValuation' : 'inventoryTitle') }}
+        </h1>
+        <p v-if="tab === 'items'" class="mt-1 text-sm text-muted-foreground">
+          {{ t('inventoryStockIntro') }}
+          <span class="ml-2 font-mono">{{ t('inventoryTotalValue') }}: {{ formatCents(totalValue) }}</span>
+        </p>
+        <p v-else-if="tab === 'adjustments'" class="mt-1 text-sm text-muted-foreground">{{ t('inventoryAdjustmentsIntro') }}</p>
       </div>
-    </div>
+      <div v-if="tab === 'items'" class="flex flex-wrap gap-2">
+        <button type="button" data-testid="tab-adjustments" class="ui-button ui-button-outline" @click="selectTab('adjustments')">
+          <UiIcon name="adjustments-horizontal" /> Adjustments
+        </button>
+        <RouterLink :to="`/${slug}/settings/lists/items`" class="ui-button ui-button-primary">
+          <UiIcon name="plus" /> Manage items
+        </RouterLink>
+      </div>
+      <button
+        v-else-if="tab === 'adjustments'"
+        type="button"
+        data-testid="new-adjustment"
+        class="ui-button ui-button-primary"
+        :disabled="busy || !adjustmentItems.length"
+        @click="openAdjustmentForm"
+      >
+        <UiIcon name="plus" /> {{ t('inventoryNewAdjustment') }}
+      </button>
+    </header>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
@@ -840,49 +877,21 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
       </div>
     </div>
 
-    <div v-if="!catalogOnly" class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="inventory-tabs">
-      <button
-        type="button"
-        role="tab"
-        data-testid="tab-items"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="tab === 'items' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
-        :aria-selected="tab === 'items'"
-        @click="selectTab('items')"
-      >
-        {{ t('inventoryTabItems') }}
+    <div v-if="!catalogOnly" class="mb-3 flex flex-wrap gap-2 border-b border-border" role="tablist" data-testid="inventory-tabs">
+      <button type="button" role="tab" data-testid="tab-items" class="ui-tab" :aria-selected="tab === 'items'" @click="selectTab('items')">
+        Stock on hand
       </button>
-      <button
-        type="button"
-        role="tab"
-        data-testid="tab-adjustments"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="
-          tab === 'adjustments' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'
-        "
-        :aria-selected="tab === 'adjustments'"
-        @click="selectTab('adjustments')"
-      >
-        {{ t('inventoryTabAdjustments') }}
+      <button v-if="tab !== 'items'" type="button" role="tab" class="ui-tab" :aria-selected="tab === 'adjustments'" @click="selectTab('adjustments')">
+        Adjustments
       </button>
-      <button
-        type="button"
-        role="tab"
-        data-testid="tab-valuation"
-        class="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium"
-        :class="
-          tab === 'valuation' ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'
-        "
-        :aria-selected="tab === 'valuation'"
-        @click="selectTab('valuation')"
-      >
+      <button type="button" role="tab" data-testid="tab-valuation" class="ui-tab" :aria-selected="tab === 'valuation'" @click="selectTab('valuation')">
         {{ t('inventoryTabValuation') }}
       </button>
     </div>
 
-    <section v-if="tab === 'items'" class="mt-6" data-testid="items-panel">
+    <section v-if="tab === 'items'" class="mt-4" data-testid="items-panel">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-semibold">{{ t('inventoryItemsHeading') }}</h2>
+        <h2 v-if="catalogOnly" class="text-lg font-semibold">{{ t('inventoryItemsHeading') }}</h2>
         <button
           type="button"
           v-if="catalogOnly"
@@ -1147,36 +1156,15 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
         </div>
       </form>
 
-      <section v-if="!catalogOnly" class="mt-6 rounded-lg border border-border bg-card p-5">
-        <h3 class="text-lg font-semibold">{{ t('inventoryCategoriesHeading') }}</h3>
-        <p
-          v-if="!categories.length"
-          class="mt-3 text-sm text-muted-foreground"
-          data-testid="categories-empty"
-        >
-          {{ t('inventoryCategoriesEmpty') }}
-        </p>
-        <ul v-else class="mt-3 flex flex-wrap gap-2" data-testid="category-list">
-          <li
-            v-for="category in categories"
-            :key="category.id"
-            class="rounded-full border border-border bg-muted px-3 py-1 text-sm"
-          >
-            {{ category.name }}
-            <span v-if="category.parent_id"> · {{ categories.find((row) => row.id === category.parent_id)?.name }}</span>
-            <span v-if="category.is_active === false"> · Inactive</span>
-          </li>
-        </ul>
-      </section>
 
-      <form v-if="!catalogOnly" class="mt-6 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshTrackedItems(1))">
-        <input v-model="itemSearch" type="search" :aria-label="t('inventoryItemSearch')" :placeholder="t('inventoryItemSearch')" class="rounded-md border border-border bg-card px-3 py-2">
-        <button class="rounded-md border border-border px-3 py-2" :disabled="busy">{{ t('inventorySearch') }}</button>
+
+      <form v-if="!catalogOnly" class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshTrackedItems(1))">
+        <input v-model="itemSearch" type="search" :aria-label="t('inventoryItemSearch')" :placeholder="t('inventoryItemSearch')" class="ui-field max-w-sm">
+        <button class="ui-button ui-button-outline" :disabled="busy"><UiIcon name="magnifying-glass" /> {{ t('inventorySearch') }}</button>
         <label class="flex items-center gap-2">
           <input v-model="lowStockOnly" type="checkbox" :disabled="busy" @change="perform(() => refreshTrackedItems(1))">
           {{ t('inventoryLowStockOnly') }}
         </label>
-        <span class="ml-auto text-sm">{{ t('inventoryTotalValue') }} {{ formatCents(totalValue) }}</span>
       </form>
 
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
@@ -1187,23 +1175,38 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
           class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
           data-testid="items-empty"
         >
-          {{ t('inventoryItemsEmpty') }}
+          {{ t(catalogOnly ? 'inventoryItemsEmpty' : 'inventoryTrackedEmpty') }}
         </p>
 
-        <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="item-table">
+        <div v-if="!catalogOnly && visibleItems.length" class="mt-4 space-y-3 lg:hidden">
+          <RouterLink v-for="item in visibleItems" :key="item.id" :to="`/${slug}/inventory/items/${item.id}`" class="ui-card block p-4">
+            <div class="flex items-center justify-between gap-2">
+              <span class="min-w-0 break-words font-medium">{{ item.name }}</span>
+              <UiBadge v-if="item.low_stock" tone="warning">{{ t('inventoryLow') }}</UiBadge>
+            </div>
+            <p class="mt-1 text-sm font-mono text-muted-foreground">{{ item.sku || '—' }}</p>
+            <div class="mt-3 flex justify-between gap-2">
+              <span class="text-sm text-muted-foreground">{{ t('inventoryOnHand') }}: {{ item.qty_on_hand }}</span>
+              <span class="font-mono font-semibold">{{ formatCents(item.value_cents ?? 0) }}</span>
+            </div>
+          </RouterLink>
+        </div>
+        <div v-if="visibleItems.length" class="ui-card mt-4 overflow-x-auto" :class="{ 'hidden lg:block': !catalogOnly }">
+          <table class="ui-table" data-testid="item-table">
             <thead class="bg-muted">
               <tr>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColSku') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColName') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColType') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColTracked') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColQty') }}</th>
-                <th v-if="!catalogOnly" class="px-3 py-2 text-right font-medium">{{ t('inventoryColAvgCost') }}</th>
-                <th v-if="!catalogOnly" class="px-3 py-2 text-right font-medium">{{ t('inventoryTotalValue') }}</th>
-                <th v-else class="px-3 py-2 text-right font-medium">{{ t('inventoryColPrice') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColActive') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
+                <th v-if="!catalogOnly">{{ t('inventoryColName') }}</th>
+                <th>{{ t('inventoryColSku') }}</th>
+                <th v-if="catalogOnly">{{ t('inventoryColName') }}</th>
+                <th v-if="catalogOnly">{{ t('inventoryColType') }}</th>
+                <th v-if="catalogOnly">{{ t('inventoryColTracked') }}</th>
+                <th class="text-right">{{ t(catalogOnly ? 'inventoryColQty' : 'inventoryOnHand') }}</th>
+                <th v-if="!catalogOnly" class="text-right">{{ t('inventoryAverageUnitCost') }}</th>
+                <th v-if="!catalogOnly" class="text-right">{{ t('inventoryAssetValue') }}</th>
+                <th v-else class="text-right">{{ t('inventoryColPrice') }}</th>
+                <th v-if="!catalogOnly" class="text-right">{{ t('inventoryReorderAt') }}</th>
+                <th v-if="catalogOnly">{{ t('inventoryColActive') }}</th>
+                <th><span :class="{ 'sr-only': !catalogOnly }">{{ t('inventoryColActions') }}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -1213,13 +1216,14 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
                 class="border-t border-border align-top"
                 :data-testid="`item-row-${item.id}`"
               >
-                <td class="px-3 py-2 font-mono">{{ item.sku || '—' }}</td>
-                <td class="px-3 py-2 font-medium">
-                  {{ item.name }}
-                  <span v-if="!catalogOnly && item.low_stock" class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{{ t('inventoryLow') }}</span>
+                <td v-if="!catalogOnly" class="min-w-32 break-words">
+                  <RouterLink :to="`/${slug}/inventory/items/${item.id}`" class="font-medium hover:underline">{{ item.name }}</RouterLink>
+                  <UiBadge v-if="item.low_stock" tone="warning" class="ml-2">{{ t('inventoryLow') }}</UiBadge>
                 </td>
-                <td class="px-3 py-2">{{ typeLabel(item.type) }}</td>
-                <td class="px-3 py-2">
+                <td class="font-mono text-muted-foreground">{{ item.sku || '—' }}</td>
+                <td v-if="catalogOnly" class="font-medium">{{ item.name }}</td>
+                <td v-if="catalogOnly">{{ typeLabel(item.type) }}</td>
+                <td v-if="catalogOnly">
                   {{ item.track_inventory ? t('inventoryTrackedYes') : t('inventoryTrackedNo') }}
                 </td>
                 <td
@@ -1237,7 +1241,8 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
                   {{ formatCents(catalogOnly ? item.default_price_cents : item.value_cents ?? 0) }}
                 </td>
-                <td class="px-3 py-2">
+                <td v-if="!catalogOnly" class="text-right font-mono tabular-nums whitespace-nowrap">{{ item.reorder_point || '—' }}</td>
+                <td v-if="catalogOnly">
                   <span
                     :data-testid="`item-status-${item.id}`"
                     class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1259,6 +1264,9 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
                   >
                     {{ t('inventoryEdit') }}
                   </button>
+                  <RouterLink v-else :to="`/${slug}/inventory/items/${item.id}`" class="ui-button ui-button-ghost ui-button-icon" :aria-label="item.name">
+                    <UiIcon name="arrow-right" />
+                  </RouterLink>
                 </td>
               </tr>
             </tbody>
@@ -1270,236 +1278,252 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
           <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-50" :disabled="busy || itemPage >= itemPages" @click="perform(() => refreshTrackedItems(itemPage + 1))">{{ t('inventoryNextPage') }}</button>
         </nav>
       </template>
+      <section v-if="!catalogOnly" class="mt-4 text-sm text-muted-foreground">
+        <details>
+          <summary class="w-fit">{{ t('inventoryCategoriesHeading') }}</summary>
+          <p
+          v-if="!categories.length"
+          class="mt-3 text-sm text-muted-foreground"
+          data-testid="categories-empty"
+        >
+          {{ t('inventoryCategoriesEmpty') }}
+          </p>
+          <ul v-else class="mt-3 flex flex-wrap gap-2" data-testid="category-list">
+          <li
+            v-for="category in categories"
+            :key="category.id"
+            class="rounded-full border border-border bg-muted px-3 py-1 text-sm"
+          >
+            {{ category.name }}
+            <span v-if="category.parent_id"> · {{ categories.find((row) => row.id === category.parent_id)?.name }}</span>
+            <span v-if="category.is_active === false"> · Inactive</span>
+          </li>
+          </ul>
+        </details>
+      </section>
     </section>
 
-    <section v-else-if="tab === 'adjustments'" class="mt-6" data-testid="adjustments-panel">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-semibold">{{ t('inventoryAdjustmentsHeading') }}</h2>
-        <button
-          type="button"
-          data-testid="new-adjustment"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-          :disabled="busy || !adjustmentItems.length"
-          @click="openAdjustmentForm"
-        >
-          {{ t('inventoryNewAdjustment') }}
-        </button>
-      </div>
+    <section v-else-if="tab === 'adjustments'" class="mt-4" data-testid="adjustments-panel">
+
 
       <p v-if="!adjustmentItems.length" class="mt-3 text-sm text-muted-foreground">
         {{ t('inventoryNoTrackedItems') }}
       </p>
 
-      <form
-        v-if="adjustmentFormOpen"
-        class="mt-4 rounded-lg border border-border bg-card p-5"
-        data-testid="adjustment-form"
-        @submit.prevent="saveAdjustment"
-      >
-        <h3 class="text-lg font-semibold">{{ t('inventoryAdjustmentFormHeading') }}</h3>
-        <Notice v-if="adjustmentError" kind="error" :message="adjustmentError" class="mt-3" />
-        <div class="mt-4 grid gap-4 sm:grid-cols-3">
-          <div>
-            <label class="text-sm font-medium" for="adjustment-date">
-              {{ t('inventoryAdjustmentDate') }}
-            </label>
-            <input
-              id="adjustment-date"
-              v-model="adjustmentDate"
-              data-testid="adjustment-date"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              type="date"
-            />
-          </div>
-          <div>
-            <label class="text-sm font-medium" for="adjustment-reason">
-              {{ t('inventoryAdjustmentReason') }}
-            </label>
-            <select
-              id="adjustment-reason"
-              v-model="adjustmentReason"
-              data-testid="adjustment-reason"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            >
-              <option v-for="reason in reasons" :key="reason" :value="reason">
-                {{ reasonLabel(reason) }}
-              </option>
-            </select>
-          </div>
-          <div>
-            <label class="text-sm font-medium" for="adjustment-notes">
-              {{ t('inventoryAdjustmentNotes') }}
-            </label>
-            <input
-              id="adjustment-notes"
-              v-model="adjustmentNotes"
-              data-testid="adjustment-notes"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              type="text"
-              autocomplete="off"
-            />
-          </div>
-        </div>
-
-        <h4 class="mt-5 text-sm font-semibold">{{ t('inventoryAdjustmentLines') }}</h4>
-        <div class="mt-2 space-y-3">
-          <div
-            v-for="(line, index) in adjustmentLines"
-            :key="line.key"
-            class="grid items-end gap-3 rounded-md border border-border p-3 sm:grid-cols-4"
-            :data-testid="`adjustment-line-${index}`"
-          >
+      <UiModal :open="adjustmentFormOpen" :label="t('inventoryAdjustmentFormHeading')" class="max-w-3xl" @close="closeAdjustmentForm">
+        <form
+          v-if="adjustmentFormOpen"
+          class="p-5"
+          data-testid="adjustment-form"
+          @submit.prevent="saveAdjustment"
+        >
+          <h3 class="text-lg font-semibold">{{ t('inventoryAdjustmentFormHeading') }}</h3>
+          <Notice v-if="adjustmentError" kind="error" :message="adjustmentError" class="mt-3" />
+          <div class="mt-4 grid gap-4 sm:grid-cols-3">
             <div>
-              <label class="text-xs font-medium" :for="`line-item-${index}`">
-                {{ t('inventoryLineItem') }}
+              <label class="text-sm font-medium" for="adjustment-date">
+                {{ t('inventoryAdjustmentDate') }}
+              </label>
+              <input
+                id="adjustment-date"
+                v-model="adjustmentDate"
+                data-testid="adjustment-date"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="adjustment-reason">
+                {{ t('inventoryAdjustmentReason') }}
               </label>
               <select
-                :id="`line-item-${index}`"
-                v-model.number="line.item_id"
-                :data-testid="`line-item-${index}`"
+                id="adjustment-reason"
+                v-model="adjustmentReason"
+                data-testid="adjustment-reason"
                 class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
               >
-                <option :value="null">{{ t('inventoryLineItemPlaceholder') }}</option>
-                <option v-for="item in adjustmentItems" :key="item.id" :value="item.id">
-                  {{ item.sku ? `${item.sku} — ${item.name}` : item.name }}
+                <option v-for="reason in reasons" :key="reason" :value="reason">
+                  {{ reasonLabel(reason) }}
                 </option>
               </select>
             </div>
             <div>
-              <label class="text-xs font-medium" :for="`line-qty-${index}`">
-                {{ t('inventoryLineQty') }}
+              <label class="text-sm font-medium" for="adjustment-notes">
+                {{ t('inventoryAdjustmentNotes') }}
               </label>
               <input
-                :id="`line-qty-${index}`"
-                v-model="line.qty_change"
-                :data-testid="`line-qty-${index}`"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                id="adjustment-notes"
+                v-model="adjustmentNotes"
+                data-testid="adjustment-notes"
+                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
                 type="text"
-                inputmode="decimal"
+                autocomplete="off"
               />
-            </div>
-            <div v-if="lineNeedsCost(line)">
-              <label class="text-xs font-medium" :for="`line-cost-${index}`">
-                {{ t('inventoryLineUnitCost') }}
-              </label>
-              <input
-                :id="`line-cost-${index}`"
-                v-model="line.unit_cost"
-                :data-testid="`line-cost-${index}`"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <div v-else class="text-xs text-muted-foreground">
-              {{ t('inventoryLineCostHint') }}
-            </div>
-            <label v-if="trackClasses" class="text-xs font-medium">
-              Class
-              <select v-model.number="line.class_id" :data-testid="`line-class-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">No class</option>
-                <option v-for="row in classes" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </label>
-            <label v-if="trackLocations" class="text-xs font-medium">
-              Location
-              <select v-model.number="line.location_id" :data-testid="`line-location-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-                <option :value="null">No location</option>
-                <option v-for="row in locations" :key="row.id" :value="row.id">{{ row.name }}</option>
-              </select>
-            </label>
-            <div>
-              <button
-                type="button"
-                :data-testid="`remove-line-${index}`"
-                class="inline-flex h-9 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-40"
-                :disabled="adjustmentLines.length === 1"
-                @click="removeAdjustmentLine(line.key)"
-              >
-                {{ t('inventoryRemoveLine') }}
-              </button>
             </div>
           </div>
-        </div>
-        <div class="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-testid="add-line"
-            class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
-            @click="addAdjustmentLine"
-          >
-            {{ t('inventoryAddLine') }}
-          </button>
-        </div>
-        <div class="mt-5 flex flex-wrap gap-2">
-          <button
-            type="submit"
-            data-testid="save-adjustment"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-            :disabled="busy"
-          >
-            {{ t('inventoryAdjustmentSave') }}
-          </button>
-          <button
-            type="button"
-            data-testid="cancel-adjustment"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-            @click="closeAdjustmentForm"
-          >
-            {{ t('inventoryCancel') }}
-          </button>
-        </div>
-      </form>
 
-      <form
-        v-if="postTarget"
-        class="mt-4 rounded-lg border border-border bg-card p-5"
-        data-testid="post-form"
-        @submit.prevent="confirmPost"
-      >
-        <h3 class="text-lg font-semibold">
-          {{ t('inventoryPostHeading', { no: postTarget.adjustment_no }) }}
-        </h3>
-        <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
-        <div class="mt-4 max-w-md">
-          <label class="text-sm font-medium" for="post-offset-account">
-            {{ t('inventoryOffsetAccount') }}
-          </label>
-          <select
-            id="post-offset-account"
-            v-model.number="postOffsetAccount"
-            data-testid="post-offset-account"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-          >
-            <option :value="null">{{ t('inventoryAccountNone') }}</option>
-            <option v-for="account in activeAccounts" :key="account.id" :value="account.id">
-              {{ accountLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div class="mt-5 flex flex-wrap gap-2">
-          <button
-            type="submit"
-            data-testid="confirm-post"
-            class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
-            :disabled="busy"
-          >
-            {{ t('inventoryConfirmPost') }}
-          </button>
-          <button
-            type="button"
-            data-testid="cancel-post"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
-            @click="closePost"
-          >
-            {{ t('inventoryCancel') }}
-          </button>
-        </div>
-      </form>
+          <h4 class="mt-5 text-sm font-semibold">{{ t('inventoryAdjustmentLines') }}</h4>
+          <div class="mt-2 space-y-3">
+            <div
+              v-for="(line, index) in adjustmentLines"
+              :key="line.key"
+              class="grid items-end gap-3 rounded-md border border-border p-3 sm:grid-cols-4"
+              :data-testid="`adjustment-line-${index}`"
+            >
+              <div>
+                <label class="text-xs font-medium" :for="`line-item-${index}`">
+                  {{ t('inventoryLineItem') }}
+                </label>
+                <select
+                  :id="`line-item-${index}`"
+                  v-model.number="line.item_id"
+                  :data-testid="`line-item-${index}`"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+                >
+                  <option :value="null">{{ t('inventoryLineItemPlaceholder') }}</option>
+                  <option v-for="item in adjustmentItems" :key="item.id" :value="item.id">
+                    {{ item.sku ? `${item.sku} — ${item.name}` : item.name }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs font-medium" :for="`line-qty-${index}`">
+                  {{ t('inventoryLineQty') }}
+                </label>
+                <input
+                  :id="`line-qty-${index}`"
+                  v-model="line.qty_change"
+                  :data-testid="`line-qty-${index}`"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+              <div v-if="lineNeedsCost(line)">
+                <label class="text-xs font-medium" :for="`line-cost-${index}`">
+                  {{ t('inventoryLineUnitCost') }}
+                </label>
+                <input
+                  :id="`line-cost-${index}`"
+                  v-model="line.unit_cost"
+                  :data-testid="`line-cost-${index}`"
+                  class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+              <div v-else class="text-xs text-muted-foreground">
+                {{ t('inventoryLineCostHint') }}
+              </div>
+              <label v-if="trackClasses" class="text-xs font-medium">
+                Class
+                <select v-model.number="line.class_id" :data-testid="`line-class-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                  <option :value="null">No class</option>
+                  <option v-for="row in classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </label>
+              <label v-if="trackLocations" class="text-xs font-medium">
+                Location
+                <select v-model.number="line.location_id" :data-testid="`line-location-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                  <option :value="null">No location</option>
+                  <option v-for="row in locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+                </select>
+              </label>
+              <div>
+                <button
+                  type="button"
+                  :data-testid="`remove-line-${index}`"
+                  class="inline-flex h-9 items-center justify-center rounded-md border border-destructive px-3 text-xs font-medium text-destructive disabled:opacity-40"
+                  :disabled="adjustmentLines.length === 1"
+                  @click="removeAdjustmentLine(line.key)"
+                >
+                  {{ t('inventoryRemoveLine') }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="add-line"
+              class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+              @click="addAdjustmentLine"
+            >
+              {{ t('inventoryAddLine') }}
+            </button>
+          </div>
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="save-adjustment"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('inventoryAdjustmentSave') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-adjustment"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closeAdjustmentForm"
+            >
+              {{ t('inventoryCancel') }}
+            </button>
+          </div>
+        </form>
+      </UiModal>
 
-      <form class="mt-6 flex items-center gap-3" @submit.prevent="perform(() => refreshAdjustments(1))">
-        <input v-model="adjustmentSearch" type="search" :aria-label="t('inventoryAdjustmentSearch')" :placeholder="t('inventoryAdjustmentSearch')" class="rounded-md border border-border bg-card px-3 py-2">
-        <button class="rounded-md border border-border px-3 py-2" :disabled="busy">{{ t('inventorySearch') }}</button>
+      <UiModal :open="!!postTarget" :label="t('inventoryConfirmPost')" class="max-w-lg" @close="closePost">
+        <form
+          v-if="postTarget"
+          class="p-5"
+          data-testid="post-form"
+          @submit.prevent="confirmPost"
+        >
+          <h3 class="text-lg font-semibold">
+            {{ t('inventoryPostHeading', { no: postTarget.adjustment_no }) }}
+          </h3>
+          <Notice v-if="postError || errorText" kind="error" :message="postError || errorText" class="mt-3" />
+          <div class="mt-4 max-w-md">
+            <label class="text-sm font-medium" for="post-offset-account">
+              {{ t('inventoryOffsetAccount') }}
+            </label>
+            <select
+              id="post-offset-account"
+              v-model.number="postOffsetAccount"
+              data-testid="post-offset-account"
+              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            >
+              <option :value="null">{{ t('inventoryAccountNone') }}</option>
+              <option v-for="account in activeAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button
+              type="submit"
+              data-testid="confirm-post"
+              class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              :disabled="busy"
+            >
+              {{ t('inventoryConfirmPost') }}
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-post"
+              class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium"
+              @click="closePost"
+            >
+              {{ t('inventoryCancel') }}
+            </button>
+          </div>
+        </form>
+      </UiModal>
+
+      <form class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshAdjustments(1))">
+        <input v-model="adjustmentSearch" type="search" :aria-label="t('inventoryAdjustmentSearch')" :placeholder="t('inventoryAdjustmentSearch')" class="ui-field max-w-sm">
+        <button class="ui-button ui-button-outline" :disabled="busy"><UiIcon name="magnifying-glass" /> {{ t('inventorySearch') }}</button>
       </form>
 
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
@@ -1514,14 +1538,14 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
         </p>
 
         <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="w-full text-left text-sm" data-testid="adjustment-table">
+          <table class="ui-table" data-testid="adjustment-table">
             <thead class="bg-muted">
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColAdjustmentNo') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColDate') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColReason') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColStatus') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('inventoryColNotes') }}</th>
+                <th class="text-right">{{ t('inventoryAdjustmentLines') }}</th>
+                <th>{{ t('inventoryColStatus') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
               </tr>
             </thead>
@@ -1532,9 +1556,13 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
                 class="border-t border-border align-top"
                 :data-testid="`adjustment-row-${adjustment.id}`"
               >
-                <td class="px-3 py-2 font-medium">{{ adjustment.adjustment_no }}</td>
-                <td class="px-3 py-2">{{ adjustment.adjustment_date }}</td>
-                <td class="px-3 py-2">{{ reasonLabel(adjustment.reason) }}</td>
+                <td class="px-3 py-2 font-mono font-medium whitespace-nowrap">{{ adjustment.adjustment_no }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ adjustment.adjustment_date }}</td>
+                <td>
+                  {{ reasonLabel(adjustment.reason) }}
+                  <p v-if="adjustment.notes" class="mt-0.5 text-xs text-muted-foreground">{{ adjustment.notes }}</p>
+                </td>
+                <td class="text-right font-mono tabular-nums">{{ adjustment.line_count ?? adjustment.lines.length }}</td>
                 <td class="px-3 py-2">
                   <span
                     :data-testid="`adjustment-status-${adjustment.id}`"
@@ -1544,7 +1572,6 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
                     {{ statusLabel(adjustment.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2 text-muted-foreground">{{ adjustment.notes || '—' }}</td>
                 <td class="px-3 py-2">
                   <div class="flex flex-wrap gap-2">
                     <button

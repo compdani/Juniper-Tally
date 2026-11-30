@@ -202,6 +202,7 @@ describe('BankingView', () => {
     const { wrapper } = await mountView(fake)
 
     expect(fake.listDeposits).toHaveBeenCalledWith('acme')
+    await wrapper.get('[data-testid="banking-actions"] button').trigger('click')
     expect(wrapper.get('[data-testid="banking-rules-link"]').attributes('href')).toBe('/acme/banking/rules')
     expect(wrapper.get('[data-testid="banking-reconcile-link"]').attributes('href')).toBe('/acme/banking/reconcile')
     expect(wrapper.get('[data-testid="banking-statement-import-link"]').attributes('href')).toBe(
@@ -344,10 +345,46 @@ describe('BankingView', () => {
 
     const table = wrapper.get('[data-testid="register-table"]').text()
     expect(table).toContain('JE-000040')
-    expect(table).toContain('deposit')
+    expect(table).toContain('Deposit')
     expect(table).toContain('125.00')
     expect(wrapper.get('[data-testid="register-opening"]').text()).toBe('500.00')
     expect(wrapper.get('[data-testid="register-closing"]').text()).toBe('625.00')
+  })
+
+  it('filters cleared rows without changing the remaining running balance', async () => {
+    const fake = makeFake()
+    const cleared = { ...REGISTER.entries[0], cleared: true }
+    const outstanding = { ...cleared, journal_entry_id: 41, entry_no: 'JE-000041', cleared: false, running_balance_cents: 65000 }
+    fake.getAccountRegister.mockResolvedValueOnce({
+      ...REGISTER,
+      cleared_balance_cents: 12500,
+      ledger_balance_cents: 65000,
+      entries: [cleared, outstanding],
+    })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="register-cleared-balance"]').text()).toBe('125.00')
+    expect(wrapper.get('[data-testid="register-row-0"]').text()).toContain('JE-000040')
+    await wrapper.get('[data-testid="register-show-cleared"]').setValue(false)
+    const table = wrapper.get('[data-testid="register-table"]').text()
+    expect(table).not.toContain('JE-000040')
+    expect(table).toContain('JE-000041')
+    expect(table).toContain('650.00')
+    expect(fake.getAccountRegister).toHaveBeenCalledOnce()
+  })
+
+  it('names each register source in words', async () => {
+    const fake = makeFake()
+    const kinds = { '': 'Journal entry', cheque: 'Check', cheque_void: 'Check void', ar_payment: 'Customer payment', ap_payment: 'Bill payment', sales_receipt: 'Sales receipt' }
+    fake.getAccountRegister.mockResolvedValueOnce({ ...REGISTER, entries: Object.keys(kinds).map((source_kind, index) => ({ ...REGISTER.entries[0]!, journal_entry_id: 50 + index, source_kind })) })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+    Object.values(kinds).forEach((label, index) => {
+      expect(wrapper.findAll(`[data-testid="register-row-${index}"] td`).map((cell) => cell.text())).toContain(label)
+    })
   })
 
   it('reloads the register for a chosen account and date range', async () => {

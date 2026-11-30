@@ -229,7 +229,9 @@ describe('ChartOfAccountsView', () => {
     ])
     const { wrapper } = await mountView(fake.api, fake.quickBooks)
 
-    const rows = wrapper.findAll('tbody tr')
+    const groups = wrapper.findAll('th[scope="rowgroup"]').map(group => group.text())
+    expect(groups).toContain('Assets')
+    const rows = wrapper.findAll('tr[data-testid^="account-row-"]')
     expect(rows).toHaveLength(3)
     expect(rows[0].text()).toContain('1000')
     expect(rows[0].text()).toContain('1,234.56')
@@ -307,6 +309,7 @@ describe('ChartOfAccountsView', () => {
 
     // An account that already carries a journal line shows the stored code but
     // cannot change it.
+    await wrapper.get('[data-testid="account-row-2"] [data-testid="account-row-actions"] button').trigger('click')
     await wrapper.get('[data-testid="account-row-2"] [data-testid="edit-account"]').trigger('click')
     const locked = wrapper.get('[data-testid="account-currency"]')
     expect((locked.element as HTMLSelectElement).value).toBe('EUR')
@@ -372,6 +375,7 @@ describe('ChartOfAccountsView', () => {
     ])
     const { wrapper } = await mountView(fake.api, fake.quickBooks)
 
+    await wrapper.get('[data-testid="account-row-2"] [data-testid="account-row-actions"] button').trigger('click')
     await wrapper.get('[data-testid="account-row-2"] [data-testid="edit-account"]').trigger('click')
     expect((wrapper.get('#account-code').element as HTMLInputElement).value).toBe('1100')
 
@@ -412,6 +416,7 @@ describe('ChartOfAccountsView', () => {
     }
     const { wrapper } = await mountView(fake.api, fake.quickBooks, undefined, locks)
 
+    await wrapper.get('[data-testid="account-row-1"] [data-testid="account-row-actions"] button').trigger('click')
     await wrapper.get('[data-testid="account-row-1"] [data-testid="edit-account"]').trigger('click')
     await flushPromises()
 
@@ -434,6 +439,7 @@ describe('ChartOfAccountsView', () => {
     ])
     const { wrapper } = await mountView(fake.api, fake.quickBooks)
 
+    await wrapper.get('[data-testid="account-row-1"] [data-testid="account-row-actions"] button').trigger('click')
     await wrapper.get('[data-testid="account-row-1"] [data-testid="merge-account"]').trigger('click')
     expect(wrapper.get('[data-testid="account-merge-dialog"]').text()).toContain('Legacy receivable')
     await wrapper.get('[data-testid="account-merge-target"]').setValue('2')
@@ -453,6 +459,7 @@ describe('ChartOfAccountsView', () => {
       new AccountingApiError(409, 'The account changed or the code is already in use.'),
     )
 
+    await wrapper.get('[data-testid="account-row-1"] [data-testid="account-row-actions"] button').trigger('click')
     await wrapper.get('[data-testid="account-row-1"] [data-testid="edit-account"]').trigger('click')
     await wrapper.get('#account-name').setValue('Operating cash')
     await wrapper.get('[data-testid="account-form"]').trigger('submit')
@@ -468,6 +475,7 @@ describe('ChartOfAccountsView', () => {
     const { wrapper } = await mountView(fake.api, fake.quickBooks)
     const file = new File(['name,type'], 'chart.csv', { type: 'text/csv' })
 
+    await wrapper.get('[data-testid="open-account-import"]').trigger('click')
     await selectFile(wrapper.get('#chart-file'), file)
     await wrapper.get('[data-testid="chart-preview"]').trigger('click')
     await flushPromises()

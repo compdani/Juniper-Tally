@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { documentStatusLabel } from '@/format'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { parseDecimalToCents, todayDateString } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -23,8 +23,6 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const entries = ref<TimeEntry[]>([])
 const payCodes = ref<Record<string, string>>({})
@@ -262,18 +260,19 @@ void load()
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('timeEntriesHeading') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('timeEntriesIntro') }}</p>
+
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeEntriesHeading') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeEntriesIntro') }}</p>
       </div>
-      <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" data-testid="new-time-entry" @click="openCreate">
+      <button type="button" class="ui-button ui-button-primary" data-testid="new-time-entry" @click="openCreate">
+        <UiIcon name="plus" />
         {{ t('timeEntriesNew') }}
       </button>
     </div>
 
-    <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
+    <Notice v-if="errorText && !showForm" class="mt-4" kind="error" :message="errorText" />
     <Notice v-if="statusText" class="mt-4" kind="status" :message="statusText" />
 
     <div class="mt-4 flex flex-wrap gap-3 text-sm">
@@ -309,94 +308,97 @@ void load()
       </button>
     </div>
 
-    <div v-if="showForm" class="mt-6 rounded-lg border border-border bg-card p-4">
-      <h2 class="text-lg font-semibold">{{ editingId ? t('timeEntryEdit') : t('timeEntriesNew') }}</h2>
-      <div class="mt-4 grid gap-4 sm:grid-cols-2">
-        <label class="text-sm">
-          {{ t('payrollEmployee') }}
-          <select v-model="form.contact_id" data-testid="time-entry-employee" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
-            <option v-for="employee in options.employees" :key="employee.id" :value="String(employee.id)">{{ employee.name }}</option>
-          </select>
+    <UiModal :open="showForm" :label="t(editingId ? 'timeEntryEdit' : 'timeEntriesNew')" class="max-w-2xl" @close="showForm = false">
+      <div v-if="showForm" class="p-5">
+        <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
+        <h2 class="text-lg font-semibold">{{ editingId ? t('timeEntryEdit') : t('timeEntriesNew') }}</h2>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <label class="text-sm">
+            {{ t('payrollEmployee') }}
+            <select v-model="form.contact_id" data-testid="time-entry-employee" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
+              <option v-for="employee in options.employees" :key="employee.id" :value="String(employee.id)">{{ employee.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeEntryDate') }}
+            <input v-model="form.date_worked" type="date" data-testid="time-entry-date" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('payrollLineHours') }}
+            <input v-model="form.hours" data-testid="time-entry-hours" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeEntryPayType') }}
+            <select v-model="form.pay_code" data-testid="time-entry-pay-code" class="mt-1 ui-field px-3 py-2">
+              <option v-for="(label, code) in payCodes" :key="code" :value="code">{{ label }}</option>
+            </select>
+          </label>
+          <label class="text-sm sm:col-span-2">
+            {{ t('timeEntryDescription') }}
+            <textarea v-model="form.description" rows="2" class="mt-1 ui-field px-3 py-2" />
+          </label>
+          <label class="text-sm">
+            {{ t('timeEntryClass') }}
+            <select v-model="form.class_id" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollAccountNone') }}</option>
+              <option v-for="row in options.classes" :key="row.id" :value="String(row.id)">{{ row.name }}</option>
+            </select>
+          </label>
+        </div>
+        <label class="mt-4 flex items-center gap-2 text-sm">
+          <input v-model="form.billable" type="checkbox" data-testid="time-entry-billable" />
+          {{ t('timeEntryBillable') }}
         </label>
-        <label class="text-sm">
-          {{ t('timeEntryDate') }}
-          <input v-model="form.date_worked" type="date" data-testid="time-entry-date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('payrollLineHours') }}
-          <input v-model="form.hours" data-testid="time-entry-hours" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeEntryPayType') }}
-          <select v-model="form.pay_code" data-testid="time-entry-pay-code" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option v-for="(label, code) in payCodes" :key="code" :value="code">{{ label }}</option>
-          </select>
-        </label>
-        <label class="text-sm sm:col-span-2">
-          {{ t('timeEntryDescription') }}
-          <textarea v-model="form.description" rows="2" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
-        </label>
-        <label class="text-sm">
-          {{ t('timeEntryClass') }}
-          <select v-model="form.class_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollAccountNone') }}</option>
-            <option v-for="row in options.classes" :key="row.id" :value="String(row.id)">{{ row.name }}</option>
-          </select>
-        </label>
+        <div v-if="form.billable" class="mt-4 grid gap-4 sm:grid-cols-3">
+          <label class="text-sm">
+            {{ t('timeEntryCustomer') }}
+            <select v-model="form.customer_id" data-testid="time-entry-customer" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
+              <option v-for="customer in options.customers" :key="customer.id" :value="String(customer.id)">{{ customer.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeEntryItem') }}
+            <select v-model="form.item_id" class="mt-1 ui-field px-3 py-2">
+              <option value="">{{ t('payrollAccountNone') }}</option>
+              <option v-for="item in options.items" :key="item.id" :value="String(item.id)">{{ item.name }}</option>
+            </select>
+          </label>
+          <label class="text-sm">
+            {{ t('timeEntryRate') }}
+            <input v-model="form.rate" inputmode="decimal" class="mt-1 ui-field px-3 py-2 text-right font-mono" />
+          </label>
+        </div>
+        <div v-if="editingId" class="mt-6 border-t border-border pt-4" data-testid="time-entry-history">
+          <h3 class="text-sm font-semibold">{{ t('timeEntryHistory') }}</h3>
+          <p v-if="historyLoading" class="mt-2 text-xs text-muted-foreground">{{ t('payrollLoading') }}</p>
+          <p v-else-if="history.length === 0" class="mt-2 text-xs text-muted-foreground">{{ t('timeEntryHistoryEmpty') }}</p>
+          <ul v-else class="mt-2 max-h-48 space-y-2 overflow-y-auto text-xs">
+            <li v-for="row in history" :key="row.sequence" data-testid="time-entry-history-row">
+              <span class="text-muted-foreground">{{ row.recorded_at }}</span>
+              <span class="ml-1 font-medium">{{ row.actor }}</span>
+              <span class="ml-1">{{ row.label }}</span>
+              <span v-if="row.payload.from !== undefined && row.payload.to !== undefined" class="ml-1 text-muted-foreground">
+                {{ t('timeEntryHistoryStatus') }}: {{ row.payload.from }} → {{ row.payload.to }}
+              </span>
+              <div v-for="(change, field) in row.payload.changes" :key="field" class="ml-4 text-muted-foreground">
+                {{ field }}: {{ historyValue(change?.from) }} → {{ historyValue(change?.to) }}
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div class="mt-4 flex gap-2">
+          <button type="button" class="ui-button ui-button-primary" :disabled="busy" data-testid="time-entry-save" @click="save">
+            {{ t('save') }}
+          </button>
+          <button type="button" class="ui-button ui-button-outline" @click="showForm = false">{{ t('cancel') }}</button>
+        </div>
       </div>
-      <label class="mt-4 flex items-center gap-2 text-sm">
-        <input v-model="form.billable" type="checkbox" data-testid="time-entry-billable" />
-        {{ t('timeEntryBillable') }}
-      </label>
-      <div v-if="form.billable" class="mt-4 grid gap-4 sm:grid-cols-3">
-        <label class="text-sm">
-          {{ t('timeEntryCustomer') }}
-          <select v-model="form.customer_id" data-testid="time-entry-customer" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollEmployeePlaceholder') }}</option>
-            <option v-for="customer in options.customers" :key="customer.id" :value="String(customer.id)">{{ customer.name }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeEntryItem') }}
-          <select v-model="form.item_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-            <option value="">{{ t('payrollAccountNone') }}</option>
-            <option v-for="item in options.items" :key="item.id" :value="String(item.id)">{{ item.name }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('timeEntryRate') }}
-          <input v-model="form.rate" inputmode="decimal" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono" />
-        </label>
-      </div>
-      <div v-if="editingId" class="mt-6 border-t border-border pt-4" data-testid="time-entry-history">
-        <h3 class="text-sm font-semibold">{{ t('timeEntryHistory') }}</h3>
-        <p v-if="historyLoading" class="mt-2 text-xs text-muted-foreground">{{ t('payrollLoading') }}</p>
-        <p v-else-if="history.length === 0" class="mt-2 text-xs text-muted-foreground">{{ t('timeEntryHistoryEmpty') }}</p>
-        <ul v-else class="mt-2 max-h-48 space-y-2 overflow-y-auto text-xs">
-          <li v-for="row in history" :key="row.sequence" data-testid="time-entry-history-row">
-            <span class="text-muted-foreground">{{ row.recorded_at }}</span>
-            <span class="ml-1 font-medium">{{ row.actor }}</span>
-            <span class="ml-1">{{ row.label }}</span>
-            <span v-if="row.payload.from !== undefined && row.payload.to !== undefined" class="ml-1 text-muted-foreground">
-              {{ t('timeEntryHistoryStatus') }}: {{ row.payload.from }} → {{ row.payload.to }}
-            </span>
-            <div v-for="(change, field) in row.payload.changes" :key="field" class="ml-4 text-muted-foreground">
-              {{ field }}: {{ historyValue(change?.from) }} → {{ historyValue(change?.to) }}
-            </div>
-          </li>
-        </ul>
-      </div>
-      <div class="mt-4 flex gap-2">
-        <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="busy" data-testid="time-entry-save" @click="save">
-          {{ t('save') }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="showForm = false">{{ t('cancel') }}</button>
-      </div>
-    </div>
+    </UiModal>
 
-    <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+    <div class="mt-6 ui-card overflow-x-auto">
+      <table class="ui-table">
         <thead class="bg-muted text-left">
           <tr>
             <th class="w-8 px-3 py-2">
@@ -423,11 +425,13 @@ void load()
               <span v-if="entry.description" :title="entry.description" data-testid="time-entry-note" class="ml-1 text-muted-foreground">✎</span>
             </td>
             <td class="px-3 py-2">{{ employeeName(entry.contact_id) }}</td>
-            <td class="px-3 py-2 text-right font-mono">{{ entry.hours }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ entry.hours }}</td>
             <td class="px-3 py-2">{{ entry.pay_code_label }}</td>
             <td class="px-3 py-2">{{ entry.billable ? customerName(entry.customer_id) : t('timeEntryNonBillable') }}</td>
             <td class="px-3 py-2">
-              <span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ documentStatusLabel(entry.status) }}</span>
+              <UiBadge :tone="entry.status === 'approved' ? 'positive' : entry.status === 'rejected' ? 'danger' : 'warning'">
+                {{ t(entry.status === 'approved' ? 'timeEntryStatusApproved' : entry.status === 'rejected' ? 'timeEntryStatusRejected' : 'timeEntryStatusPending') }}
+              </UiBadge>
               <span v-if="entry.pay_run_id" class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('timeEntryPaid') }}</span>
               <span v-if="entry.invoice_id" class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('timeEntryBilled') }}</span>
             </td>

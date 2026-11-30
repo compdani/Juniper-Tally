@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboLabels, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -258,13 +259,13 @@ describe('SalesOrdersView', () => {
     const { wrapper } = await mountView(fake, '/acme/sales-orders/create')
 
     await wrapper.get('[data-testid="sales-order-number"]').setValue('SO-100')
-    await wrapper.get('[data-testid="sales-order-customer"]').setValue('4')
-    await wrapper.get('[data-testid="sales-order-line-account"]').setValue('5')
+    await selectCombo(wrapper.get('[data-testid="sales-order-customer"]'), '4')
+    await selectCombo(wrapper.get('[data-testid="sales-order-line-account"]'), '5')
     await wrapper.get('[data-testid="sales-order-line-description"]').setValue('Discounted service')
     await wrapper.get('[data-testid="sales-order-line-quantity"]').setValue('2')
     await wrapper.get('[data-testid="sales-order-line-unit-price"]').setValue('100.00')
     await wrapper.get('[data-testid="sales-order-line-discount"]').setValue('10')
-    await wrapper.get('[data-testid="sales-order-line-tax"]').setValue('7')
+    await selectCombo(wrapper.get('[data-testid="sales-order-line-tax"]'), '7')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="sales-order-subtotal"]').text()).toBe('180.00')
@@ -348,6 +349,7 @@ describe('SalesOrdersView', () => {
     const { wrapper } = await mountView(fake, '/acme/sales-orders/12', locks)
     await flushPromises()
 
+    await wrapper.get('[data-testid="sales-order-actions-menu"]').trigger('click')
     await wrapper.get('[data-testid="sales-order-cancel"]').trigger('click')
     await flushPromises()
     await flushPromises()
@@ -366,8 +368,8 @@ describe('SalesOrdersView', () => {
     )
     const { wrapper } = await mountView(fake, '/acme/sales-orders/create')
 
-    await wrapper.get('[data-testid="sales-order-customer"]').setValue('4')
-    await wrapper.get('[data-testid="sales-order-line-account"]').setValue('5')
+    await selectCombo(wrapper.get('[data-testid="sales-order-customer"]'), '4')
+    await selectCombo(wrapper.get('[data-testid="sales-order-line-account"]'), '5')
     await wrapper.get('[data-testid="sales-order-line-unit-price"]').setValue('10.00')
     await wrapper.get('[data-testid="sales-order-form"]').trigger('submit')
     await flushPromises()
@@ -380,9 +382,9 @@ describe('SalesOrdersView', () => {
     const [row] = await fake.catalog.listAllItems()
     fake.catalog.listAllItems.mockResolvedValue([row, { ...row, id: 22, name: 'Retired', active: false }])
     let { wrapper } = await mountView(fake, '/acme/sales-orders/create')
-    const options = () => wrapper.get('[data-testid="sales-order-line-item"]').text()
-    expect(options()).toContain('Consulting')
-    expect(options()).not.toContain('Retired')
+    const options = () => comboLabels(wrapper.get('[data-testid="sales-order-line-item"]'))
+    expect(await options()).toContain('Consulting')
+    expect(await options()).not.toContain('Retired')
 
     const picker = makeFake()
     picker.catalog = undefined as never
@@ -390,7 +392,7 @@ describe('SalesOrdersView', () => {
     picker.lists.get.mockImplementation(async (slug, kind) => kind === 'items'
       ? { kind: 'items' as never, items: [{ ...row, id: 33, name: 'Picker item' }] as never } : base(slug, kind))
     wrapper = (await mountView(picker, '/acme/sales-orders/create')).wrapper
-    expect(options()).toContain('Picker item')
+    expect(await options()).toContain('Picker item')
     picker.accounts.listAllAccounts.mockRejectedValue(new Error('Not allowed.'))
     wrapper = (await mountView(picker, '/acme/sales-orders/create')).wrapper
     expect(wrapper.text()).toContain('Not allowed.')

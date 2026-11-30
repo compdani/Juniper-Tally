@@ -365,13 +365,13 @@ watch(
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('journalTemplatesTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalTemplatesIntro') }}</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t(mode === 'edit' ? 'journalTemplatesEditTitle' : mode === 'create' ? 'journalTemplatesNewTitle' : 'journalTemplatesTitle') }}</h1>
+        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalTemplatesIntro') }}</p>
       </div>
       <button
         v-if="mode === 'list'"
         type="button"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         data-testid="new-journal-template"
         @click="startCreate"
       >
@@ -385,18 +385,15 @@ watch(
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
-    <section v-if="mode !== 'list'" class="mt-6 rounded-lg border border-border bg-card p-5">
+    <section v-if="mode !== 'list'" class="ui-card mt-6 bg-card p-5">
       <form data-testid="journal-template-form" @submit.prevent="save">
-        <h2 class="text-lg font-semibold">
-          {{ mode === 'edit' ? t('journalTemplatesEditTitle') : t('journalTemplatesNewTitle') }}
-        </h2>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label class="text-sm font-medium" for="template-name">{{ t('journalTemplatesName') }}</label>
             <input
               id="template-name"
               v-model="form.name"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field mt-1 px-3 py-2"
               type="text"
               autocomplete="off"
               data-testid="journal-template-name"
@@ -408,8 +405,8 @@ watch(
           </label>
         </div>
 
-        <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-sm" data-testid="journal-template-lines">
+        <div class="ui-card mt-6 overflow-x-auto min-w-0">
+          <table class="ui-table" data-testid="journal-template-lines">
             <thead class="bg-muted/40">
               <tr>
                 <th class="px-3 py-2 text-left font-medium">{{ t('journalTemplatesAccount') }}</th>
@@ -422,10 +419,10 @@ watch(
             </thead>
             <tbody>
               <tr v-for="(line, index) in form.lines" :key="line.key" class="border-t border-border">
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <select
                     v-model.number="line.accountId"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                    class="ui-field px-2 py-1"
                     :data-testid="`journal-template-account-${index}`"
                   >
                     <option :value="0">{{ t('journalTemplatesSelectAccount') }}</option>
@@ -434,54 +431,54 @@ watch(
                     </option>
                   </select>
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <input
                     v-model="line.debit"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    class="ui-field px-2 py-1 text-right font-mono"
                     type="text"
                     inputmode="decimal"
                     placeholder="0.00"
                     :data-testid="`journal-template-debit-${index}`"
                   />
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <input
                     v-model="line.credit"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
+                    class="ui-field px-2 py-1 text-right font-mono"
                     type="text"
                     inputmode="decimal"
                     placeholder="0.00"
                     :data-testid="`journal-template-credit-${index}`"
                   />
                 </td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2 wrap-anywhere">
                   <input
                     v-model="line.memo"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                    class="ui-field px-2 py-1"
                     type="text"
                     :data-testid="`journal-template-memo-${index}`"
                   />
                 </td>
-                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2">
+                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2 wrap-anywhere">
                   <div class="grid gap-1">
-                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
+                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
                       <option :value="null">{{ t('documentLineNone') }}</option>
                       <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
-                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
+                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
                       <option :value="null">{{ t('documentLineNone') }}</option>
                       <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
-                    <select v-model.number="line.fundId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`journal-template-fund-${index}`">
+                    <select v-model.number="line.fundId" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-fund-${index}`">
                       <option :value="null">{{ t('documentLineNone') }}</option>
                       <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
                   </div>
                 </td>
-                <td class="px-3 py-2 text-right">
+                <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                   <button
                     type="button"
-                    class="rounded-md border border-border px-2 py-1 text-xs disabled:opacity-50"
+                    class="ui-button ui-button-outline ui-button-sm text-xs"
                     :disabled="form.lines.length <= 2"
                     :data-testid="`journal-template-remove-${index}`"
                     @click="removeLine(index)"
@@ -493,14 +490,14 @@ watch(
             </tbody>
             <tfoot class="border-t border-border bg-muted/30">
               <tr>
-                <td class="px-3 py-2 font-medium">{{ t('journalTemplatesTotals') }}</td>
-                <td class="px-3 py-2 text-right font-mono" data-testid="template-total-debits">
+                <td class="px-3 py-2 font-medium wrap-anywhere">{{ t('journalTemplatesTotals') }}</td>
+                <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="template-total-debits">
                   {{ money(totalDebits) }}
                 </td>
-                <td class="px-3 py-2 text-right font-mono" data-testid="template-total-credits">
+                <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="template-total-credits">
                   {{ money(totalCredits) }}
                 </td>
-                <td class="px-3 py-2 text-sm text-muted-foreground" data-testid="template-balance">
+                <td class="px-3 py-2 text-sm text-muted-foreground wrap-anywhere" data-testid="template-balance">
                   {{
                     difference === 0 && totalDebits > 0
                       ? t('journalTemplatesBalanced')
@@ -518,7 +515,7 @@ watch(
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+            class="ui-button ui-button-outline h-9"
             data-testid="journal-template-add-line"
             @click="addLine"
           >
@@ -527,7 +524,7 @@ watch(
           <div class="flex gap-2">
             <button
               type="button"
-              class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+              class="ui-button ui-button-outline h-9"
               data-testid="journal-template-cancel"
               @click="cancelForm"
             >
@@ -535,7 +532,7 @@ watch(
             </button>
             <button
               type="submit"
-              class="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              class="ui-button ui-button-primary h-9"
               data-testid="journal-template-save"
               :disabled="busy"
             >
@@ -555,8 +552,8 @@ watch(
       >
         {{ t('journalTemplatesEmpty') }}
       </p>
-      <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="journal-templates-table">
+      <div v-else class="ui-card mt-6 overflow-x-auto bg-card min-w-0">
+        <table class="ui-table min-w-[31rem]" data-testid="journal-templates-table">
           <thead class="border-b border-border bg-muted/40">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('journalTemplatesName') }}</th>
@@ -573,18 +570,18 @@ watch(
               class="border-t border-border"
               data-testid="journal-template-row"
             >
-              <td class="px-3 py-2 font-medium">
+              <td class="px-3 py-2 font-medium wrap-anywhere">
                 <button type="button" class="underline" @click="openEdit(template)">
                   {{ template.name }}
                 </button>
               </td>
-              <td class="px-3 py-2 text-right font-mono">{{ template.line_count }}</td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ template.line_count }}</td>
+              <td class="px-3 py-2 wrap-anywhere">
                 <span class="rounded-full bg-muted px-2 py-0.5 text-xs">
                   {{ template.is_active ? t('listsActive') : t('listsInactive') }}
                 </span>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 wrap-anywhere">
                 <input
                   v-model="draftDate"
                   class="rounded-md border border-border bg-card px-2 py-1"
@@ -592,11 +589,11 @@ watch(
                   :data-testid="`journal-template-draft-date-${template.id}`"
                 />
               </td>
-              <td class="px-3 py-2 text-right">
+              <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                 <div class="flex justify-end gap-2">
                   <button
                     type="button"
-                    class="rounded-md border border-border px-2 py-1 text-xs disabled:opacity-60"
+                    class="ui-button ui-button-outline ui-button-sm text-xs"
                     :disabled="busy || !template.is_active"
                     :data-testid="`journal-template-create-draft-${template.id}`"
                     @click="createDraft(template)"
@@ -605,7 +602,7 @@ watch(
                   </button>
                   <button
                     type="button"
-                    class="rounded-md border border-border px-2 py-1 text-xs"
+                    class="ui-button ui-button-outline ui-button-sm text-xs"
                     :data-testid="`journal-template-delete-${template.id}`"
                     @click="remove(template)"
                   >
@@ -619,9 +616,9 @@ watch(
       </div>
 
       <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="journal-template-pagination">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listPage <= 1 || loading" data-testid="journal-template-previous" @click="changeTemplatePage(listMeta.page - 1)">{{ t('journalTemplatesPrevious') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listPage <= 1 || loading" data-testid="journal-template-previous" @click="changeTemplatePage(listMeta.page - 1)">{{ t('journalTemplatesPrevious') }}</button>
         <span class="text-muted-foreground">{{ t('journalTemplatesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="journal-template-next" @click="changeTemplatePage(listMeta.page + 1)">{{ t('journalTemplatesNext') }}</button>
+        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="journal-template-next" @click="changeTemplatePage(listMeta.page + 1)">{{ t('journalTemplatesNext') }}</button>
       </div>
     </template>
   </AppShell>

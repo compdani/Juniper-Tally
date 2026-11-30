@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -266,7 +267,7 @@ describe('nonprofit views', () => {
     await router.push('/acme/donations/create')
     await flushPromises()
     await wrapper.get('[data-testid="donation-amount"]').setValue('150.00')
-    await wrapper.get('[data-testid="donation-deposit-account"]').setValue('1')
+    await selectCombo(wrapper.get('[data-testid="donation-deposit-account"]'), '1')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
@@ -331,7 +332,7 @@ describe('nonprofit views', () => {
     const { wrapper } = await mountView(MembersView, { api: fake.api, locks: makeLocks().locks }, '/acme/members/1/edit')
     const select = wrapper.get('[data-testid="member-contact"]')
     expect(select.attributes('disabled')).toBeUndefined()
-    await select.setValue('6')
+    await selectCombo(select, '6')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 

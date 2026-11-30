@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { documentStatusLabel } from '@/format'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -9,7 +19,6 @@ import {
   parseDecimalToCents,
 } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
-import NewContactField from '@/components/NewContactField.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -81,9 +90,9 @@ const refundMethodID = ref<number | null>(null)
 const refundReference = ref('')
 const refundError = ref('')
 
-const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm'
-const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
-const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
+const field = 'ui-field px-3 py-2 text-sm'
+const button = 'ui-button ui-button-outline'
+const primary = 'ui-button ui-button-primary'
 
 const visibleRows = computed(() => rows.value)
 
@@ -447,22 +456,28 @@ async function submitRefund(): Promise<void> {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <RouterLink v-if="!listing" :to="{ name: 'receipts', params }" class="text-sm text-primary hover:underline">
-          Receipts
-        </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ listing ? 'Receipts' : editing ? 'Edit receipt' : form ? 'Receive payment' : receipt?.receipt_no || 'Receipt' }}
-        </h1>
-      </div>
-      <RouterLink v-if="listing" :to="{ name: 'receipts-create', params }" :class="primary">Receive payment</RouterLink>
+    <RouterLink v-if="!listing" :to="{ name: 'receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> Receipts
+    </RouterLink>
+    <UiPageHeader :title="listing ? 'Receipts' : editing ? 'Edit receipt' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, receipt.receipt_date].filter(Boolean).join(' · ') : undefined">
+      <RouterLink v-if="listing" :to="{ name: 'receipts-create', params }" :class="primary"><UiIcon name="plus" /> New receipt</RouterLink>
       <DocumentPrintButton :company="slug" :path="`receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <button v-if="receipt && !form && receipt.status !== 'voided' && !receipt.credit_memo_id && !receipt.refunded_receipt_id"
         type="button" :class="button" @click="router.push({ name: 'receipts-edit', params: { ...params, id: receipt.id } })">
         Edit
       </button>
-    </div>
+      <div v-if="receipt && !form" class="flex flex-wrap items-center gap-2">
+        <button v-if="!receipt.credit_memo_id && !receipt.refunded_receipt_id && (receipt.unapplied_cents ?? 0) > 0 && receipt.status === 'posted'"
+          type="button" data-testid="refund-receipt" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+        <UiRowActions label="Actions" text="Actions" testid="receipt-actions-menu">
+          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+          <button v-if="receipt.status === 'posted'" type="button" class="ui-menu-item" :disabled="busy"
+          @click="confirming = 'void'">Void</button>
+          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy"
+          @click="confirming = 'delete'">Delete draft</button>
+        </UiRowActions>
+      </div>
+    </UiPageHeader>
     <Notice kind="error" class="mt-4" :message="error" />
     <Notice kind="status" class="mt-4" :message="notice" />
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading receipts…</p>
@@ -472,36 +487,35 @@ async function submitRefund(): Promise<void> {
         <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm" @change="applyReceiptSearch">
         <button type="button" :class="button" @click="applyReceiptSearch">Search</button>
       </div>
-      <div v-if="visibleRows.length" class="overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted"><tr>
-            <th class="p-3">Date</th><th class="p-3">Receipt #</th><th class="p-3">Customer</th>
-            <th class="p-3">Deposited to</th><th class="p-3 text-right">Amount</th><th class="p-3">Method</th><th class="p-3">Status</th>
+      <div v-if="visibleRows.length" class="ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table">
+          <thead role="rowgroup" class="bg-muted"><tr role="row">
+            <th role="columnheader" class="p-3">Date</th><th role="columnheader" class="p-3 whitespace-nowrap">Receipt #</th><th role="columnheader" class="p-3">Customer</th>
+            <th role="columnheader" class="p-3">Deposited to</th><th role="columnheader" class="p-3 text-right">Amount</th><th role="columnheader" class="p-3">Method</th><th role="columnheader" class="p-3">Status</th>
           </tr></thead>
-          <tbody>
-            <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
-              <td class="p-3">{{ row.receipt_date }}</td>
-              <td class="p-3 font-mono">
-                <RouterLink class="text-primary hover:underline" :to="{ name: 'receipts-show', params: { ...params, id: row.id } }">
+          <tbody role="rowgroup">
+            <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border">
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.receipt_date }}</td>
+              <td role="cell" data-card="title" class="p-3 font-mono">
+                <RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'receipts-show', params: { ...params, id: row.id } }">
                   {{ row.receipt_no }}
                 </RouterLink>
               </td>
-              <td class="p-3">{{ row.contact_name }}</td>
-              <td class="p-3">{{ row.deposit_account_name }}</td>
-              <td class="p-3 text-right tabular-nums">{{ formatCents(row.amount_cents) }}</td>
-              <td class="p-3">{{ row.payment_method || paymentMethodName(row.payment_method_id) }}</td>
-              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
+              <td role="cell" data-card="detail" class="p-3">{{ row.contact_name }}</td>
+              <td role="cell" data-card="detail" class="p-3">{{ row.deposit_account_name }}</td>
+              <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.amount_cents) }}</td>
+              <td role="cell" data-card="secondary" class="p-3">{{ row.payment_method || paymentMethodName(row.payment_method_id) }}</td>
+              <td role="cell" data-card="badge" class="p-3 capitalize"><UiBadge :tone="row.status === 'draft' ? 'warning' : row.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-else class="text-sm text-muted-foreground">No receipts found.</p>
+      <p v-else class="ui-card px-4 py-8 text-center text-sm text-muted-foreground">No receipts yet.</p>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
-        <button type="button" :class="button" :disabled="listMeta.page <= 1 || busy" @click="changeReceiptPage(listMeta.page - 1)">Previous</button>
-        <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
-        <button type="button" :class="button" :disabled="listMeta.page >= listMeta.total_pages || busy" @click="changeReceiptPage(listMeta.page + 1)">Next</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="busy"
+        @change="changeReceiptPage"
+      />
     </section>
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="receipt-form" @submit.prevent="save(false)">
@@ -509,12 +523,10 @@ async function submitRefund(): Promise<void> {
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="space-y-1 text-sm">Customer
-            <select v-model="customer" data-testid="receipt-contact" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer">
-              <option :value="null">Select a customer</option>
-              <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
-            </select>
+            <UiContactCombo v-model="customer" data-testid="receipt-contact" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer"
+              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="receipt-new-customer" create-label="customer" placeholder="Search or type to add new…"
+            />
           </label>
-          <NewContactField v-model="newCustomerName" :selected="customer" label="Or create a new customer" testid="receipt-new-customer" placeholder="Type a new customer name" />
           <label class="space-y-1 text-sm">Receipt #
             <input v-model="number" maxlength="40" :class="field">
           </label>
@@ -525,13 +537,13 @@ async function submitRefund(): Promise<void> {
             <input v-model="amount" data-testid="receipt-amount" inputmode="decimal" required :class="field" @input="onAmountInput">
           </label>
           <label class="space-y-1 text-sm">Deposit to
-            <select v-model.number="deposit" data-testid="receipt-account" required :class="field">
-              <option :value="null" disabled>Select an account</option>
-              <option v-if="receipt && !options.deposit_accounts.some(row => row.id === receipt?.deposit_to_account_id)" :value="receipt.deposit_to_account_id">
-                {{ receipt.deposit_account_name || 'Saved deposit account' }}
-              </option>
-              <option v-for="row in options.deposit_accounts" :key="row.id" :value="row.id">{{ row.code }} · {{ row.name }}</option>
-            </select>
+            <UiAccountCombo v-model="deposit" data-testid="receipt-account" required :class="field" placeholder="Search accounts…"
+              :options="comboOptions(options.deposit_accounts, (row) => ({ value: row.id, label: `${row.code} · ${row.name}` }), { value: null, label: 'Select an account', disabled: true }).concat(
+                receipt && !options.deposit_accounts.some((row) => row.id === receipt?.deposit_to_account_id)
+                  ? [{ value: receipt.deposit_to_account_id, label: receipt.deposit_account_name || 'Saved deposit account' }]
+                  : [],
+              )"
+            />
           </label>
           <label class="space-y-1 text-sm">Payment method
             <select v-model.number="method" data-testid="receipt-method" :class="field">
@@ -549,8 +561,8 @@ async function submitRefund(): Promise<void> {
 
         <div v-if="applyRows.length">
           <h2 class="mb-2 font-semibold">Apply to invoices</h2>
-          <div class="overflow-x-auto rounded-lg border border-border">
-            <table class="w-full text-left text-sm">
+          <div class="ui-card overflow-x-auto">
+            <table class="ui-table">
               <thead class="bg-muted"><tr>
                 <th class="p-3">Invoice</th><th class="p-3">Due</th>
                 <th class="p-3 text-right">Open balance</th><th class="p-3 text-right">Apply</th>
@@ -558,8 +570,8 @@ async function submitRefund(): Promise<void> {
               <tbody>
                 <tr v-for="row in applyRows" :key="row.invoice_id" class="border-t border-border">
                   <td class="p-3 font-mono">{{ row.invoice_no }}</td>
-                  <td class="p-3">{{ row.due_date }}</td>
-                  <td class="p-3 text-right tabular-nums">{{ formatCents(row.balance) }}</td>
+                  <td class="p-3 whitespace-nowrap">{{ row.due_date }}</td>
+                  <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.balance) }}</td>
                   <td class="p-3 text-right">
                     <input v-model="row.apply" data-testid="apply-input" inputmode="decimal" :class="field" class="text-right">
                   </td>
@@ -567,10 +579,10 @@ async function submitRefund(): Promise<void> {
               </tbody>
               <tfoot class="bg-muted">
                 <tr><td colspan="3" class="p-3 text-right font-medium">Total applied</td>
-                  <td class="p-3 text-right tabular-nums">{{ formatCents(appliedCents) }}</td></tr>
+                  <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(appliedCents) }}</td></tr>
                 <tr v-if="unappliedCents > 0" class="text-amber-700">
                   <td colspan="3" class="p-3 text-right font-medium">Unapplied — customer credit</td>
-                  <td class="p-3 text-right tabular-nums">{{ formatCents(unappliedCents) }}</td>
+                  <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(unappliedCents) }}</td>
                 </tr>
               </tfoot>
             </table>
@@ -612,8 +624,8 @@ async function submitRefund(): Promise<void> {
 
       <div v-if="receipt.applications.length">
         <h2 class="mb-2 font-semibold">Applied to</h2>
-        <div class="overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-left text-sm">
+        <div class="ui-card overflow-x-auto">
+          <table class="ui-table">
             <thead class="bg-muted"><tr><th class="p-3">Invoice</th><th class="p-3 text-right">Amount applied</th></tr></thead>
             <tbody>
               <tr v-for="application in receipt.applications" :key="application.invoice_id" class="border-t border-border">
@@ -623,7 +635,7 @@ async function submitRefund(): Promise<void> {
                     {{ application.invoice_no || application.invoice_id }}
                   </RouterLink>
                 </td>
-                <td class="p-3 text-right tabular-nums">{{ formatCents(application.amount_cents) }}</td>
+                <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(application.amount_cents) }}</td>
               </tr>
             </tbody>
           </table>
@@ -635,66 +647,60 @@ async function submitRefund(): Promise<void> {
         <p class="text-muted-foreground">Refunded {{ formatCents(receipt.refunded_cents ?? 0) }} of {{ formatCents((receipt.amount_cents ?? 0) - (receipt.applications?.reduce((sum, a) => sum + a.amount_cents, 0) ?? 0)) }} unapplied.</p>
         <ul class="mt-2 space-y-1">
           <li v-for="refund in receipt.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between">
-            <span>{{ refund.kind === 'cheque' ? 'Cheque' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
+            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
             <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
           </li>
         </ul>
       </div>
 
-      <div class="flex flex-wrap gap-2">
-        <button v-if="!receipt.credit_memo_id && !receipt.refunded_receipt_id && (receipt.unapplied_cents ?? 0) > 0 && receipt.status === 'posted'"
-          type="button" data-testid="refund-receipt" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
-        <button v-if="receipt.status === 'draft'" type="button" :class="button" :disabled="busy" @click="act('post')">Post</button>
-        <button v-if="receipt.status === 'posted'" type="button" :class="button" :disabled="busy"
-          @click="confirming = 'void'">Void</button>
-        <button v-if="receipt.status === 'draft'" type="button" :class="button" :disabled="busy"
-          @click="confirming = 'delete'">Delete draft</button>
-      </div>
 
-      <form v-if="refunding && options" data-testid="refund-form" class="space-y-3 rounded-lg border border-border p-4" @submit.prevent="submitRefund">
-        <h2 class="font-semibold">Refund to client</h2>
-        <p v-if="receipt.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">
-          This payment came through Stripe. Issue the refund in your Stripe Dashboard as well as recording it here.
-        </p>
-        <Notice v-if="refundError" kind="error" :message="refundError" />
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label class="text-sm">Method
-            <select v-model="refundMethod" :class="field">
-              <option value="card">Card</option>
-              <option value="cheque">Cheque</option>
-            </select>
-          </label>
-          <label class="text-sm">Amount
-            <input v-model="refundAmount" inputmode="decimal" required :class="field">
-          </label>
-          <label class="text-sm">Date
-            <input v-model="refundDate" type="date" required :class="field">
-          </label>
-          <label v-if="refundMethod === 'card'" class="text-sm">Refund from
-            <select v-model.number="refundDeposit" required :class="field">
-              <option v-for="account in refundDepositAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select>
-          </label>
-          <label v-if="refundMethod === 'cheque'" class="text-sm">Bank account
-            <select v-model.number="refundBank" required :class="field">
-              <option v-for="account in refundBankAccounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">Payment method
-            <select v-model.number="refundMethodID" :class="field">
-              <option :value="null">None</option>
-              <option v-for="row in options.payment_methods" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">Reference
-            <input v-model="refundReference" :class="field">
-          </label>
-        </div>
-        <div class="flex gap-2">
-          <button type="submit" :class="primary" :disabled="busy">Record refund</button>
-          <button type="button" :class="button" @click="refunding = false">Cancel</button>
-        </div>
-      </form>
+
+      <UiModal v-if="refunding && options" :open="true" label="Refund to client" class="max-w-xl" @close="refunding = false">
+        <form data-testid="refund-form" class="space-y-4 p-5 sm:p-6" @submit.prevent="submitRefund">
+          <h2 class="font-semibold">Refund to client</h2>
+          <p v-if="receipt.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">
+            This payment came through Stripe. Issue the refund in your Stripe Dashboard as well as recording it here.
+          </p>
+          <Notice v-if="refundError" kind="error" :message="refundError" />
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label class="text-sm">Method
+              <select v-model="refundMethod" :class="field">
+                <option value="card">Card</option>
+                <option value="cheque">Check</option>
+              </select>
+            </label>
+            <label class="text-sm">Amount
+              <input v-model="refundAmount" inputmode="decimal" required :class="field">
+            </label>
+            <label class="text-sm">Date
+              <input v-model="refundDate" type="date" required :class="field">
+            </label>
+            <label v-if="refundMethod === 'card'" class="text-sm">Refund from
+              <UiAccountCombo v-model="refundDeposit" required :class="field"
+                :options="comboOptions(refundDepositAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }))" placeholder="Search accounts…"
+              />
+            </label>
+            <label v-if="refundMethod === 'cheque'" class="text-sm">Bank account
+              <UiAccountCombo v-model="refundBank" required :class="field"
+                :options="comboOptions(refundBankAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }))" placeholder="Search accounts…"
+              />
+            </label>
+            <label class="text-sm">Payment method
+              <select v-model.number="refundMethodID" :class="field">
+                <option :value="null">None</option>
+                <option v-for="row in options.payment_methods" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+            <label class="text-sm">Reference
+              <input v-model="refundReference" :class="field">
+            </label>
+          </div>
+          <div class="flex gap-2">
+            <button type="submit" :class="primary" :disabled="busy">Record refund</button>
+            <button type="button" :class="button" @click="refunding = false">Cancel</button>
+          </div>
+        </form>
+      </UiModal>
 
       <div v-if="confirming" class="space-y-3 rounded-lg border border-border p-4 text-sm">
         <p>{{ confirming === 'void' ? 'Void this receipt and unapply it from invoices?' : 'Delete this draft receipt?' }}</p>

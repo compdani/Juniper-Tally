@@ -84,7 +84,7 @@ describe('ItemHistoryView', () => {
     expect(wrapper.text()).toContain('7.25/unit')
     const table = wrapper.get('[data-testid="item-history-table"]')
     expect(table.text()).toContain('2026-02-01')
-    expect(table.text()).toContain('StockAdjustment #9')
+    expect(table.text()).toContain('Stock adjustment #9')
     expect(table.text()).toContain('Reversal')
     expect(table.text()).toContain('Void of adjustment ADJ-9')
     await wrapper.findAll('button').find((button) => button.text() === 'Next')?.trigger('click')

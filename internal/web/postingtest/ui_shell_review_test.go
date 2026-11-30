@@ -43,7 +43,7 @@ func TestNavigationMatchesLaravelCatalog(t *testing.T) {
 	if err := e.app.Save(e.company); err != nil {
 		t.Fatal(err)
 	}
-	type item struct{ Key, Label, Icon string }
+	type item struct{ Key, Label, Icon, Path string }
 	type navigation struct {
 		Groups []struct {
 			Key   string
@@ -58,6 +58,9 @@ func TestNavigationMatchesLaravelCatalog(t *testing.T) {
 		for _, group := range nav.Groups {
 			for _, entry := range group.Items {
 				out = append(out, group.Key+":"+entry.Label)
+				if entry.Key == "inventory.adjustments" && (entry.Icon != "adjustments-horizontal" || entry.Path != "/parity-co/inventory/adjustments") {
+					t.Errorf("adjustments navigation = %+v", entry)
+				}
 				if entry.Icon == "" {
 					t.Errorf("%s has no icon", entry.Key)
 				}
@@ -71,7 +74,7 @@ func TestNavigationMatchesLaravelCatalog(t *testing.T) {
 		"customers:Customers", "customers:Members", "customers:Estimates", "customers:Sales orders", "customers:Invoices", "customers:Invoice templates",
 		"customers:Sales receipts", "customers:Credit memos", "customers:Recurring", "customers:Receipts",
 		"vendors:Vendors", "vendors:Purchase orders", "vendors:Bills", "vendors:Vendor credits", "vendors:Bill payments", "vendors:Expenses", "vendors:Recurring",
-		"inventory:Stock on hand", "employees:Employees", "employees:Reimbursements",
+		"inventory:Stock on hand", "inventory:Adjustments", "employees:Employees", "employees:Reimbursements",
 		"payroll:Overview", "payroll:Employee setup", "payroll:Staff calendar", "payroll:Pay runs", "payroll:Payroll register",
 		"accounting:Chart of Accounts", "accounting:Journal", "accounting:Journal templates", "accounting:Recurring entries", "accounting:Fixed assets", "accounting:Opening balances",
 		"reports:All Reports", "reports:Budgets", "documents:Repository", "documents:Attachment index", "inbox:Review queue",
@@ -90,7 +93,7 @@ func TestNavigationMatchesLaravelCatalog(t *testing.T) {
 	}
 	// Showing everything never shows another section.
 	_, reader := e.member(e.company, "Reader", "nav-reader@example.test", auth.RoleCustom, []string{"customers"})
-	if body := e.do(http.MethodGet, e.base("parity-co")+"/navigation?all=1", "", reader, http.StatusOK).Body.String(); strings.Contains(body, "banking.register") || !strings.Contains(body, "sales.customers") {
+	if body := e.do(http.MethodGet, e.base("parity-co")+"/navigation?all=1", "", reader, http.StatusOK).Body.String(); strings.Contains(body, "banking.register") || strings.Contains(body, "inventory.adjustments") || !strings.Contains(body, "sales.customers") {
 		t.Fatal(fmt.Sprint("customers-only menu: ", body))
 	}
 }

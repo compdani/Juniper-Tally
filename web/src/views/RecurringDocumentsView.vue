@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import UiItemCombo from '@/components/ui/UiItemCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { usableDefaultTaxCodeId, usableDefaultTaxPair } from '@/documents/taxDefaults'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -12,10 +23,7 @@ import {
   type AccountingApi,
   type AccountSummary,
 } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
-import NewContactField from '@/components/NewContactField.vue'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -59,8 +67,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
 const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
   if (route.name === 'recurring-create') return 'create'
@@ -547,6 +553,10 @@ async function loadList(): Promise<void> {
 }
 
 async function loadById(id: string): Promise<RecurringDocument> {
+  const requestedKind = route.query.type
+  if (requestedKind === 'bill' || requestedKind === 'invoice') {
+    return api.getDocument(slug.value, requestedKind, id)
+  }
   try {
     return await api.getDocument(slug.value, 'invoice', id)
   } catch (err) {
@@ -748,6 +758,7 @@ async function save(): Promise<void> {
       await router.push({
         name: 'recurring-show',
         params: { company: slug.value, id: detail.value.id },
+        query: { type: detail.value.document_type },
       })
     } else {
       const created = await api.createDocument(slug.value, kind.value, buildPayload())
@@ -755,6 +766,7 @@ async function save(): Promise<void> {
       await router.push({
         name: 'recurring-show',
         params: { company: slug.value, id: created.id },
+        query: { type: created.document_type },
       })
     }
   } catch (err) {
@@ -842,10 +854,6 @@ async function remove(record: RecurringDocument): Promise<void> {
   }
 }
 
-async function openShow(record: RecurringDocument): Promise<void> {
-  await router.push({ name: 'recurring-show', params: { company: slug.value, id: record.id } })
-}
-
 async function openCreate(type: RecurringDocumentKind): Promise<void> {
   await router.push({
     name: 'recurring-create',
@@ -855,7 +863,7 @@ async function openCreate(type: RecurringDocumentKind): Promise<void> {
 }
 
 async function openEdit(record: RecurringDocument): Promise<void> {
-  await router.push({ name: 'recurring-edit', params: { company: slug.value, id: record.id } })
+  await router.push({ name: 'recurring-edit', params: { company: slug.value, id: record.id }, query: { type: record.document_type } })
 }
 
 async function cancel(): Promise<void> {
@@ -940,14 +948,8 @@ watch(
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('recurringDocumentsTitle') }}</h1>
-        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
-          {{ t('recurringDocumentsIntro') }}
-        </p>
-      </div>
+    <RouterLink v-if="mode !== 'list'" :to="{ name: 'recurring', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('recurringDocumentsTitle') }}</RouterLink>
+    <UiPageHeader :title="mode === 'list' ? t('recurringDocumentsTitle') : mode === 'create' ? (kind === 'bill' ? t('recurringDocumentsNewBillTitle') : t('recurringDocumentsNewInvoiceTitle')) : mode === 'edit' ? t('recurringDocumentsEditTitle') : detail?.name || t('recurringDocumentsTitle')" :description="mode === 'list' ? t('recurringDocumentsIntro') : mode === 'show' && detail ? `${t(detail.document_type === 'invoice' ? 'recurringDocumentsShowInvoice' : 'recurringDocumentsShowBill')} · ${contactLabel(detail)}` : undefined">
       <div v-if="mode === 'list'" class="flex flex-wrap gap-2">
         <button
           type="button"
@@ -955,18 +957,69 @@ watch(
           data-testid="new-recurring-invoice"
           @click="openCreate('invoice')"
         >
-          {{ t('recurringDocumentsNewInvoice') }}
+          <UiIcon name="plus" /> {{ t('recurringDocumentsNewInvoice') }}
         </button>
         <button
           type="button"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+          class="ui-button ui-button-primary"
           data-testid="new-recurring-bill"
           @click="openCreate('bill')"
         >
-          {{ t('recurringDocumentsNewBill') }}
+          <UiIcon name="plus" /> {{ t('recurringDocumentsNewBill') }}
         </button>
       </div>
-    </div>
+      <div v-if="mode === 'show' && detail" class="flex flex-wrap gap-2">
+        <button
+            v-if="detail.is_active"
+            type="button"
+            class="ui-button ui-button-primary"
+            data-testid="recurring-document-generate"
+            :disabled="busy || lock.blocked.value"
+            @click="generateNow"
+          >
+            {{ t('recurringJournalsGenerateNow') }}
+          </button>
+        <UiRowActions label="Actions" text="Actions" testid="recurring-actions-menu">
+          <button
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-edit"
+            @click="openEdit(detail)"
+          >
+            {{ t('recurringJournalsEdit') }}
+          </button>
+          <button
+            v-if="detail.is_active"
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-pause"
+            :disabled="busy"
+            @click="setActive(false)"
+          >
+            {{ t('recurringJournalsPause') }}
+          </button>
+          <button
+            v-else-if="detail.next_run_date"
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-resume"
+            :disabled="busy"
+            @click="setActive(true)"
+          >
+            {{ t('recurringJournalsResume') }}
+          </button>
+          <button
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-delete"
+            :disabled="busy"
+            @click="remove(detail)"
+          >
+            {{ t('recurringJournalsDelete') }}
+          </button>
+        </UiRowActions>
+      </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
@@ -989,7 +1042,7 @@ watch(
         <select
           v-model="filter"
           data-testid="recurring-type-filter"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field px-3 py-2"
           @change="changeFilter"
         >
           <option value="all">{{ t('recurringDocumentsAll') }}</option>
@@ -1005,45 +1058,45 @@ watch(
       >
         {{ t('recurringDocumentsEmpty') }}
       </p>
-      <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="recurring-documents-table">
-          <thead class="border-b border-border bg-muted/40">
-            <tr>
-              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsName') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('recurringDocumentsType') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('recurringDocumentsContact') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsFrequency') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsNextRun') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsGenerated') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('recurringJournalsStatus') }}</th>
+      <div v-else class="mt-4 ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table" data-testid="recurring-documents-table">
+          <thead role="rowgroup" class="border-b border-border bg-muted/40">
+            <tr role="row">
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringJournalsName') }}</th>
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringDocumentsType') }}</th>
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringDocumentsContact') }}</th>
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringJournalsFrequency') }}</th>
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringJournalsNextRun') }}</th>
+              <th role="columnheader" class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsGenerated') }}</th>
+              <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringJournalsStatus') }}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             <tr
               v-for="record in visibleDocuments"
               :key="record.id"
               class="border-t border-border"
               data-testid="recurring-document-row"
             >
-              <td class="px-3 py-2 font-medium">
-                <button type="button" class="underline" @click="openShow(record)">
+              <td role="cell" data-card="title" class="px-3 py-2 font-medium">
+                <RouterLink :to="{ name: 'recurring-show', params: { company: slug, id: record.id }, query: { type: record.document_type } }" class="hover:underline">
                   {{ record.name || t('recurringDocumentsUntitled') }}
-                </button>
+                </RouterLink>
               </td>
-              <td class="px-3 py-2">
-                <span class="rounded-full bg-muted px-2 py-0.5 text-xs">
+              <td role="cell" data-card="detail" class="px-3 py-2">
+                <UiBadge :tone="record.document_type === 'invoice' ? 'info' : 'purple'">
                   {{
                     record.document_type === 'invoice'
                       ? t('recurringDocumentsInvoice')
                       : t('recurringDocumentsBill')
                   }}
-                </span>
+                </UiBadge>
               </td>
-              <td class="px-3 py-2">{{ contactLabel(record) }}</td>
-              <td class="px-3 py-2">{{ frequencyLabel(record.frequency) }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ record.next_run_date || '—' }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ record.occurrences_generated }}</td>
-              <td class="px-3 py-2">
+              <td role="cell" data-card="detail" class="px-3 py-2">{{ contactLabel(record) }}</td>
+              <td role="cell" data-card="detail" class="px-3 py-2">{{ frequencyLabel(record.frequency) }}</td>
+              <td role="cell" data-card="amount" class="px-3 py-2 whitespace-nowrap">{{ record.next_run_date || '—' }}</td>
+              <td role="cell" data-card="secondary" class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ record.occurrences_generated }}</td>
+              <td role="cell" data-card="badge" class="px-3 py-2">
                 <span class="rounded-full px-2 py-0.5 text-xs" :class="statusClass(record)">
                   {{ statusLabel(record) }}
                 </span>
@@ -1053,55 +1106,35 @@ watch(
         </table>
       </div>
 
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="recurring-documents-pagination">
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || loading" data-testid="recurring-documents-previous" @click="changeDocumentPage(listMeta.page - 1)">{{ t('recurringDocumentsPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('recurringDocumentsPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="recurring-documents-next" @click="changeDocumentPage(listMeta.page + 1)">{{ t('recurringDocumentsNext') }}</button>
-      </div>
+      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading" data-testid="recurring-documents-pagination" previous-testid="recurring-documents-previous" next-testid="recurring-documents-next"
+        @change="changeDocumentPage"
+      />
     </template>
 
     <section
       v-else-if="mode === 'create' || mode === 'edit'"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
+      class="mt-6 ui-card bg-card p-5"
     >
       <form data-testid="recurring-document-form" @submit.prevent="save">
-        <h2 class="text-lg font-semibold">
-          {{
-            mode === 'edit'
-              ? t('recurringDocumentsEditTitle')
-              : kind === 'bill'
-                ? t('recurringDocumentsNewBillTitle')
-                : t('recurringDocumentsNewInvoiceTitle')
-          }}
-        </h2>
 
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <label class="text-sm font-medium">
             {{ kind === 'bill' ? t('recurringDocumentsVendor') : t('recurringDocumentsCustomer') }}
-            <select
-              v-model.number="form.contactId"
+            <UiContactCombo
+              v-model="form.contactId"
               @change="applyContactDefaults"
               data-testid="recurring-contact"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-            >
-              <option :value="0">{{ t('recurringDocumentsSelectContact') }}</option>
-              <option v-for="contact in roleContacts" :key="contact.id" :value="contact.id">
-                {{ contact.display_name }}
-              </option>
-            </select>
+              class="ui-field px-3 py-2"
+              :options="comboOptions(roleContacts, (contact) => ({ value: contact.id, label: contact.display_name }), { value: 0, label: t('recurringDocumentsSelectContact') })" v-model:new-name="form.newContactName" new-name-testid="recurring-new-contact" :create-label="kind === 'bill' ? 'vendor' : 'customer'" placeholder="Search or type to add new…"
+            />
           </label>
-          <NewContactField
-            v-model="form.newContactName" :selected="form.contactId"
-            :label="kind === 'bill' ? t('newVendorName') : t('newCustomerName')"
-            testid="recurring-new-contact"
-            :placeholder="kind === 'bill' ? t('newVendorPlaceholder') : t('newCustomerPlaceholder')"
-          />
           <label class="text-sm font-medium">
             {{ t('recurringDocumentsName') }}
             <input
               v-model="form.name"
               data-testid="recurring-name"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="text"
               :placeholder="t('recurringDocumentsNamePlaceholder')"
             />
@@ -1111,7 +1144,7 @@ watch(
             <input
               v-model="form.vendorReference"
               data-testid="recurring-vendor-reference"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="text"
             />
           </label>
@@ -1120,7 +1153,7 @@ watch(
             <select
               v-model.number="form.termsId"
               data-testid="recurring-terms"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
             >
               <option :value="0">{{ t('recurringDocumentsNone') }}</option>
               <option v-for="term in terms" :key="term.id" :value="term.id">{{ term.name }}</option>
@@ -1131,7 +1164,7 @@ watch(
             <select
               v-model="form.automationMode"
               data-testid="recurring-automation-mode"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
             >
               <option v-for="option in automationOptions" :key="option" :value="option">
                 {{ automationLabel(option) }}
@@ -1146,7 +1179,7 @@ watch(
             <input
               v-model="form.memo"
               data-testid="recurring-memo"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="text"
             />
           </label>
@@ -1161,7 +1194,7 @@ watch(
             <select
               v-model="form.frequency"
               data-testid="recurring-frequency"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
             >
               <option v-for="option in frequencyOptions" :key="option" :value="option">
                 {{ frequencyLabel(option) }}
@@ -1173,7 +1206,7 @@ watch(
             <input
               v-model="form.startDate"
               data-testid="recurring-start-date"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="date"
             />
           </label>
@@ -1182,7 +1215,7 @@ watch(
             <select
               v-model="form.dayAnchor"
               data-testid="recurring-day-anchor"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
             >
               <option v-for="option in dayAnchorOptions" :key="option" :value="option">
                 {{ dayAnchorLabel(option) }}
@@ -1197,7 +1230,7 @@ watch(
             <input
               v-model.number="form.dayOfMonth"
               data-testid="recurring-day-of-month"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="number"
               min="1"
               max="31"
@@ -1211,7 +1244,7 @@ watch(
             <select
               v-model="form.endType"
               data-testid="recurring-end-type"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
             >
               <option v-for="option in endTypeOptions" :key="option" :value="option">
                 {{ endTypeLabel(option) }}
@@ -1223,7 +1256,7 @@ watch(
             <input
               v-model="form.endDate"
               data-testid="recurring-end-date"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="date"
             />
           </label>
@@ -1232,7 +1265,7 @@ watch(
             <input
               v-model.number="form.maxOccurrences"
               data-testid="recurring-max-occurrences"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field px-3 py-2"
               type="number"
               min="1"
             />
@@ -1242,8 +1275,8 @@ watch(
         <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {{ t('recurringDocumentsLineItems') }}
         </h3>
-        <div class="mt-3 overflow-x-auto rounded-lg border border-border">
-          <table class="w-full text-sm" data-testid="recurring-document-lines">
+        <div class="mt-3 ui-card overflow-x-auto">
+          <table class="ui-table" data-testid="recurring-document-lines">
             <thead class="bg-muted/40">
               <tr>
                 <th class="px-2 py-2 text-left font-medium">{{ t('recurringDocumentsItem') }}</th>
@@ -1267,38 +1300,30 @@ watch(
                 data-testid="recurring-document-line"
               >
                 <td class="px-2 py-2">
-                  <select
-                    v-model.number="line.itemId"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                  <UiItemCombo
+                    v-model="line.itemId"
+                    class="ui-field px-2 py-1"
                     :data-testid="`recurring-line-item-${index}`"
                     @change="applyItem(index)"
-                  >
-                    <option :value="0">{{ t('recurringDocumentsSelectItem') }}</option>
-                    <option v-for="item in items" :key="item.id" :value="item.id">
-                      {{ itemLabel(item.id) }}
-                    </option>
-                  </select>
+                    :options="comboOptions(items, (item) => ({ value: item.id, label: itemLabel(item.id) }), { value: 0, label: t('recurringDocumentsSelectItem') })" placeholder="Search items…"
+                  />
                 </td>
                 <td class="px-2 py-2">
                   <input
                     v-model="line.description"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                    class="ui-field px-2 py-1"
                     type="text"
                     :data-testid="`recurring-line-description-${index}`"
                   />
                 </td>
                 <td class="px-2 py-2">
-                  <select
-                    v-model.number="line.accountId"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                  <UiAccountCombo
+                    v-model="line.accountId"
+                    class="ui-field px-2 py-1"
                     :data-testid="`recurring-line-account-${index}`"
                     @change="applyAccount(index)"
-                  >
-                    <option :value="0">{{ t('recurringDocumentsSelectAccount') }}</option>
-                    <option v-for="account in accountOptions" :key="account.id" :value="account.id">
-                      {{ account.code }} — {{ account.name }}
-                    </option>
-                  </select>
+                    :options="comboOptions(accountOptions, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: 0, label: t('recurringDocumentsSelectAccount') })" placeholder="Search accounts…"
+                  />
                 </td>
                 <td class="px-2 py-2">
                   <input
@@ -1319,30 +1344,22 @@ watch(
                   />
                 </td>
                 <td class="px-2 py-2">
-                  <select
-                    v-model.number="line.taxCodeId"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                  <UiCombo
+                    v-model="line.taxCodeId"
+                    class="ui-field px-2 py-1"
                     :data-testid="`recurring-line-tax-${index}`"
-                  >
-                    <option :value="0">{{ t('recurringDocumentsSelectTax') }}</option>
-                    <option v-for="code in taxOptions" :key="code.id" :value="code.id">
-                      {{ taxLabel(code.id) }}
-                    </option>
-                  </select>
+                    :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
+                  />
                 </td>
                 <td class="px-2 py-2">
-                  <select
-                    v-model.number="line.secondaryTaxCodeId"
-                    class="w-full rounded-md border border-border bg-card px-2 py-1"
+                  <UiCombo
+                    v-model="line.secondaryTaxCodeId"
+                    class="ui-field px-2 py-1"
                     :data-testid="`recurring-line-secondary-tax-${index}`"
-                  >
-                    <option :value="0">{{ t('recurringDocumentsSelectTax') }}</option>
-                    <option v-for="code in taxOptions" :key="code.id" :value="code.id">
-                      {{ taxLabel(code.id) }}
-                    </option>
-                  </select>
+                    :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
+                  />
                 </td>
-                <td class="px-2 py-2 text-right font-mono" :data-testid="`recurring-line-total-${index}`">
+                <td class="px-2 py-2 whitespace-nowrap text-right font-mono" :data-testid="`recurring-line-total-${index}`">
                   {{ formatCents(lineSubtotal(line) + lineTax(line)) }}
                 </td>
                 <td class="px-2 py-2 text-right">
@@ -1363,7 +1380,7 @@ watch(
                 <td colspan="7" class="px-2 py-2 text-right font-medium">
                   {{ t('recurringDocumentsSubtotal') }}
                 </td>
-                <td class="px-2 py-2 text-right font-mono" data-testid="recurring-document-subtotal">
+                <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-subtotal">
                   {{ formatCents(totals.subtotal) }}
                 </td>
                 <td></td>
@@ -1372,7 +1389,7 @@ watch(
                 <td colspan="7" class="px-2 py-2 text-right font-medium">
                   {{ t('recurringDocumentsTax') }}
                 </td>
-                <td class="px-2 py-2 text-right font-mono" data-testid="recurring-document-tax">
+                <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-tax">
                   {{ formatCents(totals.tax) }}
                 </td>
                 <td></td>
@@ -1381,7 +1398,7 @@ watch(
                 <td colspan="7" class="px-2 py-2 text-right">
                   {{ t('recurringDocumentsTotal') }}
                 </td>
-                <td class="px-2 py-2 text-right font-mono" data-testid="recurring-document-total">
+                <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-total">
                   {{ formatCents(totals.total) }}
                 </td>
                 <td></td>
@@ -1422,71 +1439,6 @@ watch(
     </section>
 
     <section v-else-if="mode === 'show' && detail" class="mt-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="text-xl font-semibold">
-            {{ detail.name || t('recurringDocumentsUntitled') }}
-          </h2>
-          <p class="mt-1 text-sm text-muted-foreground">
-            {{
-              detail.document_type === 'invoice'
-                ? t('recurringDocumentsShowInvoice')
-                : t('recurringDocumentsShowBill')
-            }}
-            — {{ contactLabel(detail) }}
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
-            data-testid="recurring-document-edit"
-            @click="openEdit(detail)"
-          >
-            {{ t('recurringJournalsEdit') }}
-          </button>
-          <button
-            v-if="detail.is_active"
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
-            data-testid="recurring-document-generate"
-            :disabled="busy || lock.blocked.value"
-            @click="generateNow"
-          >
-            {{ t('recurringJournalsGenerateNow') }}
-          </button>
-          <button
-            v-if="detail.is_active"
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
-            data-testid="recurring-document-pause"
-            :disabled="busy"
-            @click="setActive(false)"
-          >
-            {{ t('recurringJournalsPause') }}
-          </button>
-          <button
-            v-else-if="detail.next_run_date"
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
-            data-testid="recurring-document-resume"
-            :disabled="busy"
-            @click="setActive(true)"
-          >
-            {{ t('recurringJournalsResume') }}
-          </button>
-          <button
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-destructive px-3 text-sm text-destructive"
-            data-testid="recurring-document-delete"
-            :disabled="busy"
-            @click="remove(detail)"
-          >
-            {{ t('recurringJournalsDelete') }}
-          </button>
-        </div>
-      </div>
-
       <p
         v-if="detail.paused_reason"
         class="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
@@ -1517,8 +1469,8 @@ watch(
       <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         {{ t('recurringDocumentsLineItems') }}
       </h3>
-      <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-sm" data-testid="recurring-document-detail-lines">
+      <div class="mt-3 ui-card overflow-x-auto">
+        <table class="ui-table" data-testid="recurring-document-detail-lines">
           <thead class="border-b border-border bg-muted/40">
             <tr>
               <th class="px-3 py-2 text-left font-medium">
@@ -1536,8 +1488,8 @@ watch(
             <tr v-for="(line, index) in detail.lines" :key="index" class="border-t border-border">
               <td class="px-3 py-2">{{ line.description }}</td>
               <td class="px-3 py-2">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-3 py-2 text-right font-mono">{{ line.quantity }}</td>
-              <td class="px-3 py-2 text-right font-mono">
+              <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ line.quantity }}</td>
+              <td class="px-3 py-2 whitespace-nowrap text-right font-mono">
                 {{ formatCents(line.unit_price_cents) }}
               </td>
               <td class="px-3 py-2">
@@ -1551,8 +1503,8 @@ watch(
       <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         {{ t('recurringDocumentsGeneratedTitle') }}
       </h3>
-      <div class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-sm" data-testid="recurring-document-generated">
+      <div class="mt-3 ui-card overflow-x-auto">
+        <table class="ui-table" data-testid="recurring-document-generated">
           <thead class="border-b border-border bg-muted/40">
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedDate') }}</th>
@@ -1577,7 +1529,7 @@ watch(
                 </RouterLink>
                 <span v-else>{{ document.document_no }}</span>
               </td>
-              <td class="px-3 py-2 text-right font-mono">
+              <td class="px-3 py-2 whitespace-nowrap text-right font-mono">
                 {{ formatCents(document.total_cents) }}
               </td>
               <td class="px-3 py-2">

@@ -59,7 +59,7 @@ function detailFor(header: JournalSummary): JournalDetail {
   return {
     ...header,
     lines: [
-      { id: header.id * 10 + 1, account_id: 1, debit_cents: 10000, credit_cents: 0, memo: 'Debit' },
+      { id: header.id * 10 + 1, account_id: 1, debit_cents: 10000, credit_cents: 0, memo: 'Debit', tax_code_id: 0 },
       { id: header.id * 10 + 2, account_id: 2, debit_cents: 0, credit_cents: 10000, memo: 'Credit' },
     ],
   }
@@ -267,7 +267,7 @@ async function openEntry(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper
     .findAll('[data-testid="journal-row"]')
     .find((candidate) => candidate.text().includes(entryNo))
   expect(row).toBeTruthy()
-  await row?.trigger('click')
+  await row?.get('button').trigger('click')
   await flushPromises()
   expect(wrapper.get('[data-testid="journal-detail"]').text()).toContain(entryNo)
 }
@@ -292,7 +292,7 @@ describe('JournalEntriesView', () => {
     expect(rows[0].text()).toContain('Draft')
     expect(rows[1].text()).toContain('Posted')
 
-    await rows[0].trigger('click')
+    await rows[0].get('button').trigger('click')
     await flushPromises()
 
     expect(fake.api.getJournal).toHaveBeenCalledWith('acme', 10)
@@ -462,6 +462,7 @@ describe('JournalEntriesView', () => {
     await openEntry(wrapper, 10)
     await wrapper.get('[data-testid="edit-journal"]').trigger('click')
     expect((wrapper.get('#journal-memo').element as HTMLInputElement).value).toBe('Draft entry')
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="journal-line-tax"]').element.selectedOptions[0]?.text).toBe('No tax')
 
     await wrapper.get('#journal-memo').setValue('Updated memo')
     await wrapper.get('[data-testid="journal-editor"]').trigger('submit')

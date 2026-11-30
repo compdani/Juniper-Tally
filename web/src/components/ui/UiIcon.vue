@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import {
-  AdjustmentsHorizontalIcon, ArchiveBoxIcon, ArrowTrendingUpIcon, BellAlertIcon, BuildingOffice2Icon, ClockIcon, DocumentCheckIcon, EyeIcon, EyeSlashIcon, ListBulletIcon, QuestionMarkCircleIcon, RectangleStackIcon, ShoppingCartIcon, TableCellsIcon, ArrowDownLeftIcon, ArrowDownRightIcon, ArrowDownTrayIcon, ArrowPathIcon, ArrowRightStartOnRectangleIcon,
+  ArrowLeftIcon, ArrowRightIcon, EllipsisHorizontalIcon, AdjustmentsHorizontalIcon, ArchiveBoxIcon, ArrowTrendingUpIcon, BellAlertIcon, BuildingOffice2Icon, ClockIcon, DocumentCheckIcon, EyeIcon, EyeSlashIcon, ListBulletIcon, QuestionMarkCircleIcon, RectangleStackIcon, ShoppingCartIcon, TableCellsIcon, ArrowDownLeftIcon, ArrowDownRightIcon, ArrowDownTrayIcon, ArrowPathIcon, ArrowRightStartOnRectangleIcon,
   ArrowUpRightIcon, ArrowsRightLeftIcon, BanknotesIcon, Bars2Icon, Bars3Icon, BellIcon, BookmarkIcon, BookOpenIcon,
   BuildingLibraryIcon, BuildingStorefrontIcon, CalculatorIcon, CalendarDaysIcon, ChartBarIcon,
   ChartBarSquareIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpDownIcon,
   CheckIcon, ClipboardDocumentCheckIcon, ClipboardDocumentIcon, ClipboardDocumentListIcon, Cog6ToothIcon, CreditCardIcon,
-  CubeIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EnvelopeIcon, FolderIcon, GiftIcon, HomeIcon, IdentificationIcon,
+  CubeIcon, CurrencyDollarIcon, DocumentDuplicateIcon, DocumentTextIcon, EnvelopeIcon, FolderIcon, FolderPlusIcon, GiftIcon, HomeIcon, IdentificationIcon,
   InboxArrowDownIcon, LifebuoyIcon, LightBulbIcon, MagnifyingGlassIcon, PaperClipIcon, PhotoIcon, PlusIcon,
-  PrinterIcon, ReceiptPercentIcon, ReceiptRefundIcon, ScaleIcon, ShieldCheckIcon, SparklesIcon,
+  PrinterIcon, ReceiptPercentIcon, ReceiptRefundIcon, ScaleIcon, ShieldCheckIcon, SparklesIcon, TrashIcon, PencilIcon,
   UsersIcon, XMarkIcon,
 } from '@heroicons/vue/24/outline'
 
 defineProps<{ name: string }>()
 
 const icons = {
+  'arrow-left': ArrowLeftIcon, 'arrow-right': ArrowRightIcon, 'ellipsis-horizontal': EllipsisHorizontalIcon,
   'adjustments-horizontal': AdjustmentsHorizontalIcon, 'arrow-trending-up': ArrowTrendingUpIcon, 'bell-alert': BellAlertIcon,
   'book-open-text': BookOpenIcon, 'building-office-2': BuildingOffice2Icon, clock: ClockIcon, 'document-check': DocumentCheckIcon,
   eye: EyeIcon, 'eye-slash': EyeSlashIcon, 'list-bullet': ListBulletIcon, 'question-mark-circle': QuestionMarkCircleIcon,
@@ -28,12 +29,12 @@ const icons = {
   'chevron-left': ChevronLeftIcon, 'chevron-right': ChevronRightIcon, 'chevrons-up-down': ChevronUpDownIcon,
   'clipboard-document-check': ClipboardDocumentCheckIcon, 'clipboard-document': ClipboardDocumentIcon, 'clipboard-document-list': ClipboardDocumentListIcon,
   cog: Cog6ToothIcon, 'credit-card': CreditCardIcon, cube: CubeIcon, 'currency-dollar': CurrencyDollarIcon, 'document-duplicate': DocumentDuplicateIcon,
-  'document-text': DocumentTextIcon, envelope: EnvelopeIcon, folder: FolderIcon, gift: GiftIcon, home: HomeIcon,
+  'document-text': DocumentTextIcon, envelope: EnvelopeIcon, folder: FolderIcon, 'folder-plus': FolderPlusIcon, gift: GiftIcon, home: HomeIcon,
   identification: IdentificationIcon, 'inbox-arrow-down': InboxArrowDownIcon, lifebuoy: LifebuoyIcon,
   'light-bulb': LightBulbIcon, 'magnifying-glass': MagnifyingGlassIcon, 'paper-clip': PaperClipIcon,
   photo: PhotoIcon, plus: PlusIcon, printer: PrinterIcon, 'receipt-percent': ReceiptPercentIcon,
   'receipt-refund': ReceiptRefundIcon, scale: ScaleIcon, 'shield-check': ShieldCheckIcon, sparkles: SparklesIcon,
-  users: UsersIcon, 'x-mark': XMarkIcon,
+  pencil: PencilIcon, trash: TrashIcon, users: UsersIcon, 'x-mark': XMarkIcon,
 } as const
 </script>
 

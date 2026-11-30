@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { identifierLabel } from '@/format'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import UiModal from '@/components/ui/UiModal.vue'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { clientFor } from '@/auth/clients'
@@ -289,10 +291,10 @@ function removeItem(item: Item) {
 
 <template>
   <AppShell>
-    <h1 class="text-2xl font-semibold">Opening balances</h1>
-    <nav aria-label="Opening balances" class="my-4 flex flex-wrap gap-4 border-b pb-3 text-sm">
+    <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ tab.path ? tab.label : 'Opening balances' }}</h1>
+    <nav aria-label="Opening balances" class="my-4 flex flex-wrap border-b border-border">
       <RouterLink v-for="item in tabs" :key="item.path" :to="companyPath + (item.path ? '/' + item.path : '')"
-        :class="item.path === tab.path ? 'font-semibold text-primary' : 'text-muted-foreground'">{{ item.label }}</RouterLink>
+        class="ui-tab" :aria-current="item.path === tab.path ? 'page' : undefined">{{ item.label }}</RouterLink>
     </nav>
     <Notice v-if="error" kind="error" :message="error" />
     <p v-if="loading && !workspace" role="status">Loading opening balances…</p>
@@ -338,9 +340,9 @@ function removeItem(item: Item) {
             <p>Residual {{ formatCents(equity ? equity.actual_cents - equity.debit_cents + equity.credit_cents : 0) }}</p>
           </div>
         </div>
-        <div v-if="bankStatus.length" class="overflow-x-auto">
-          <table>
-            <thead><tr><th>Account</th><th>Book target</th><th>Outstanding checks</th><th>Deposits in transit</th><th>Statement-side balance</th></tr></thead>
+        <div v-if="bankStatus.length" class="ui-card min-w-0 overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted"><tr><th>Account</th><th>Book target</th><th>Outstanding checks</th><th>Deposits in transit</th><th>Statement-side balance</th></tr></thead>
             <tbody><tr v-for="bank in bankStatus" :key="bank.id">
               <td>{{ bank.name }}</td><td>{{ formatCents(bank.debit_cents - bank.credit_cents) }}</td><td>{{ formatCents(bank.cheques_cents) }}</td>
               <td>{{ formatCents(bank.deposits_cents) }}</td><td>{{ formatCents(bank.debit_cents - bank.credit_cents + bank.cheques_cents - bank.deposits_cents) }}</td>
@@ -359,9 +361,9 @@ function removeItem(item: Item) {
       </div>
 
       <template v-else-if="tab.path === 'trial-balance'">
-        <div class="overflow-x-auto">
-          <table>
-            <thead><tr><th>Account</th><th>Debit target</th><th>Credit target</th><th>Posted</th><th>Variance</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
+        <div class="ui-card min-w-0 overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted"><tr><th>Account</th><th>Debit target</th><th>Credit target</th><th>Posted</th><th>Variance</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
             <tbody><tr v-for="account in targets" :key="account.id">
               <td>{{ account.code }} · {{ account.name }}
                 <small v-if="['accounts_receivable', 'accounts_payable', 'inventory'].includes(account.subtype)" class="block text-muted-foreground">Posted from the subledger</small>
@@ -369,7 +371,7 @@ function removeItem(item: Item) {
               </td>
               <td>{{ formatCents(account.debit_cents) }}</td><td>{{ formatCents(account.credit_cents) }}</td>
               <td>{{ formatCents(account.actual_cents) }}</td><td>{{ formatCents(account.debit_cents - account.credit_cents - account.actual_cents) }}</td>
-              <td v-if="!workspace.finalized" class="space-x-2">
+              <td v-if="!workspace.finalized" class="space-x-2 wrap-anywhere">
                 <button :disabled="busy" @click="editTarget(account)">Edit</button>
                 <button :disabled="busy" @click="save({ action: 'remove', id: account.id })">Remove</button>
               </td>
@@ -394,9 +396,9 @@ function removeItem(item: Item) {
       <template v-else-if="tab.path === 'receivables' || tab.path === 'payables'">
         <label class="mb-3 block text-sm">Search contacts <input v-model="search" type="search" /></label>
         <p v-if="!contacts.length">No matching contacts.</p>
-        <div v-else class="overflow-x-auto">
-          <table>
-            <thead><tr><th>Contact</th><th>Currency</th><th>Opening balance</th><th>Document number</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
+        <div v-else class="ui-card min-w-0 overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted"><tr><th>Contact</th><th>Currency</th><th>Opening balance</th><th>Document number</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
             <tbody><tr v-for="contact in contacts" :key="contact.id">
               <td>{{ contact.name }}</td><td>{{ contact.currency }}</td>
               <td><input v-model="contactDrafts[contact.id].amount" :aria-label="`Opening balance for ${contact.name}`" inputmode="decimal" :disabled="workspace.finalized" /></td>
@@ -408,36 +410,46 @@ function removeItem(item: Item) {
       </template>
 
       <template v-else>
-        <div v-if="items.length" class="overflow-x-auto">
-          <table>
-            <thead><tr><th>Date</th><th>Number</th><th>Bank</th><th>{{ cheque ? 'Payee' : 'Description' }}</th><th>Amount</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
+        <div v-if="items.length" class="ui-card min-w-0 overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted"><tr><th>Date</th><th>Number</th><th>Bank</th><th>{{ cheque ? 'Payee' : 'Description' }}</th><th>Amount</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
             <tbody><tr v-for="item in items" :key="item.id">
               <td>{{ item.date }}</td><td>{{ item.number }}</td><td>{{ accountsByID.get(item.bank_id)?.name }}</td>
               <td>{{ item.name }}</td><td>{{ formatCents(item.amount_cents) }}</td>
-              <td v-if="!workspace.finalized" class="space-x-2">
+              <td v-if="!workspace.finalized" class="space-x-2 wrap-anywhere">
                 <button :disabled="busy" @click="editItem(item)">Edit</button><button :disabled="busy" @click="removeItem(item)">Void</button>
               </td>
             </tr></tbody>
           </table>
         </div>
         <p v-else>{{ cheque ? 'No outstanding checks.' : 'No deposits in transit.' }}</p>
-        <button v-if="!workspace.finalized && !itemEdit" class="mt-4" :disabled="busy" @click="editItem()">Add {{ cheque ? 'check' : 'deposit' }}</button>
-        <form v-if="itemEdit && !workspace.finalized" class="mt-4 grid max-w-lg gap-3 rounded-md border p-4" @submit.prevent="saveItem">
-          <div v-if="lock.blocked.value" role="alert">{{ lock.message.value }}
-            <button type="button" @click="lock.takeOver(slug, tab.path, itemEdit.record_id)">Take over edit</button>
-          </div>
-          <label class="grid gap-1">Bank account <select v-model.number="itemEdit.bank_id" required :disabled="Boolean(itemEdit.id)">
-            <option :value="0" disabled>Choose bank</option>
-            <option v-for="bank in banks" :key="bank.id" :value="bank.id">{{ bank.code }} · {{ bank.name }}</option>
-          </select></label>
-          <label class="grid gap-1">Date <input v-model="itemEdit.date" type="date" required /></label>
-          <label v-if="cheque" class="grid gap-1">Check number <input v-model="itemEdit.number" maxlength="50" required /></label>
-          <label class="grid gap-1">{{ cheque ? 'Payee' : 'Description' }} <input v-model="itemEdit.name" maxlength="255" :required="cheque" /></label>
-          <label class="grid gap-1">Amount <input v-model="itemEdit.amount" inputmode="decimal" required /></label>
-          <label class="grid gap-1">Memo <input v-model="itemEdit.memo" maxlength="255" /></label>
-          <div class="flex gap-2"><button :disabled="busy || lock.blocked.value || !itemEdit.bank_id">Save</button>
-            <button type="button" @click="closeItem">Cancel</button></div>
-        </form>
+        <button v-if="!workspace.finalized && !itemEdit" class="ui-button ui-button-primary mt-4" :disabled="busy" @click="editItem()">Add {{ cheque ? 'check' : 'deposit' }}</button>
+        <UiModal
+          v-if="itemEdit && !workspace.finalized"
+          open
+          :label="(itemEdit.id ? 'Edit ' : 'Add ') + (cheque ? 'outstanding check' : 'deposit in transit')"
+          class="max-w-lg"
+          @close="closeItem"
+        >
+          <form class="grid gap-3 p-5 text-sm" @submit.prevent="saveItem">
+            <h2 class="text-lg font-semibold">{{ itemEdit.id ? 'Edit' : 'Add' }} {{ cheque ? 'outstanding check' : 'deposit in transit' }}</h2>
+            <Notice v-if="error" kind="error" :message="error" />
+            <div v-if="lock.blocked.value" role="alert">{{ lock.message.value }}
+              <button type="button" @click="lock.takeOver(slug, tab.path, itemEdit.record_id)">Take over edit</button>
+            </div>
+            <label class="grid gap-1">Bank account <select class="ui-field" v-model.number="itemEdit.bank_id" required :disabled="Boolean(itemEdit.id)">
+              <option :value="0" disabled>Choose bank</option>
+              <option v-for="bank in banks" :key="bank.id" :value="bank.id">{{ bank.code }} · {{ bank.name }}</option>
+            </select></label>
+            <label class="grid gap-1">Date <input class="ui-field" v-model="itemEdit.date" type="date" required /></label>
+            <label v-if="cheque" class="grid gap-1">Check number <input class="ui-field" v-model="itemEdit.number" maxlength="50" required /></label>
+            <label class="grid gap-1">{{ cheque ? 'Payee' : 'Description' }} <input class="ui-field" v-model="itemEdit.name" maxlength="255" :required="cheque" /></label>
+            <label class="grid gap-1">Amount <input class="ui-field" v-model="itemEdit.amount" inputmode="decimal" required /></label>
+            <label class="grid gap-1">Memo <input class="ui-field" v-model="itemEdit.memo" maxlength="255" /></label>
+            <div class="flex gap-2"><button class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value || !itemEdit.bank_id">Save</button>
+              <button type="button" class="ui-button ui-button-ghost" @click="closeItem">Cancel</button></div>
+          </form>
+        </UiModal>
       </template>
 
       <section class="mt-6 border-t pt-4">
@@ -456,7 +468,7 @@ function removeItem(item: Item) {
             <li v-for="(issue, i) in preview.errors" :key="i">{{ issue.row ? `Row ${issue.row}: ` : '' }}{{ issue.message }}</li>
           </ul>
           <ul v-if="preview.rows.length" class="mt-3 list-inside list-disc text-sm">
-            <li v-for="(row, i) in preview.rows" :key="i">{{ row.name }} · {{ row.action }} · {{ formatCents(row.amount_cents) }}</li>
+            <li v-for="(row, i) in preview.rows" :key="i">{{ row.name }} · {{ identifierLabel(row.action) }} · {{ formatCents(row.amount_cents) }}</li>
           </ul>
         </template>
       </section>
@@ -465,9 +477,7 @@ function removeItem(item: Item) {
 </template>
 
 <style scoped>
-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-th, td { padding: 0.5rem; text-align: left; border-bottom: 1px solid var(--border); }
-input, select, button { border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.625rem; }
+input:not(.ui-field), select:not(.ui-field), button:not(.ui-button) { border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.625rem; }
 input, select { max-width: 100%; }
 button:disabled { opacity: 0.5; }
 </style>

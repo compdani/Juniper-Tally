@@ -101,6 +101,8 @@ describe('DocumentFolderView', () => {
     expect(fake.get).toHaveBeenCalledWith('acme', 7)
     expect(wrapper.get('[data-testid="folder-files"]').text()).toContain('articles.pdf')
     expect(wrapper.text()).toContain('Filed with the registry.')
+    expect(wrapper.find('[data-testid="rename-folder-button"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="folder-actions"] button').trigger('click')
     expect(wrapper.find('[data-testid="rename-folder-button"]').exists()).toBe(true)
     await wrapper.get('[data-testid="share-folder-button"]').trigger('click')
     expect(wrapper.text()).toContain('Dana Documents')
@@ -110,6 +112,7 @@ describe('DocumentFolderView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
+    await wrapper.get('[data-testid="folder-actions"] button').trigger('click')
     await wrapper.get('[data-testid="rename-folder-button"]').trigger('click')
     await wrapper.get('[data-testid="rename-input"]').setValue('Corporate')
     await wrapper.get('[data-testid="rename-submit"]').trigger('click')
@@ -147,5 +150,19 @@ describe('DocumentFolderView', () => {
       original_filename: 'Articles of Incorporation.pdf',
       description: 'Filed 2020.',
     })
+  })
+
+  it('closes each dialog on its own cancel', async () => {
+    for (const open of ['rename-folder-button', 'share-folder-button', 'new-subfolder-button', 'document-edit']) {
+      const { wrapper } = await mountView(makeFake())
+      if (open !== 'document-edit') await wrapper.get('[data-testid="folder-actions"] button').trigger('click')
+      await wrapper.get(`[data-testid="${open}"]`).trigger('click')
+      // The page shell keeps its own closed dialogs.
+      const opened = () => wrapper.findAll('dialog').filter((dialog) => (dialog.element as HTMLDialogElement).open)
+      expect(opened(), open).toHaveLength(1)
+      await opened()[0]!.trigger('cancel')
+      expect(opened(), open).toHaveLength(0)
+      wrapper.unmount()
+    }
   })
 })

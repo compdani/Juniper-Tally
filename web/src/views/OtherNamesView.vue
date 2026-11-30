@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
+import UiRowActions from '@/components/ui/UiRowActions.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -34,6 +38,7 @@ const error = ref('')
 const status = ref('')
 const formOpen = ref(false)
 const editing = ref<OtherName | null>(null)
+const conversion = ref<{ row: OtherName; role: OtherNameRole }>()
 const formError = ref('')
 const form = reactive({ displayName: '', notes: '', active: true })
 const formDuplicate = computed(() => {
@@ -152,20 +157,39 @@ async function toggleActive(row: OtherName): Promise<void> {
   }
 }
 
-async function convert(row: OtherName, role: OtherNameRole): Promise<void> {
-  if (!window.confirm(t(`otherNamesConvertConfirm${role === 'is_vendor' ? 'Vendor' : role === 'is_customer' ? 'Customer' : 'Employee'}`, { name: row.display_name }))) {
-    return
-  }
+function openConversion(row: OtherName, role: OtherNameRole): void {
+  error.value = ''
+  conversion.value = { row, role }
+}
+
+function closeConversion(): void {
+  if (!busy.value) conversion.value = undefined
+}
+
+const conversionPrompt = computed(() => {
+  if (!conversion.value) return ''
+  const { row, role } = conversion.value
+  const key = role === 'is_vendor' ? 'Vendor' : role === 'is_customer' ? 'Customer' : 'Employee'
+  return t(`otherNamesConvertConfirm${key}`, { name: row.display_name })
+})
+
+async function confirmConversion(): Promise<void> {
+  if (!conversion.value || busy.value) return
+  const { row, role } = conversion.value
+  busy.value = true
   error.value = ''
   status.value = ''
   try {
     await withLease(row, async (lease) => {
       await api.convert(slug.value, row.id, role, lease)
+      conversion.value = undefined
+      status.value = t('otherNamesConverted')
+      await load()
     })
-    status.value = t('otherNamesConverted')
-    await load()
   } catch (err) {
     error.value = describe(err)
+  } finally {
+    busy.value = false
   }
 }
 
@@ -176,57 +200,55 @@ onMounted(load)
   <AppShell>
     <SettingsLayout>
 
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold">{{ t('otherNamesTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('otherNamesIntro') }}</p>
-      </div>
+    <UiPageHeader :title="t('otherNamesTitle')" :description="t('otherNamesIntro')">
       <button
         type="button"
         data-testid="other-name-new"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+        class="ui-button ui-button-primary"
         @click="openCreate"
       >
-        {{ t('otherNamesNew') }}
+        <UiIcon name="plus" /> {{ t('otherNamesNew') }}
       </button>
-    </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
       <Notice v-if="status" kind="status" :message="status" />
     </div>
 
-    <form v-if="formOpen" class="mt-6 max-w-lg rounded-lg border border-border bg-card p-5" data-testid="other-name-form" @submit.prevent="save">
+    <UiModal v-if="formOpen" :open="true" :label="editing ? t('otherNamesEdit') : t('otherNamesNew')" class="max-w-lg" @close="closeForm">
+    <form class="p-5 sm:p-6" data-testid="other-name-form" @submit.prevent="save">
       <h2 class="text-lg font-semibold">{{ editing ? t('otherNamesEdit') : t('otherNamesNew') }}</h2>
       <Notice v-if="formError" class="mt-3" kind="error" :message="formError" />
       <label class="mt-4 block text-sm">
         {{ t('otherNamesName') }}
-        <input v-model="form.displayName" data-testid="other-name-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" required />
+        <input v-model="form.displayName" data-testid="other-name-name" class="ui-field px-3 py-2" required />
       </label>
       <p v-if="formDuplicate" class="mt-1 text-xs text-amber-700" data-testid="other-name-duplicate">
         {{ t('otherNamesDuplicateWarning') }}
       </p>
       <label class="mt-4 block text-sm">
         {{ t('otherNamesNotes') }}
-        <textarea v-model="form.notes" data-testid="other-name-notes" rows="3" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" />
+        <textarea v-model="form.notes" data-testid="other-name-notes" rows="3" class="ui-field px-3 py-2" />
       </label>
       <label class="mt-4 flex items-center gap-2 text-sm">
         <input v-model="form.active" data-testid="other-name-active" type="checkbox" />
         {{ t('otherNamesActive') }}
       </label>
       <div class="mt-5 flex gap-2">
-        <button type="submit" data-testid="other-name-save" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="busy">
+        <button type="submit" data-testid="other-name-save" class="ui-button ui-button-primary" :disabled="busy">
           {{ busy ? t('working') : t('save') }}
         </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="closeForm">
+        <button type="button" class="ui-button ui-button-outline" @click="closeForm">
           {{ t('cancel') }}
         </button>
       </div>
     </form>
+    </UiModal>
 
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
-    <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+    <div v-else class="mt-6 ui-card">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-4 py-2 text-left font-medium">{{ t('otherNamesName') }}</th>
@@ -241,23 +263,23 @@ onMounted(load)
               <span v-if="!row.active" class="text-xs text-muted-foreground">{{ t('otherNamesInactive') }}</span>
             </td>
             <td class="px-4 py-2">
-              <div class="flex flex-wrap items-center justify-end gap-1">
-                <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="other-name-edit" @click="openEdit(row)">
+              <UiRowActions :label="`Actions for ${row.display_name}`" testid="other-name-actions">
+                <button type="button" class="ui-menu-item" data-testid="other-name-edit" @click="openEdit(row)">
                   {{ t('edit') }}
                 </button>
-                <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="other-name-toggle" @click="toggleActive(row)">
+                <button type="button" class="ui-menu-item" data-testid="other-name-toggle" @click="toggleActive(row)">
                   {{ row.active ? t('otherNamesDeactivate') : t('otherNamesActivate') }}
                 </button>
-                <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="other-name-convert-vendor" @click="convert(row, 'is_vendor')">
+                <button type="button" class="ui-menu-item" data-testid="other-name-convert-vendor" @click="openConversion(row, 'is_vendor')">
                   {{ t('otherNamesConvertVendor') }}
                 </button>
-                <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="other-name-convert-customer" @click="convert(row, 'is_customer')">
+                <button type="button" class="ui-menu-item" data-testid="other-name-convert-customer" @click="openConversion(row, 'is_customer')">
                   {{ t('otherNamesConvertCustomer') }}
                 </button>
-                <button type="button" class="rounded-md border border-border px-2 py-1 text-xs" data-testid="other-name-convert-employee" @click="convert(row, 'is_employee')">
+                <button type="button" class="ui-menu-item" data-testid="other-name-convert-employee" @click="openConversion(row, 'is_employee')">
                   {{ t('otherNamesConvertEmployee') }}
                 </button>
-              </div>
+              </UiRowActions>
             </td>
           </tr>
           <tr v-if="rows.length === 0">
@@ -268,6 +290,17 @@ onMounted(load)
         </tbody>
       </table>
     </div>
+    <UiModal v-if="conversion" :open="true" label="Convert other name" class="max-w-md" @close="closeConversion">
+      <form class="space-y-4 p-5 sm:p-6" @submit.prevent="confirmConversion">
+        <h2 class="text-lg font-semibold">Convert other name</h2>
+        <p class="text-sm">{{ conversionPrompt }}</p>
+        <Notice v-if="error" kind="error" :message="error" />
+        <div class="flex justify-end gap-2">
+          <button type="button" class="ui-button ui-button-ghost" :disabled="busy" @click="closeConversion">Cancel</button>
+          <button type="submit" class="ui-button ui-button-primary" :disabled="busy" data-testid="other-name-confirm-convert">Convert</button>
+        </div>
+      </form>
+    </UiModal>
     </SettingsLayout>
   </AppShell>
 </template>

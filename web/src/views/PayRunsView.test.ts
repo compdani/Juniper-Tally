@@ -354,7 +354,7 @@ describe('PayRunsView', () => {
     await flushPromises()
     await flushPromises()
     expect(fake.voidPayrollCheque).toHaveBeenCalledWith('acme', 5)
-    expect(wrapper.get('[role="status"]').text()).toContain('Payroll cheque voided.')
+    expect(wrapper.get('[role="status"]').text()).toContain('Payroll check voided.')
   })
 
   it('creates a pay run from selected employees and opens the calculated preview', async () => {
@@ -512,6 +512,20 @@ describe('PayRunsView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('PR-000001')
   })
 
+  it('shows only checks for the displayed pay run', async () => {
+    const fake = makeFake()
+    fake.listPayrollCheques.mockResolvedValueOnce({
+      items: [
+        { ...cheque(), pay_run_id: 2 },
+        { ...cheque(), id: 6, pay_run_id: 1, payee_name: 'Other payroll run' },
+      ],
+    })
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/2')
+    const rows = wrapper.get('[data-testid="payroll-cheque-table"]').findAll('tbody tr')
+    expect(rows.map((row) => row.attributes('data-testid'))).toEqual(['payroll-cheque-row-5'])
+    expect(rows[0].text()).not.toContain('Other payroll run')
+  })
+
   it('writes cheques for a posted pay run from the chosen bank account', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/pay-runs/2')
@@ -527,7 +541,7 @@ describe('PayRunsView', () => {
       starting_cheque_number: 9001,
       bank_account_id: 10,
     })
-    expect(wrapper.get('[role="status"]').text()).toContain('Cheques written: 1.')
+    expect(wrapper.get('[role="status"]').text()).toContain('Checks written: 1.')
     expect(wrapper.find('[data-testid="write-cheques-form"]').exists()).toBe(false)
   })
 

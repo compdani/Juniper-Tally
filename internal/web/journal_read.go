@@ -114,14 +114,41 @@ func listJournals(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load journal entries.", err)
 	}
-	items := make([]journalSummary, len(records))
-	for i, record := range records {
-		items[i] = summarizeJournal(record)
+	type listItem struct {
+		journalSummary
+		TotalDebitCents ledger.Cents `json:"total_debit_cents"`
+	}
+	items := make([]listItem, len(records))
+	if len(records) > 0 {
+		ids := make([]any, len(records))
+		for i, record := range records {
+			ids[i] = record.Id
+			items[i].journalSummary = summarizeJournal(record)
+		}
+		var totals []struct {
+			RecordID string       `db:"journal_entry"`
+			Debit    ledger.Cents `db:"total_debit_cents"`
+		}
+		err := e.App.DB().Select("journal_entry", "SUM(debit_cents) AS total_debit_cents").
+			From(ledger.CollectionJournalLines).
+			Where(dbx.HashExp{"company": tenant.Company.Id}).
+			AndWhere(dbx.In("journal_entry", ids...)).
+			GroupBy("journal_entry").WithContext(e.Request.Context()).All(&totals)
+		if err != nil {
+			return e.InternalServerError("Couldn't load journal amounts.", err)
+		}
+		byID := make(map[string]ledger.Cents, len(totals))
+		for _, total := range totals {
+			byID[total.RecordID] = total.Debit
+		}
+		for i := range items {
+			items[i].TotalDebitCents = byID[items[i].RecordID]
+		}
 	}
 	return e.JSON(http.StatusOK, struct {
-		Items      []journalSummary `json:"items"`
-		Meta       map[string]any   `json:"meta"`
-		NextBefore *int64           `json:"next_before"`
+		Items      []listItem     `json:"items"`
+		Meta       map[string]any `json:"meta"`
+		NextBefore *int64         `json:"next_before"`
 	}{items, paginationMeta(page, total), nil})
 }
 

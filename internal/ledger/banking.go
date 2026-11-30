@@ -97,6 +97,7 @@ type AccountRegisterEntry struct {
 	DebitCents          Cents  `json:"debit_cents"`
 	CreditCents         Cents  `json:"credit_cents"`
 	RunningBalanceCents Cents  `json:"running_balance_cents"`
+	Cleared             bool   `json:"cleared"`
 }
 
 // AccountRegisterResult is a chronological register with opening & closing balance.
@@ -106,6 +107,8 @@ type AccountRegisterResult struct {
 	AccountName         string                 `json:"account_name"`
 	OpeningBalanceCents Cents                  `json:"opening_balance_cents"`
 	ClosingBalanceCents Cents                  `json:"closing_balance_cents"`
+	LedgerBalanceCents  Cents                  `json:"ledger_balance_cents"`
+	ClearedBalanceCents Cents                  `json:"cleared_balance_cents"`
 	Entries             []AccountRegisterEntry `json:"entries"`
 }
 
@@ -708,6 +711,25 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 		}
 		isCreditNormal := acc.GetString("normal_balance") == normalBalanceCredit
 
+		var balances struct {
+			Ledger  int64 `db:"ledger_balance"`
+			Cleared int64 `db:"cleared_balance"`
+		}
+		if err := txApp.DB().NewQuery(`
+			SELECT COALESCE(SUM(jl.debit_cents - jl.credit_cents), 0) AS ledger_balance,
+			       COALESCE(SUM(CASE WHEN NULLIF(jl.cleared_at, '') IS NOT NULL
+			                         THEN jl.debit_cents - jl.credit_cents ELSE 0 END), 0) AS cleared_balance
+			FROM ` + CollectionJournalLines + ` jl
+			JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
+			WHERE jl.company = {:company} AND jl.account = {:acc} AND je.is_posted = true
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "acc": acc.Id}).WithContext(ctx).One(&balances); err != nil {
+			return err
+		}
+		if isCreditNormal {
+			balances.Ledger = -balances.Ledger
+			balances.Cleared = -balances.Cleared
+		}
+
 		var opening int64
 		if fromDate != "" {
 			var openRow struct {
@@ -759,15 +781,16 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			HasSource      bool   `db:"has_source_public_id"`
 			Debit          int64  `db:"debit_cents"`
 			Credit         int64  `db:"credit_cents"`
+			Cleared        bool   `db:"cleared"`
 		}
 		if err := txApp.DB().NewQuery(`
 			SELECT je.public_id AS entry_id, je.id AS entry_record_id, je.entry_no, jl.entry_date,
 			       COALESCE(NULLIF(jl.memo, ''), je.memo) AS memo,
 			       je.source_kind, je.source_public_id, je.has_source_public_id,
-			       jl.debit_cents, jl.credit_cents
+			       jl.debit_cents, jl.credit_cents, NULLIF(jl.cleared_at, '') IS NOT NULL AS cleared
 			FROM ` + CollectionJournalLines + ` jl
 			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
-			WHERE ` + where + `
+			WHERE je.company = jl.company AND ` + where + `
 			ORDER BY jl.entry_date ASC, je.public_id ASC, jl.line_order ASC, jl.public_id ASC
 		`).Bind(params).WithContext(ctx).All(&rows); err != nil {
 			return err
@@ -793,6 +816,7 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 				DebitCents:          Cents(r.Debit),
 				CreditCents:         Cents(r.Credit),
 				RunningBalanceCents: Cents(running),
+				Cleared:             r.Cleared,
 			})
 		}
 
@@ -802,6 +826,8 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			AccountName:         acc.GetString("name"),
 			OpeningBalanceCents: Cents(opening),
 			ClosingBalanceCents: Cents(running),
+			LedgerBalanceCents:  Cents(balances.Ledger),
+			ClearedBalanceCents: Cents(balances.Cleared),
 			Entries:             entries,
 		}
 		return nil

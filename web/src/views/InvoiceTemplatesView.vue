@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import "@/styles/sales.css"
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiCombo from '@/components/ui/UiCombo.vue'
+import UiItemCombo from '@/components/ui/UiItemCombo'
+import { comboOptions } from '@/components/ui/comboOptions'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, parseDecimalToCents } from '@/accounting/api'
@@ -64,9 +72,9 @@ const isActive = ref(true)
 const lines = ref<LineState[]>([])
 
 let nextKey = 0
-const field = 'mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm'
-const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
-const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
+const field = 'mt-1 ui-field px-3 py-2 text-sm'
+const button = 'ui-button ui-button-outline'
+const primary = 'ui-button ui-button-primary'
 
 function trimQuantity(raw: string): string {
   const value = raw.trim()
@@ -277,19 +285,14 @@ onMounted(loadOptions)
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <RouterLink v-if="mode !== 'list'" :to="{ name: 'invoice-templates', params: { company: slug } }" class="text-sm text-primary hover:underline">
+    <RouterLink v-if="mode !== 'list'" :to="{ name: 'invoice-templates', params: { company: slug } }" class="text-sm text-primary hover:underline">
           Invoice templates
         </RouterLink>
-        <h1 class="text-2xl font-semibold">
-          {{ mode === 'list' ? 'Invoice templates' : template ? 'Edit invoice template' : 'New invoice template' }}
-        </h1>
-      </div>
+    <UiPageHeader :title="mode === 'list' ? 'Invoice templates' : template ? 'Edit invoice template' : 'New invoice template'" :description="mode === 'list' ? 'Reusable sets of line items to auto-fill new invoices.' : undefined">
       <RouterLink v-if="mode === 'list'" :to="{ name: 'invoice-templates-create', params: { company: slug } }" :class="primary" data-testid="new-invoice-template">
-        New template
+        <UiIcon name="plus" /> New template
       </RouterLink>
-    </div>
+    </UiPageHeader>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
@@ -303,19 +306,19 @@ onMounted(loadOptions)
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground">Loading invoice templates…</p>
 
     <section v-else-if="mode === 'list'">
-      <div v-if="rows.length" class="mt-5 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-left text-sm" data-testid="invoice-template-table">
-          <thead class="bg-muted"><tr>
-            <th class="p-3">Name</th><th class="p-3 text-right">Lines</th><th class="p-3">Status</th><th class="p-3"></th>
+      <div v-if="rows.length" class="mt-5 ui-card overflow-x-auto sales-card-list">
+        <table role="table" class="ui-table" data-testid="invoice-template-table">
+          <thead role="rowgroup" class="bg-muted"><tr role="row">
+            <th role="columnheader" class="p-3">Name</th><th role="columnheader" class="p-3 text-right">Lines</th><th role="columnheader" class="p-3">Status</th><th role="columnheader" class="p-3"></th>
           </tr></thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.id" class="border-t border-border" :data-testid="`invoice-template-row-${row.id}`">
-              <td class="p-3 font-medium">
+          <tbody role="rowgroup">
+            <tr role="row" v-for="row in rows" :key="row.id" class="border-t border-border" :data-testid="`invoice-template-row-${row.id}`">
+              <td role="cell" data-card="title" class="p-3 font-medium">
                 <RouterLink class="text-primary hover:underline" :to="{ name: 'invoice-templates-edit', params: { company: slug, id: row.id } }">{{ row.name }}</RouterLink>
               </td>
-              <td class="p-3 text-right tabular-nums">{{ row.lines.length }}</td>
-              <td class="p-3">{{ row.is_active ? 'Active' : 'Inactive' }}</td>
-              <td class="p-3 text-right">
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap text-right tabular-nums">{{ row.lines.length }}</td>
+              <td role="cell" data-card="badge" class="p-3"><UiBadge :tone="row.is_active ? 'positive' : 'neutral'">{{ row.is_active ? 'Active' : 'Inactive' }}</UiBadge></td>
+              <td role="cell" data-card="wide" class="p-3 text-right">
                 <button type="button" :class="button" :disabled="busy" :data-testid="`delete-invoice-template-${row.id}`" @click="confirmDelete(row)">
                   {{ confirmingDelete === row.id ? 'Confirm delete' : 'Delete' }}
                 </button>
@@ -324,11 +327,11 @@ onMounted(loadOptions)
           </tbody>
         </table>
       </div>
-      <p v-else class="mt-5 text-sm text-muted-foreground">No templates yet.</p>
+      <p v-else class="ui-card mt-5 px-4 py-8 text-center text-sm text-muted-foreground">No templates yet.</p>
     </section>
 
     <form v-else class="mt-5 space-y-4" data-testid="invoice-template-form" @submit.prevent="save">
-      <div class="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
+      <div class="grid gap-4 ui-card bg-card p-4 sm:grid-cols-2">
         <label class="text-sm">Template name
           <input v-model="name" :class="field" required maxlength="255" data-testid="invoice-template-name">
         </label>
@@ -338,61 +341,96 @@ onMounted(loadOptions)
       </div>
 
       <div class="space-y-3">
-        <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="invoice-template-line">
-          <label class="text-sm">Item
-            <select v-model.number="line.itemId" :class="field" @change="chooseItem(line)">
-              <option :value="null">No item</option>
-              <option v-for="item in options?.items ?? []" :key="item.id" :value="item.id">{{ item.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">Account
-            <select v-model.number="line.accountId" :class="field">
-              <option :value="null">No account</option>
-              <option v-for="account in options?.accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm sm:col-span-2">Description
-            <input v-model="line.description" :class="field" data-testid="invoice-template-description">
-          </label>
-          <label class="text-sm">Quantity
-            <input v-model="line.quantity" :class="field" inputmode="decimal" data-testid="invoice-template-quantity">
-          </label>
-          <label class="text-sm">Unit price
-            <input v-model="line.unitPrice" :class="field" inputmode="decimal" data-testid="invoice-template-price">
-          </label>
-          <label class="text-sm">Discount %
-            <input v-model="line.discountPct" :class="field" inputmode="decimal">
-          </label>
-          <label class="text-sm">Markup %
-            <input v-model="line.markupPct" :class="field" inputmode="decimal">
-          </label>
-          <label class="text-sm">Tax
-            <select v-model.number="line.taxCodeId" :class="field">
-              <option :value="null">None</option>
-              <option v-for="code in options?.tax_codes ?? []" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
-            </select>
-          </label>
-          <label class="text-sm">Second tax
-            <select v-model.number="line.secondaryTaxCodeId" :class="field">
-              <option :value="null">None</option>
-              <option v-for="code in options?.tax_codes ?? []" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
-            </select>
-          </label>
-          <label v-if="companyFeatures.enabled('features_classes')" class="text-sm">Class
-            <select v-model.number="line.classId" :class="field">
-              <option :value="null">None</option>
-              <option v-for="row in options?.classes ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <label v-if="companyFeatures.enabled('features_locations')" class="text-sm">Location
-            <select v-model.number="line.locationId" :class="field">
-              <option :value="null">None</option>
-              <option v-for="row in options?.locations ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <div class="flex items-end lg:col-span-4">
-            <button type="button" :class="button" :disabled="lines.length <= 1" @click="removeLine(index)">Remove line</button>
-          </div>
+        <div class="ui-card sales-line-editor">
+          <table class="ui-table table-fixed" aria-label="Line items" role="table">
+            <thead role="rowgroup" class="bg-muted">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="sales-col-item">Item</th>
+                <th scope="col" role="columnheader" class="sales-col-description">Description</th>
+                <th scope="col" role="columnheader" class="sales-col-account">Account</th>
+                <th scope="col" role="columnheader" class="sales-col-quantity text-right">Qty</th>
+                <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
+                <th scope="col" role="columnheader" class="sales-col-tax">Tax</th>
+                <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+              </tr>
+            </thead>
+            <tbody v-for="(line, index) in lines" :key="line.key" data-testid="invoice-template-line" role="rowgroup">
+              <tr role="row" class="sales-line-primary">
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Item</span>
+                    <UiItemCombo v-model="line.itemId" :class="field" @change="chooseItem(line)"
+                      :options="comboOptions(options?.items ?? [], (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
+                    />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Description</span>
+                    <input v-model="line.description" :class="field" data-testid="invoice-template-description">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Account</span>
+                    <UiAccountCombo v-model="line.accountId" :class="field"
+                      :options="comboOptions(options?.accounts ?? [], (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'No account' })" placeholder="Search accounts…"
+                    />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Quantity</span>
+                    <input v-model="line.quantity" :class="field" class="text-right tabular-nums" inputmode="decimal" data-testid="invoice-template-quantity">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Unit price</span>
+                    <input v-model="line.unitPrice" :class="field" class="text-right tabular-nums" inputmode="decimal" data-testid="invoice-template-price">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Tax</span>
+                    <UiCombo v-model="line.taxCodeId" :class="field"
+                      :options="comboOptions(options?.tax_codes ?? [], (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-sm" :disabled="lines.length <= 1" @click="removeLine(index)">Remove line</button></td>
+              </tr>
+              <tr role="row" class="sales-line-details">
+                <td role="cell" colspan="7">
+                  <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                    <label class="block min-w-0 text-xs text-muted-foreground">Discount %
+                      <input v-model="line.discountPct" :class="field" inputmode="decimal">
+                    </label>
+                    <label class="block min-w-0 text-xs text-muted-foreground">Markup %
+                      <input v-model="line.markupPct" :class="field" inputmode="decimal">
+                    </label>
+                    <label class="block min-w-0 text-xs text-muted-foreground">Second tax
+                      <UiCombo v-model="line.secondaryTaxCodeId" :class="field"
+                        :options="comboOptions(options?.tax_codes ?? [], (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                      />
+                    </label>
+                    <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class
+                      <select v-model.number="line.classId" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options?.classes ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                    </label>
+                    <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location
+                      <select v-model.number="line.locationId" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options?.locations ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                    </label>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <button type="button" :class="button" data-testid="add-invoice-template-line" @click="addLine">Add line</button>
       </div>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { comboValue, selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -127,13 +128,13 @@ describe('ReceiptsView', () => {
   it('applies one payment across two invoices and posts it', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/receipts/create')
-    await wrapper.get('[data-testid="receipt-contact"]').setValue('9')
+    await selectCombo(wrapper.get('[data-testid="receipt-contact"]'), '9')
     await flushPromises()
     expect(wrapper.text()).toContain('INV-000002')
     expect(wrapper.text()).toContain('INV-000003')
     await wrapper.get('[data-testid="receipt-amount"]').setValue('60.00')
     expect((wrapper.get('[data-testid="receipt-method"]').element as HTMLSelectElement).value).toBe('2')
-    expect((wrapper.get('[data-testid="receipt-account"]').element as HTMLSelectElement).value).toBe('3')
+    expect(comboValue(wrapper.get('[data-testid="receipt-account"]'))).toBe('3')
     const inputs = wrapper.findAll('[data-testid="apply-input"]')
     await inputs[0].setValue('30.00')
     await inputs[1].setValue('30.00')
