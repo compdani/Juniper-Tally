@@ -1,3 +1,4 @@
+import type { AccountSummary } from '@/accounting/api'
 import { clientFor } from '@/auth/clients'
 
 /**
@@ -124,6 +125,16 @@ export interface ItemRow {
   is_active: boolean
 }
 
+export interface CatalogItemRow extends ItemRow {
+  track_inventory: boolean
+  description: string
+  income_account_id: number
+  expense_account_id: number
+  default_price_cents: number
+  default_tax_code_id: number
+  default_secondary_tax_code_id: number
+}
+
 export interface ReferenceListResponse<T> {
   kind: ReferenceListKind
   items: T[]
@@ -136,6 +147,18 @@ export interface ReferenceListWriteHeaders {
 
 /** POST/PUT body. Each kind uses the field names of its REST v1 adapter. */
 export type ReferenceListPayload = Record<string, unknown>
+
+export type ListAccountOption = Pick<AccountSummary, 'id' | 'code' | 'name' | 'type' | 'subtype' | 'active'>
+
+export type ImportableList = 'items' | 'item-categories'
+
+export interface ListImportResult {
+  is_dry_run: boolean
+  preview_rows: { row: number; sku?: string; name: string; action: string }[]
+  errors: { row: number; message: string }[]
+  created_ids: number[]
+  summary: { created: number; skipped_existing: number; rows: number }
+}
 
 export interface ReferenceListsApi {
   get<T>(slug: string, kind: ReferenceListKind): Promise<ReferenceListResponse<T>>
@@ -168,12 +191,17 @@ export class ReferenceListsApiError extends Error {
   }
 }
 
-export function createReferenceListsApi(options: ReferenceListsApiOptions = {}): ReferenceListsApi {
+export function createReferenceListsApi(options: ReferenceListsApiOptions = {}): ReferenceListsApi & {
+  accountOptions(slug: string, list: 'items' | 'asset-categories'): Promise<ListAccountOption[]>
+  template(slug: string, list: ImportableList): Promise<{ blob: Blob; filename: string }>
+  importCSV(slug: string, list: ImportableList, mode: 'preview' | 'commit', file: File): Promise<ListImportResult>
+} {
   const baseURL = options.baseUrl ?? ''
 
   async function request<T>(
     path: string,
-    init: { method?: string; payload?: ReferenceListPayload; lock?: ReferenceListWriteHeaders } = {},
+    init: { method?: string; payload?: ReferenceListPayload; lock?: ReferenceListWriteHeaders; form?: FormData } = {},
+    download?: (response: Response) => Promise<T>,
   ): Promise<T> {
     const headers = new Headers({ Accept: 'application/json' })
     const token = options.token ? options.token() : clientFor('staff').authStore.token || null
@@ -193,8 +221,9 @@ export function createReferenceListsApi(options: ReferenceListsApiOptions = {}):
     const response = await fetchImpl(`${baseURL}${path}`, {
       method: init.method ?? 'GET',
       headers,
-      ...(init.payload !== undefined ? { body: JSON.stringify(init.payload) } : {}),
+      body: init.payload !== undefined ? JSON.stringify(init.payload) : init.form,
     })
+    if (download && response.ok) return download(response)
     const text = await response.text()
     let payload: unknown = null
     if (text) {
@@ -216,6 +245,21 @@ export function createReferenceListsApi(options: ReferenceListsApiOptions = {}):
   }
 
   return {
+    async accountOptions(slug: string, list: 'items' | 'asset-categories') {
+      const result = await request<{ items: ListAccountOption[] }>(`${API_PREFIX}/${encodeURIComponent(slug)}/settings/lists/${list}/account-options`)
+      return result.items
+    },
+    template(slug: string, list: ImportableList) {
+      return request(`${API_PREFIX}/${encodeURIComponent(slug)}/settings/lists/${list}/template`, {}, async (response) => ({
+        blob: await response.blob(),
+        filename: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? `${list}-template.csv`,
+      }))
+    },
+    importCSV(slug: string, list: ImportableList, mode: 'preview' | 'commit', file: File) {
+      const form = new FormData()
+      form.set('file', file)
+      return request<ListImportResult>(`${API_PREFIX}/${encodeURIComponent(slug)}/settings/lists/${list}/import/${mode}`, { method: 'POST', form })
+    },
     get<T>(slug: string, kind: ReferenceListKind) {
       return request<ReferenceListResponse<T>>(
         `${API_PREFIX}/${encodeURIComponent(slug)}/reference-lists/${kind}`,

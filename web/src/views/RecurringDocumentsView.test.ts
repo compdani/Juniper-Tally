@@ -251,7 +251,7 @@ function makeFake(invoice = document(), bill = document({ id: 'rd-2', document_t
   }
 }
 
-async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
+async function mountAt(path: string, fake: ReturnType<typeof makeFake>, inventory = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -284,12 +284,12 @@ async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
           next_after: null,
         }),
       } as unknown as Pick<ContactsApi, 'listContacts'>,
-      inventoryApi: {
+      inventoryApi: inventory ? {
         listAllItems: async () => [item],
-      } as unknown as Pick<InventoryApi, 'listAllItems'>,
+      } as unknown as Pick<InventoryApi, 'listAllItems'> : undefined,
       referenceApi: {
         get: async (_slug: string, kind: string) =>
-          kind === 'tax-codes'
+          kind === 'items' ? { kind, items: [{ ...item, name: 'Picker item' }] } : kind === 'tax-codes'
             ? { kind, items: [taxCode] }
             : { kind, items: [term] },
       } as unknown as Pick<ReferenceListsApi, 'get'>,
@@ -465,5 +465,10 @@ describe('RecurringDocumentsView', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain(
       'Select an active contact with the document’s role.',
     )
+  })
+  it('loads items from the Customers and Vendors picker', async () => {
+    const { wrapper } = await mountAt('/acme/recurring/create', makeFake(), false)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="recurring-line-item-0"]').text()).toContain('Picker item')
   })
 })

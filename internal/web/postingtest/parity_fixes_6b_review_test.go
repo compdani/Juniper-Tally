@@ -11,12 +11,10 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
-	"github.com/compdani/lineledger/internal/web"
 )
 
 func TestItemHistoryNamesEachSource(t *testing.T) {
 	e := newParityEnv(t)
-	web.RegisterInventoryRoutes(e.router, e.policy, e.service)
 	mux, err := e.router.BuildMux()
 	if err != nil {
 		t.Fatal(err)

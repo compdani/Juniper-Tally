@@ -1602,3 +1602,7 @@ The fixes and review corrections are in `migration/lane-notes/parity-fixes-6b.md
 ### Parity check 4 fixes: sign-in, accounts, QuickBooks, skipped rows (2026-11-29)
 
 The check is `migration/lane-notes/parity-check-4.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-4.md`. Auth change: durable sign-in, code, registration and reset limits; password screening on by default in production; staff can delete their own account; wrong two-factor codes are logged. QuickBooks import needs both Settings and Accounting, decided by the owner (Laravel needs only Settings).
+
+### Lists and the deposit picker (2026-11-29)
+
+The fixes and review corrections are in `migration/lane-notes/parity-fixes-lists.md`. Auth change, approved by the owner: the item, item-category and asset-category editors need Lists, as in Laravel, instead of Inventory or Accounting. Lists also gains both CSV imports and account pickers without balances. Customers and Vendors gain the active-item picker, and Banking gains the undeposited-receipt export. A member with Lists alone does not see the average cost.

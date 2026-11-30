@@ -239,7 +239,7 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
 	r.POST(base+"/asset-categories", func(e *core.RequestEvent) error {
-		tenant, err := authorizeSectionRoute(e, policy, auth.SectionAccounting)
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionLists)
 		if err != nil {
 			return err
 		}

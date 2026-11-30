@@ -265,6 +265,33 @@ describe('DepositsView', () => {
     expect(fake.createDeposit).toHaveBeenCalledWith('acme', expect.objectContaining({ lines: [{ customer_receipt_id: 22 }] }))
   })
 
+  it('exports both receipt sources in the displayed order with their tick state', async () => {
+    const fake = makeFake()
+    const exportDepositReceipts = vi.fn(async () => { throw new Error('Download test') })
+    fake.api.exportDepositReceipts = exportDepositReceipts
+    const { wrapper } = await mountView(fake, '/acme/deposits/create')
+    const table = wrapper.get('[data-testid="deposit-receipts"]')
+    const order = () => table.findAll('tbody tr').map((row) => row.attributes('data-testid'))
+    const clickHeader = (label: string) => table.findAll('thead button').find((button) => button.text().startsWith(label))!.trigger('click')
+    await table.get('[data-testid="deposit-receipt-21"] input').setValue(true)
+    await clickHeader('Amount')
+    expect(order()).toEqual(['deposit-receipt-23', 'deposit-receipt-21', 'deposit-receipt-22'])
+    await clickHeader('Amount')
+    expect(order()).toEqual(['deposit-receipt-22', 'deposit-receipt-21', 'deposit-receipt-23'])
+    await clickHeader('Ref')
+    expect(order()).toEqual(['deposit-receipt-21', 'deposit-receipt-22', 'deposit-receipt-23'])
+    expect(table.get('[data-testid="deposit-receipt-22"]').text()).toContain('CHK-6')
+    await wrapper.findAll('details button').find((button) => button.text() === 'CSV')!.trigger('click')
+    expect(exportDepositReceipts).toHaveBeenCalledWith('acme', 'csv', expect.objectContaining({
+      date: '2026-05-04',
+      rows: [
+        { source: 'sales', id: 21, selected: true },
+        { source: 'customer', id: 22, selected: false },
+        { source: 'customer', id: 23, selected: false },
+      ],
+    }))
+  })
+
   it('allows a refund receipt to make the deposit total negative like Laravel', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/deposits/create')
@@ -372,5 +399,48 @@ describe('DepositsView', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The deposit no has already been taken.')
+  })
+  it('ticks every receipt, and for a foreign bank only clears them', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/deposits/create')
+    const all = () => wrapper.get<HTMLInputElement>('[data-testid="deposit-receipts"] thead input')
+    const ticked = () => wrapper.findAll<HTMLInputElement>('[data-testid="deposit-receipts"] tbody input').map((box) => box.element.checked)
+    await all().trigger('change')
+    expect(ticked()).toEqual([true, true, true])
+    await all().trigger('change')
+    expect(ticked()).toEqual([false, false, false])
+
+    const foreign = makeFake()
+    foreign.accounts.listAllAccounts.mockResolvedValue([account(1, '1000', 'Home bank'), { ...account(2, '1010', 'Euro bank'), currency_code: 'EUR' } as never])
+    const second = (await mountView(foreign, '/acme/deposits/create')).wrapper
+    const box = () => second.get<HTMLInputElement>('[data-testid="deposit-receipts"] thead input')
+    const bank = second.get('[data-testid="deposit-bank"]')
+    await bank.setValue('1')
+    await box().trigger('change')
+    await bank.setValue('2')
+    expect(box().element.disabled).toBe(false)
+    await box().trigger('change')
+    expect(box().element.disabled).toBe(true)
+  })
+
+  it('exports a saved draft with its bank, shows a refusal, and resets the order for another deposit', async () => {
+    const fake = makeFake()
+    const exportDepositReceipts = vi.fn(async () => { throw new BankingApiError(400, 'Reload the picker.') })
+    fake.api.exportDepositReceipts = exportDepositReceipts
+    const { wrapper, router } = await mountView(fake, '/acme/deposits/3/edit', fakeLocks())
+    const header = (label: string) => wrapper.findAll('[data-testid="deposit-receipts"] thead button').find((button) => button.text().startsWith(label))!
+    const order = () => wrapper.findAll('[data-testid="deposit-receipts"] tbody tr').map((row) => row.attributes('data-testid'))
+    await header('Amount').trigger('click')
+    await header('Amount').trigger('click')
+    expect(order()[0]).toBe('deposit-receipt-22')
+    await wrapper.findAll('details button').find((button) => button.text() === 'PDF')!.trigger('click')
+    await flushPromises()
+    expect(exportDepositReceipts).toHaveBeenCalledWith('acme', 'pdf', expect.objectContaining({ deposit_id: 3, bank_account_id: 1 }))
+    expect(wrapper.text()).toContain('Reload the picker.')
+    await router.push('/acme/deposits/create')
+    await flushPromises()
+    await flushPromises()
+    expect(order()).toEqual(['deposit-receipt-21', 'deposit-receipt-22', 'deposit-receipt-23'])
+    expect(header('Date').text()).toContain('↑')
   })
 })

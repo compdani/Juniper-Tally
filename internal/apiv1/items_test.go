@@ -681,6 +681,15 @@ func TestItemScopesTenantIsolationAndDisabledSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.request(http.MethodGet, itemsURL, reader.Plaintext, "", "", http.StatusNotFound)
+	// Staff edit items under Lists. A key keeps the Inventory rule: switching
+	// Lists off does not stop it.
+	section.Set("value", []string{string(auth.SectionLists)})
+	if err := a.app.Save(section); err != nil {
+		t.Fatal(err)
+	}
+	a.request(http.MethodPost, itemsURL, writer.Plaintext, "", encodeItemBody(t, map[string]any{
+		"name": "Lists off", "income_account_id": income,
+	}), http.StatusCreated)
 }
 
 func TestItemDefaultTaxMigrationShape(t *testing.T) {

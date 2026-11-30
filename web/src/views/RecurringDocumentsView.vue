@@ -20,7 +20,7 @@ import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
-import { inventoryApi, type InventoryApi, type ItemResult } from '@/inventory/api'
+import { type InventoryApi, type ItemResult } from '@/inventory/api'
 import {
   referenceListsApi,
   type PaymentTermRow,
@@ -53,7 +53,6 @@ const props = defineProps<{
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const contactsApiImpl = props.contactsApi ?? contactsApi
-const inventoryApiImpl = props.inventoryApi ?? inventoryApi
 const referenceApi = props.referenceApi ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
@@ -486,7 +485,9 @@ async function loadAccounts(): Promise<void> {
 async function loadItems(): Promise<void> {
   if (items.value.length) return
   try {
-    items.value = await inventoryApiImpl.listAllItems(slug.value)
+    items.value = props.inventoryApi
+      ? await props.inventoryApi.listAllItems(slug.value)
+      : (await referenceApi.get<ItemChoice>(slug.value, 'items')).items
   } catch {
     // Item lines are optional.
   }

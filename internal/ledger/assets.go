@@ -126,7 +126,7 @@ func (s *Service) SaveAssetCategory(ctx context.Context, actor *access.Principal
 	}
 	var out AssetCategoryResult
 	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, catalogWriteAuthOptions(actor, postingAuthOptions))
 		if err != nil {
 			return err
 		}

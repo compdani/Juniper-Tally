@@ -2,11 +2,13 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
+import { accountingApi, type AccountingApi } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import ListCsvImport from '@/reference/ListCsvImport.vue'
+import InventoryView from './InventoryView.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
@@ -17,8 +19,9 @@ import {
   type ClassificationRow,
   type FundRow,
   type ItemCategoryRow,
-  type ItemRow,
   type LocationRow,
+  type ListAccountOption,
+  type ImportableList,
   type PaymentMethodRow,
   type PaymentTermRow,
   type ReferenceListKind,
@@ -39,7 +42,6 @@ type Row =
   | FundRow
   | ItemCategoryRow
   | AssetCategoryRow
-  | ItemRow
 
 const props = defineProps<{
   api?: ReferenceListsApi
@@ -103,6 +105,19 @@ const rows = ref<Row[]>([])
 const loading = ref(false)
 const loadError = ref('')
 const statusText = ref('')
+const itemImportVersion = ref(0)
+const importableList = computed<ImportableList | undefined>(() =>
+  active.value === 'items' || active.value === 'item-categories' ? active.value : undefined,
+)
+
+async function imported(count: number) {
+  if (active.value === 'items') itemImportVersion.value++
+  else await load()
+  statusText.value = active.value === 'items'
+    ? `${count} new items imported.`
+    : `${count} new item categories imported.`
+}
+
 
 const lock = useServerEditLock({
   locks: props.locks,
@@ -120,7 +135,6 @@ interface DisplayRow {
   rate: string
   agency: string
   recoverable: string
-  sku: string
   fundType: string
   status: string
 }
@@ -166,7 +180,6 @@ const displayRows = computed<DisplayRow[]>(() =>
       rate: '',
       agency: '',
       recoverable: '',
-      sku: '',
       fundType: '',
       status: '—',
     }
@@ -190,9 +203,6 @@ const displayRows = computed<DisplayRow[]>(() =>
       base.recoverable = row.is_recoverable ? t('listsYes') : t('listsNo')
       base.agency = agencyName.value.get(row.agency_id) ?? ''
     }
-    if ('sku' in row) {
-      base.sku = row.sku
-    }
     return base
   }),
 )
@@ -209,6 +219,10 @@ async function load(): Promise<void> {
   loadError.value = ''
   statusText.value = ''
   rows.value = []
+  if (active.value === 'items') {
+    loading.value = false
+    return
+  }
   try {
     const response = await api.get<Row>(slug.value, active.value)
     rows.value = response.items
@@ -231,7 +245,7 @@ async function loadAgencies(): Promise<void> {
   }
 }
 
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<ListAccountOption[]>([])
 const activeAccounts = computed(() => accounts.value.filter((account) => account.active))
 const fixedAssetAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.subtype === 'fixed_asset'),
@@ -239,7 +253,7 @@ const fixedAssetAccounts = computed(() =>
 const expenseAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'expense'))
 const liabilityAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'liability'))
 
-function withSelected(options: AccountSummary[], selected: number): AccountSummary[] {
+function withSelected(options: ListAccountOption[], selected: number): ListAccountOption[] {
   if (!selected || options.some((account) => account.id === selected)) {
     return options
   }
@@ -252,11 +266,14 @@ const accumAccountOptions = computed(() => withSelected(fixedAssetAccounts.value
 const expenseAccountOptions = computed(() => withSelected(expenseAccounts.value, form.expenseAccountId))
 
 async function loadAccounts(): Promise<void> {
-  if (accounts.value.length) {
-    return
-  }
   try {
-    accounts.value = await accountsApi.listAllAccounts(slug.value)
+    if (active.value === 'asset-categories' && !props.accountsApi) {
+      accounts.value = await referenceListsApi.accountOptions(slug.value, 'asset-categories')
+    } else if (active.value === 'tax-agencies') {
+      accounts.value = await accountsApi.listAllAccounts(slug.value)
+    } else if (active.value === 'asset-categories') {
+      accounts.value = await accountsApi.listAllAccounts(slug.value)
+    }
   } catch {
     // Account pickers are optional until the chart loads.
   }
@@ -546,7 +563,7 @@ async function submit(): Promise<void> {
 }
 
 async function deleteEditing(): Promise<void> {
-  if (!editing.value || active.value !== 'item-categories') {
+  if (!editing.value || !canDelete.value) {
     return
   }
   deleting.value = true
@@ -574,6 +591,7 @@ async function select(kind: ReferenceListKind): Promise<void> {
   active.value = kind
   void router.replace({ query: { ...route.query, tab: kind } })
   await load()
+  await loadAccounts()
 }
 
 function fieldMessage(name: string): string {
@@ -954,14 +972,10 @@ onMounted(async () => {
       </div>
     </form>
 
-    <div v-if="active === 'items'" class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm" data-testid="items-editor-link">
-      <span>{{ t('listsItemsInventoryHint') }}</span>
-      <RouterLink :to="{ name: 'inventory', params: { company: slug } }" class="font-medium text-primary underline-offset-2 hover:underline">
-        {{ t('listsOpenItemEditor') }}
-      </RouterLink>
-    </div>
+    <ListCsvImport v-if="importableList" :key="`${slug}:${importableList}`" :slug="slug" :list="importableList" @imported="imported" />
+    <InventoryView v-if="active === 'items'" :key="`${slug}:${itemImportVersion}`" catalog-only :locks="locks" />
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('listsLoading') }}</p>
+    <p v-else-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('listsLoading') }}</p>
     <p
       v-else-if="!rows.length"
       class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
@@ -986,9 +1000,6 @@ onMounted(async () => {
             <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
               {{ t('listsColumnRecoverable') }}
             </th>
-            <th v-if="active === 'items'" class="px-3 py-2 font-medium">
-              {{ t('listsColumnSku') }}
-            </th>
             <th v-if="active === 'funds'" class="px-3 py-2 font-medium">
               {{ t('listsColumnFundType') }}
             </th>
@@ -1007,7 +1018,6 @@ onMounted(async () => {
             </td>
             <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.agency }}</td>
             <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.recoverable }}</td>
-            <td v-if="active === 'items'" class="px-3 py-2 font-mono">{{ row.sku }}</td>
             <td v-if="active === 'funds'" class="px-3 py-2">{{ row.fundType }}</td>
             <td class="px-3 py-2">
               <span class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ row.status }}</span>

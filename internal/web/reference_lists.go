@@ -22,6 +22,12 @@ const referenceListsPath = APIPrefix + "/companies/{slug}/reference-lists/{kind}
 // company's rows; writes delegate to the REST v1 adapters so the staff editors
 // and machine clients share one set of validation and audit rules.
 func RegisterReferenceListRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
+	r.POST(APIPrefix+"/companies/{slug}/settings/lists/{list}/import/{mode}", func(e *core.RequestEvent) error {
+		return importReferenceList(e, policy)
+	})
+	r.GET(APIPrefix+"/companies/{slug}/settings/lists/{list}/account-options", func(e *core.RequestEvent) error {
+		return listAccountOptions(e, policy)
+	})
 	r.GET(referenceListsPath, func(e *core.RequestEvent) error {
 		return listReferenceList(e, policy)
 	})
@@ -80,11 +86,21 @@ var referenceListSections = []auth.Section{
 }
 
 func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeReferenceList(e, policy)
+	kind := strings.TrimSpace(e.Request.PathValue("kind"))
+	sections := referenceListSections
+	switch kind {
+	case "items":
+		// Sales orders, bills, purchase orders, vendor credits and recurring documents use the item picker.
+		sections = []auth.Section{auth.SectionLists, auth.SectionCustomers, auth.SectionVendors}
+	case "item-categories", "asset-categories":
+		// These full catalogs belong to Settings. The workspaces have
+		// independent category picker routes.
+		sections = []auth.Section{auth.SectionLists}
+	}
+	tenant, err := authorizeAnySectionRoute(e, policy, sections...)
 	if err != nil {
 		return err
 	}
-	kind := strings.TrimSpace(e.Request.PathValue("kind"))
 	var rows []map[string]any
 	switch kind {
 	case "payment-terms":
@@ -216,19 +232,20 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 			Items []map[string]any `json:"items"`
 		}{"tax-authorities", catalog})
 	case "items":
-		rows, err = referenceRows(e.App, tenant.Company.Id, "items", "deleted_at = ''", func(rec *core.Record) map[string]any {
+		rows, err = referenceRows(e.App, tenant.Company.Id, "items", "deleted_at = '' && is_active = true", func(rec *core.Record) map[string]any {
 			return map[string]any{
 				"id":                            int64(rec.GetFloat("public_id")),
 				"record_id":                     rec.Id,
 				"sku":                           rec.GetString("sku"),
+				"track_inventory":               rec.GetBool("track_inventory"),
 				"name":                          rec.GetString("name"),
 				"description":                   rec.GetString("description"),
 				"is_active":                     rec.GetBool("is_active"),
-				"income_account_id":             lookupCompanyPublicID(e.App, rec.GetString("income_account")),
-				"expense_account_id":            lookupCompanyPublicID(e.App, rec.GetString("expense_account")),
+				"income_account_id":             relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("income_account")),
+				"expense_account_id":            relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, rec.GetString("expense_account")),
 				"default_price_cents":           rec.GetInt64("default_price_cents"),
-				"default_tax_code_id":           lookupCompanyPublicID(e.App, rec.GetString("default_tax_code")),
-				"default_secondary_tax_code_id": lookupCompanyPublicID(e.App, rec.GetString("default_secondary_tax_code")),
+				"default_tax_code_id":           relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionTaxCodes, rec.GetString("default_tax_code")),
+				"default_secondary_tax_code_id": relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionTaxCodes, rec.GetString("default_secondary_tax_code")),
 			}
 		})
 	default:
@@ -243,19 +260,6 @@ func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 	}{kind, rows})
 }
 
-func lookupCompanyPublicID(app core.App, recordID string) int64 {
-	if strings.TrimSpace(recordID) == "" {
-		return 0
-	}
-	rec, err := app.FindRecordById("accounts", recordID)
-	if err != nil {
-		if rec, err = app.FindRecordById("tax_codes", recordID); err != nil {
-			return 0
-		}
-	}
-	return int64(rec.GetFloat("public_id"))
-}
-
 func referenceRows(
 	app core.App,
 	companyID, collection, extraFilter string,
@@ -265,11 +269,16 @@ func referenceRows(
 	if extraFilter != "" {
 		filter += " && " + extraFilter
 	}
+	limit := 500
+	switch collection {
+	case ledger.CollectionItems, ledger.CollectionItemCategories, ledger.CollectionAssetCategories:
+		limit = 0
+	}
 	records, err := app.FindRecordsByFilter(
 		collection,
 		filter,
 		"public_id",
-		500,
+		limit,
 		0,
 		dbx.Params{"company": companyID},
 	)
@@ -334,24 +343,37 @@ func rowID(row map[string]any) int64 {
 	return 0
 }
 
-func authorizeReferenceList(e *core.RequestEvent, policy *access.Access) (*access.AuthorizedTenant, error) {
-	if policy == nil {
-		return nil, e.InternalServerError("Reference list routes are not configured.", nil)
-	}
-	actor, err := policy.AuthenticateRequest(e.App, e)
+func listAccountOptions(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionLists)
 	if err != nil {
-		return nil, access.ToAPIError(e, err)
+		return err
 	}
-	var denied error
-	for _, section := range referenceListSections {
-		tenant, authErr := policy.AuthorizeSection(e.App, actor, e.Request.PathValue("slug"), section)
-		if authErr == nil {
-			return tenant, nil
-		}
-		denied = authErr
+	filter := ""
+	switch e.Request.PathValue("list") {
+	case "items":
+		filter = "type IN ('asset', 'liability', 'income', 'expense') AND subtype NOT IN ('accounts_receivable', 'accounts_payable', 'undeposited_funds')"
+	case "asset-categories":
+		filter = "(subtype = 'fixed_asset' OR type = 'expense')"
+	default:
+		return e.NotFoundError("The requested list wasn't found.", nil)
 	}
-	if denied == nil {
-		denied = access.ErrSectionForbidden
+	type option struct {
+		ID      int64  `db:"public_id" json:"id"`
+		Code    string `db:"code" json:"code"`
+		Name    string `db:"name" json:"name"`
+		Type    string `db:"type" json:"type"`
+		Subtype string `db:"subtype" json:"subtype"`
+		Active  bool   `db:"is_active" json:"active"`
 	}
-	return nil, access.ToAPIError(e, denied)
+	items := make([]option, 0)
+	err = e.App.DB().NewQuery(`
+		SELECT public_id, code, name, type, subtype, is_active
+		FROM accounts
+		WHERE company = {:company} AND deleted_at = '' AND is_active = true AND ` + filter + `
+		ORDER BY code, public_id
+	`).Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(e.Request.Context()).All(&items)
+	if err != nil {
+		return e.InternalServerError("Couldn't load the account options.", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
 }

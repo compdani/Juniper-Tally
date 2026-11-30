@@ -200,6 +200,15 @@ export interface BankingListResponse<T> {
   meta?: { page: number; per_page: number; total: number; total_pages: number }
 }
 
+export type DepositReceiptExportFormat = 'pdf' | 'csv' | 'xlsx'
+
+export interface DepositReceiptExport {
+  deposit_id?: number
+  bank_account_id?: number
+  date: string
+  rows: { source: DepositReceiptOption['source']; id: number; selected: boolean }[]
+}
+
 export interface BankingApi {
   listCheques(slug: string, options?: { search?: string; status?: string; page?: number; per_page?: number }): Promise<BankingListResponse<ChequeSummary>>
   getChequeNumber(slug: string, bankAccountId: number, number: string, chequeId?: number, suggest?: boolean): Promise<{ next_cheque_no: string; duplicate: boolean }>
@@ -214,6 +223,7 @@ export interface BankingApi {
   updateDeposit(slug: string, id: number, payload: DepositWritePayload, lease?: LeaseCredentials): Promise<DepositDetail>
   deleteDeposit(slug: string, id: number, lease?: LeaseCredentials): Promise<void>
   runDepositAction(slug: string, id: number, action: BankingAction, lease?: LeaseCredentials): Promise<DepositDetail>
+  exportDepositReceipts?(slug: string, format: DepositReceiptExportFormat, payload: DepositReceiptExport): Promise<{ blob: Blob; filename: string }>
   listDepositReceipts(slug: string, deposit?: number): Promise<DepositReceiptOptions>
   listUndepositedSalesReceipts(slug: string): Promise<BankingListResponse<UndepositedSalesReceipt>>
 }
@@ -246,7 +256,7 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
     return clientFor('staff').authStore.token || null
   }
 
-  async function request<T>(path: string, init: RequestInit = {}, lease?: LeaseCredentials): Promise<T> {
+  async function request<T>(path: string, init: RequestInit = {}, lease?: LeaseCredentials, download?: (response: Response) => Promise<T>): Promise<T> {
     const headers = new Headers(init.headers)
     headers.set('Accept', 'application/json')
     const token = staffToken()
@@ -269,6 +279,7 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
     } catch {
       throw new BankingApiError(0, 'network')
     }
+    if (download && response.ok) return download(response)
     const payload = await readPayload(response)
     if (!response.ok) {
       throw new BankingApiError(response.status, errorMessage(payload, response.status), payload)
@@ -344,6 +355,14 @@ export function createBankingApi(options: BankingApiOptions = {}): BankingApi {
     },
     runDepositAction(slug, id, action, lease) {
       return request<DepositDetail>(`${one(slug, 'deposits', id)}/actions/${action}`, { method: 'POST' }, lease)
+    },
+    exportDepositReceipts(slug, format, payload) {
+      return request(`${company(slug, 'deposits/undeposited-receipts/export')}/${format}`,
+        { method: 'POST', body: payload as unknown as BodyInit }, undefined, async (response) => ({
+          blob: await response.blob(),
+          filename: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
+            ?? `undeposited-receipts.${format}`,
+        }))
     },
     listDepositReceipts(slug, deposit) {
       const suffix = deposit ? `?deposit=${deposit}` : ''

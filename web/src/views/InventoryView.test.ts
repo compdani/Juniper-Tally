@@ -210,7 +210,7 @@ function makeFake() {
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: Pick<ReferenceListsApi, 'get'> } = {}) {
+async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: Pick<ReferenceListsApi, 'get'>; catalogOnly?: boolean } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -225,6 +225,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: P
   const wrapper = mount(InventoryView, {
     props: {
       api: fake.api,
+      catalogOnly: options.catalogOnly,
       accounts: fake.accounts,
       ...(options.lists ? { lists: options.lists } : {}),
       taxApi: {
@@ -290,12 +291,11 @@ describe('InventoryView', () => {
     expect(wrapper.get('[data-testid="item-status-2"]').text()).toBe('Active')
     expect(wrapper.get('[data-testid="item-status-3"]').text()).toBe('Inactive')
     expect(wrapper.get('[data-testid="category-list"]').text()).toContain('Parts')
-    expect(wrapper.find('[data-testid="edit-item-2"]').exists()).toBe(true)
   })
 
   it('creates an item with exact cent price, a reorder point, and a category', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake)
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
     expect((wrapper.get('[data-testid="item-type"]').element as HTMLSelectElement).value).toBe('service')
@@ -333,9 +333,27 @@ describe('InventoryView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Widget')
   })
 
+  it('offers Laravel account sets in the Lists item form', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
+
+    await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await wrapper.get('[data-testid="item-type"]').setValue('inventory')
+    await flushPromises()
+
+    expect(wrapper.get('#item-income-account').text()).toContain('1000 — Cash')
+    expect(wrapper.get('#item-income-account').text()).toContain('5000 — Cost of goods sold')
+    expect(wrapper.get('#item-expense-account').text()).toContain('4000 — Sales')
+    expect(wrapper.get('#item-asset-account').text()).toContain('1200 — Inventory')
+    expect(wrapper.get('#item-asset-account').text()).not.toContain('1000 — Cash')
+    expect(wrapper.get('#item-cogs-account').text()).toContain('5000 — Cost of goods sold')
+    expect(wrapper.get('#item-cogs-account').text()).not.toContain('4000 — Sales')
+    expect(wrapper.get('#item-cogs-account').text()).not.toContain('1000 — Cash')
+  })
+
   it('saves bundle components and opening quantity', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake)
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
     await wrapper.get('[data-testid="item-name"]').setValue('Starter Kit')
@@ -356,7 +374,7 @@ describe('InventoryView', () => {
 
   it('edits an item with its expected_updated timestamp and reloads the catalog', async () => {
     const fake = makeFake()
-    const { wrapper } = await mountView(fake)
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
     expect((wrapper.get('[data-testid="item-name"]').element as HTMLInputElement).value).toBe('Widget')
@@ -380,7 +398,7 @@ describe('InventoryView', () => {
       default_secondary_tax_code_id: 0,
       item_category_id: 1,
       expected_updated: '2026-01-02 03:04:05.000Z',
-    })
+    }, undefined)
     expect(wrapper.get('[role="status"]').text()).toContain('Widget Pro')
   })
 
@@ -391,7 +409,7 @@ describe('InventoryView', () => {
       .mockRejectedValueOnce(new InventoryApiError(409, 'The inventory record changed.'))
       .mockResolvedValueOnce(fresh)
 
-    const { wrapper } = await mountView(fake)
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
     fake.listAllItems.mockImplementationOnce(async () => [fresh])
 
     await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
@@ -416,34 +434,13 @@ describe('InventoryView', () => {
     expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(false)
   })
 
-  it('adds an item category from the quick form', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
+  it('keeps the Inventory item and category catalog read-only', async () => {
+    const { wrapper } = await mountView(makeFake())
 
-    await wrapper.get('[data-testid="category-name"]').setValue('Tools')
-    await wrapper.get('[data-testid="category-form"]').trigger('submit')
-    await flushPromises()
-    await flushPromises()
-
-    expect(fake.createItemCategory).toHaveBeenCalledWith('acme', { name: 'Tools' })
-    expect(fake.listAllItemCategories).toHaveBeenCalledTimes(2)
-    expect(wrapper.get('[role="status"]').text()).toContain('Tools')
-  })
-
-  it('saves a category with its parent and active flag', async () => {
-    const fake = makeFake()
-    const { wrapper } = await mountView(fake)
-
-    await wrapper.get('[data-testid="category-name"]').setValue('Fasteners')
-    await wrapper.get('[data-testid="category-parent"]').setValue('1')
-    await wrapper.get('[data-testid="category-active"]').setValue(false)
-    await wrapper.get('[data-testid="category-form"]').trigger('submit')
-    await flushPromises()
-    await flushPromises()
-
-    expect(fake.createItemCategory).toHaveBeenCalledWith('acme', {
-      name: 'Fasteners', parent_id: 1, is_active: false,
-    })
+    expect(wrapper.get('[data-testid="category-list"]').text()).toContain('Parts')
+    expect(wrapper.find('[data-testid="new-item"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="edit-item-2"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="category-form"]').exists()).toBe(false)
   })
 
   it('creates a draft adjustment with dynamic lines and only asks for cost on increases', async () => {
@@ -619,5 +616,43 @@ describe('InventoryView', () => {
 
     await wrapper.get('[data-testid="tab-valuation"]').trigger('click')
     expect(wrapper.get('[data-testid="costing-method"]').text()).toBe('Weighted Average')
+  })
+  it('shows only the catalog inside Settings Lists', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
+
+    expect(wrapper.find('[data-testid="item-avg-cost-2"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(en.inventoryColAvgCost)
+    expect(wrapper.find('[data-testid="inventory-tabs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="category-list"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'AppShell' }).exists()).toBe(false)
+    // A Lists member may not read stock adjustments or the valuation.
+    expect(fake.listAllStockAdjustments).not.toHaveBeenCalled()
+    expect(fake.getInventoryValuation).not.toHaveBeenCalled()
+
+    const workspace = (await mountView(makeFake())).wrapper
+    expect(workspace.find('[data-testid="item-avg-cost-2"]').exists()).toBe(true)
+    expect(workspace.findComponent({ name: 'AppShell' }).exists()).toBe(true)
+  })
+
+  it('loads the components before editing a bundle, or does not open it', async () => {
+    const bundle = item({ id: 8, name: 'Kit', type: 'bundle' })
+    const fake = makeFake()
+    fake.setItemList([item(), bundle])
+    const getItem = vi.fn().mockRejectedValueOnce(new InventoryApiError(404, 'The item is gone.'))
+      .mockResolvedValue({ ...bundle, components: [{ component_item_id: 2, quantity: '3' }] })
+    fake.api.getItem = getItem
+    const { wrapper } = await mountView(fake, { catalogOnly: true })
+
+    await wrapper.get('[data-testid="edit-item-8"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('The item is gone.')
+    await wrapper.get('[data-testid="edit-item-8"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="item-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.updateItem).toHaveBeenCalledWith('acme', 8,
+      expect.objectContaining({ components: [{ component_item_id: 2, quantity: '3' }] }), undefined)
   })
 })

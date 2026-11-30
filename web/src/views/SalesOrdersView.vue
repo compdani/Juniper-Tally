@@ -18,9 +18,10 @@ import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDe
 import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
-import { inventoryApi, type InventoryApi } from '@/inventory/api'
+import { type InventoryApi } from '@/inventory/api'
 import {
   referenceListsApi,
+  type CatalogItemRow,
   type ClassificationRow,
   type FundRow,
   type LocationRow,
@@ -57,7 +58,6 @@ const props = defineProps<{
 const api = props.api ?? salesOrdersApi
 const directory = props.contacts ?? contactsApi
 const ledger = props.accounts ?? accountingApi
-const catalog = props.catalog ?? inventoryApi
 const reference = props.lists ?? referenceListsApi
 const { t } = useI18n()
 const route = useRoute()
@@ -311,8 +311,11 @@ async function loadContacts(): Promise<ContactRecord[]> {
 async function loadDirectory(): Promise<void> {
   const [contactList, accountList, itemList, taxList, termList, classList, locationList, fundList] = await Promise.all([
     loadContacts(),
-    ledger.listAllAccounts(slug.value),
-    catalog.listAllItems(slug.value).catch(() => []),
+    ledger.listAllAccounts(slug.value).catch(() => []),
+    (props.catalog
+      ? props.catalog.listAllItems(slug.value).then((rows) => rows.filter((item) => item.active))
+      : reference.get<CatalogItemRow>(slug.value, 'items').then((result) => result.items)
+    ).catch(() => []),
     reference.get<TaxCodeRow>(slug.value, 'tax-codes').catch(() => ({ kind: 'tax-codes' as const, items: [] })),
     reference.get<PaymentTermRow>(slug.value, 'payment-terms').catch(() => ({ kind: 'payment-terms' as const, items: [] })),
     reference.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
@@ -323,7 +326,6 @@ async function loadDirectory(): Promise<void> {
   employees.value = contactList.filter((contact) => contact.is_employee && contact.active)
   accounts.value = accountList
   catalogItems.value = itemList
-    .filter((item) => item.active)
     .map((item) => ({
       id: item.id,
       name: item.name,

@@ -10,6 +10,7 @@ import {
   type ReferenceListKind,
   type ReferenceListsApi,
 } from '@/reference/api'
+import ListCsvImport from '@/reference/ListCsvImport.vue'
 import SettingsListsView from './SettingsListsView.vue'
 
 afterEach(() => {
@@ -89,7 +90,7 @@ function makeFake() {
   }
 }
 
-async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/settings/lists') {
+async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/settings/lists', chart = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:company/settings/lists', name: 'settings-lists', component: SettingsListsView }],
@@ -101,7 +102,7 @@ async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/
     props: {
       api,
       locks: locks as never,
-      accountsApi: { listAllAccounts: vi.fn(async () => []) } as never,
+      accountsApi: chart ? { listAllAccounts: vi.fn(async () => []) } as never : undefined,
     },
     global: { plugins: [router, i18n] },
   })
@@ -321,5 +322,55 @@ describe('SettingsListsView', () => {
     const { wrapper } = await mountView(fake)
 
     expect(wrapper.text()).toContain('Not allowed.')
+  })
+  it('puts the item editor and both imports in Lists', async () => {
+    const fake = makeFake()
+    const load = vi.fn(async () => new Response(JSON.stringify({ items: [], next_after: null })))
+    vi.stubGlobal('fetch', load)
+    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=items')
+    expect(wrapper.find('[data-testid="new-item"]').exists()).toBe(true)
+    const urls = load.mock.calls.map(([url]: unknown[]) => String(url))
+    expect(urls.some((url) => url.endsWith('/settings/lists/items/account-options'))).toBe(true)
+    expect(urls.some((url) => /companies\/acme\/accounts/.test(url))).toBe(false)
+    expect(fake.get).not.toHaveBeenCalledWith('acme', 'items')
+    const itemLoads = () => load.mock.calls.filter(([url]: unknown[]) => /\/items\?/.test(String(url)) || /\/items$/.test(String(url))).length
+    const before = itemLoads()
+    expect(before).toBeGreaterThan(0)
+    wrapper.getComponent(ListCsvImport).vm.$emit('imported', 4)
+    await flushPromises()
+    expect(itemLoads()).toBeGreaterThan(before)
+    expect(wrapper.text()).toContain('4 new items imported.')
+
+    await wrapper.get('[data-testid="list-tab-item-categories"]').trigger('click')
+    await flushPromises()
+    const categories = () => fake.get.mock.calls.filter(([, kind]) => kind === 'item-categories').length
+    const loads = categories()
+    wrapper.getComponent(ListCsvImport).vm.$emit('imported', 2)
+    await flushPromises()
+    expect(categories()).toBe(loads + 1)
+    expect(wrapper.text()).toContain('2 new item categories imported.')
+
+    await wrapper.get('[data-testid="list-tab-payment-terms"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(ListCsvImport).exists()).toBe(false)
+  })
+
+  it('loads asset accounts without the chart of accounts, and offers no delete', async () => {
+    const fake = makeFake()
+    const base = fake.get.getMockImplementation()!
+    fake.get.mockImplementation(async (slug, kind) => kind === 'asset-categories'
+      ? { kind, items: [{ id: 6, record_id: 'ac-6', name: 'Vans', is_active: true }] as never } : base(slug, kind))
+    const load = vi.fn(async (url: string) => new Response(JSON.stringify({ items: String(url).endsWith('/settings/lists/asset-categories/account-options')
+      ? [{ id: 15, code: '1500', name: 'Vehicles', type: 'asset', subtype: 'fixed_asset', active: true }] : [] })))
+    vi.stubGlobal('fetch', load)
+    const locks = { acquire: vi.fn(async () => ({ acquired: true, token: 't', version: '1' })), heartbeat: vi.fn(async () => ({ status: 'held' })), release: vi.fn() }
+    const { wrapper } = await mountView(fake, locks, '/acme/settings/lists?tab=payment-terms', false)
+    await wrapper.get('[data-testid="list-tab-asset-categories"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="list-edit-6"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="list-editor"]').text()).toContain('Vehicles')
+    expect(wrapper.find('[data-testid="list-delete"]').exists()).toBe(false)
+    expect(load.mock.calls.some(([url]) => /companies\/acme\/accounts/.test(String(url)))).toBe(false)
   })
 })

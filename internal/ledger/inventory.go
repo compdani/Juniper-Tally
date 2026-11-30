@@ -75,6 +75,15 @@ var inventoryWriteAuthOptions = access.CompanyAuthOptions{
 	AnySection: []auth.Section{auth.SectionInventory},
 }
 
+// Catalog writes use Lists for staff and retain the existing machine policy.
+func catalogWriteAuthOptions(actor *access.Principal, options access.CompanyAuthOptions) access.CompanyAuthOptions {
+	if actor != nil && actor.Kind == access.ActorStaff {
+		options.AnySection = nil
+		options.AllSections = []auth.Section{auth.SectionLists}
+	}
+	return options
+}
+
 var inventoryValuationAuthOptions = access.CompanyAuthOptions{
 	AllowedAudiences: []access.ActorKind{
 		access.ActorStaff,
@@ -390,7 +399,7 @@ func (s *Service) runInventoryTx(ctx context.Context, label string, fn func(txAp
 }
 
 func (s *Service) saveItemCategoryInTx(txApp core.App, actor *access.Principal, companyID string, input ItemCategoryInput) (ItemCategoryResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, inventoryWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, catalogWriteAuthOptions(actor, inventoryWriteAuthOptions))
 	if err != nil {
 		return ItemCategoryResult{}, err
 	}
@@ -444,7 +453,7 @@ func (s *Service) saveItemCategoryInTx(txApp core.App, actor *access.Principal, 
 }
 
 func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyID string, input ItemInput) (ItemResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, inventoryWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, catalogWriteAuthOptions(actor, inventoryWriteAuthOptions))
 	if err != nil {
 		return ItemResult{}, err
 	}

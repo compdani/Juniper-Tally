@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useCompanyFeatures } from '@/companies/features'
-import { referenceListsApi, type ClassificationRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
+import { referenceListsApi, type ClassificationRow, type LocationRow, type ReferenceListsApi, type ListAccountOption } from '@/reference/api'
 import {
   accountingApi,
   centsToDecimalString,
@@ -11,7 +11,6 @@ import {
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -39,6 +38,7 @@ import { useServerEditLock } from '@/editlock/useEditLock'
 import { payrollApi, type PayrollApi, type TaxCodeResult } from '@/payroll/api'
 
 const props = defineProps<{
+  catalogOnly?: boolean
   api?: InventoryApi
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
   taxApi?: Pick<PayrollApi, 'listTaxCodes'>
@@ -70,7 +70,7 @@ const tab = ref<Tab>('items')
 const items = ref<ItemResult[]>([])
 const categories = ref<ItemCategoryResult[]>([])
 const adjustments = ref<StockAdjustmentResult[]>([])
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<ListAccountOption[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -102,13 +102,28 @@ const selectableAccounts = computed(() =>
 )
 const activeAccounts = computed(() => selectableAccounts.value.filter((account) => account.active))
 const incomeAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'income'),
+  // Laravel's Lists item form offers every selectable account for both the
+  // income and expense fields; the Inventory workspace keeps type filters.
+  props.catalogOnly
+    ? activeAccounts.value
+    : activeAccounts.value.filter((account) => account.type === 'income'),
 )
 const expenseAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'expense'),
+  props.catalogOnly
+    ? activeAccounts.value
+    : activeAccounts.value.filter((account) => account.type === 'expense'),
 )
 const assetAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'asset'),
+  props.catalogOnly
+    ? activeAccounts.value.filter((account) => account.subtype === 'inventory')
+    : activeAccounts.value.filter((account) => account.type === 'asset'),
+)
+const cogsAccounts = computed(() =>
+  props.catalogOnly
+    ? activeAccounts.value.filter(
+        (account) => account.subtype === 'cost_of_goods_sold' || account.subtype === 'expense',
+      )
+    : expenseAccounts.value,
 )
 const componentItemOptions = computed(() =>
   items.value.filter((row) => row.active && row.type !== 'bundle' && row.id !== editingItem.value?.id),
@@ -120,7 +135,7 @@ const adjustmentItems = computed(() =>
     .sort((a, b) => a.sku.localeCompare(b.sku) || a.name.localeCompare(b.name) || a.id - b.id),
 )
 
-function accountLabel(account: AccountSummary): string {
+function accountLabel(account: ListAccountOption): string {
   return `${account.code} — ${account.name}`
 }
 
@@ -233,10 +248,6 @@ async function refreshItems(): Promise<void> {
   items.value = await api.listAllItems(slug.value)
 }
 
-async function refreshCategories(): Promise<void> {
-  categories.value = await api.listAllItemCategories(slug.value)
-}
-
 async function refreshAdjustments(): Promise<void> {
   adjustments.value = await api.listAllStockAdjustments(slug.value)
 }
@@ -267,8 +278,10 @@ async function loadInitial(): Promise<void> {
     const [itemList, categoryList, adjustmentList, accountList] = await Promise.all([
       api.listAllItems(slug.value),
       api.listAllItemCategories(slug.value),
-      api.listAllStockAdjustments(slug.value),
-      ledger.listAllAccounts(slug.value),
+      props.catalogOnly ? Promise.resolve([]) : api.listAllStockAdjustments(slug.value),
+      props.catalogOnly && !props.accounts
+        ? referenceListsApi.accountOptions(slug.value, 'items')
+        : ledger.listAllAccounts(slug.value).catch(() => []),
     ])
     items.value = itemList
     categories.value = categoryList
@@ -279,7 +292,7 @@ async function loadInitial(): Promise<void> {
   } finally {
     loading.value = false
   }
-  await loadValuation()
+  if (!props.catalogOnly) await loadValuation()
 }
 
 function selectTab(next: Tab): void {
@@ -323,13 +336,9 @@ const lock = useServerEditLock({
 })
 const pendingItem = ref<ItemResult | null>(null)
 
-const categoryName = ref('')
-const categoryParent = ref<number | null>(null)
-const categoryActive = ref(true)
 const activeCategories = computed(() => categories.value
   .filter((row) => row.is_active !== false || row.id === formCategory.value)
   .sort((a, b) => a.name.localeCompare(b.name)))
-const categoryError = ref('')
 
 function resetItemForm(): void {
   formSku.value = ''
@@ -373,6 +382,15 @@ async function openEditItem(item: ItemResult, leaseHeld = false): Promise<void> 
     }
   }
   pendingItem.value = null
+  if (item.type === 'bundle') {
+    try {
+      item = await api.getItem(slug.value, item.id)
+    } catch (err) {
+      errorText.value = describe(err)
+      await lock.release()
+      return
+    }
+  }
   editingItem.value = item
   resetItemForm()
   formSku.value = item.sku
@@ -511,7 +529,7 @@ async function saveItem(): Promise<void> {
         const saved = await api.updateItem(slug.value, editing.id, {
           ...payload,
           expected_updated: editing.updated,
-        })
+        }, lock.credentials.value ?? undefined)
         statusText.value = t('inventoryItemUpdated', { name: saved.name })
       } else {
         const saved = await api.createItem(slug.value, payload)
@@ -529,27 +547,6 @@ async function saveItem(): Promise<void> {
     if (valuation.value) {
       await loadValuation()
     }
-  })
-}
-
-async function addCategory(): Promise<void> {
-  categoryError.value = ''
-  const name = categoryName.value.trim()
-  if (!name) {
-    categoryError.value = t('inventoryCategoryRequired')
-    return
-  }
-  await perform(async () => {
-    const created = await api.createItemCategory(slug.value, {
-      name,
-      ...(categoryParent.value ? { parent_id: categoryParent.value } : {}),
-      ...(!categoryActive.value ? { is_active: false } : {}),
-    })
-    categoryName.value = ''
-    categoryParent.value = null
-    categoryActive.value = true
-    statusText.value = t('inventoryCategoryCreated', { name: created.name })
-    await refreshCategories()
   })
 }
 
@@ -744,12 +741,13 @@ watch(
     closeAdjustmentForm()
     closePost()
     void loadInitial()
+    if (props.catalogOnly) void loadTaxCodes()
   },
 )
 
 onMounted(() => {
   void loadInitial()
-  void loadTaxCodes()
+  if (props.catalogOnly) void loadTaxCodes()
 })
 
 async function loadTaxCodes(): Promise<void> {
@@ -763,8 +761,8 @@ async function loadTaxCodes(): Promise<void> {
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+  <component :is="catalogOnly ? 'div' : AppShell">
+    <div v-if="!catalogOnly" class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
         <h1 class="mt-1 text-2xl font-semibold">{{ t('inventoryTitle') }}</h1>
@@ -795,7 +793,7 @@ async function loadTaxCodes(): Promise<void> {
       </div>
     </div>
 
-    <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="inventory-tabs">
+    <div v-if="!catalogOnly" class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="inventory-tabs">
       <button
         type="button"
         role="tab"
@@ -840,6 +838,7 @@ async function loadTaxCodes(): Promise<void> {
         <h2 class="text-lg font-semibold">{{ t('inventoryItemsHeading') }}</h2>
         <button
           type="button"
+          v-if="catalogOnly"
           data-testid="new-item"
           class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
           :disabled="busy"
@@ -1037,7 +1036,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryAccountNone') }}</option>
-              <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in cogsAccounts" :key="account.id" :value="account.id">
                 {{ accountLabel(account) }}
               </option>
             </select>
@@ -1101,43 +1100,8 @@ async function loadTaxCodes(): Promise<void> {
         </div>
       </form>
 
-      <form
-        class="mt-6 rounded-lg border border-border bg-card p-5"
-        data-testid="category-form"
-        @submit.prevent="addCategory"
-      >
+      <section v-if="!catalogOnly" class="mt-6 rounded-lg border border-border bg-card p-5">
         <h3 class="text-lg font-semibold">{{ t('inventoryCategoriesHeading') }}</h3>
-        <Notice v-if="categoryError" kind="error" :message="categoryError" class="mt-3" />
-        <div class="mt-3 flex flex-wrap items-end gap-3">
-          <div class="min-w-56 flex-1">
-            <label class="text-sm font-medium" for="category-name">
-              {{ t('inventoryCategoryName') }}
-            </label>
-            <input
-              id="category-name"
-              v-model="categoryName"
-              data-testid="category-name"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              type="text"
-              autocomplete="off"
-            />
-          </div>
-          <label class="text-sm font-medium">Parent category
-            <select v-model.number="categoryParent" data-testid="category-parent" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
-              <option :value="null">No parent</option>
-              <option v-for="row in activeCategories" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-2 py-2 text-sm"><input v-model="categoryActive" type="checkbox" data-testid="category-active" /> Active</label>
-          <button
-            type="submit"
-            data-testid="add-category"
-            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
-            :disabled="busy"
-          >
-            {{ t('inventoryAddCategory') }}
-          </button>
-        </div>
         <p
           v-if="!categories.length"
           class="mt-3 text-sm text-muted-foreground"
@@ -1156,7 +1120,7 @@ async function loadTaxCodes(): Promise<void> {
             <span v-if="category.is_active === false"> · Inactive</span>
           </li>
         </ul>
-      </form>
+      </section>
 
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
 
@@ -1178,7 +1142,7 @@ async function loadTaxCodes(): Promise<void> {
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColType') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColTracked') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColQty') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColAvgCost') }}</th>
+                <th v-if="!catalogOnly" class="px-3 py-2 text-right font-medium">{{ t('inventoryColAvgCost') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColPrice') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColActive') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
@@ -1203,7 +1167,7 @@ async function loadTaxCodes(): Promise<void> {
                 >
                   {{ item.qty_on_hand }}
                 </td>
-                <td
+                <td v-if="!catalogOnly"
                   class="px-3 py-2 text-right font-mono tabular-nums"
                   :data-testid="`item-avg-cost-${item.id}`"
                 >
@@ -1226,6 +1190,7 @@ async function loadTaxCodes(): Promise<void> {
                 <td class="px-3 py-2">
                   <button
                     type="button"
+                    v-if="catalogOnly"
                     :data-testid="`edit-item-${item.id}`"
                     class="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium disabled:opacity-60"
                     :disabled="busy"
@@ -1692,5 +1657,5 @@ async function loadTaxCodes(): Promise<void> {
         </div>
       </template>
     </section>
-  </AppShell>
+  </component>
 </template>

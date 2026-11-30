@@ -21,6 +21,7 @@ import {
   type DepositSummary,
   type DepositWritePayload,
   type DepositReceiptOption,
+  type DepositReceiptExportFormat,
 } from '@/banking/api'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import type { EditLocksApi } from '@/editlock/api'
@@ -142,7 +143,65 @@ const foreignBank = computed(() => {
   const currency = accounts.value.find((row) => row.id === formBank.value)?.currency_code
   return Boolean(currency && homeCurrency.value && currency !== homeCurrency.value)
 })
+const receiptColumns = [
+  { key: 'date', label: 'depositsReceiptsColDate' },
+  { key: 'number', label: 'depositsReceiptsColNumber' },
+  { key: 'contact', label: 'depositsReceiptsColFrom' },
+  { key: 'payment', label: 'depositsReceiptsColPayment' },
+  { key: 'reference', label: 'depositsReceiptsColRef' },
+  { key: 'amountCents', label: 'depositsReceiptsColAmount' },
+] as const
+type ReceiptSort = (typeof receiptColumns)[number]['key']
+const receiptSort = ref<ReceiptSort>('date')
+const receiptDescending = ref(false)
+const exportingReceipts = ref(false)
+const receiptExportFormats = [{ value: 'pdf', label: 'PDF' }, { value: 'csv', label: 'CSV' }, { value: 'xlsx', label: 'Excel' }] as const
+
+const sortedReceipts = computed(() => [...receiptRows.value].sort((a, b) => {
+  const left = a[receiptSort.value]
+  const right = b[receiptSort.value]
+  const order = typeof left === 'number' && typeof right === 'number'
+    ? left - right
+    : String(left).toLowerCase().localeCompare(String(right).toLowerCase())
+  return receiptDescending.value ? -order : order
+}))
+
+function sortReceipts(key: ReceiptSort) {
+  receiptDescending.value = receiptSort.value === key && !receiptDescending.value
+  receiptSort.value = key
+}
+
+async function downloadReceiptExport(format: DepositReceiptExportFormat) {
+  if (!api.exportDepositReceipts) return
+  exportingReceipts.value = true
+  receiptsError.value = ''
+  try {
+    const file = await api.exportDepositReceipts(slug.value, format, {
+      deposit_id: current.value?.id,
+      bank_account_id: formBank.value ?? undefined,
+      date: formDate.value,
+      rows: sortedReceipts.value.map(({ source, id, selected }) => ({ source, id, selected })),
+    })
+    const url = URL.createObjectURL(file.blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = file.filename
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  } catch (err) {
+    receiptsError.value = describe(err)
+  } finally {
+    exportingReceipts.value = false
+  }
+}
+
 const selectedReceipts = computed(() => receiptRows.value.filter((row) => row.selected))
+const allReceiptsSelected = computed(() => receiptRows.value.length > 0 && selectedReceipts.value.length === receiptRows.value.length)
+
+function toggleAllReceipts() {
+  const selected = !allReceiptsSelected.value
+  for (const row of receiptRows.value) row.selected = selected
+}
 const manualTotal = computed(() => {
   let total = 0
   for (const line of formManualLines.value) {
@@ -353,6 +412,8 @@ async function loadRoute(): Promise<void> {
   formError.value = ''
   await lock.release()
   current.value = null
+  receiptSort.value = 'date'
+  receiptDescending.value = false
   receiptRows.value = []
   receiptsError.value = ''
   if (isCreate.value) {
@@ -679,7 +740,16 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </div>
 
           <div>
-            <h2 class="text-lg font-semibold">{{ t('depositsReceiptsHeading') }}</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-lg font-semibold">{{ t('depositsReceiptsHeading') }}</h2>
+              <details v-if="!receiptsLoading && sortedReceipts.length && api.exportDepositReceipts" class="relative">
+                <summary class="cursor-pointer rounded-md border border-border px-3 py-2 text-sm">{{ t('depositsReceiptsExport') }}</summary>
+                <div class="absolute right-0 z-10 rounded-md border border-border bg-card p-1 shadow">
+                  <button v-for="format in receiptExportFormats" :key="format.value" type="button" class="block w-full px-3 py-1 text-left text-sm hover:bg-muted"
+                    :disabled="exportingReceipts" @click="downloadReceiptExport(format.value)">{{ format.label }}</button>
+                </div>
+              </details>
+            </div>
             <p class="mt-1 text-sm text-muted-foreground">{{ t('depositsReceiptsIntro') }}</p>
             <Notice v-if="receiptsError" kind="error" :message="receiptsError" class="mt-3" />
             <p v-if="receiptsLoading" class="mt-3 text-sm text-muted-foreground" role="status">{{ t('depositsLoading') }}</p>
@@ -687,16 +757,21 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border">
               <table class="w-full text-sm" data-testid="deposit-receipts">
                 <thead class="bg-muted"><tr>
-                  <th class="px-3 py-2 text-left"><span class="sr-only">{{ t('depositsReceiptsHeading') }}</span></th>
-                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColDate') }}</th>
-                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColNumber') }}</th>
-                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColFrom') }}</th>
-                  <th class="px-3 py-2 text-left">{{ t('depositsReceiptsColPayment') }}</th>
-                  <th class="px-3 py-2 text-left">Reference</th>
-                  <th class="px-3 py-2 text-right">{{ t('depositsReceiptsColAmount') }}</th>
+                  <th class="px-3 py-2 text-left" scope="col">
+                    <input type="checkbox" :checked="allReceiptsSelected" :disabled="foreignBank && !allReceiptsSelected"
+                      :aria-label="t('depositsReceiptsSelectAll')" @change="toggleAllReceipts">
+                  </th>
+                  <th v-for="column in receiptColumns" :key="column.key" scope="col"
+                    class="px-3 py-2" :class="column.key === 'amountCents' ? 'text-right' : 'text-left'"
+                    :aria-sort="receiptSort === column.key ? (receiptDescending ? 'descending' : 'ascending') : undefined">
+                    <button type="button" @click="sortReceipts(column.key)">
+                      {{ t(column.label) }}
+                      <span v-if="receiptSort === column.key" aria-hidden="true">{{ receiptDescending ? '↓' : '↑' }}</span>
+                    </button>
+                  </th>
                 </tr></thead>
                 <tbody class="divide-y divide-border">
-                  <tr v-for="row in receiptRows" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
+                  <tr v-for="row in sortedReceipts" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
                     <td class="px-3 py-2"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
                     <td class="px-3 py-2">{{ row.date || '—' }}</td>
                     <td class="px-3 py-2 font-mono">{{ row.number }}</td>

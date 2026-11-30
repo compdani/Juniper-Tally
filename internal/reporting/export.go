@@ -24,7 +24,7 @@ func ExportCSV(output io.Writer, reports []Result) error {
 				if multiple {
 					label = report.Key + " / " + label
 				}
-				if err := writer.Write([]string{safeCSVText(label)}); err != nil {
+				if err := writer.Write([]string{SpreadsheetSafeText(label)}); err != nil {
 					return err
 				}
 			}
@@ -36,7 +36,7 @@ func ExportCSV(output io.Writer, reports []Result) error {
 					case exportAmount:
 						row[i] = value.String()
 					case string:
-						row[i] = safeCSVText(value)
+						row[i] = SpreadsheetSafeText(value)
 					default:
 						row[i] = fmt.Sprint(value)
 					}
@@ -130,7 +130,7 @@ func (a exportAmount) String() string {
 	return fmt.Sprintf("%d.%02d", amount/100, amount%100)
 }
 
-func safeCSVText(value string) string {
+func SpreadsheetSafeText(value string) string {
 	trimmed := strings.TrimLeftFunc(value, unicode.IsSpace)
 	if strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\n") || strings.HasPrefix(value, "\r") ||
 		trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0])) {

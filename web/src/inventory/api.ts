@@ -1,3 +1,4 @@
+import type { ReferenceListWriteHeaders } from '@/reference/api'
 import { clientFor } from '@/auth/clients'
 
 /**
@@ -244,7 +245,7 @@ export interface InventoryApi {
   listAllItems(slug: string): Promise<ItemResult[]>
   getItem(slug: string, id: number): Promise<ItemResult>
   createItem(slug: string, payload: ItemSavePayload): Promise<ItemResult>
-  updateItem(slug: string, id: number, payload: ItemSavePayload): Promise<ItemResult>
+  updateItem(slug: string, id: number, payload: ItemSavePayload, lease?: ReferenceListWriteHeaders): Promise<ItemResult>
   listStockAdjustments(
     slug: string,
     opts?: ListInventoryOptions,
@@ -449,8 +450,8 @@ export function createInventoryApi(options: InventoryApiOptions = {}): Inventory
       return json<ItemResult>(`${companyBase(slug)}/items`, 'POST', payload)
     },
 
-    updateItem(slug, id, payload) {
-      return json<ItemResult>(itemPath(slug, id), 'PUT', payload)
+    updateItem(slug, id, payload, lease) {
+      return request<ItemResult>(itemPath(slug, id), { method: 'PUT', body: payload as unknown as BodyInit, headers: itemLeaseHeaders(lease) })
     },
 
     listStockAdjustments,
@@ -531,3 +532,7 @@ function errorMessage(payload: unknown, status: number): string {
 
 /** Default client bound to the same-origin staff session. */
 export const inventoryApi: InventoryApi = createInventoryApi()
+
+function itemLeaseHeaders(lease?: ReferenceListWriteHeaders): HeadersInit | undefined {
+  return lease?.token && lease.version ? { 'X-Edit-Lock-Token': lease.token, 'X-Edit-Lock-Version': lease.version } : undefined
+}

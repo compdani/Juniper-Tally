@@ -792,7 +792,7 @@ func TestParityRowsAssetsIndex(t *testing.T) {
 			"name":"Vehicles","asset_account_id":%d,"accum_depreciation_account_id":%d,
 			"depreciation_expense_account_id":%d,"default_useful_life_months":24
 		}`, assetAccount.GetInt64("public_id"), accum.GetInt64("public_id"), depExpense.GetInt64("public_id")),
-			e.accountingTok, http.StatusCreated, &category)
+			e.ownerTok, http.StatusCreated, &category)
 		if category.ID == 0 {
 			t.Fatal("asset category was not created")
 		}
@@ -820,7 +820,7 @@ func TestParityRowsAssetsIndex(t *testing.T) {
 			"name":"Tools","asset_account_id":%d,"accum_depreciation_account_id":%d,
 			"depreciation_expense_account_id":%d,"default_useful_life_months":24
 		}`, assetAccount.GetInt64("public_id"), accum.GetInt64("public_id"), depExpense.GetInt64("public_id")),
-			e.accountingTok, http.StatusCreated, &secondCategory)
+			e.ownerTok, http.StatusCreated, &secondCategory)
 		if rec, err := e.app.FindFirstRecordByFilter("assets", "company = {:company} && asset_no = 'FA-2'",
 			dbx.Params{"company": e.company.Id}); err == nil {
 			cat, err := e.app.FindFirstRecordByFilter("asset_categories", "company = {:company} && public_id = {:id}",

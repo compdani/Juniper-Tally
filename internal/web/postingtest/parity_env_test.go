@@ -14,6 +14,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 	_ "github.com/compdani/lineledger/migrations"
@@ -116,6 +117,8 @@ func newParityEnv(t *testing.T) *parityEnv {
 	web.RegisterExpenseRoutes(router, policy, service)
 	web.RegisterExpenseOptionRoutes(router, policy, service)
 	web.RegisterReferenceListRoutes(router, policy)
+	web.RegisterInventoryRoutes(router, policy, service)
+	editlock.Mount(router, editlock.New(policy, nil))
 	web.RegisterBankingAssetsReportsRoutes(router, policy, service)
 	web.RegisterBankReconciliationRoutes(router, policy, service)
 	web.RegisterBankStatementImportRoutes(router, policy, service)

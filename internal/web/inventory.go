@@ -12,6 +12,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -102,7 +103,7 @@ func RegisterInventoryRoutes(r *router.Router[*core.RequestEvent], policy *acces
 }
 
 func createItemCategory(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
-	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionInventory)
+	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -118,7 +119,7 @@ func createItemCategory(e *core.RequestEvent, policy *access.Access, service *le
 }
 
 func saveItem(e *core.RequestEvent, policy *access.Access, service *ledger.Service, create bool) error {
-	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionInventory)
+	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -148,13 +149,44 @@ func saveItem(e *core.RequestEvent, policy *access.Access, service *ledger.Servi
 		input.DefaultSecondaryTaxCodeSet = true
 		input.DefaultSecondaryTaxCodeID = *body.DefaultSecondaryTaxCodeID
 	}
-	status := http.StatusCreated
 	if !create {
 		input.ID, err = positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError("The requested item wasn't found.", nil)
 		}
-		status = http.StatusOK
+		var view itemView
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			record, err := tx.FindFirstRecordByFilter(ledger.CollectionItems,
+				"company = {:company} && public_id = {:id} && deleted_at = ''",
+				dbx.Params{"company": tenant.Company.Id, "id": input.ID})
+			if errors.Is(err, sql.ErrNoRows) {
+				return ledger.ErrItemNotFound
+			}
+			if err != nil {
+				return err
+			}
+			finish, err := beginStaffActionLease(e, tx, tenant, ledger.CollectionItems, record.Id)
+			if err != nil {
+				return err
+			}
+			if _, err := ledger.NewService(tx, policy).SaveItem(e.Request.Context(), tenant.Principal, tenant.Company.Id, input); err != nil {
+				return err
+			}
+			view, err = loadItemView(tx, tenant.Company.Id, input.ID)
+			if err != nil || finish == nil {
+				return err
+			}
+			return finish(tx)
+		})
+		if err != nil {
+			var locked *editlock.Locked
+			var lost *editlock.Lost
+			if errors.As(err, &locked) || errors.As(err, &lost) {
+				return staffActionLeaseError(e, err)
+			}
+			return inventoryAPIError(e, err)
+		}
+		return e.JSON(http.StatusOK, view.forMember(tenant))
 	}
 	result, err := service.SaveItem(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 	if err != nil {
@@ -164,7 +196,7 @@ func saveItem(e *core.RequestEvent, policy *access.Access, service *ledger.Servi
 	if err != nil {
 		return e.InternalServerError("Couldn't load the saved item.", err)
 	}
-	return e.JSON(status, view)
+	return e.JSON(http.StatusCreated, view.forMember(tenant))
 }
 
 // itemView extends the ledger item projection with the optional staff tax
@@ -174,6 +206,15 @@ type itemView struct {
 	RecordID                  string `json:"record_id"`
 	DefaultTaxCodeID          int64  `json:"default_tax_code_id"`
 	DefaultSecondaryTaxCodeID int64  `json:"default_secondary_tax_code_id"`
+}
+
+// forMember leaves out the cost for a member who reaches items through Lists
+// alone. Laravel's Lists page shows the quantity on hand but no cost.
+func (item itemView) forMember(tenant *access.AuthorizedTenant) itemView {
+	if !tenant.Principal.CanAccessSection(auth.SectionInventory) {
+		item.AvgCostCents = 0
+	}
+	return item
 }
 
 func loadItemView(app core.App, companyID string, publicID int64) (itemView, error) {
@@ -269,7 +310,7 @@ func inventoryValuation(e *core.RequestEvent, policy *access.Access, service *le
 }
 
 func listItemCategories(e *core.RequestEvent, policy *access.Access) error {
-	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory)
+	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -298,7 +339,7 @@ func listItemCategories(e *core.RequestEvent, policy *access.Access) error {
 }
 
 func listItems(e *core.RequestEvent, policy *access.Access) error {
-	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory)
+	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -318,7 +359,7 @@ func listItems(e *core.RequestEvent, policy *access.Access) error {
 	next, page := inventoryNext(rows, limit, func(row itemListRow) int64 { return row.ID })
 	items := make([]itemView, len(page))
 	for i, row := range page {
-		items[i] = row.itemView()
+		items[i] = row.itemView().forMember(tenant)
 	}
 	return e.JSON(http.StatusOK, struct {
 		Items     []itemView `json:"items"`
@@ -327,7 +368,7 @@ func listItems(e *core.RequestEvent, policy *access.Access) error {
 }
 
 func viewItem(e *core.RequestEvent, policy *access.Access) error {
-	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionInventory)
+	tenant, err := authorizeAnySectionRoute(e, policy, auth.SectionInventory, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -342,7 +383,7 @@ func viewItem(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load the item.", err)
 	}
-	return e.JSON(http.StatusOK, item)
+	return e.JSON(http.StatusOK, item.forMember(tenant))
 }
 
 func listStockAdjustments(e *core.RequestEvent, policy *access.Access) error {
@@ -404,8 +445,8 @@ func viewStockAdjustment(e *core.RequestEvent, policy *access.Access) error {
 	return e.JSON(http.StatusOK, result)
 }
 
-func inventoryPage(e *core.RequestEvent, policy *access.Access, section auth.Section) (*access.AuthorizedTenant, int64, int64, error) {
-	tenant, err := authorizeInventoryRoute(e, policy, section)
+func inventoryPage(e *core.RequestEvent, policy *access.Access, sections ...auth.Section) (*access.AuthorizedTenant, int64, int64, error) {
+	tenant, err := authorizeAnySectionRoute(e, policy, sections...)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -511,11 +552,11 @@ const itemSelectSQL = `
 	       COALESCE(tax.public_id, 0) AS default_tax_code_id,
 	       COALESCE(secondary.public_id, 0) AS default_secondary_tax_code_id
 	FROM items AS item
-	LEFT JOIN item_categories AS category ON category.id = item.item_category
-	LEFT JOIN accounts AS income ON income.id = item.income_account
-	LEFT JOIN accounts AS expense ON expense.id = item.expense_account
-	LEFT JOIN accounts AS asset ON asset.id = item.inventory_asset_account
-	LEFT JOIN accounts AS cogs ON cogs.id = item.cogs_account
+	LEFT JOIN item_categories AS category ON category.id = item.item_category AND category.company = item.company
+	LEFT JOIN accounts AS income ON income.id = item.income_account AND income.company = item.company
+	LEFT JOIN accounts AS expense ON expense.id = item.expense_account AND expense.company = item.company
+	LEFT JOIN accounts AS asset ON asset.id = item.inventory_asset_account AND asset.company = item.company
+	LEFT JOIN accounts AS cogs ON cogs.id = item.cogs_account AND cogs.company = item.company
 	LEFT JOIN tax_codes AS tax ON tax.id = item.default_tax_code AND tax.company = item.company
 	LEFT JOIN tax_codes AS secondary ON secondary.id = item.default_secondary_tax_code
 	  AND secondary.company = item.company

@@ -375,4 +375,23 @@ describe('SalesOrdersView', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The order no has already been taken.')
   })
+  it('offers active catalog items from the Customers picker, with or without the chart', async () => {
+    const fake = makeFake()
+    const [row] = await fake.catalog.listAllItems()
+    fake.catalog.listAllItems.mockResolvedValue([row, { ...row, id: 22, name: 'Retired', active: false }])
+    let { wrapper } = await mountView(fake, '/acme/sales-orders/create')
+    const options = () => wrapper.get('[data-testid="sales-order-line-item"]').text()
+    expect(options()).toContain('Consulting')
+    expect(options()).not.toContain('Retired')
+
+    const picker = makeFake()
+    picker.catalog = undefined as never
+    const base = picker.lists.get.getMockImplementation()!
+    picker.lists.get.mockImplementation(async (slug, kind) => kind === 'items'
+      ? { kind: 'items' as never, items: [{ ...row, id: 33, name: 'Picker item' }] as never } : base(slug, kind))
+    picker.accounts.listAllAccounts.mockRejectedValue(new Error('Not allowed.'))
+    wrapper = (await mountView(picker, '/acme/sales-orders/create')).wrapper
+    expect(options()).toContain('Picker item')
+    expect(wrapper.text()).not.toContain('Not allowed.')
+  })
 })

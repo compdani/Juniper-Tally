@@ -675,7 +675,7 @@ func (s *Service) PreviewQuickBooksItems(
 	companyID string,
 	file quickbooks.ItemsFile,
 ) (QuickBooksItemsResult, error) {
-	return s.runQuickBooksItems(ctx, actor, companyID, file, false)
+	return s.runQuickBooksItems(ctx, actor, companyID, file, false, false)
 }
 
 // CommitQuickBooksItems creates items, skipping existing and in-file duplicate
@@ -686,7 +686,7 @@ func (s *Service) CommitQuickBooksItems(
 	companyID string,
 	file quickbooks.ItemsFile,
 ) (QuickBooksItemsResult, error) {
-	return s.runQuickBooksItems(ctx, actor, companyID, file, true)
+	return s.runQuickBooksItems(ctx, actor, companyID, file, true, false)
 }
 
 func (s *Service) runQuickBooksItems(
@@ -694,7 +694,7 @@ func (s *Service) runQuickBooksItems(
 	actor *access.Principal,
 	companyID string,
 	file quickbooks.ItemsFile,
-	commit bool,
+	commit, settingsList bool,
 ) (QuickBooksItemsResult, error) {
 	if err := requireService(s, ctx); err != nil {
 		return QuickBooksItemsResult{}, err
@@ -705,7 +705,13 @@ func (s *Service) runQuickBooksItems(
 	var result QuickBooksItemsResult
 	err := s.runQuickBooksSubledger(ctx, "items", func(txApp core.App) error {
 		var runErr error
-		result, runErr = s.quickBooksItemsInTx(ctx, txApp, actor, companyID, file, commit)
+		if settingsList && commit {
+			result, runErr = s.quickBooksItemsInTx(ctx, txApp, actor, companyID, file, false, true)
+			if runErr != nil || !result.OK() {
+				return runErr
+			}
+		}
+		result, runErr = s.quickBooksItemsInTx(ctx, txApp, actor, companyID, file, commit, settingsList)
 		return runErr
 	})
 	return finishSubledgerAbort(result, err, func(res *QuickBooksItemsResult) {
@@ -721,24 +727,34 @@ func (s *Service) quickBooksItemsInTx(
 	actor *access.Principal,
 	companyID string,
 	file quickbooks.ItemsFile,
-	commit bool,
+	commit, settingsList bool,
 ) (QuickBooksItemsResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
+	authOptions := quickBooksImportAuthorization(accountWriteAuthOptions)
+	if settingsList {
+		authOptions = listImportAuthOptions
+	}
+	_, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 	if err != nil {
 		return QuickBooksItemsResult{}, err
 	}
-	_ = tenant
 	accounts, err := loadCompanyActiveAccountsByCode(ctx, txApp, companyID)
 	if err != nil {
 		return QuickBooksItemsResult{}, err
 	}
-	seenSKU, err := loadItemSKUs(txApp, companyID)
+	seenSKU, err := loadItemSKUs(txApp, companyID, settingsList)
 	if err != nil {
 		return QuickBooksItemsResult{}, err
 	}
 	categories, err := loadItemCategories(txApp, companyID)
 	if err != nil {
 		return QuickBooksItemsResult{}, err
+	}
+	var taxCodes map[string]string
+	if settingsList {
+		taxCodes, err = loadListImportTaxCodes(txApp, companyID)
+		if err != nil {
+			return QuickBooksItemsResult{}, err
+		}
 	}
 	res := QuickBooksItemsResult{
 		DryRun:      !commit,
@@ -774,7 +790,9 @@ func (s *Service) quickBooksItemsInTx(
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: typeErr})
 		}
 		income, expense, invAsset, cogs := resolveItemAccounts(&res, accounts, row, rowNum)
-		if strings.TrimSpace(row.DefaultTaxCode) != "" {
+		taxCode := strings.TrimSpace(row.DefaultTaxCode)
+		taxID := taxCodes[taxCode]
+		if taxCode != "" && taxID == "" {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{
 				Row:     rowNum,
 				Message: fmt.Sprintf("Tax code '%s' not found.", strings.TrimSpace(row.DefaultTaxCode)),
@@ -783,7 +801,7 @@ func (s *Service) quickBooksItemsInTx(
 		if row.HasDefaultPrice && row.DefaultPriceCents < 0 {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "default_price must be non-negative."})
 		}
-		if reorder := strings.TrimSpace(row.ReorderPoint); reorder != "" && !positiveQtyPattern.MatchString(strings.TrimPrefix(reorder, "-")) && !regexp.MustCompile(`^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$`).MatchString(reorder) {
+		if reorder := strings.TrimSpace(row.ReorderPoint); reorder != "" && !inventoryQtyPattern.MatchString(reorder) {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "reorder_point is not a valid quantity."})
 		}
 		var categoryID string
@@ -792,12 +810,15 @@ func (s *Service) quickBooksItemsInTx(
 			if id, ok := categories[key]; ok {
 				categoryID = id
 			} else if commit {
-				createdID, err := createItemCategory(txApp, companyID, catName)
+				createdID, err := createImportedItemCategory(txApp, companyID, catName, "", true)
 				if err != nil {
+					if settingsList {
+						err = listImportSaveError(err)
+					}
 					return res, err
 				}
-				categories[key] = createdID
-				categoryID = createdID
+				categories[key] = createdID.Id
+				categoryID = createdID.Id
 			}
 		}
 		res.PreviewRows = append(res.PreviewRows, QuickBooksItemsPreviewRow{
@@ -842,6 +863,9 @@ func (s *Service) quickBooksItemsInTx(
 			price = row.DefaultPriceCents
 		}
 		rec.Set("default_price_cents", price)
+		if taxID != "" {
+			rec.Set("default_tax_code", taxID)
+		}
 		if reorder := strings.TrimSpace(row.ReorderPoint); reorder != "" {
 			rec.Set("reorder_point", reorder)
 		}
@@ -849,6 +873,9 @@ func (s *Service) quickBooksItemsInTx(
 		rec.Set("avg_cost_cents", int64(0))
 		rec.Set("is_active", true)
 		if err := txApp.Save(rec); err != nil {
+			if settingsList {
+				return res, listImportSaveError(fmt.Errorf("create item %q: %w", name, err))
+			}
 			return res, fmt.Errorf("create item %q: %w", name, err)
 		}
 		res.Summary.Created++
@@ -895,10 +922,14 @@ func resolveItemAccounts(res *QuickBooksItemsResult, accounts map[string]*core.R
 		resolve(row.COGSAccountCode, "cogs_account_code")
 }
 
-func loadItemSKUs(txApp core.App, companyID string) (map[string]bool, error) {
+func loadItemSKUs(txApp core.App, companyID string, includeDeleted bool) (map[string]bool, error) {
+	filter := "company = {:company} && sku != ''"
+	if !includeDeleted {
+		filter += " && deleted_at = ''"
+	}
 	recs, err := txApp.FindRecordsByFilter(
 		CollectionItems,
-		"company = {:company} && sku != '' && deleted_at = ''",
+		filter,
 		"public_id",
 		0,
 		0,
@@ -935,24 +966,25 @@ func loadItemCategories(txApp core.App, companyID string) (map[string]string, er
 	return out, nil
 }
 
-func createItemCategory(txApp core.App, companyID, name string) (string, error) {
+func createImportedItemCategory(txApp core.App, companyID, name, parentID string, active bool) (*core.Record, error) {
 	pubID, err := NextSequence(txApp, quickBooksItemCategorySeqScope)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	col, err := txApp.FindCollectionByNameOrId(CollectionItemCategories)
 	if err != nil {
-		return "", fmt.Errorf("load item_categories collection: %w", err)
+		return nil, fmt.Errorf("load item_categories collection: %w", err)
 	}
 	rec := core.NewRecord(col)
 	rec.Set("public_id", pubID)
 	rec.Set("company", companyID)
 	rec.Set("name", name)
-	rec.Set("is_active", true)
+	rec.Set("parent", parentID)
+	rec.Set("is_active", active)
 	if err := txApp.Save(rec); err != nil {
-		return "", fmt.Errorf("create item category %q: %w", name, err)
+		return nil, fmt.Errorf("create item category %q: %w", name, err)
 	}
-	return rec.Id, nil
+	return rec, nil
 }
 
 // PreviewQuickBooksOpenInvoices evaluates open invoices without writing

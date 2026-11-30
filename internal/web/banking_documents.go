@@ -37,6 +37,10 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
 
+	r.POST(base+"/deposits/undeposited-receipts/export/{format}", func(e *core.RequestEvent) error {
+		return exportDepositReceipts(e, policy)
+	})
+
 	r.GET(base+"/deposits/undeposited-receipts", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
 		if err != nil {

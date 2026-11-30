@@ -63,8 +63,44 @@ var itemsRequiredHeaders = []string{"name"}
 // Parsing stops at the normalized row shape: no tenant lookups, account or tax
 // code resolution, category creation, or writes happen here.
 func ParseItems(r io.Reader) (ItemsFile, error) {
+	return ParseItemsWithLimit(r, 0)
+}
+
+func ParseItemsWithLimit(r io.Reader, limit int) (ItemsFile, error) {
+	items := ItemsFile{Rows: make([]ItemRow, 0)}
+	err := readItemListCSV(r, limit, func(cells []string, columns map[string]int, number int) error {
+		row, err := parseItemRow(cells, columns, number)
+		if err == nil {
+			items.Rows = append(items.Rows, row)
+		}
+		return err
+	})
+	return items, err
+}
+
+type ItemCategoryRow struct {
+	Row        int
+	Name       string
+	ParentName string
+	Active     bool
+}
+
+func ParseItemCategories(r io.Reader, limit int) ([]ItemCategoryRow, error) {
+	rows := make([]ItemCategoryRow, 0)
+	err := readItemListCSV(r, limit, func(cells []string, columns map[string]int, number int) error {
+		active := cell(cells, columns, "is_active")
+		rows = append(rows, ItemCategoryRow{
+			Row: number, Name: cell(cells, columns, "name"), ParentName: cell(cells, columns, "parent_name"),
+			Active: active == "" || itemCSVBool(active),
+		})
+		return nil
+	})
+	return rows, err
+}
+
+func readItemListCSV(r io.Reader, limit int, visit func([]string, map[string]int, int) error) error {
 	if r == nil {
-		return ItemsFile{}, errors.New("quickbooks: parse items: nil reader")
+		return errors.New("quickbooks: parse items: nil reader")
 	}
 
 	reader := csv.NewReader(r)
@@ -73,10 +109,10 @@ func ParseItems(r io.Reader) (ItemsFile, error) {
 
 	header, err := reader.Read()
 	if errors.Is(err, io.EOF) {
-		return ItemsFile{}, errors.New("CSV file is empty.")
+		return errors.New("CSV file is empty.")
 	}
 	if err != nil {
-		return ItemsFile{}, fmt.Errorf("quickbooks: read items CSV: %w", err)
+		return fmt.Errorf("quickbooks: read items CSV: %w", err)
 	}
 
 	headers := make([]string, len(header))
@@ -100,10 +136,10 @@ func ParseItems(r io.Reader) (ItemsFile, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return ItemsFile{}, errors.New("CSV is missing required column(s): " + strings.Join(missing, ", "))
+		return errors.New("CSV is missing required column(s): " + strings.Join(missing, ", "))
 	}
 
-	items := ItemsFile{Rows: make([]ItemRow, 0)}
+	count := 0
 
 	for {
 		cells, err := reader.Read()
@@ -111,7 +147,7 @@ func ParseItems(r io.Reader) (ItemsFile, error) {
 			break
 		}
 		if err != nil {
-			return ItemsFile{}, fmt.Errorf("quickbooks: read items CSV: %w", err)
+			return fmt.Errorf("quickbooks: read items CSV: %w", err)
 		}
 
 		// CsvParser keeps a row when any cell mapped to a header is non-blank;
@@ -120,14 +156,16 @@ func ParseItems(r io.Reader) (ItemsFile, error) {
 			continue
 		}
 
-		row, err := parseItemRow(cells, columns, len(items.Rows)+2)
-		if err != nil {
-			return ItemsFile{}, err
+		if limit > 0 && count == limit {
+			return fmt.Errorf("CSV exceeds the maximum of %d rows.", limit)
 		}
-		items.Rows = append(items.Rows, row)
+		count++
+		if err := visit(cells, columns, count+1); err != nil {
+			return err
+		}
 	}
 
-	return items, nil
+	return nil
 }
 
 func containsHeader(headers []string, wanted string) bool {
@@ -167,10 +205,7 @@ func parseItemRow(cells []string, columns map[string]int, rowNumber int) (ItemRo
 	}
 
 	// CsvParser::parseBool: case-insensitive list membership.
-	switch strings.ToLower(row.RawIsInventory) {
-	case "1", "true", "yes", "y", "t":
-		row.IsInventory = true
-	}
+	row.IsInventory = itemCSVBool(row.RawIsInventory)
 
 	// CsvParser::parseCents returns null for a blank or non-numeric value; a
 	// valid value becomes exact cents. parseJournalCents also reports overflow,
@@ -187,4 +222,13 @@ func parseItemRow(cells []string, columns map[string]int, rowNumber int) (ItemRo
 	}
 
 	return row, nil
+}
+
+func itemCSVBool(value string) bool {
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "y", "t":
+		return true
+	default:
+		return false
+	}
 }
