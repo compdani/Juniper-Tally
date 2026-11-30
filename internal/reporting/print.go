@@ -96,16 +96,23 @@ func PrintPDF(out io.Writer, company string, report Result) error {
 // PrintPDFAt is PrintPDF with fixed PDF creation and modification times, for
 // verification artifacts that must come out the same on every run.
 func PrintPDFAt(out io.Writer, company string, report Result, created time.Time) error {
-	pdf, width := newReportPDF(company)
-	pdf.SetTitle(Label(report.Key), true)
+	pdf, width := newReportPDF()
+	pdf.SetTitle(reportTitle(report), true)
 	if !created.IsZero() {
 		pdf.SetCreationDate(created)
 		pdf.SetModificationDate(created)
+		report.generated = created
 	}
 	pdf.SetHeaderFunc(reportHeader(pdf, width, company, report))
 	pdf.AddPage()
 	if err := renderReportTables(pdf, width, report); err != nil {
 		return err
+	}
+	if report.Key == "reports.form-1099" {
+		pdf.SetAutoPageBreak(true, 10)
+		pdf.SetFont("Go", "", 8)
+		pdf.SetTextColor(107, 114, 128)
+		pdf.MultiCell(width, 4, "Includes posted bill payments, checks and pay-now expenses to 1099-tracked vendors during the calendar year. Excludes payments made by credit card or payment app. 1099-NEC Box 1 (nonemployee compensation).", "", "L", false)
 	}
 	return pdf.Output(out)
 }
@@ -140,7 +147,7 @@ type tocEntry struct {
 }
 
 func packageLayout(pkg ReportPackage, entries []tocEntry) ([]int, error) {
-	pdf, width := newReportPDF(pkg.Company)
+	pdf, width := newReportPDF()
 	starts := make([]int, 0, len(pkg.Reports))
 	if err := writePackageBody(pdf, width, pkg, entries, &starts); err != nil {
 		return nil, err
@@ -153,7 +160,7 @@ func packageLayout(pkg ReportPackage, entries []tocEntry) ([]int, error) {
 }
 
 func packageLayoutOutput(out io.Writer, pkg ReportPackage, entries []tocEntry) error {
-	pdf, width := newReportPDF(pkg.Company)
+	pdf, width := newReportPDF()
 	if err := writePackageBody(pdf, width, pkg, entries, nil); err != nil {
 		return err
 	}
@@ -216,7 +223,7 @@ func writeCover(pdf *fpdf.Fpdf, width float64, pkg ReportPackage) {
 				height = logoWidth * float64(cfg.Height) / float64(cfg.Width)
 			}
 			if pdf.RegisterImageOptionsReader("package-logo", fpdf.ImageOptions{ImageType: format}, bytes.NewReader(pkg.Logo)) != nil {
-				pdf.ImageOptions("package-logo", width/2+10-logoWidth/2, pdf.GetY(), logoWidth, height, false, fpdf.ImageOptions{ImageType: format}, 0, "")
+				pdf.ImageOptions("package-logo", width/2+11-logoWidth/2, pdf.GetY(), logoWidth, height, false, fpdf.ImageOptions{ImageType: format}, 0, "")
 				pdf.Ln(height + 12)
 			}
 		}
@@ -235,7 +242,7 @@ func writeCover(pdf *fpdf.Fpdf, width float64, pkg ReportPackage) {
 	pdf.Ln(6)
 	pdf.SetDrawColor(209, 213, 219)
 	pdf.SetLineWidth(0.6)
-	pdf.Line(width/2+10-60, pdf.GetY(), width/2+10+60, pdf.GetY())
+	pdf.Line(width/2+11-21, pdf.GetY(), width/2+11+21, pdf.GetY())
 	pdf.Ln(10)
 	pdf.SetFont("Go", "", 12)
 	pdf.SetTextColor(55, 65, 81)
@@ -276,124 +283,387 @@ func writeTOC(pdf *fpdf.Fpdf, width float64, company string, entries []tocEntry)
 		pdf.CellFormat(width-25, 8, entry.Label, "", 0, "", false, 0, "")
 		pdf.CellFormat(15, 8, fmt.Sprint(entry.Page), "", 1, "R", false, 0, "")
 		pdf.SetDrawColor(229, 231, 235)
-		pdf.Line(10, pdf.GetY(), 10+width, pdf.GetY())
+		pdf.Line(11, pdf.GetY(), 11+width, pdf.GetY())
 		pdf.Ln(1)
 	}
 }
 
-func newReportPDF(company string) (*fpdf.Fpdf, float64) {
-	pdf := fpdf.New("L", "mm", "Letter", "")
+func newReportPDF() (*fpdf.Fpdf, float64) {
+	pdf := fpdf.New("P", "mm", "Letter", "")
 	pdf.AddUTF8FontFromBytes("Go", "", goregular.TTF)
 	pdf.AddUTF8FontFromBytes("Go", "B", gobold.TTF)
-	pdf.SetMargins(10, 10, 10)
+	pdf.SetMargins(11, 10, 11)
 	pdf.SetAutoPageBreak(false, 0)
 	pageWidth, _ := pdf.GetPageSize()
-	return pdf, pageWidth - 20
+	return pdf, pageWidth - 22
+}
+
+func reportTitle(report Result) string {
+	switch report.Key {
+	case "bank-reconciliation":
+		return "Bank Reconciliation"
+	case "reports.ar-aging", "reports.ap-aging":
+		title := "AR Aging"
+		if report.Key == "reports.ap-aging" {
+			title = "AP Aging"
+		}
+		if report.Parameters.View == "detail" {
+			title += " Detail"
+		}
+		return title
+	case "reports.form-1099":
+		return "1099 Summary"
+	case "reports.contact-statement":
+		return "Contact Statement"
+	case "reports.transactions":
+		return "Transactions"
+	case "reports.sales-tax":
+		if isSalesTaxPrintDetail(report) {
+			if report.Parameters.Bucket == "collected" {
+				return "Sales Tax — Tax collected"
+			}
+			return "Sales Tax — Tax paid"
+		}
+	case "payroll.reports.register":
+		return "Payroll Register"
+	}
+	return Label(report.Key)
 }
 
 func reportHeader(pdf *fpdf.Fpdf, width float64, company string, report Result) func() {
+	generated := report.generated
+	if generated.IsZero() {
+		generated = time.Now()
+	}
 	return func() {
-		pdf.SetFont("Go", "B", 14)
-		pdf.CellFormat(width, 8, company+"  |  "+Label(report.Key), "", 1, "", false, 0, "")
+		pdf.SetTextColor(31, 41, 55)
+		pdf.SetFont("Go", "B", 18)
+		title := reportTitle(report)
+		period := printPeriod(report)
+		subtitle := company
+		if strings.HasPrefix(report.Key, "report-groups.") && report.Currency != "" {
+			subtitle += " · " + report.Currency
+		}
+		if report.Key == "payroll.reports.register" {
+			title, subtitle = company, title
+		}
+		if period != "" && report.Key != "reports.form-1099" {
+			subtitle += " · " + period
+		}
+		pdf.MultiCell(width*.72, 8, title, "", "L", false)
+		pdf.SetFont("Go", "", 11)
+		pdf.SetTextColor(75, 85, 99)
+		pdf.MultiCell(width*.72, 5, subtitle, "", "L", false)
 		pdf.SetFont("Go", "", 9)
-		pdf.CellFormat(width, 6, strings.TrimSpace(printPeriod(report)+"  "+report.Currency), "", 1, "", false, 0, "")
+		pdf.SetTextColor(107, 114, 128)
+		if report.Key == "reports.contact-statement" && len(report.Tables) > 0 {
+			pdf.MultiCell(width*.72, 4, report.Tables[0].Label, "", "L", false)
+		}
+		for _, line := range report.PrintMeta {
+			pdf.MultiCell(width*.72, 4, line, "", "L", false)
+		}
+		if report.Key == "reports.form-1099" {
+			pdf.MultiCell(width*.72, 5, period, "", "L", false)
+			if len(report.Tables) > 0 {
+				threshold := reportAmount(report.Tables[0].Totals["threshold_cents"])
+				pdf.MultiCell(width*.72, 5, "Reporting threshold: $"+DocumentMoney(int64(threshold)), "", "L", false)
+			}
+		}
+		if report.Key != "payroll.reports.register" {
+			x, y := pdf.GetXY()
+			pdf.SetXY(11+width*.72, 10)
+			pdf.MultiCell(width*.28, 4, "Generated\n"+generated.Format("2006-01-02 15:04"), "", "R", false)
+			pdf.SetXY(x, y)
+		}
 		pdf.Ln(3)
 	}
 }
 
 func renderReportTables(pdf *fpdf.Fpdf, width float64, report Result) error {
 	_, pageHeight := pdf.GetPageSize()
-	for _, table := range report.Tables {
+	for _, table := range reportPrintTables(report) {
 		if len(table.Columns) == 0 {
 			continue
 		}
-		columnWidth := width / float64(len(table.Columns))
-		const lineHeight = 4.5
-		draw := func(lines [][]string, start, count int, header bool) {
+		renderReportTable(pdf, width, pageHeight-10, report, table)
+		pdf.Ln(4)
+	}
+	return pdf.Error()
+}
+
+func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, table Table) {
+	widths := reportColumnWidths(width, table.Columns)
+	lineHeight, fontSize := 4.2, 9.5
+	if len(table.Columns) >= 8 {
+		lineHeight, fontSize = 3.8, 8
+	}
+	headers := make([]string, len(table.Columns))
+	showHeader := false
+	for i, column := range table.Columns {
+		headers[i] = strings.ToUpper(column.Label)
+		showHeader = showHeader || headers[i] != ""
+	}
+	draw := func(lines [][]string, start, count int, style string, negative []bool) {
+		pdf.SetTextColor(31, 41, 55)
+		x, y := pdf.GetXY()
+		switch style {
+		case "heading":
+			pdf.SetFillColor(243, 244, 246)
+		case "section":
+			pdf.SetFillColor(238, 242, 255)
+		default:
+			pdf.SetFillColor(249, 250, 251)
+		}
+		if style == "heading" || style == "section" || style == "total" || style == "subtotal" {
+			pdf.Rect(x, y, width, float64(count)*lineHeight, "F")
+		}
+		if style == "section" || style == "subsection" || style == "empty" {
+			for line := start; line < start+count; line++ {
+				pdf.CellFormat(width, lineHeight, lines[0][line], "", 1, "L", false, 0, "")
+			}
+		} else {
 			for line := start; line < start+count; line++ {
 				for i, column := range lines {
-					var value string
+					value, align := "", "L"
+					if reportNumeric(table.Columns[i]) {
+						align = "R"
+					}
 					if line < len(column) {
 						value = column[line]
 					}
-					align := "L"
-					if !header && table.Columns[i].Type == Cents {
-						align = "R"
+					if len(negative) > i && negative[i] {
+						pdf.SetTextColor(185, 28, 28)
+					} else if table.Columns[i].Key == "prior" {
+						pdf.SetTextColor(107, 114, 128)
+					} else {
+						pdf.SetTextColor(31, 41, 55)
 					}
-					pdf.CellFormat(columnWidth, lineHeight, value, "", 0, align, header, 0, "")
+					pointSize, _ := pdf.GetFontSize()
+					if style != "heading" && reportNumeric(table.Columns[i]) {
+						available := widths[i] - 2*pdf.GetCellMargin()
+						if textWidth := pdf.GetStringWidth(value); textWidth > available && available > 0 {
+							pdf.SetFontSize(pointSize * available / textWidth)
+						}
+					}
+					pdf.CellFormat(widths[i], lineHeight, value, "", 0, align, false, 0, "")
+					pdf.SetFontSize(pointSize)
 				}
 				pdf.Ln(lineHeight)
 			}
 		}
-		wrap := func(values []any) ([][]string, int) {
-			lines := make([][]string, len(table.Columns))
-			height := 1
-			for i, value := range values {
-				if value != nil {
-					lines[i] = pdf.SplitText(fmt.Sprint(value), columnWidth)
-					height = max(height, len(lines[i]))
-				}
-			}
-			return lines, height
-		}
-		var headerLines [][]string
-		var headerHeight int
-		drawHeader := func() {
-			pdf.SetFont("Go", "B", 9)
-			pdf.SetFillColor(232, 237, 244)
-			if table.Label != "" {
-				pdf.CellFormat(width, 6, table.Label, "", 1, "", false, 0, "")
-			}
-			draw(headerLines, 0, headerHeight, true)
-			pdf.SetFont("Go", "", 9)
-		}
-		first := true
-		err := exportTable(table, func(values []any) error {
-			if first {
-				first = false
-				pdf.SetFont("Go", "B", 9)
-				headerLines, headerHeight = wrap(values)
-				if pdf.GetY()+6+float64(headerHeight+1)*lineHeight > pageHeight-10 {
-					pdf.AddPage()
-				}
-				drawHeader()
-				return nil
-			}
-			if len(values) > len(table.Columns) {
-				values = []any{fmt.Sprint(values)}
-			}
-			lines, height := wrap(values)
-			for start := 0; start < height; {
-				fit := int((pageHeight - 10 - pdf.GetY()) / lineHeight)
-				if fit == 0 || (start == 0 && height > fit && height <= int((pageHeight-42)/lineHeight)-headerHeight) {
-					pdf.AddPage()
-					drawHeader()
-					fit = int((pageHeight - 10 - pdf.GetY()) / lineHeight)
-				}
-				count := min(height-start, fit)
-				draw(lines, start, count, false)
-				start += count
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		pdf.Ln(5)
+		pdf.SetDrawColor(229, 231, 235)
+		pdf.SetLineWidth(.2)
+		pdf.Line(x, pdf.GetY(), x+width, pdf.GetY())
 	}
-	return nil
+	wrap := func(values []string, style string) ([][]string, int) {
+		lines := make([][]string, len(widths))
+		height := 1
+		for i, value := range values {
+			columnWidth := widths[i]
+			if style == "section" || style == "subsection" || style == "empty" {
+				if i > 0 {
+					break
+				}
+				columnWidth = width
+			}
+			if style != "heading" && reportNumeric(table.Columns[i]) {
+				// An amount has to remain readable as one complete number.
+				lines[i] = []string{value}
+			} else {
+				lines[i] = pdf.SplitText(value, columnWidth)
+			}
+			height = max(height, len(lines[i]))
+		}
+		if len(lines[0]) == 0 && (style == "section" || style == "subsection" || style == "empty") {
+			lines[0] = []string{""}
+		}
+		return lines, height
+	}
+	pdf.SetFont("Go", "B", fontSize)
+	headerLines, headerHeight := wrap(headers, "heading")
+	drawHeader := func() {
+		pdf.SetFont("Go", "B", fontSize)
+		if table.Label != "" {
+			pdf.SetTextColor(31, 41, 55)
+			pdf.CellFormat(width, 6, table.Label, "", 1, "L", false, 0, "")
+		}
+		if showHeader {
+			draw(headerLines, 0, headerHeight, "heading", nil)
+		}
+	}
+	if pdf.GetY()+6+float64(headerHeight+2)*lineHeight > bottom {
+		pdf.AddPage()
+	}
+	drawHeader()
+	drawRow := func(values map[string]any, style string) {
+		valuesText := make([]string, len(table.Columns))
+		negatives := make([]bool, len(table.Columns))
+		symbol := ""
+		if report.Key == "payroll.reports.register" {
+			symbol = "$"
+		}
+		font := ""
+		switch style {
+		case "total", "subtotal", "section", "subsection":
+			font = "B"
+		}
+		for i, column := range table.Columns {
+			value := exportCell(column.Type, values[column.Key])
+			switch v := value.(type) {
+			case nil:
+			case exportAmount:
+				hideZero := (column.Key == "debit" || column.Key == "credit") &&
+					(report.Key == "reports.transactions" || report.Key == "reports.contact-statement")
+				if v == 0 && style != "total" && style != "subtotal" && (strings.HasSuffix(report.Key, "trial-balance") || hideZero) {
+					continue
+				}
+				valuesText[i] = pdfReportMoney(v, report.Parameters, symbol)
+				negatives[i] = v < 0 && report.Parameters.NegativeStyle == "red" && column.Key != "prior"
+			case bool:
+				if v {
+					valuesText[i] = "Yes"
+				} else {
+					valuesText[i] = "No"
+				}
+			case float64:
+				valuesText[i] = strconv.FormatFloat(v, 'f', -1, 64)
+				if strings.HasSuffix(column.Key, "_pct") {
+					valuesText[i] = fmt.Sprintf("%.1f%%", v)
+				}
+			default:
+				valuesText[i] = fmt.Sprint(v)
+				if column.Key == "status" || column.Key == "type" && strings.HasSuffix(report.Key, "trial-balance") {
+					valuesText[i] = metricLabel(valuesText[i])
+				}
+			}
+		}
+		switch style {
+		case "section":
+			valuesText[0] = strings.ToUpper(valuesText[0])
+		case "subsection", "detail":
+			valuesText[0] = "  " + valuesText[0]
+		case "subtotal", "nested":
+			valuesText[0] = "     " + valuesText[0]
+		}
+		pdf.SetFont("Go", font, fontSize)
+		lines, height := wrap(valuesText, style)
+		for start := 0; start < height; {
+			fit := int((bottom - pdf.GetY()) / lineHeight)
+			// Keep section headings and their first line on the same page.
+			minFit := 1
+			if style == "section" || style == "subsection" {
+				minFit = height + 1
+			}
+			if fit < minFit || (start == 0 && height > fit && float64(height)*lineHeight < bottom-50) {
+				pdf.AddPage()
+				drawHeader()
+				pdf.SetFont("Go", font, fontSize)
+				fit = int((bottom - pdf.GetY()) / lineHeight)
+			}
+			count := min(height-start, fit)
+			draw(lines, start, count, style, negatives)
+			start += count
+		}
+	}
+	for _, row := range table.Rows {
+		drawRow(row.Values, row.pdfStyle)
+	}
+	if len(table.Rows) == 0 && report.Key != "payroll.reports.register" {
+		message := "No matching records."
+		switch report.Key {
+		case "reports.trial-balance":
+			message = "No activity through this date."
+		case "reports.ar-aging", "reports.open-invoices":
+			message = "No open invoices as of this date."
+		case "reports.ap-aging", "reports.open-bills":
+			message = "No open bills as of this date."
+		case "reports.form-1099":
+			message = fmt.Sprintf("No 1099-tracked vendors with payments in %d.", report.Parameters.Year)
+		case "reports.transactions":
+			message = "No transactions match these filters."
+		case "bank-reconciliation":
+			message = "Nothing cleared on this side."
+		}
+		drawRow(map[string]any{table.Columns[0].Key: message}, "empty")
+	}
+	for _, col := range table.Columns {
+		if table.Totals[col.Key] != nil {
+			if len(table.Rows) > 0 || report.Key != "reports.ar-aging" && report.Key != "reports.ap-aging" {
+				totals := make(map[string]any, len(table.Totals)+1)
+				for k, v := range table.Totals {
+					totals[k] = v
+				}
+				if totals[table.Columns[0].Key] == nil {
+					totals[table.Columns[0].Key] = "Totals"
+				}
+				drawRow(totals, "total")
+			}
+			break
+		}
+	}
+}
+
+func reportNumeric(column Column) bool {
+	return column.Type == Cents || column.Type == Integer || column.Type == Decimal
+}
+
+func reportColumnWidths(width float64, columns []Column) []float64 {
+	weights := make([]float64, len(columns))
+	total := 0.0
+	for i, col := range columns {
+		weight := 1.15
+		switch {
+		case col.Key == "name" || col.Key == "label" || col.Key == "memo" || col.Key == "document" || col.Key == "account":
+			weight = 2.15
+		case col.Type == Date:
+			weight = 1.48
+		case col.Type == Cents:
+			weight = 1.18
+		case col.Key == "days_overdue":
+			weight = 1.16
+		case col.Type == Integer || col.Key == "code":
+			weight = .75
+		}
+		weights[i], total = weight, total+weight
+	}
+	for i := range weights {
+		weights[i] *= width / total
+	}
+	return weights
 }
 
 func printPeriod(report Result) string {
 	p := report.Parameters
+	period := ""
 	switch {
 	case p.AsOf != "":
-		return p.AsOf
+		period = p.AsOf
+		if report.Key != "bank-reconciliation" {
+			period = "as of " + period
+		}
 	case report.Key == "reports.form-1099" && p.Year != 0:
-		return strconv.Itoa(p.Year)
+		return "Calendar year: " + strconv.Itoa(p.Year)
 	case p.Start != "":
-		return p.Start + " to " + p.End
-	default:
-		return ""
+		separator := " to "
+		if report.Key == "payroll.reports.register" {
+			separator = " – "
+		}
+		period = p.Start + separator + p.End
 	}
+	if p.Prior != nil {
+		comparison := p.Prior.AsOf
+		if comparison == "" {
+			comparison = p.Prior.Start + " to " + p.Prior.End
+		}
+		period += " · compared to " + comparison
+	}
+	if p.NumberUnits == "thousands" {
+		period += " · $ in thousands"
+	}
+	return strings.TrimPrefix(period, " · ")
+}
+
+func isSalesTaxPrintDetail(report Result) bool {
+	return report.Parameters.Agency != 0 && report.Parameters.Bucket != "" &&
+		len(report.Tables) == 1 && report.Tables[0].Key == "lines"
 }

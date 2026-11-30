@@ -296,8 +296,8 @@ func TestGlobalSearchIsTenantScopedSectionAwareAndCapped(t *testing.T) {
 		saveJournalRouteRecord(t, env.app, "invoices", map[string]any{
 			"company": env.company.Id, "public_id": 100 + i, "contact": own.Id,
 			"invoice_no": "NEEDLE-" + string(rune('A'+i)), "invoice_date": "2026-01-01",
-			"due_date": "2026-02-01", "status": "posted", "subtotal_cents": 1000,
-			"tax_cents": 0, "total_cents": 1000, "amount_paid_cents": 0,
+			"due_date": "2026-02-01", "status": "posted", "subtotal_cents": 123456,
+			"tax_cents": 0, "total_cents": 123456, "amount_paid_cents": 0,
 		})
 	}
 	saveJournalRouteRecord(t, env.app, "invoices", map[string]any{
@@ -321,8 +321,11 @@ func TestGlobalSearchIsTenantScopedSectionAwareAndCapped(t *testing.T) {
 		Groups []struct {
 			Key     string `json:"key"`
 			Results []struct {
-				Label string `json:"label"`
-				Path  string `json:"path"`
+				Label         string `json:"label"`
+				Path          string `json:"path"`
+				Meta          string `json:"meta"`
+				AmountDisplay string `json:"amount_display"`
+				AmountCents   int64  `json:"amount_cents"`
 			} `json:"results"`
 		} `json:"groups"`
 	}
@@ -335,6 +338,9 @@ func TestGlobalSearchIsTenantScopedSectionAwareAndCapped(t *testing.T) {
 		byKey[group.Key] = len(group.Results)
 		for _, result := range group.Results {
 			labels = append(labels, result.Label)
+			if group.Key == "invoices" && (result.Meta != "Posted" || result.AmountDisplay != "1,234.56" || result.AmountCents != 123456) {
+				t.Fatalf("search invoice formatting = %+v", result)
+			}
 			if result.Path == "" {
 				t.Fatalf("search result %q has no path", result.Label)
 			}

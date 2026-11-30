@@ -2,6 +2,9 @@ package access
 
 import (
 	"net/http"
+	"slices"
+
+	"github.com/compdani/lineledger/internal/auth"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -21,17 +24,23 @@ type MeCompany struct {
 	Role string `json:"role"`
 }
 
+type MeSectionAccess struct {
+	Sections         []auth.Section `json:"sections"`
+	DisabledSections []auth.Section `json:"disabled_sections,omitempty"`
+}
+
 // MeResponse is the exact response envelope for GET /api/lineledger/me.
 type MeResponse struct {
-	ID               string          `json:"id"`
-	Email            string          `json:"email"`
-	Name             string          `json:"name"`
-	Locale           string          `json:"locale"`
-	Audience         string          `json:"audience"`
-	Companies        []MeCompany     `json:"companies"`
-	CurrentCompany   string          `json:"current_company,omitempty"`
-	SiteAdmin        bool            `json:"site_admin,omitempty"`
-	OutstandingLegal []legalDocument `json:"outstandingLegal,omitempty"`
+	ID               string                     `json:"id"`
+	Email            string                     `json:"email"`
+	Name             string                     `json:"name"`
+	Locale           string                     `json:"locale"`
+	Audience         string                     `json:"audience"`
+	Companies        []MeCompany                `json:"companies"`
+	CompanyAccess    map[string]MeSectionAccess `json:"company_access,omitempty"`
+	CurrentCompany   string                     `json:"current_company,omitempty"`
+	SiteAdmin        bool                       `json:"site_admin,omitempty"`
+	OutstandingLegal []legalDocument            `json:"outstandingLegal,omitempty"`
 }
 
 // handleMe serves GET /api/lineledger/me using PocketBase's native request auth.
@@ -70,8 +79,13 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 	}
 
 	var outstanding []legalDocument
+	var sectionAccess map[string]MeSectionAccess
 	currentCompany := ""
 	if principal.IsStaff() {
+		sectionAccess, err = meSectionAccess(e.App, principal.ActorID, companies)
+		if err != nil {
+			return ToAPIError(e, err)
+		}
 		pending, err := OutstandingLegalDocuments(e.App, principal.ActorID, a.opts.RequiredLegalDocs)
 		if err != nil {
 			return ToAPIError(e, err)
@@ -107,8 +121,45 @@ func (a *Access) handleMe(e *core.RequestEvent) error {
 		Locale:           "en",
 		Audience:         string(principal.Kind),
 		Companies:        companies,
+		CompanyAccess:    sectionAccess,
 		CurrentCompany:   currentCompany,
 		SiteAdmin:        principal.IsSiteAdmin(),
 		OutstandingLegal: outstanding,
 	})
+}
+
+// Only the caller's own section grants and section availability are projected.
+// Sidebar visibility preferences have no effect on access to a page.
+func meSectionAccess(app core.App, userID string, memberships []MeCompany) (map[string]MeSectionAccess, error) {
+	if len(memberships) == 0 {
+		return nil, nil
+	}
+	disabled, err := DisabledSections(app)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]MeSectionAccess, len(memberships))
+	for _, entry := range memberships {
+		membership, err := auth.FindActiveMembership(app, entry.ID, userID)
+		if err != nil {
+			return nil, err
+		}
+		company, err := app.FindRecordById(auth.CollectionCompanies, entry.ID)
+		if err != nil {
+			return nil, err
+		}
+		companyDisabled := slices.Clone(disabled)
+		if sectionEnabled(company, auth.SectionPayroll, disabled) {
+			companyDisabled = slices.DeleteFunc(companyDisabled, func(section auth.Section) bool {
+				return section == auth.SectionPayroll
+			})
+		} else if !slices.Contains(disabled, auth.SectionPayroll) {
+			companyDisabled = append(companyDisabled, auth.SectionPayroll)
+		}
+		result[entry.Slug] = MeSectionAccess{
+			Sections:         auth.EffectiveSections(auth.CompanyRole(membership.GetString("role")), membership.GetStringSlice("sections")),
+			DisabledSections: companyDisabled,
+		}
+	}
+	return result, nil
 }

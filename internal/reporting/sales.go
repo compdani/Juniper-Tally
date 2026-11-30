@@ -76,7 +76,8 @@ func SalesSummary(group string) Builder {
 	if group != "sales_rep" {
 		sources = append(sources, payNowSales)
 	}
-	return dimensionSummary(sources, group)
+	name := map[string]string{"contact": "Customer", "item": "Item", "sales_rep": "Sales rep"}[group]
+	return dimensionSummary(sources, group, name, "Sales")
 }
 
 func PurchaseSummary(group string) Builder {
@@ -87,10 +88,11 @@ func PurchaseSummary(group string) Builder {
 	// Vendor credits net against purchases, mirroring
 	// SalesPurchaseReportBuilder::purchasesByDimension.
 	sources = append(sources, vendorCredits)
-	return dimensionSummary(sources, group)
+	name := map[string]string{"contact": "Vendor", "item": "Item"}[group]
+	return dimensionSummary(sources, group, name, "Purchases")
 }
 
-func dimensionSummary(sources []documentSource, group string) Builder {
+func dimensionSummary(sources []documentSource, group, name, amount string) Builder {
 	return func(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 		current, err := groupDocumentLines(ctx, app, tenant.Company.Id, sources, group, p)
 		if err != nil {
@@ -105,7 +107,7 @@ func dimensionSummary(sources []documentSource, group string) Builder {
 				return nil, err
 			}
 		}
-		return documentSummaryTable(tenant.Company.GetString("slug"), group, p, current, prior)
+		return documentSummaryTable(tenant.Company.GetString("slug"), group, name, amount, p, current, prior)
 	}
 }
 
@@ -167,13 +169,18 @@ func groupDocumentLines(ctx context.Context, app core.App, company string, sourc
 	return result, nil
 }
 
-func documentSummaryTable(slug, group string, p Parameters, current, prior map[int64]dimensionRow) ([]Table, error) {
-	table := newTable("summary", Column{"label", "Name", Text}, Column{"qty", "Quantity", Decimal},
-		Column{"amount_cents", "Amount", Cents})
+func documentSummaryTable(slug, group, name, amount string, p Parameters, current, prior map[int64]dimensionRow) ([]Table, error) {
+	table := newTable("summary", Column{"label", name, Text})
+	if group == "item" {
+		table.Columns = append(table.Columns, Column{"qty", "Qty", Decimal})
+		if p.Prior != nil {
+			table.Columns = append(table.Columns, Column{"prior_qty", "Prior Qty", Decimal}, Column{"qty_change", "Qty Change", Decimal})
+		}
+	}
+	table.Columns = append(table.Columns, Column{"amount_cents", amount, Cents})
 	if p.Prior != nil {
-		table.Columns = append(table.Columns, Column{"prior_qty", "Prior Quantity", Decimal},
-			Column{"prior_amount_cents", "Prior Amount", Cents}, Column{"change_cents", "Change", Cents},
-			Column{"change_pct", "% Change", Decimal})
+		table.Columns = append(table.Columns, Column{"prior_amount_cents", "Prior", Cents},
+			Column{"change_cents", "Change", Cents}, Column{"change_pct", "% Change", Decimal})
 	}
 	keys := make([]int64, 0, len(current)+len(prior))
 	for id := range current {
@@ -230,6 +237,7 @@ func documentSummaryTable(slug, group string, p Parameters, current, prior map[i
 			}
 			priorQty += old.Qty
 			values["prior_qty"], values["prior_amount_cents"] = old.Qty, old.Amount
+			values["qty_change"] = cur.Qty - old.Qty
 			values["change_cents"], values["change_pct"] = change, nil
 			if old.Amount != 0 {
 				values["change_pct"] = float64(change) / float64(max(old.Amount, -old.Amount)) * 100
@@ -253,13 +261,19 @@ func documentSummaryTable(slug, group string, p Parameters, current, prior map[i
 		}
 		table.Rows = append(table.Rows, row)
 	}
-	table.Totals = map[string]any{"amount_cents": amountTotal, "qty": qtyTotal}
+	table.Totals = map[string]any{"amount_cents": amountTotal}
+	if group == "item" {
+		table.Totals["qty"] = qtyTotal
+	}
 	if p.Prior != nil {
 		change, err := amountTotal.Sub(priorTotal)
 		if err != nil {
 			return nil, err
 		}
-		table.Totals["prior_amount_cents"], table.Totals["prior_qty"] = priorTotal, priorQty
+		table.Totals["prior_amount_cents"] = priorTotal
+		if group == "item" {
+			table.Totals["prior_qty"], table.Totals["qty_change"] = priorQty, qtyTotal-priorQty
+		}
 		table.Totals["change_cents"] = change
 	}
 	return []Table{table}, nil
@@ -433,7 +447,7 @@ func repAccountsTable(slug string, p Parameters, current, prior []repDocumentRow
 	if err != nil {
 		return nil, err
 	}
-	tables, err := documentSummaryTable(slug, "account", p, cur, old)
+	tables, err := documentSummaryTable(slug, "account", "Account", "Sales", p, cur, old)
 	if err != nil {
 		return nil, err
 	}

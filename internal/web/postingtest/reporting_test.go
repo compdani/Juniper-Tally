@@ -607,6 +607,11 @@ func TestStaffFinancialReportsMatchLaravel(t *testing.T) {
 			if table.Key == "summary" {
 				for _, row := range table.Rows {
 					key := row.Values["metric"].(string)
+					labels := map[string]string{"income": "Income", "expense": "Expense", "profit": "Profit"}
+					if row.Values["label"] != labels[key] {
+						t.Fatalf("profit insights metric %q label = %v", key, row.Values["label"])
+					}
+					delete(row.Values, "label")
 					delete(row.Values, "metric")
 					got[key] = row.Values
 				}

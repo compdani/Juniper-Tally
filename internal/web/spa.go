@@ -8,7 +8,10 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
+
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 const indexFile = "index.html"
@@ -240,7 +243,28 @@ func isStaticAssetPath(name string) bool {
 		}
 	}
 
-	return path.Ext(path.Base(name)) != ""
+	return path.Ext(path.Base(name)) != "" && !isDottedReportRoute(name)
+}
+
+var spaCompanySlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// The builder registry is the source of truth for report keys. The SPA shell
+// carries no report data, and the report handlers still authorize every request.
+var spaReports = reporting.StaffBuilders(nil)
+
+func isDottedReportRoute(name string) bool {
+	company, route, ok := strings.Cut(name, "/")
+	if !ok || !spaCompanySlug.MatchString(company) {
+		return false
+	}
+	key, ok := strings.CutPrefix(route, "reports/")
+	if !ok {
+		return false
+	}
+	if key, print := strings.CutPrefix(key, "print/"); print {
+		return spaReports[key] != nil && reporting.PagePrintable(key)
+	}
+	return spaReports[key] != nil
 }
 
 // writeAPIJSONNotFound uses the same envelope shape as PocketBase API errors so

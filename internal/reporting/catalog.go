@@ -35,11 +35,17 @@ type Category struct {
 	Reports []Definition `json:"reports"`
 }
 
+type FilterOption struct {
+	ID    int64  `json:"id" db:"id"`
+	Label string `json:"label" db:"label"`
+}
+
 type ViewDefinition struct {
-	Label             string   `json:"label"`
-	Parameters        []string `json:"parameters"`
-	Printable         bool     `json:"printable"`
-	RecognizeDeferred bool     `json:"recognize_deferred,omitempty"`
+	Label             string                    `json:"label"`
+	Parameters        []string                  `json:"parameters"`
+	Printable         bool                      `json:"printable"`
+	FilterOptions     map[string][]FilterOption `json:"filter_options,omitempty"`
+	RecognizeDeferred bool                      `json:"recognize_deferred,omitempty"`
 }
 
 func DescribeView(key string, company *core.Record) ViewDefinition {
@@ -55,6 +61,9 @@ func DescribeView(key string, company *core.Record) ViewDefinition {
 		label = "Inventory Stock History"
 	}
 	parameters := append([]string{}, reportParameters(key)...)
+	if usesStatementNumberFormat(key) {
+		parameters = append(parameters, "neg", "units")
+	}
 	parameters = slices.DeleteFunc(parameters, func(name string) bool {
 		switch name {
 		case "class":

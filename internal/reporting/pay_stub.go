@@ -3,87 +3,148 @@ package reporting
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"codeberg.org/go-pdf/fpdf"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-// EmployeePayStubDocument builds the pay statement PDF through the one
-// document renderer. The staff preview and the employee portal both call this
-// function with the same ledger projection, so the numbers cannot drift.
-func EmployeePayStubDocument(app core.App, company *core.Record, stub ledger.EmployeePayStub) (DocumentPDF, string) {
+type payStubSection struct {
+	title string
+	rows  [][]string
+}
+
+// EmployeePayStubDocument builds the shared staff and employee portal PDF.
+func EmployeePayStubDocument(_ core.App, company *core.Record, stub ledger.EmployeePayStub) (DocumentPDF, string) {
 	doc := NewDocumentPDF(company, "Pay Statement", stub.PayRunNo)
-	doc.LoadLogo(app, company)
-	doc.Date = DocumentDate(stub.PayDate)
-	doc.RecipientLabel = "Employee"
+	doc.layout = "pay-statement"
+	doc.preview = stub.Status != "posted" && stub.Status != "paid"
+	doc.Date = payStubDate(stub.PayDate, "Jan 2, 2006")
 	doc.Recipient = stub.EmployeeName
 	doc.AddDetail("Employee #", stub.EmployeeNo)
 	doc.AddDetail("Job title", stub.JobTitle)
-	doc.AddDetail("Pay period", DocumentDate(stub.PeriodStart)+" – "+DocumentDate(stub.PeriodEnd))
+	doc.AddDetail("Period", payStubDate(stub.PeriodStart, "Jan 2")+" – "+payStubDate(stub.PeriodEnd, "Jan 2, 2006"))
 	doc.AddDetail("Hours", DocumentQuantity(stub.Hours))
 	if stub.HourlyRateCents > 0 {
-		doc.AddDetail("Rate", money(stub.HourlyRateCents)+" / hr")
+		doc.AddDetail("Rate", money(stub.HourlyRateCents)+"/hr")
 	}
 
-	doc.Columns = []DocumentColumn{
-		{Label: "Description", Weight: 5},
-		{Label: "Current", Weight: 2, Numeric: true},
-		{Label: "Year to date", Weight: 2, Numeric: true},
+	makeRow := func(label string, current, ytd int64) []string {
+		return []string{label, money(current), money(ytd)}
 	}
-	add := func(label string, current, ytd int64) {
-		doc.Rows = append(doc.Rows, []string{label, money(current), money(ytd)})
-	}
-	lines := func(title string, rows []ledger.EmployeePayStubLine) {
-		if len(rows) == 0 {
-			return
-		}
-		doc.Rows = append(doc.Rows, []string{title, "", ""})
-		for _, row := range rows {
+	lineRows := func(items []ledger.EmployeePayStubLine) [][]string {
+		var rows [][]string
+		for _, row := range items {
 			name := row.Name
 			if row.TaxableBenefit {
 				name += " (taxable benefit)"
 			}
-			current, ytd := money(row.CurrentCents), money(row.YTDCents)
+			values := makeRow(name, row.CurrentCents, row.YTDCents)
 			if row.CurrentCents == 0 && row.CurrentHundredths != 0 {
-				current = payStubHours(row.CurrentHundredths)
+				values[1] = payStubHours(row.CurrentHundredths)
 			}
 			if row.YTDCents == 0 && row.YTDHundredths != 0 {
-				ytd = payStubHours(row.YTDHundredths)
+				values[2] = payStubHours(row.YTDHundredths)
 			}
-			doc.Rows = append(doc.Rows, []string{name, current, ytd})
+			rows = append(rows, values)
 		}
+		return rows
 	}
-	lines("Earnings", stub.Lines.Earnings)
-	add("Gross earnings", stub.GrossCents, stub.YTDGrossCents)
-	lines("Deductions", stub.Lines.Deductions)
-	add("Total deductions", stub.EmployeeDeductionsCents, stub.YTDDeductionsCents)
-	add("Net pay", stub.NetPayCents, stub.YTDNetCents)
-	lines("Employer-paid benefits and accruals", stub.Lines.Benefits)
-	if stub.VacationAccruedCents != 0 {
-		doc.Rows = append(doc.Rows, []string{"Vacation accrued", money(stub.VacationAccruedCents), ""})
-	}
-	for _, row := range stub.Lines.Accruals {
-		current, ytd := money(row.CurrentCents), money(row.YTDCents)
-		if row.CurrentCents == 0 {
-			current = payStubHours(row.CurrentHundredths)
-		}
-		if row.YTDCents == 0 {
-			ytd = payStubHours(row.YTDHundredths)
-		}
-		doc.Rows = append(doc.Rows, []string{row.Name, current, ytd})
-	}
+	earnings := append(lineRows(stub.Lines.Earnings), makeRow("Gross earnings", stub.GrossCents, stub.YTDGrossCents))
+	doc.stubSections = append(doc.stubSections, payStubSection{"Earnings", earnings})
 
-	doc.AddTotal("Net pay", stub.NetPayCents)
-	doc.Notes = []string{
-		"Gross earnings, deductions and net pay are shown for this statement and for the calendar year to date.",
-		"Employer-paid amounts are not deducted from your pay.",
+	benefits := lineRows(stub.Lines.Benefits)
+	if stub.VacationAccruedCents != 0 {
+		benefits = append(benefits, []string{"Vacation accrued", money(stub.VacationAccruedCents), ""})
 	}
-	if stub.Status != "posted" && stub.Status != "paid" {
-		doc.Notes = append(doc.Notes, "PREVIEW — this pay run has not been posted; figures may change.")
+	benefits = append(benefits, lineRows(stub.Lines.Accruals)...)
+	if len(benefits) > 0 {
+		doc.stubSections = append(doc.stubSections, payStubSection{"Employer-paid benefits & accruals", benefits})
 	}
+	deductions := append(lineRows(stub.Lines.Deductions), makeRow("Total deductions", stub.EmployeeDeductionsCents, stub.YTDDeductionsCents))
+	doc.stubSections = append(doc.stubSections,
+		payStubSection{"Deductions", deductions},
+		payStubSection{"", [][]string{
+			makeRow("Gross", stub.GrossCents, stub.YTDGrossCents),
+			makeRow("Deductions", stub.EmployeeDeductionsCents, stub.YTDDeductionsCents),
+			makeRow("Net pay", stub.NetPayCents, stub.YTDNetCents),
+		}},
+	)
 	filename := "pay-statement-" + documentFilenameCharacters(stub.PayRunNo) + "-" + fmt.Sprint(stub.ID)
 	return doc, filename
+}
+
+func payStubDate(date, layout string) string {
+	if parsed, err := time.Parse(time.DateOnly, date); err == nil {
+		return parsed.Format(layout)
+	}
+	return date
+}
+
+func printPayStub(pdf *fpdf.Fpdf, width, pageHeight float64, doc DocumentPDF) {
+	top := pdf.GetY()
+	pdf.SetFont("Go", "B", 16)
+	pdf.MultiCell(width*.7, 7, doc.Title, "", "L", false)
+	pdf.SetFont("Go", "", 10)
+	pdf.SetTextColor(102, 102, 102)
+	company := doc.Company
+	if len(doc.CompanyAddress) > 0 {
+		company += " · " + strings.Join(doc.CompanyAddress, ", ")
+	}
+	pdf.MultiCell(width*.7, 5, company, "", "L", false)
+	headerBottom := pdf.GetY()
+	if doc.preview {
+		pdf.SetXY(12+width*.7, top)
+		pdf.SetTextColor(180, 83, 9)
+		pdf.MultiCell(width*.3, 5, "PREVIEW — not yet posted", "", "R", false)
+		headerBottom = max(headerBottom, pdf.GetY())
+	}
+
+	pdf.SetY(headerBottom + 4)
+	pdf.SetTextColor(31, 41, 55)
+	pdf.SetFont("Go", "B", 11)
+	pdf.MultiCell(width*.55, 5, doc.Recipient, "", "L", false)
+	pdf.SetFont("Go", "", 9)
+	for _, field := range doc.details {
+		if field.label == "Employee #" || field.label == "Job title" {
+			pdf.MultiCell(width*.55, 4, field.label+" "+field.value, "", "L", false)
+		}
+	}
+	leftBottom := pdf.GetY()
+	rightX, rightWidth := 12+width*.55, width*.45
+	pdf.SetXY(rightX, headerBottom+4)
+	for _, field := range append([]documentText{{"Pay date", doc.Date}, {"Run", doc.Number}}, doc.details...) {
+		if field.label != "Employee #" && field.label != "Job title" {
+			pdf.SetX(rightX)
+			pdf.MultiCell(rightWidth, 4, field.label+" "+field.value, "", "R", false)
+		}
+	}
+	pdf.SetY(max(leftBottom, pdf.GetY()) + 4)
+	doc.Columns = []DocumentColumn{{"Description", 6, false}, {"Current", 2, true}, {"YTD", 2, true}}
+	bottom := pageHeight - 12
+	for _, section := range doc.stubSections {
+		if pdf.GetY()+18 > bottom {
+			pdf.AddPage()
+		}
+		if section.title != "" {
+			pdf.SetFont("Go", "B", 12)
+			pdf.MultiCell(width, 6, section.title, "", "L", false)
+		} else {
+			doc.Columns[0].Label = ""
+		}
+		doc.Rows = section.rows
+		printDocumentTable(pdf, width, bottom, doc)
+		pdf.Ln(4)
+	}
+	pdf.SetFont("Go", "", 9)
+	pdf.SetTextColor(102, 102, 102)
+	pdf.MultiCell(width, 4, "Generated by LineLedger.", "", "L", false)
+	if doc.preview {
+		pdf.MultiCell(width, 4, "This is a preview of a pay run that has not been posted; figures may change.", "", "L", false)
+	}
 }
 
 func payStubHours(hundredths int64) string {
@@ -91,7 +152,7 @@ func payStubHours(hundredths int64) string {
 }
 
 func money(cents int64) string {
-	return "$" + DocumentMoney(cents)
+	return pdfReportMoney(exportAmount(cents), Parameters{}, "$")
 }
 
 // documentFilenameCharacters mirrors Laravel's

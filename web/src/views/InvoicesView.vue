@@ -1204,7 +1204,7 @@ async function submitRefund(): Promise<void> {
                 <td class="px-2 py-2 text-muted-foreground">{{ row.due_date || '' }}</td>
                 <td class="px-2 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
                 <td class="px-2 py-2 text-right">
-                  <span :class="row.status === 'paid' ? 'text-green-700' : row.status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-700'">{{ row.status }}</span>
+                  <span :class="row.status === 'paid' ? 'text-green-700' : row.status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-700'">{{ documentStatusLabel(row.status) }}</span>
                 </td>
               </tr>
             </tbody>

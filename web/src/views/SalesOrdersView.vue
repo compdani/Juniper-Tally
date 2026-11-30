@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
@@ -1072,7 +1073,7 @@ async function deleteOrder(): Promise<void> {
                 </td>
                 <td class="px-4 py-2">{{ invoice.invoice_date }}</td>
                 <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
-                <td class="px-4 py-2 capitalize">{{ invoice.status }}</td>
+                <td class="px-4 py-2 capitalize">{{ documentStatusLabel(invoice.status) }}</td>
               </tr>
             </tbody>
           </table>

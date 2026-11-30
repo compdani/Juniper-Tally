@@ -186,7 +186,10 @@ func TestStaffDocumentPDFContentAndAccess(t *testing.T) {
 			if !strings.HasPrefix(result.Header().Get("Content-Disposition"), mode.disposition+";") {
 				t.Fatal(result.Header())
 			}
-			assertPrintedText(t, result.Body.Bytes(), mode.text, "Customer Statement", "123.45", "For installation")
+			assertPrintedText(t, result.Body.Bytes(), mode.text, "Customer Statement", "123.45")
+			if strings.Contains(documentPDFText(t, result.Body.Bytes()), "For installation") {
+				t.Fatal("customer statement PDF includes the internal memo")
+			}
 		})
 	}
 

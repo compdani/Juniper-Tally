@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -426,7 +427,7 @@ void load()
             <td class="px-3 py-2">{{ entry.pay_code_label }}</td>
             <td class="px-3 py-2">{{ entry.billable ? customerName(entry.customer_id) : t('timeEntryNonBillable') }}</td>
             <td class="px-3 py-2">
-              <span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ entry.status }}</span>
+              <span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ documentStatusLabel(entry.status) }}</span>
               <span v-if="entry.pay_run_id" class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('timeEntryPaid') }}</span>
               <span v-if="entry.invoice_id" class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('timeEntryBilled') }}</span>
             </td>

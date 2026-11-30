@@ -24,6 +24,8 @@ type Period struct {
 
 type Parameters struct {
 	Period
+	NegativeStyle          string       `json:"neg,omitempty"`
+	NumberUnits            string       `json:"units,omitempty"`
 	Prior                  *Period      `json:"prior,omitempty"`
 	Preset                 string       `json:"preset,omitempty"`
 	Compare                string       `json:"compare,omitempty"`
@@ -83,8 +85,9 @@ type Drill struct {
 }
 
 type Row struct {
-	Values map[string]any   `json:"values"`
-	Drills map[string]Drill `json:"drills,omitempty"`
+	pdfStyle string
+	Values   map[string]any   `json:"values"`
+	Drills   map[string]Drill `json:"drills,omitempty"`
 }
 
 type Table struct {
@@ -96,6 +99,8 @@ type Table struct {
 }
 
 type Result struct {
+	generated  time.Time
+	PrintMeta  []string   `json:"-"`
 	Key        string     `json:"key"`
 	Parameters Parameters `json:"parameters"`
 	Currency   string     `json:"currency"`
@@ -164,7 +169,11 @@ func (engine *Engine) RunAuthorized(ctx context.Context, tx core.App, tenant *ac
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Key: key, Parameters: params, Currency: tenant.Company.GetString("currency_code"), Tables: tables}, nil
+	generated := now
+	if zone, loadErr := time.LoadLocation(tenant.Company.GetString("timezone")); loadErr == nil {
+		generated = now.In(zone)
+	}
+	return Result{Key: key, Parameters: params, Currency: tenant.Company.GetString("currency_code"), Tables: tables, generated: generated}, nil
 }
 
 func (engine *Engine) Prepare(tx core.App, actor *access.Principal, companyID, key string, query url.Values, now time.Time) (*access.AuthorizedTenant, Parameters, error) {
@@ -218,6 +227,14 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 	}
 	get := func(name string) string { return strings.TrimSpace(query.Get(name)) }
 	var p Parameters
+	if usesStatementNumberFormat(key) {
+		if style := get("neg"); style == "paren" || style == "red" {
+			p.NegativeStyle = style
+		}
+		if units := get("units"); units == "whole" || units == "thousands" {
+			p.NumberUnits = units
+		}
+	}
 	if slices.Contains(allowed, "start") {
 		p.Preset = get("range")
 		if key == "reports.contact-statement" && (get("type") == "open-invoices" || get("type") == "activity") {

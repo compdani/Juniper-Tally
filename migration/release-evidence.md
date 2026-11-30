@@ -1614,3 +1614,7 @@ Four closing audits (`migration/lane-notes/closing-audit-A.md` to `-D.md`) reche
 ### Interface in the Laravel look: shell and dashboard (2026-11-30)
 
 The notes are in `migration/lane-notes/ui-shell.md`. The app has Laravel's sidebar, colors, font, shared components, dashboard and page frames. Auth change, approved by the owner on 2026-11-30: Banking sees six months of cash movement totals; Employees see posted reimbursements in Recent transactions; members see their current company's branding, their own unread support count and, with Reports, their own favorites; the QuickBooks resume banner needs Settings and Accounting.
+
+### Printed reports and inspection fixes (2026-11-30)
+
+The notes are in `migration/lane-notes/ui-reports.md`; the visual inspection that found the problems is summarized there. Report addresses open directly, report and document PDFs follow the Blade layouts, filters use pickers, and a page of a section the member does not have says so. Auth change, approved by the owner on 2026-11-30: `/me` returns the member's own sections and the disabled ones; report readers get option names for their filters. Still generic: the combined income statement, balance sheet and cash flow PDFs.

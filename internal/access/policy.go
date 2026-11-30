@@ -129,36 +129,26 @@ func SectionEnabled(app core.App, company *core.Record, section auth.Section) (b
 		return true, nil
 	}
 
-	// The US port carries Laravel's per-company features_payroll switch even
-	// though Laravel only offers payroll in Canada. A switched-off module hides
-	// navigation and refuses its routes; the data stays intact.
-	if section == auth.SectionPayroll && company != nil &&
-		company.Collection() != nil &&
-		company.Collection().Fields.GetByName("features_payroll") != nil &&
-		!company.GetBool("features_payroll") &&
-		(company.Collection().Fields.GetByName("payroll_admin_enabled_at") == nil ||
-			company.GetDateTime("payroll_admin_enabled_at").IsZero()) {
-		return false, nil
-	}
-
 	disabled, err := DisabledSections(app)
 	if err != nil {
 		return false, err
 	}
-	if !slices.Contains(disabled, section) {
-		return true, nil
-	}
+	return sectionEnabled(company, section, disabled), nil
+}
 
-	// Per-company admin override support (mirrors Company::sectionEnabled for Payroll
-	// once Phase 2/3 adds payroll_admin_enabled_at to companies).
-	if section == auth.SectionPayroll && company != nil &&
-		company.Collection() != nil &&
-		company.Collection().Fields.GetByName("payroll_admin_enabled_at") != nil &&
-		!company.GetDateTime("payroll_admin_enabled_at").IsZero() {
-		return true, nil
+func sectionEnabled(company *core.Record, section auth.Section, disabled []auth.Section) bool {
+	if section != auth.SectionPayroll || company == nil || company.Collection() == nil {
+		return !slices.Contains(disabled, section)
 	}
-
-	return false, nil
+	fields := company.Collection().Fields
+	if fields.GetByName("payroll_admin_enabled_at") != nil && !company.GetDateTime("payroll_admin_enabled_at").IsZero() {
+		return true
+	}
+	// The US port carries Laravel's per-company payroll switch.
+	if fields.GetByName("features_payroll") != nil && !company.GetBool("features_payroll") {
+		return false
+	}
+	return !slices.Contains(disabled, section)
 }
 
 // OutstandingLegalDocuments returns the required legal documents that staff

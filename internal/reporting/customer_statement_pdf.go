@@ -61,18 +61,22 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 		return doc, "", err
 	}
 	doc = NewDocumentPDF(company, "Customer Statement", "")
+	doc.splitHeader = true
+	doc.printHeading = "STATEMENT"
 	doc.LoadLogo(app, company)
 	doc.Recipient, doc.Address = DocumentContact(contact, "billing")
-	doc.RecipientLabel = "Statement For"
+	doc.RecipientLabel = "Customer Statement For"
 	activity := query.Get("type") == "activity"
 	start, end, err := CustomerStatementPeriod(company, query, now, activity)
 	if err != nil {
 		return doc, "", err
 	}
+	doc.AddDetail("Statement Date", DocumentDate(end))
 	if start != "" {
-		doc.AddDetail("From", DocumentDate(start))
+		doc.AddDetail("Period", DocumentDate(start)+" – "+DocumentDate(end))
+	} else {
+		doc.AddDetail("As Of", DocumentDate(end))
 	}
-	doc.AddDetail("As Of", DocumentDate(end))
 
 	docs, err := outstandingDocuments(ctx, app, company.Id, end, true)
 	if err != nil {
@@ -105,9 +109,11 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 	}
 	if activity {
 		doc.Title = "Customer Statement - Activity"
+		doc.AddDetail("Type", "Activity")
 		err = addStatementActivity(ctx, app, tenant, &doc, contactID, start, end, columns)
 	} else {
 		doc.Title = "Customer Statement - Open Invoices"
+		doc.AddDetail("Type", "Open Invoices")
 		err = addStatementInvoices(ctx, app, tenant, &doc, docs, contact.Id, start, columns, agingRow.total)
 	}
 	if err != nil {
@@ -116,6 +122,7 @@ func CustomerStatementDocument(ctx context.Context, app core.App, tenant *access
 	for i, label := range agingLabels {
 		doc.aging = append(doc.aging, documentText{label, DocumentMoney(int64(agingRow.amounts[i]))})
 	}
+	doc.aging = append(doc.aging, documentText{"Total Due", DocumentMoney(int64(agingRow.total))})
 	doc.AddTotal("Total Due", int64(agingRow.total))
 	filename := "statement-" + strings.ToLower(strings.Join(strings.Fields(doc.Recipient), "-")) + "-" + end
 	return doc, filename, nil
@@ -175,6 +182,11 @@ func selectStatementColumns(doc *DocumentPDF, available []statementColumn, selec
 	return columns
 }
 
+func statementPDFColumns(columns []statementColumn) []statementColumn {
+	// An outgoing statement must never include a staff memo.
+	return slices.DeleteFunc(slices.Clone(columns), func(column statementColumn) bool { return column.key == "memo" })
+}
+
 func appendStatementRow(doc *DocumentPDF, columns []statementColumn, values map[string]string) {
 	row := make([]string, len(columns))
 	for i, column := range columns {
@@ -186,12 +198,11 @@ func appendStatementRow(doc *DocumentPDF, columns []statementColumn, values map[
 func addStatementInvoices(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, doc *DocumentPDF, invoices []outstandingDocument, contactID, start, selected string, glTotal ledger.Cents) error {
 	var metadata []struct {
 		PublicID int64  `db:"public_id"`
-		Memo     string `db:"memo"`
 		PO       string `db:"customer_po"`
 		Terms    string `db:"terms"`
 	}
 	err := app.DB().NewQuery(`
-		SELECT i.public_id, i.memo, i.customer_po, COALESCE(t.name, '') AS terms
+		SELECT i.public_id, i.customer_po, COALESCE(t.name, '') AS terms
 		FROM invoices i LEFT JOIN payment_terms t ON t.id = i.terms AND t.company = i.company
 		WHERE i.company = {:company} AND i.contact = {:contact} AND i.deleted_at = ''
 		  AND i.status IN ('posted', 'partial')`).Bind(dbx.Params{"company": tenant.Company.Id, "contact": contactID}).WithContext(ctx).All(&metadata)
@@ -202,7 +213,7 @@ func addStatementInvoices(ctx context.Context, app core.App, tenant *access.Auth
 	for i, row := range metadata {
 		index[row.PublicID] = i
 	}
-	columns := selectStatementColumns(doc, openStatementColumns, selected)
+	columns := selectStatementColumns(doc, statementPDFColumns(openStatementColumns), selected)
 	slices.SortFunc(invoices, func(a, b outstandingDocument) int {
 		if order := cmp.Compare(a.Date, b.Date); order != 0 {
 			return order
@@ -243,7 +254,7 @@ func addStatementInvoices(ctx context.Context, app core.App, tenant *access.Auth
 			row["days_past_due"] = strconv.Itoa(invoice.Days)
 		}
 		if i, ok := index[invoice.ID]; ok {
-			row["memo"], row["po"], row["terms"] = metadata[i].Memo, metadata[i].PO, metadata[i].Terms
+			row["po"], row["terms"] = metadata[i].PO, metadata[i].Terms
 		}
 		appendStatementRow(doc, columns, row)
 	}
@@ -263,7 +274,7 @@ func addStatementActivity(ctx context.Context, app core.App, tenant *access.Auth
 		return err
 	}
 	table := tables[0]
-	columns := selectStatementColumns(doc, activityStatementColumns, selected)
+	columns := selectStatementColumns(doc, statementPDFColumns(activityStatementColumns), selected)
 	money := func(values map[string]any, key string) string {
 		amount, _ := values[key].(ledger.Cents)
 		return DocumentMoney(int64(amount))
@@ -273,7 +284,7 @@ func addStatementActivity(ctx context.Context, app core.App, tenant *access.Auth
 		values := row.Values
 		date, _ := values["date"].(string)
 		entry := map[string]string{"date": DocumentDate(date), "running": money(values, "running")}
-		for _, key := range []string{"type", "doc_no", "memo"} {
+		for _, key := range []string{"type", "doc_no"} {
 			entry[key], _ = values[key].(string)
 		}
 		entry["po"], _ = values["customer_po"].(string)

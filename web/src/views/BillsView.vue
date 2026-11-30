@@ -1391,7 +1391,7 @@ onMounted(loadInitial)
         <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ billRecord.bill_date }}</dd></div>
         <div><dt class="text-muted-foreground">Due</dt><dd>{{ billRecord.due_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ billRecord.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ statusLabel(billRecord.status) }}</dd></div>
       </dl>
       <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
       <div class="overflow-x-auto rounded-lg border border-border">

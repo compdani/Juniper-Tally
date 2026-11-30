@@ -247,7 +247,7 @@ func incomeStatement(ctx context.Context, app core.App, tenant *access.Authorize
 			return nil, err
 		}
 	}
-	summary := newTable("summary", Column{"metric", "Metric", Text}, Column{"current", "Current", Cents})
+	summary := newTable("summary", Column{"label", "Account", Text}, Column{"current", "Current", Cents})
 	if p.Prior != nil {
 		summary.Columns = append(summary.Columns, Column{"prior", "Prior", Cents})
 	}
@@ -265,7 +265,6 @@ func incomeStatement(ctx context.Context, app core.App, tenant *access.Authorize
 		}
 	}
 	if isNonprofit(tenant.Company) {
-		summary.Columns[0].Key = "label"
 		labels := []string{"Total Income", "Total Cost of Goods Sold", "Total Expenses", "Gross surplus", nonprofitNetIncomeLabel}
 		if operations {
 			tables[0].Label = "Revenue"
@@ -331,7 +330,7 @@ func appendMetric(summary *Table, key string, current, prior ledger.Cents, compa
 	if _, err := ledger.NewCents(int64(current)); err != nil {
 		return err
 	}
-	values := map[string]any{"metric": key, "current": current}
+	values := map[string]any{"metric": key, "label": metricLabel(key), "current": current}
 	if comparing {
 		if _, err := ledger.NewCents(int64(prior)); err != nil {
 			return err
@@ -386,7 +385,7 @@ func CashFlow(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 		}
 		tables[index].Rows = append(tables[index].Rows, row)
 	}
-	summary := newTable("summary", Column{"metric", "Metric", Text}, Column{"current", "Current", Cents})
+	summary := newTable("summary", Column{"label", "Account", Text}, Column{"current", "Current", Cents})
 	if p.Prior != nil {
 		summary.Columns = append(summary.Columns, Column{"prior", "Prior", Cents})
 	}

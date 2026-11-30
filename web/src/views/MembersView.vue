@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -407,7 +408,7 @@ onBeforeUnmount(() => void lock.release())
                 <RouterLink :to="{ name: 'sales-invoices-edit', params: { company: slug, id: invoice.id } }" class="text-primary hover:underline">{{ invoice.invoice_no }}</RouterLink>
               </td>
               <td class="px-4 py-2">{{ invoice.invoice_date }}</td>
-              <td class="px-4 py-2">{{ invoice.status }}</td>
+              <td class="px-4 py-2">{{ documentStatusLabel(invoice.status) }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(invoice.balance_cents) }}</td>
             </tr>

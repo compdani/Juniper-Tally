@@ -147,7 +147,7 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 		}
 	}
 	const settings = "/settings/report-groups"
-	input := map[string]any{"name": "Combined", "companies": []string{env.company.Id, other.Id}}
+	input := map[string]any{"name": "Harbor Books", "companies": []string{env.company.Id, other.Id}}
 	var group struct{ ID string }
 	env.request(t, http.MethodPost, settings, input, http.StatusCreated, &group)
 	shared := env
@@ -200,6 +200,8 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 	if !bytes.HasPrefix(pdfBody, []byte("%PDF")) {
 		t.Fatalf("combined PDF is not a PDF: %.40q", pdfBody)
 	}
+	// The heading is the group, not its first company.
+	assertPrintedText(t, pdfBody, "Harbor Books")
 	trialBody := shared.request(t, http.MethodGet, base+"/trial-balance/export/csv?as_of=2026-12-31", nil, http.StatusOK, nil)
 	if !strings.Contains(string(trialBody), "2.79") {
 		t.Fatalf("combined trial balance CSV lacks 2.79: %s", trialBody)

@@ -316,8 +316,8 @@ describe('PayRunsView', () => {
     expect(wrapper.get('[data-testid="run-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="run-status-2"]').text()).toBe('Posted')
     expect(wrapper.get('[data-testid="run-status-3"]').text()).toBe('Void')
-    expect(wrapper.get('[data-testid="run-gross-1"]').text()).toBe('4,000.00')
-    expect(wrapper.get('[data-testid="run-net-1"]').text()).toBe('3,200.00')
+    expect(wrapper.get('[data-testid="run-gross-1"]').text()).toBe('$4,000.00')
+    expect(wrapper.get('[data-testid="run-net-1"]').text()).toBe('$3,200.00')
 
     expect(wrapper.get('[data-testid="payroll-cheque-row-5"]').text()).toContain('Ada Lovelace')
     expect(wrapper.get('[data-testid="payroll-cheque-row-5"]').text()).toContain('2,370.00')
@@ -529,6 +529,14 @@ describe('PayRunsView', () => {
     })
     expect(wrapper.get('[role="status"]').text()).toContain('Cheques written: 1.')
     expect(wrapper.find('[data-testid="write-cheques-form"]').exists()).toBe(false)
+  })
+
+  it.each(['calculated', 'paid', 'voided'] as const)('shows the void note only when the run is voided (%s)', async (status) => {
+    const fake = makeFake()
+    fake.getPayRun.mockResolvedValueOnce(payRun(1, { status }))
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/1')
+    expect(wrapper.text().includes(en.payrollRunVoidedNote)).toBe(status === 'voided')
+    wrapper.unmount()
   })
 
   it('shows the server message when an action conflicts', async () => {

@@ -260,7 +260,7 @@ describe('PurchaseOrdersView', () => {
     const row = wrapper.get('[data-testid="purchase-order-row"]').text()
     expect(row).toContain('PO-000007')
     expect(row).toContain('Acme Supply')
-    expect(row).toContain('partial')
+    expect(row).toContain('Partial')
     expect(row).toContain('1,000.00')
   })
 

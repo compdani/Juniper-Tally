@@ -313,6 +313,43 @@ describe('canonical routes', () => {
     }
   })
 
+  it('blocks forbidden section pages before mounting and treats disabled sections as missing', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    const sections = ['customers']
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'custom' }],
+        company_access: { acme: { sections, disabled_sections: ['payroll'] } },
+      },
+    }))
+    try {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/acme/sales/invoices/7/edit')
+      expect(router.currentRoute.value.name).toBe('sales-invoices-edit')
+      for (const path of ['/acme/banking/register', '/acme/reports/reports.income-statement', '/acme/documents/attached', '/acme/import-from-quickbooks']) {
+        await router.push(path)
+        expect(router.currentRoute.value.name, path).toBe('no-access')
+      }
+      sections.push('settings')
+      await router.push('/acme/import-from-quickbooks')
+      expect(router.currentRoute.value.name).toBe('no-access')
+      sections.push('accounting', 'payroll')
+      await router.push('/acme/import-from-quickbooks')
+      expect(router.currentRoute.value.name).toBe('quickbooks-import')
+      await router.push('/acme/pay-runs/7')
+      expect(router.currentRoute.value.name).toBe('not-found')
+      expect(router.currentRoute.value.path).toBe('/acme/pay-runs/7')
+      await router.push('/acme/dashboard')
+      expect(router.currentRoute.value.name).toBe('staff-home')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
   it('guards the contacts directory with current company membership', async () => {
     const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
     useClients(clients)

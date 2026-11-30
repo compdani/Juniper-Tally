@@ -5,6 +5,8 @@ export interface CompanyMembership {
   slug: string
   name: string
   role: string
+  sections?: string[]
+  disabled_sections?: string[]
 }
 
 export interface LegalDocument {

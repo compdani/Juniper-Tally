@@ -50,7 +50,7 @@ const SEARCH: SearchResponse = {
       key: 'invoices',
       label: 'Invoices',
       results: [
-        { type: 'invoice', label: 'NEEDLE-1', secondary: 'Acme', meta: 'posted', amount_cents: 120000, path: '/acme/sales/invoices' },
+        { type: 'invoice', label: 'NEEDLE-1', secondary: 'Acme', meta: 'posted', amount_cents: 120000, amount_display: '1,200.00', path: '/acme/sales/invoices' },
       ],
     },
   ],
@@ -158,6 +158,7 @@ describe('AppShell navigation and search', () => {
     const results = wrapper.get('[data-testid="global-search-results"]').text()
     expect(results).toContain('Invoices')
     expect(results).toContain('NEEDLE-1')
+    expect(results).toContain('1,200.00')
     expect(results).toContain('Acme')
     expect(wrapper.get('[data-testid="global-search-result"]').attributes('href')).toBe('/acme/sales/invoices')
   })

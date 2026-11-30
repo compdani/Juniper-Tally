@@ -5,6 +5,7 @@ import { formatCents, parseDecimalToCents } from '@/accounting/api'
 import { documentsApi } from '@/documents/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { documentStatusLabel } from '@/format'
 import { filterLabel, reportFilter } from '@/reports/filters'
 import {
   reportDrill, reportKey, reportMessage, staffReportApi,
@@ -161,11 +162,11 @@ async function recognizeDeferred(): Promise<void> {
 
 const fixed: Record<string, string> = { 'reports.sales-by-rep-detail': 'rep', 'reports.contact-statement': 'contact', 'reports.inventory-movement': 'item' }
 const fields = computed(() => (definition.value?.parameters ?? []).filter((name) => {
-  if (name === 'page' || name === fixed[key.value]) return false
+  if (name === 'page' || (name === fixed[key.value] && route.params.id)) return false
   if (name === 'action') return form.value.view !== 'security'
   if (name === 'event') return form.value.view === 'security'
   return true
-}).map((name) => ({ name, ...reportFilter(key.value, name, form.value.view) })))
+}).map((name) => ({ name, ...reportFilter(key.value, name, form.value.view), choices: definition.value?.filter_options?.[name] })))
 
 function currentQuery(): ReportQuery {
   const query: ReportQuery = {}
@@ -311,9 +312,25 @@ async function download(format: 'csv' | 'xlsx'): Promise<void> {
   }
 }
 
-function cellText(value: ReportCell | undefined, type?: string): string {
+function negativeCell(value: ReportCell | undefined, type?: string): boolean {
+  return result.value?.parameters.neg === 'red' && type === 'cents' && typeof value === 'number' && value < 0
+}
+
+function cellText(value: ReportCell | undefined, type?: string, column?: string): string {
   if (value === null || value === undefined) return '—'
-  if (type === 'cents' && typeof value === 'number') return formatCents(value)
+  if (type === 'cents' && typeof value === 'number') {
+    const params = result.value?.parameters
+    const absolute = Math.abs(value)
+    const divisor = params?.units === 'thousands' ? 100000 : 100
+    const rounded = Math.round(absolute / divisor)
+    const amount = params?.units && params.units !== 'cents' ? formatCents(rounded * 100).slice(0, -3) : formatCents(absolute)
+    const prefix = key.value === 'payroll.reports.register' ? '$' : ''
+    const text = prefix + amount
+    if (value >= 0 || (params?.units && params.units !== 'cents' && !rounded)) return text
+    return params?.neg === 'paren' ? `(${text})` : `-${text}`
+  }
+  if (column === 'status' && typeof value === 'string') return documentStatusLabel(value)
+  if (column?.endsWith('_pct') && typeof value === 'number') return `${value.toFixed(1)}%`
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (Array.isArray(value)) return value.join(', ')
   return String(value)
@@ -385,6 +402,13 @@ function totalText(key: string, value: ReportCell) {
         {{ field.label }}
         <select v-if="field.options" v-model="form[field.name]" :name="field.name" class="rounded-md border border-border bg-background px-3 py-2">
           <option value="">Default</option>
+          <template v-if="field.choices">
+            <option
+              v-if="form[field.name] && !field.choices.some(choice => String(choice.id) === form[field.name])"
+              :value="form[field.name]"
+            >Current selection</option>
+            <option v-for="choice in field.choices" :key="choice.id" :value="String(choice.id)">{{ choice.label }}</option>
+          </template>
           <option v-for="(label, value) in field.options" :key="value" :value="value">{{ label }}</option>
         </select>
         <input
@@ -467,13 +491,13 @@ function totalText(key: string, value: ReportCell) {
                 <input v-model="selectedLines" type="checkbox" :value="Number(row.values.id)" :aria-label="`Select line ${row.values.id}`">
               </td>
               <td v-for="column in table.columns" :key="column.key" class="px-3 py-2"
-                :class="{ 'text-right tabular-nums': column.type === 'cents' }">
+                :class="{ 'text-right tabular-nums': column.type === 'cents', 'text-red-600': negativeCell(row.values[column.key], column.type) }">
                 <RouterLink
                   v-if="reportDrill(company, row.drills?.[column.key])"
                   :to="reportDrill(company, row.drills?.[column.key])!"
                   class="text-primary underline underline-offset-2"
-                >{{ cellText(row.values[column.key], column.type) }}</RouterLink>
-                <template v-else>{{ cellText(row.values[column.key], column.type) }}</template>
+                >{{ cellText(row.values[column.key], column.type, column.key) }}</RouterLink>
+                <template v-else>{{ cellText(row.values[column.key], column.type, column.key) }}</template>
               </td>
             </tr>
             <tr v-if="table.rows.length === 0">
@@ -483,8 +507,8 @@ function totalText(key: string, value: ReportCell) {
           <tfoot v-if="table.columns.some((column) => table.totals?.[column.key] !== undefined)" class="border-t border-border bg-muted font-medium">
             <tr>
               <td v-for="(column, index) in table.columns" :key="column.key" class="px-3 py-2"
-                :class="{ 'text-right tabular-nums': column.type === 'cents' }">
-                {{ table.totals?.[column.key] !== undefined ? cellText(table.totals[column.key], column.type) : index === 0 ? 'Total' : '' }}
+                :class="{ 'text-right tabular-nums': column.type === 'cents', 'text-red-600': negativeCell(table.totals?.[column.key], column.type) }">
+                {{ table.totals?.[column.key] !== undefined ? cellText(table.totals[column.key], column.type, column.key) : index === 0 ? 'Total' : '' }}
               </td>
             </tr>
           </tfoot>

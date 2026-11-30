@@ -408,7 +408,18 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 			result.Tables = append(result.Tables, table)
 		}
 	}
-	summary, err := combinedSummary(key, columns, buckets, metric, p.Prior != nil)
+	nonprofit := len(companies) > 0
+	for _, company := range companies {
+		nonprofit = nonprofit && isNonprofit(company.Company)
+	}
+	if nonprofit && key == "balance-sheet" {
+		for i := range result.Tables {
+			if result.Tables[i].Key == "equity" {
+				result.Tables[i].Label = "Net Assets"
+			}
+		}
+	}
+	summary, err := combinedSummary(key, columns, buckets, metric, p.Prior != nil, nonprofit)
 	result.Tables = append(result.Tables, summary)
 	return result, err
 }
@@ -434,8 +445,10 @@ func combinedTableTotals(table *Table) error {
 	return nil
 }
 
-func combinedSummary(key string, columns []Column, buckets []string, metric func(string) combinedColumns, compare bool) (Table, error) {
+func combinedSummary(key string, columns []Column, buckets []string, metric func(string) combinedColumns, compare, nonprofit bool) (Table, error) {
 	summary := newTable("summary", columns...)
+	summary.Columns = slices.Clone(summary.Columns)
+	summary.Columns[0].Key = "label"
 	var order []string
 	for _, bucket := range buckets {
 		order = append(order, "total_"+bucket)
@@ -488,6 +501,26 @@ func combinedSummary(key string, columns []Column, buckets []string, metric func
 			return Table{}, err
 		}
 		cells["name"] = name
+		label := metricLabel(name)
+		if nonprofit && key != "cash-flow" {
+			base, prior := strings.CutPrefix(name, "prior_")
+			switch base {
+			case "equity", "total_equity":
+				label = "Total Net Assets"
+			case "gross_profit":
+				label = "Gross surplus"
+			case "net_income", "net_income_ytd":
+				label = nonprofitNetIncomeLabel
+			case "retained_earnings_prior":
+				label = "Net assets (prior years)"
+			case "total_le":
+				label = "Total Liabilities & Net Assets"
+			}
+			if prior && !strings.HasPrefix(label, "Prior ") {
+				label = "Prior " + label
+			}
+		}
+		cells["label"] = label
 		summary.Rows = append(summary.Rows, Row{Values: cells})
 	}
 	return summary, nil

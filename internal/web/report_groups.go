@@ -83,7 +83,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 		}
 		var result any
 		status := http.StatusOK
-		pdfCompanyID := ""
+		pdfGroupName := ""
 		err = e.App.RunInTransaction(func(tx core.App) error {
 			groupID := e.Request.PathValue("group")
 			if groupID == "" && method == http.MethodGet {
@@ -200,7 +200,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 				return nil
 			}
 			groupCompany := core.NewRecord(companies[0].Company.Collection())
-			pdfCompanyID = companies[0].Company.Id
+			pdfGroupName = group.Name
 			// Laravel uses the current company's calendar for the default dates.
 			// CurrentCompany verifies live membership before returning its timezone.
 			calendar, err := companysettings.CurrentCompany(tx, actor.ActorID)
@@ -261,11 +261,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 		}
 		if format := e.Request.PathValue("format"); format != "" {
 			if format == "pdf" {
-				company, err := e.App.FindRecordById("companies", pdfCompanyID)
-				if err != nil {
-					return err
-				}
-				return streamReportPDF(e, company.GetString("name"), result.(combinedReportResponse).Result)
+				return streamReportPDF(e, pdfGroupName, result.(combinedReportResponse).Result)
 			}
 			return sendReportExport(e, format, "combined-"+key, result.(combinedReportResponse).Result)
 		}

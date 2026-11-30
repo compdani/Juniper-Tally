@@ -32,7 +32,7 @@ export function parseMe(value: unknown): Me {
     name,
     locale,
     audience,
-    companies: row.companies.map(parseCompany),
+    companies: row.companies.map((company) => parseCompany(company, row.company_access)),
     ...(typeof row.current_company === 'string' && row.current_company ? { current_company: row.current_company } : {}),
     ...(row.site_admin === true ? { site_admin: true } : {}),
     ...(row.outstandingLegal === undefined ? {} : { outstandingLegal: parseLegalDocuments(row.outstandingLegal) }),
@@ -134,17 +134,20 @@ function parseLegalDocuments(value: unknown): LegalDocument[] {
   })
 }
 
-function parseCompany(value: unknown): CompanyMembership {
+function parseCompany(value: unknown, companyAccess: unknown): CompanyMembership {
   const row = asRecord(value)
   const slug = requiredString(row.slug)
   if (!isCompanySlug(slug)) {
     throw new MeContractError()
   }
+  const access = companyAccess === undefined ? undefined : asRecord(asRecord(companyAccess)[slug])
   return {
     id: requiredString(row.id),
     slug,
     name: requiredString(row.name),
     role: requiredString(row.role),
+    ...(Array.isArray(access?.sections) && { sections: access.sections.map(requiredString) }),
+    ...(Array.isArray(access?.disabled_sections) && { disabled_sections: access.disabled_sections.map(requiredString) }),
   }
 }
 

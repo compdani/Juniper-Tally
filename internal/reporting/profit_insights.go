@@ -60,7 +60,7 @@ func ProfitInsights(ctx context.Context, app core.App, tenant *access.Authorized
 		table.Rows = table.Rows[:min(5, len(table.Rows))]
 		return table
 	}
-	summary := newTable("summary", Column{"metric", "Metric", Text}, Column{"current", "Current", Cents},
+	summary := newTable("summary", Column{"label", "Metric", Text}, Column{"current", "Current", Cents},
 		Column{"prior", "Prior", Cents})
 	for _, point := range []struct {
 		key       string

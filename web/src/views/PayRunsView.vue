@@ -116,6 +116,10 @@ function frequencyLabel(frequency: string): string {
   }
 }
 
+function payrollMoney(cents: number): string {
+  return `${cents < 0 ? '-' : ''}$${formatCents(Math.abs(cents))}`
+}
+
 function statusLabel(status: string): string {
   switch (status) {
     case 'draft':
@@ -869,13 +873,13 @@ async function recalculate(): Promise<void> {
                   class="px-3 py-2 text-right font-mono tabular-nums"
                   :data-testid="`run-gross-${item.id}`"
                 >
-                  {{ formatCents(item.gross_cents) }}
+                  {{ payrollMoney(item.gross_cents) }}
                 </td>
                 <td
                   class="px-3 py-2 text-right font-mono tabular-nums"
                   :data-testid="`run-net-${item.id}`"
                 >
-                  {{ formatCents(item.net_cents) }}
+                  {{ payrollMoney(item.net_cents) }}
                 </td>
                 <td class="px-3 py-2">
                   <span
@@ -950,7 +954,7 @@ async function recalculate(): Promise<void> {
                 <td class="px-3 py-2">{{ cheque.cheque_date }}</td>
                 <td class="px-3 py-2">{{ cheque.payee_name }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(cheque.amount_cents) }}
+                  {{ payrollMoney(cheque.amount_cents) }}
                 </td>
                 <td class="px-3 py-2">{{ documentStatusLabel(cheque.status) }}</td>
                 <td class="px-3 py-2">
@@ -1244,27 +1248,27 @@ async function recalculate(): Promise<void> {
         <p v-else-if="run.status === 'posted'" class="mt-3 text-sm text-muted-foreground">
           {{ t('payrollRunPostedNote') }}
         </p>
-        <p v-else class="mt-3 text-sm text-muted-foreground">{{ t('payrollRunVoidedNote') }}</p>
+        <p v-else-if="run.status === 'voided'" class="mt-3 text-sm text-muted-foreground">{{ t('payrollRunVoidedNote') }}</p>
 
         <div class="mt-4 grid gap-3 sm:grid-cols-4">
           <div class="rounded-lg border border-border bg-card p-3">
             <p class="text-xs text-muted-foreground">{{ t('payrollColGross') }}</p>
-            <p class="mt-1 font-mono tabular-nums">{{ formatCents(run.gross_cents) }}</p>
+            <p class="mt-1 font-mono tabular-nums">{{ payrollMoney(run.gross_cents) }}</p>
           </div>
           <div class="rounded-lg border border-border bg-card p-3">
             <p class="text-xs text-muted-foreground">{{ t('payrollColDeductions') }}</p>
             <p class="mt-1 font-mono tabular-nums">
-              {{ formatCents(run.employee_deductions_cents) }}
+              {{ payrollMoney(run.employee_deductions_cents) }}
             </p>
           </div>
           <div class="rounded-lg border border-border bg-card p-3">
             <p class="text-xs text-muted-foreground">{{ t('payrollColNet') }}</p>
-            <p class="mt-1 font-mono tabular-nums">{{ formatCents(run.net_cents) }}</p>
+            <p class="mt-1 font-mono tabular-nums">{{ payrollMoney(run.net_cents) }}</p>
           </div>
           <div class="rounded-lg border border-border bg-card p-3">
             <p class="text-xs text-muted-foreground">{{ t('payrollColEmployer') }}</p>
             <p class="mt-1 font-mono tabular-nums">
-              {{ formatCents(run.employer_contributions_cents) }}
+              {{ payrollMoney(run.employer_contributions_cents) }}
             </p>
           </div>
         </div>
@@ -1440,22 +1444,22 @@ async function recalculate(): Promise<void> {
                 <td class="px-3 py-2 font-medium">{{ employeeName(item.contact_id) }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">{{ item.hours }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.regular_pay_cents) }}
+                  {{ payrollMoney(item.regular_pay_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.vacation_pay_cents) }}
+                  {{ payrollMoney(item.vacation_pay_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.gross_cents) }}
+                  {{ payrollMoney(item.gross_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.tax_withheld_cents) }}
+                  {{ payrollMoney(item.tax_withheld_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.employee_deductions_cents) }}
+                  {{ payrollMoney(item.employee_deductions_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.net_pay_cents) }}
+                  {{ payrollMoney(item.net_pay_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right">
                   <button

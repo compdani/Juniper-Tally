@@ -6,90 +6,7 @@ import type { AuthFailure } from '@/auth/types'
 import { safeInternalPath } from '@/format'
 import { i18n } from '@/i18n'
 import { routes } from './routes'
-
-/** Staff routes whose first segment is a company slug and require membership. */
-const COMPANY_ROUTES = new Set([
-  'staff-home',
-  'contacts',
-  'quickbooks-import',
-  ...['', 'trial-balance', 'receivables', 'payables', 'cheques', 'deposits'].map((step) => `opening-balances-${step}`),
-  'banking',
-  'banking-register',
-  'banking-transfers',
-  'banking-reconcile',
-  'banking-reconciliation-show',
-  'banking-rules',
-  'banking-statement-imports',
-  'banking-statement-import',
-  'banking-import-legacy',
-  'inventory',
-  'accounting-accounts',
-  'accounting-journals',
-  'journal-entry-templates',
-  'journal-entry-templates-create',
-  'journal-entry-templates-edit',
-  'recurring-journal',
-  'recurring-journal-create',
-  'recurring-journal-show',
-  'recurring-journal-edit',
-  'recurring',
-  'recurring-create',
-  'recurring-show',
-  'recurring-edit',
-  'accounting-assets',
-  'payroll',
-  'tax-returns',
-  'sales-invoices',
-  'credit-memos',
-  'sales-receipts',
-  'sales-receipts-create',
-  'sales-receipts-show',
-  'sales-receipts-edit',
-  'purchases-bills',
-  'purchase-orders',
-  'purchase-orders-create',
-  'purchase-orders-show',
-  'purchase-orders-edit',
-  'vendor-credits',
-  'vendor-credits-create',
-  'vendor-credits-show',
-  'vendor-credits-edit',
-  'expenses',
-  'expenses-create',
-  'expenses-show',
-  'expenses-edit',
-  'budgets',
-  'budgets-create',
-  'budgets-edit',
-  'reports',
-  'report-viewer',
-  'reports-memorized',
-  'report-print',
-  'report-sales-rep-detail',
-  'report-contact-statement',
-  'report-stock-history',
-  'report-payroll-register',
-  'reports-aging',
-  'reports-statements',
-  'reports-trial-balance',
-  'settings-currencies',
-  'settings-company',
-  'settings-backup',
-  'reminders',
-  'donations',
-  'donations-create',
-  'donations-show',
-  'donations-edit',
-  'grants',
-  'grants-create',
-  'grants-show',
-  'grants-edit',
-  'members',
-  'members-create',
-  'members-show',
-  'members-edit',
-  'settings-membership-levels',
-])
+import { companyPageAccess } from './pageSections'
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({
@@ -121,14 +38,21 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
         // creation. The welcome and legal pages stay reachable.
         return { name: 'welcome' }
       }
-      if (typeof to.name === 'string' && COMPANY_ROUTES.has(to.name)) {
+      if (typeof to.name === 'string' && to.matched.some((record) => record.path.startsWith('/:company/'))) {
         const slug = typeof to.params.company === 'string' ? to.params.company : ''
         if (!isCompanySlug(slug)) {
           return { name: 'not-found' }
         }
-        if (!companyBySlug(me, slug)) {
+        const company = companyBySlug(me, slug)
+        if (!company) {
           return { name: 'companies', query: { unavailable: '1' } }
         }
+        const report = to.params.report ?? to.params.reportKey
+        const decision = companyPageAccess(to.name, company, typeof report === 'string' ? report : '')
+        if (decision === 'disabled') {
+          return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') }, query: to.query }
+        }
+        if (decision === 'forbidden') return { name: 'no-access' }
       }
       return true
     } catch (err) {

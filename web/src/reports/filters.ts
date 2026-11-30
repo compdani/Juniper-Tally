@@ -31,14 +31,17 @@ const filters: Record<string, Filter> = {
   range: { label: 'Date range', options: periods },
   period: { label: 'Period', options: periods },
   compare: { label: 'Compare with', options: { off: 'Off', prior_period: 'Prior period', prior_year: 'Prior year' } },
+  neg: { label: 'Negative numbers', options: { minus: '-1,234.56', paren: '(1,234.56)', red: '-1,234.56 in red' } },
+  units: { label: 'Show numbers', options: { cents: '1,234.56', whole: '1,235', thousands: 'Thousands' } },
   basis: { label: 'Accounting basis', options: { accrual: 'Accrual', cash: 'Cash' } },
-  class: { label: 'Class ID', type: 'number', min: 1 },
-  location: { label: 'Location ID', type: 'number', min: 1 },
-  fund: { label: 'Fund ID', type: 'number', min: 1 },
-  account: { label: 'Account ID', type: 'number', min: 1 },
-  contact: { label: 'Contact ID', type: 'number', min: 1 },
-  budget: { label: 'Budget ID', type: 'number', min: 1 },
-  agency: { label: 'Tax agency ID', type: 'number', min: 1 },
+  class: { label: 'Class', options: {} },
+  location: { label: 'Location', options: {} },
+  fund: { label: 'Fund', options: {} },
+  account: { label: 'Account', options: {} },
+  contact: { label: 'Contact', options: {} },
+  budget: { label: 'Budget', options: {} },
+  agency: { label: 'Tax agency', options: {} },
+  item: { label: 'Item', options: {} },
   q: { label: 'Search' },
   per: { label: 'Rows per page', type: 'number', min: 1 },
   year: { label: 'Year', type: 'number', min: 1 },
@@ -67,6 +70,10 @@ export function filterLabel(key: string): string {
 export function reportFilter(key: string, parameter: string, view?: string): Filter {
   if (key === 'reports.trial-balance' && parameter === 'type') {
     return { label: 'Account type', options: { all: 'All types', asset: 'Asset', liability: 'Liability', equity: 'Equity', income: 'Income', expense: 'Expense' } }
+  }
+  if (parameter === 'contact') {
+    if (key === 'reports.ar-aging' || key === 'reports.sales-by-customer') return { label: 'Customer', options: {} }
+    if (['reports.ap-aging', 'reports.purchases-by-vendor', 'reports.vendor-activity'].includes(key)) return { label: 'Vendor', options: {} }
   }
   if (parameter === 'sort') {
     let options: Record<string, string> = { name: 'Name' }

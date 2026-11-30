@@ -31,6 +31,7 @@ export interface ReportDefinition {
   label: string
   parameters: string[]
   printable: boolean
+  filter_options?: Record<string, ReportActionOption[]>
   recognize_deferred?: boolean
 }
 
@@ -64,6 +65,8 @@ export interface StaffReport {
   key: string
   currency: string
   parameters: {
+    neg?: string
+    units?: string
     start?: string
     end?: string
     as_of?: string
@@ -169,6 +172,7 @@ export function createStaffReportApi(
 export const staffReportApi = createStaffReportApi()
 
 export function reportKey(path: string): string {
+  if (path.startsWith('reports.') || path === 'payroll.reports.register') return path
   switch (path) {
     case '1099-summary': return 'reports.form-1099'
     case 'sales-by-rep-detail': return 'reports.sales-by-rep-detail'

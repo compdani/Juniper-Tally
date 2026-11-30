@@ -28,9 +28,11 @@ func registerReportViewRoutes(r *router.Router[*core.RequestEvent], policy *acce
 			var definition reporting.ViewDefinition
 			err := e.App.RunInTransaction(func(tx core.App) error {
 				live, err := engine.Authorize(tx, tenant.Principal, tenant.Company.Id, key)
-				if err == nil {
-					definition = reporting.DescribeView(key, live.Company)
+				if err != nil {
+					return err
 				}
+				definition = reporting.DescribeView(key, live.Company)
+				definition.FilterOptions, err = reportFilterOptions(e.Request.Context(), tx, live.Company.Id, key, definition.Parameters)
 				return err
 			})
 			if err != nil {

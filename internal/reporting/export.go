@@ -18,11 +18,12 @@ func ExportCSV(output io.Writer, reports []Result) error {
 	writer := csv.NewWriter(output)
 	multiple := len(reports) > 1
 	for _, report := range reports {
-		for _, table := range report.Tables {
-			if multiple || len(report.Tables) > 1 {
+		tables := reportExportTables(report)
+		for _, table := range tables {
+			if multiple || len(tables) > 1 {
 				label := exportTableLabel(table)
 				if multiple {
-					label = report.Key + " / " + label
+					label = Label(report.Key) + " / " + label
 				}
 				if err := writer.Write([]string{SpreadsheetSafeText(label)}); err != nil {
 					return err
@@ -46,7 +47,7 @@ func ExportCSV(output io.Writer, reports []Result) error {
 			if err != nil {
 				return err
 			}
-			if multiple || len(report.Tables) > 1 {
+			if multiple || len(tables) > 1 {
 				if err := writer.Write(nil); err != nil {
 					return err
 				}
@@ -60,10 +61,6 @@ func ExportCSV(output io.Writer, reports []Result) error {
 func ExportXLSX(output io.Writer, reports []Result) error {
 	book := excelize.NewFile()
 	defer book.Close()
-	money, err := book.NewStyle(&excelize.Style{NumFmt: 4})
-	if err != nil {
-		return err
-	}
 	header, err := book.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}})
 	if err != nil {
 		return err
@@ -71,7 +68,18 @@ func ExportXLSX(output io.Writer, reports []Result) error {
 	count := 0
 	used := map[string]bool{}
 	for _, report := range reports {
-		for _, table := range report.Tables {
+		pattern := "#,##0.00;-#,##0.00"
+		switch report.Parameters.NegativeStyle {
+		case "paren":
+			pattern = "#,##0.00;(#,##0.00)"
+		case "red":
+			pattern = "#,##0.00;[Red]-#,##0.00"
+		}
+		money, err := book.NewStyle(&excelize.Style{CustomNumFmt: &pattern})
+		if err != nil {
+			return err
+		}
+		for _, table := range reportExportTables(report) {
 			sheet := exportSheetName(exportTableLabel(table), used)
 			if count == 0 {
 				err = book.SetSheetName("Sheet1", sheet)
@@ -182,7 +190,7 @@ func exportTable(table Table, write func([]any) error) error {
 		if cell == nil {
 			continue
 		}
-		if err := write([]any{strings.ReplaceAll(key, "_", " "), exportCell("", cell)}); err != nil {
+		if err := write([]any{metricLabel(key), exportCell("", cell)}); err != nil {
 			return err
 		}
 	}

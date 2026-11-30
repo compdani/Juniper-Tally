@@ -40,6 +40,10 @@ type DocumentPDF struct {
 	logo                                                              []byte
 	showLogo                                                          bool
 	layout                                                            string
+	splitHeader                                                       bool
+	printHeading, numberLabel                                         string
+	stubSections                                                      []payStubSection
+	preview                                                           bool
 	chequeAmount                                                      int64
 	totalCents                                                        int64
 	footer, paymentInstructions                                       string
@@ -262,6 +266,30 @@ func DocumentMoney(cents int64) string {
 	return fmt.Sprintf("%s%s.%02d", sign, whole, remainder)
 }
 
+func documentCurrencySymbol(code string) string {
+	code = strings.ToUpper(code)
+	switch code {
+	case "USD", "CAD", "AUD", "NZD", "MXN", "SGD", "HKD":
+		return "$"
+	case "EUR":
+		return "€"
+	case "GBP":
+		return "£"
+	case "JPY", "CNY":
+		return "¥"
+	case "INR":
+		return "₹"
+	case "ZAR":
+		return "R"
+	case "BRL":
+		return "R$"
+	case "SEK", "NOK", "DKK":
+		return "kr"
+	default:
+		return code
+	}
+}
+
 func DocumentQuantity(value string) string {
 	if strings.Contains(value, ".") {
 		return strings.TrimRight(strings.TrimRight(value, "0"), ".")
@@ -332,6 +360,15 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	}
 	pdf.AddPage()
 	pdf.SetTextColor(28, 40, 54)
+	if doc.layout == "pay-statement" {
+		printPayStub(pdf, width, pageHeight, doc)
+		return pdf.Output(out)
+	}
+	headerTop := pdf.GetY()
+	leftWidth := width
+	if doc.splitHeader {
+		leftWidth = width*.55 - 4
+	}
 	if len(doc.logo) != 0 {
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(doc.logo))
 		if err == nil && (format == "png" || format == "jpeg") {
@@ -348,24 +385,22 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 		printAiryInvoice(pdf, doc, width, pageHeight, footerReserve)
 		return pdf.Output(out)
 	}
-	titleSize, titleHeight := 22.0, 11.0
-	if r, g, b, ok := doc.accentRGB(); ok {
-		pdf.SetTextColor(r, g, b)
+	if !doc.splitHeader {
+		pdf.SetFont("Go", "B", 22)
+		pdf.MultiCell(width, 11, strings.TrimSpace(doc.Title+" "+doc.Number), "", "L", false)
 	}
-	pdf.SetFont("Go", "B", titleSize)
-	pdf.MultiCell(width, titleHeight, strings.TrimSpace(doc.Title+" "+doc.Number), "", "L", false)
 	pdf.SetTextColor(28, 40, 54)
 	pdf.SetFont("Go", "B", 11)
 	if doc.showCompanyName {
-		pdf.MultiCell(width, 5, doc.Company, "", "L", false)
+		pdf.MultiCell(leftWidth, 5, doc.Company, "", "L", false)
 	}
 	pdf.SetFont("Go", "", 9)
 	if doc.showLegalName && strings.TrimSpace(doc.legalName) != "" {
-		pdf.MultiCell(width, 4, doc.legalName, "", "L", false)
+		pdf.MultiCell(leftWidth, 4, doc.legalName, "", "L", false)
 	}
 	if doc.showCompanyAddress {
 		for _, line := range doc.CompanyAddress {
-			pdf.MultiCell(width, 4, line, "", "L", false)
+			pdf.MultiCell(leftWidth, 4, line, "", "L", false)
 		}
 	}
 	for _, contact := range []struct {
@@ -377,39 +412,61 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 		{doc.showCompanyWebsite, doc.website},
 	} {
 		if contact.show && strings.TrimSpace(contact.value) != "" {
-			pdf.MultiCell(width, 4, contact.value, "", "L", false)
+			pdf.MultiCell(leftWidth, 4, contact.value, "", "L", false)
 		}
 	}
 	if doc.showTaxNumber && strings.TrimSpace(doc.taxNumber) != "" {
-		pdf.MultiCell(width, 4, "Tax No. "+doc.taxNumber, "", "L", false)
+		pdf.MultiCell(leftWidth, 4, "Tax No. "+doc.taxNumber, "", "L", false)
 	}
-	pdf.Ln(5)
-	if doc.Date != "" {
-		pdf.MultiCell(width, 5, "Date  "+doc.Date, "", "L", false)
-	}
-	for _, detail := range doc.details {
-		pdf.MultiCell(width, 5, detail.label+"  "+detail.value, "", "L", false)
-	}
-	pdf.Ln(3)
-	for _, block := range []struct {
-		label, name string
-		lines       []string
-	}{
-		{doc.RecipientLabel, doc.Recipient, doc.Address}, {"Ship To", "", doc.ShipTo},
-	} {
-		if block.name == "" && len(block.lines) == 0 {
-			continue
+	if doc.splitHeader {
+		companyBottom := pdf.GetY()
+		rightX, rightWidth := 12+width*.55, width*.45
+		heading := doc.printHeading
+		if heading == "" {
+			heading = strings.ToUpper(doc.Title)
 		}
-		pdf.SetFont("Go", "B", 10)
-		pdf.MultiCell(width, 5, block.label, "", "L", false)
+		pdf.SetXY(rightX, headerTop)
+		pdf.SetFont("Go", "B", 19)
+		if r, g, b, ok := doc.accentRGB(); ok {
+			pdf.SetTextColor(r, g, b)
+		}
+		pdf.MultiCell(rightWidth, 8, heading, "", "L", false)
+		pdf.SetTextColor(28, 40, 54)
 		pdf.SetFont("Go", "", 9)
-		for _, line := range append([]string{block.name}, block.lines...) {
-			if line != "" {
-				pdf.MultiCell(width, 4.5, line, "", "L", false)
+		metadata := make([]documentText, 0, len(doc.details)+2)
+		if doc.Date != "" {
+			metadata = append(metadata, documentText{"Date", doc.Date})
+		}
+		if doc.Number != "" {
+			label := doc.numberLabel
+			if label == "" {
+				label = doc.Title + " #"
 			}
+			metadata = append(metadata, documentText{label, doc.Number})
+		}
+		metadata = append(metadata, doc.details...)
+		labelWidth := rightWidth * .48
+		for _, detail := range metadata {
+			pdf.SetX(rightX)
+			pdf.SetFillColor(243, 244, 246)
+			if r, g, b, ok := doc.accentTint(); ok {
+				pdf.SetFillColor(r, g, b)
+			}
+			pdf.CellFormat(labelWidth, 5, detail.label, "", 0, "L", true, 0, "")
+			pdf.MultiCell(rightWidth-labelWidth, 5, detail.value, "", "L", false)
+		}
+		pdf.SetY(max(companyBottom, pdf.GetY()) + 7)
+	} else {
+		pdf.Ln(5)
+		if doc.Date != "" {
+			pdf.MultiCell(width, 5, "Date  "+doc.Date, "", "L", false)
+		}
+		for _, detail := range doc.details {
+			pdf.MultiCell(width, 5, detail.label+"  "+detail.value, "", "L", false)
 		}
 		pdf.Ln(3)
 	}
+	printDocumentParties(pdf, width, doc)
 	printDocumentTable(pdf, width, pageHeight-12, doc)
 	pdf.Ln(4)
 	printStatementAging(pdf, width, doc.aging)
@@ -428,8 +485,46 @@ func PrintDocumentPDF(out io.Writer, doc DocumentPDF) error {
 	return pdf.Output(out)
 }
 
+func printDocumentParties(pdf *fpdf.Fpdf, width float64, doc DocumentPDF) {
+	top, bottom := pdf.GetY(), pdf.GetY()
+	for i, block := range []struct {
+		label, name string
+		lines       []string
+	}{
+		{doc.RecipientLabel, doc.Recipient, doc.Address},
+		{"Ship To", "", doc.ShipTo},
+	} {
+		if block.name == "" && len(block.lines) == 0 {
+			continue
+		}
+		x, boxWidth := 12.0, width
+		if doc.splitHeader {
+			boxWidth = width * .48
+			x += float64(i) * width * .52
+			pdf.SetXY(x, top)
+		}
+		pdf.SetFont("Go", "B", 10)
+		pdf.MultiCell(boxWidth, 5, block.label, "", "L", false)
+		pdf.SetFont("Go", "", 9)
+		for _, line := range append([]string{block.name}, block.lines...) {
+			if line != "" {
+				pdf.SetX(x)
+				pdf.MultiCell(boxWidth, 4.5, line, "", "L", false)
+			}
+		}
+		bottom = max(bottom, pdf.GetY()+3)
+		if !doc.splitHeader {
+			pdf.Ln(3)
+		}
+	}
+	pdf.SetY(bottom)
+}
+
 func printDocumentTotals(pdf *fpdf.Fpdf, width float64, doc DocumentPDF) {
 	for index, total := range doc.totals {
+		if total.label == "Total Due" && len(doc.aging) > 0 {
+			continue // The statement presents this total in its aging table.
+		}
 		style := ""
 		if index == len(doc.totals)-1 {
 			style = "B"
@@ -441,7 +536,11 @@ func printDocumentTotals(pdf *fpdf.Fpdf, width float64, doc DocumentPDF) {
 		}
 		pdf.SetFont("Go", style, 10)
 		pdf.CellFormat(width*.72, 6, total.label, "", 0, "R", false, 0, "")
-		pdf.CellFormat(width*.28, 6, total.value+" "+doc.Currency, "", 1, "R", false, 0, "")
+		value := total.value
+		if total.label == "Total" || total.label == "Balance Due" {
+			value = documentCurrencySymbol(doc.Currency) + value
+		}
+		pdf.CellFormat(width*.28, 6, value, "", 1, "R", false, 0, "")
 	}
 	pdf.SetDrawColor(0, 0, 0)
 	pdf.SetLineWidth(0.2)

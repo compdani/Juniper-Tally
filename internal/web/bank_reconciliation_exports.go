@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -77,12 +78,12 @@ func registerBankReconciliationExportRoutes(r *router.Router[*core.RequestEvent]
 			_, err = e.Response.Write(data)
 			return err
 		default:
-			doc, err := reconciliationPDF(tenant, detail)
-			if err != nil {
-				return e.InternalServerError("Couldn't build the reconciliation PDF.", err)
+			now := time.Now()
+			if zone, err := time.LoadLocation(tenant.Company.GetString("timezone")); err == nil {
+				now = now.In(zone)
 			}
 			var buf bytes.Buffer
-			if err := reporting.PrintDocumentPDF(&buf, doc); err != nil {
+			if err := reporting.PrintPDFAt(&buf, tenant.Company.GetString("name"), reconciliationReport(detail), now); err != nil {
 				return e.InternalServerError("Couldn't render the reconciliation PDF.", err)
 			}
 			e.Response.Header().Set("Content-Type", "application/pdf")
@@ -248,29 +249,61 @@ func reconciliationXLSX(detail BankReconciliationDetail) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func reconciliationPDF(tenant *access.AuthorizedTenant, detail BankReconciliationDetail) (reporting.DocumentPDF, error) {
-	doc := reporting.NewDocumentPDF(tenant.Company, "Bank Reconciliation", detail.AccountCode+" "+detail.StatementDate)
-	doc.AddDetail("Account", detail.AccountCode+" — "+detail.AccountName)
-	doc.AddDetail("Statement date", detail.StatementDate)
-	doc.AddDetail("Status", detail.Status)
-	doc.Columns = []reporting.DocumentColumn{
-		{Label: "Date", Weight: 1.4},
-		{Label: "Entry #", Weight: 1.4},
-		{Label: "Memo", Weight: 4},
-		{Label: "Deposits", Weight: 1.6, Numeric: true},
-		{Label: "Payments", Weight: 1.6, Numeric: true},
+func reconciliationReport(detail BankReconciliationDetail) reporting.Result {
+	summary := reporting.Table{Label: "Summary", Columns: []reporting.Column{
+		{Key: "label", Type: reporting.Text},
+		{Key: "amount", Type: reporting.Cents},
+	}}
+	for _, row := range []struct {
+		label string
+		value ledger.Cents
+	}{
+		{"Beginning balance", detail.BeginningBalanceCents},
+		{"Ending balance", detail.EndingBalanceCents},
+		{"Service charge", detail.ServiceChargeCents},
+		{"Interest earned", detail.InterestEarnedCents},
+		{fmt.Sprintf("Cleared deposits (%d)", detail.DepositsCount), detail.DepositsTotalCents},
+		{fmt.Sprintf("Cleared payments (%d)", detail.PaymentsCount), detail.PaymentsTotalCents},
+		{"Cleared balance", detail.ClearedBalanceCents},
+	} {
+		summary.Rows = append(summary.Rows, reporting.Row{Values: map[string]any{"label": row.label, "amount": row.value}})
 	}
+	summary.Totals = map[string]any{"label": "Difference", "amount": detail.DifferenceCents}
+	columns := []reporting.Column{
+		{Key: "date", Label: "Date", Type: reporting.Date},
+		{Key: "entry_no", Label: "Entry #", Type: reporting.Text},
+		{Key: "memo", Label: "Memo", Type: reporting.Text},
+		{Key: "amount", Label: "Amount", Type: reporting.Cents},
+	}
+	deposits := reporting.Table{Label: "Deposits and Other Credits", Columns: columns}
 	for _, line := range detail.Deposits {
-		doc.Rows = append(doc.Rows, []string{line.EntryDate, line.EntryNo, line.Memo, reconciliationAmount(line.AmountCents), ""})
+		deposits.Rows = append(deposits.Rows, reporting.Row{Values: map[string]any{
+			"date": line.EntryDate, "entry_no": line.EntryNo, "memo": line.Memo, "amount": line.AmountCents,
+		}})
 	}
-	doc.AddTotal("Cleared deposits", int64(detail.DepositsTotalCents))
+	deposits.Totals = map[string]any{"date": "Subtotal", "amount": detail.DepositsTotalCents}
+	payments := reporting.Table{Label: "Checks and Payments", Columns: columns}
 	for _, line := range detail.Payments {
-		doc.Rows = append(doc.Rows, []string{line.EntryDate, line.EntryNo, line.Memo, "", reconciliationAmount(line.AmountCents)})
+		payments.Rows = append(payments.Rows, reporting.Row{Values: map[string]any{
+			"date": line.EntryDate, "entry_no": line.EntryNo, "memo": line.Memo, "amount": line.AmountCents,
+		}})
 	}
-	doc.AddTotal("Cleared payments", int64(detail.PaymentsTotalCents))
-	doc.AddTotal("Cleared balance", int64(detail.ClearedBalanceCents))
-	doc.AddTotal("Difference", int64(detail.DifferenceCents))
-	return doc, nil
+	payments.Totals = map[string]any{"date": "Subtotal", "amount": detail.PaymentsTotalCents}
+	meta := []string{detail.AccountCode + " — " + detail.AccountName, "Status: " + searchStatusLabel(detail.Status)}
+	if detail.CompletedAt != "" {
+		completion := "Completed: " + detail.CompletedAt
+		if detail.CompletedByName != "" {
+			completion += " — " + detail.CompletedByName
+		}
+		meta = append(meta, completion)
+	}
+	if detail.ForeignCurrency != "" {
+		meta = append(meta, "Amounts in "+detail.ForeignCurrency)
+	}
+	return reporting.Result{
+		Key: "bank-reconciliation", Parameters: reporting.Parameters{Period: reporting.Period{AsOf: detail.StatementDate}},
+		PrintMeta: meta, Tables: []reporting.Table{summary, deposits, payments},
+	}
 }
 
 const lastBankAccountPreferenceKey = "banking.last_account"

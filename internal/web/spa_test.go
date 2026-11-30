@@ -50,7 +50,14 @@ func serveSPA(t *testing.T, handler http.Handler, method, target string) *httpte
 func TestSPAServesShellForClientRoutes(t *testing.T) {
 	handler := newTestSPA(t)
 
-	for _, target := range []string{"/", "/invoices/42", "/invoices/42/", "/companies/acme/settings"} {
+	for _, target := range []string{"/", "/invoices/42", "/invoices/42/", "/companies/acme/settings",
+		"/acme/reports/reports.income-statement",
+		"/acme/reports/reports.transactions?start=2026-01-01",
+		"/acme/reports/print/reports.trial-balance",
+		"/acme/reports/print/payroll.reports.register",
+		"/invitations/abc.xyz/accept", "/auth/confirm-password-reset?token=abc.xyz",
+		"/acme/report-groups/group.name/balance-sheet",
+	} {
 		t.Run(target, func(t *testing.T) {
 			rec := serveSPA(t, handler, http.MethodGet, target)
 
@@ -114,6 +121,15 @@ func TestSPADoesNotFallbackForMissingStaticAssets(t *testing.T) {
 		"/assets/missing.css",
 		"/missing.png",
 		"/manifest.webmanifest",
+		"/acme/reports/reports.unknown",
+		"/acme/reports/print/reports.audit-log",
+		"/acme/reports/print/missing.js",
+		"/acme/reports/missing.css",
+		"/acme/reports/print/missing.png",
+		"/acme/reports/.env",
+		"/assets/reports/reports.income-statement",
+		"/Acme/reports/reports.income-statement",
+		"/not-reports/reports.income-statement",
 		"/assets",
 		"/assets/",
 		"/.well-known/security.txt",

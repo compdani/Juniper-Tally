@@ -454,7 +454,7 @@ func TestMeEndpointAudiencesRevocationAndIsolation(t *testing.T) {
 
 		raw := res.json(t)
 		keys := sortedMapKeys(raw)
-		wantKeys := []string{"audience", "companies", "email", "id", "locale", "name", "outstandingLegal", "site_admin"}
+		wantKeys := []string{"audience", "companies", "company_access", "email", "id", "locale", "name", "outstandingLegal", "site_admin"}
 		if !slices.Equal(keys, wantKeys) {
 			t.Fatalf("/me top-level keys = %v, want %v", keys, wantKeys)
 		}
@@ -473,6 +473,51 @@ func TestMeEndpointAudiencesRevocationAndIsolation(t *testing.T) {
 		if !slices.Equal(body.Companies, wantCompanies) {
 			t.Fatalf("staff /me companies = %+v, want %+v", body.Companies, wantCompanies)
 		}
+
+		if !slices.Equal(body.CompanyAccess["alpha-corp"].Sections, auth.AllSections()) ||
+			!slices.Equal(body.CompanyAccess["beta-setup"].Sections, auth.RoleAccountant.Sections()) ||
+			len(body.CompanyAccess) != len(wantCompanies) {
+			t.Fatalf("staff /me company section grants = %+v", body.CompanyAccess)
+		}
+
+		// A member sees which sections are off, per company and for the platform.
+		meDisabled := func() []auth.Section {
+			t.Helper()
+			got := env.do(http.MethodGet, access.MePath, nil, staffToken)
+			expectStatus(t, got, http.StatusOK, "staff /me disabled sections")
+			var body access.MeResponse
+			if err := json.Unmarshal(got.body, &body); err != nil {
+				t.Fatal(err)
+			}
+			return body.CompanyAccess["alpha-corp"].DisabledSections
+		}
+		hasSwitch := coAlpha.Collection().Fields.GetByName("features_payroll") != nil
+		hasOverride := coAlpha.Collection().Fields.GetByName("payroll_admin_enabled_at") != nil
+		if !hasSwitch || !hasOverride {
+			t.Fatal("companies schema lacks the payroll switches")
+		}
+		save := func(field string, value any) {
+			t.Helper()
+			coAlpha.Set(field, value)
+			if err := env.app.Save(coAlpha); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save("features_payroll", false)
+		if got := meDisabled(); !slices.Equal(got, []auth.Section{auth.SectionPayroll}) {
+			t.Fatalf("payroll switched off = %v", got)
+		}
+		env.setDisabledSections([]string{"banking", "payroll"})
+		if got := meDisabled(); !slices.Equal(got, []auth.Section{auth.SectionBanking, auth.SectionPayroll}) {
+			t.Fatalf("platform disabled = %v", got)
+		}
+		save("payroll_admin_enabled_at", time.Now().UTC())
+		if got := meDisabled(); !slices.Equal(got, []auth.Section{auth.SectionBanking}) {
+			t.Fatalf("payroll enabled by an administrator = %v", got)
+		}
+		save("payroll_admin_enabled_at", "")
+		save("features_payroll", true)
+		env.setDisabledSections(nil)
 
 		// Live membership revocation immediately removes coAlpha on the same token.
 		memAlpha.Set("active", false)

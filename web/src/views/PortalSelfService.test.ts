@@ -264,6 +264,8 @@ describe('employee portal self-service', () => {
 
     expect(fake.employeeDashboard).toHaveBeenCalledWith('acme')
     const row = wrapper.get('[data-testid="portal-pay-stub-row-12"]').text()
+    expect(wrapper.text()).toContain('Your pay statements, tax slips and balances.')
+    expect(wrapper.text()).not.toContain('Review your open invoices')
     expect(row).toContain('PR-000007')
     expect(row).toContain('2026-03-01 – 2026-03-14')
     expect(row).toContain('2026-03-20')

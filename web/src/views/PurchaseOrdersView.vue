@@ -206,14 +206,15 @@ const formTotals = computed(() => {
   return { subtotal, tax, total: subtotal + tax }
 })
 
-const statusLabel = computed(() => {
-  const status = current.value?.status ?? ''
+function orderStatusLabel(status: string) {
   if (status === 'open') return t('purchaseOrdersStatusOpen')
   if (status === 'partial') return t('purchaseOrdersStatusPartial')
   if (status === 'closed') return t('purchaseOrdersStatusClosed')
   if (status === 'cancelled') return t('purchaseOrdersStatusCancelled')
   return status
-})
+}
+
+const statusLabel = computed(() => orderStatusLabel(current.value?.status ?? ''))
 
 async function loadReference<T>(kind: ReferenceListKind, target: { value: NamedRow[] }): Promise<void> {
   const response = await references.get<T>(slug.value, kind)
@@ -962,7 +963,7 @@ onMounted(() => {
             <td class="px-4 py-2">{{ contactName(order.contact_id) }}</td>
             <td class="px-4 py-2">{{ order.po_date }}</td>
             <td class="px-4 py-2">{{ order.expected_date ?? '' }}</td>
-            <td class="px-4 py-2">{{ order.status }}</td>
+            <td class="px-4 py-2">{{ orderStatusLabel(order.status) }}</td>
             <td class="px-4 py-2 text-right font-mono">{{ formatCents(order.total_cents) }}</td>
           </tr>
           <tr v-if="!loading && orders.length === 0">

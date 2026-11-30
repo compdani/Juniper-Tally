@@ -55,6 +55,13 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		return doc, "", ledger.ErrDocumentNotFound
 	}
 	doc = NewDocumentPDF(company, spec.title, record.GetString(spec.number))
+	doc.splitHeader = true
+	if spec.Path == "receipts" {
+		doc.printHeading, doc.numberLabel = "RECEIPT", "Receipt #"
+	}
+	if spec.Path == "bill-payments" {
+		doc.printHeading, doc.numberLabel = "PAYMENT", "Payment #"
+	}
 	if spec.Path == "invoices" {
 		ApplyInvoiceFormStyle(app, company, record, &doc)
 	}

@@ -151,6 +151,7 @@ export interface SearchResult {
   secondary?: string
   meta?: string
   amount_cents?: number
+  amount_display?: string
   path: string
 }
 

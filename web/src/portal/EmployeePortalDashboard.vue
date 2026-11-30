@@ -62,7 +62,7 @@ watch(() => props.slug, load)
         <h1 class="text-2xl font-semibold">
           {{ state ? t('portalDashboardGreeting', { name: state.employee_name }) : t('loading') }}
         </h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('portalDashboardIntro') }}</p>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('employeePortalDashboardIntro') }}</p>
       </div>
       <nav class="flex flex-wrap gap-2 text-sm">
         <RouterLink
@@ -168,7 +168,7 @@ watch(() => props.slug, load)
                 <td class="px-3 py-2 text-right font-mono tabular-nums">{{ money(stub.net_pay_cents) }}</td>
                 <td class="px-3 py-2 text-right">
                   <PortalPDFButton
-                    :label="t('portalDownloadInvoicePDF')"
+                    :label="t('employeePortalDownloadPayStatement')"
                     :load="payStubPDF(stub)"
                     :testid="`portal-pay-stub-pdf-${stub.id}`"
                   />

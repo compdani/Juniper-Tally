@@ -88,7 +88,9 @@ func TestStaffReportExportsCarryHandComputedMoney(t *testing.T) {
 	// 2025 Sales (4000): 50,000 + 52,500 + 55,000 + 57,500 cents = 215,000
 	// cents; Advertising (6000) is 61,000 cents, so net income is 154,000.
 	csvBody := env.get(t, "/income-statement/export/csv?start=2025-01-01&end=2025-12-31", http.StatusOK)
-	if !strings.Contains(string(csvBody), "Sales") || !strings.Contains(string(csvBody), "2150.00") {
+	if !strings.Contains(string(csvBody), "Section,Code,Account,Amount") ||
+		!strings.Contains(string(csvBody), "Net Income") || strings.Contains(string(csvBody), "net_income") ||
+		!strings.Contains(string(csvBody), "Sales") || !strings.Contains(string(csvBody), "2150.00") {
 		t.Fatalf("income CSV lacks the hand-computed 2,150.00: %s", csvBody)
 	}
 	xlsx := env.get(t, "/income-statement/export/xlsx?start=2025-01-01&end=2025-12-31", http.StatusOK)
@@ -128,6 +130,18 @@ func TestStaffReportPrintUsesFiltersAndLiveAccess(t *testing.T) {
 		res.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(res.Body.Bytes(), []byte("%PDF")) {
 		t.Fatalf("print response: status %d, headers %v", res.Code, res.Header())
 	}
+	assertPrintedText(t, res.Body.Bytes(), "Income Statement", "Report fixture", "2025-03-01 to 2025-03-31", "Generated", "Net Income")
+	if !bytes.Contains(res.Body.Bytes(), []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatal("report PDF must use portrait US Letter")
+	}
+	year := httptest.NewRequest(http.MethodGet, web.APIPrefix+"/companies/report-fixture/reports/print/reports.income-statement?start=2025-01-01&end=2025-12-31", nil)
+	year.Header.Set("Authorization", "Bearer "+env.token)
+	yearPDF := httptest.NewRecorder()
+	env.handler.ServeHTTP(yearPDF, year)
+	if yearPDF.Code != http.StatusOK {
+		t.Fatalf("full year PDF: %d %s", yearPDF.Code, yearPDF.Body)
+	}
+	assertPrintedText(t, yearPDF.Body.Bytes(), "2,150.00", "1,540.00")
 	env.get(t, "/print/reports.general-ledger", http.StatusNotFound)
 	env.get(t, "/print/reports.membership-roster", http.StatusForbidden)
 	env.get(t, "/print/reports.nonexistent", http.StatusNotFound)

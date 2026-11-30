@@ -551,7 +551,7 @@ onMounted(loadNavigation)
               </span>
               <span class="shrink-0 text-xs text-muted-foreground">
                 <span v-if="result.meta">{{ result.meta }}</span>
-                <span v-if="result.amount_cents !== undefined" class="ml-2 tabular-nums">{{ (result.amount_cents / 100).toFixed(2) }}</span>
+                <span v-if="result.amount_display" class="ml-2 tabular-nums">{{ result.amount_display }}</span>
               </span>
             </RouterLink>
           </div>

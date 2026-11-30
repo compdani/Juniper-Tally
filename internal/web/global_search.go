@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 const searchPath = APIPrefix + "/companies/{slug}/search"
@@ -29,12 +30,13 @@ func RegisterGlobalSearchRoute(r *router.Router[*core.RequestEvent], policy *acc
 }
 
 type globalSearchResult struct {
-	Type        string `json:"type"`
-	Label       string `json:"label"`
-	Secondary   string `json:"secondary,omitempty"`
-	Meta        string `json:"meta,omitempty"`
-	AmountCents *int64 `json:"amount_cents,omitempty"`
-	Path        string `json:"path"`
+	Type          string `json:"type"`
+	Label         string `json:"label"`
+	Secondary     string `json:"secondary,omitempty"`
+	Meta          string `json:"meta,omitempty"`
+	AmountCents   *int64 `json:"amount_cents,omitempty"`
+	AmountDisplay string `json:"amount_display,omitempty"`
+	Path          string `json:"path"`
 }
 
 type globalSearchGroup struct {
@@ -119,6 +121,14 @@ func serveGlobalSearch(e *core.RequestEvent, policy *access.Access) error {
 			response.Groups = append(response.Groups, globalSearchGroup{Key: "tax_returns", Label: "Tax Returns", Results: results})
 		}
 	}
+	for _, group := range response.Groups {
+		for i := range group.Results {
+			result := &group.Results[i]
+			if result.AmountCents != nil {
+				result.AmountDisplay = reporting.DocumentMoney(*result.AmountCents)
+			}
+		}
+	}
 	return e.JSON(http.StatusOK, response)
 }
 
@@ -196,7 +206,7 @@ func searchCheques(ctx context.Context, app core.App, company, slug, pattern str
 	for _, row := range rows {
 		amount := row.Cents
 		results = append(results, globalSearchResult{Type: "cheque", Label: row.No, Secondary: row.Name,
-			Meta: row.Status, AmountCents: &amount, Path: "/" + slug + "/cheques/" + strconv.FormatInt(row.ID, 10)})
+			Meta: searchStatusLabel(row.Status), AmountCents: &amount, Path: "/" + slug + "/cheques/" + strconv.FormatInt(row.ID, 10)})
 	}
 	return results
 }
@@ -215,7 +225,7 @@ func searchDeposits(ctx context.Context, app core.App, company, slug, pattern st
 	for _, row := range rows {
 		amount := row.Cents
 		results = append(results, globalSearchResult{Type: "deposit", Label: row.No, Secondary: row.Name,
-			Meta: row.Status, AmountCents: &amount, Path: "/" + slug + "/deposits/" + strconv.FormatInt(row.ID, 10)})
+			Meta: searchStatusLabel(row.Status), AmountCents: &amount, Path: "/" + slug + "/deposits/" + strconv.FormatInt(row.ID, 10)})
 	}
 	return results
 }
@@ -233,7 +243,7 @@ func searchJournalEntries(ctx context.Context, app core.App, company, slug, patt
 	results := make([]globalSearchResult, 0, len(rows))
 	for _, row := range rows {
 		results = append(results, globalSearchResult{Type: "journal_entry", Label: row.No, Secondary: row.Name,
-			Meta: row.Status, Path: "/" + slug + "/accounting/journal-entries/" + strconv.FormatInt(row.ID, 10)})
+			Meta: searchStatusLabel(row.Status), Path: "/" + slug + "/accounting/journal-entries/" + strconv.FormatInt(row.ID, 10)})
 	}
 	return results
 }
@@ -263,7 +273,7 @@ func searchDocumentRows(ctx context.Context, app core.App, company, slug, patter
 			target += "/" + strconv.FormatInt(row.ID, 10)
 		}
 		results = append(results, globalSearchResult{Type: kind, Label: row.No, Secondary: row.Contact,
-			Meta: row.Status, AmountCents: &amount, Path: target})
+			Meta: searchStatusLabel(row.Status), AmountCents: &amount, Path: target})
 	}
 	return results
 }
@@ -413,7 +423,17 @@ func searchTaxReturns(ctx context.Context, app core.App, company, slug, pattern 
 	for _, row := range rows {
 		amount := row.NetCents
 		results = append(results, globalSearchResult{Type: "tax_return", Label: row.Period,
-			Secondary: row.Agency, Meta: row.Status, AmountCents: &amount, Path: "/" + slug + "/tax"})
+			Secondary: row.Agency, Meta: searchStatusLabel(row.Status), AmountCents: &amount, Path: "/" + slug + "/tax"})
 	}
 	return results
+}
+
+func searchStatusLabel(status string) string {
+	switch status {
+	case "":
+		return ""
+	case "void", "voided":
+		return "Void"
+	}
+	return strings.ToUpper(status[:1]) + strings.ReplaceAll(status[1:], "_", " ")
 }

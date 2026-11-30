@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1188,7 +1189,7 @@ onMounted(loadInitial)
               </RouterLink>
             </td>
             <td class="px-3 py-2 text-right font-mono">{{ formatCents(draft.amount_cents) }}</td>
-            <td class="px-3 py-2">{{ draft.entry_status }}</td>
+            <td class="px-3 py-2">{{ documentStatusLabel(draft.entry_status) }}</td>
           </tr>
         </tbody>
       </table>

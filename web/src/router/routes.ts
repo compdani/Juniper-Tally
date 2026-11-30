@@ -1550,6 +1550,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { portal: 'employee', title: 'employeePortal' },
   },
   {
+    path: '/no-access',
+    name: 'no-access',
+    component: () => import('@/views/NoAccessView.vue'),
+    meta: { title: 'sectionAccessTitle' },
+  },
+  {
     path: '/session-error',
     name: 'session-error',
     component: SessionErrorView,
