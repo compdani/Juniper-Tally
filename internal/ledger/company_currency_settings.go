@@ -281,7 +281,7 @@ func loadCompanyCurrencySettings(app core.App, company *core.Record) (CompanyCur
 		CollectionCompanyCurrencies,
 		"company = {:company}",
 		"currency_code",
-		500,
+		0,
 		0,
 		dbx.Params{"company": company.Id},
 	)

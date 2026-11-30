@@ -1,14 +1,14 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
+import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -31,7 +31,6 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? reportsApi
-const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -41,7 +40,7 @@ const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm f
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const transfers = ref<TransferSummary[]>([])
 const loading = ref(true)
 const busy = ref(false)
@@ -82,11 +81,11 @@ const lock = useServerEditLock({
 
 const transferAccounts = computed(() =>
   accounts.value
-    .filter((account) => account.active && (
+    .filter((account) => account.id === formFrom.value || account.id === formTo.value || (account.active && (
       account.subtype === 'bank' ||
       account.subtype === 'credit_card' ||
       (account.use_in_transfers && account.subtype !== 'accounts_receivable' && account.subtype !== 'accounts_payable')
-    ))
+    )))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) || a.id - b.id),
 )
 
@@ -101,7 +100,7 @@ const fromCurrency = computed(() => accountCurrency(formFrom.value))
 const toCurrency = computed(() => accountCurrency(formTo.value))
 const isCrossCurrency = computed(() => fromCurrency.value !== toCurrency.value)
 
-function accountLabel(account: AccountSummary): string {
+function accountLabel(account: FormAccountOption): string {
   return `${account.code} — ${account.name}`
 }
 
@@ -167,7 +166,7 @@ async function load(): Promise<void> {
   try {
     const [page, accountList] = await Promise.all([
       api.listTransfers(slug.value, { q: search.value.trim() || undefined, page: listPage.value, per_page: 25 }),
-      ledger.listAllAccounts(slug.value),
+      (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'transfers', route.params.id)),
     ])
     transfers.value = page.items
     listMeta.value = page.meta ?? null
@@ -279,6 +278,7 @@ function buildPayload(): TransferWritePayload | null {
 }
 
 async function save(post = false): Promise<void> {
+  if (loading.value || loadError.value) return
   const payload = buildPayload()
   if (!payload) {
     return
@@ -489,7 +489,7 @@ onMounted(load)
           <dt class="text-muted-foreground">Home value</dt>
           <dd class="font-mono">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</dd>
         </div>
-        <div><dt class="text-muted-foreground">{{ t('transfersStatus') }}</dt><dd>{{ detail.status }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('transfersStatus') }}</dt><dd>{{ documentStatusLabel(detail.status) }}</dd></div>
         <div v-if="detail.journal_entry_id">
           <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry</RouterLink>
         </div>
@@ -540,7 +540,7 @@ onMounted(load)
               {{ savedAccountLabel(transfer.to_account_id, transfer.to_account_label) }}
               <div class="font-mono tabular-nums">{{ savedAmount(transfer.to_amount_cents, transfer.to_currency_code) }}</div>
             </td>
-            <td class="px-3 py-2">{{ transfer.status }}</td>
+            <td class="px-3 py-2">{{ documentStatusLabel(transfer.status) }}</td>
             <td class="px-3 py-2 text-right">
               <button
                 v-if="transfer.status === 'draft'"

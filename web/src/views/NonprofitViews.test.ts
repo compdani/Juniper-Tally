@@ -286,7 +286,7 @@ describe('nonprofit views', () => {
     await wrapper.get('[data-testid="donation-post"]').trigger('click')
     await flushPromises()
     expect(fake.post).toHaveBeenCalledWith('acme', 1, { token: 't'.repeat(40), version: 'v'.repeat(20) })
-    expect(wrapper.get('[data-testid="donation-status"]').text()).toBe('posted')
+    expect(wrapper.get('[data-testid="donation-status"]').text()).toBe('Posted')
   })
 
   it('recognizes grant revenue from the show page', async () => {

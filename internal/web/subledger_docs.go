@@ -288,14 +288,8 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 			params["status"] = status
 		}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (receipt_no ~ {:search}"
+			filter += " && (receipt_no ~ {:search} || (" + listContactNameFilter + "))"
 			params["search"] = search
-			for i, id := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
-				key := fmt.Sprintf("qcontact%d", i)
-				filter += " || contact = {:" + key + "}"
-				params[key] = id
-			}
-			filter += ")"
 		}
 		page := parseListPage(query)
 		total, err := countRecordsByFilter(e.App, ledger.CollectionCustomerReceipts, filter, params)
@@ -456,6 +450,9 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)
 		if err != nil {
 			return err
+		}
+		if kind := e.Request.URL.Query().Get("picker"); kind != "" {
+			return respondFormOptions(e, tenant, "bills", kind)
 		}
 		options, err := loadBillOptions(e.App, tenant)
 		if err != nil {
@@ -791,21 +788,9 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		case ledger.CollectionAssets:
 			filter += " && (asset_no ~ {:search} || name ~ {:search} || serial_number ~ {:search})"
 		case ledger.CollectionBills:
-			filter += " && (bill_no ~ {:search} || vendor_reference ~ {:search}"
-			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
-				key := fmt.Sprintf("qcontact%d", i)
-				filter += " || contact = {:" + key + "}"
-				params[key] = contactID
-			}
-			filter += ")"
+			filter += " && (bill_no ~ {:search} || vendor_reference ~ {:search} || (" + listContactNameFilter + "))"
 		default:
-			filter += " && (" + numberField + " ~ {:search}"
-			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
-				key := fmt.Sprintf("qcontact%d", i)
-				filter += " || contact = {:" + key + "}"
-				params[key] = contactID
-			}
-			filter += ")"
+			filter += " && (" + numberField + " ~ {:search} || (" + listContactNameFilter + "))"
 		}
 	}
 	page := parseListPage(query)
@@ -1200,24 +1185,31 @@ func findCompanyDocument(e *core.RequestEvent, tenant *access.AuthorizedTenant, 
 
 func loadBillOptions(app core.App, tenant *access.AuthorizedTenant) (map[string]any, error) {
 	accounts, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
-		"company = {:company} && deleted_at = '' && is_active = true", "code", 1000, 0,
+		"company = {:company} && deleted_at = '' && is_active = true", "code", 0, 0,
 		dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}
-	accountRows := make([]reimbursementAccountOption, 0, len(accounts))
+	type billPaymentAccountOption struct {
+		reimbursementAccountOption
+		CurrencyCode string `json:"currency_code,omitempty"`
+	}
+	accountRows := make([]billPaymentAccountOption, 0, len(accounts))
 	for _, account := range accounts {
 		subtype := account.GetString("subtype")
 		if subtype != "bank" && subtype != "credit_card" {
 			continue
 		}
-		accountRows = append(accountRows, reimbursementAccountOption{
-			ID: int64(account.GetFloat("public_id")), Code: account.GetString("code"),
-			Name: account.GetString("name"), Type: account.GetString("type"), Subtype: subtype,
+		accountRows = append(accountRows, billPaymentAccountOption{
+			reimbursementAccountOption: reimbursementAccountOption{
+				ID: int64(account.GetFloat("public_id")), Code: account.GetString("code"),
+				Name: account.GetString("name"), Type: account.GetString("type"), Subtype: subtype,
+			},
+			CurrencyCode: account.GetString("currency_code"),
 		})
 	}
 	methods, err := app.FindRecordsByFilter("payment_methods",
-		"company = {:company} && is_active = true", "name", 200, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}

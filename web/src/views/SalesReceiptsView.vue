@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
+import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -214,7 +216,7 @@ function chooseItem(line: Line, index: number): void {
       const item = items.value.find((row) => row.id === component.item_id)
       if (!item) return []
       const child = { ...newLine(), item_id: item.id, quantity: component.quantity }
-      return [applyCatalogItem(child, item, centsToDecimalString)]
+      return [applyCatalogItem(child, item, centsToDecimalString, taxes.value)]
     })
     if (expanded.length) {
       lines.value.splice(index, 1, ...expanded)
@@ -224,15 +226,16 @@ function chooseItem(line: Line, index: number): void {
   const item = items.value.find((row) => row.id === line.item_id)
   if (item) {
     const fresh = { ...line, account_id: null, description: '', unit_price: '', tax_code_id: null, secondary_tax_code_id: null }
-    Object.assign(line, applyCatalogItem(fresh, item, centsToDecimalString))
+    Object.assign(line, applyCatalogItem(fresh, item, centsToDecimalString, taxes.value))
   }
 }
 
 function chooseCustomer(): void {
-  const code = customers.value.find((row) => row.id === customer.value)?.default_tax_code_id
+  const selected = customers.value.find((row) => row.id === customer.value)
+  const code = usableDefaultTaxCodeId(selected?.default_tax_code_id, taxes.value, 'sale_only')
   if (!code) return
   for (const line of lines.value) {
-    if (!line.tax_code_id && line.secondary_tax_code_id !== code) line.tax_code_id = code
+    if (!line.tax_code_id) line.tax_code_id = code
   }
 }
 
@@ -359,7 +362,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
               <td class="p-3"><RouterLink class="text-primary hover:underline" :to="{ name: 'sales-receipts-show', params: { ...params, id: row.id } }">{{ row.sales_receipt_no }}</RouterLink></td>
               <td class="p-3">{{ row.receipt_date }}</td><td class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
               <td class="p-3">{{ row.deposit_account_name }}</td>
-              <td class="p-3 capitalize">{{ row.status }}</td>
+              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }} {{ row.currency_code }}</td>
             </tr>
           </tbody>
@@ -379,7 +382,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="space-y-1 text-sm">Customer
-            <select v-model="customer" :class="field" @change="chooseCustomer"><option :value="null">Cash sale</option>
+            <select v-model="customer" data-testid="sales-receipt-customer" :class="field" @change="chooseCustomer"><option :value="null">Cash sale</option>
               <option v-for="row in customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
           </label>
@@ -407,7 +410,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
         <label class="block space-y-1 text-sm">Memo<textarea v-model="memo" rows="2" :class="field" /></label>
         <div class="space-y-3">
           <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label class="text-sm">Item<select v-model="line.item_id" :class="field" @change="chooseItem(line, index)">
+            <label class="text-sm">Item<select v-model="line.item_id" data-testid="sales-receipt-line-item" :class="field" @change="chooseItem(line, index)">
               <option :value="null">No item</option>
               <option v-for="item in selectableItems" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select></label>
@@ -428,10 +431,10 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
             <label class="text-sm">Fund<select v-model.number="line.fund_id" :class="field">
               <option :value="null">None</option><option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select></label>
-            <label class="text-sm">Tax<select v-model="line.tax_code_id" :class="field">
+            <label class="text-sm">Tax<select v-model="line.tax_code_id" data-testid="sales-receipt-line-tax" :class="field">
               <option :value="null">None</option><option v-for="tax in taxes" :key="tax.id" :value="tax.id">{{ tax.code }} · {{ tax.rate }}%</option>
             </select></label>
-            <label v-if="taxes.length > 1 || line.secondary_tax_code_id" class="text-sm">Secondary tax<select v-model="line.secondary_tax_code_id" :class="field">
+            <label v-if="taxes.length > 1 || line.secondary_tax_code_id" class="text-sm">Secondary tax<select v-model="line.secondary_tax_code_id" data-testid="sales-receipt-line-secondary-tax" :class="field">
               <option :value="null">None</option><option v-for="tax in taxes" :key="tax.id" :value="tax.id">{{ tax.code }} · {{ tax.rate }}%</option>
             </select></label>
             <div class="flex items-end justify-end gap-4 lg:col-start-4">
@@ -456,7 +459,7 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ receipt.contact_name || 'Cash sale' }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ receipt.receipt_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ receipt.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(receipt.status) }}</dd></div>
         <div><dt class="text-muted-foreground">Reference</dt><dd>{{ receipt.reference || '—' }}</dd></div>
       </dl>
       <p v-if="receipt.memo" class="whitespace-pre-wrap text-sm">{{ receipt.memo }}</p>

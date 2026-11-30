@@ -168,7 +168,7 @@ func registerPayrollProfileReadRoutes(r *router.Router[*core.RequestEvent], poli
 			return err
 		}
 		records, err := e.App.FindRecordsByFilter(ledger.CollectionEmployeePayrollProfiles,
-			"company = {:company}", "public_id", 500, 0, dbx.Params{"company": tenant.Company.Id})
+			"company = {:company}", "public_id", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load employee payroll profiles.", err)
 		}

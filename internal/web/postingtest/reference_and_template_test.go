@@ -14,6 +14,8 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
+	"github.com/compdani/lineledger/internal/documents"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
@@ -29,7 +31,7 @@ type templateRouteFixture struct {
 	customToken  string
 }
 
-func newTemplateRouteFixture(t *testing.T) *templateRouteFixture {
+func newTemplateRouteFixture(t *testing.T, withWorkspace ...bool) *templateRouteFixture {
 	t.Helper()
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: migratedTemplate(t)})
 	if err := app.Bootstrap(); err != nil {
@@ -54,6 +56,29 @@ func newTemplateRouteFixture(t *testing.T) *templateRouteFixture {
 	web.RegisterAccountRoutes(router, policy, service)
 	web.RegisterBankingAssetsReportsRoutes(router, policy, service)
 	web.RegisterReferenceListRoutes(router, policy)
+	web.RegisterSubledgerDocumentRoutes(router, policy, service)
+	web.RegisterExpenseOptionRoutes(router, policy, service)
+	web.RegisterReportingRoutes(router, policy)
+	web.RegisterInventoryRoutes(router, policy, service)
+	if len(withWorkspace) > 0 && withWorkspace[0] {
+		documentService := documents.New(app, policy, service, documents.Config{})
+		companyService := companies.New(app, policy)
+		web.RegisterDocumentRoutes(router, policy, documentService)
+		web.RegisterInboxRoutes(router, policy, documentService)
+		web.RegisterWorkspaceRoutes(router, policy)
+		web.RegisterGlobalSearchRoute(router, policy)
+		web.RegisterCompanyFeatureRoutes(router, policy)
+		web.RegisterExpenseRoutes(router, policy, service)
+		web.RegisterReimbursementRoutes(router, policy, service)
+		web.RegisterFundraisingRoutes(router, policy, service)
+		web.RegisterMembershipRoutes(router, policy, service)
+		web.RegisterPayrollRoutes(router, policy, service)
+		web.RegisterInvoiceSettingsRoutes(router, policy, companyService)
+		web.RegisterPayrollSettingsRoutes(router, policy, companyService)
+		web.RegisterCompanyCurrencySettingsRoutes(router, policy, service)
+		web.RegisterSalesDocumentOptionsRoutes(router, policy)
+		web.RegisterTaxAndPortalRoutes(router, policy, service)
+	}
 	editlock.Mount(router, editlock.New(policy, nil))
 	mux, err := router.BuildMux()
 	if err != nil {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usableDefaultTaxCodeId, usableDefaultTaxPair } from '@/documents/taxDefaults'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -15,7 +16,6 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import NewContactField from '@/components/NewContactField.vue'
-import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -59,8 +59,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const companyFeatures = useCompanyFeatures(slug)
-void companyFeatures.load()
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -78,7 +76,7 @@ type AccountChoice = Pick<
   AccountSummary,
   'id' | 'code' | 'name' | 'type' | 'subtype' | 'active' | 'default_tax_code_id'
 >
-type ContactChoice = Pick<ContactRecord, 'id' | 'display_name' | 'is_customer' | 'is_vendor'>
+type ContactChoice = Pick<ContactRecord, 'id' | 'display_name' | 'is_customer' | 'is_vendor' | 'default_terms_id' | 'default_tax_code_id'>
 type ItemChoice = Pick<
   ItemResult,
   | 'id'
@@ -337,8 +335,8 @@ function generatedStatusLabel(status: string): string {
   return t('recurringGeneratedDraft')
 }
 
-function contactLabel(id: number): string {
-  return contacts.value.find((row) => row.id === id)?.display_name ?? `#${id}`
+function contactLabel({ contact_id: id, contact_name: name }: RecurringDocument): string {
+  return name || (contacts.value.find((row) => row.id === id)?.display_name ?? `#${id}`)
 }
 
 function accountLabel(id: number): string {
@@ -371,22 +369,21 @@ const accountOptions = computed(() => {
       : ['asset', 'liability', 'income', 'expense']
   return accounts.value.filter(
     (account) =>
-      account.active &&
+      form.lines.some((line) => line.accountId === account.id) || (account.active &&
       allowed.includes(account.type) &&
-      !['accounts_receivable', 'accounts_payable', 'undeposited_funds'].includes(account.subtype),
+      (kind.value === 'bill' || !['accounts_receivable', 'accounts_payable', 'undeposited_funds'].includes(account.subtype))),
   )
 })
 
-const classOptions = ref<{ id: number; name: string }[]>([])
-const locationOptions = ref<{ id: number; name: string }[]>([])
-const fundOptions = ref<{ id: number; name: string }[]>([])
+
+const taxSide = computed(() => kind.value === 'bill' ? 'purchase_only' : 'sale_only')
 
 const taxOptions = computed(() =>
   taxCodes.value.filter(
     (code) =>
-      code.is_active &&
-      (code.applies_to === 'both' ||
-        (kind.value === 'bill' ? code.applies_to === 'purchase_only' : code.applies_to === 'sale_only')),
+      form.lines.some((line) => line.taxCodeId === code.id || line.secondaryTaxCodeId === code.id) ||
+      (code.is_active && (code.applies_to === 'both' ||
+        (kind.value === 'bill' ? code.applies_to === 'purchase_only' : code.applies_to === 'sale_only'))),
   ),
 )
 
@@ -419,12 +416,13 @@ const totals = computed(() => {
   return { subtotal, tax, total: subtotal + tax }
 })
 
-async function loadDocumentOptions(targetKind: RecurringDocumentKind = kind.value): Promise<boolean> {
-  if (!api.documentOptions || optionsLoadedFor === targetKind) {
-    return optionsLoadedFor === targetKind
+async function loadDocumentOptions(targetKind: RecurringDocumentKind = kind.value, editingID?: string): Promise<boolean> {
+  const key = JSON.stringify([slug.value, targetKind, editingID])
+  if (!api.documentOptions || optionsLoadedFor === key) {
+    return optionsLoadedFor === key
   }
   try {
-    const options = await api.documentOptions(slug.value, targetKind)
+    const options = await api.documentOptions(slug.value, targetKind, editingID)
     accounts.value = options.accounts.map((row) => ({
       id: row.id,
       code: row.code,
@@ -460,16 +458,16 @@ async function loadDocumentOptions(targetKind: RecurringDocumentKind = kind.valu
       display_name: row.display_name,
       is_customer: row.is_customer,
       is_vendor: row.is_vendor,
+      default_terms_id: row.default_terms_id,
+      default_tax_code_id: row.default_tax_code_id,
     }))
-    classOptions.value = options.classifications
-    locationOptions.value = options.locations
-    fundOptions.value = options.funds
     loadedRoles.add('customer')
     loadedRoles.add('vendor')
-    optionsLoadedFor = targetKind
+    optionsLoadedFor = key
     return true
-  } catch {
-    return false
+  } catch (err) {
+    loadError.value = describe(err)
+    throw err
   }
 }
 
@@ -529,22 +527,6 @@ async function loadReference(): Promise<void> {
       // Terms are optional.
     }
   }
-  for (const target of [
-    { value: classOptions, kind: 'classifications' as const },
-    { value: locationOptions, kind: 'locations' as const },
-    { value: fundOptions, kind: 'funds' as const },
-  ]) {
-    if (target.value.value.length) continue
-    try {
-      const response = await referenceApi.get<{ id: number; name: string; is_active?: boolean }>(
-        slug.value,
-        target.kind,
-      )
-      target.value.value = response.items.filter((row) => row.is_active !== false)
-    } catch {
-      target.value.value = []
-    }
-  }
 }
 
 async function loadList(): Promise<void> {
@@ -554,7 +536,7 @@ async function loadList(): Promise<void> {
     const response = await api.listAllDocuments(slug.value, { type: filter.value, page: listPage.value })
     documents.value = response.items
     listMeta.value = response.meta ?? null
-    if (!(await loadDocumentOptions())) {
+    if (!api.documentOptions) {
       await Promise.all([loadAccounts(), loadContacts('customer'), loadContacts('vendor')])
     }
   } catch (err) {
@@ -612,7 +594,7 @@ async function loadDetail(id: string): Promise<void> {
     } else {
       generated.value = []
     }
-    if (!(await loadDocumentOptions(record.document_type))) {
+    if (!(await loadDocumentOptions(record.document_type, record.id))) {
       await Promise.all([
         loadAccounts(),
         loadItems(),
@@ -636,6 +618,16 @@ function removeLine(index: number): void {
   form.lines.splice(index, 1)
 }
 
+function applyContactDefaults(): void {
+  const contact = contacts.value.find((row) => row.id === form.contactId)
+  if (contact?.default_terms_id) form.termsId = contact.default_terms_id
+  const defaultTax = usableDefaultTaxCodeId(contact?.default_tax_code_id, taxCodes.value, taxSide.value)
+  if (!defaultTax) return
+  for (const line of form.lines) {
+    if (!line.taxCodeId) line.taxCodeId = defaultTax
+  }
+}
+
 function applyItem(index: number): void {
   const line = form.lines[index]
   const item = items.value.find((row) => row.id === line.itemId)
@@ -646,15 +638,18 @@ function applyItem(index: number): void {
       : item.income_account_id
   line.description = item.description || item.name
   line.unitPrice = centsToDecimalString(item.default_price_cents)
-  line.taxCodeId = item.default_tax_code_id ?? 0
-  line.secondaryTaxCodeId = item.default_secondary_tax_code_id ?? 0
+  const [primary, secondary] = usableDefaultTaxPair(
+    item.default_tax_code_id, item.default_secondary_tax_code_id, taxCodes.value, taxSide.value,
+  )
+  line.taxCodeId = primary ?? 0
+  line.secondaryTaxCodeId = secondary ?? 0
 }
 
 function applyAccount(index: number): void {
   const line = form.lines[index]
   if (line.taxCodeId) return
   const account = accounts.value.find((row) => row.id === line.accountId)
-  line.taxCodeId = account?.default_tax_code_id ?? 0
+  line.taxCodeId = usableDefaultTaxCodeId(account?.default_tax_code_id, taxCodes.value, taxSide.value) ?? 0
 }
 
 function validate(): string {
@@ -728,6 +723,7 @@ function buildPayload(extra: Partial<RecurringDocumentInput> = {}): RecurringDoc
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   errorText.value = ''
   statusText.value = ''
   const message = validate()
@@ -902,14 +898,20 @@ async function syncFromRoute(): Promise<void> {
   if (mode.value === 'create') {
     resetForm()
     detail.value = null
-    loading.value = false
-    if (!(await loadDocumentOptions())) {
-      await Promise.all([
-        loadAccounts(),
-        loadItems(),
-        loadReference(),
-        loadContacts(kind.value === 'bill' ? 'vendor' : 'customer'),
-      ])
+    loading.value = true
+    try {
+      if (!(await loadDocumentOptions())) {
+        await Promise.all([
+          loadAccounts(),
+          loadItems(),
+          loadReference(),
+          loadContacts(kind.value === 'bill' ? 'vendor' : 'customer'),
+        ])
+      }
+    } catch (err) {
+      loadError.value = describe(err)
+    } finally {
+      loading.value = false
     }
     return
   }
@@ -1037,7 +1039,7 @@ watch(
                   }}
                 </span>
               </td>
-              <td class="px-3 py-2">{{ contactLabel(record.contact_id) }}</td>
+              <td class="px-3 py-2">{{ contactLabel(record) }}</td>
               <td class="px-3 py-2">{{ frequencyLabel(record.frequency) }}</td>
               <td class="px-3 py-2 whitespace-nowrap">{{ record.next_run_date || '—' }}</td>
               <td class="px-3 py-2 text-right font-mono">{{ record.occurrences_generated }}</td>
@@ -1078,6 +1080,7 @@ watch(
             {{ kind === 'bill' ? t('recurringDocumentsVendor') : t('recurringDocumentsCustomer') }}
             <select
               v-model.number="form.contactId"
+              @change="applyContactDefaults"
               data-testid="recurring-contact"
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
@@ -1252,7 +1255,6 @@ watch(
                 <th class="px-2 py-2 text-left font-medium">
                   {{ t('recurringDocumentsSecondaryTax') }}
                 </th>
-                <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
                 <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsAmount') }}</th>
                 <th class="px-2 py-2"></th>
               </tr>
@@ -1339,22 +1341,6 @@ watch(
                       {{ taxLabel(code.id) }}
                     </option>
                   </select>
-                </td>
-                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2">
-                  <div class="grid gap-1">
-                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-class-${index}`">
-                      <option :value="0">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-location-${index}`">
-                      <option :value="0">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                    <select v-model.number="line.fundId" class="w-full rounded-md border border-border bg-card px-2 py-1 text-sm" :data-testid="`recurring-line-fund-${index}`">
-                      <option :value="0">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                  </div>
                 </td>
                 <td class="px-2 py-2 text-right font-mono" :data-testid="`recurring-line-total-${index}`">
                   {{ formatCents(lineSubtotal(line) + lineTax(line)) }}
@@ -1447,7 +1433,7 @@ watch(
                 ? t('recurringDocumentsShowInvoice')
                 : t('recurringDocumentsShowBill')
             }}
-            — {{ contactLabel(detail.contact_id) }}
+            — {{ contactLabel(detail) }}
           </p>
         </div>
         <div class="flex flex-wrap gap-2">

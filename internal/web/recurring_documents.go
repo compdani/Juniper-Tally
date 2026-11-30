@@ -39,6 +39,7 @@ type recurringDocumentInput struct {
 
 type recurringDocumentView struct {
 	recurringDocumentInput
+	ContactName string `json:"contact_name,omitempty"`
 	ID          string `json:"id"`
 	RecordID    string `json:"record_id"`
 	Type        string `json:"document_type"`
@@ -206,11 +207,8 @@ func authorizeRecurringDocumentTenant(e *core.RequestEvent, policy *access.Acces
 	return tenant, nil
 }
 
-// recurringDocumentOptions returns the same server-side option queries
-// Laravel's recurring form runs: contacts in either role, every account, item,
-// tax code, payment term, classification, location and fund in the company.
-// The page is open to Customers OR Vendors, and its Livewire component queries
-// these models directly, so a one-section member can fill either schedule.
+// recurringDocumentOptions serves the current schedule kind's form. Saved
+// values can come from a tenant-owned schedule so editing retains its choices.
 func recurringDocumentOptions(e *core.RequestEvent, policy *access.Access) error {
 	tenant, err := authorizeRecurringDocumentTenant(e, policy)
 	if err != nil {
@@ -224,12 +222,37 @@ func recurringDocumentOptions(e *core.RequestEvent, policy *access.Access) error
 		return e.BadRequestError("Choose invoice or bill schedules.", nil)
 	}
 	company := tenant.Company.Id
+	keep := map[string][]int64{}
+	if id := strings.TrimSpace(e.Request.URL.Query().Get("editing_id")); id != "" {
+		record, err := findRecurringDocument(e.App, company, kind, id)
+		if err != nil {
+			return recurringDocumentError(e, err)
+		}
+		schedule, err := recurringDocumentProjection(e.App, record)
+		if err != nil {
+			return recurringDocumentError(e, err)
+		}
+		keep["contacts"] = []int64{schedule.ContactID}
+		keep["terms"] = []int64{schedule.TermsID}
+		for _, line := range schedule.Lines {
+			keep["accounts"] = append(keep["accounts"], line.AccountID)
+			keep["items"] = append(keep["items"], line.ItemID)
+			keep["codes"] = append(keep["codes"], line.TaxCodeID, line.SecondaryTaxCodeID)
+
+		}
+	}
+	saved, err := json.Marshal(keep)
+	if err != nil {
+		return e.InternalServerError("Couldn't load the saved schedule options.", err)
+	}
 
 	type contactOption struct {
-		ID          int64  `db:"id" json:"id"`
-		DisplayName string `db:"display_name" json:"display_name"`
-		IsCustomer  bool   `db:"is_customer" json:"is_customer"`
-		IsVendor    bool   `db:"is_vendor" json:"is_vendor"`
+		ID               int64  `db:"id" json:"id"`
+		DisplayName      string `db:"display_name" json:"display_name"`
+		IsCustomer       bool   `db:"is_customer" json:"is_customer"`
+		IsVendor         bool   `db:"is_vendor" json:"is_vendor"`
+		DefaultTermsID   int64  `db:"default_terms_id" json:"default_terms_id,omitempty"`
+		DefaultTaxCodeID int64  `db:"default_tax_code_id" json:"default_tax_code_id,omitempty"`
 	}
 	type accountOption struct {
 		ID               int64  `db:"id" json:"id"`
@@ -267,99 +290,82 @@ func recurringDocumentOptions(e *core.RequestEvent, policy *access.Access) error
 		Days     int64  `db:"days" json:"days"`
 		IsActive bool   `db:"is_active" json:"is_active"`
 	}
-	type namedOption struct {
-		ID       int64  `db:"id" json:"id"`
-		Name     string `db:"name" json:"name"`
-		IsActive bool   `db:"is_active" json:"is_active"`
-	}
 
 	query := func(target any, sql string) error {
-		return e.App.DB().NewQuery(sql).Bind(dbx.Params{"company": company, "kind": kind}).
+		return e.App.DB().NewQuery(sql).Bind(dbx.Params{"company": company, "kind": kind, "saved": string(saved)}).
 			WithContext(e.Request.Context()).All(target)
 	}
 
-	var contacts []contactOption
+	contacts := make([]contactOption, 0)
 	if err := query(&contacts, `
-		SELECT public_id AS id, display_name, COALESCE(is_customer, 0) AS is_customer, COALESCE(is_vendor, 0) AS is_vendor
-		FROM contacts
-		WHERE company = {:company} AND deleted_at = '' AND is_active = 1
-		  AND (is_customer = 1 OR is_vendor = 1)
-		ORDER BY display_name COLLATE NOCASE ASC, public_id ASC`); err != nil {
+		SELECT c.public_id AS id, c.display_name, c.is_customer, c.is_vendor,
+		       COALESCE(terms.public_id, 0) AS default_terms_id,
+		       COALESCE(tax.public_id, 0) AS default_tax_code_id
+		FROM contacts c
+		LEFT JOIN payment_terms terms ON terms.id = c.default_terms AND terms.company = c.company
+		LEFT JOIN tax_codes tax ON tax.id = c.default_tax_code AND tax.company = c.company
+		WHERE c.company = {:company} AND c.deleted_at = ''
+		  AND ((c.is_active = 1 AND (({:kind} = 'bill' AND c.is_vendor = 1) OR ({:kind} = 'invoice' AND c.is_customer = 1)))
+		       OR c.public_id IN (SELECT value FROM json_each({:saved}, '$.contacts')))
+		ORDER BY c.display_name COLLATE NOCASE ASC, c.public_id ASC`); err != nil {
 		return e.InternalServerError("Couldn't load contact options.", err)
 	}
-	var accounts []accountOption
+	accounts := make([]accountOption, 0)
 	if err := query(&accounts, `
 		SELECT public_id AS id, code, name, type, subtype, COALESCE(is_active, 0) AS is_active,
-		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = accounts.default_tax_code), 0) AS default_tax_code_id
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.company = {:company} AND tax_codes.id = accounts.default_tax_code), 0) AS default_tax_code_id
 		FROM accounts
 		WHERE company = {:company} AND deleted_at = ''
+		  AND ((is_active = 1 AND (
+		       ({:kind} = 'bill' AND `+purchaseAccountFilter+`) OR
+		       ({:kind} = 'invoice' AND `+itemAccountFilter+`)))
+		       OR public_id IN (SELECT value FROM json_each({:saved}, '$.accounts')))
 		ORDER BY code ASC, public_id ASC`); err != nil {
 		return e.InternalServerError("Couldn't load account options.", err)
 	}
-	var items []itemOption
+	items := make([]itemOption, 0)
 	if err := query(&items, `
 		SELECT public_id AS id, name, COALESCE(sku, '') AS sku, COALESCE(description, '') AS description, default_price_cents,
-		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = items.income_account), 0) AS income_account_id,
-		       COALESCE((SELECT public_id FROM accounts WHERE accounts.id = items.expense_account), 0) AS expense_account_id,
-		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = items.default_tax_code), 0) AS default_tax_code_id,
-		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = items.default_secondary_tax_code), 0) AS default_secondary_tax_code_id,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.company = {:company} AND accounts.id = items.income_account), 0) AS income_account_id,
+		       COALESCE((SELECT public_id FROM accounts WHERE accounts.company = {:company} AND accounts.id = items.expense_account), 0) AS expense_account_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.company = {:company} AND tax_codes.id = items.default_tax_code), 0) AS default_tax_code_id,
+		       COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.company = {:company} AND tax_codes.id = items.default_secondary_tax_code), 0) AS default_secondary_tax_code_id,
 		       is_active
 		FROM items
-		WHERE company = {:company} AND deleted_at = '' AND is_active = 1
+		WHERE company = {:company} AND deleted_at = ''
+		  AND (is_active = 1 OR public_id IN (SELECT value FROM json_each({:saved}, '$.items')))
 		ORDER BY name COLLATE NOCASE ASC, public_id ASC`); err != nil {
 		return e.InternalServerError("Couldn't load item options.", err)
 	}
-	var taxCodes []taxCodeOption
+	taxCodes := make([]taxCodeOption, 0)
 	if err := query(&taxCodes, `
 		SELECT public_id AS id, code, name, rate, COALESCE(applies_to, 'both') AS applies_to, is_recoverable, is_active
 		FROM tax_codes
 		WHERE company = {:company}
+		  AND ((is_active = 1 AND (applies_to = 'both' OR
+		       ({:kind} = 'bill' AND applies_to = 'purchase_only') OR
+		       ({:kind} = 'invoice' AND applies_to = 'sale_only')))
+		       OR public_id IN (SELECT value FROM json_each({:saved}, '$.codes')))
 		ORDER BY code ASC, public_id ASC`); err != nil {
 		return e.InternalServerError("Couldn't load tax code options.", err)
 	}
-	var terms []termOption
+	terms := make([]termOption, 0)
 	if err := query(&terms, `
 		SELECT public_id AS id, name, days, COALESCE(is_active, 0) AS is_active
 		FROM payment_terms
-		WHERE company = {:company} AND is_active = 1
+		WHERE company = {:company}
+		  AND (is_active = 1 OR public_id IN (SELECT value FROM json_each({:saved}, '$.terms')))
 		ORDER BY days ASC, public_id ASC`); err != nil {
 		return e.InternalServerError("Couldn't load payment terms.", err)
 	}
-	loadNamed := func(table, message string) ([]namedOption, error) {
-		var rows []namedOption
-		if err := query(&rows, `
-			SELECT public_id AS id, name, COALESCE(is_active, 0) AS is_active
-			FROM `+table+`
-			WHERE company = {:company}
-			ORDER BY name COLLATE NOCASE ASC, public_id ASC`); err != nil {
-			return nil, e.InternalServerError(message, err)
-		}
-		return rows, nil
-	}
-	classes, err := loadNamed("classifications", "Couldn't load class options.")
-	if err != nil {
-		return err
-	}
-	locations, err := loadNamed("locations", "Couldn't load location options.")
-	if err != nil {
-		return err
-	}
-	funds, err := loadNamed("funds", "Couldn't load fund options.")
-	if err != nil {
-		return err
-	}
-
 	e.Response.Header().Set("Cache-Control", "no-store")
 	return e.JSON(http.StatusOK, map[string]any{
-		"kind":            kind,
-		"contacts":        contacts,
-		"accounts":        accounts,
-		"items":           items,
-		"tax_codes":       taxCodes,
-		"payment_terms":   terms,
-		"classifications": classes,
-		"locations":       locations,
-		"funds":           funds,
+		"kind":          kind,
+		"contacts":      contacts,
+		"accounts":      accounts,
+		"items":         items,
+		"tax_codes":     taxCodes,
+		"payment_terms": terms,
 	})
 }
 
@@ -401,6 +407,14 @@ func recurringDocumentProjection(app core.App, row *core.Record) (recurringDocum
 		if terms.GetString("company") == row.GetString("company") {
 			view.TermsID = terms.GetInt64("public_id")
 		}
+	}
+	// The list names the contact even when it can no longer be chosen.
+	contact, err := app.FindFirstRecordByFilter(ledger.CollectionContacts, "company = {:company} && public_id = {:id}",
+		dbx.Params{"company": row.GetString("company"), "id": view.ContactID})
+	if err == nil {
+		view.ContactName = contact.GetString("display_name")
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return recurringDocumentView{}, err
 	}
 	return view, nil
 }
@@ -465,6 +479,7 @@ func writeRecurringDocument(e *core.RequestEvent, policy *access.Access, method 
 				return err
 			}
 			input.ContactID = contact.GetInt64("public_id")
+			applyNewRecurringContactDefaults(tx, tenant.Company.Id, kind, contact, &input)
 			// The template stores the resolved contact only; keeping the typed
 			// name would mint it on every generated document.
 			input.NewContactName = ""
@@ -707,6 +722,34 @@ func applyRecurringDocumentInput(tx core.App, row *core.Record, input *recurring
 	row.Set("automation_mode", input.Mode)
 	row.Set("template", input.recurringDocumentContent)
 	return applyRecurringSchedule(row, &input.recurringScheduleInput)
+}
+
+// Laravel applies the defaults after inline creation too. A name-only new
+// contact normally has neither default; keep the form choices in that case.
+func applyNewRecurringContactDefaults(tx core.App, company, kind string, contact *core.Record, input *recurringDocumentInput) {
+	if terms := lookupCompanyRelationPublicID(tx, company, "payment_terms", contact.GetString("default_terms")); terms > 0 {
+		input.TermsID = terms
+	}
+	codeID := contact.GetString("default_tax_code")
+	if codeID == "" {
+		return
+	}
+	code, err := tx.FindRecordById(ledger.CollectionTaxCodes, codeID)
+	if err != nil || code.GetString("company") != company || !code.GetBool("is_active") {
+		return
+	}
+	side := "sale_only"
+	if kind == "bill" {
+		side = "purchase_only"
+	}
+	if applies := code.GetString("applies_to"); applies != side && applies != "both" {
+		return
+	}
+	for i := range input.Lines {
+		if input.Lines[i].TaxCodeID == 0 {
+			input.Lines[i].TaxCodeID = code.GetInt64("public_id")
+		}
+	}
 }
 
 func recurringDocumentReference(tx core.App, table, company string, id int64, message string) (*core.Record, error) {

@@ -13,6 +13,11 @@ const item: CatalogSalesItem = {
   track_inventory: false,
 }
 
+const taxCodes = [
+  { id: 7, applies_to: 'both', is_active: true },
+  { id: 8, applies_to: 'sale_only', is_active: true },
+]
+
 describe('applyCatalogItem', () => {
   it('fills a blank line and keeps a priced line', () => {
     // Mirrors InvoiceItemPickKeepsPriceTest.
@@ -26,6 +31,8 @@ describe('applyCatalogItem', () => {
       },
       item,
       centsToDecimalString,
+      taxCodes,
+      true,
     )
     expect(fresh).toMatchObject({
       account_id: 12,
@@ -45,6 +52,8 @@ describe('applyCatalogItem', () => {
       },
       item,
       centsToDecimalString,
+      taxCodes,
+      true,
     )
     expect(priced).toMatchObject({
       account_id: 12,
@@ -53,6 +62,24 @@ describe('applyCatalogItem', () => {
       tax_code_id: null,
       secondary_tax_code_id: null,
     })
+  })
+
+  it('promotes a usable sales secondary and clears a pair with no usable defaults', () => {
+    const codes = [...taxCodes, { id: 9, applies_to: 'purchase_only', is_active: true },
+      { id: 10, applies_to: 'both', is_active: false }]
+    const existing = {
+      account_id: 12,
+      description: 'Previous item',
+      unit_price: '5.00',
+      tax_code_id: 7,
+      secondary_tax_code_id: 8,
+    }
+    const promoted = applyCatalogItem(existing, { ...item, default_tax_code_id: 9 }, centsToDecimalString, codes)
+    expect(promoted).toMatchObject({ tax_code_id: 8, secondary_tax_code_id: null })
+    const cleared = applyCatalogItem(existing, {
+      ...item, default_tax_code_id: 9, default_secondary_tax_code_id: 10,
+    }, centsToDecimalString, codes)
+    expect(cleared).toMatchObject({ tax_code_id: null, secondary_tax_code_id: null })
   })
 
   it('applies catalog defaults to a tracked item', () => {
@@ -66,6 +93,8 @@ describe('applyCatalogItem', () => {
       },
       { ...item, track_inventory: true },
       centsToDecimalString,
+      taxCodes,
+      true,
     )
     expect(next.account_id).toBe(item.income_account_id)
     expect(next.description).toBe(item.description)

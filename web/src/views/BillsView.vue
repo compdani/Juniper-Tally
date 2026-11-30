@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { usableDefaultTaxPair } from '@/documents/taxDefaults'
+import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import NewContactField from '@/components/NewContactField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -43,9 +43,7 @@ import {
   purchaseDefaultTaxCodeId,
 } from '@/documents/purchaseDocumentForm'
 import {
-  referenceListsApi,
   type ClassificationRow,
-  type FundRow,
   type ItemRow,
   type LocationRow,
   type PaymentTermRow,
@@ -62,8 +60,7 @@ const props = defineProps<{
 
 const api = props.api ?? documentsApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const referenceLists = props.taxCodesApi ?? referenceListsApi
+const referenceLists = props.taxCodesApi ?? formReferenceOptions('bills', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -102,11 +99,10 @@ interface BillItemRow extends ItemRow {
   default_secondary_tax_code_id?: number
 }
 
-const vendors = ref<ContactRecord[]>([])
-const accounts = ref<AccountSummary[]>([])
+const vendors = ref<FormContactOption[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
-const fundOptions = ref<FundRow[]>([])
 const taxCodeOptions = ref<PurchaseTaxCode[]>([])
 const itemOptions = ref<BillItemRow[]>([])
 const termOptions = ref<PaymentTermRow[]>([])
@@ -171,15 +167,12 @@ const selectableAccounts = computed(() =>
 
 const paymentAccounts = computed(() => {
   const currency = paymentFor.value?.currency_code || homeCurrency.value
-  const eligible = selectableAccounts.value.filter((account) =>
-    account.active && account.subtype !== 'accounts_receivable' && account.subtype !== 'accounts_payable' &&
-    (!account.currency_code || account.currency_code === homeCurrency.value || account.currency_code === currency),
+  return (billOptions.value?.payment_accounts ?? []).filter((account) =>
+    !account.currency_code || account.currency_code === homeCurrency.value || account.currency_code === currency,
   )
-  const preferred = eligible.filter((account) => account.type === 'asset' || account.subtype === 'credit_card')
-  return preferred.length ? preferred : eligible
 })
 
-function accountOptionLabel(account: AccountSummary): string {
+function accountOptionLabel(account: Pick<FormAccountOption, 'code' | 'name'>): string {
   return `${account.code} — ${account.name}`
 }
 
@@ -279,7 +272,8 @@ function billTitle(bill: BillSummary): string {
   return bill.bill_no || bill.vendor_reference || `#${bill.id}`
 }
 
-async function loadVendors(): Promise<ContactRecord[]> {
+async function loadVendors(): Promise<FormContactOption[]> {
+  if (!props.contacts) return formContactOptions(slug.value, 'bills', route.params.id)
   const items: ContactRecord[] = []
   const seen = new Set<number>()
   let after: number | undefined
@@ -323,7 +317,7 @@ async function loadInitial(): Promise<void> {
   try {
     const [contactList, accountList, options] = await Promise.all([
       loadVendors(),
-      ledger.listAllAccounts(slug.value),
+      (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'bills', route.params.id)),
       api.getBillOptions(slug.value),
     ])
     vendors.value = contactList
@@ -357,7 +351,7 @@ async function loadInitial(): Promise<void> {
       listMeta.value = page.meta ?? null
       if (page.home_currency_code) homeCurrency.value = page.home_currency_code
     }
-    void loadDimensionOptions()
+    await loadDimensionOptions()
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -366,46 +360,20 @@ async function loadInitial(): Promise<void> {
 }
 
 async function loadDimensionOptions(): Promise<void> {
-  try {
-    const classes = await referenceLists.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await referenceLists.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await referenceLists.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
-  try {
-    const codes = await referenceLists.get<PurchaseTaxCode>(slug.value, 'tax-codes')
-    taxCodeOptions.value = codes.items.filter(
-      (row) =>
-        row.is_active !== false &&
-        (row.applies_to === undefined || row.applies_to === 'both' || row.applies_to === 'purchase_only'),
-    )
-  } catch {
-    taxCodeOptions.value = []
-  }
-  try {
-    const items = await referenceLists.get<BillItemRow>(slug.value, 'items')
-    itemOptions.value = items.items.filter((row) => row.is_active !== false)
-  } catch {
-    itemOptions.value = []
-  }
-  try {
-    const terms = await referenceLists.get<PaymentTermRow>(slug.value, 'payment-terms')
-    termOptions.value = terms.items.filter((row) => row.is_active)
-  } catch {
-    termOptions.value = []
-  }
+  const classes = await referenceLists.get<ClassificationRow>(slug.value, 'classifications')
+  classOptions.value = classes.items.filter((row) => !props.taxCodesApi || row.is_active)
+  const locations = await referenceLists.get<LocationRow>(slug.value, 'locations')
+  locationOptions.value = locations.items.filter((row) => !props.taxCodesApi || row.is_active)
+  const codes = await referenceLists.get<PurchaseTaxCode>(slug.value, 'tax-codes')
+  taxCodeOptions.value = codes.items.filter(
+    (row) =>
+      !props.taxCodesApi || (row.is_active !== false &&
+      (row.applies_to === undefined || row.applies_to === 'both' || row.applies_to === 'purchase_only')),
+  )
+  const items = await referenceLists.get<BillItemRow>(slug.value, 'items')
+  itemOptions.value = items.items.filter((row) => !props.taxCodesApi || row.is_active !== false)
+  const terms = await referenceLists.get<PaymentTermRow>(slug.value, 'payment-terms')
+  termOptions.value = terms.items.filter((row) => !props.taxCodesApi || row.is_active)
 }
 
 function taxCodeLabel(code: PurchaseTaxCode): string {
@@ -495,10 +463,11 @@ function applyVendorDefaults(): void {
       formDueDate.value = addDays(formDate.value, Number(term.days ?? 0))
     }
   }
-  if (vendor.default_tax_code_id) {
+  const defaultTax = purchaseDefaultTaxCodeId(vendor.default_tax_code_id, taxCodeOptions.value)
+  if (defaultTax) {
     for (const line of formLines.value) {
       if (!line.tax_code_id) {
-        line.tax_code_id = vendor.default_tax_code_id
+        line.tax_code_id = defaultTax
       }
     }
   }
@@ -532,8 +501,11 @@ function applyItem(line: LineDraft): void {
   line.account_id = item.expense_account_id ?? item.income_account_id ?? line.account_id
   line.description = item.description?.trim() || item.name
   line.unit_price = centsToDecimalString(item.default_price_cents ?? 0)
-  line.tax_code_id = item.default_tax_code_id ?? line.tax_code_id
-  line.secondary_tax_code_id = item.default_secondary_tax_code_id ?? line.secondary_tax_code_id
+  const [primary, secondary] = usableDefaultTaxPair(
+    item.default_tax_code_id, item.default_secondary_tax_code_id, taxCodeOptions.value, 'purchase_only',
+  )
+  line.tax_code_id = primary
+  line.secondary_tax_code_id = secondary
   line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
 }
 
@@ -672,6 +644,7 @@ function confirmDuplicateBillNo(): void {
 }
 
 async function saveDraft(): Promise<void> {
+  if (loading.value || loadError.value) return
   const payload = buildPayload()
   if (!payload) {
     return
@@ -704,6 +677,7 @@ async function saveDraft(): Promise<void> {
 }
 
 async function postBillForm(): Promise<void> {
+  if (loading.value || loadError.value) return
   const payload = buildPayload()
   if (!payload) {
     return
@@ -1047,17 +1021,6 @@ onMounted(loadInitial)
             >
               <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
               <option v-for="option in locationOptions" :key="option.id" :value="option.id">
-                {{ option.name }}
-              </option>
-            </select>
-            <select
-              v-model.number="line.fund_id"
-              data-testid="bill-line-fund"
-              class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm"
-              :aria-label="t('documentLineFund')"
-            >
-              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in fundOptions" :key="option.id" :value="option.id">
                 {{ option.name }}
               </option>
             </select>

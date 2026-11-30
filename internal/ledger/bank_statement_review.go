@@ -72,7 +72,7 @@ func (s *Service) ListReviewBankStatementLines(ctx context.Context, actor *acces
 		filter += " && account = {:account}"
 		params["account"] = account.Id
 	}
-	records, err := s.app.FindRecordsByFilter(CollectionBankStatementLines, filter, "txn_date,public_id", 1000, 0, params)
+	records, err := s.app.FindRecordsByFilter(CollectionBankStatementLines, filter, "txn_date,public_id", 0, 0, params)
 	if err != nil {
 		return nil, err
 	}

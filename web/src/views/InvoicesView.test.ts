@@ -147,7 +147,7 @@ describe('InvoicesView', () => {
     expect(table).toContain('1,130.00')
     expect(wrapper.get('[data-testid="invoice-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="invoice-status-2"]').text()).toBe('Posted')
-    expect(wrapper.get('[data-testid="invoice-status-3"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="invoice-status-3"]').text()).toBe('Void')
     expect(wrapper.find('[data-testid="post-invoice-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="receive-invoice-2"]').exists()).toBe(true)
   })

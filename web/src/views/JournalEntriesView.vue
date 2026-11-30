@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import NewContactField from '@/components/NewContactField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -29,17 +30,15 @@ import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
-  referenceListsApi,
   type ClassificationRow,
   type FundRow,
   type LocationRow,
   type ReferenceListsApi,
   type TaxCodeRow,
 } from '@/reference/api'
-import { contactsApi, listAllContacts, type ContactRecord } from '@/contacts/api'
-import { purchaseDefaultTaxCodeId } from '@/documents/purchaseDocumentForm'
 import {
   journalTemplatesApi,
+  type JournalTemplatesApi,
   type JournalTemplateDetail,
   type JournalTemplateSummary,
 } from '@/journalTemplates/api'
@@ -48,10 +47,12 @@ const props = defineProps<{
   api?: AccountingApi
   locks?: EditLocksApi
   references?: Pick<ReferenceListsApi, 'get'>
+  loadContacts?: (slug: string) => Promise<FormContactOption[]>
+  templates?: Pick<JournalTemplatesApi, 'list'>
 }>()
 
 const api = props.api ?? accountingApi
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('journal')
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -96,7 +97,7 @@ const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
 const taxCodeOptions = ref<TaxCodeRow[]>([])
-const contacts = ref<ContactRecord[]>([])
+const contacts = ref<FormContactOption[]>([])
 const templates = ref<JournalTemplateSummary[]>([])
 const templateId = ref<number | null>(null)
 const templateName = ref('')
@@ -272,7 +273,7 @@ async function loadInitial(): Promise<void> {
   loadError.value = ''
   try {
     accounts.value = await api.listAllAccounts(slug.value)
-    void loadDimensions()
+    await loadDimensions()
     await refreshList()
     const entry = route.params.entry
     if (typeof entry === 'string' && /^\d+$/.test(entry)) await selectEntry(Number(entry))
@@ -284,41 +285,17 @@ async function loadInitial(): Promise<void> {
 }
 
 async function loadDimensions(): Promise<void> {
-  try {
-    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await references.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await references.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
-  try {
-    const codes = await references.get<TaxCodeRow>(slug.value, 'tax-codes')
-    taxCodeOptions.value = codes.items.filter((row) => row.is_active)
-  } catch {
-    taxCodeOptions.value = []
-  }
-  try {
-    contacts.value = await listAllContacts(contactsApi, slug.value, { active: true })
-  } catch {
-    contacts.value = []
-  }
-  try {
-    const page = await journalTemplatesApi.list(slug.value)
-    templates.value = page.items.filter((row) => row.is_active)
-  } catch {
-    templates.value = []
-  }
+  const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+  classOptions.value = classes.items.filter((row) => row.is_active)
+  const locations = await references.get<LocationRow>(slug.value, 'locations')
+  locationOptions.value = locations.items.filter((row) => row.is_active)
+  const funds = await references.get<FundRow>(slug.value, 'funds')
+  fundOptions.value = funds.items.filter((row) => row.is_active)
+  const codes = await references.get<TaxCodeRow>(slug.value, 'tax-codes')
+  taxCodeOptions.value = codes.items.filter((row) => row.is_active)
+  contacts.value = await (props.loadContacts?.(slug.value) ?? formContactOptions(slug.value, 'journal'))
+  const page = await (props.templates ?? journalTemplatesApi).list(slug.value)
+  templates.value = page.items.filter((row) => row.is_active)
 }
 
 
@@ -466,10 +443,10 @@ function lineCurrency(line: LineDraft): string {
 
 function chooseLineAccount(line: LineDraft): void {
   // Mirrors Laravel's lineAccountChanged: a blank tax code follows the
-  // account's payment default, filtered to active purchase-usable codes.
+  // account's default as it is, like Laravel.
   if (line.account_id && !line.tax_code_id) {
     const account = accounts.value.find((row) => row.id === line.account_id)
-    line.tax_code_id = purchaseDefaultTaxCodeId(account?.default_tax_code_id, taxCodeOptions.value)
+    line.tax_code_id = account?.default_tax_code_id ?? null
   }
   line.contact_id = null
   line.newContactName = ''
@@ -694,6 +671,7 @@ function buildPayload(confirmWarnings: boolean): JournalWritePayload | null {
 }
 
 async function saveEntry(confirmWarnings = false): Promise<void> {
+  if (loading.value || loadError.value) return
   const payload = buildPayload(confirmWarnings)
   if (!payload) {
     return

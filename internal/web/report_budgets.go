@@ -67,6 +67,9 @@ func budgetOptionsHandler(policy *access.Access) func(*core.RequestEvent) error 
 		if err != nil {
 			return err
 		}
+		if kind := e.Request.URL.Query().Get("picker"); kind != "" {
+			return respondFormOptions(e, tenant, "budgets", kind)
+		}
 		startMonth := tenant.Company.GetInt("fiscal_year_start_month")
 		if startMonth < 1 || startMonth > 12 {
 			startMonth = 1

@@ -105,6 +105,7 @@ export interface RecurringDocumentInput extends RecurringScheduleInput {
 }
 
 export interface RecurringDocument extends RecurringDocumentInput {
+  contact_name?: string
   id: string
   record_id: string
   document_type: RecurringDocumentKind
@@ -172,6 +173,8 @@ export interface RecurringDocumentOptions {
     display_name: string
     is_customer: boolean
     is_vendor: boolean
+    default_terms_id?: number
+    default_tax_code_id?: number
   }>
   accounts: Array<{
     id: number
@@ -193,13 +196,10 @@ export interface RecurringDocumentOptions {
     is_active: boolean
   }>
   payment_terms: Array<{ id: number; name: string; days: number; is_active: boolean }>
-  classifications: Array<{ id: number; name: string; is_active: boolean }>
-  locations: Array<{ id: number; name: string; is_active: boolean }>
-  funds: Array<{ id: number; name: string; is_active: boolean }>
 }
 
 export interface RecurringApi {
-  documentOptions(slug: string, kind: RecurringDocumentKind): Promise<RecurringDocumentOptions>
+  documentOptions(slug: string, kind: RecurringDocumentKind, editingID?: string): Promise<RecurringDocumentOptions>
   listJournals(slug: string, page?: number): Promise<RecurringListResponse<RecurringJournal>>
   getJournal(slug: string, id: string): Promise<RecurringJournal>
   createJournal(slug: string, input: RecurringJournalInput): Promise<RecurringJournal>
@@ -375,9 +375,9 @@ export function createRecurringApi(options: RecurringApiOptions = {}): Recurring
     listDocuments(slug, kind) {
       return request(documents(slug, kind))
     },
-    documentOptions(slug, kind) {
+    documentOptions(slug, kind, editingID) {
       return request(
-        `${companyBase(slug)}/recurring-documents/options?kind=${encodeURIComponent(kind)}`,
+        `${companyBase(slug)}/recurring-documents/options?kind=${encodeURIComponent(kind)}${editingID ? `&editing_id=${encodeURIComponent(editingID)}` : ''}`,
       )
     },
     listAllDocuments(slug, filter = {}) {

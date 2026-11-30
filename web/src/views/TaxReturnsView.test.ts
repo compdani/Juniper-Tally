@@ -309,7 +309,7 @@ describe('TaxReturnsView', () => {
     expect(table).toContain('1,500.00')
     expect(table).toContain('400.00')
     expect(table).toContain('1,100.00')
-    expect(table).toContain('Prepared')
+    expect(table).toContain('Draft')
     expect(table).toContain('Filed')
   })
 

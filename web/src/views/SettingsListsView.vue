@@ -237,12 +237,8 @@ async function load(): Promise<void> {
 }
 
 async function loadAgencies(): Promise<void> {
-  try {
-    const response = await api.get<TaxAgencyRow>(slug.value, 'tax-agencies')
-    agencies.value = response.items
-  } catch {
-    // The agency picker stays empty; the code editor still works.
-  }
+  const response = await api.get<TaxAgencyRow>(slug.value, 'tax-agencies')
+  agencies.value = response.items
 }
 
 const accounts = ref<ListAccountOption[]>([])
@@ -251,7 +247,7 @@ const fixedAssetAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.subtype === 'fixed_asset'),
 )
 const expenseAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'expense'))
-const liabilityAccounts = computed(() => activeAccounts.value.filter((account) => account.type === 'liability'))
+const taxPayableAccounts = computed(() => activeAccounts.value.filter((account) => account.subtype === 'tax_payable'))
 
 function withSelected(options: ListAccountOption[], selected: number): ListAccountOption[] {
   if (!selected || options.some((account) => account.id === selected)) {
@@ -264,18 +260,22 @@ function withSelected(options: ListAccountOption[], selected: number): ListAccou
 const assetAccountOptions = computed(() => withSelected(fixedAssetAccounts.value, form.assetAccountId))
 const accumAccountOptions = computed(() => withSelected(fixedAssetAccounts.value, form.accumAccountId))
 const expenseAccountOptions = computed(() => withSelected(expenseAccounts.value, form.expenseAccountId))
+const payableAccountOptions = computed(() => withSelected(taxPayableAccounts.value, form.payableAccountId))
 
-async function loadAccounts(): Promise<void> {
+async function loadEditorOptions(editingID?: number): Promise<boolean> {
+  const kind = active.value
   try {
-    if (active.value === 'asset-categories' && !props.accountsApi) {
-      accounts.value = await referenceListsApi.accountOptions(slug.value, 'asset-categories')
-    } else if (active.value === 'tax-agencies') {
-      accounts.value = await accountsApi.listAllAccounts(slug.value)
-    } else if (active.value === 'asset-categories') {
-      accounts.value = await accountsApi.listAllAccounts(slug.value)
+    if (kind === 'tax-codes') {
+      await loadAgencies()
+    } else if (kind === 'tax-agencies' || kind === 'asset-categories') {
+      accounts.value = await (props.accountsApi
+        ? accountsApi.listAllAccounts(slug.value)
+        : referenceListsApi.accountOptions(slug.value, kind, editingID))
     }
-  } catch {
-    // Account pickers are optional until the chart loads.
+    return true
+  } catch (err) {
+    loadError.value = describe(err)
+    return false
   }
 }
 
@@ -356,7 +356,7 @@ function resetForm(): void {
   form.isCheque = false
   form.isCard = false
   form.registration = ''
-  form.payableAccountId = liabilityAccounts.value[0]?.id ?? 0
+  form.payableAccountId = 0
   form.code = ''
   form.rate = ''
   form.agencyId = agencies.value[0]?.id ?? 0
@@ -383,7 +383,7 @@ async function closeEditor(): Promise<void> {
 
 async function openCreate(): Promise<void> {
   await lock.release()
-  await loadAccounts()
+  if (!(await loadEditorOptions())) return
   resetForm()
   editing.value = null
   authorityKey.value = ''
@@ -406,9 +406,9 @@ async function openEdit(row: Row): Promise<void> {
     }
   }
   pending.value = null
-  await loadAccounts()
-  if (active.value === 'tax-codes') {
-    await loadAgencies()
+  if (!(await loadEditorOptions(row.id))) {
+    await lock.release()
+    return
   }
   if (active.value === 'tax-agencies') {
     await loadAuthorities()
@@ -591,7 +591,6 @@ async function select(kind: ReferenceListKind): Promise<void> {
   active.value = kind
   void router.replace({ query: { ...route.query, tab: kind } })
   await load()
-  await loadAccounts()
 }
 
 function fieldMessage(name: string): string {
@@ -617,7 +616,6 @@ onMounted(async () => {
     }
   })
   await load()
-  await loadAccounts()
 })
 </script>
 
@@ -836,7 +834,7 @@ onMounted(async () => {
             class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
           >
             <option :value="0">{{ t('listsSelectAccount') }}</option>
-            <option v-for="account in activeAccounts" :key="account.id" :value="account.id">
+            <option v-for="account in payableAccountOptions" :key="account.id" :value="account.id">
               {{ account.code }} — {{ account.name }}
             </option>
           </select>

@@ -48,7 +48,7 @@ func TestPasswordScreeningSendsOnlyPaddedPrefix(t *testing.T) {
 			if r.Method != http.MethodGet || r.URL.Path != "/range/"+hash[:5] || r.URL.RawQuery != "" || r.Body != nil {
 				t.Fatalf("unexpected provider request %s %s", r.Method, r.URL)
 			}
-			if r.Header.Get("Add-Padding") != "true" || r.Header.Get("User-Agent") != "" ||
+			if r.Header.Get("Add-Padding") != "true" || r.Header.Get("User-Agent") != "pwned-passwords-client" ||
 				r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
 				t.Fatalf("unexpected provider headers %v", r.Header)
 			}
@@ -60,6 +60,24 @@ func TestPasswordScreeningSendsOnlyPaddedPrefix(t *testing.T) {
 	}
 	if err := screener.Check(t.Context(), password); !errors.Is(err, auth.ErrCompromisedPassword) {
 		t.Fatalf("screening returned %v, want compromised-password error", err)
+	}
+}
+
+func TestPasswordScreeningRefusesRedirects(t *testing.T) {
+	calls := 0
+	screener := &auth.PasswordScreener{
+		URL: "https://provider.example.test/range",
+		Client: &http.Client{Transport: screeningTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{
+				StatusCode: http.StatusFound,
+				Header:     http.Header{"Location": {"https://redirect.example.test/range"}},
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		})},
+	}
+	if err := screener.Check(t.Context(), "CompromisedPassword!1"); err != nil || calls != 1 {
+		t.Fatalf("redirect screening = %v with %d provider requests", err, calls)
 	}
 }
 

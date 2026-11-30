@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { referenceListsApi } from '@/reference/api'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -25,7 +26,6 @@ import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
-  payrollApi,
   type PayrollApi,
   type TaxCodeResult,
 } from '@/payroll/api'
@@ -48,7 +48,6 @@ const props = defineProps<{
 
 const api = props.api ?? accountingApi
 const imports = props.quickBooksApi ?? quickBooksApi
-const taxApi = props.taxApi ?? payrollApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -560,7 +559,7 @@ onMounted(() => {
 
 async function loadTaxCodes(): Promise<void> {
   try {
-    const response = await taxApi.listTaxCodes(slug.value)
+    const response = await (props.taxApi?.listTaxCodes(slug.value) ?? referenceListsApi.formOptions<TaxCodeResult>(slug.value, 'chart-of-accounts', 'tax-codes'))
     taxCodes.value = response.items
   } catch {
     // The default tax code stays optional when the list cannot be loaded.

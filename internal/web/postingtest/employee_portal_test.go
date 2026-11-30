@@ -353,6 +353,39 @@ func TestEmployeePortalTimeListHidesBillingRate(t *testing.T) {
 	}
 }
 
+func TestEmployeePortalTimeListIncludesOlderMonths(t *testing.T) {
+	env := newEmployeePortalEnv(t)
+	for i := range 501 {
+		date := "2026-06-10"
+		if i == 0 {
+			date = "2026-05-10"
+		}
+		saveJournalRouteRecord(t, env.app, ledger.CollectionTimeEntries, map[string]any{
+			"company": env.company.Id, "public_id": 10000 + i, "contact": env.alice.Id, "date_worked": date,
+			"hours": "8", "pay_code": "regular", "status": "pending",
+		})
+	}
+	saveJournalRouteRecord(t, env.app, ledger.CollectionTimeEntries, map[string]any{
+		"company": env.company.Id, "public_id": 11000, "contact": env.bob.Id, "date_worked": "2026-05-10",
+		"hours": "7", "pay_code": "regular", "status": "pending",
+	})
+
+	res := env.call(t, http.MethodGet, web.APIPrefix+"/portal/employee/portal-co/time", "", env.aliceToken, http.StatusOK)
+	var page struct {
+		Entries []ledger.TimeEntryResult `json:"entries"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 501 {
+		t.Fatalf("employee time page has %d entries, want 501", len(page.Entries))
+	}
+	last := page.Entries[500]
+	if last.ID != 10000 || last.DateWorked != "2026-05-10" || last.Hours != "8" {
+		t.Fatalf("older month time entry = %+v", last)
+	}
+}
+
 // A save sends back the version it read. Staff editing the contact, or having
 // changed it since, refuses the portal save and leaves the address alone.
 func TestEmployeePortalInfoYieldsToStaffEdits(t *testing.T) {

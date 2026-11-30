@@ -190,7 +190,7 @@ func TestListsItemUpdatesAndPickers(t *testing.T) {
 	var picker struct {
 		Items []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal(e.do(http.MethodGet, base+"/reference-lists/items", "", e.vendorsTok, http.StatusOK).Body.Bytes(), &picker); err != nil {
+	if err := json.Unmarshal(e.do(http.MethodGet, base+"/form-options/purchase-orders/items", "", e.vendorsTok, http.StatusOK).Body.Bytes(), &picker); err != nil {
 		t.Fatal(err)
 	}
 	byName := map[any]map[string]any{}
@@ -206,7 +206,7 @@ func TestListsItemUpdatesAndPickers(t *testing.T) {
 			t.Errorf("picker %s = %v", field, row[field])
 		}
 	}
-	if byName["Crossed"]["income_account_id"] != float64(0) {
+	if byName["Crossed"]["income_account_id"] != nil {
 		t.Errorf("picker shows another company's account: %v", byName["Crossed"])
 	}
 

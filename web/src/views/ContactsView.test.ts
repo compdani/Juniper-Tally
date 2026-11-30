@@ -279,6 +279,7 @@ describe('ContactsView', () => {
     const { wrapper } = await mountView(fake.api)
 
     await wrapper.get('[data-testid="new-contact"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="contact-form"]').trigger('submit')
     await flushPromises()
     expect(wrapper.get('[data-testid="contact-form"]').text()).toContain('Enter a display name.')
@@ -356,6 +357,7 @@ describe('ContactsView', () => {
     const { wrapper } = await mountView(fake.api)
 
     await wrapper.get('[data-testid="contact-row-2"] [data-testid="edit-contact"]').trigger('click')
+    await flushPromises()
     expect((wrapper.get('#contact-display-name').element as HTMLInputElement).value).toBe(
       'Parts Supplier',
     )
@@ -380,6 +382,7 @@ describe('ContactsView', () => {
       new ContactsApiError(409, 'The contact changed. Reload it and try again.'),
     )
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="edit-contact"]').trigger('click')
+    await flushPromises()
     await wrapper.get('#contact-display-name').setValue('Acme Customer Renamed')
     await wrapper.get('[data-testid="contact-form"]').trigger('submit')
     await flushPromises()

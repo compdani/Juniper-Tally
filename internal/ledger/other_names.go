@@ -60,7 +60,7 @@ func (s *Service) ListOtherNames(ctx context.Context, actor *access.Principal, c
 		records, err := txApp.FindRecordsByFilter(CollectionContacts,
 			"company = {:company} && is_other_name = true && deleted_at = ''",
 			"display_name,public_id",
-			500, 0,
+			0, 0,
 			dbx.Params{"company": companyID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

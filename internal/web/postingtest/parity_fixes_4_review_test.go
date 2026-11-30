@@ -66,6 +66,28 @@ func TestProfileDeletionCountsOnlyPeopleWhoCanTakeOver(t *testing.T) {
 	}
 }
 
+func TestProfileDeletionIgnoresSoftDeletedCompanies(t *testing.T) {
+	env := newPersonalEnv(t)
+	env.stepUp(t)
+	request := func() *httptest.ResponseRecorder {
+		return serve(env.mux, newDeleteRequest(env.token, deletePassword))
+	}
+	if res := request(); res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "only active owner") {
+		t.Fatalf("delete account while company is live = %d: %s", res.Code, res.Body)
+	}
+	env.company.Set("deleted_at", time.Now().UTC())
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+	if res := request(); res.Code != http.StatusNoContent {
+		t.Fatalf("delete account after company soft delete = %d: %s", res.Code, res.Body)
+	}
+	count, err := env.app.CountRecords("company_members", dbx.NewExp("company = {:c}", dbx.Params{"c": env.company.Id}))
+	if err != nil || count != 0 {
+		t.Fatalf("owner memberships after account deletion = %d, %v", count, err)
+	}
+}
+
 func newDeleteRequest(token, body string) *http.Request {
 	req := httptest.NewRequest(http.MethodDelete, deleteProfilePath, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -338,7 +339,67 @@ func listItemCategories(e *core.RequestEvent, policy *access.Access) error {
 	}{page, next})
 }
 
+func inventoryListPage(e *core.RequestEvent) listPage {
+	return parseListPage(url.Values{"page": {e.Request.URL.Query().Get("page")}})
+}
+
+const stockQuantitySQL = "CAST(item.qty_on_hand AS NUMERIC)"
+const stockBelowReorderSQL = "item.reorder_point != '' AND " + stockQuantitySQL + " < CAST(item.reorder_point AS NUMERIC)"
+const stockValueSQL = "CAST(ROUND(" + stockQuantitySQL + " * item.avg_cost_cents) AS INTEGER)"
+
+func listTrackedItems(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionInventory)
+	if err != nil {
+		return err
+	}
+	query := e.Request.URL.Query()
+	page := inventoryListPage(e)
+	scope := " WHERE item.company = {:company} AND item.deleted_at = '' AND item.track_inventory = 1"
+	filter := " AND (item.name LIKE {:search} OR item.sku LIKE {:search})"
+	if query.Get("low") == "1" || query.Get("low") == "true" {
+		filter += " AND " + stockBelowReorderSQL
+	}
+	params := dbx.Params{"company": tenant.Company.Id, "search": "%" + strings.TrimSpace(query.Get("q")) + "%", "limit": page.Limit, "offset": page.Offset}
+	var totals struct {
+		Count int64 `db:"count"`
+		Value int64 `db:"value"`
+	}
+	const value = "COALESCE(SUM(" + stockValueSQL + "), 0)"
+	err = e.App.DB().NewQuery("SELECT (SELECT COUNT(*) FROM items AS item" + scope + filter + ") AS count, " + value + " AS value FROM items AS item" + scope).
+		Bind(params).WithContext(e.Request.Context()).One(&totals)
+	if err != nil {
+		return e.InternalServerError("Couldn't load inventory totals.", err)
+	}
+	rows := make([]struct {
+		itemListRow
+		LowStock   bool  `db:"low_stock"`
+		ValueCents int64 `db:"value_cents"`
+	}, 0)
+	selectSQL := itemColumnsSQL + ", (" + stockBelowReorderSQL + ") AS low_stock, " + stockValueSQL + " AS value_cents" + itemFromSQL
+	err = e.App.DB().NewQuery(selectSQL + scope + filter +
+		" ORDER BY item.name COLLATE NOCASE, item.public_id LIMIT {:limit} OFFSET {:offset}").
+		Bind(params).WithContext(e.Request.Context()).All(&rows)
+	if err != nil {
+		return e.InternalServerError("Couldn't load tracked items.", err)
+	}
+	type trackedItem struct {
+		itemView
+		LowStock   bool  `json:"low_stock"`
+		ValueCents int64 `json:"value_cents"`
+	}
+	items := make([]trackedItem, len(rows))
+	for i, row := range rows {
+		items[i] = trackedItem{row.itemView(), row.LowStock, row.ValueCents}
+	}
+	return e.JSON(http.StatusOK, map[string]any{
+		"items": items, "meta": paginationMeta(page, totals.Count), "total_value_cents": totals.Value,
+	})
+}
+
 func listItems(e *core.RequestEvent, policy *access.Access) error {
+	if query := e.Request.URL.Query(); query.Has("page") || query.Has("q") || query.Has("low") {
+		return listTrackedItems(e, policy)
+	}
 	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory, auth.SectionLists)
 	if err != nil {
 		return err
@@ -386,19 +447,25 @@ func viewItem(e *core.RequestEvent, policy *access.Access) error {
 	return e.JSON(http.StatusOK, item.forMember(tenant))
 }
 
+const stockAdjustmentSelectSQL = `
+	SELECT adjustment.public_id AS id, adjustment.adjustment_no, adjustment.adjustment_date,
+	       adjustment.reason, adjustment.notes, adjustment.status,
+	       COALESCE(journal.public_id, 0) AS journal_entry_id,
+	       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated
+	FROM stock_adjustments AS adjustment
+	LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry AND journal.company = adjustment.company
+`
+
 func listStockAdjustments(e *core.RequestEvent, policy *access.Access) error {
+	if query := e.Request.URL.Query(); query.Has("page") || query.Has("q") {
+		return listStockAdjustmentsPage(e, policy)
+	}
 	tenant, limit, after, err := inventoryPage(e, policy, auth.SectionInventory)
 	if err != nil {
 		return err
 	}
 	rows := make([]stockAdjustmentListRow, 0)
-	err = e.App.DB().NewQuery(`
-		SELECT adjustment.public_id AS id, adjustment.adjustment_no, adjustment.adjustment_date,
-		       adjustment.reason, adjustment.notes, adjustment.status,
-		       COALESCE(journal.public_id, 0) AS journal_entry_id,
-		       adjustment.posted_at, adjustment.voided_at, adjustment.created, adjustment.updated
-		FROM stock_adjustments AS adjustment
-		LEFT JOIN journal_entries AS journal ON journal.id = adjustment.journal_entry AND journal.company = adjustment.company
+	err = e.App.DB().NewQuery(stockAdjustmentSelectSQL + `
 		WHERE adjustment.company = {:company} AND adjustment.public_id > {:after}
 		ORDER BY adjustment.public_id
 		LIMIT {:limit}
@@ -419,6 +486,37 @@ func listStockAdjustments(e *core.RequestEvent, policy *access.Access) error {
 		Items     []ledger.StockAdjustmentResult `json:"items"`
 		NextAfter *int64                         `json:"next_after"`
 	}{items, next})
+}
+
+func listStockAdjustmentsPage(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeInventoryRoute(e, policy, auth.SectionInventory)
+	if err != nil {
+		return err
+	}
+	page := inventoryListPage(e)
+	const where = " WHERE adjustment.company = {:company} AND (adjustment.adjustment_no LIKE {:search} OR adjustment.notes LIKE {:search})"
+	params := dbx.Params{
+		"company": tenant.Company.Id, "search": "%" + strings.TrimSpace(e.Request.URL.Query().Get("q")) + "%",
+		"limit": page.Limit, "offset": page.Offset,
+	}
+	var total int64
+	err = e.App.DB().NewQuery("SELECT COUNT(*) FROM stock_adjustments AS adjustment" + where).
+		Bind(params).WithContext(e.Request.Context()).Row(&total)
+	if err != nil {
+		return e.InternalServerError("Couldn't count stock adjustments.", err)
+	}
+	rows := make([]stockAdjustmentListRow, 0)
+	err = e.App.DB().NewQuery(stockAdjustmentSelectSQL + where +
+		" ORDER BY adjustment.adjustment_date DESC, adjustment.public_id DESC LIMIT {:limit} OFFSET {:offset}").
+		Bind(params).WithContext(e.Request.Context()).All(&rows)
+	if err != nil {
+		return e.InternalServerError("Couldn't load stock adjustments.", err)
+	}
+	items := make([]ledger.StockAdjustmentResult, len(rows))
+	for i, row := range rows {
+		items[i] = row.result(nil)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
 }
 
 func viewStockAdjustment(e *core.RequestEvent, policy *access.Access) error {
@@ -539,7 +637,9 @@ func inventoryAPIError(e *core.RequestEvent, err error) error {
 	}
 }
 
-const itemSelectSQL = `
+const itemSelectSQL = itemColumnsSQL + itemFromSQL
+
+const itemColumnsSQL = `
 	SELECT item.public_id AS id, item.id AS record_id, item.sku, item.name, item.description, item.type,
 	       item.track_inventory, item.default_price_cents, item.reorder_point,
 	       item.qty_on_hand, item.avg_cost_cents, item.is_active AS active,
@@ -551,6 +651,9 @@ const itemSelectSQL = `
 	       COALESCE(cogs.public_id, 0) AS cogs_account_id,
 	       COALESCE(tax.public_id, 0) AS default_tax_code_id,
 	       COALESCE(secondary.public_id, 0) AS default_secondary_tax_code_id
+`
+
+const itemFromSQL = `
 	FROM items AS item
 	LEFT JOIN item_categories AS category ON category.id = item.item_category AND category.company = item.company
 	LEFT JOIN accounts AS income ON income.id = item.income_account AND income.company = item.company

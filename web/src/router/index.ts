@@ -40,7 +40,7 @@ const COMPANY_ROUTES = new Set([
   'payroll',
   'tax-returns',
   'sales-invoices',
-  'sales-credit-memos',
+  'credit-memos',
   'sales-receipts',
   'sales-receipts-create',
   'sales-receipts-show',

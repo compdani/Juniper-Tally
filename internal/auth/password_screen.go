@@ -89,7 +89,7 @@ func (s *PasswordScreener) Check(ctx context.Context, password string) error {
 		return nil
 	}
 	req.Header.Set("Add-Padding", "true")
-	req.Header.Set("User-Agent", "")
+	req.Header.Set("User-Agent", "pwned-passwords-client")
 	client := http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

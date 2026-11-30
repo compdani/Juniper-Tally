@@ -69,6 +69,8 @@ export interface ItemResult {
   reorder_point: string
   qty_on_hand: string
   avg_cost_cents: number
+  low_stock?: boolean
+  value_cents?: number
   active: boolean
   default_tax_code_id?: number
   default_secondary_tax_code_id?: number
@@ -84,9 +86,13 @@ export interface ItemComponent {
   track_inventory?: boolean
 }
 
+type InventoryPageMeta = { page: number; per_page: number; total: number; total_pages: number }
+
 export interface ItemListResponse {
   items: ItemResult[]
   next_after: number | null
+  meta?: InventoryPageMeta
+  total_value_cents?: number
 }
 
 /**
@@ -168,6 +174,7 @@ export interface StockAdjustmentResult {
 export interface StockAdjustmentListResponse {
   items: StockAdjustmentResult[]
   next_after: number | null
+  meta?: InventoryPageMeta
 }
 
 export interface InventoryLayerView {
@@ -199,6 +206,9 @@ export interface InventoryValuationReport {
 }
 
 export interface ListInventoryOptions {
+  page?: number
+  q?: string
+  low?: boolean
   limit?: number
   after?: number
 }
@@ -365,6 +375,9 @@ export function createInventoryApi(options: InventoryApiOptions = {}): Inventory
     if (opts.after !== undefined) {
       query.set('after', String(opts.after))
     }
+    if (opts.page !== undefined) query.set('page', String(opts.page))
+    if (opts.q) query.set('q', opts.q)
+    if (opts.low) query.set('low', '1')
     const suffix = query.toString()
     return `${companyBase(slug)}/${collection}${suffix ? `?${suffix}` : ''}`
   }

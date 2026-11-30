@@ -1,6 +1,8 @@
 package web
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -27,6 +29,9 @@ func RegisterReferenceListRoutes(r *router.Router[*core.RequestEvent], policy *a
 	})
 	r.GET(APIPrefix+"/companies/{slug}/settings/lists/{list}/account-options", func(e *core.RequestEvent) error {
 		return listAccountOptions(e, policy)
+	})
+	r.GET(APIPrefix+"/companies/{slug}/form-options/{purpose}/{kind}", func(e *core.RequestEvent) error {
+		return listFormOptions(e, policy)
 	})
 	r.GET(referenceListsPath, func(e *core.RequestEvent) error {
 		return listReferenceList(e, policy)
@@ -75,29 +80,9 @@ func authorizeReferenceListWrite(e *core.RequestEvent, policy *access.Access) (*
 	return tenant, nil
 }
 
-// referenceListSections are tried in order. Settings is the navigation entry,
-// while tax, inventory and accounting lists are also readable by the staff who
-// own those modules.
-var referenceListSections = []auth.Section{
-	auth.SectionLists,
-	auth.SectionSettings,
-	auth.SectionAccounting,
-	auth.SectionInventory,
-}
-
 func listReferenceList(e *core.RequestEvent, policy *access.Access) error {
 	kind := strings.TrimSpace(e.Request.PathValue("kind"))
-	sections := referenceListSections
-	switch kind {
-	case "items":
-		// Sales orders, bills, purchase orders, vendor credits and recurring documents use the item picker.
-		sections = []auth.Section{auth.SectionLists, auth.SectionCustomers, auth.SectionVendors}
-	case "item-categories", "asset-categories":
-		// These full catalogs belong to Settings. The workspaces have
-		// independent category picker routes.
-		sections = []auth.Section{auth.SectionLists}
-	}
-	tenant, err := authorizeAnySectionRoute(e, policy, sections...)
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionLists)
 	if err != nil {
 		return err
 	}
@@ -269,16 +254,11 @@ func referenceRows(
 	if extraFilter != "" {
 		filter += " && " + extraFilter
 	}
-	limit := 500
-	switch collection {
-	case ledger.CollectionItems, ledger.CollectionItemCategories, ledger.CollectionAssetCategories:
-		limit = 0
-	}
 	records, err := app.FindRecordsByFilter(
 		collection,
 		filter,
 		"public_id",
-		limit,
+		0,
 		0,
 		dbx.Params{"company": companyID},
 	)
@@ -348,14 +328,53 @@ func listAccountOptions(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
-	filter := ""
+	filter, collection := "", ""
+	var savedFields []string
 	switch e.Request.PathValue("list") {
 	case "items":
-		filter = "type IN ('asset', 'liability', 'income', 'expense') AND subtype NOT IN ('accounts_receivable', 'accounts_payable', 'undeposited_funds')"
+		filter = "(" + itemAccountFilter + ") OR subtype IN ('inventory', 'cost_of_goods_sold', 'expense')"
+		collection = ledger.CollectionItems
+		savedFields = []string{"income_account", "expense_account", "inventory_asset_account", "cogs_account"}
 	case "asset-categories":
-		filter = "(subtype = 'fixed_asset' OR type = 'expense')"
+		filter = "subtype = 'fixed_asset' OR type = 'expense'"
+		collection = ledger.CollectionAssetCategories
+		savedFields = []string{"asset_account", "accum_depreciation_account", "depreciation_expense_account"}
+	case "tax-agencies":
+		filter = "subtype = 'tax_payable'"
+		collection = ledger.CollectionTaxAgencies
+		savedFields = []string{"liability_account"}
 	default:
 		return e.NotFoundError("The requested list wasn't found.", nil)
+	}
+
+	params := dbx.Params{"company": tenant.Company.Id}
+	selected := make([]string, 0, len(savedFields))
+	if raw := e.Request.URL.Query().Get("editing_id"); raw != "" {
+		id, err := positivePublicID(raw)
+		if err != nil {
+			return e.NotFoundError("The requested list entry wasn't found.", nil)
+		}
+		entryFilter := "company = {:company} && public_id = {:id}"
+		if collection != ledger.CollectionTaxAgencies {
+			entryFilter += " && deleted_at = ''"
+		}
+		entry, err := e.App.FindFirstRecordByFilter(collection, entryFilter, dbx.Params{"company": tenant.Company.Id, "id": id})
+		if errors.Is(err, sql.ErrNoRows) {
+			return e.NotFoundError("The requested list entry wasn't found.", nil)
+		}
+		if err != nil {
+			return e.InternalServerError("Couldn't load the list entry.", err)
+		}
+		for _, field := range savedFields {
+			if id := entry.GetString(field); id != "" {
+				params[field] = id
+				selected = append(selected, "{:"+field+"}")
+			}
+		}
+	}
+	filter = "(is_active = true AND (" + filter + "))"
+	if len(selected) > 0 {
+		filter += " OR id IN (" + strings.Join(selected, ", ") + ")"
 	}
 	type option struct {
 		ID      int64  `db:"public_id" json:"id"`
@@ -369,9 +388,9 @@ func listAccountOptions(e *core.RequestEvent, policy *access.Access) error {
 	err = e.App.DB().NewQuery(`
 		SELECT public_id, code, name, type, subtype, is_active
 		FROM accounts
-		WHERE company = {:company} AND deleted_at = '' AND is_active = true AND ` + filter + `
+		WHERE company = {:company} AND deleted_at = '' AND (` + filter + `)
 		ORDER BY code, public_id
-	`).Bind(dbx.Params{"company": tenant.Company.Id}).WithContext(e.Request.Context()).All(&items)
+	`).Bind(params).WithContext(e.Request.Context()).All(&items)
 	if err != nil {
 		return e.InternalServerError("Couldn't load the account options.", err)
 	}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -12,7 +13,7 @@ import {
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
-import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
@@ -24,7 +25,6 @@ import {
   type JournalTemplateSummary,
 } from '@/journalTemplates/api'
 import {
-  referenceListsApi,
   type ClassificationRow,
   type FundRow,
   type LocationRow,
@@ -55,7 +55,7 @@ const props = defineProps<{
 const api = props.api ?? recurringApi
 const accountsApi = props.accountsApi ?? accountingApi
 const templatesApi = props.templatesApi ?? journalTemplatesApi
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('journal')
 const journalApi = props.journalApi ?? accountingApi
 const directory = props.contacts ?? contactsApi
 const { t } = useI18n()
@@ -78,41 +78,21 @@ const lock = useServerEditLock({
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
 const fundOptions = ref<FundRow[]>([])
-const contactOptions = ref<ContactRecord[]>([])
+const contactOptions = ref<FormContactOption[]>([])
 
 async function loadContacts(): Promise<void> {
   if (contactOptions.value.length) return
-  try {
-    contactOptions.value = await listAllContacts(directory, slug.value, { active: true })
-  } catch {
-    contactOptions.value = []
-  }
+  contactOptions.value = await (props.contacts ? listAllContacts(directory, slug.value, { active: true }) : formContactOptions(slug.value, 'journal'))
 }
 
 async function loadDimensions(): Promise<void> {
-  try {
-    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await references.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await references.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
+  const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+  classOptions.value = classes.items.filter((row) => row.is_active)
+  const locations = await references.get<LocationRow>(slug.value, 'locations')
+  locationOptions.value = locations.items.filter((row) => row.is_active)
+  const funds = await references.get<FundRow>(slug.value, 'funds')
+  fundOptions.value = funds.items.filter((row) => row.is_active)
 }
-
-onMounted(() => {
-  void loadDimensions()
-})
 
 const mode = computed<'list' | 'create' | 'edit' | 'show'>(() => {
   if (route.name === 'recurring-journal-create') return 'create'
@@ -279,7 +259,7 @@ function lineContactRole(line: LineState): 'customer' | 'vendor' | null {
   return null
 }
 
-function lineContactOptions(line: LineState): ContactRecord[] {
+function lineContactOptions(line: LineState): FormContactOption[] {
   const role = lineContactRole(line)
   if (role === 'customer') return contactOptions.value.filter((contact) => contact.is_customer)
   if (role === 'vendor') return contactOptions.value.filter((contact) => contact.is_vendor)
@@ -310,7 +290,7 @@ function generatedStatusLabel(status: RecurringGeneratedJournal['status']): stri
     case 'posted':
       return t('recurringGeneratedPosted')
     case 'voided':
-      return t('recurringGeneratedVoided')
+      return t('journalStatusVoided')
     default:
       return t('recurringGeneratedDraft')
   }
@@ -340,11 +320,7 @@ function changeJournalPage(page: number): void {
 
 async function loadAccounts(): Promise<void> {
   if (accounts.value.length) return
-  try {
-    accounts.value = await accountsApi.listAllAccounts(slug.value)
-  } catch {
-    // The editor still renders; the account picker stays empty.
-  }
+  accounts.value = await accountsApi.listAllAccounts(slug.value)
 }
 
 async function loadTemplates(): Promise<void> {
@@ -548,6 +524,7 @@ function buildPayload(extra: Partial<RecurringJournalInput> = {}): RecurringJour
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   errorText.value = ''
   statusText.value = ''
   const message = validate()
@@ -671,11 +648,20 @@ async function syncFromRoute(): Promise<void> {
   statusText.value = ''
   loadError.value = ''
   generated.value = []
+  if (mode.value === 'create' || mode.value === 'edit') {
+    loading.value = true
+    try {
+      await Promise.all([loadAccounts(), loadTemplates(), loadContacts(), loadDimensions()])
+    } catch (err) {
+      loadError.value = describe(err)
+      loading.value = false
+      return
+    }
+  }
   if (mode.value === 'create') {
     resetForm()
     detail.value = null
     loading.value = false
-    await Promise.all([loadAccounts(), loadTemplates(), loadContacts()])
     const from = Number(route.query.from ?? 0)
     if (Number.isSafeInteger(from) && from > 0) {
       await prefillFromJournal(from)
@@ -689,7 +675,13 @@ async function syncFromRoute(): Promise<void> {
       loading.value = false
       return
     }
-    await Promise.all([loadDetail(id), loadAccounts(), loadContacts()])
+    try {
+      await Promise.all([loadAccounts(), loadContacts()])
+      await loadDetail(id)
+    } catch (err) {
+      loadError.value = describe(err)
+      loading.value = false
+    }
     return
   }
   detail.value = null
@@ -697,7 +689,7 @@ async function syncFromRoute(): Promise<void> {
 }
 
 watch(
-  [() => route.name, () => route.params.id],
+  [() => route.name, () => route.params.company, () => route.params.id],
   () => {
     void syncFromRoute()
   },

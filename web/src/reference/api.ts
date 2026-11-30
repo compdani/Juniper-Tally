@@ -192,7 +192,9 @@ export class ReferenceListsApiError extends Error {
 }
 
 export function createReferenceListsApi(options: ReferenceListsApiOptions = {}): ReferenceListsApi & {
-  accountOptions(slug: string, list: 'items' | 'asset-categories'): Promise<ListAccountOption[]>
+  chequePayee(slug: string, id: number): Promise<ChequePayeeDefaults>
+  formOptions<T>(slug: string, purpose: string, kind: string, editingID?: unknown): Promise<ReferenceListResponse<T>>
+  accountOptions(slug: string, list: 'items' | 'asset-categories' | 'tax-agencies', editingID?: number): Promise<ListAccountOption[]>
   template(slug: string, list: ImportableList): Promise<{ blob: Blob; filename: string }>
   importCSV(slug: string, list: ImportableList, mode: 'preview' | 'commit', file: File): Promise<ListImportResult>
 } {
@@ -245,8 +247,29 @@ export function createReferenceListsApi(options: ReferenceListsApiOptions = {}):
   }
 
   return {
-    async accountOptions(slug: string, list: 'items' | 'asset-categories') {
-      const result = await request<{ items: ListAccountOption[] }>(`${API_PREFIX}/${encodeURIComponent(slug)}/settings/lists/${list}/account-options`)
+    chequePayee(slug, id) {
+      return request(`${API_PREFIX}/${encodeURIComponent(slug)}/cheques/payee-defaults?payee_id=${id}`)
+    },
+    formOptions<T>(slug: string, purpose: string, kind: string, editingID?: unknown) {
+      const base = `${API_PREFIX}/${encodeURIComponent(slug)}`
+      const picker = encodeURIComponent(kind)
+      const optionsPath: Record<string, string> = {
+        bills: 'bills/options',
+        budgets: 'budgets/options',
+        expenses: 'expenses/options',
+        'inventory-settings': 'settings/inventory',
+      }
+      const path = optionsPath[purpose]
+      const endpoint = path
+        ? `${path}?picker=${picker}`
+        : `form-options/${encodeURIComponent(purpose)}/${picker}`
+      const saved = typeof editingID === 'string' && /^[1-9][0-9]*$/.test(editingID)
+        ? `${endpoint.includes('?') ? '&' : '?'}editing_id=${editingID}`
+        : ''
+      return request<ReferenceListResponse<T>>(`${base}/${endpoint}${saved}`)
+    },
+    async accountOptions(slug: string, list: 'items' | 'asset-categories' | 'tax-agencies', editingID?: number) {
+      const result = await request<{ items: ListAccountOption[] }>(`${API_PREFIX}/${encodeURIComponent(slug)}/settings/lists/${list}/account-options${editingID ? `?editing_id=${editingID}` : ''}`)
       return result.items
     },
     template(slug: string, list: ImportableList) {
@@ -288,3 +311,44 @@ export function createReferenceListsApi(options: ReferenceListsApiOptions = {}):
 }
 
 export const referenceListsApi = createReferenceListsApi()
+
+export type FormAccountOption = ListAccountOption &
+  Pick<AccountSummary, 'currency_code' | 'default_tax_code_id' | 'cash_flow_activity' | 'use_in_transfers'>
+
+export interface FormContactOption {
+  id: number
+  display_name: string
+  active?: boolean
+  is_customer?: boolean
+  is_vendor?: boolean
+  is_employee?: boolean
+  is_other_name?: boolean
+  default_terms_id?: number
+  default_tax_code_id?: number
+  currency_code?: string
+  account_no?: string
+}
+
+export function formReferenceOptions(purpose: string, editingID?: () => unknown): Pick<ReferenceListsApi, 'get'> {
+  return {
+    get: (slug, kind) => referenceListsApi.formOptions(slug, purpose, kind, editingID?.()),
+  }
+}
+
+export async function formAccountOptions(slug: string, purpose: string, editingID?: unknown): Promise<FormAccountOption[]> {
+  return (await referenceListsApi.formOptions<FormAccountOption>(slug, purpose, 'accounts', editingID)).items
+}
+
+export async function formContactOptions(slug: string, purpose: string, editingID?: unknown): Promise<FormContactOption[]> {
+  return (await referenceListsApi.formOptions<FormContactOption>(slug, purpose, 'contacts', editingID)).items
+}
+
+export interface ChequePayeeDefaults {
+  account_no?: string
+  billing_line1?: string
+  billing_line2?: string
+  billing_city?: string
+  billing_region?: string
+  billing_postal_code?: string
+  billing_country?: string
+}

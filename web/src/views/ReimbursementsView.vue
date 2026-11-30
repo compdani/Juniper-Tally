@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -412,7 +413,7 @@ async function submitPay(): Promise<void> {
               <td class="p-3">{{ row.due_date }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(balanceOf(row)) }}</td>
-              <td class="p-3 capitalize">{{ row.status }}</td>
+              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
             </tr>
           </tbody>
         </table>
@@ -514,7 +515,7 @@ async function submitPay(): Promise<void> {
         <div><dt class="text-muted-foreground">Employee</dt><dd>{{ reimbursement.contact_name }}</dd></div>
         <div><dt class="text-muted-foreground">Expense date</dt><dd>{{ reimbursement.bill_date }}</dd></div>
         <div><dt class="text-muted-foreground">Pay by</dt><dd>{{ reimbursement.due_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ reimbursement.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(reimbursement.status) }}</dd></div>
       </dl>
       <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-left text-sm">

@@ -309,7 +309,7 @@ func (s *Service) EmployeeTimePage(ctx context.Context, actor *access.Principal,
 		entries, err := txApp.FindRecordsByFilter(
 			CollectionTimeEntries,
 			"company = {:company} && contact = {:contact}",
-			"-date_worked,-public_id", 500, 0,
+			"-date_worked,-public_id", 0, 0,
 			dbx.Params{"company": tenant.Company.Id, "contact": contact.Id},
 		)
 		if err != nil {

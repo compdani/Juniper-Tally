@@ -1,16 +1,17 @@
 <script setup lang="ts">
+import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
+import { applyCatalogItem } from '@/documents/salesLineDefaults'
+import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption, type CatalogItemRow } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -22,12 +23,10 @@ import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
-import { inventoryApi, type InventoryApi } from '@/inventory/api'
+import { type InventoryApi } from '@/inventory/api'
 import type { CatalogSalesItem } from '@/documents/salesLineDefaults'
 import {
-  referenceListsApi,
   type ClassificationRow,
-  type FundRow,
   type LocationRow,
   type PaymentTermRow,
   type ReferenceListsApi,
@@ -58,9 +57,7 @@ const props = defineProps<{
 
 const api = props.api ?? estimatesApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const catalog = props.catalog ?? inventoryApi
-const taxCodeLists = props.taxCodesApi ?? referenceListsApi
+const taxCodeLists = props.taxCodesApi ?? formReferenceOptions('estimates', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -119,13 +116,12 @@ function blankLine(): LineDraft {
 
 const estimates = ref<EstimateSummary[]>([])
 const current = ref<EstimateDetail | null>(null)
-const customers = ref<ContactRecord[]>([])
-const accounts = ref<AccountSummary[]>([])
+const customers = ref<FormContactOption[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const catalogItems = ref<CatalogSalesItem[]>([])
 const salesTaxCodes = ref<TaxCodeRow[]>([])
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
-const fundOptions = ref<FundRow[]>([])
 const termOptions = ref<PaymentTermRow[]>([])
 
 const loading = ref(false)
@@ -250,7 +246,7 @@ const selectableAccounts = computed(() =>
   ),
 )
 
-function accountOptionLabel(account: AccountSummary): string {
+function accountOptionLabel(account: FormAccountOption): string {
   return `${account.code} — ${account.name}`
 }
 
@@ -322,39 +318,36 @@ const formTotals = computed(() => {
 })
 
 async function loadDirectory(): Promise<void> {
-  try {
-    const [customerList, accountList, itemList, taxList, termList] = await Promise.all([
-      loadCustomers(),
-      ledger.listAllAccounts(slug.value),
-      catalog.listAllItems(slug.value),
-      taxCodeLists.get<TaxCodeRow>(slug.value, 'tax-codes'),
-      taxCodeLists.get<PaymentTermRow>(slug.value, 'payment-terms').catch(() => ({ kind: 'payment-terms' as const, items: [] })),
-    ])
-    customers.value = customerList
-    accounts.value = accountList
-    void loadDimensionOptions()
-    catalogItems.value = itemList
-      .filter((item) => item.active)
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        income_account_id: item.income_account_id,
-        default_price_cents: item.default_price_cents,
-        default_tax_code_id: item.default_tax_code_id,
-        default_secondary_tax_code_id: item.default_secondary_tax_code_id,
-        track_inventory: item.track_inventory,
-      }))
-    termOptions.value = termList.items.filter((row) => row.is_active)
-    salesTaxCodes.value = taxList.items.filter(
-      (code) => code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only'),
-    )
-  } catch {
-    salesTaxCodes.value = []
-  }
+  const [customerList, accountList, itemList, taxList, termList] = await Promise.all([
+    loadCustomers(),
+    (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'estimates', route.params.id)),
+    props.catalog?.listAllItems(slug.value) ?? taxCodeLists.get<CatalogItemRow>(slug.value, 'items').then((res) => res.items),
+    taxCodeLists.get<TaxCodeRow>(slug.value, 'tax-codes'),
+    taxCodeLists.get<PaymentTermRow>(slug.value, 'payment-terms'),
+  ])
+  customers.value = customerList
+  accounts.value = accountList
+  await loadDimensionOptions()
+  catalogItems.value = itemList
+    .filter((item) => 'active' in item ? item.active : !props.taxCodesApi || item.is_active)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      income_account_id: item.income_account_id,
+      default_price_cents: item.default_price_cents,
+      default_tax_code_id: item.default_tax_code_id,
+      default_secondary_tax_code_id: item.default_secondary_tax_code_id,
+      track_inventory: item.track_inventory,
+    }))
+  termOptions.value = termList.items.filter((row) => !props.taxCodesApi || row.is_active)
+  salesTaxCodes.value = taxList.items.filter(
+    (code) => !props.taxCodesApi || (code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only')),
+  )
 }
 
-async function loadCustomers(): Promise<ContactRecord[]> {
+async function loadCustomers(): Promise<FormContactOption[]> {
+  if (!props.contacts) return formContactOptions(slug.value, 'estimates', route.params.id)
   const items: ContactRecord[] = []
   const seen = new Set<number>()
   let after: number | undefined
@@ -419,24 +412,10 @@ async function refreshList(): Promise<void> {
 }
 
 async function loadDimensionOptions(): Promise<void> {
-  try {
-    const classes = await taxCodeLists.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await taxCodeLists.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await taxCodeLists.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
+  const classes = await taxCodeLists.get<ClassificationRow>(slug.value, 'classifications')
+  classOptions.value = classes.items.filter((row) => !props.taxCodesApi || row.is_active)
+  const locations = await taxCodeLists.get<LocationRow>(slug.value, 'locations')
+  locationOptions.value = locations.items.filter((row) => !props.taxCodesApi || row.is_active)
 }
 
 function populateForm(estimate: EstimateDetail): void {
@@ -522,25 +501,37 @@ async function loadRoute(): Promise<void> {
   await refreshList()
 }
 
-onMounted(async () => {
-  await loadDirectory()
-  await loadRoute()
-})
-
-watch(
-  () => route.fullPath,
-  async () => {
+async function loadPage(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    await loadDirectory()
     await loadRoute()
-  },
-)
+  } catch (err) {
+    loadError.value = describe(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadPage)
+watch(() => route.fullPath, loadPage)
 
 function onAccount(line: LineDraft): void {
   if (line.tax_code_id) {
     return
   }
   const account = accounts.value.find((row) => row.id === line.account_id)
-  if (account?.default_tax_code_id) {
-    line.tax_code_id = account.default_tax_code_id
+  line.tax_code_id = usableDefaultTaxCodeId(account?.default_tax_code_id, salesTaxCodes.value, 'sale_only')
+}
+
+function chooseCustomer(): void {
+  const selected = customers.value.find((row) => row.id === formCustomer.value)
+  if (selected?.default_terms_id) formTerms.value = selected.default_terms_id
+  const defaultTax = usableDefaultTaxCodeId(selected?.default_tax_code_id, salesTaxCodes.value, 'sale_only')
+  if (!defaultTax) return
+  for (const line of formLines.value) {
+    if (!line.tax_code_id) line.tax_code_id = defaultTax
   }
 }
 
@@ -549,23 +540,7 @@ function onItem(line: LineDraft): void {
   if (!item) {
     return
   }
-  if (item.income_account_id) {
-    line.account_id = item.income_account_id
-  }
-  if (item.description && !line.description.trim()) {
-    line.description = item.description
-  } else if (!line.description.trim()) {
-    line.description = item.name
-  }
-  if (line.unit_price.trim() === '') {
-    line.unit_price = centsToDecimalString(item.default_price_cents)
-  }
-  if (!line.tax_code_id && item.default_tax_code_id) {
-    line.tax_code_id = item.default_tax_code_id
-  }
-  if (!line.secondary_tax_code_id && item.default_secondary_tax_code_id) {
-    line.secondary_tax_code_id = item.default_secondary_tax_code_id
-  }
+  Object.assign(line, applyCatalogItem(line, item, centsToDecimalString, salesTaxCodes.value))
 }
 
 function addLine(): void {
@@ -665,6 +640,7 @@ function buildPayload(): EstimateWritePayload | null {
 }
 
 async function saveEstimate(): Promise<void> {
+  if (loading.value || loadError.value) return
   if (isEdit.value && !current.value) {
     formError.value = t('estimatesLoading')
     return
@@ -836,7 +812,7 @@ async function deleteEstimate(): Promise<void> {
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesCustomer') }}</span>
-            <select v-model="formCustomer" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="estimate-customer">
+            <select v-model="formCustomer" @change="chooseCustomer" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="estimate-customer">
               <option :value="null">{{ t('estimatesCustomerPlaceholder') }}</option>
               <option v-for="customer in customers" :key="customer.id" :value="customer.id">{{ customer.display_name }}</option>
             </select>
@@ -881,7 +857,7 @@ async function deleteEstimate(): Promise<void> {
             <div class="grid gap-3 sm:grid-cols-6">
               <label class="block text-xs sm:col-span-2">
                 <span>{{ t('estimatesLineItem') }}</span>
-                <select v-model="line.item_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" @change="onItem(line)">
+                <select v-model="line.item_id" :data-testid="index === 0 ? 'estimate-line-item' : undefined" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" @change="onItem(line)">
                   <option :value="null">{{ t('estimatesLineNoItem') }}</option>
                   <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
                 </select>
@@ -925,13 +901,6 @@ async function deleteEstimate(): Promise<void> {
                 <select v-model.number="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-location' : undefined">
                   <option :value="null">{{ t('documentLineNone') }}</option>
                   <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                </select>
-              </label>
-              <label class="block text-xs">
-                <span>{{ t('documentLineFund') }}</span>
-                <select v-model.number="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-fund' : undefined">
-                  <option :value="null">{{ t('documentLineNone') }}</option>
-                  <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                 </select>
               </label>
               <label class="block text-xs">

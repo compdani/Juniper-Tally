@@ -141,11 +141,12 @@ function makeFake() {
     return itemList
   })
   const listAllItemCategories = vi.fn(async () => [{ id: 1, name: 'Parts', created: '', updated: '' }])
-  const listAllStockAdjustments = vi.fn(async () => [
+  const listItems = vi.fn(async () => ({ items: itemList, next_after: null }))
+  const listStockAdjustments = vi.fn(async () => ({ items: [
     adjustment(5),
     adjustment(6, { status: 'posted', posted_at: '2026-03-02 00:00:00.000Z' }),
     adjustment(7, { status: 'voided', voided_at: '2026-03-03 00:00:00.000Z' }),
-  ])
+  ], next_after: null }))
   const createItem = vi.fn(async (_slug: string, payload: Record<string, unknown>) =>
     item({ id: 99, ...(payload as Partial<ItemResult>), qty_on_hand: '0', avg_cost_cents: 0 }),
   )
@@ -171,12 +172,12 @@ function makeFake() {
     listItemCategories: vi.fn(),
     listAllItemCategories,
     createItemCategory,
-    listItems: vi.fn(),
+    listItems,
     listAllItems,
     createItem,
     updateItem,
-    listStockAdjustments: vi.fn(),
-    listAllStockAdjustments,
+    listStockAdjustments,
+    listAllStockAdjustments: vi.fn(),
     getStockAdjustment: vi.fn(),
     createStockAdjustment,
     postStockAdjustment,
@@ -193,7 +194,7 @@ function makeFake() {
     accounts,
     listAllItems,
     listAllItemCategories,
-    listAllStockAdjustments,
+    listStockAdjustments,
     createItem,
     updateItem,
     createItemCategory,
@@ -211,6 +212,7 @@ function makeFake() {
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>, options: { lists?: Pick<ReferenceListsApi, 'get'>; catalogOnly?: boolean } = {}) {
+  if (!options.lists) vi.stubGlobal('fetch', vi.fn(async () => Response.json({ features: {} })))
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -298,6 +300,7 @@ describe('InventoryView', () => {
     const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await flushPromises()
     expect((wrapper.get('[data-testid="item-type"]').element as HTMLSelectElement).value).toBe('service')
     expect(wrapper.get('[data-testid="item-type"]').text()).toContain('Other charge')
     await wrapper.get('[data-testid="item-type"]').setValue('inventory')
@@ -338,6 +341,7 @@ describe('InventoryView', () => {
     const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="item-type"]').setValue('inventory')
     await flushPromises()
 
@@ -356,6 +360,7 @@ describe('InventoryView', () => {
     const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="item-name"]').setValue('Starter Kit')
     await wrapper.get('[data-testid="item-type"]').setValue('bundle')
     await flushPromises()
@@ -377,6 +382,7 @@ describe('InventoryView', () => {
     const { wrapper } = await mountView(fake, { catalogOnly: true })
 
     await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
+    await flushPromises()
     expect((wrapper.get('[data-testid="item-name"]').element as HTMLInputElement).value).toBe('Widget')
     expect((wrapper.get('[data-testid="item-price"]').element as HTMLInputElement).value).toBe('10.00')
     await wrapper.get('[data-testid="item-name"]').setValue('Widget Pro')
@@ -413,6 +419,7 @@ describe('InventoryView', () => {
     fake.listAllItems.mockImplementationOnce(async () => [fresh])
 
     await wrapper.get('[data-testid="edit-item-2"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="item-name"]').setValue('Widget Pro')
     await wrapper.get('[data-testid="item-form"]').trigger('submit')
     await flushPromises()
@@ -449,6 +456,7 @@ describe('InventoryView', () => {
 
     await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
     await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+    await flushPromises()
 
     expect((wrapper.get('[data-testid="adjustment-reason"]').element as HTMLSelectElement).value).toBe('recount')
     expect(wrapper.find('[data-testid="line-cost-0"]').exists()).toBe(false)
@@ -479,7 +487,7 @@ describe('InventoryView', () => {
         { item_id: 2, qty_change: '-2', unit_cost_cents: null },
       ],
     })
-    expect(fake.listAllStockAdjustments).toHaveBeenCalledTimes(2)
+    expect(fake.listStockAdjustments).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[role="status"]').text()).toContain('ADJ-000123')
     expect(wrapper.find('[data-testid="adjustment-form"]').exists()).toBe(false)
   })
@@ -522,6 +530,7 @@ describe('InventoryView', () => {
 
     await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
     await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="line-item-0"]').setValue('2')
     await wrapper.get('[data-testid="line-qty-0"]').setValue('5')
     await wrapper.get('[data-testid="adjustment-form"]').trigger('submit')
@@ -551,6 +560,7 @@ describe('InventoryView', () => {
     await flushPromises()
 
     expect(fake.postStockAdjustment).toHaveBeenCalledWith('acme', 5, { offset_account_id: 60 })
+    expect(fake.api.listItems).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[role="status"]').text()).toContain('ADJ-000005')
     expect(fake.listAllItems).toHaveBeenCalledTimes(2)
 
@@ -627,7 +637,7 @@ describe('InventoryView', () => {
     expect(wrapper.find('[data-testid="category-list"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'AppShell' }).exists()).toBe(false)
     // A Lists member may not read stock adjustments or the valuation.
-    expect(fake.listAllStockAdjustments).not.toHaveBeenCalled()
+    expect(fake.listStockAdjustments).not.toHaveBeenCalled()
     expect(fake.getInventoryValuation).not.toHaveBeenCalled()
 
     const workspace = (await mountView(makeFake())).wrapper

@@ -379,7 +379,7 @@ describe('DepositsView', () => {
     await flushPromises()
 
     expect(fake.runDepositAction).toHaveBeenCalledWith('acme', 3, 'void', { token: 'tok', version: '9' })
-    expect(wrapper.get('[data-testid="deposit-show-status"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="deposit-show-status"]').text()).toBe('Void')
   })
 
   it('shows server validation errors on a rejected save', async () => {

@@ -11,3 +11,8 @@ export function safeInternalPath(value: unknown): string | null {
   }
   return value
 }
+
+export function documentStatusLabel(status: string): string {
+  if (status === 'voided') return 'Void'
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}

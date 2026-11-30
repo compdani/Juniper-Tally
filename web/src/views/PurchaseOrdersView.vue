@@ -1,15 +1,15 @@
 <script setup lang="ts">
+import { usableDefaultTaxPair } from '@/documents/taxDefaults'
+import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -20,7 +20,7 @@ import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
-import { contactsApi, listAllContacts, type ContactRecord, type ContactsApi } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import {
   documentsApi,
   type DocumentsApi,
@@ -36,7 +36,7 @@ import {
   purchaseDefaultTaxCodeId,
   type PurchaseLineForm,
 } from '@/documents/purchaseDocumentForm'
-import { referenceListsApi, type ReferenceListKind, type ReferenceListsApi } from '@/reference/api'
+import { type ReferenceListKind, type ReferenceListsApi } from '@/reference/api'
 
 const props = defineProps<{
   locks?: EditLocksApi
@@ -48,8 +48,7 @@ const props = defineProps<{
 
 const api = props.api ?? documentsApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('purchase-orders', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -143,14 +142,13 @@ async function changeOrderPage(page: number): Promise<void> {
   void router.replace({ query: purchaseOrderQuery() })
   await applyOrderFilters()
 }
-const vendors = ref<ContactRecord[]>([])
-const accounts = ref<AccountSummary[]>([])
+const vendors = ref<FormContactOption[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const taxCodes = ref<NamedRow[]>([])
 const items = ref<NamedRow[]>([])
 const terms = ref<NamedRow[]>([])
 const classes = ref<NamedRow[]>([])
 const locations = ref<NamedRow[]>([])
-const funds = ref<NamedRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const loadError = ref('')
@@ -181,7 +179,6 @@ const receiveQty = ref<Record<number, string>>({})
 
 const selectableAccounts = computed(() =>
   [...accounts.value]
-    .filter((account) => account.type === 'expense' || account.type === 'asset' || account.subtype === 'expense')
     .sort(
       (a, b) =>
         a.code.localeCompare(b.code, undefined, { numeric: true }) ||
@@ -219,14 +216,10 @@ const statusLabel = computed(() => {
 })
 
 async function loadReference<T>(kind: ReferenceListKind, target: { value: NamedRow[] }): Promise<void> {
-  try {
-    const response = await references.get<T>(slug.value, kind)
-    target.value = (response.items as unknown as NamedRow[]).filter(
-      (row) => row.is_active !== false,
-    )
-  } catch {
-    target.value = []
-  }
+  const response = await references.get<T>(slug.value, kind)
+  target.value = (response.items as unknown as NamedRow[]).filter(
+    (row) => !props.references || row.is_active !== false,
+  )
 }
 
 async function load(): Promise<void> {
@@ -235,8 +228,8 @@ async function load(): Promise<void> {
   try {
     const [orderList, vendorList, accountList] = await Promise.all([
       api.listPurchaseOrders(slug.value, statusFilter.value || undefined, { q: search.value.trim() || undefined, page: listPage.value, per_page: 25 }),
-      listAllContacts(directory, slug.value, { role: 'vendor' }),
-      ledger.listAllAccounts(slug.value),
+      (props.contacts ? listAllContacts(directory, slug.value, { role: 'vendor' }) : formContactOptions(slug.value, 'purchase-orders', route.params.id)),
+      (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'purchase-orders', route.params.id)),
     ])
     orders.value = orderList.items
     listMeta.value = orderList.meta ?? null
@@ -248,7 +241,6 @@ async function load(): Promise<void> {
       loadReference<NamedRow>('payment-terms', terms),
       loadReference<NamedRow>('classifications', classes),
       loadReference<NamedRow>('locations', locations),
-      loadReference<NamedRow>('funds', funds),
     ])
     if (mode.value === 'show' || mode.value === 'edit') {
       const id = Number(route.params.id)
@@ -296,8 +288,11 @@ function applyItem(line: LineDraft): void {
   line.account_id = item.expense_account_id ?? item.income_account_id ?? line.account_id
   line.description = item.description?.trim() || item.name
   line.unit_price = centsToDecimalString(item.default_price_cents ?? 0)
-  line.tax_code_id = item.default_tax_code_id ?? line.tax_code_id
-  line.secondary_tax_code_id = item.default_secondary_tax_code_id ?? line.secondary_tax_code_id
+  const [primary, secondary] = usableDefaultTaxPair(
+    item.default_tax_code_id, item.default_secondary_tax_code_id, taxCodes.value, 'purchase_only',
+  )
+  line.tax_code_id = primary
+  line.secondary_tax_code_id = secondary
   line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
 }
 
@@ -363,6 +358,7 @@ function linePayload(): PurchaseOrderLineInput[] | null {
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   busy.value = true
   formError.value = ''
   try {
@@ -657,10 +653,6 @@ onMounted(() => {
             <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.location_id" class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm" :aria-label="t('documentLineLocation')" data-testid="purchase-order-line-location">
               <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
               <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <select v-model.number="line.fund_id" class="w-full rounded-md border border-border bg-card px-2 py-2 text-sm" :aria-label="t('documentLineFund')" data-testid="purchase-order-line-fund">
-              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
             </select>
             <input v-model="line.discount_pct" class="w-full rounded-md border border-border bg-card px-2 py-2 text-right font-mono text-sm" type="text" inputmode="decimal" :aria-label="t('documentLineDiscountPct')" :placeholder="t('documentLineDiscountPct')" data-testid="purchase-order-line-discount-pct" />
           </div>

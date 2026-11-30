@@ -1,16 +1,15 @@
 <script setup lang="ts">
+import { referenceListsApi, type ChequePayeeDefaults, formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import {
   BankingApiError,
@@ -25,7 +24,7 @@ import {
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
-import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
+import { type ClassificationRow, type LocationRow, type ReferenceListsApi, type TaxCodeRow } from '@/reference/api'
 import { purchaseDefaultTaxCodeId } from '@/documents/purchaseDocumentForm'
 import { taxCentsFromPercent } from '@/documents/salesTax'
 import AppShell from '@/components/AppShell.vue'
@@ -47,8 +46,7 @@ const props = defineProps<{
 
 const api = props.api ?? bankingApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const lists = props.taxCodesApi ?? referenceListsApi
+const lists = props.taxCodesApi ?? formReferenceOptions('cheques', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -109,12 +107,11 @@ function blankLine(): LineDraft {
 
 const cheques = ref<ChequeSummary[]>([])
 const current = ref<ChequeDetail | null>(null)
-const accounts = ref<AccountSummary[]>([])
-const contacts = ref<ContactRecord[]>([])
+const accounts = ref<FormAccountOption[]>([])
+const contacts = ref<FormContactOption[]>([])
 const taxCodes = ref<TaxCodeRow[]>([])
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
-const funds = ref<FundRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const errorText = ref('')
@@ -136,6 +133,9 @@ const formDate = ref(todayDateString())
 const formPayeeContact = ref<number | null>(null)
 const formNewPayee = ref('')
 const formPayeeName = ref('')
+const payeeDefaultsLoading = ref(false)
+const payeeDefaultsError = ref('')
+let payeeDefaultsRequest = 0
 const formPayeeLine1 = ref('')
 const formPayeeLine2 = ref('')
 const formPayeeCity = ref('')
@@ -255,7 +255,7 @@ function selectLineAccount(line: LineDraft): void {
   }
 }
 
-function contactOptions(role: 'customer' | 'vendor' | null): ContactRecord[] {
+function contactOptions(role: 'customer' | 'vendor' | null): FormContactOption[] {
   if (role === 'customer') {
     return contacts.value.filter((contact) => contact.is_customer)
   }
@@ -291,24 +291,23 @@ const formTotal = computed(() =>
 )
 
 async function loadDirectory(): Promise<void> {
-  const [accountList, contactList, taxList, classList, locationList, fundList] = await Promise.all([
-    ledger.listAllAccounts(slug.value),
+  const [accountList, contactList, taxList, classList, locationList] = await Promise.all([
+    (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'cheques', route.params.id)),
     loadContacts(),
-    lists.get<TaxCodeRow>(slug.value, 'tax-codes').catch(() => ({ kind: 'tax-codes' as const, items: [] })),
-    lists.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
-    lists.get<LocationRow>(slug.value, 'locations').catch(() => ({ kind: 'locations' as const, items: [] })),
-    lists.get<FundRow>(slug.value, 'funds').catch(() => ({ kind: 'funds' as const, items: [] })),
+    lists.get<TaxCodeRow>(slug.value, 'tax-codes'),
+    lists.get<ClassificationRow>(slug.value, 'classifications'),
+    lists.get<LocationRow>(slug.value, 'locations'),
   ])
   accounts.value = accountList
   contacts.value = contactList
   taxCodes.value = taxList.items.filter((code) =>
-    code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'purchase_only'))
-  classes.value = classList.items.filter((row) => row.is_active)
-  locations.value = locationList.items.filter((row) => row.is_active)
-  funds.value = fundList.items.filter((row) => row.is_active)
+    !props.taxCodesApi || (code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'purchase_only')))
+  classes.value = classList.items.filter((row) => !props.taxCodesApi || row.is_active)
+  locations.value = locationList.items.filter((row) => !props.taxCodesApi || row.is_active)
 }
 
-async function loadContacts(): Promise<ContactRecord[]> {
+async function loadContacts(): Promise<FormContactOption[]> {
+  if (!props.contacts) return formContactOptions(slug.value, 'cheques', route.params.id)
   const items: ContactRecord[] = []
   const seen = new Set<number>()
   let after: number | undefined
@@ -353,6 +352,9 @@ function changeChequePage(page: number): void {
 }
 
 async function loadRoute(): Promise<void> {
+  payeeDefaultsRequest += 1
+  payeeDefaultsLoading.value = false
+  payeeDefaultsError.value = ''
   loading.value = true
   errorText.value = ''
   statusText.value = ''
@@ -509,17 +511,30 @@ function populateForm(detail: ChequeDetail): void {
   formError.value = ''
 }
 
-function choosePayee(): void {
+async function choosePayee(): Promise<void> {
   formUpdatePayeeAddress.value = false
   const contact = selectedPayee.value
   formPayeeName.value = contact?.display_name ?? ''
-  if (!formMemo.value && contact?.account_no) formMemo.value = contact.account_no
-  formPayeeLine1.value = contact?.billing_line1 ?? ''
-  formPayeeLine2.value = contact?.billing_line2 ?? ''
-  formPayeeCity.value = contact?.billing_city ?? ''
-  formPayeeRegion.value = contact?.billing_region ?? ''
-  formPayeePostalCode.value = contact?.billing_postal_code ?? ''
-  formPayeeCountry.value = contact?.billing_country ?? ''
+  const request = ++payeeDefaultsRequest
+  payeeDefaultsLoading.value = true
+  payeeDefaultsError.value = ''
+  let defaults: ChequePayeeDefaults | undefined
+  try {
+    defaults = contact && (props.contacts ? contact as ChequePayeeDefaults : await referenceListsApi.chequePayee(slug.value, contact.id))
+  } catch (err) {
+    if (request === payeeDefaultsRequest) payeeDefaultsError.value = describe(err)
+    return
+  } finally {
+    if (request === payeeDefaultsRequest) payeeDefaultsLoading.value = false
+  }
+  if (request !== payeeDefaultsRequest || contact?.id !== selectedPayee.value?.id) return
+  if (!formMemo.value && defaults?.account_no) formMemo.value = defaults.account_no
+  formPayeeLine1.value = defaults?.billing_line1 ?? ''
+  formPayeeLine2.value = defaults?.billing_line2 ?? ''
+  formPayeeCity.value = defaults?.billing_city ?? ''
+  formPayeeRegion.value = defaults?.billing_region ?? ''
+  formPayeePostalCode.value = defaults?.billing_postal_code ?? ''
+  formPayeeCountry.value = defaults?.billing_country ?? ''
   for (const line of formLines.value) {
     const role = lineContactRole(line)
     if (!line.contact_id && !line.newContactName && contact &&
@@ -661,6 +676,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
 }
 
 async function save(post: boolean): Promise<void> {
+  if (loading.value || loadError.value || payeeDefaultsLoading.value || payeeDefaultsError.value) return
   if (busy.value || lock.blocked.value) {
     return
   }
@@ -802,7 +818,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
     </section>
 
     <section v-else-if="isForm" class="mt-5">
-      <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
+      <Notice v-if="payeeDefaultsError" kind="error" :message="payeeDefaultsError" />
+        <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
       <Notice v-if="lock.message.value" kind="error" :message="lock.message.value" class="mb-3" />
       <Notice v-if="lock.state.value === 'held' && lock.noun.value" kind="status" :message="t('editLockEditing', { noun: lock.noun.value })" class="mb-3" />
       <form class="space-y-5" data-testid="cheque-form" @submit.prevent="save(false)">
@@ -851,27 +868,27 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             <legend class="px-1 text-sm font-medium">{{ t('chequesPayeeAddress') }}</legend>
             <label class="block text-xs">
               <span>{{ t('chequesAddressLine1') }}</span>
-              <input v-model="formPayeeLine1" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line1">
+              <input v-model="formPayeeLine1" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line1">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressLine2') }}</span>
-              <input v-model="formPayeeLine2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line2">
+              <input v-model="formPayeeLine2" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-line2">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressCity') }}</span>
-              <input v-model="formPayeeCity" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-city">
+              <input v-model="formPayeeCity" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-city">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressRegion') }}</span>
-              <input v-model="formPayeeRegion" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-region">
+              <input v-model="formPayeeRegion" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-region">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressPostal') }}</span>
-              <input v-model="formPayeePostalCode" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-postal">
+              <input v-model="formPayeePostalCode" :disabled="payeeDefaultsLoading" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-postal">
             </label>
             <label class="block text-xs">
               <span>{{ t('chequesAddressCountry') }}</span>
-              <input v-model="formPayeeCountry" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-country">
+              <input v-model="formPayeeCountry" :disabled="payeeDefaultsLoading" maxlength="2" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" data-testid="cheque-payee-country">
             </label>
             <label v-if="formPayeeContact && !formNewPayee.trim()" class="flex items-center gap-2 text-sm sm:col-span-3">
               <input v-model="formUpdatePayeeAddress" type="checkbox">
@@ -949,13 +966,6 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                   <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('documentLineFund') }}</span>
-                  <select v-model="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <div class="flex items-end justify-between gap-2 text-xs sm:col-span-2">

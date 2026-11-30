@@ -96,7 +96,7 @@ describe('SalesReceiptsView', () => {
       expect(runSalesReceiptAction).toHaveBeenCalledTimes(1)
       await click('Confirm void')
       expect(runSalesReceiptAction).toHaveBeenLastCalledWith('acme', 17, 'void', { token: 'held-token', version: 'held-version' })
-      expect(wrapper.text()).toContain('voided')
+      expect(wrapper.findAll('dd').map((field) => field.text())).toContain('Void')
     } finally {
       wrapper.unmount()
     }

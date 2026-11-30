@@ -31,10 +31,11 @@ type SalesReceiptPaymentOption struct {
 }
 
 type SalesReceiptTaxOption struct {
-	ID     int64  `db:"public_id" json:"id"`
-	Code   string `db:"code" json:"code"`
-	Rate   string `db:"rate" json:"rate"`
-	Active bool   `db:"is_active" json:"is_active"`
+	ID        int64  `db:"public_id" json:"id"`
+	Code      string `db:"code" json:"code"`
+	Rate      string `db:"rate" json:"rate"`
+	Active    bool   `db:"is_active" json:"is_active"`
+	AppliesTo string `db:"applies_to" json:"applies_to"`
 }
 
 type SalesReceiptItemOption struct {
@@ -94,7 +95,7 @@ func LoadSalesReceiptOptions(ctx context.Context, app core.App, company *core.Re
 			WHERE c.company = {:company} AND c.deleted_at = '' AND c.is_customer = true ORDER BY c.display_name, c.public_id`},
 		{&options.PaymentMethods, `SELECT public_id, name, is_active FROM payment_methods
 			WHERE company = {:company} ORDER BY name, public_id`},
-		{&options.TaxCodes, `SELECT public_id, code, rate, is_active FROM tax_codes
+		{&options.TaxCodes, `SELECT public_id, code, rate, is_active, applies_to FROM tax_codes
 			WHERE company = {:company} AND applies_to IN ('', 'both', 'sale_only') ORDER BY code, public_id`},
 		{&options.BundleComponents, `SELECT bundle.public_id AS bundle_id, child.public_id AS item_id, c.quantity
 			FROM item_components c

@@ -1,4 +1,5 @@
 import { clientFor } from '@/auth/clients'
+import type { FormAccountOption } from '@/reference/api'
 import { ReportsApiError } from './api'
 
 /**
@@ -20,6 +21,7 @@ export interface StatementSection {
 }
 
 export interface ReportSectionsApi {
+  accounts?(company: string, statement: StatementKind, signal?: AbortSignal): Promise<{ items: Omit<FormAccountOption, 'active'>[] }>
   get(company: string, statement: StatementKind, signal?: AbortSignal): Promise<{ items: StatementSection[] }>
   save(
     company: string,
@@ -67,6 +69,7 @@ export function createReportSectionsApi(
     `${API_PREFIX}/${encodeURIComponent(company)}/reports/${statement}`
 
   return {
+    accounts: (company, statement, signal) => request(`${base(company, statement)}/sections?picker=accounts`, 'GET', undefined, signal),
     get: (company, statement, signal) => request(`${base(company, statement)}/sections`, 'GET', undefined, signal),
     save: (company, statement, sections, signal) =>
       request(`${base(company, statement)}/sections`, 'PUT', sections, signal),

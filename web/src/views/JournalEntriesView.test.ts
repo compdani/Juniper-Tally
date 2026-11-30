@@ -253,7 +253,7 @@ async function mountView(api: AccountingApi, references?: ReturnType<typeof make
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(JournalEntriesView, {
-    props: { api, ...(references ? { references } : {}) },
+    props: { api, references: references ?? { get: async (_slug, kind) => ({ kind, items: [] }) }, loadContacts: async () => [], templates: { list: async () => ({ items: [] }) } },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -351,7 +351,7 @@ describe('JournalEntriesView', () => {
     }))
   })
 
-  it('fills a blank journal line tax from the account purchase default', async () => {
+  it('uses the journal account default regardless of tax side and preserves chosen tax', async () => {
     const fake = makeFake()
     vi.mocked(fake.api.listAllAccounts).mockResolvedValueOnce([
       { ...account(1, '1000', 'Cash'), default_tax_code_id: 40 },
@@ -370,10 +370,10 @@ describe('JournalEntriesView', () => {
     await flushPromises()
     expect((wrapper.findAll('[data-testid="journal-line-tax"]')[0].element as HTMLSelectElement).value).toBe('40')
 
-    // A sale-only account default is not offered as a purchase tax.
+    // A journal can use a sale-only account default.
     await selects[1].setValue('2')
     await flushPromises()
-    expect((wrapper.findAll('[data-testid="journal-line-tax"]')[1].element as HTMLSelectElement).selectedIndex).toBe(0)
+    expect((wrapper.findAll('[data-testid="journal-line-tax"]')[1].element as HTMLSelectElement).value).toBe('41')
   })
 
   it('creates a balanced draft with exact integer cents and live totals', async () => {

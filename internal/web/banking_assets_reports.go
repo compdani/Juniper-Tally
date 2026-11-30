@@ -218,7 +218,7 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 			return err
 		}
 		records, err := e.App.FindRecordsByFilter(ledger.CollectionAssetCategories,
-			"company = {:company} && deleted_at = ''", "name", 500, 0,
+			"company = {:company} && deleted_at = ''", "name", 0, 0,
 			dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load asset categories.", err)

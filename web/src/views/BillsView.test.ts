@@ -100,6 +100,10 @@ const taxCodesApi = {
       { id: 7, code: 'P1', name: 'First', rate: '5', applies_to: 'purchase_only', is_active: true },
       { id: 8, code: 'P2', name: 'Second', rate: '10', applies_to: 'both', is_active: true },
       { id: 9, code: 'S1', name: 'Sales', rate: '7', applies_to: 'sale_only', is_active: true },
+      { id: 10, code: 'P3', name: 'Inactive', rate: '7', applies_to: 'purchase_only', is_active: false },
+    ] : kind === 'items' ? [
+      { id: 21, name: 'Parts', default_tax_code_id: 9, default_secondary_tax_code_id: 7, default_price_cents: 1000 },
+      { id: 22, name: 'No purchase default', default_tax_code_id: 9, default_secondary_tax_code_id: 10, default_price_cents: 1000 },
     ] : [],
   })),
 }
@@ -257,6 +261,48 @@ describe('BillsView', () => {
     expect(tax.element.value).toBe('7')
   })
 
+  it('uses only purchase-usable vendor tax and replaces the item tax pair', async () => {
+    const fake = makeFake()
+    fake.contacts.listContacts.mockResolvedValueOnce({
+      items: [
+        { ...contact(4, 'Acme Supply'), default_tax_code_id: 9 },
+        { ...contact(5, 'Beta Supply'), default_tax_code_id: 8 },
+      ],
+      next_after: null,
+    })
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/create')
+    const vendor = wrapper.get('[data-testid="bill-vendor"]')
+    const item = wrapper.get('[data-testid="bill-line-item"]')
+    const primary = wrapper.get<HTMLSelectElement>('[data-testid="bill-line-tax-code"]')
+    const secondary = wrapper.get<HTMLSelectElement>('[data-testid="bill-line-secondary-tax-code"]')
+
+    await vendor.setValue('4')
+    expect(primary.element.selectedIndex).toBe(0)
+    await vendor.setValue('5')
+    expect(primary.element.value).toBe('8')
+    await primary.setValue('7')
+    await vendor.setValue('4')
+    await vendor.setValue('5')
+    expect(primary.element.value).toBe('7')
+
+    await primary.setValue('8')
+    await secondary.setValue('7')
+    await item.setValue('21')
+    expect(primary.element.value).toBe('7')
+    expect(secondary.element.selectedIndex).toBe(0)
+    await item.setValue('22')
+    expect(primary.element.selectedIndex).toBe(0)
+    expect(secondary.element.selectedIndex).toBe(0)
+
+    await wrapper.get('[data-testid="bill-line-account"]').setValue('5')
+    await wrapper.get('[data-testid="save-bill-draft"]').trigger('click')
+    await flushPromises()
+    expect(fake.createBill.mock.calls[0]?.[1]).toMatchObject({ lines: [{ unit_price_cents: 1000 }] })
+    const submitted = fake.createBill.mock.calls[0]?.[1] as { lines?: unknown[] }
+    expect(submitted.lines?.[0]).not.toHaveProperty('tax_code_id')
+    expect(submitted.lines?.[0]).not.toHaveProperty('secondary_tax_code_id')
+  })
+
   it('lists bills with statuses, exact totals, paid, and balance due', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -274,7 +320,7 @@ describe('BillsView', () => {
     expect(table).toContain('565.00')
     expect(wrapper.get('[data-testid="bill-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="bill-status-2"]').text()).toBe('Posted')
-    expect(wrapper.get('[data-testid="bill-status-3"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="bill-status-3"]').text()).toBe('Void')
     expect(wrapper.find('[data-testid="post-bill-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="pay-bill-2"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="void-bill-2"]').exists()).toBe(true)
@@ -282,11 +328,14 @@ describe('BillsView', () => {
 
   it('pays a foreign bill in its currency and excludes third-currency accounts', async () => {
     const fake = makeFake([bill({ id: 2, status: 'posted', currency_code: 'USD' })])
-    fake.accounts.listAllAccounts.mockResolvedValue([
-      { ...account(1, '1000', 'CAD Chequing'), currency_code: 'CAD' },
-      { ...account(7, '1001', 'USD Chequing'), currency_code: 'USD' },
-      { ...account(8, '1002', 'EUR Chequing'), currency_code: 'EUR' },
-    ])
+    vi.mocked(fake.api.getBillOptions).mockResolvedValue({
+      ...await fake.api.getBillOptions('acme'),
+      payment_accounts: [
+        { ...account(1, '1000', 'CAD Chequing'), currency_code: 'CAD' },
+        { ...account(7, '1001', 'USD Chequing'), currency_code: 'USD' },
+        { ...account(8, '1002', 'EUR Chequing'), currency_code: 'EUR' },
+      ],
+    })
     fake.listBills.mockResolvedValue({
       items: [bill({ id: 2, status: 'posted', currency_code: 'USD' })],
       home_currency_code: 'CAD',

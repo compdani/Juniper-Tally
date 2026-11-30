@@ -299,7 +299,7 @@ export interface SalesReceiptOptions {
   accounts: { id: number; code: string; name: string; type: string; subtype: string; active: boolean }[]
   customers: { id: number; display_name: string; active: boolean; default_tax_code_id?: number }[]
   payment_methods: { id: number; name: string; is_active: boolean }[]
-  tax_codes: { id: number; code: string; rate: string; is_active: boolean }[]
+  tax_codes: { id: number; code: string; rate: string; is_active: boolean; applies_to?: string }[]
   items: (CatalogSalesItem & { active: boolean })[]
   bundle_components: { bundle_id: number; item_id: number; quantity: string }[]
   classes?: { id: number; name: string }[]
@@ -384,6 +384,7 @@ export interface BillOptions {
     name: string
     type: string
     subtype: string
+    currency_code?: string
   }[]
   payment_methods: { id: number; name: string }[]
   company_currency_code: string

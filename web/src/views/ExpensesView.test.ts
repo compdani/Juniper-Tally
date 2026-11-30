@@ -108,7 +108,7 @@ async function mountAt(path: string, api: ExpensesApi, locks: ExpenseEditLocks =
   await router.push(path)
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
-  const wrapper = mount(ExpensesView, { props: { api, locks }, global: { plugins: [router, i18n] } })
+  const wrapper = mount(ExpensesView, { props: { api, locks, references: { get: async (_slug, kind) => ({ kind, items: [] }) } }, global: { plugins: [router, i18n] } })
   await flushPromises()
   return wrapper
 }

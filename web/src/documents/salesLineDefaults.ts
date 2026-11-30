@@ -1,9 +1,9 @@
+import { usableDefaultTaxPair } from '@/documents/taxDefaults'
 import { parseDecimalToCents } from '@/accounting/api'
 
 /**
- * Catalog defaults for an invoice or credit-memo line. Mirrors the invoice
- * form: the account follows the item, a blank description is filled, and the
- * price and tax codes are filled only while the line has no price yet.
+ * Catalog defaults for a sales line. Invoices preserve a price that was
+ * already entered. Other forms replace the price and tax pair.
  */
 export interface CatalogSalesItem {
   id: number
@@ -37,18 +37,23 @@ export function applyCatalogItem<T extends SalesLineDefaults>(
   line: T,
   item: CatalogSalesItem,
   priceText: (cents: number) => string,
+  taxCodes: Parameters<typeof usableDefaultTaxPair>[2],
+  keepPricedLine = false,
 ): T {
   const next = { ...line }
   if (item.income_account_id) {
     next.account_id = item.income_account_id
   }
-  if (next.description.trim() === '') {
+  if (!keepPricedLine || next.description.trim() === '') {
     next.description = item.description.trim() || item.name
   }
-  if (!lineHasPrice(line.unit_price)) {
+  if (!keepPricedLine || !lineHasPrice(line.unit_price)) {
     next.unit_price = priceText(item.default_price_cents)
-    next.tax_code_id = item.default_tax_code_id || null
-    next.secondary_tax_code_id = item.default_secondary_tax_code_id || null
+    const [primary, secondary] = usableDefaultTaxPair(
+      item.default_tax_code_id, item.default_secondary_tax_code_id, taxCodes, 'sale_only',
+    )
+    next.tax_code_id = primary
+    next.secondary_tax_code_id = secondary
   }
   return next
 }

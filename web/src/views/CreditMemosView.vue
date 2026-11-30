@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
+import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import NewContactField from '@/components/NewContactField.vue'
 import { computed, ref, watch } from 'vue'
@@ -101,7 +103,7 @@ const date = ref('')
 const salesRep = ref<number | null>(null)
 const memo = ref('')
 const customerMessage = ref('')
-const visibility = ref<InvoiceSettings | null>(null)
+const visibility = ref<Partial<InvoiceSettings> | null>(null)
 const lines = ref<Line[]>([newLine()])
 const refunding = ref(false)
 const refundError = ref('')
@@ -206,15 +208,24 @@ const totals = computed(() => {
   return { subtotal, tax, total: subtotal + tax }
 })
 
+function chooseCustomer(): void {
+  const selected = options.value?.customers?.find((row) => row.id === customer.value)
+  const defaultTax = usableDefaultTaxCodeId(selected?.default_tax_code_id, options.value?.tax_codes ?? [], 'sale_only')
+  if (!defaultTax) return
+  for (const line of lines.value) {
+    if (!line.tax_code_id) line.tax_code_id = defaultTax
+  }
+}
+
 function chooseItem(line: Line): void {
   const item = catalogItems.value.find((row) => row.id === line.item_id)
-  if (item) Object.assign(line, applyCatalogItem(line, item, centsToDecimalString))
+  if (item) Object.assign(line, applyCatalogItem(line, item, centsToDecimalString, options.value?.tax_codes ?? []))
 }
 
 function chooseAccount(line: Line): void {
   if (line.tax_code_id) return
   const account = options.value?.accounts.find((row) => row.id === line.account_id)
-  if (account?.default_tax_code_id) line.tax_code_id = account.default_tax_code_id
+  line.tax_code_id = usableDefaultTaxCodeId(account?.default_tax_code_id, options.value?.tax_codes ?? [], 'sale_only')
 }
 
 function addLine(): void {
@@ -285,7 +296,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'credit-memos')
     if (cancelled) return
     options.value = loaded
-    void invoiceSettingsApi.get(slug.value).then((value) => {
+    void invoiceSettingsApi.forDocuments(slug.value).then((value) => {
       visibility.value = value
     }).catch(() => {
       visibility.value = null
@@ -561,7 +572,7 @@ async function submitRefund(): Promise<void> {
               </td>
               <td class="p-3">{{ row.contact_name || row.contact_id }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
-              <td class="p-3 capitalize">{{ row.status }}</td>
+              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
             </tr>
           </tbody>
         </table>
@@ -594,7 +605,7 @@ async function submitRefund(): Promise<void> {
         </details>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label class="space-y-1 text-sm sm:col-span-2">Customer
-            <select v-model="customer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field">
+            <select v-model="customer" @change="chooseCustomer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field">
               <option :value="null">Select a customer</option>
               <option v-for="row in options.customers" :key="row.id" :value="row.id">{{ row.display_name }}</option>
             </select>
@@ -623,7 +634,7 @@ async function submitRefund(): Promise<void> {
         <div class="space-y-3">
           <div v-for="(line, index) in lines" :key="line.key" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="credit-memo-line">
             <label v-if="showField('show_item_column')" class="text-sm">Item
-              <select v-model.number="line.item_id" :class="field" @change="chooseItem(line)">
+              <select v-model.number="line.item_id" data-testid="credit-memo-line-item" :class="field" @change="chooseItem(line)">
                 <option :value="null">No item</option>
                 <option v-for="item in catalogItems" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
@@ -647,13 +658,13 @@ async function submitRefund(): Promise<void> {
               <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field">
             </label>
             <label v-if="showField('show_tax_column')" class="text-sm">Tax
-              <select v-model.number="line.tax_code_id" :class="field">
+              <select v-model.number="line.tax_code_id" data-testid="credit-memo-line-tax-code" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
             </label>
             <label v-if="showField('show_tax_column')" class="text-sm">Second tax
-              <select v-model.number="line.secondary_tax_code_id" :class="field">
+              <select v-model.number="line.secondary_tax_code_id" data-testid="credit-memo-line-secondary-tax" :class="field">
                 <option :value="null">None</option>
                 <option v-for="code in options.tax_codes" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
               </select>
@@ -707,7 +718,7 @@ async function submitRefund(): Promise<void> {
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ memoRecord.contact_name || memoRecord.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ memoRecord.credit_memo_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ memoRecord.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(memoRecord.status) }}</dd></div>
         <div v-if="memoRecord.refunded_cents"><dt class="text-muted-foreground">Refunded</dt><dd class="tabular-nums">{{ formatCents(memoRecord.refunded_cents) }}</dd></div>
         <div v-if="memoRecord.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ memoRecord.sales_rep_name || memoRecord.sales_rep_id }}</dd></div>
       </dl>

@@ -21,6 +21,9 @@ func RegisterExpenseOptionRoutes(r *router.Router[*core.RequestEvent], policy *a
 		if err != nil {
 			return err
 		}
+		if kind := e.Request.URL.Query().Get("picker"); kind != "" {
+			return respondFormOptions(e, tenant, "expenses", kind)
+		}
 		var expenseID int64
 		if raw := strings.TrimSpace(e.Request.URL.Query().Get("expense_id")); raw != "" {
 			expenseID, err = positivePublicID(raw)

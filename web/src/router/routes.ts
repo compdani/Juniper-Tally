@@ -1005,7 +1005,7 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: '/:company/sales/credit-memos',
-    name: 'sales-credit-memos',
+    name: 'credit-memos',
     component: CreditMemosView,
     meta: { audience: 'staff', title: 'creditMemosTitle' },
   },
@@ -1321,7 +1321,7 @@ export const routes: RouteRecordRaw[] = [
     // Laravel URL; keeps bookmarks working.
     path: '/:company/credit-memos',
     name: 'sales-credit-memos-legacy',
-    redirect: (to) => ({ name: 'sales-credit-memos', params: { company: to.params.company }, query: to.query }),
+    redirect: (to) => ({ name: 'credit-memos', params: { company: to.params.company }, query: to.query }),
     meta: { audience: 'staff', title: 'creditMemosTitle' },
   },
   {

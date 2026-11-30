@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { accountingApi, formatCents, type AccountSummary } from '@/accounting/api'
+import { formatCents, type AccountingApi } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import {
@@ -27,13 +28,12 @@ const props = defineProps<{
   api?: BankingReviewApi
   rules?: Pick<BankRulesApi, 'listOptions' | 'createFromStatementLine'>
   statement?: Pick<BankStatementImportApi, 'recordLine' | 'listOpenBills'>
-  accounts?: Pick<typeof accountingApi, 'listAllAccounts'>
+  accounts?: Pick<AccountingApi, 'listAllAccounts'>
 }>()
 
 const api = props.api ?? bankingReviewApi
 const rules = props.rules ?? bankRulesApi
 const statement = props.statement ?? bankStatementImportApi
-const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 
@@ -43,7 +43,7 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 
 const lines = ref<BankStatementReviewLine[]>([])
 const pairs = ref<BankStatementTransferPair[]>([])
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const categories = ref<BankRuleAccountOption[]>([])
 const contacts = ref<BankRuleContactOption[]>([])
 const accountFilter = ref<number | null>(null)
@@ -147,7 +147,7 @@ async function load(): Promise<void> {
         showExcluded: showExcluded.value,
       }),
       showExcluded.value ? Promise.resolve([]) : api.transferPairs(slug.value),
-      ledger.listAllAccounts(slug.value),
+      (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'banking')),
       rules.listOptions(slug.value),
     ])
     lines.value = reviewLines

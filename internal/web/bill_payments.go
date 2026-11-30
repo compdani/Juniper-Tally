@@ -30,14 +30,8 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 		filter := "company = {:company} && deleted_at = ''"
 		params := dbx.Params{"company": tenant.Company.Id}
 		if search := strings.TrimSpace(query.Get("q")); search != "" {
-			filter += " && (payment_no ~ {:search}"
+			filter += " && (payment_no ~ {:search} || (" + listContactNameFilter + "))"
 			params["search"] = search
-			for i, contactID := range relatedContactRecordIDs(e.App, tenant.Company.Id, search) {
-				key := fmt.Sprintf("qcontact%d", i)
-				filter += " || contact = {:" + key + "}"
-				params[key] = contactID
-			}
-			filter += ")"
 		}
 		page := parseListPage(query)
 		sort := "-payment_date"
@@ -76,7 +70,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		contacts, err := e.App.FindRecordsByFilter(ledger.CollectionContacts,
 			"company = {:company} && deleted_at = '' && is_active = true && "+contactField,
-			"display_name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+			"display_name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load payees.", err)
 		}
@@ -91,7 +85,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		accounts, err := e.App.FindRecordsByFilter(ledger.CollectionAccounts,
 			"company = {:company} && deleted_at = '' && is_active = true && (subtype = 'bank' || subtype = 'credit_card')",
-			"code", 500, 0, dbx.Params{"company": tenant.Company.Id})
+			"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load bank accounts.", err)
 		}
@@ -105,7 +99,7 @@ func RegisterBillPaymentPageRoutes(r *router.Router[*core.RequestEvent], policy 
 			})
 		}
 		methods, err := e.App.FindRecordsByFilter("payment_methods",
-			"company = {:company} && is_active = true", "name", 200, 0, dbx.Params{"company": tenant.Company.Id})
+			"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load payment methods.", err)
 		}
@@ -362,7 +356,7 @@ func billPaymentDetailForPage(app core.App, companyID string, record *core.Recor
 	row["fx_rate"] = record.GetString("fx_rate")
 	applications := make([]map[string]any, 0)
 	apps, err := app.FindRecordsByFilter(ledger.CollectionBillPaymentApplications,
-		"company = {:company} && bill_payment = {:payment}", "public_id", 200, 0,
+		"company = {:company} && bill_payment = {:payment}", "public_id", 0, 0,
 		dbx.Params{"company": companyID, "payment": record.Id})
 	if err != nil {
 		return nil, err
@@ -411,7 +405,7 @@ func openBillsForPaymentPage(app core.App, companyID, role, contactRaw string) (
 		filter += " && contact = {:contact}"
 		params["contact"] = contact.Id
 	}
-	records, err := app.FindRecordsByFilter(ledger.CollectionBills, filter, "contact,due_date", 500, 0, params)
+	records, err := app.FindRecordsByFilter(ledger.CollectionBills, filter, "contact,due_date", 0, 0, params)
 	if err != nil {
 		return nil, err
 	}
@@ -474,20 +468,4 @@ func lookupPublicID(app core.App, collection, recordID string) int64 {
 		return 0
 	}
 	return record.GetInt64("public_id")
-}
-
-// relatedContactRecordIDs resolves a name search to company contact record IDs
-// so list filters can avoid a relation join in the CountRecords query.
-func relatedContactRecordIDs(app core.App, companyID, search string) []string {
-	contacts, err := app.FindRecordsByFilter(ledger.CollectionContacts,
-		"company = {:company} && deleted_at = '' && display_name ~ {:search}",
-		"public_id", 200, 0, dbx.Params{"company": companyID, "search": search})
-	if err != nil {
-		return nil
-	}
-	ids := make([]string, 0, len(contacts))
-	for _, contact := range contacts {
-		ids = append(ids, contact.Id)
-	}
-	return ids
 }

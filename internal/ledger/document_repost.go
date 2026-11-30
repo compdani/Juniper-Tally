@@ -387,7 +387,7 @@ func loadDocLineRecords(txApp core.App, companyID, collection, parentField, pare
 		collection,
 		"company = {:company} && "+parentField+" = {:parent}",
 		"line_order,public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "parent": parentID},
 	)
@@ -684,7 +684,7 @@ func receiptApplicationInvoiceIDs(txApp core.App, companyID, receiptID string) (
 		CollectionReceiptApplications,
 		"company = {:company} && customer_receipt = {:rec}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "rec": receiptID},
 	)
@@ -838,7 +838,7 @@ func billPaymentApplicationBillIDs(txApp core.App, companyID, paymentID string) 
 		CollectionBillPaymentApplications,
 		"company = {:company} && bill_payment = {:pay}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "pay": paymentID},
 	)

@@ -316,6 +316,42 @@ describe('RecurringDocumentsView', () => {
     expect(rows[1].text()).toContain('Vendor Supply')
   })
 
+  it.each(['invoice', 'bill'] as const)('applies a %s contact default to blank lines only', async (kind) => {
+    const fake = makeFake()
+    const role = kind === 'bill' ? { is_customer: false, is_vendor: true } : { is_customer: true, is_vendor: false }
+    fake.api.documentOptions = vi.fn(async () => ({
+      kind,
+      contacts: [
+        { id: 21, display_name: 'With defaults', ...role, default_terms_id: 4, default_tax_code_id: 3 },
+        { id: 22, display_name: 'Opposite-side tax', ...role, default_tax_code_id: 5 },
+      ],
+      accounts: [],
+      items: [],
+      tax_codes: [
+        taxCode,
+        { ...taxCode, id: 5, applies_to: kind === 'bill' ? 'sale_only' : 'purchase_only' },
+        { ...taxCode, id: 6, applies_to: 'both', code: 'OTHER' },
+      ],
+      payment_terms: [term],
+      classifications: [],
+      locations: [],
+      funds: [],
+    }))
+    const { wrapper } = await mountAt(`/acme/recurring/create?type=${kind}`, fake)
+    await wrapper.get('[data-testid="recurring-document-add-line"]').trigger('click')
+    const first = wrapper.get<HTMLSelectElement>('[data-testid="recurring-line-tax-0"]')
+    const second = wrapper.get<HTMLSelectElement>('[data-testid="recurring-line-tax-1"]')
+    const terms = wrapper.get<HTMLSelectElement>('[data-testid="recurring-terms"]')
+    const contact = wrapper.get('[data-testid="recurring-contact"]')
+    await first.setValue('6')
+    await contact.setValue('22')
+    expect(second.element.value).toBe('0')
+    await contact.setValue('21')
+    expect(first.element.value).toBe('6')
+    expect(second.element.value).toBe('3')
+    expect(terms.element.value).toBe('4')
+  })
+
   it('creates a recurring invoice from the form', async () => {
     const fake = makeFake()
     const { wrapper } = await mountAt('/acme/recurring/create?type=invoice', fake)

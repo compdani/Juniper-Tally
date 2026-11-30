@@ -349,7 +349,7 @@ func loadReimbursementOptions(app core.App, tenant *access.AuthorizedTenant) (re
 
 	employees, err := app.FindRecordsByFilter(ledger.CollectionContacts,
 		"company = {:company} && deleted_at = '' && is_employee = true && is_active = true",
-		"display_name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"display_name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -362,7 +362,7 @@ func loadReimbursementOptions(app core.App, tenant *access.AuthorizedTenant) (re
 
 	accounts, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
 		"company = {:company} && deleted_at = '' && is_active = true",
-		"code", 1000, 0, dbx.Params{"company": tenant.Company.Id})
+		"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -384,7 +384,7 @@ func loadReimbursementOptions(app core.App, tenant *access.AuthorizedTenant) (re
 
 	taxes, err := app.FindRecordsByFilter("tax_codes",
 		"company = {:company} && is_active = true && (applies_to = '' || applies_to = 'both' || applies_to = 'purchase_only')",
-		"code", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -405,7 +405,7 @@ func loadReimbursementOptions(app core.App, tenant *access.AuthorizedTenant) (re
 	}
 
 	methods, err := app.FindRecordsByFilter("payment_methods",
-		"company = {:company} && is_active = true", "name", 200, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}

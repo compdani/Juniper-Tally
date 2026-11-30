@@ -78,6 +78,7 @@ async function mountAt(path: string, api: JournalTemplatesApi) {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(JournalEntryTemplatesView, {
     props: {
+      references: { get: async (_slug, kind) => ({ kind, items: [] }) },
       api,
       locks: leaseProbe,
       accountsApi: {

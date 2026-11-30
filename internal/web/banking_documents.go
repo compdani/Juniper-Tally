@@ -168,6 +168,9 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		)
 	})
 
+	r.GET(base+"/cheques/payee-defaults", func(e *core.RequestEvent) error {
+		return chequePayeeDefaults(e, policy)
+	})
 	r.GET(base+"/cheques", func(e *core.RequestEvent) error {
 		return listStaffCheques(e, policy)
 	})
@@ -957,6 +960,35 @@ func valueOfAddressPart(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+func chequePayeeDefaults(e *core.RequestEvent, policy *access.Access) error {
+	tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+	if err != nil {
+		return err
+	}
+	id, err := positivePublicID(e.Request.URL.Query().Get("payee_id"))
+	if err != nil {
+		return e.NotFoundError("The selected payee wasn't found.", nil)
+	}
+	payee, err := e.App.FindFirstRecordByFilter(ledger.CollectionContacts,
+		"company = {:company} && public_id = {:id} && deleted_at = '' && is_active = true && (is_customer = true || is_vendor = true || is_employee = true || is_other_name = true)",
+		dbx.Params{"company": tenant.Company.Id, "id": id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.NotFoundError("The selected payee wasn't found.", nil)
+	}
+	if err != nil {
+		return e.InternalServerError("Couldn't load the selected payee.", err)
+	}
+	return e.JSON(http.StatusOK, map[string]string{
+		"account_no":          payee.GetString("account_no"),
+		"billing_line1":       payee.GetString("billing_line1"),
+		"billing_line2":       payee.GetString("billing_line2"),
+		"billing_city":        payee.GetString("billing_city"),
+		"billing_region":      payee.GetString("billing_region"),
+		"billing_postal_code": payee.GetString("billing_postal_code"),
+		"billing_country":     payee.GetString("billing_country"),
+	})
 }
 
 // decodeStaffCheque accepts both payload shapes used by the cheque screens.

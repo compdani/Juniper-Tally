@@ -168,7 +168,7 @@ func listAttachmentRecords(e *core.RequestEvent, policy *access.Access) error {
 		access.CollectionAttachments,
 		"company = {:company} && attachable_type = {:type} && attachable_id = {:document}",
 		"-created",
-		500,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "type": documentKey, "document": documentID},
 	)
@@ -212,6 +212,11 @@ func uploadAttachmentRecords(e *core.RequestEvent, policy *access.Access) error 
 
 	items := make([]attachmentItem, 0, len(files))
 	err = e.App.RunInTransaction(func(txApp core.App) error {
+		// Recheck the parent while holding the write transaction. A concurrent
+		// cancel or undo can remove a reconciliation after the preflight check.
+		if _, _, err := findAttachmentParent(txApp, tenant.Company.Id, document, documentID); err != nil {
+			return err
+		}
 		collection, err := txApp.FindCollectionByNameOrId(access.CollectionAttachments)
 		if err != nil {
 			return err

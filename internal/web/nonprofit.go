@@ -600,7 +600,7 @@ type contactOption struct {
 func optionContacts(app core.App, tenant *access.AuthorizedTenant, filter string) ([]contactOption, error) {
 	records, err := app.FindRecordsByFilter(access.CollectionContacts,
 		"company = {:company} && deleted_at = '' && is_active = true"+filter,
-		"display_name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"display_name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}
@@ -626,7 +626,7 @@ type accountOption struct {
 
 func optionAccounts(app core.App, tenant *access.AuthorizedTenant, filter string) ([]accountOption, error) {
 	records, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
-		"company = {:company} && "+filter, "code", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && "+filter, "code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +645,7 @@ func optionAccounts(app core.App, tenant *access.AuthorizedTenant, filter string
 
 func optionFunds(app core.App, tenant *access.AuthorizedTenant) ([]map[string]any, error) {
 	records, err := app.FindRecordsByFilter(ledger.CollectionFunds,
-		"company = {:company} && is_active = true", "name", 500, 0,
+		"company = {:company} && is_active = true", "name", 0, 0,
 		dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
@@ -740,7 +740,7 @@ func memberOptions(app core.App, tenant *access.AuthorizedTenant) (map[string]an
 		return nil, err
 	}
 	levels, err := app.FindRecordsByFilter(access.CollectionMembershipLevels,
-		"company = {:company} && is_active = true", "name", 500, 0,
+		"company = {:company} && is_active = true", "name", 0, 0,
 		dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
@@ -767,7 +767,7 @@ func membershipLevelOptions(app core.App, tenant *access.AuthorizedTenant) (map[
 		return nil, err
 	}
 	terms, err := app.FindRecordsByFilter("payment_terms",
-		"company = {:company}", "name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company}", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}
@@ -776,7 +776,7 @@ func membershipLevelOptions(app core.App, tenant *access.AuthorizedTenant) (map[
 		termRows = append(termRows, map[string]any{"id": term.GetInt64("public_id"), "name": term.GetString("name")})
 	}
 	codes, err := app.FindRecordsByFilter("tax_codes",
-		"company = {:company} && is_active = true", "name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return nil, err
 	}

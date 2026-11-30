@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
+import { type AccountingApi } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import SettingsNav from '@/components/SettingsNav.vue'
@@ -18,17 +19,17 @@ const props = defineProps<{
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
 }>()
 const api = props.api ?? inventoryApi
-const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 
 const settings = ref<InventorySettings | null>(null)
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const saved = ref('')
+const optionsLoaded = ref(false)
 const costingMethod = ref<CostingMethod>('weighted_average')
 const assetAccount = ref(0)
 const cogsAccount = ref(0)
@@ -47,19 +48,21 @@ const cogsAccounts = computed(() =>
     .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
 )
 
-function accountLabel(row: AccountSummary): string {
+function accountLabel(row: FormAccountOption): string {
   return `${row.code} — ${row.name}`
 }
 
 async function load(): Promise<void> {
   loading.value = true
+  optionsLoaded.value = false
   error.value = ''
   try {
     settings.value = await api.getSettings(slug.value)
     costingMethod.value = settings.value.costing_method
     assetAccount.value = settings.value.default_inventory_asset_account_id
     cogsAccount.value = settings.value.default_cogs_account_id
-    accounts.value = await ledger.listAllAccounts(slug.value)
+    accounts.value = await (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'inventory-settings'))
+    optionsLoaded.value = true
   } catch {
     error.value = t('inventorySettingsLoadFailed')
   } finally {
@@ -68,6 +71,7 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+  if (!optionsLoaded.value) return
   saving.value = true
   error.value = ''
   saved.value = ''
@@ -99,7 +103,7 @@ onMounted(load)
     <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
-    <form v-if="!loading && settings" class="mt-6 max-w-2xl space-y-6" data-testid="inventory-settings-form" @submit.prevent="save">
+    <form v-if="optionsLoaded && settings" class="mt-6 max-w-2xl space-y-6" data-testid="inventory-settings-form" @submit.prevent="save">
       <div>
         <label class="text-sm font-medium" for="inventory-costing">{{ t('inventoryCostingMethod') }}</label>
         <select

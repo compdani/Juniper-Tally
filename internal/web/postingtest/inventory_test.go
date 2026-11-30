@@ -2,6 +2,7 @@ package postingtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -297,6 +298,87 @@ func TestInventoryHTTPRoutes(t *testing.T) {
 	if invSettings.CostingMethod != "weighted_average" || invSettings.CanChangeCostingMethod {
 		t.Fatalf("locked inventory settings = %+v", invSettings)
 	}
+
+	t.Run("server list pages", func(t *testing.T) {
+		saveJournalRouteRecord(t, app, "items", map[string]any{
+			"company": otherCompany.Id, "public_id": 98, "name": "Another company's stock",
+			"type": "inventory", "track_inventory": true, "is_active": true,
+			"qty_on_hand": "10", "avg_cost_cents": 500,
+		})
+		for i := range 27 {
+			saveJournalRouteRecord(t, app, "items", map[string]any{
+				"company": company.Id, "public_id": 1000 + i, "name": fmt.Sprintf("Part %02d", 26-i),
+				"sku": fmt.Sprintf("SKU-%02d", i), "type": "inventory", "track_inventory": true, "is_active": true,
+				"qty_on_hand": "1.5", "avg_cost_cents": 101,
+				"reorder_point": []string{"1.5", "1.6", ""}[i%3],
+			})
+			date := "2026-12-01"
+			if i == 0 {
+				date = "2026-12-02"
+			}
+			saveJournalRouteRecord(t, app, "stock_adjustments", map[string]any{
+				"company": company.Id, "public_id": 1000 + i, "adjustment_no": fmt.Sprintf("S-%02d", i),
+				"adjustment_date": date, "reason": "recount", "status": "draft",
+				"notes": []string{"Cycle", "Damage"}[i%2],
+			})
+		}
+		type stockPage struct {
+			Items []struct {
+				ID    int64  `json:"id"`
+				Name  string `json:"name"`
+				Low   bool   `json:"low_stock"`
+				Value int64  `json:"value_cents"`
+			} `json:"items"`
+			Meta struct {
+				Total int `json:"total"`
+				Pages int `json:"total_pages"`
+			} `json:"meta"`
+			Value int64 `json:"total_value_cents"`
+		}
+		list := func(query string) stockPage {
+			t.Helper()
+			return decodeJSON[stockPage](t, do(http.MethodGet, base+"/items?"+query, "", token, http.StatusOK).Body.Bytes())
+		}
+		first := list("page=1")
+		if len(first.Items) != 25 || first.Meta.Total != 28 || first.Meta.Pages != 2 ||
+			first.Items[0].Name != "Hex Bolt" || first.Items[1].Name != "Part 00" || first.Value != 27*152 {
+			t.Fatalf("inventory first page = %+v", first)
+		}
+		second := list("page=2")
+		if len(second.Items) != 3 || second.Items[2].Name != "Part 26" {
+			t.Fatalf("inventory second page = %+v", second)
+		}
+		low := list("page=1&low=1&q=SKU-01")
+		if len(low.Items) != 1 || !low.Items[0].Low || low.Items[0].Value != 152 || low.Value != first.Value {
+			t.Fatalf("low stock page = %+v", low)
+		}
+		low = list("page=1&low=1&q=Part")
+		if len(low.Items) != 9 {
+			t.Fatalf("below reorder (excluding equal and unset) = %+v", low)
+		}
+		do(http.MethodGet, other+"/items?page=1", "", token, http.StatusNotFound)
+
+		type adjustmentPage struct {
+			Items []ledger.StockAdjustmentResult `json:"items"`
+		}
+		adjustments := func(query string) []ledger.StockAdjustmentResult {
+			t.Helper()
+			return decodeJSON[adjustmentPage](t, do(http.MethodGet, base+"/stock-adjustments?"+query, "", token, http.StatusOK).Body.Bytes()).Items
+		}
+		rows := adjustments("page=1")
+		if len(rows) != 25 || rows[0].ID != 1000 || rows[1].ID != 1026 || rows[24].ID != 1003 {
+			t.Fatalf("adjustment list of %d out of date/id order", len(rows))
+		}
+		older := adjustments("page=2")
+		if len(older) < 2 || older[0].ID != 1002 || older[1].ID != 1001 {
+			t.Fatalf("adjustment second page = %+v", older)
+		}
+		notes := adjustments("page=1&q=Damage")
+		number := adjustments("page=1&q=S-00")
+		if len(notes) != 13 || notes[0].ID != 1025 || len(number) != 1 || number[0].ID != 1000 {
+			t.Fatalf("adjustment search returned %d notes and %d numbers", len(notes), len(number))
+		}
+	})
 
 	member.Set("active", false)
 	if err := app.Save(member); err != nil {

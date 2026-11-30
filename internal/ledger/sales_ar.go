@@ -635,7 +635,7 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		CollectionInvoiceLines,
 		"company = {:company} && invoice = {:inv}",
 		"line_order,public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "inv": inv.Id},
 	)
@@ -985,7 +985,7 @@ func postDraftCreditMemoInTx(ctx context.Context, txApp core.App, tenant *access
 		CollectionCreditMemoLines,
 		"company = {:company} && credit_memo = {:cm}",
 		"line_order,public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "cm": cm.Id},
 	)
@@ -1364,7 +1364,7 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 			CollectionReceiptApplications,
 			"company = {:company} && customer_receipt = {:rec}",
 			"public_id",
-			1000,
+			0,
 			0,
 			dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
 		)
@@ -1497,7 +1497,7 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 			CollectionReceiptApplications,
 			"company = {:company} && customer_receipt = {:rec}",
 			"",
-			1000,
+			0,
 			0,
 			dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
 		)
@@ -2601,7 +2601,7 @@ func loadCustomerReceiptResultInTx(txApp core.App, companyID string, rec *core.R
 		CollectionReceiptApplications,
 		"company = {:company} && customer_receipt = {:rec}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "rec": rec.Id},
 	)
@@ -2690,7 +2690,7 @@ func loadDocLinesInTx(txApp core.App, companyID, collection, parentField, parent
 		collection,
 		"company = {:company} && "+parentField+" = {:parent}",
 		"line_order,public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "parent": parentID},
 	)

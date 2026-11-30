@@ -81,7 +81,7 @@ function makeApi(initial: InvoiceSettings = settings()) {
     }
     return current
   })
-  return { get, update, api: { get, update } as InvoiceSettingsApi }
+  return { get, update, api: { get, update, forDocuments: vi.fn() } as InvoiceSettingsApi }
 }
 
 function makeLocks(lease: EditLease = { acquired: true, token: 'lease-token', version: 'lease-version' }) {

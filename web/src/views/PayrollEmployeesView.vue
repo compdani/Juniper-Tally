@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -8,7 +9,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { useCompanyFeatures } from '@/companies/features'
-import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
@@ -82,8 +83,8 @@ async function perform(fn: () => Promise<void>): Promise<boolean> {
   }
 }
 
-function contactLabel(contact: ContactRecord): string {
-  return contact.display_name || contact.company_name || contact.email || `#${contact.id}`
+function contactLabel(contact: FormContactOption): string {
+  return contact.display_name || `#${contact.id}`
 }
 
 function frequencyLabel(frequency: string): string {
@@ -121,7 +122,7 @@ function rateLabel(profile: EmployeePayrollProfileDetail): string {
 
 // --- list ---------------------------------------------------------------
 
-const employees = ref<ContactRecord[]>([])
+const employees = ref<FormContactOption[]>([])
 const profiles = ref<EmployeePayrollProfileDetail[]>([])
 const search = ref('')
 const onlyUnenrolled = ref(false)
@@ -149,7 +150,7 @@ const visibleEmployees = computed(() => {
 
 async function loadList(): Promise<void> {
   const [employeeList, profilePage] = await Promise.all([
-    listAllContacts(directory, slug.value, { role: 'employee', active: true }),
+    (props.contacts ? listAllContacts(directory, slug.value, { role: 'employee', active: true }) : formContactOptions(slug.value, 'payroll-employees')),
     api.listEmployeeProfiles(slug.value),
   ])
   employees.value = employeeList
@@ -158,7 +159,7 @@ async function loadList(): Promise<void> {
 
 // --- setup --------------------------------------------------------------
 
-const contact = ref<ContactRecord | null>(null)
+const contact = ref<FormContactOption | null>(null)
 const hasProfile = ref(false)
 const profileId = ref(0)
 const profileFrequency = ref<PayFrequency>('biweekly')
@@ -280,7 +281,11 @@ function fillRecurring(items: PayrollRecurringItem[]): void {
 async function loadSetup(): Promise<void> {
   resetProfileForm()
   const [employee, profileResult, options] = await Promise.all([
-    directory.getContact(slug.value, setupContactId.value),
+    props.contacts
+      ? directory.getContact(slug.value, setupContactId.value)
+      : formContactOptions(slug.value, 'payroll-employees').then((rows) =>
+          rows.find((row) => row.id === setupContactId.value) ?? null,
+        ),
     api.getEmployeeProfile(slug.value, setupContactId.value).catch((err: unknown) => {
       if (err instanceof PayrollApiError && err.status === 404) {
         return null

@@ -69,9 +69,11 @@ func parseListSort(query url.Values, allowed map[string]string, defaultField, de
 	return field
 }
 
-// countRecordsByFilter counts rows using PocketBase's own filter parser, so
-// relation paths and the normal && / ~ operators behave exactly like the list
-// query. CountRecords alone takes raw SQL expressions and cannot parse them.
+// Include only live contacts of the same tenant when searching by name.
+const listContactNameFilter = "contact.company = {:company} && contact.deleted_at = '' && contact.display_name ~ {:search}"
+
+// countRecordsByFilter counts the same records as FindRecordsByFilter,
+// including its joins when the search references a related record.
 func countRecordsByFilter(app core.App, collection string, filter string, params dbx.Params) (int64, error) {
 	col, err := app.FindCachedCollectionByNameOrId(collection)
 	if err != nil {
@@ -82,5 +84,12 @@ func countRecordsByFilter(app core.App, collection string, filter string, params
 	if err != nil {
 		return 0, err
 	}
-	return app.CountRecords(collection, expr)
+	table := app.DB().QuoteSimpleColumnName(col.Name)
+	query := app.RecordQuery(col).Select("COUNT(DISTINCT " + table + ".id)").AndWhere(expr)
+	if err := resolver.UpdateQuery(query); err != nil {
+		return 0, err
+	}
+	var total int64
+	err = query.Row(&total)
+	return total, err
 }

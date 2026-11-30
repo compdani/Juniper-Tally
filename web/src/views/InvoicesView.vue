@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
+import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import NewContactField from '@/components/NewContactField.vue'
 import { computed, ref, watch } from 'vue'
@@ -182,7 +184,7 @@ const trackingNo = ref('')
 const customerMessage = ref('')
 const formStyleID = ref<number | null>(null)
 const documentDiscountPct = ref('')
-const visibility = ref<InvoiceSettings | null>(null)
+const visibility = ref<Partial<InvoiceSettings> | null>(null)
 const activeTemplates = computed(() => options.value?.invoice_templates?.filter((row) => row.is_active) ?? [])
 const templateID = ref<number | null>(null)
 const memo = ref('')
@@ -275,7 +277,7 @@ function describe(err: unknown): string {
 }
 
 function statusText(status: string): string {
-  return status ? status.charAt(0).toUpperCase() + status.slice(1) : ''
+  return documentStatusLabel(status)
 }
 
 function balanceOf(row: InvoiceSummary): number {
@@ -347,13 +349,14 @@ function applyDueDate(): void {
 function chooseCustomer(): void {
   const picked = options.value?.customers.find((row) => row.id === customer.value)
   if (!picked) return
-  if (!terms.value && picked.default_terms_id) {
+  if (picked.default_terms_id) {
     terms.value = picked.default_terms_id
     applyDueDate()
   }
-  if (!editing.value && picked.default_tax_code_id) {
+  const defaultTax = usableDefaultTaxCodeId(picked.default_tax_code_id, options.value?.tax_codes ?? [], 'sale_only')
+  if (defaultTax) {
     for (const line of lines.value) {
-      if (!line.tax_code_id) line.tax_code_id = picked.default_tax_code_id
+      if (!line.tax_code_id) line.tax_code_id = defaultTax
     }
   }
 }
@@ -361,13 +364,13 @@ function chooseCustomer(): void {
 function chooseItem(line: Line): void {
   const item = catalogItems.value.find((row) => row.id === line.item_id)
   if (!item) return
-  Object.assign(line, applyCatalogItem(line, item, centsToDecimalString))
+  Object.assign(line, applyCatalogItem(line, item, centsToDecimalString, options.value?.tax_codes ?? [], true))
 }
 
 function chooseAccount(line: Line): void {
   if (line.tax_code_id) return
   const account = options.value?.accounts.find((row) => row.id === line.account_id)
-  if (account?.default_tax_code_id) line.tax_code_id = account.default_tax_code_id
+  line.tax_code_id = usableDefaultTaxCodeId(account?.default_tax_code_id, options.value?.tax_codes ?? [], 'sale_only')
 }
 
 function addLine(): void {
@@ -454,7 +457,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'invoices')
     if (cancelled) return
     options.value = loaded
-    void invoiceSettingsApi.get(slug.value).then((value) => {
+    void invoiceSettingsApi.forDocuments(slug.value).then((value) => {
       visibility.value = value
     }).catch(() => {
       visibility.value = null
@@ -995,7 +998,7 @@ async function submitRefund(): Promise<void> {
             <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
           </label>
           <label v-if="showField('show_terms')" class="space-y-1 text-sm">Terms
-            <select v-model.number="terms" :class="field" @change="applyDueDate">
+            <select v-model.number="terms" data-testid="invoice-terms" :class="field" @change="applyDueDate">
               <option :value="null">None</option>
               <option v-for="row in options.terms" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
@@ -1143,7 +1146,7 @@ async function submitRefund(): Promise<void> {
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ invoice.contact_name || invoice.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ invoice.invoice_date }}</dd></div>
         <div><dt class="text-muted-foreground">Due</dt><dd>{{ invoice.due_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ invoice.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(invoice.status) }}</dd></div>
         <div v-if="invoice.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ invoice.sales_rep_name || invoice.sales_rep_id }}</dd></div>
         <div v-if="invoice.terms_id"><dt class="text-muted-foreground">Terms</dt><dd>{{ invoice.terms_name || invoice.terms_id }}</dd></div>
         <div v-if="invoice.customer_po"><dt class="text-muted-foreground">Customer PO</dt><dd>{{ invoice.customer_po }}</dd></div>

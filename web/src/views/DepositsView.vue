@@ -1,15 +1,14 @@
 <script setup lang="ts">
+import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import {
   BankingApiError,
@@ -26,7 +25,7 @@ import {
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
-import { referenceListsApi, type ClassificationRow, type FundRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
+import { type ClassificationRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -42,8 +41,7 @@ const props = defineProps<{
 
 const api = props.api ?? bankingApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const reference = props.lists ?? referenceListsApi
+const reference = props.lists ?? formReferenceOptions('deposits', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -99,11 +97,10 @@ function blankLine(): ManualLine {
 
 const deposits = ref<DepositSummary[]>([])
 const current = ref<DepositDetail | null>(null)
-const accounts = ref<AccountSummary[]>([])
-const contacts = ref<ContactRecord[]>([])
+const accounts = ref<FormAccountOption[]>([])
+const contacts = ref<FormContactOption[]>([])
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
-const funds = ref<FundRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const errorText = ref('')
@@ -278,21 +275,20 @@ function accountLabel(id: number | null | undefined): string {
 }
 
 async function loadDirectory(): Promise<void> {
-  const [accountList, contactList, classList, locationList, fundList] = await Promise.all([
-    ledger.listAllAccounts(slug.value),
+  const [accountList, contactList, classList, locationList] = await Promise.all([
+    (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'deposits', route.params.id)),
     loadContacts(),
-    reference.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
-    reference.get<LocationRow>(slug.value, 'locations').catch(() => ({ kind: 'locations' as const, items: [] })),
-    reference.get<FundRow>(slug.value, 'funds').catch(() => ({ kind: 'funds' as const, items: [] })),
+    reference.get<ClassificationRow>(slug.value, 'classifications'),
+    reference.get<LocationRow>(slug.value, 'locations'),
   ])
   accounts.value = accountList
   contacts.value = contactList
-  classes.value = classList.items.filter((row) => row.is_active)
-  locations.value = locationList.items.filter((row) => row.is_active)
-  funds.value = fundList.items.filter((row) => row.is_active)
+  classes.value = classList.items.filter((row) => !props.lists || row.is_active)
+  locations.value = locationList.items.filter((row) => !props.lists || row.is_active)
 }
 
-async function loadContacts(): Promise<ContactRecord[]> {
+async function loadContacts(): Promise<FormContactOption[]> {
+  if (!props.contacts) return formContactOptions(slug.value, 'deposits', route.params.id)
   const items: ContactRecord[] = []
   const seen = new Set<number>()
   let after: number | undefined
@@ -588,6 +584,7 @@ function buildPayload(post: boolean): DepositWritePayload | null {
 }
 
 async function save(post: boolean): Promise<void> {
+  if (loading.value || loadError.value) return
   if (busy.value || lock.blocked.value) {
     return
   }
@@ -829,13 +826,6 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                   <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('documentLineFund') }}</span>
-                  <select v-model="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <div class="flex items-end justify-end text-xs sm:col-span-1">

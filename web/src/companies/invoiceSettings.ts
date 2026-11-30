@@ -71,6 +71,8 @@ export type UpdateInvoiceSettingsPayload = Partial<
 
 export interface InvoiceSettingsApi {
   get(slug: string): Promise<InvoiceSettings>
+  /** Field visibility and statement columns, for the customer pages. */
+  forDocuments(slug: string): Promise<Partial<InvoiceSettings>>
   update(slug: string, payload: UpdateInvoiceSettingsPayload, lease?: SaveLease): Promise<InvoiceSettings>
 }
 
@@ -128,6 +130,9 @@ export function createInvoiceSettingsApi(options: InvoiceSettingsApiOptions = {}
   return {
     get(slug) {
       return request<InvoiceSettings>(settingsPath(slug))
+    },
+    forDocuments(slug) {
+      return request<Partial<InvoiceSettings>>(`${API_PREFIX}/companies/${encodeURIComponent(slug)}/customer-document-settings`)
     },
     update(slug, payload, lease) {
       const headers: Record<string, string> = {}

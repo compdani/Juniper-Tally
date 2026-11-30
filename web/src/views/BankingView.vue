@@ -1,16 +1,15 @@
 <script setup lang="ts">
+import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import type { DepositReceiptOption } from '@/banking/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
-  accountingApi,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -38,7 +37,6 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? reportsApi
-const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 
@@ -64,7 +62,7 @@ function blankLine(): LineDraft {
 }
 
 const tab = ref<Tab>(route.name === 'banking-register' ? 'register' : 'deposits')
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const deposits = ref<DepositSummary[]>([])
 const cheques = ref<ChequeSummary[]>([])
 const loading = ref(true)
@@ -288,7 +286,7 @@ async function loadInitial(): Promise<void> {
   loadError.value = ''
   try {
     const [accountList, depositPage, chequePage] = await Promise.all([
-      tab.value === 'register' ? Promise.resolve([]) : ledger.listAllAccounts(slug.value),
+      tab.value === 'register' ? Promise.resolve([]) : (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'banking')),
       api.listDeposits(slug.value),
       api.listCheques(slug.value),
     ])

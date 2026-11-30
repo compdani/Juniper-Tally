@@ -89,11 +89,15 @@ func TestRecurringDocumentOptionsAreCompleteAndCompanyScoped(t *testing.T) {
 	for i := range int64(520) {
 		e.contact(20000+i, fmt.Sprintf("Bulk %03d", i), map[string]any{"is_customer": true})
 	}
+	term := e.record("payment_terms", map[string]any{"company": e.company.Id, "public_id": 910, "name": "Net 45", "days": 45, "is_active": true})
+	e.contact(21001, "Recurring vendor", map[string]any{"is_vendor": true, "default_terms": term.Id, "default_tax_code": e.tax5.Id})
 	e.contact(21000, "Archived", map[string]any{"is_customer": true, "is_active": false})
 	e.record("classifications", map[string]any{"public_id": 910, "company": e.other.Id, "name": "Other class", "is_active": true})
 	var options struct {
 		Contacts []struct {
-			ID int64 `json:"id"`
+			ID      int64 `json:"id"`
+			TermsID int64 `json:"default_terms_id"`
+			TaxID   int64 `json:"default_tax_code_id"`
 		} `json:"contacts"`
 		Accounts []struct {
 			ID int64 `json:"id"`
@@ -102,13 +106,24 @@ func TestRecurringDocumentOptionsAreCompleteAndCompanyScoped(t *testing.T) {
 		Items   []any `json:"items"`
 	}
 	e.json(http.MethodGet, e.base("parity-co")+"/recurring-documents/options?kind=bill", "", e.vendorsTok, http.StatusOK, &options)
-	// 520 plus the fixture's customer and vendor; not the employee.
-	if len(options.Contacts) != 522 {
-		t.Fatalf("contacts = %d, want 522", len(options.Contacts))
+	if len(options.Contacts) != 2 {
+		t.Fatalf("bill contacts = %+v, want the two active vendors", options.Contacts)
 	}
 	for _, contact := range options.Contacts {
-		if contact.ID == 21000 || contact.ID == 6101 || contact.ID == 6003 {
-			t.Fatalf("options list contact %d", contact.ID)
+		if contact.ID != 6002 && contact.ID != 21001 {
+			t.Fatalf("bill options list contact %d", contact.ID)
+		}
+		if contact.ID == 21001 && (contact.TermsID != 910 || contact.TaxID != 301) {
+			t.Fatalf("recurring vendor options = %+v", contact)
+		}
+	}
+	e.json(http.MethodGet, e.base("parity-co")+"/recurring-documents/options?kind=invoice", "", e.vendorsTok, http.StatusOK, &options)
+	if len(options.Contacts) != 521 {
+		t.Fatalf("invoice contacts = %d, want 521", len(options.Contacts))
+	}
+	for _, contact := range options.Contacts {
+		if contact.ID == 21000 || contact.ID == 6101 || contact.ID == 6002 || contact.ID == 6003 {
+			t.Fatalf("invoice options list contact %d", contact.ID)
 		}
 	}
 	for _, account := range options.Accounts {
@@ -116,8 +131,43 @@ func TestRecurringDocumentOptionsAreCompleteAndCompanyScoped(t *testing.T) {
 			t.Fatal("another company's account is listed")
 		}
 	}
-	if options.Classes == nil || len(options.Classes) != 0 || options.Items == nil {
-		t.Fatalf("empty lists = %v, %v", options.Classes, options.Items)
+	if options.Classes != nil || options.Items == nil {
+		t.Fatalf("class and item lists = %v, %v", options.Classes, options.Items)
+	}
+}
+
+func TestRecurringDocumentAppliesDefaultsFromInlineContact(t *testing.T) {
+	e := newParityEnv(t)
+	term := e.record("payment_terms", map[string]any{"company": e.company.Id, "public_id": 910, "name": "Net 45", "days": 45, "is_active": true})
+	chosenTax := e.record("tax_codes", map[string]any{
+		"company": e.company.Id, "public_id": 302, "tax_agency": e.agency.Id,
+		"code": "OTHER", "name": "Other Sales Tax", "rate": "2", "applies_to": "sale_only", "is_active": true,
+	})
+	// Simulate creation with defaults. Normal name-only creation leaves both blank.
+	e.app.OnRecordCreate("contacts").BindFunc(func(event *core.RecordEvent) error {
+		event.Record.Set("default_terms", term.Id)
+		event.Record.Set("default_tax_code", e.tax5.Id)
+		return event.Next()
+	})
+	body := fmt.Sprintf(`{
+		"contact_id":0,"new_contact_name":"Inline defaults","name":"Monthly",
+		"automation_mode":"draft","frequency":"monthly","day_anchor":"day_of_month","day_of_month":1,
+		"start_date":"2026-05-01","end_type":"never",
+		"lines":[
+			{"account_id":%d,"description":"Blank","quantity":"1","unit_price_cents":1000},
+			{"account_id":%d,"description":"Chosen","quantity":"1","unit_price_cents":1000,"tax_code_id":%d}
+		]
+	}`, e.income.GetInt64("public_id"), e.income.GetInt64("public_id"), chosenTax.GetInt64("public_id"))
+	var result struct {
+		TermsID int64 `json:"terms_id"`
+		Lines   []struct {
+			TaxID int64 `json:"tax_code_id"`
+		} `json:"lines"`
+	}
+	e.json(http.MethodPost, e.base("parity-co")+"/recurring-documents/invoice",
+		body, e.customersTok, http.StatusCreated, &result)
+	if result.TermsID != 910 || len(result.Lines) != 2 || result.Lines[0].TaxID != 301 || result.Lines[1].TaxID != 302 {
+		t.Fatalf("inline contact defaults = %+v", result)
 	}
 }
 

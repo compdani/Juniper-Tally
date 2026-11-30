@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -489,7 +490,7 @@ async function submitRefund(): Promise<void> {
               <td class="p-3">{{ row.deposit_account_name }}</td>
               <td class="p-3 text-right tabular-nums">{{ formatCents(row.amount_cents) }}</td>
               <td class="p-3">{{ row.payment_method || paymentMethodName(row.payment_method_id) }}</td>
-              <td class="p-3 capitalize">{{ row.status }}</td>
+              <td class="p-3 capitalize">{{ documentStatusLabel(row.status) }}</td>
             </tr>
           </tbody>
         </table>
@@ -595,7 +596,7 @@ async function submitRefund(): Promise<void> {
         <div><dt class="text-muted-foreground">Deposited to</dt><dd>{{ receipt.deposit_account_name || '—' }}</dd></div>
         <div><dt class="text-muted-foreground">Reference</dt><dd>{{ receipt.reference || '—' }}</dd></div>
         <div><dt class="text-muted-foreground">Unapplied credit</dt><dd class="tabular-nums">{{ formatCents(receipt.unapplied_cents ?? 0) }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ receipt.status }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(receipt.status) }}</dd></div>
       </dl>
       <p v-if="receipt.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ receipt.memo }}</p>
 

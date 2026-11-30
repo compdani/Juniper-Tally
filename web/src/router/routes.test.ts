@@ -367,7 +367,7 @@ describe('canonical routes', () => {
         ['/acme/payroll', 'payroll'],
         ['/acme/tax', 'tax-returns'],
         ['/acme/sales/invoices', 'sales-invoices'],
-        ['/acme/sales/credit-memos', 'sales-credit-memos'],
+        ['/acme/sales/credit-memos', 'credit-memos'],
         ['/acme/sales-receipts', 'sales-receipts'],
         ['/acme/sales-receipts/create', 'sales-receipts-create'],
         ['/acme/sales-receipts/21', 'sales-receipts-show'],

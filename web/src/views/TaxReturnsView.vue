@@ -4,13 +4,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
@@ -40,7 +38,6 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? payrollApi
-const ledger = props.accounts ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -62,7 +59,7 @@ const tab = ref<Tab>('returns')
 const returns = ref<TaxReturnSummary[]>([])
 const agencies = ref<TaxAgencyResult[]>([])
 const codes = ref<TaxCodeResult[]>([])
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<TaxReturnOptions['accounts']>([])
 const options = ref<TaxReturnOptions | null>(null)
 const detail = ref<TaxReturnDetail | null>(null)
 const selectedPayment = ref<TaxPayment | null>(null)
@@ -123,21 +120,20 @@ const paymentForm = ref<TaxPaymentWritePayload>({
   net_amount_cents: 0,
 })
 
-const accountLabel = (account: AccountSummary) => `${account.code} — ${account.name}`
+const accountLabel = (account: TaxReturnOptions['accounts'][number]) => `${account.code} — ${account.name}`
 const agencyName = computed(() => {
   if (detail.value) return detail.value.agency_name
   return agencies.value.find((agency) => agency.id === formAgency.value)?.name ?? ''
 })
 
-const activeAccounts = computed(() => accounts.value.filter((account) => account.active))
 const adjustmentAccounts = computed(
   () => options.value?.adjustment_accounts ?? options.value?.accounts ?? [],
 )
 const expenseAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'expense'),
+  accounts.value.filter((account) => account.type === 'expense'),
 )
 const incomeAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'income'),
+  accounts.value.filter((account) => account.type === 'income'),
 )
 // Laravel mounts the payment form in the direction of the return's net: a
 // positive net is money owed to the agency, a negative net is a refund.
@@ -152,7 +148,7 @@ const paymentTotalCents = computed(() => {
   return net + interest + (paymentForm.value.penalty_cents ?? 0) + (paymentForm.value.commission_cents ?? 0)
 })
 const liabilityAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'liability'),
+  accounts.value.filter((account) => account.type === 'liability'),
 )
 const filedPayments = computed(() => detail.value?.payments ?? [])
 const payableAccountID = computed(() => {
@@ -231,7 +227,7 @@ function statusLabel(status: string): string {
   switch (status) {
     case 'prepared':
     case 'draft':
-      return t('taxStatusPrepared')
+      return t('taxStatusDraft')
     case 'filed':
       return t('taxStatusFiled')
     case 'voided':
@@ -279,7 +275,7 @@ async function loadIndex(): Promise<void> {
     }),
     api.listTaxAgencies(slug.value),
     api.listTaxCodes(slug.value),
-    ledger.listAllAccounts(slug.value),
+    props.accounts?.listAllAccounts(slug.value) ?? api.taxReturnOptions(slug.value).then((result) => result.accounts),
   ])
   returns.value = returnPage.items
   listMeta.value = returnPage.meta ?? null
@@ -289,14 +285,14 @@ async function loadIndex(): Promise<void> {
 }
 
 async function loadDetail(id: number): Promise<void> {
-  const [record, optionList, accountList] = await Promise.all([
+  const [record, optionList, legacyAccounts] = await Promise.all([
     api.getTaxReturn(slug.value, id),
     api.taxReturnOptions(slug.value),
-    ledger.listAllAccounts(slug.value),
+    props.accounts?.listAllAccounts(slug.value),
   ])
   detail.value = record
   options.value = optionList
-  accounts.value = accountList
+  accounts.value = legacyAccounts ?? optionList.accounts
   if (isForm.value) {
     fillForm(record.return)
   }
@@ -687,7 +683,7 @@ async function saveCode(): Promise<void> {
 }
 
 function resetAgencyForms(): void {
-  agencyLiability.value = activeAccounts.value.filter((row) => row.type === 'liability')[0]?.id ?? null
+  agencyLiability.value = accounts.value.filter((row) => row.type === 'liability')[0]?.id ?? null
   codeAgency.value = agencies.value[0]?.id ?? null
 }
 

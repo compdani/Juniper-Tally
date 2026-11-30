@@ -1,16 +1,16 @@
 <script setup lang="ts">
+import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
+import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { lineSubtotalCents, parseQuantityToScaledUnits } from '@/documents/api'
@@ -20,10 +20,8 @@ import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { type InventoryApi } from '@/inventory/api'
 import {
-  referenceListsApi,
   type CatalogItemRow,
   type ClassificationRow,
-  type FundRow,
   type LocationRow,
   type PaymentTermRow,
   type ReferenceListsApi,
@@ -57,8 +55,7 @@ const props = defineProps<{
 
 const api = props.api ?? salesOrdersApi
 const directory = props.contacts ?? contactsApi
-const ledger = props.accounts ?? accountingApi
-const reference = props.lists ?? referenceListsApi
+const reference = props.lists ?? formReferenceOptions('sales-orders', () => route.params.id)
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -121,15 +118,14 @@ function blankLine(): LineDraft {
 
 const orders = ref<SalesOrderSummary[]>([])
 const current = ref<SalesOrderDetail | null>(null)
-const customers = ref<ContactRecord[]>([])
-const employees = ref<ContactRecord[]>([])
-const accounts = ref<AccountSummary[]>([])
+const customers = ref<FormContactOption[]>([])
+const employees = ref<FormContactOption[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const catalogItems = ref<CatalogSalesItem[]>([])
 const taxCodes = ref<TaxCodeRow[]>([])
 const terms = ref<PaymentTermRow[]>([])
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
-const funds = ref<FundRow[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const errorText = ref('')
@@ -284,7 +280,8 @@ function trimQty(raw: string): string {
   return text === '' ? '0' : text
 }
 
-async function loadContacts(): Promise<ContactRecord[]> {
+async function loadContacts(): Promise<FormContactOption[]> {
+  if (!props.contacts) return formContactOptions(slug.value, 'sales-orders', route.params.id)
   const items: ContactRecord[] = []
   const seen = new Set<number>()
   let after: number | undefined
@@ -309,21 +306,20 @@ async function loadContacts(): Promise<ContactRecord[]> {
 }
 
 async function loadDirectory(): Promise<void> {
-  const [contactList, accountList, itemList, taxList, termList, classList, locationList, fundList] = await Promise.all([
+  const [contactList, accountList, itemList, taxList, termList, classList, locationList] = await Promise.all([
     loadContacts(),
-    ledger.listAllAccounts(slug.value).catch(() => []),
+    (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'sales-orders', route.params.id)),
     (props.catalog
       ? props.catalog.listAllItems(slug.value).then((rows) => rows.filter((item) => item.active))
       : reference.get<CatalogItemRow>(slug.value, 'items').then((result) => result.items)
-    ).catch(() => []),
-    reference.get<TaxCodeRow>(slug.value, 'tax-codes').catch(() => ({ kind: 'tax-codes' as const, items: [] })),
-    reference.get<PaymentTermRow>(slug.value, 'payment-terms').catch(() => ({ kind: 'payment-terms' as const, items: [] })),
-    reference.get<ClassificationRow>(slug.value, 'classifications').catch(() => ({ kind: 'classifications' as const, items: [] })),
-    reference.get<LocationRow>(slug.value, 'locations').catch(() => ({ kind: 'locations' as const, items: [] })),
-    reference.get<FundRow>(slug.value, 'funds').catch(() => ({ kind: 'funds' as const, items: [] })),
+    ),
+    reference.get<TaxCodeRow>(slug.value, 'tax-codes'),
+    reference.get<PaymentTermRow>(slug.value, 'payment-terms'),
+    reference.get<ClassificationRow>(slug.value, 'classifications'),
+    reference.get<LocationRow>(slug.value, 'locations'),
   ])
-  customers.value = contactList.filter((contact) => contact.is_customer && contact.active)
-  employees.value = contactList.filter((contact) => contact.is_employee && contact.active)
+  customers.value = contactList.filter((contact) => contact.is_customer && (contact.active || !props.contacts))
+  employees.value = contactList.filter((contact) => contact.is_employee && (contact.active || !props.contacts))
   accounts.value = accountList
   catalogItems.value = itemList
     .map((item) => ({
@@ -337,11 +333,10 @@ async function loadDirectory(): Promise<void> {
       track_inventory: item.track_inventory,
     }))
   taxCodes.value = taxList.items.filter((code) =>
-    code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only'))
-  terms.value = termList.items.filter((term) => term.is_active)
-  classes.value = classList.items.filter((row) => row.is_active)
-  locations.value = locationList.items.filter((row) => row.is_active)
-  funds.value = fundList.items.filter((row) => row.is_active)
+    !props.lists || (code.is_active && (code.applies_to === '' || code.applies_to === 'both' || code.applies_to === 'sale_only')))
+  terms.value = termList.items.filter((term) => !props.lists || term.is_active)
+  classes.value = classList.items.filter((row) => !props.lists || row.is_active)
+  locations.value = locationList.items.filter((row) => !props.lists || row.is_active)
 }
 
 function salesOrderQuery(): Record<string, string> {
@@ -489,12 +484,28 @@ function populateForm(detail: SalesOrderDetail): void {
   formError.value = ''
 }
 
+function chooseCustomer(): void {
+  const selected = customers.value.find((row) => row.id === formCustomer.value)
+  if (selected?.default_terms_id) formTerms.value = selected.default_terms_id
+  const defaultTax = usableDefaultTaxCodeId(selected?.default_tax_code_id, taxCodes.value, 'sale_only')
+  if (!defaultTax) return
+  for (const line of formLines.value) {
+    if (!line.tax_code_id) line.tax_code_id = defaultTax
+  }
+}
+
+function onAccount(line: LineDraft): void {
+  if (line.tax_code_id) return
+  const account = accounts.value.find((row) => row.id === line.account_id)
+  line.tax_code_id = usableDefaultTaxCodeId(account?.default_tax_code_id, taxCodes.value, 'sale_only')
+}
+
 function onItem(line: LineDraft): void {
   const item = catalogItems.value.find((row) => row.id === line.item_id)
   if (!item) {
     return
   }
-  Object.assign(line, applyCatalogItem(line, item, centsToDecimalString))
+  Object.assign(line, applyCatalogItem(line, item, centsToDecimalString, taxCodes.value))
 }
 
 function addLine(): void {
@@ -600,6 +611,7 @@ function buildPayload(): SalesOrderWritePayload | null {
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   if (busy.value || lock.blocked.value) {
     return
   }
@@ -796,7 +808,7 @@ async function deleteOrder(): Promise<void> {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersCustomer') }}</span>
-              <select v-model="formCustomer" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-customer">
+              <select v-model="formCustomer" @change="chooseCustomer" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="sales-order-customer">
                 <option :value="null">{{ t('salesOrdersCustomerPlaceholder') }}</option>
                 <option v-for="customer in customers" :key="customer.id" :value="customer.id">{{ customer.display_name }}</option>
               </select>
@@ -875,7 +887,7 @@ async function deleteOrder(): Promise<void> {
                 </label>
                 <label class="block text-xs sm:col-span-2">
                   <span>{{ t('salesOrdersLineAccount') }}</span>
-                  <select v-model="line.account_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined">
+                  <select v-model="line.account_id" @change="onAccount(line)" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined">
                     <option :value="null">{{ t('salesOrdersLineChooseAccount') }}</option>
                     <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
@@ -926,13 +938,6 @@ async function deleteOrder(): Promise<void> {
                   <select v-model="line.location_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                </label>
-                <label class="block text-xs">
-                  <span>{{ t('documentLineFund') }}</span>
-                  <select v-model="line.fund_id" class="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in funds" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
                 <div class="flex items-end justify-between gap-2 text-xs sm:col-span-2">

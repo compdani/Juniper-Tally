@@ -205,6 +205,62 @@ func TestWebBillPaymentCreditSummaryRow(t *testing.T) {
 	}
 }
 
+func TestWebBillPaymentOptionsIncludeMoreThan500OpenBills(t *testing.T) {
+	p := newPagesEnv(t)
+	for i := range 501 {
+		p.saveRecord(ledger.CollectionBills, map[string]any{
+			"company": p.company.Id, "contact": p.vendorA.Id, "public_id": 10000 + i,
+			"bill_no": fmt.Sprintf("Bulk-%03d", i), "bill_date": "2026-05-01", "due_date": "2026-05-15",
+			"bill_type": "vendor", "status": "posted", "total_cents": 100,
+		})
+	}
+	res := p.doJSON(http.MethodGet, fmt.Sprintf("%s/bill-payments/options?role=vendor&contact_id=%d",
+		p.base, p.vendorA.GetInt64("public_id")), "", p.ownerTok, http.StatusOK)
+	var options struct {
+		OpenBills []struct {
+			ID int64 `json:"id"`
+		} `json:"open_bills"`
+		Credit *struct {
+			OpenBillsCents int64 `json:"open_bills_cents"`
+		} `json:"credit_summary"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &options); err != nil {
+		t.Fatal(err)
+	}
+	if len(options.OpenBills) != 501 || options.Credit == nil || options.Credit.OpenBillsCents != 50100 {
+		t.Fatalf("open bills = %d, credit summary = %+v", len(options.OpenBills), options.Credit)
+	}
+}
+
+func TestWebBillPaymentPayeeSearchCountsAllMatchingContacts(t *testing.T) {
+	p := newPagesEnv(t)
+	for i := range 1001 {
+		p.saveRecord(ledger.CollectionContacts, map[string]any{
+			"company": p.company.Id, "public_id": 10000 + i, "display_name": fmt.Sprintf("Shared vendor %04d", i),
+			"is_vendor": true, "is_active": true,
+		})
+	}
+	p.do(t, http.MethodPost, p.base+"/bill-payments", `{
+		"contact_id":11000,"payment_type":"vendor","payment_no":"PAY-SEARCH",
+		"payment_date":"2026-05-01","paid_from_account_id":7001,"amount_cents":10,"post":true
+	}`, p.ownerTok, http.StatusOK)
+	res := p.doJSON(http.MethodGet, p.base+"/bill-payments?q=Shared+vendor", "", p.ownerTok, http.StatusOK)
+	var page struct {
+		Items []struct {
+			PaymentNo string `json:"payment_no"`
+		} `json:"items"`
+		Meta struct {
+			Total int64 `json:"total"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Meta.Total != 1 || len(page.Items) != 1 || page.Items[0].PaymentNo != "PAY-SEARCH" {
+		t.Fatalf("payments matching common payee name = %+v", page)
+	}
+}
+
 func (p *pagesEnv) postEntry(t *testing.T, date string, debitAcc, creditAcc int64, cents ledger.Cents, memo string) (int64, map[int64]int64) {
 	t.Helper()
 	return p.bankRecTestEnv.postEntry(p.company, date, debitAcc, creditAcc, cents, memo)

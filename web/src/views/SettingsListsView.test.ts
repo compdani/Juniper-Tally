@@ -329,6 +329,8 @@ describe('SettingsListsView', () => {
     vi.stubGlobal('fetch', load)
     const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists?tab=items')
     expect(wrapper.find('[data-testid="new-item"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="new-item"]').trigger('click')
+    await flushPromises()
     const urls = load.mock.calls.map(([url]: unknown[]) => String(url))
     expect(urls.some((url) => url.endsWith('/settings/lists/items/account-options'))).toBe(true)
     expect(urls.some((url) => /companies\/acme\/accounts/.test(url))).toBe(false)
@@ -360,7 +362,7 @@ describe('SettingsListsView', () => {
     const base = fake.get.getMockImplementation()!
     fake.get.mockImplementation(async (slug, kind) => kind === 'asset-categories'
       ? { kind, items: [{ id: 6, record_id: 'ac-6', name: 'Vans', is_active: true }] as never } : base(slug, kind))
-    const load = vi.fn(async (url: string) => new Response(JSON.stringify({ items: String(url).endsWith('/settings/lists/asset-categories/account-options')
+    const load = vi.fn(async (url: string) => new Response(JSON.stringify({ items: String(url).endsWith('/settings/lists/asset-categories/account-options?editing_id=6')
       ? [{ id: 15, code: '1500', name: 'Vehicles', type: 'asset', subtype: 'fixed_asset', active: true }] : [] })))
     vi.stubGlobal('fetch', load)
     const locks = { acquire: vi.fn(async () => ({ acquired: true, token: 't', version: '1' })), heartbeat: vi.fn(async () => ({ status: 'held' })), release: vi.fn() }

@@ -1,21 +1,21 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
+import { formAccountOptions, type FormAccountOption, formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   formatCents,
   parseDecimalToCents,
   todayDateString,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import Notice from '@/components/Notice.vue'
-import { contactsApi, listAllContacts, type ContactsApi, type ContactRecord } from '@/contacts/api'
+import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import {
   PAY_FREQUENCIES,
   PayrollApiError,
@@ -42,7 +42,6 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? payrollApi
-const ledger = props.accounts ?? accountingApi
 const directory = props.contacts ?? contactsApi
 const { t } = useI18n()
 const route = useRoute()
@@ -151,20 +150,20 @@ function employeeName(contactId: number): string {
   return found ? contactLabel(found) : `#${contactId}`
 }
 
-function contactLabel(contact: ContactRecord): string {
-  return contact.display_name || contact.company_name || contact.email || `#${contact.id}`
+function contactLabel(contact: FormContactOption): string {
+  return contact.display_name || `#${contact.id}`
 }
 
 // --- shared loads -------------------------------------------------------
 
 const runs = ref<PayRunSummary[]>([])
 // Everyone keeps a name on existing runs; new lines offer only active employees.
-const directoryEmployees = ref<ContactRecord[]>([])
-const employees = ref<ContactRecord[]>([])
+const directoryEmployees = ref<FormContactOption[]>([])
+const employees = ref<FormContactOption[]>([])
 const employeeProfiles = ref<Map<number, { pay_type: string; default_hours_per_period: string }>>(new Map())
 const earningTypes = ref<PayRunEarningType[]>([])
 const schedules = ref<PayrollSchedule[]>([])
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const cheques = ref<PayrollChequeSummary[]>([])
 const run = ref<PayRunResult | null>(null)
 const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
@@ -176,10 +175,7 @@ const listPage = ref(
 const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
 
 async function loadEmployees(): Promise<void> {
-  if (employees.value.length) {
-    return
-  }
-  directoryEmployees.value = await listAllContacts(directory, slug.value, { role: 'employee' })
+  directoryEmployees.value = await (props.contacts ? listAllContacts(directory, slug.value, { role: 'employee' }) : formContactOptions(slug.value, 'pay-runs', route.params.id))
   employees.value = directoryEmployees.value.filter((employee) => employee.active !== false)
 }
 
@@ -204,10 +200,7 @@ async function loadEarningTypes(): Promise<void> {
 }
 
 async function loadAccounts(): Promise<void> {
-  if (accounts.value.length) {
-    return
-  }
-  accounts.value = await ledger.listAllAccounts(slug.value)
+  accounts.value = await (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'pay-runs', route.params.id))
 }
 
 async function loadSchedules(): Promise<void> {
@@ -620,17 +613,6 @@ const selectableAccounts = computed(() =>
   ),
 )
 const activeAccounts = computed(() => selectableAccounts.value.filter((account) => account.active))
-const expenseAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'expense'),
-)
-const liabilityAccounts = computed(() =>
-  activeAccounts.value.filter((account) => account.type === 'liability'),
-)
-const clearingAccounts = computed(() =>
-  activeAccounts.value.filter(
-    (account) => account.type === 'asset' || account.type === 'liability',
-  ),
-)
 const runBankAccounts = computed(() => selectableAccounts.value.filter((account) =>
   account.type === 'asset' && account.subtype === 'bank' && (account.active || account.id === bankAccountId.value),
 ))
@@ -638,15 +620,11 @@ const bankAccounts = computed(() =>
   activeAccounts.value.filter((account) => account.type === 'asset' && account.subtype === 'bank'),
 )
 
-function accountLabel(account: AccountSummary): string {
+function accountLabel(account: FormAccountOption): string {
   return `${account.code} — ${account.name}`
 }
 
 const postingOpen = ref(false)
-const postWages = ref<number | null>(null)
-const postEmployerTax = ref<number | null>(null)
-const postIncomeTax = ref<number | null>(null)
-const postClearing = ref<number | null>(null)
 const postError = ref('')
 
 watch(
@@ -659,10 +637,6 @@ watch(
 
 function openPosting(): void {
   postingOpen.value = true
-  postWages.value = expenseAccounts.value[0]?.id ?? null
-  postEmployerTax.value = expenseAccounts.value[1]?.id ?? expenseAccounts.value[0]?.id ?? null
-  postIncomeTax.value = null
-  postClearing.value = clearingAccounts.value[0]?.id ?? null
   postError.value = ''
 }
 
@@ -671,32 +645,13 @@ function closePosting(): void {
   postError.value = ''
 }
 
-function buildPostingAccounts(): PayRunPostingAccounts | null {
-  postError.value = ''
-  if (!postWages.value) {
-    postError.value = t('payrollRequiredWagesAccount')
-    return null
-  }
-  if (!postClearing.value) {
-    postError.value = t('payrollRequiredNetPayAccount')
-    return null
-  }
-  const payload: PayRunPostingAccounts = {
-    wages_expense_account_id: postWages.value,
-    net_pay_clearing_account_id: postClearing.value,
-  }
-  if (postEmployerTax.value) payload.employer_tax_expense_account_id = postEmployerTax.value
-  if (postIncomeTax.value) payload.income_tax_payable_account_id = postIncomeTax.value
-  return payload
-}
-
 async function submitPosting(): Promise<void> {
   if (!run.value) {
     return
   }
-  const payload = buildPostingAccounts()
-  if (!payload) {
-    return
+  const payload: PayRunPostingAccounts = {
+    wages_expense_account_id: 0,
+    net_pay_clearing_account_id: 0,
   }
   await perform(async () => {
     const result = await api.postPayRun(slug.value, run.value?.id ?? 0, payload)
@@ -997,7 +952,7 @@ async function recalculate(): Promise<void> {
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
                   {{ formatCents(cheque.amount_cents) }}
                 </td>
-                <td class="px-3 py-2">{{ cheque.status }}</td>
+                <td class="px-3 py-2">{{ documentStatusLabel(cheque.status) }}</td>
                 <td class="px-3 py-2">
                   <DocumentPrintButton
                     :company="slug"
@@ -1383,70 +1338,6 @@ async function recalculate(): Promise<void> {
         >
           <h2 class="text-lg font-semibold">{{ t('payrollPostHeading', { no: run.pay_run_no }) }}</h2>
           <Notice v-if="postError" kind="error" :message="postError" class="mt-3" />
-          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label class="text-sm font-medium" for="post-wages">{{ t('payrollWagesAccount') }}</label>
-              <select
-                id="post-wages"
-                v-model.number="postWages"
-                data-testid="post-wages"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
-                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-employer-tax">
-                {{ t('payrollEmployerTaxAccount') }}
-              </label>
-              <select
-                id="post-employer-tax"
-                v-model.number="postEmployerTax"
-                data-testid="post-employer-tax"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
-                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-income-tax">
-                {{ t('payrollIncomeTaxPayable') }}
-              </label>
-              <select
-                id="post-income-tax"
-                v-model.number="postIncomeTax"
-                data-testid="post-income-tax"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountNone') }}</option>
-                <option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="post-clearing">
-                {{ t('payrollNetPayClearing') }}
-              </label>
-              <select
-                id="post-clearing"
-                v-model.number="postClearing"
-                data-testid="post-clearing"
-                class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
-              >
-                <option :value="null">{{ t('payrollAccountPlaceholder') }}</option>
-                <option v-for="account in clearingAccounts" :key="account.id" :value="account.id">
-                  {{ accountLabel(account) }}
-                </option>
-              </select>
-            </div>
-          </div>
           <div class="mt-5 flex flex-wrap gap-2">
             <button
               type="submit"

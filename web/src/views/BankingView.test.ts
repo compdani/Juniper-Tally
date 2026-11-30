@@ -214,7 +214,7 @@ describe('BankingView', () => {
     expect(table).toContain('125.00')
     expect(wrapper.get('[data-testid="deposit-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="deposit-status-2"]').text()).toBe('Posted')
-    expect(wrapper.get('[data-testid="deposit-status-3"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="deposit-status-3"]').text()).toBe('Void')
     expect(wrapper.find('[data-testid="post-deposit-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="void-deposit-2"]').exists()).toBe(true)
   })

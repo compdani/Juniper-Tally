@@ -1092,6 +1092,24 @@ func (s *Service) deleteBankReconciliationInTx(
 		}
 	}
 
+	attachments, err := txApp.FindRecordsByFilter(access.CollectionAttachments,
+		"company = {:company} && attachable_type = {:kind} && attachable_id = {:id}", "", 0, 0,
+		dbx.Params{"company": tenant.Company.Id, "kind": BankReconciliationSourceKind, "id": publicID})
+	if err != nil {
+		return BankReconciliationDeleteResult{}, fmt.Errorf("load bank reconciliation attachments: %w", err)
+	}
+	for _, attachment := range attachments {
+		// PocketBase cleans up replaced file fields on commit. Clearing it in
+		// the deletion transaction schedules cleanup and leaves the blob intact on rollback.
+		attachment.Set("file", "")
+		if err := txApp.SaveNoValidate(attachment); err != nil {
+			return BankReconciliationDeleteResult{}, fmt.Errorf("unlink bank reconciliation attachment file: %w", err)
+		}
+		if err := txApp.Delete(attachment); err != nil {
+			return BankReconciliationDeleteResult{}, fmt.Errorf("delete bank reconciliation attachment: %w", err)
+		}
+	}
+
 	recID := rec.Id
 	if err := txApp.Delete(rec); err != nil {
 		return BankReconciliationDeleteResult{}, fmt.Errorf("delete bank reconciliation: %w", err)

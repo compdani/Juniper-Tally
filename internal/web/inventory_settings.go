@@ -30,6 +30,9 @@ func serveInventorySettings(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return err
 	}
+	if kind := e.Request.URL.Query().Get("picker"); kind != "" {
+		return respondFormOptions(e, tenant, "inventory-settings", kind)
+	}
 	return inventorySettingsResult(e, tenant.Company)
 }
 

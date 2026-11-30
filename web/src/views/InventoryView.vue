@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { formAccountOptions, formReferenceOptions } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useCompanyFeatures } from '@/companies/features'
 import { referenceListsApi, type ClassificationRow, type LocationRow, type ReferenceListsApi, type ListAccountOption } from '@/reference/api'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
@@ -47,7 +47,6 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? inventoryApi
-const ledger = props.accounts ?? accountingApi
 const taxApi = props.taxApi ?? payrollApi
 
 const { t } = useI18n()
@@ -59,7 +58,7 @@ const trackClasses = computed(() => companyFeatures.features.value.features_clas
 const trackLocations = computed(() => companyFeatures.features.value.features_locations === true)
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
-const reference = props.lists ?? referenceListsApi
+const reference = props.lists ?? formReferenceOptions('inventory')
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -68,6 +67,16 @@ type Tab = 'items' | 'adjustments' | 'valuation'
 const tab = ref<Tab>('items')
 
 const items = ref<ItemResult[]>([])
+const trackedItems = ref<ItemResult[]>([])
+const visibleItems = computed(() => props.catalogOnly ? items.value : trackedItems.value)
+const itemSearch = ref('')
+const lowStockOnly = ref(false)
+const itemPage = ref(1)
+const itemPages = ref(0)
+const totalValue = ref(0)
+const adjustmentSearch = ref('')
+const adjustmentPage = ref(1)
+const adjustmentPages = ref(0)
 const categories = ref<ItemCategoryResult[]>([])
 const adjustments = ref<StockAdjustmentResult[]>([])
 const accounts = ref<ListAccountOption[]>([])
@@ -246,10 +255,26 @@ const reconciled = computed(() => valuation.value?.difference_cents === 0)
 
 async function refreshItems(): Promise<void> {
   items.value = await api.listAllItems(slug.value)
+  if (!props.catalogOnly) await refreshTrackedItems(itemPage.value)
 }
 
-async function refreshAdjustments(): Promise<void> {
-  adjustments.value = await api.listAllStockAdjustments(slug.value)
+async function refreshTrackedItems(page: number): Promise<void> {
+  const { items, meta, total_value_cents } = await api.listItems(slug.value, {
+    page, q: itemSearch.value.trim(), low: lowStockOnly.value,
+  })
+  trackedItems.value = items
+  itemPage.value = meta?.page ?? page
+  itemPages.value = meta?.total_pages ?? 0
+  totalValue.value = total_value_cents ?? 0
+}
+
+async function refreshAdjustments(page = adjustmentPage.value): Promise<void> {
+  const { items, meta } = await api.listStockAdjustments(slug.value, {
+    page, q: adjustmentSearch.value.trim(),
+  })
+  adjustments.value = items
+  adjustmentPage.value = meta?.page ?? page
+  adjustmentPages.value = meta?.total_pages ?? 0
 }
 
 async function loadValuation(): Promise<void> {
@@ -275,17 +300,16 @@ async function loadInitial(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const [itemList, categoryList, adjustmentList, accountList] = await Promise.all([
+    const [itemList, categoryList, accountList] = await Promise.all([
       api.listAllItems(slug.value),
       api.listAllItemCategories(slug.value),
-      props.catalogOnly ? Promise.resolve([]) : api.listAllStockAdjustments(slug.value),
-      props.catalogOnly && !props.accounts
-        ? referenceListsApi.accountOptions(slug.value, 'items')
-        : ledger.listAllAccounts(slug.value).catch(() => []),
+      props.accounts?.listAllAccounts(slug.value) ?? (props.catalogOnly
+        ? Promise.resolve([])
+        : formAccountOptions(slug.value, 'inventory')),
+      ...(props.catalogOnly ? [] : [refreshTrackedItems(1), refreshAdjustments(1)]),
     ])
     items.value = itemList
     categories.value = categoryList
-    adjustments.value = adjustmentList
     accounts.value = accountList
   } catch (err) {
     loadError.value = describe(err)
@@ -306,6 +330,11 @@ function selectTab(next: Tab): void {
 }
 
 // --- Items & categories -------------------------------------------------
+
+function itemAccounts(options: ListAccountOption[], selected: number | null): ListAccountOption[] {
+  const saved = accounts.value.find((account) => account.id === selected)
+  return saved && !options.some((account) => account.id === saved.id) ? [...options, saved] : options
+}
 
 const itemFormOpen = ref(false)
 const editingItem = ref<ItemResult | null>(null)
@@ -368,6 +397,7 @@ async function openCreateItem(): Promise<void> {
   editingItem.value = null
   pendingItem.value = null
   resetItemForm()
+  if (!(await loadItemOptions())) return
   itemFormOpen.value = true
 }
 
@@ -390,6 +420,10 @@ async function openEditItem(item: ItemResult, leaseHeld = false): Promise<void> 
       await lock.release()
       return
     }
+  }
+  if (!(await loadItemOptions(item.id))) {
+    await lock.release()
+    return
   }
   editingItem.value = item
   resetItemForm()
@@ -574,6 +608,7 @@ const adjustmentReason = ref<StockAdjustmentReason>('recount')
 const adjustmentNotes = ref('')
 const adjustmentLines = ref<AdjustmentLineDraft[]>([newAdjustmentLine()])
 const adjustmentError = ref('')
+const adjustmentOptionsReady = ref(false)
 
 const postTarget = ref<StockAdjustmentResult | null>(null)
 const postOffsetAccount = ref<number | null>(null)
@@ -593,7 +628,10 @@ async function loadAdjustmentDimensions(companySlug: string): Promise<void> {
 function openAdjustmentForm(): void {
   classes.value = []
   locations.value = []
-  void loadAdjustmentDimensions(slug.value).catch((err) => { adjustmentError.value = describe(err) })
+  adjustmentOptionsReady.value = false
+  void loadAdjustmentDimensions(slug.value)
+    .then(() => { adjustmentOptionsReady.value = true })
+    .catch((err) => { adjustmentError.value = describe(err) })
   errorText.value = ''
   statusText.value = ''
   adjustmentDate.value = todayDateString()
@@ -626,6 +664,7 @@ function lineNeedsCost(line: AdjustmentLineDraft): boolean {
 }
 
 async function saveAdjustment(): Promise<void> {
+  if (!adjustmentOptionsReady.value) return
   adjustmentError.value = ''
   const date = adjustmentDate.value.trim()
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -737,25 +776,33 @@ watch(
   () => route.params.company,
   () => {
     tab.value = 'items'
+    itemSearch.value = ''
+    lowStockOnly.value = false
+    adjustmentSearch.value = ''
     closeItemForm()
     closeAdjustmentForm()
     closePost()
     void loadInitial()
-    if (props.catalogOnly) void loadTaxCodes()
   },
 )
 
 onMounted(() => {
   void loadInitial()
-  if (props.catalogOnly) void loadTaxCodes()
 })
 
-async function loadTaxCodes(): Promise<void> {
+async function loadItemOptions(editingID?: number): Promise<boolean> {
+  if (!props.catalogOnly) return true
   try {
-    const response = await taxApi.listTaxCodes(slug.value)
+    const [accountList, response] = await Promise.all([
+      props.accounts?.listAllAccounts(slug.value) ?? referenceListsApi.accountOptions(slug.value, 'items', editingID),
+      taxApi.listTaxCodes(slug.value),
+    ])
+    accounts.value = accountList
     taxCodes.value = response.items
-  } catch {
-    // Tax defaults stay optional when the code list cannot be loaded.
+    return true
+  } catch (err) {
+    errorText.value = describe(err)
+    return false
   }
 }
 </script>
@@ -988,7 +1035,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryAccountNone') }}</option>
-              <option v-for="account in incomeAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in itemAccounts(incomeAccounts, formIncomeAccount)" :key="account.id" :value="account.id">
                 {{ accountLabel(account) }}
               </option>
             </select>
@@ -1004,7 +1051,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryAccountNone') }}</option>
-              <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in itemAccounts(expenseAccounts, formExpenseAccount)" :key="account.id" :value="account.id">
                 {{ accountLabel(account) }}
               </option>
             </select>
@@ -1020,7 +1067,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryAccountNone') }}</option>
-              <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in itemAccounts(assetAccounts, formAssetAccount)" :key="account.id" :value="account.id">
                 {{ accountLabel(account) }}
               </option>
             </select>
@@ -1036,7 +1083,7 @@ async function loadTaxCodes(): Promise<void> {
               class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
             >
               <option :value="null">{{ t('inventoryAccountNone') }}</option>
-              <option v-for="account in cogsAccounts" :key="account.id" :value="account.id">
+              <option v-for="account in itemAccounts(cogsAccounts, formCogsAccount)" :key="account.id" :value="account.id">
                 {{ accountLabel(account) }}
               </option>
             </select>
@@ -1122,11 +1169,21 @@ async function loadTaxCodes(): Promise<void> {
         </ul>
       </section>
 
+      <form v-if="!catalogOnly" class="mt-6 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshTrackedItems(1))">
+        <input v-model="itemSearch" type="search" :aria-label="t('inventoryItemSearch')" :placeholder="t('inventoryItemSearch')" class="rounded-md border border-border bg-card px-3 py-2">
+        <button class="rounded-md border border-border px-3 py-2" :disabled="busy">{{ t('inventorySearch') }}</button>
+        <label class="flex items-center gap-2">
+          <input v-model="lowStockOnly" type="checkbox" :disabled="busy" @change="perform(() => refreshTrackedItems(1))">
+          {{ t('inventoryLowStockOnly') }}
+        </label>
+        <span class="ml-auto text-sm">{{ t('inventoryTotalValue') }} {{ formatCents(totalValue) }}</span>
+      </form>
+
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
 
       <template v-else>
         <p
-          v-if="!items.length"
+          v-if="!visibleItems.length"
           class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
           data-testid="items-empty"
         >
@@ -1143,20 +1200,24 @@ async function loadTaxCodes(): Promise<void> {
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColTracked') }}</th>
                 <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColQty') }}</th>
                 <th v-if="!catalogOnly" class="px-3 py-2 text-right font-medium">{{ t('inventoryColAvgCost') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('inventoryColPrice') }}</th>
+                <th v-if="!catalogOnly" class="px-3 py-2 text-right font-medium">{{ t('inventoryTotalValue') }}</th>
+                <th v-else class="px-3 py-2 text-right font-medium">{{ t('inventoryColPrice') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColActive') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('inventoryColActions') }}</th>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="item in items"
+                v-for="item in visibleItems"
                 :key="item.id"
                 class="border-t border-border align-top"
                 :data-testid="`item-row-${item.id}`"
               >
                 <td class="px-3 py-2 font-mono">{{ item.sku || '—' }}</td>
-                <td class="px-3 py-2 font-medium">{{ item.name }}</td>
+                <td class="px-3 py-2 font-medium">
+                  {{ item.name }}
+                  <span v-if="!catalogOnly && item.low_stock" class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{{ t('inventoryLow') }}</span>
+                </td>
                 <td class="px-3 py-2">{{ typeLabel(item.type) }}</td>
                 <td class="px-3 py-2">
                   {{ item.track_inventory ? t('inventoryTrackedYes') : t('inventoryTrackedNo') }}
@@ -1174,7 +1235,7 @@ async function loadTaxCodes(): Promise<void> {
                   {{ formatCents(item.avg_cost_cents) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ formatCents(item.default_price_cents) }}
+                  {{ formatCents(catalogOnly ? item.default_price_cents : item.value_cents ?? 0) }}
                 </td>
                 <td class="px-3 py-2">
                   <span
@@ -1203,6 +1264,11 @@ async function loadTaxCodes(): Promise<void> {
             </tbody>
           </table>
         </div>
+        <nav v-if="itemPages > 1" :aria-label="t('inventoryItemsHeading')" class="mt-4 flex items-center justify-end gap-3 text-sm">
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-50" :disabled="busy || itemPage <= 1" @click="perform(() => refreshTrackedItems(itemPage - 1))">{{ t('inventoryPreviousPage') }}</button>
+          <span>{{ itemPage }} / {{ itemPages }}</span>
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-50" :disabled="busy || itemPage >= itemPages" @click="perform(() => refreshTrackedItems(itemPage + 1))">{{ t('inventoryNextPage') }}</button>
+        </nav>
       </template>
     </section>
 
@@ -1431,6 +1497,11 @@ async function loadTaxCodes(): Promise<void> {
         </div>
       </form>
 
+      <form class="mt-6 flex items-center gap-3" @submit.prevent="perform(() => refreshAdjustments(1))">
+        <input v-model="adjustmentSearch" type="search" :aria-label="t('inventoryAdjustmentSearch')" :placeholder="t('inventoryAdjustmentSearch')" class="rounded-md border border-border bg-card px-3 py-2">
+        <button class="rounded-md border border-border px-3 py-2" :disabled="busy">{{ t('inventorySearch') }}</button>
+      </form>
+
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('inventoryLoading') }}</p>
 
       <template v-else>
@@ -1502,6 +1573,11 @@ async function loadTaxCodes(): Promise<void> {
             </tbody>
           </table>
         </div>
+        <nav v-if="adjustmentPages > 1" :aria-label="t('inventoryAdjustmentsHeading')" class="mt-4 flex items-center justify-end gap-3 text-sm">
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-50" :disabled="busy || adjustmentPage <= 1" @click="perform(() => refreshAdjustments(adjustmentPage - 1))">{{ t('inventoryPreviousPage') }}</button>
+          <span>{{ adjustmentPage }} / {{ adjustmentPages }}</span>
+          <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-50" :disabled="busy || adjustmentPage >= adjustmentPages" @click="perform(() => refreshAdjustments(adjustmentPage + 1))">{{ t('inventoryNextPage') }}</button>
+        </nav>
       </template>
     </section>
 

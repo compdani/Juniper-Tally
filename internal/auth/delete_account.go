@@ -77,7 +77,7 @@ func checkStaffDeletion(tx core.App, user *core.Record) error {
 	err := tx.DB().NewQuery(`
 		SELECT c.name
 		FROM company_members AS m JOIN companies AS c ON c.id = m.company
-		WHERE m.user = {:user} AND m.role = {:owner} AND m.active = 1 AND m.revoked_at = ''
+		WHERE m.user = {:user} AND m.role = {:owner} AND m.active = 1 AND m.revoked_at = '' AND c.deleted_at = ''
 		  AND NOT EXISTS (
 			SELECT 1 FROM company_members AS other JOIN users AS u ON u.id = other.user
 			WHERE other.company = m.company AND other.user != m.user

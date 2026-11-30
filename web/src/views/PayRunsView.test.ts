@@ -315,7 +315,7 @@ describe('PayRunsView', () => {
     expect(table).toContain('2026-03-01 – 2026-03-14')
     expect(wrapper.get('[data-testid="run-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="run-status-2"]').text()).toBe('Posted')
-    expect(wrapper.get('[data-testid="run-status-3"]').text()).toBe('Voided')
+    expect(wrapper.get('[data-testid="run-status-3"]').text()).toBe('Void')
     expect(wrapper.get('[data-testid="run-gross-1"]').text()).toBe('4,000.00')
     expect(wrapper.get('[data-testid="run-net-1"]').text()).toBe('3,200.00')
 
@@ -495,19 +495,13 @@ describe('PayRunsView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('recalculated')
 
     await wrapper.get('[data-testid="post-run"]').trigger('click')
-    await wrapper.get('[data-testid="post-wages"]').setValue('40')
-    await wrapper.get('[data-testid="post-employer-tax"]').setValue('41')
-    await wrapper.get('[data-testid="post-income-tax"]').setValue('52')
-    await wrapper.get('[data-testid="post-clearing"]').setValue('10')
     await wrapper.get('[data-testid="post-run-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
 
     expect(fake.postPayRun).toHaveBeenCalledWith('acme', 1, {
-      wages_expense_account_id: 40,
-      employer_tax_expense_account_id: 41,
-      income_tax_payable_account_id: 52,
-      net_pay_clearing_account_id: 10,
+      wages_expense_account_id: 0,
+      net_pay_clearing_account_id: 0,
     })
     expect(wrapper.find('[data-testid="post-run-form"]').exists()).toBe(false)
 

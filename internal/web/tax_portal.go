@@ -2,7 +2,6 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -204,7 +203,7 @@ func listTaxAgencies(e *core.RequestEvent, policy *access.Access) error {
 		ledger.CollectionTaxAgencies,
 		"company = {:company}",
 		"public_id",
-		200,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id},
 	)
@@ -237,7 +236,7 @@ func listTaxCodes(e *core.RequestEvent, policy *access.Access) error {
 		ledger.CollectionTaxCodes,
 		"company = {:company}",
 		"public_id",
-		200,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id},
 	)
@@ -276,17 +275,8 @@ func listTaxReturns(e *core.RequestEvent, policy *access.Access) error {
 		params["status"] = laravelListStatus(ledger.CollectionTaxReturns, status)
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
-		filter += " && (tax_return_no ~ {:search}"
+		filter += " && (tax_return_no ~ {:search} || (tax_agency.company = {:company} && tax_agency.name ~ {:search}))"
 		params["search"] = search
-		agencies, _ := e.App.FindRecordsByFilter(ledger.CollectionTaxAgencies,
-			"company = {:company} && name ~ {:search}", "public_id", 200, 0,
-			dbx.Params{"company": tenant.Company.Id, "search": search})
-		for i, agency := range agencies {
-			key := fmt.Sprintf("qagency%d", i)
-			filter += " || tax_agency = {:" + key + "}"
-			params[key] = agency.Id
-		}
-		filter += ")"
 	}
 	page := parseListPage(query)
 	sort := parseListSort(query, map[string]string{

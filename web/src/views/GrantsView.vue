@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentStatusLabel } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -337,7 +338,7 @@ onBeforeUnmount(() => void lock.release())
               <td class="px-4 py-2">{{ row.funder_name || '—' }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.award_amount_cents) }}</td>
               <td class="px-4 py-2 text-right font-mono">{{ formatCents(row.deferred_balance_cents) }}</td>
-              <td class="px-4 py-2">{{ row.status }}</td>
+              <td class="px-4 py-2">{{ documentStatusLabel(row.status) }}</td>
             </tr>
             <tr v-if="!loading && items.length === 0">
               <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('grantsEmpty') }}</td>
@@ -434,7 +435,7 @@ onBeforeUnmount(() => void lock.release())
     <section v-else-if="current" class="mt-6 max-w-3xl space-y-4" data-testid="grant-show">
       <div class="flex flex-wrap items-center gap-3">
         <h2 class="text-xl font-semibold">{{ current.grant_no }}</h2>
-        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="grant-status">{{ current.status }}</span>
+        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="grant-status">{{ documentStatusLabel(current.status) }}</span>
         <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('grantsRestricted') }}</span>
       </div>
       <p class="text-sm text-muted-foreground">{{ current.name }} · {{ current.funder_name || t('grantsNoFunder') }}</p>

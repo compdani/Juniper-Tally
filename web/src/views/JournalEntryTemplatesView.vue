@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { formReferenceOptions } from '@/reference/api'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
@@ -9,7 +10,6 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import {
-  referenceListsApi,
   type ClassificationRow,
   type FundRow,
   type LocationRow,
@@ -35,7 +35,7 @@ const props = defineProps<{
 }>()
 const api = props.api ?? journalTemplatesApi
 const accountsApi = props.accountsApi ?? accountingApi
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('journal')
 const lock = useServerEditLock({
   locks: props.locks ?? editLocks,
   onError: (err) => {
@@ -170,32 +170,16 @@ function changeTemplatePage(page: number): void {
 
 async function loadAccounts(): Promise<void> {
   if (accounts.value.length) return
-  try {
-    accounts.value = await accountsApi.listAllAccounts(slug.value)
-  } catch {
-    // The editor still renders; the account picker stays empty.
-  }
+  accounts.value = await accountsApi.listAllAccounts(slug.value)
 }
 
 async function loadDimensions(): Promise<void> {
-  try {
-    const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await references.get<LocationRow>(slug.value, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await references.get<FundRow>(slug.value, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
+  const classes = await references.get<ClassificationRow>(slug.value, 'classifications')
+  classOptions.value = classes.items.filter((row) => row.is_active)
+  const locations = await references.get<LocationRow>(slug.value, 'locations')
+  locationOptions.value = locations.items.filter((row) => row.is_active)
+  const funds = await references.get<FundRow>(slug.value, 'funds')
+  fundOptions.value = funds.items.filter((row) => row.is_active)
 }
 
 async function loadDetail(id: number): Promise<void> {
@@ -256,6 +240,7 @@ function removeLine(index: number): void {
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   errorText.value = ''
   statusText.value = ''
   if (!form.name.trim()) {
@@ -331,6 +316,17 @@ async function createDraft(template: JournalTemplateSummary): Promise<void> {
 async function syncFromRoute(): Promise<void> {
   errorText.value = ''
   statusText.value = ''
+  if (mode.value !== 'list') {
+    loading.value = true
+    loadError.value = ''
+    try {
+      await Promise.all([loadAccounts(), loadDimensions()])
+    } catch (err) {
+      loadError.value = describe(err)
+      loading.value = false
+      return
+    }
+  }
   if (mode.value === 'create') {
     await lock.release()
     resetForm()
@@ -354,17 +350,14 @@ async function syncFromRoute(): Promise<void> {
 }
 
 watch(
-  [() => route.name, () => route.params.id],
+  [() => route.name, () => route.params.company, () => route.params.id],
   () => {
     void syncFromRoute()
   },
   { immediate: true },
 )
 
-onMounted(async () => {
-  await loadAccounts()
-  void loadDimensions()
-})
+
 </script>
 
 <template>

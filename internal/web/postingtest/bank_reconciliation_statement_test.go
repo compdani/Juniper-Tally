@@ -3,6 +3,7 @@ package postingtest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
 )
 
@@ -206,6 +209,57 @@ func TestBankReconciliationStatementMetadataAndAtomicAttach(t *testing.T) {
 			t.Fatalf("cross-company begin status = %d body=%s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestBankReconciliationCancelAndUndoPurgeAttachments(t *testing.T) {
+	for _, action := range []string{"cancel", "undo"} {
+		t.Run(action, func(t *testing.T) {
+			env := newBankRecTestEnv(t)
+			env.insertAccount(env.company, 9101, "1000", "Operating Chequing", "asset", "bank", "debit", "")
+			base := web.APIPrefix + "/companies/juniper-co/bank-reconciliations"
+			start := bankRecMultipart(t, env, base, env.ownerTok,
+				`{"account_id":9101,"statement_date":"2026-01-31","ending_balance_cents":0}`,
+				"statement.pdf", []byte("%PDF-1.7\nstatement\n"))
+			if start.Code != http.StatusCreated {
+				t.Fatalf("begin = %d: %s", start.Code, start.Body)
+			}
+			session := decodeJSON[ledger.BankReconciliationResult](t, start.Body.Bytes())
+			assertFileExists(t, env, session.ID)
+			record, err := env.app.FindFirstRecordByFilter("attachments",
+				"company = {:company} && attachable_type = 'bank_reconciliation' && attachable_id = {:id}",
+				dbx.Params{"company": env.company.Id, "id": session.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := fmt.Sprintf("%s/%d/actions/", base, session.ID)
+			if action == "undo" {
+				env.doJSON(http.MethodPost, path+"complete", "", env.ownerTok, http.StatusOK)
+			}
+			failDelete := true
+			env.app.OnRecordDeleteExecute(ledger.CollectionBankReconciliations).BindFunc(func(e *core.RecordEvent) error {
+				if failDelete {
+					return errors.New("test rollback")
+				}
+				return e.Next()
+			})
+			env.doJSON(http.MethodPost, path+action, "", env.ownerTok, http.StatusInternalServerError)
+			assertBankRecAttachmentCount(t, env, session.ID, 1)
+			assertFileExists(t, env, session.ID)
+
+			failDelete = false
+			env.doJSON(http.MethodPost, path+action, "", env.ownerTok, http.StatusOK)
+			assertBankRecAttachmentCount(t, env, session.ID, 0)
+			fsys, err := env.app.NewFilesystem()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fsys.Close()
+			if reader, err := fsys.GetReader(record.BaseFilesPath() + "/" + record.GetString("file")); err == nil {
+				reader.Close()
+				t.Fatal("attachment file survived the reconciliation deletion")
+			}
+		})
+	}
 }
 
 func jsonUnmarshal(data []byte, out any) error {

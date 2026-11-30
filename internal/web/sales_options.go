@@ -216,7 +216,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 
 	customers, err := app.FindRecordsByFilter(ledger.CollectionContacts,
 		"company = {:company} && deleted_at = '' && is_customer = true && is_active = true",
-		"display_name", 1000, 0, dbx.Params{"company": tenant.Company.Id})
+		"display_name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -232,7 +232,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 
 	accounts, err := app.FindRecordsByFilter(ledger.CollectionAccounts,
-		"company = {:company} && deleted_at = ''", "code", 1000, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && deleted_at = ''", "code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -253,7 +253,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 
 	items, err := app.FindRecordsByFilter(ledger.CollectionItems,
-		"company = {:company} && deleted_at = ''", "name", 1000, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && deleted_at = ''", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -274,7 +274,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 
 	taxes, err := app.FindRecordsByFilter("tax_codes",
 		"company = {:company} && is_active = true && (applies_to = '' || applies_to = 'both' || applies_to = 'sale_only')",
-		"code", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -295,7 +295,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 
 	terms, err := app.FindRecordsByFilter("payment_terms",
-		"company = {:company} && is_active = true", "days", 200, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && is_active = true", "days", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -307,7 +307,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 
 	reps, err := app.FindRecordsByFilter(ledger.CollectionContacts,
 		"company = {:company} && deleted_at = '' && is_employee = true && is_active = true",
-		"display_name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+		"display_name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -316,7 +316,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 	}
 
 	methods, err := app.FindRecordsByFilter("payment_methods",
-		"company = {:company} && is_active = true", "name", 200, 0, dbx.Params{"company": tenant.Company.Id})
+		"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 	if err != nil {
 		return options, err
 	}
@@ -333,7 +333,7 @@ func loadSalesOptions(app core.App, tenant *access.AuthorizedTenant, screen stri
 		{ledger.CollectionFunds, &options.Funds},
 	} {
 		records, err := app.FindRecordsByFilter(list.collection,
-			"company = {:company} && is_active = true", "name", 500, 0, dbx.Params{"company": tenant.Company.Id})
+			"company = {:company} && is_active = true", "name", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return options, err
 		}

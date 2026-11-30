@@ -478,7 +478,7 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 		CollectionBillPaymentApplications,
 		"company = {:company} && bill_payment = {:pay}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "pay": rec.Id},
 	)

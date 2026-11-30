@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { FormAccountOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { accountingApi, type AccountSummary, type AccountingApi } from '@/accounting/api'
+import { type AccountingApi } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import {
@@ -18,13 +19,14 @@ const props = defineProps<{
   accountsApi?: Pick<AccountingApi, 'listAllAccounts'>
 }>()
 const api = props.api ?? reportSectionsApi
-const accountsApi = props.accountsApi ?? accountingApi
 const route = useRoute()
 const company = computed(() => String(route.params.company ?? ''))
 
 const sections = ref<StatementSection[]>([])
-const accounts = ref<AccountSummary[]>([])
+type ReportAccountOption = Omit<FormAccountOption, 'active'>
+const accounts = ref<ReportAccountOption[]>([])
 const loading = ref(true)
+const optionsLoaded = ref(false)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
@@ -77,7 +79,7 @@ const anchorOrder: Record<StatementKind, string[]> = {
   'cash-flow': ['operating', 'investing', 'financing'],
 }
 
-function defaultActivity(account: AccountSummary): string {
+function defaultActivity(account: ReportAccountOption): string {
   if (account.subtype === 'bank' || account.type === 'income' || account.type === 'expense') return ''
   if (account.subtype === 'fixed_asset' || account.subtype === 'other_asset') return 'investing'
   if ([
@@ -89,7 +91,7 @@ function defaultActivity(account: AccountSummary): string {
   return ''
 }
 
-function anchorFor(account: AccountSummary): string {
+function anchorFor(account: ReportAccountOption): string {
   if (props.statement === 'income-statement') {
     if (account.type === 'income') return 'income'
     if (account.subtype === 'cost_of_goods_sold') return 'cogs'
@@ -120,7 +122,7 @@ function sectionsFor(anchor: string): StatementSection[] {
   return sections.value.filter((section) => section.group_key === anchor)
 }
 
-function accountsFor(anchor: string): AccountSummary[] {
+function accountsFor(anchor: string): ReportAccountOption[] {
   return statementAccounts.value.filter((account) => anchorFor(account) === anchor)
 }
 
@@ -132,15 +134,15 @@ function assignedIds(): Set<number> {
   return ids
 }
 
-function unassignedFor(anchor: string): AccountSummary[] {
+function unassignedFor(anchor: string): ReportAccountOption[] {
   const assigned = assignedIds()
   return accountsFor(anchor).filter((account) => !assigned.has(account.id))
 }
 
-function accountOfSection(section: StatementSection): AccountSummary[] {
+function accountOfSection(section: StatementSection): ReportAccountOption[] {
   return section.accounts
     .map((id) => accounts.value.find((account) => account.id === id))
-    .filter((account): account is AccountSummary => Boolean(account))
+    .filter((account): account is ReportAccountOption => Boolean(account))
 }
 
 function createSection(anchor: string): void {
@@ -225,7 +227,7 @@ function canMove(section: StatementSection, direction: -1 | 1): boolean {
   return position + direction >= 0 && position + direction < siblings.length
 }
 
-function moveAccount(account: AccountSummary, target: string): void {
+function moveAccount(account: ReportAccountOption, target: string): void {
   for (const section of sections.value) {
     section.accounts = section.accounts.filter((id) => id !== account.id)
   }
@@ -240,11 +242,12 @@ function sectionKey(section: StatementSection): string {
   return `${section.group_key}:${section.name}`
 }
 
-function targetValue(account: AccountSummary, section: StatementSection): string {
+function targetValue(account: ReportAccountOption, section: StatementSection): string {
   return section.accounts.includes(account.id) ? section.name : ''
 }
 
 async function save(): Promise<void> {
+  if (loading.value || !optionsLoaded.value) return
   busy.value = true
   error.value = ''
   status.value = ''
@@ -259,7 +262,7 @@ async function save(): Promise<void> {
   }
 }
 
-async function moveActivity(account: AccountSummary, activity: string): Promise<void> {
+async function moveActivity(account: ReportAccountOption, activity: string): Promise<void> {
   if (activity === '' || activity === account.cash_flow_activity) return
   busy.value = true
   error.value = ''
@@ -284,15 +287,17 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
   if (!slug) return
+  optionsLoaded.value = false
   loading.value = true
   error.value = ''
   try {
     const [accountRows, sectionRows] = await Promise.all([
-      accountsApi.listAllAccounts(slug),
+      props.accountsApi?.listAllAccounts(slug) ?? reportSectionsApi.accounts!(slug, props.statement, request.signal).then((rows) => rows.items),
       api.get(slug, props.statement, request.signal),
     ])
     if (request.signal.aborted) return
     accounts.value = accountRows
+    optionsLoaded.value = true
     sections.value = sectionRows.items
   } catch (err) {
     if (!request.signal.aborted) error.value = sectionsMessage(err)

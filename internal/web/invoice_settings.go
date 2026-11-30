@@ -9,6 +9,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/editlock"
 )
@@ -32,6 +33,18 @@ func RegisterInvoiceSettingsRoutes(r *router.Router[*core.RequestEvent], policy 
 		settings, err := service.GetInvoiceSettings(e.Request.Context(), actor, e.Request.PathValue("slug"))
 		if err != nil {
 			return invoiceSettingsError(e, err)
+		}
+		return e.JSON(http.StatusOK, settings)
+	})
+	// Laravel's customer pages read these choices themselves.
+	r.GET(companyCollectionPath+"/{slug}/customer-document-settings", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionCustomers)
+		if err != nil {
+			return err
+		}
+		settings, err := companies.SalesDocumentSettings(e.App, tenant.Company)
+		if err != nil {
+			return e.InternalServerError("Couldn't load the document settings.", err)
 		}
 		return e.JSON(http.StatusOK, settings)
 	})

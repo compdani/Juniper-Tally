@@ -520,7 +520,7 @@ func postDraftBillInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 		CollectionBillLines,
 		"company = {:company} && bill = {:bill}",
 		"line_order,public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "bill": bill.Id},
 	)
@@ -1158,7 +1158,7 @@ func postBillPaymentInTx(
 		CollectionBillPaymentApplications,
 		"company = {:company} && bill_payment = {:pay}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": tenant.Company.Id, "pay": rec.Id},
 	)
@@ -1574,7 +1574,7 @@ func (s *Service) voidBillPayment(ctx context.Context, actor *access.Principal, 
 			CollectionBillPaymentApplications,
 			"company = {:company} && bill_payment = {:pay}",
 			"public_id",
-			1000,
+			0,
 			0,
 			dbx.Params{"company": tenant.Company.Id, "pay": rec.Id},
 		)
@@ -1861,7 +1861,7 @@ func loadBillPaymentResultInTx(txApp core.App, companyID string, rec *core.Recor
 		CollectionBillPaymentApplications,
 		"company = {:company} && bill_payment = {:pay}",
 		"public_id",
-		1000,
+		0,
 		0,
 		dbx.Params{"company": companyID, "pay": rec.Id},
 	)

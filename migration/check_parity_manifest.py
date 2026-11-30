@@ -146,6 +146,12 @@ def check_entry(
         report.error(ctx, "release_blocking must be a boolean")
 
     target = effective.get("target")
+    if isinstance(target, str) and target.startswith(("go:", "web:")):
+        scheme, location = target.split(":", 1)
+        path = location.split("#", 1)[0]
+        base = root / "web" if scheme == "web" else root
+        if not path_exists(base, path):
+            report.error(ctx, f"target path does not exist: {target}")
     replacement = effective.get("replacement")
     if disposition == "retire":
         if not non_empty(replacement):

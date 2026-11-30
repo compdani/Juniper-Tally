@@ -1,14 +1,13 @@
 <script setup lang="ts">
+import { formAccountOptions, type FormAccountOption, formReferenceOptions } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  accountingApi,
   centsToDecimalString,
   formatCents,
   parseDecimalToCents,
   type AccountingApi,
-  type AccountSummary,
 } from '@/accounting/api'
 import {
   BudgetsApiError,
@@ -24,7 +23,6 @@ import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
-  referenceListsApi,
   type ClassificationRow,
   type LocationRow,
   type ReferenceListsApi,
@@ -38,8 +36,7 @@ const props = defineProps<{
 }>()
 
 const api = props.api ?? budgetsApi
-const accountList = props.accounts ?? accountingApi
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('budgets')
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -75,7 +72,7 @@ function blankRow(accountId: number | null = null, months: string[] = blankMonth
 const budgets = ref<BudgetRecord[]>([])
 const budgetOptions = ref<BudgetOptions | null>(null)
 const current = ref<BudgetRecord | null>(null)
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const classes = ref<ClassificationRow[]>([])
 const locations = ref<LocationRow[]>([])
 const loading = ref(true)
@@ -183,7 +180,7 @@ async function load(): Promise<void> {
     const [list, options, accountRows, classList, locationList] = await Promise.all([
       api.list(slug.value),
       api.options(slug.value),
-      accountList.listAllAccounts(slug.value),
+      (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'budgets')),
       references.get<ClassificationRow>(slug.value, 'classifications'),
       references.get<LocationRow>(slug.value, 'locations'),
     ])
@@ -252,6 +249,7 @@ async function applySeed(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+  if (loading.value || loadError.value) return
   formError.value = ''
   const name = form.value.name.trim()
   if (!name) {

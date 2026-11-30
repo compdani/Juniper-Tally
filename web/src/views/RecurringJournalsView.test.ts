@@ -191,6 +191,7 @@ async function mountAt(path: string, fake: ReturnType<typeof makeFake>) {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(RecurringJournalsView, {
     props: {
+      references: { get: async (_slug, kind) => ({ kind, items: [] }) },
       api: fake.api,
       locks: fakeLocks(),
       accountsApi: {

@@ -1606,3 +1606,7 @@ The check is `migration/lane-notes/parity-check-4.md`; the fixes and review corr
 ### Lists and the deposit picker (2026-11-29)
 
 The fixes and review corrections are in `migration/lane-notes/parity-fixes-lists.md`. Auth change, approved by the owner: the item, item-category and asset-category editors need Lists, as in Laravel, instead of Inventory or Accounting. Lists also gains both CSV imports and account pickers without balances. Customers and Vendors gain the active-item picker, and Banking gains the undeposited-receipt export. A member with Lists alone does not see the average cost.
+
+### Closing audit and fixes (2026-11-30)
+
+Four closing audits (`migration/lane-notes/closing-audit-A.md` to `-D.md`) rechecked all 84 findings of parity checks 1 to 7 and found none open. They found pages that loaded shared data through another section's route, and smaller differences; the fixes are in `migration/lane-notes/closing-fixes-pickers.md` and `closing-fixes-forms.md`. Auth change, approved by the owner on 2026-11-30: each form's options are served under its own section, without balances; Banking can look up one chosen payee's billing address and account number for a check; `/reference-lists` reads need Lists; controls Laravel's forms do not have are removed. A sole owner of a deleted company can delete their account, as in Laravel. Every company page is tested with the real router and only its own section.

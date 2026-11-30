@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formReferenceOptions } from '@/reference/api'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -38,9 +39,7 @@ import {
 } from '@/expenses/draft'
 import { taxLabelWithRate } from '@/expenses/tax'
 import {
-  referenceListsApi,
   type ClassificationRow,
-  type FundRow,
   type LocationRow,
   type ReferenceListsApi,
 } from '@/reference/api'
@@ -50,10 +49,9 @@ const PAGE_SIZE = 25
 const props = defineProps<{ api?: ExpensesApi; locks?: ExpenseEditLocks; references?: Pick<ReferenceListsApi, 'get'> }>()
 const api = props.api ?? expensesApi
 const locks = props.locks ?? expenseEditLocks
-const references = props.references ?? referenceListsApi
+const references = props.references ?? formReferenceOptions('expenses')
 const classOptions = ref<ClassificationRow[]>([])
 const locationOptions = ref<LocationRow[]>([])
-const fundOptions = ref<FundRow[]>([])
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -627,24 +625,10 @@ async function resumeExpenseLock(): Promise<void> {
 }
 
 async function loadDimensions(company: string): Promise<void> {
-  try {
-    const classes = await references.get<ClassificationRow>(company, 'classifications')
-    classOptions.value = classes.items.filter((row) => row.is_active)
-  } catch {
-    classOptions.value = []
-  }
-  try {
-    const locations = await references.get<LocationRow>(company, 'locations')
-    locationOptions.value = locations.items.filter((row) => row.is_active)
-  } catch {
-    locationOptions.value = []
-  }
-  try {
-    const funds = await references.get<FundRow>(company, 'funds')
-    fundOptions.value = funds.items.filter((row) => row.is_active)
-  } catch {
-    fundOptions.value = []
-  }
+  const classes = await references.get<ClassificationRow>(company, 'classifications')
+  classOptions.value = classes.items.filter((row) => row.is_active)
+  const locations = await references.get<LocationRow>(company, 'locations')
+  locationOptions.value = locations.items.filter((row) => row.is_active)
 }
 
 async function load(): Promise<void> {
@@ -664,8 +648,8 @@ async function load(): Promise<void> {
   pendingVoid.value = false
   attempts = new Map()
   const requestSlug = slug.value
-  void loadDimensions(requestSlug)
   try {
+    await loadDimensions(requestSlug)
     if (mode.value !== 'edit') {
       await releaseHeldLock()
     }
@@ -838,6 +822,7 @@ function choosePendingExpenseAttachments(event: Event): void {
 }
 
 async function saveDraft(): Promise<void> {
+  if (loading.value || loadError.value) return
   if (editLocked.value) {
     return
   }
@@ -866,6 +851,7 @@ async function saveDraft(): Promise<void> {
 }
 
 async function submitPost(confirmWarnings = false): Promise<void> {
+  if (loading.value || loadError.value) return
   if (editLocked.value) {
     return
   }
@@ -1400,10 +1386,6 @@ onBeforeUnmount(() => {
                   <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
-                  <select v-model.number="line.fundId" class="w-full min-w-32 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineFund')" data-testid="line-fund">
-                    <option :value="null">{{ t('documentLineNone') }}</option>
-                    <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </div>
               </td>

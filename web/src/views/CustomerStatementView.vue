@@ -271,7 +271,7 @@ watch([type, dates, slug, contactId], (_, __, onCleanup) => {
 
 watch(slug, () => {
   void invoiceSettingsApi
-    .get(slug.value)
+    .forDocuments(slug.value)
     .then((settings) => {
       if (settings.statement_columns) {
         statementColumns.value = {

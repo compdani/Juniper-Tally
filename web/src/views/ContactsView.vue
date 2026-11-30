@@ -26,9 +26,12 @@ import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import PortalStaffPanel from '@/portal/PortalStaffPanel.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
-import { accountingApi, centsToDecimalString, formatCents, parseDecimalToCents, type AccountSummary, type AccountingApi } from '@/accounting/api'
+import { accountingApi, centsToDecimalString, formatCents, parseDecimalToCents, type AccountingApi } from '@/accounting/api'
 import {
+  formAccountOptions,
+  formReferenceOptions,
   referenceListsApi,
+  type FormAccountOption,
   type PaymentMethodRow,
   type PaymentTermRow,
   type ReferenceListsApi,
@@ -47,7 +50,6 @@ const props = defineProps<{
 
 const api = props.api ?? contactsApi
 const currencyApi = props.currencyApi ?? currencySettingsApi
-const referenceApi = props.referenceApi ?? referenceListsApi
 const accountsApi = props.accountsApi ?? accountingApi
 const { t } = useI18n()
 const route = useRoute()
@@ -200,17 +202,20 @@ function blankForm(): ContactFormState {
 }
 
 const currencySettings = ref<CompanyCurrencySettings | null>(null)
+const pickerCurrencies = ref<{ code: string; label: string }[]>([])
+const pickerRole = computed(() => props.initialRole || roleFilter.value)
+const pickerError = ref('')
 const paymentTerms = ref<PaymentTermRow[]>([])
 const taxCodes = ref<TaxCodeRow[]>([])
 const paymentMethods = ref<PaymentMethodRow[]>([])
-const accounts = ref<AccountSummary[]>([])
+const accounts = ref<FormAccountOption[]>([])
 const defaultExpenseAccounts = computed(() =>
   accounts.value.filter((account) => account.active && account.type === 'expense'),
 )
 const currencyOptions = computed(() => {
   const settings = currencySettings.value
   if (!settings) {
-    return [] as { code: string; label: string }[]
+    return pickerCurrencies.value
   }
   const rows = [{ code: settings.home_currency.code, label: settings.home_currency.label }]
   for (const currency of settings.currencies) {
@@ -404,10 +409,11 @@ function replaceContact(saved: ContactRecord): void {
 
 async function openCreate(): Promise<void> {
   await lock.release()
+  if (!(await loadReferenceData())) return
   editing.value = null
   pendingContact.value = null
   Object.assign(form, blankForm())
-  form.currencyCode = currencySettings.value?.home_currency.code ?? ''
+  form.currencyCode = currencyOptions.value[0]?.code ?? ''
   form.openingBalanceDate = new Date().toISOString().slice(0, 10)
   formError.value = ''
   errorText.value = ''
@@ -425,6 +431,10 @@ async function openEdit(contact: ContactRecord, leaseHeld = false): Promise<void
     }
   }
   pendingContact.value = null
+  if (!(await loadReferenceData())) {
+    await lock.release()
+    return
+  }
   editing.value = contact
   Object.assign(form, {
     displayName: contact.display_name,
@@ -460,7 +470,7 @@ async function openEdit(contact: ContactRecord, leaseHeld = false): Promise<void
     shippingCountry: contact.shipping_country,
     notes: contact.notes,
     active: contact.active,
-    currencyCode: contact.currency_code || currencySettings.value?.home_currency.code || '',
+    currencyCode: contact.currency_code || currencyOptions.value[0]?.code || '',
     defaultTermsId: contact.default_terms_id ?? 0,
     defaultTaxCodeId: contact.default_tax_code_id ?? 0,
     preferredPaymentMethodId: contact.preferred_payment_method_id ?? 0,
@@ -688,38 +698,40 @@ watch([() => route.params.company, () => route.params.contact], () => {
 
 onMounted(() => {
   void load()
-  void loadCurrencies()
-  void loadReferenceData()
   const newName = route.query.new
   if (props.initialRole && typeof newName === 'string' && newName.trim()) {
     void openCreate().then(() => { form.displayName = newName.trim().slice(0, 255) })
   }
 })
 
-async function loadReferenceData(): Promise<void> {
+async function loadReferenceData(): Promise<boolean> {
   const companySlug = slug.value
-  await Promise.allSettled([
-    referenceApi.get<PaymentTermRow>(companySlug, 'payment-terms').then((response) => {
-      paymentTerms.value = response.items.filter((row) => row.is_active)
-    }),
-    referenceApi.get<TaxCodeRow>(companySlug, 'tax-codes').then((response) => {
-      taxCodes.value = response.items.filter((row) => row.is_active)
-    }),
-    referenceApi.get<PaymentMethodRow>(companySlug, 'payment-methods').then((response) => {
-      paymentMethods.value = response.items.filter((row) => row.is_active)
-    }),
-    accountsApi.listAllAccounts(companySlug).then((rows) => {
-      accounts.value = rows
-    }),
-  ])
-}
-
-async function loadCurrencies(): Promise<void> {
+  const purpose = pickerRole.value === 'vendor' ? 'vendors' : pickerRole.value === 'customer' ? 'customers' : null
+  pickerError.value = ''
+  if (!purpose && !props.referenceApi) {
+    if (props.currencyApi) currencySettings.value = await currencyApi.getSettings(companySlug)
+    return true
+  }
+  const reference = props.referenceApi ?? formReferenceOptions(purpose!)
   try {
-    currencySettings.value = await currencyApi.getSettings(slug.value)
-  } catch {
-    // The currency picker stays hidden when settings are unavailable; contact
-    // create still defaults to the server-side home currency.
+    const [terms, codes, methods, accountRows, currencies] = await Promise.all([
+      reference.get<PaymentTermRow>(companySlug, 'payment-terms'),
+      reference.get<TaxCodeRow>(companySlug, 'tax-codes'),
+      purpose !== 'vendors' || props.referenceApi ? reference.get<PaymentMethodRow>(companySlug, 'payment-methods') : undefined,
+      props.accountsApi ? accountsApi.listAllAccounts(companySlug) :
+        purpose === 'vendors' ? formAccountOptions(companySlug, purpose) : Promise.resolve([]),
+      props.currencyApi || !purpose ? undefined : referenceListsApi.formOptions<{ code: string }>(companySlug, purpose, 'currencies'),
+    ])
+    paymentTerms.value = terms.items.filter((row) => row.is_active)
+    taxCodes.value = codes.items.filter((row) => row.is_active)
+    paymentMethods.value = (methods?.items ?? []).filter((row) => row.is_active)
+    accounts.value = accountRows
+    pickerCurrencies.value = (currencies?.items ?? []).map(({ code }) => ({ code, label: code }))
+    if (props.currencyApi) currencySettings.value = await currencyApi.getSettings(companySlug)
+    return true
+  } catch (err) {
+    pickerError.value = describe(err)
+    return false
   }
 }
 </script>
@@ -744,7 +756,8 @@ async function loadCurrencies(): Promise<void> {
     </div>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
+      <Notice v-if="pickerError" kind="error" :message="pickerError" />
+    <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
@@ -1140,7 +1153,7 @@ async function loadCurrencies(): Promise<void> {
         </fieldset>
       </div>
 
-      <div class="mt-5 grid gap-4 sm:grid-cols-2">
+      <div v-if="pickerRole === 'customer' || pickerRole === 'vendor'" class="mt-5 grid gap-4 sm:grid-cols-2">
         <div>
           <label class="text-sm font-medium" for="contact-default-terms">{{ t('contactsDefaultTerms') }}</label>
           <select
@@ -1167,7 +1180,7 @@ async function loadCurrencies(): Promise<void> {
             </option>
           </select>
         </div>
-        <div v-if="form.isCustomer">
+        <div v-if="pickerRole === 'customer'">
           <label class="text-sm font-medium" for="contact-default-method">{{ t('contactsDefaultPaymentMethod') }}</label>
           <select
             id="contact-default-method"

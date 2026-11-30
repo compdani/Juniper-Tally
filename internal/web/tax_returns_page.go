@@ -26,7 +26,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			return err
 		}
 		agencies, err := e.App.FindRecordsByFilter(ledger.CollectionTaxAgencies,
-			"company = {:company} && is_active = true", "name", 200, 0,
+			"company = {:company} && is_active = true", "name", 0, 0,
 			dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load tax agencies.", err)
@@ -36,18 +36,18 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			agencyItems = append(agencyItems, map[string]any{
 				"id":                 agency.GetInt64("public_id"),
 				"name":               agency.GetString("name"),
-				"payable_account_id": lookupPublicID(e.App, ledger.CollectionAccounts, agency.GetString("liability_account")),
+				"payable_account_id": relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, agency.GetString("liability_account")),
 			})
 		}
 		accounts, err := e.App.FindRecordsByFilter(ledger.CollectionAccounts,
 			"company = {:company} && deleted_at = '' && is_active = true && subtype != 'accounts_receivable' && subtype != 'accounts_payable'",
-			"code", 1000, 0, dbx.Params{"company": tenant.Company.Id})
+			"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load accounts.", err)
 		}
 		payableIDs := map[int64]bool{}
 		for _, agency := range agencies {
-			if id := lookupPublicID(e.App, ledger.CollectionAccounts, agency.GetString("liability_account")); id > 0 {
+			if id := relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, agency.GetString("liability_account")); id > 0 {
 				payableIDs[id] = true
 			}
 		}
@@ -75,7 +75,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 			}
 			for _, agency := range agencies {
 				if agency.GetInt64("public_id") == agencyPublicID {
-					selectedPayableID = lookupPublicID(e.App, ledger.CollectionAccounts, agency.GetString("liability_account"))
+					selectedPayableID = relationPublicIDForCompany(e.App, tenant.Company.Id, ledger.CollectionAccounts, agency.GetString("liability_account"))
 					break
 				}
 			}
@@ -107,7 +107,7 @@ func registerTaxReturnPageRoutes(r *router.Router[*core.RequestEvent], policy *a
 		}
 		bankAccounts, err := e.App.FindRecordsByFilter(ledger.CollectionAccounts,
 			"company = {:company} && deleted_at = '' && is_active = true && subtype = 'bank'",
-			"code", 200, 0, dbx.Params{"company": tenant.Company.Id})
+			"code", 0, 0, dbx.Params{"company": tenant.Company.Id})
 		if err != nil {
 			return e.InternalServerError("Couldn't load bank accounts.", err)
 		}
@@ -584,7 +584,7 @@ func filingInputFromRecord(app core.App, record *core.Record) ledger.FilingInput
 
 func taxReturnPayments(app core.App, companyID, returnRecordID string) ([]ledger.TaxPayment, error) {
 	records, err := app.FindRecordsByFilter(ledger.CollectionTaxReturnPayments,
-		"company = {:company} && tax_return = {:parent}", "-payment_date,-public_id", 200, 0,
+		"company = {:company} && tax_return = {:parent}", "-payment_date,-public_id", 0, 0,
 		dbx.Params{"company": companyID, "parent": returnRecordID})
 	if err != nil {
 		return nil, err

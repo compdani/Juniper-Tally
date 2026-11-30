@@ -61,8 +61,12 @@ func TestListsSectionCatalogWritesAndPickerReads(t *testing.T) {
 	fresh := ledgerRecord(t, e.app, ledger.CollectionItems, created.ID)
 	updatedItem = fmt.Sprintf(`{"name":"Updated service","type":"service","active":true,"expected_updated":%q}`, fresh.GetString("updated"))
 	e.do(http.MethodGet, base+"/items", "", e.customersTok, http.StatusForbidden)
-	for _, token := range []string{e.customersTok, e.vendorsTok} {
-		picker := e.do(http.MethodGet, base+"/reference-lists/items", "", token, http.StatusOK)
+	for path, token := range map[string]string{
+		"/form-options/estimates/items":       e.customersTok,
+		"/form-options/purchase-orders/items": e.vendorsTok,
+	} {
+		e.do(http.MethodGet, base+"/reference-lists/items", "", token, http.StatusForbidden)
+		picker := e.do(http.MethodGet, base+path, "", token, http.StatusOK)
 		if !strings.Contains(picker.Body.String(), "Catalog service") || strings.Contains(picker.Body.String(), "qty_on_hand") {
 			t.Fatalf("item picker response %s", picker.Body)
 		}
