@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
@@ -483,5 +484,82 @@ func TestCompanyCreationWizardOrganizationAndModules(t *testing.T) {
 	settings = env.doJSON(t, http.MethodGet, "/api/lineledger/companies/quiet-co/settings", "", http.StatusOK)
 	if settings["contribution_method"] != "" {
 		t.Fatalf("profit company contribution method = %#v", settings["contribution_method"])
+	}
+}
+
+func TestCompanyModuleSaveBackfillsAccountsAndPreservesDefaults(t *testing.T) {
+	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
+	create := func(name string) map[string]any {
+		return env.doJSON(t, http.MethodPost, "/api/lineledger/companies",
+			fmt.Sprintf(`{"name":%q,"region":"WA","start_mode":"fresh","chart_mode":"minimal","features_inventory":false}`, name), http.StatusCreated)
+	}
+	target, foreign := create("Module Backfill"), create("Unchanged Books")
+	companyID, slug := target["id"].(string), target["slug"].(string)
+	foreignID := foreign["id"].(string)
+	settingsPath := "/api/lineledger/companies/" + slug + "/settings"
+	seed := func(company, code, name, kind, subtype string, publicID int, active bool) *core.Record {
+		return saveJournalRouteRecord(t, env.app, "accounts", map[string]any{
+			"company": company, "public_id": publicID, "code": code, "name": name,
+			"type": kind, "subtype": subtype, "normal_balance": "credit", "is_active": active,
+		})
+	}
+	occupied := seed(companyID, "4900", "Unrelated revenue", "income", "income", 89101, true)
+	existingGrant := seed(companyID, "7000", "Prior grants", "income", "income", 89102, false)
+	cogs := seed(companyID, "5000", "Renamed inactive cost account", "expense", "cost_of_goods_sold", 89103, false)
+	override := seed(companyID, "5005", "Custom cost account", "expense", "cost_of_goods_sold", 89104, true)
+	seed(foreignID, "1400", "Inventory Asset", "asset", "inventory", 89105, true)
+	seed(foreignID, "4901", "Donations & Contributions", "income", "income", 89106, true)
+	company, err := env.app.FindRecordById("companies", companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company.Set("default_cogs_account", override.Id)
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+
+	save := func(updated string) map[string]any {
+		return env.doJSON(t, http.MethodPut, settingsPath,
+			fmt.Sprintf(`{"features_inventory":true,"features_fundraising":true,"expected_updated":%q}`, updated), http.StatusOK)
+	}
+	auditCount := func(companyID string) int64 {
+		t.Helper()
+		count, err := env.app.CountRecords("ll_audit_rows", dbx.HashExp{"company": companyID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	ownBefore, foreignBefore := auditCount(companyID), auditCount(foreignID)
+	result := save(company.GetString("updated"))
+	account := func(code string) *core.Record {
+		t.Helper()
+		rec, err := env.app.FindFirstRecordByFilter("accounts", "company = {:c} && code = {:code}", dbx.Params{"c": companyID, "code": code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	company, _ = env.app.FindRecordById("companies", companyID)
+	if inv := account("1400"); inv.GetString("subtype") != "inventory" || company.GetString("default_inventory_asset_account") != inv.Id {
+		t.Fatal("inventory account or default missing")
+	}
+	if account("5000").Id != cogs.Id || company.GetString("default_cogs_account") != override.Id {
+		t.Fatal("renamed inventory code or saved override changed")
+	}
+	if account("4900").Id != occupied.Id || account("4901").GetString("name") != "Donations & Contributions" ||
+		account("7000").Id != existingGrant.Id || account("2500").GetString("name") != "Deferred / Restricted Grants" {
+		t.Fatal("fundraising backfill failed to preserve existing accounts and allocate a free code")
+	}
+	if grants, err := env.app.CountRecords("accounts", dbx.HashExp{"company": companyID, "name": "Grant Revenue"}); err != nil || grants != 0 {
+		t.Fatalf("inactive grant match should suppress a duplicate: %d, %v", grants, err)
+	}
+	if got := auditCount(companyID) - ownBefore; got != 4 {
+		t.Fatalf("backfilled audit rows = %d, want three accounts and the inventory default", got)
+	}
+	save(result["updated"].(string))
+	if auditCount(companyID) != ownBefore+4 || auditCount(foreignID) != foreignBefore {
+		t.Fatal("a repeated save or another company's audit trail changed")
 	}
 }

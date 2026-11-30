@@ -94,6 +94,7 @@ The executable calls `ValidateSchema(app)` before serving. Every non-system coll
 | `companies` | base | `locked` | All `nil` (base row kept locked to protect future sensitive/integration fields and block `expand=company` leaks) | Disabled |
 | `company_members` | base | `locked` | All `nil` | Disabled |
 | `site_settings` | base | `locked` | All `nil` | Disabled |
+| `ll_staff_auth_limits` | base | `locked` | All `nil` | Disabled |
 | `ll_auth_challenge_reservations` | base | `locked` | All `nil` | Disabled |
 | `portal_contact_links` | base | `locked` | All `nil` | Disabled |
 | `company_invitations` | base | `locked` | All `nil` | Disabled |

@@ -35,12 +35,15 @@ const cogsAccount = ref(0)
 
 const assetAccounts = computed(() =>
   [...accounts.value]
-    .filter((row) => row.id === assetAccount.value || (row.active && row.subtype === 'inventory'))
+    .filter((row) => row.id === settings.value?.default_inventory_asset_account_id ||
+      row.id === assetAccount.value || (row.active && row.subtype === 'inventory'))
     .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
 )
 const cogsAccounts = computed(() =>
   [...accounts.value]
-    .filter((row) => row.id === cogsAccount.value || (row.active && (row.subtype === 'cost_of_goods_sold' || row.subtype === 'expense')))
+    .filter((row) => row.id === settings.value?.default_cogs_account_id ||
+      row.id === cogsAccount.value ||
+      (row.active && (row.subtype === 'cost_of_goods_sold' || row.subtype === 'expense')))
     .sort((a, b) => a.code.localeCompare(b.code) || a.id - b.id),
 )
 
@@ -107,7 +110,7 @@ onMounted(load)
           :disabled="!settings.can_change_costing_method"
         >
           <option value="weighted_average">{{ t('inventoryCostingWeightedAverage') }}</option>
-          <option value="fifo">{{ t('inventoryCostingFifo') }}</option>
+          <option value="fifo">{{ t('inventoryCostingFIFO') }}</option>
         </select>
         <p v-if="!settings.can_change_costing_method" class="mt-1 text-xs text-amber-700">
           {{ t('inventoryCostingLocked') }}

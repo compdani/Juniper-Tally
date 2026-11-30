@@ -171,6 +171,9 @@ func TestTurnstileGatesInvitationRegistration(t *testing.T) {
 		return errors.New("bad token")
 	}}
 	env := newTestEnv(t, auth.Options{Turnstile: policy})
+	if err := auth.SetRegistrationsEnabled(env.app, true); err != nil {
+		t.Fatal(err)
+	}
 	path := "/api/lineledger/invitations/sometoken/register"
 	expectStatus(t, env.do(http.MethodPost, path, map[string]any{"name": "A"}, ""), http.StatusBadRequest, "no token")
 	expectStatus(t, env.do(http.MethodPost, path, map[string]any{"name": "A", "turnstileToken": "x"}, ""), http.StatusBadRequest, "bad token")

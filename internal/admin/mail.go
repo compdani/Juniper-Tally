@@ -5,6 +5,7 @@ import (
 	"net/mail"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
@@ -48,8 +49,9 @@ func (s *Service) mailSettings() mailSettingsResponse {
 func (s *Service) mailConfigured() bool { return s.mailSettings().Configured }
 
 func validAddress(value string) bool {
-	parsed, err := mail.ParseAddress(strings.TrimSpace(value))
-	return err == nil && parsed.Address != ""
+	value = strings.TrimSpace(value)
+	parsed, err := mail.ParseAddress(value)
+	return err == nil && parsed.Address == value && utf8.RuneCountInString(value) <= 255
 }
 
 func (s *Service) handleGetMail(e *core.RequestEvent) error {
@@ -84,7 +86,9 @@ func (s *Service) handleSaveMail(e *core.RequestEvent) error {
 	port := 0
 	switch value := body.Port.(type) {
 	case float64:
-		port = int(value)
+		if value >= 1 && value <= 65535 && value == float64(int(value)) {
+			port = int(value)
+		}
 	case string:
 		port, _ = strconv.Atoi(strings.TrimSpace(value))
 	default:
@@ -101,8 +105,8 @@ func (s *Service) handleSaveMail(e *core.RequestEvent) error {
 	if !ok || hasControl(username) {
 		fields["username"] = []string{"The username may not contain control characters."}
 	}
-	if strings.ContainsAny(body.Password, "\r\n") {
-		fields["password"] = []string{"The password may not contain line breaks."}
+	if utf8.RuneCountInString(body.Password) > 255 || strings.ContainsAny(body.Password, "\r\n") {
+		fields["password"] = []string{"Use at most 255 characters and no line breaks."}
 	}
 	fromName, ok := textField(body.FromName, 255, true)
 	if !ok || hasControl(fromName) {

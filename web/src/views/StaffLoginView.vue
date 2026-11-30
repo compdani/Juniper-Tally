@@ -25,6 +25,7 @@ const client = clientFor('staff')
 const step = ref<'password' | 'otp'>('password')
 const email = ref('')
 const password = ref('')
+const verificationRequestToken = ref('')
 const code = ref('')
 const pending = ref(false)
 const failure = ref<AuthFailure | null>(null)
@@ -39,6 +40,8 @@ let timer = 0
 const notice = computed(() => (route.query.notice === 'unavailable' ? t('forbidden') : ''))
 const errorText = computed(() => (failure.value ? t(failureMessageKey(failure.value.code)) : ''))
 const remaining = computed(() => (challenge.value ? formatRemaining(challenge.value.expiresAt - now.value) : ''))
+
+watch(email, () => { verificationRequestToken.value = '' })
 
 watch(step, async (value) => {
   if (value !== 'otp') {
@@ -73,6 +76,7 @@ function restore(): void {
 
 async function onPassword(): Promise<void> {
   failure.value = null
+  verificationRequestToken.value = ''
   info.value = ''
   pending.value = true
   const result = await startStaffSignIn(client, email.value, password.value, Date.now(), turnstileToken.value)
@@ -80,6 +84,13 @@ async function onPassword(): Promise<void> {
   turnstile.value?.reset()
   if (!result.ok) {
     failure.value = result.failure
+    if (result.failure.verificationRequestToken) {
+      verificationRequestToken.value = result.failure.verificationRequestToken
+      password.value = ''
+      info.value = t('verificationRequired')
+      failure.value = null
+      return
+    }
     if (result.challenge?.mfaId) {
       password.value = ''
       challenge.value = result.challenge
@@ -147,7 +158,7 @@ async function onVerification(): Promise<void> {
   failure.value = null
   info.value = ''
   pending.value = true
-  const result = await requestStaffVerification(client, email.value)
+  const result = await requestStaffVerification(client, email.value, verificationRequestToken.value)
   pending.value = false
   if (!result.ok) {
     failure.value = result.failure
@@ -233,7 +244,7 @@ onBeforeUnmount(stopTimer)
       <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending" data-test="staff-login-submit">
         {{ pending ? t('working') : t('signIn') }}
       </button>
-      <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" :disabled="pending || !email" @click="onVerification">
+      <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" v-if="verificationRequestToken" :disabled="pending || !email" @click="onVerification">
         {{ t('sendVerification') }}
       </button>
       <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/register" data-test="staff-register-link">

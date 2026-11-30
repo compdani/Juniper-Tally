@@ -136,6 +136,29 @@ function createSection(anchor: string): void {
   status.value = 'Section added. Save to keep it.'
 }
 
+function renameSection(section: CombinedSection, input: HTMLInputElement): void {
+  const name = input.value.trim()
+  if (!name || sectionsFor(section.bucket).some((other) => other !== section && other.name === name)) {
+    error.value = 'Enter a unique section name.'
+    input.value = section.name
+    return
+  }
+  error.value = ''
+  section.name = name
+  status.value = 'Section renamed. Save to keep it.'
+}
+
+function moveSection(section: CombinedSection, offset: number): void {
+  const peers = sectionsFor(section.bucket)
+  const other = peers[peers.indexOf(section) + offset]
+  if (!other) return
+  const from = sections.value.indexOf(section)
+  const to = sections.value.indexOf(other)
+  sections.value.splice(from, 1)
+  sections.value.splice(to, 0, section)
+  status.value = 'Section order changed. Save to keep it.'
+}
+
 function removeSection(index: number): void {
   sections.value.splice(index, 1)
   status.value = 'Section removed; its lines are unassigned until you save.'
@@ -168,7 +191,7 @@ async function saveSections(): Promise<void> {
 }
 
 async function moveActivity(index: number, activity: string): Promise<void> {
-  if (!group.value || activity === '') return
+  if (!group.value) return
   busy.value = true
   error.value = ''
   status.value = ''
@@ -179,7 +202,9 @@ async function moveActivity(index: number, activity: string): Promise<void> {
     const storedSections = (group.value.settings as { sections?: Record<string, CombinedSection[]> }).sections ?? {}
     const cleaned: Record<string, CombinedSection[]> = {}
     for (const [key, list] of Object.entries(storedSections)) {
-      cleaned[key] = list.map((section) => ({ ...section, lines: section.lines.filter((line) => line !== index) }))
+      cleaned[key] = key === 'cash-flow'
+        ? list.map((section) => ({ ...section, lines: section.lines.filter((line) => line !== index) }))
+        : list
     }
     const response = await api.update(groupId.value, {
       name: group.value.name,
@@ -260,12 +285,27 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
           </form>
         </div>
 
-        <div v-for="section in sectionsFor(anchor)" :key="section.name" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`combined-section-${anchor}-${section.name}`">
+        <div v-for="(section, position) in sectionsFor(anchor)" :key="section.name" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`combined-section-${anchor}-${section.name}`">
           <div class="flex items-center justify-between">
-            <span class="font-medium">{{ section.name }}</span>
-            <button v-if="canEdit" type="button" class="text-sm text-destructive hover:underline" :data-testid="`combined-remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
-              Remove
-            </button>
+            <input
+              v-if="canEdit"
+              :value="section.name"
+              aria-label="Section name"
+              maxlength="255"
+              class="rounded-md border border-border bg-background px-2 py-1 font-medium"
+              :data-testid="`combined-section-name-${section.name}`"
+              @change="renameSection(section, $event.target as HTMLInputElement)"
+            />
+            <span v-else class="font-medium">{{ section.name }}</span>
+            <div v-if="canEdit" class="flex gap-3 text-sm">
+              <button type="button" class="underline disabled:opacity-50" :disabled="position === 0"
+                :data-testid="`combined-move-up-${section.name}`" @click="moveSection(section, -1)">Move up</button>
+              <button type="button" class="underline disabled:opacity-50" :disabled="position === sectionsFor(anchor).length - 1"
+                @click="moveSection(section, 1)">Move down</button>
+              <button type="button" class="text-destructive hover:underline" :data-testid="`combined-remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
+                Remove
+              </button>
+            </div>
           </div>
           <p v-if="sectionLines(section).length === 0" class="mt-1 text-sm text-muted-foreground">No lines yet; move one below.</p>
           <ul v-else class="mt-2 divide-y divide-border">

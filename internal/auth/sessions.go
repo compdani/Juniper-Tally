@@ -303,8 +303,20 @@ func StaffSessionRevocationGuard(e *core.RequestEvent) error {
 
 func registerStaffSessionHooks(app core.App) {
 	app.OnRecordAuthRequest(CollectionUsers).BindFunc(func(e *core.RecordAuthRequestEvent) error {
-		if e.Record == nil || strings.TrimSpace(e.Token) == "" || e.AuthMethod == core.MFAMethodPassword {
+		switch e.AuthMethod {
+		case core.MFAMethodPassword:
+			if !e.Collection.MFA.Enabled || e.Collection.MFA.Rule != "" {
+				return e.ForbiddenError("Staff sign-in requires both factors.", nil)
+			}
 			return e.Next()
+		case core.MFAMethodOTP:
+			// The OTP request hook already verified the password-first
+			// challenge and reserved both factors for single use.
+		default:
+			return e.ForbiddenError("Staff sign-in requires both factors.", nil)
+		}
+		if e.Record == nil || strings.TrimSpace(e.Token) == "" {
+			return e.ForbiddenError("Staff sign-in requires both factors.", nil)
 		}
 		token, err := NewStaffSessionToken(e.Record)
 		if err != nil {

@@ -326,6 +326,12 @@ func Manifest() []CollectionPolicy {
 			Rationale:                  "Platform configuration, registration gate, kill switches, and data version remain strictly locked.",
 		},
 		{
+			Name:      auth.CollectionStaffAuthLimits,
+			Kind:      core.CollectionTypeBase,
+			Mode:      AccessLocked,
+			Rationale: "Server-only expiring staff authentication limits.",
+		},
+		{
 			Name:                       auth.CollectionChallengeReservations,
 			Kind:                       core.CollectionTypeBase,
 			Mode:                       AccessLocked,

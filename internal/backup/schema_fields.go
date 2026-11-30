@@ -110,6 +110,7 @@ var tableFields = map[string]string{
 }
 
 var excludedTables = map[string]string{
+	"ll_staff_auth_limits":        "Expiring staff authentication budgets are installation-local.",
 	"users":                       "Staff identities, site privileges and authentication credentials are installation-local.",
 	"ll_backup_operations":        "Backup and restore requests, private file capabilities, and status are installation-local.",
 	"report_groups":               "Combined reports contain links to other companies.",

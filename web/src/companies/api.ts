@@ -298,6 +298,7 @@ export interface CompanyApi {
   switchCompany(slug: string, from?: string): Promise<SwitchResult>
   deleteCompany(slug: string, name: string): Promise<void>
   getSettings(slug: string): Promise<CompanySettings>
+  restartOnboarding(slug: string, version: string, lease?: SaveLease): Promise<{ updated: string }>
   updateSettings(
     slug: string,
     payload: UpdateCompanySettingsPayload,
@@ -410,6 +411,13 @@ export function createCompanyApi(options: CompanyApiOptions = {}): CompanyApi {
     },
     getSettings(slug) {
       return request<CompanySettings>(settingsPath(slug))
+    },
+    restartOnboarding(slug, version, lease) {
+      return request<{ updated: string }>(`${settingsPath(slug)}/restart-onboarding`, {
+        method: 'POST',
+        headers: lease ? { 'X-Edit-Lock-Token': lease.token, 'X-Edit-Lock-Version': lease.version } : {},
+        body: { expected_updated: version } as unknown as BodyInit,
+      })
     },
     updateSettings(slug, payload, lease) {
       const headers: Record<string, string> = {}

@@ -50,8 +50,6 @@ function apply(next: NavigationSettings): void {
 
 function toggleGroup(key: string, on: boolean): void {
   visible[key] = on
-  const group = settings.value?.groups.find((candidate) => candidate.key === key)
-  for (const item of group?.items ?? []) visible[item.key] = on
 }
 
 function hiddenKeys(): string[] {
@@ -65,7 +63,7 @@ async function save(): Promise<void> {
   error.value = ''
   saved.value = ''
   try {
-    apply(await api.saveNavigation(hiddenKeys()))
+    apply(await api.saveNavigation(hiddenKeys(), false, settings.value?.company?.id))
     saved.value = t('settingsSidebarSaved')
   } catch (err) {
     error.value = err instanceof SettingsApiError && Object.keys(err.fields).length
@@ -81,7 +79,7 @@ async function reset(): Promise<void> {
   error.value = ''
   saved.value = ''
   try {
-    apply(await api.saveNavigation([], true))
+    apply(await api.saveNavigation([], true, settings.value?.company?.id))
     saved.value = t('settingsSidebarReset')
   } catch {
     error.value = t('settingsSaveFailed')

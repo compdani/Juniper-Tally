@@ -112,6 +112,9 @@ func TestAdminMailRejectsAnInvalidConfiguration(t *testing.T) {
 	env := newEnv(t)
 	env.expect(http.MethodPut, "/api/lineledger/admin/mail",
 		`{"host":"","port":70000,"from_address":"not-an-address","from_name":""}`, env.adminTk, http.StatusUnprocessableEntity)
+	env.expect(http.MethodPut, "/api/lineledger/admin/mail",
+		`{"host":"smtp.example.test","port":587.25,"from_address":"Sender <staff@example.test>","from_name":"Sender"}`,
+		env.adminTk, http.StatusUnprocessableEntity)
 	if env.app.Settings().SMTP.Enabled {
 		t.Fatal("invalid mail settings were saved")
 	}

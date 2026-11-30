@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,8 +9,8 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -20,7 +18,8 @@ import (
 
 const (
 	quickBooksWizardBasePath = APIPrefix + "/companies/{slug}/import-from-quickbooks"
-	quickBooksMaxStageBytes  = 50 << 20
+	quickBooksMaxStageBytes  = 100 << 20
+	quickBooksStageBodyLimit = quickBooksMaxStageBytes + (1 << 16)
 )
 
 // RegisterQuickBooksWizard mounts the QuickBooks onboarding run lifecycle and
@@ -167,7 +166,7 @@ func RegisterQuickBooksWizard(r *router.Router[*core.RequestEvent], policy *acce
 			return err
 		}
 		return handleQuickBooksStageUpload(e, tenant, service)
-	})
+	}).Bind(apis.BodyLimit(quickBooksStageBodyLimit))
 
 	r.GET(quickBooksWizardBasePath+"/uploads", func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
@@ -213,57 +212,25 @@ func RegisterQuickBooksWizard(r *router.Router[*core.RequestEvent], policy *acce
 }
 
 func handleQuickBooksStageUpload(e *core.RequestEvent, tenant *access.AuthorizedTenant, service *ledger.Service) error {
-	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, quickBooksMaxStageBytes+(1<<16))
 	if err := e.Request.ParseMultipartForm(8 << 20); err != nil {
-		return e.BadRequestError("Upload a QuickBooks file of up to 50 MB.", nil)
+		return e.BadRequestError("Upload a QuickBooks file of up to 100 MiB.", nil)
 	}
+	defer e.Request.MultipartForm.RemoveAll()
 	step := strings.TrimSpace(e.Request.FormValue("step"))
 	if step == "" || len(step) > 64 {
 		return e.BadRequestError("Specify a valid migration step for the upload.", nil)
 	}
-	file, header, err := e.Request.FormFile("file")
-	if err != nil {
-		return e.BadRequestError("Upload a QuickBooks file in the 'file' field.", nil)
-	}
-	defer file.Close()
-
-	data, err := io.ReadAll(io.LimitReader(file, quickBooksMaxStageBytes+1))
-	if err != nil {
-		return e.BadRequestError("Could not read uploaded file.", nil)
-	}
-	if int64(len(data)) > quickBooksMaxStageBytes {
-		return e.BadRequestError("Uploaded file exceeds the 50 MB limit.", nil)
+	headers := e.Request.MultipartForm.File["file"]
+	if len(headers) != 1 || headers[0].Size == 0 || headers[0].Size > quickBooksMaxStageBytes {
+		return e.BadRequestError("Upload one nonempty QuickBooks file of up to 100 MiB in the 'file' field.", nil)
 	}
 
 	run, err := service.StartOrResumeQuickBooksMigration(e.Request.Context(), tenant.Principal, tenant.Company.Id, "", "")
 	if err != nil {
 		return quickBooksWizardError(e, err)
 	}
-
-	sum := sha256.Sum256(data)
-	fingerprint := hex.EncodeToString(sum[:])
-
-	pbFile, err := filesystem.NewFileFromBytes(data, header.Filename)
+	rec, err := stageQuickBooksFile(e.App, tenant, run.ID, step, headers[0])
 	if err != nil {
-		return e.BadRequestError("Invalid upload filename or contents.", nil)
-	}
-
-	col, err := e.App.FindCollectionByNameOrId(ledger.CollectionQuickBooksUploads)
-	if err != nil {
-		return e.InternalServerError("Failed to load upload collection.", err)
-	}
-	rec := core.NewRecord(col)
-	rec.Set("company", tenant.Company.Id)
-	rec.Set("run", run.ID)
-	rec.Set("step", step)
-	rec.Set("filename", header.Filename)
-	rec.Set("sha256", fingerprint)
-	rec.Set("size_bytes", int64(len(data)))
-	rec.Set("file", pbFile)
-	if tenant.Principal.Kind == access.ActorStaff {
-		rec.Set("uploaded_by", tenant.Principal.ActorID)
-	}
-	if err := e.App.Save(rec); err != nil {
 		return e.InternalServerError("Failed to persist staged upload.", err)
 	}
 	return e.JSON(http.StatusCreated, quickBooksUploadProjection(rec))

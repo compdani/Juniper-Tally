@@ -83,6 +83,22 @@ describe('CombinedSectionsView', () => {
     expect(wrapper.text()).toContain('Section mapping saved.')
   })
 
+  it('renames and reorders sections without moving their assigned lines', async () => {
+    const fake = makeFake([
+      { name: 'Revenue', bucket: 'income', lines: [0] },
+      { name: 'Other', bucket: 'income', lines: [1] },
+    ])
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="combined-section-name-Other"]').setValue('Consulting')
+    await wrapper.get('[data-testid="combined-move-up-Consulting"]').trigger('click')
+    await wrapper.get('[data-testid="combined-sections-save"]').trigger('click')
+    await flushPromises()
+    expect(fake.saveSections).toHaveBeenCalledWith('g1', 'income-statement', [
+      { name: 'Consulting', bucket: 'income', lines: [1] },
+      { name: 'Revenue', bucket: 'income', lines: [0] },
+    ])
+  })
+
   it('removes a section and leaves its lines unassigned', async () => {
     const fake = makeFake([{ name: 'Revenue', bucket: 'income', lines: [0] }])
     const { wrapper } = await mountView(fake)

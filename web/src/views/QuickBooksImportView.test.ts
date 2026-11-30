@@ -477,6 +477,15 @@ describe('QuickBooksImportView', () => {
     expect(fake.getRun().step_results.customers?.committed_at).toBe('2026-01-01T00:00:00Z')
   })
 
+  it('can skip the optional chart import and keep the seeded accounts', async () => {
+    const fake = makeFakeApi({ run: { current_step: 2 } })
+    const { wrapper } = await mountView(fake.api)
+    await wrapper.get('[data-testid="skip-step"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.skipStep).toHaveBeenCalledWith('acme', 'chart_of_accounts')
+    expect(wrapper.get('h2').text()).toBe('Confirm control accounts')
+  })
+
   it('previews and commits the chart, showing summary rows and diagnostics', async () => {
     const fake = makeFakeApi({ run: { current_step: 2 } })
     const { wrapper } = await mountView(fake.api)

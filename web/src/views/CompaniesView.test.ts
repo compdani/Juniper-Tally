@@ -56,6 +56,7 @@ function makeApi(overrides: Partial<CompanyApi> = {}) {
     deleteCompany,
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
+    restartOnboarding: vi.fn(),
     ...overrides,
   }
   return { api, listCompanies, deleteCompany }

@@ -113,6 +113,10 @@ async function save(): Promise<void> {
     error.value = 'Pick at least two companies to combine.'
     return
   }
+  if (form.companies.length > 10) {
+    error.value = 'A group can combine at most ten companies.'
+    return
+  }
   busy.value = true
   error.value = ''
   status.value = ''
@@ -215,7 +219,7 @@ watch([isEdit, editingId], load, { immediate: true })
 
       <section class="mt-7 rounded-lg border border-border bg-card p-4">
         <h2 class="text-lg font-semibold">New combined report group</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Pick two or more companies that share a currency.</p>
+        <p class="mt-1 text-sm text-muted-foreground">Pick two to ten companies that share a currency.</p>
         <form class="mt-3 grid gap-3" data-testid="report-group-form" @submit.prevent="save">
           <label class="grid gap-1 text-sm font-medium">
             Group name

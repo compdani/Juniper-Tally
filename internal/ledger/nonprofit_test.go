@@ -664,7 +664,12 @@ func TestEnsureFundraisingAccountsBackfills(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	created, err := e.svc.EnsureFundraisingAccounts(context.Background(), e.company.Id)
+	var created int
+	err := e.app.RunInTransaction(func(tx core.App) error {
+		var err error
+		created, err = ledger.EnsureFundraisingAccounts(tx, e.company, e.actor)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

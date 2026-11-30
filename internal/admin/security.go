@@ -1,14 +1,16 @@
 package admin
 
 import (
-	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
+	"github.com/compdani/lineledger/internal/maintenance"
 )
 
 const securityPerPage = 50
@@ -52,17 +54,17 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 	}
 	var failedLogins int
 	if err := s.app.DB().NewQuery(`SELECT COUNT(*) FROM security_events WHERE event = 'login_failed' AND recorded_at >= {:since}`).
-		Bind(dbx.Params{"since": day}).Row(&failedLogins); err != nil {
+		Bind(dbx.Params{"since": day.UTC().Format(types.DefaultDateLayout)}).Row(&failedLogins); err != nil {
 		return e.InternalServerError("Couldn't count failed logins.", err)
 	}
 	out.Tiles["failed_logins_24h"] = failedLogins
 	for key, query := range map[string]string{
 		"lockouts_7d":       `SELECT COUNT(*) FROM security_events WHERE event = 'login_lockout' AND recorded_at >= {:since}`,
 		"role_changes_7d":   `SELECT COUNT(*) FROM security_events WHERE event = 'company_member_role_changed' AND recorded_at >= {:since}`,
-		"api_key_events_7d": `SELECT COUNT(*) FROM ll_audit_rows WHERE action IN ('api_key.created', 'api_key.revoked') AND occurred_at >= {:since}`,
+		"api_key_events_7d": `SELECT COUNT(*) FROM ll_audit_rows WHERE action IN ('api_key.created', 'api_key.rotated', 'api_key.revoked') AND occurred_at >= {:since}`,
 	} {
 		var count int
-		if err := s.app.DB().NewQuery(query).Bind(dbx.Params{"since": week}).Row(&count); err != nil {
+		if err := s.app.DB().NewQuery(query).Bind(dbx.Params{"since": week.UTC().Format(types.DefaultDateLayout)}).Row(&count); err != nil {
 			return e.InternalServerError("Couldn't count security events.", err)
 		}
 		out.Tiles[key] = count
@@ -76,7 +78,7 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 		Recorded string `db:"recorded_at"`
 	}
 	if err := s.app.DB().NewQuery(`SELECT recorded_at FROM security_events WHERE event = 'login_failed' AND recorded_at >= {:since}`).
-		Bind(dbx.Params{"since": start}).All(&trendRows); err != nil {
+		Bind(dbx.Params{"since": start.UTC().Format(types.DefaultDateLayout)}).All(&trendRows); err != nil {
 		return e.InternalServerError("Couldn't load the failed-login trend.", err)
 	}
 	for _, row := range trendRows {
@@ -87,11 +89,12 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 			}
 		}
 	}
-	anomalies, err := s.securityAnomalies(now, day)
+	anomalies, err := maintenance.ScanSecurityAnomalies(e.Request.Context(), s.app, day, now.Add(time.Millisecond),
+		s.opts.SecurityFailedLogins, s.opts.SecurityKeyRevocations)
 	if err != nil {
 		return e.InternalServerError("Couldn't scan security anomalies.", err)
 	}
-	out.Anomalies = anomalies
+	out.Anomalies = anomalies.Messages
 
 	q := strings.TrimSpace(e.Request.URL.Query().Get("q"))
 	event := strings.TrimSpace(e.Request.URL.Query().Get("event"))
@@ -111,12 +114,11 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 		params["company"] = companyID
 	}
 	if q != "" {
-		where += " AND (s.ip_address LIKE {:like} OR s.attempted_email LIKE {:like} OR u.email LIKE {:like})"
+		where += " AND (s.ip_address LIKE {:like} OR s.attempted_email LIKE {:like})"
 		params["like"] = "%" + q + "%"
 	}
 	if err := s.app.DB().NewQuery(`
-		SELECT COUNT(*) FROM security_events s
-		LEFT JOIN users u ON u.id = s.user
+		SELECT COUNT(*) FROM (` + securityLogRows + `) s
 		WHERE ` + where).Bind(params).Row(&out.Total); err != nil {
 		return e.InternalServerError("Couldn't count the security log.", err)
 	}
@@ -138,7 +140,7 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 		       COALESCE(u.email, '') AS user_email, s.attempted_email AS attempted_email,
 		       COALESCE(c.name, '') AS company_name, COALESCE(s.company, '') AS company_id,
 		       COALESCE(s.ip_address, '') AS ip_address
-		FROM security_events s
+		FROM (` + securityLogRows + `) s
 		LEFT JOIN users u ON u.id = s.user
 		LEFT JOIN companies c ON c.id = s.company
 		WHERE ` + where + `
@@ -164,8 +166,11 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 	if err := s.app.DB().NewQuery(`SELECT DISTINCT event FROM security_events ORDER BY event`).All(&events); err != nil {
 		return e.InternalServerError("Couldn't load security event types.", err)
 	}
+	out.Events = append(out.Events, securityEventOptions...)
 	for _, item := range events {
-		out.Events = append(out.Events, item.Event)
+		if !slices.Contains(out.Events, item.Event) {
+			out.Events = append(out.Events, item.Event)
+		}
 	}
 	var companies []struct {
 		ID   string `db:"id"`
@@ -180,67 +185,26 @@ func (s *Service) handleSecurity(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, out)
 }
 
-func (s *Service) securityAnomalies(now, since time.Time) ([]string, error) {
-	const threshold = 10
-	var out []string
-	var spikes []struct {
-		IP   string `db:"ip_address"`
-		Hits int    `db:"hits"`
-	}
-	if err := s.app.DB().NewQuery(`
-		SELECT ip_address, COUNT(*) AS hits FROM security_events
-		WHERE event = 'login_failed' AND recorded_at >= {:since} AND ip_address != ''
-		GROUP BY ip_address HAVING COUNT(*) >= {:threshold}
-		ORDER BY ip_address`).Bind(dbx.Params{"since": since, "threshold": threshold}).All(&spikes); err != nil {
-		return nil, err
-	}
-	for _, spike := range spikes {
-		out = append(out, fmt.Sprintf("Failed-login spike from %s: %d attempts in window.", spike.IP, spike.Hits))
-	}
-	var emails []struct {
-		Email string `db:"email"`
-		Hits  int    `db:"hits"`
-		IPs   int    `db:"ips"`
-	}
-	if err := s.app.DB().NewQuery(`
-		SELECT lower(attempted_email) AS email, COUNT(*) AS hits, COUNT(DISTINCT ip_address) AS ips
-		FROM security_events
-		WHERE event = 'login_failed' AND recorded_at >= {:since} AND attempted_email != ''
-		GROUP BY lower(attempted_email) HAVING COUNT(*) >= {:threshold}
-		ORDER BY email`).Bind(dbx.Params{"since": since, "threshold": threshold}).All(&emails); err != nil {
-		return nil, err
-	}
-	for _, email := range emails {
-		out = append(out, fmt.Sprintf("Failed-login spike for %s: %d attempts from %d IP address(es) in window.", email.Email, email.Hits, email.IPs))
-	}
-	var lockouts int
-	if err := s.app.DB().NewQuery(`SELECT COUNT(*) FROM security_events WHERE event = 'login_lockout' AND recorded_at >= {:since}`).
-		Bind(dbx.Params{"since": since}).Row(&lockouts); err != nil {
-		return nil, err
-	}
-	if lockouts > 0 {
-		out = append(out, fmt.Sprintf("%d account lockout(s) in window.", lockouts))
-	}
-	var revocations int
-	if err := s.app.DB().NewQuery(`SELECT COUNT(*) FROM ll_audit_rows WHERE action = 'api_key.revoked' AND occurred_at >= {:since}`).
-		Bind(dbx.Params{"since": since}).Row(&revocations); err != nil {
-		return nil, err
-	}
-	if revocations >= 5 {
-		out = append(out, fmt.Sprintf("API-key revocation burst: %d keys revoked in window.", revocations))
-	}
-	var escalations int
-	if err := s.app.DB().NewQuery(`
-		SELECT COUNT(*) FROM security_events
-		WHERE event = 'company_member_role_changed' AND recorded_at >= {:since}
-		  AND json_extract(metadata, '$.to_role') IN ('owner', 'admin')
-		  AND json_extract(metadata, '$.from_role') IN ('accountant', 'custom')
-	`).Bind(dbx.Params{"since": since}).Row(&escalations); err != nil {
-		return nil, err
-	}
-	if escalations > 0 {
-		out = append(out, fmt.Sprintf("%d privilege escalation(s) in window.", escalations))
-	}
-	_ = now
-	return out, nil
+// API keys already have immutable accounting audit rows. Project those rows
+// into this view without logging the same operation a second time.
+const securityLogRows = `
+	SELECT id, recorded_at, event, user, attempted_email, company, ip_address FROM security_events
+	UNION ALL
+	SELECT id, occurred_at, replace(action, '.', '_'),
+		CASE WHEN actor_collection = 'users' THEN actor_id ELSE '' END, '', company, actor_ip
+	FROM ll_audit_rows WHERE action IN ('api_key.created', 'api_key.rotated', 'api_key.updated', 'api_key.revoked')
+`
+
+// The Laravel enum supplies the filter choices even on an empty installation.
+var securityEventOptions = []string{
+	"login_succeeded", "login_failed", "login_lockout", "login_from_new_device",
+	"logged_out", "other_device_logged_out", "session_revoked",
+	"password_changed", "password_reset_requested", "password_reset", "email_verified",
+	"two_factor_enabled", "two_factor_disabled", "two_factor_challenged", "two_factor_passed", "two_factor_failed",
+	"recovery_code_used", "company_switched", "company_member_invited", "company_invitation_cancelled",
+	"company_member_joined", "company_member_role_changed", "company_member_removed",
+	"api_key_created", "api_key_updated", "api_key_rotated", "api_key_revoked",
+	"inbound_email_setting_changed", "inbound_email_token_rotated", "mcp_connection_revoked",
+	"employee_portal_info_updated", "employee_portal_password_changed",
+	"user_disabled", "user_enabled", "user_updated_by_admin", "company_deleted", "company_restored", "company_purged",
 }

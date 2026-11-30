@@ -10,9 +10,10 @@ import {
   reportGroupMessage,
   reportGroupsApi,
   type CombinedReportApi,
+  type CombinedReport,
   type ReportGroup,
 } from '@/reports/groups'
-import type { ReportCell, ReportQuery, ReportTable, StaffReport } from '@/reports/staff'
+import type { ReportCell, ReportQuery, ReportTable } from '@/reports/staff'
 
 const props = defineProps<{
   report: 'income-statement' | 'balance-sheet' | 'cash-flow' | 'trial-balance'
@@ -26,7 +27,7 @@ const groupId = computed(() => String(route.params.group ?? ''))
 const companyOptions = computed<CompanyMembership[]>(() => props.companies ?? cachedMe('staff')?.companies ?? [])
 
 const group = ref<ReportGroup>()
-const result = ref<StaffReport>()
+const result = ref<CombinedReport>()
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -86,6 +87,17 @@ const metricLabels: Record<string, string> = {
   cash_ending: 'Cash at End',
 }
 
+const nonprofitLabels: Record<string, string> = {
+  gross_profit: 'Gross surplus',
+  net_income: 'Excess (deficiency) of revenue over expenses',
+  prior_gross_profit: 'Prior gross surplus',
+  prior_net_income: 'Prior excess (deficiency) of revenue over expenses',
+  total_equity: 'Total Net Assets',
+  net_income_ytd: 'Excess (deficiency) of revenue over expenses',
+  retained_earnings_prior: 'Net assets (prior years)',
+  total_le: 'Total Liabilities & Net Assets',
+}
+
 const title = computed(() => {
   switch (props.report) {
     case 'income-statement': return 'Combined Income Statement'
@@ -108,6 +120,7 @@ function visibleColumns(table: ReportTable) {
 }
 
 function tableTitle(table: ReportTable): string {
+  if (result.value?.nonprofit && table.key === 'equity') return 'Net Assets'
   return table.label || tableLabels[table.key] || table.key.replace(/_/g, ' ')
 }
 
@@ -121,7 +134,9 @@ function cellText(value: ReportCell | undefined, type?: string): string {
 
 function rowLabel(table: ReportTable, value: ReportCell | undefined): string {
   if (typeof value !== 'string') return cellText(value)
-  if (table.key === 'summary') return metricLabels[value] ?? value.replace(/_/g, ' ')
+  if (table.key === 'summary') {
+    return (result.value?.nonprofit ? nonprofitLabels[value] : undefined) ?? metricLabels[value] ?? value.replace(/_/g, ' ')
+  }
   return value
 }
 
@@ -255,6 +270,11 @@ watch([company, groupId], ([, id], _, onCleanup) => {
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading combined report…</p>
 
     <template v-else-if="result">
+      <p v-if="result.currency_mismatches?.length" role="status"
+        class="mt-4 rounded-md border border-amber-500 px-3 py-2 text-sm" data-testid="combined-currency-warning">
+        These companies use a currency other than {{ result.currency }}:
+        {{ result.currency_mismatches.map((company) => `${company.company} (${company.currency})`).join(', ') }}.
+      </p>
       <p v-if="result.tables.every((table) => table.rows.length === 0)" class="mt-6 text-sm text-muted-foreground" data-testid="combined-empty">
         No activity in this period.
       </p>

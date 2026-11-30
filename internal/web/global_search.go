@@ -279,22 +279,26 @@ func searchContacts(ctx context.Context, app core.App, workspace *workspaceAcces
 	if workspace.can(auth.SectionEmployees) {
 		roles = append(roles, "is_employee = 1")
 	}
+	if workspace.can(auth.SectionLists) {
+		roles = append(roles, "is_other_name = 1")
+	}
 	if len(roles) == 0 {
 		return nil
 	}
 	type row struct {
-		ID         int64  `db:"id"`
-		Name       string `db:"display_name"`
-		Company    string `db:"company_name"`
-		Email      string `db:"email"`
-		IsCustomer bool   `db:"is_customer"`
-		IsVendor   bool   `db:"is_vendor"`
-		IsEmployee bool   `db:"is_employee"`
+		ID          int64  `db:"id"`
+		Name        string `db:"display_name"`
+		Company     string `db:"company_name"`
+		Email       string `db:"email"`
+		IsCustomer  bool   `db:"is_customer"`
+		IsVendor    bool   `db:"is_vendor"`
+		IsEmployee  bool   `db:"is_employee"`
+		IsOtherName bool   `db:"is_other_name"`
 	}
 	var rows []row
 	_ = app.DB().NewQuery(fmt.Sprintf(`
 		SELECT public_id AS id, display_name, COALESCE(company_name, '') AS company_name, COALESCE(email, '') AS email,
-			is_customer, is_vendor, is_employee
+			is_customer, is_vendor, is_employee, is_other_name
 		FROM contacts
 		WHERE company = {:company} AND deleted_at = '' AND (%s)
 		  AND (display_name LIKE {:q} ESCAPE '\' OR company_name LIKE {:q} ESCAPE '\'
@@ -307,14 +311,22 @@ func searchContacts(ctx context.Context, app core.App, workspace *workspaceAcces
 		if secondary == "" {
 			secondary = row.Email
 		}
-		meta := contactRoleLabel(row.IsCustomer, row.IsVendor, row.IsEmployee)
+		meta := contactRoleLabel(row.IsCustomer, row.IsVendor, row.IsEmployee, row.IsOtherName)
+		id := strconv.FormatInt(row.ID, 10)
+		path := "/" + slug + "/contacts/" + id
+		if row.IsOtherName && !row.IsCustomer && !row.IsVendor && !row.IsEmployee {
+			path = "/" + slug + "/settings/lists/other-names"
+			if workspace.can(auth.SectionReports) {
+				path = "/" + slug + "/reports/transactions?contact=" + id + "&range=all&start=1970-01-01"
+			}
+		}
 		results = append(results, globalSearchResult{Type: "contact", Label: row.Name, Secondary: secondary,
-			Meta: meta, Path: "/" + slug + "/contacts/" + strconv.FormatInt(row.ID, 10)})
+			Meta: meta, Path: path})
 	}
 	return results
 }
 
-func contactRoleLabel(customer, vendor, employee bool) string {
+func contactRoleLabel(customer, vendor, employee, otherName bool) string {
 	switch {
 	case customer && vendor:
 		return "Customer & vendor"
@@ -324,6 +336,8 @@ func contactRoleLabel(customer, vendor, employee bool) string {
 		return "Vendor"
 	case employee:
 		return "Employee"
+	case otherName:
+		return "Other name"
 	default:
 		return "Contact"
 	}

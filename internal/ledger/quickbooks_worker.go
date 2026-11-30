@@ -141,12 +141,12 @@ func (s *Service) EnqueueQuickBooksReplayJob(
 			return fmt.Errorf("%w: background general-ledger replay requires full_history mode", ErrInvalidCommand)
 		}
 
-		// Verify every referenced upload belongs to this company.
+		// Bind staged files to the active run and their assigned import steps.
 		for _, id := range payload.UploadIDs {
 			rec, err := txApp.FindFirstRecordByFilter(
 				CollectionQuickBooksUploads,
-				"id = {:id} && company = {:company}",
-				dbx.Params{"id": strings.TrimSpace(id), "company": tenant.Company.Id},
+				"id = {:id} && company = {:company} && run = {:run} && step = {:step}",
+				dbx.Params{"id": strings.TrimSpace(id), "company": tenant.Company.Id, "run": run.Id, "step": "general_ledger"},
 			)
 			if err != nil || rec == nil {
 				return fmt.Errorf("%w: staged upload %q not found", ErrInvalidCommand, id)
@@ -155,8 +155,8 @@ func (s *Service) EnqueueQuickBooksReplayJob(
 		if tid := strings.TrimSpace(payload.AccountTypesUploadID); tid != "" {
 			rec, err := txApp.FindFirstRecordByFilter(
 				CollectionQuickBooksUploads,
-				"id = {:id} && company = {:company}",
-				dbx.Params{"id": tid, "company": tenant.Company.Id},
+				"id = {:id} && company = {:company} && run = {:run} && (step = 'chart_of_accounts' || step = 'general_ledger')",
+				dbx.Params{"id": tid, "company": tenant.Company.Id, "run": run.Id},
 			)
 			if err != nil || rec == nil {
 				return fmt.Errorf("%w: staged account types upload %q not found", ErrInvalidCommand, tid)

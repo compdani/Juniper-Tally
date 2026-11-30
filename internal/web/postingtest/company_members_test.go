@@ -237,6 +237,7 @@ func TestStaffCompanyMembersInvitationsAndBranding(t *testing.T) {
 		t.Fatalf("document logo url missing: %#v", upload)
 	}
 
+	env.doToken(t, http.MethodGet, base+"/branding/logo/document_logo", "", "", nil, http.StatusUnauthorized)
 	logoRes := env.doToken(t, http.MethodGet, base+"/branding/logo/document_logo", "", env.token, nil, http.StatusOK)
 	if !bytes.Equal(logoRes.Body.Bytes(), png) {
 		t.Fatalf("document logo bytes differ: %d", logoRes.Body.Len())

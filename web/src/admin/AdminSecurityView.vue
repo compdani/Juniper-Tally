@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminSecurity } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
@@ -10,38 +10,61 @@ const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 
 const data = ref<AdminSecurity | null>(null)
 const loading = ref(true)
 const error = ref('')
-const event = ref('')
-const company = ref('')
-const q = ref('')
+const event = ref(typeof route.query.event === 'string' ? route.query.event : '')
+const company = ref(typeof route.query.company === 'string' ? route.query.company : '')
+const q = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const page = ref(1)
 
 const trendMax = computed(() => Math.max(1, ...Object.values(data.value?.trend ?? {})))
 
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let request = 0
+
 onMounted(load)
+onUnmounted(() => {
+  clearTimeout(searchTimer)
+  request++
+})
 
 async function load(): Promise<void> {
+  const current = ++request
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.security({ event: event.value, company: company.value, q: q.value, page: page.value })
+    const result = await api.security({ event: event.value, company: company.value, q: q.value, page: page.value })
+    if (current === request) data.value = result
   } catch (err) {
+    if (current !== request) return
     if (isStepUpRequired(err)) {
-      await router.replace({ name: 'admin-confirm-password', query: { from: '/admin/security' } })
+      await router.replace({ name: 'admin-confirm-password', query: { from: route.fullPath } })
       return
     }
     error.value = adminMessage(err)
   } finally {
-    loading.value = false
+    if (current === request) loading.value = false
   }
 }
 
 async function apply(): Promise<void> {
+  clearTimeout(searchTimer)
   page.value = 1
+  await router.replace({ query: {
+    ...route.query,
+    event: event.value || undefined,
+    company: company.value || undefined,
+    q: q.value || undefined,
+  } })
   await load()
+}
+
+function search(): void {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => void apply(), 400)
 }
 </script>
 
@@ -74,23 +97,32 @@ async function apply(): Promise<void> {
 
       <section class="mt-6">
         <h2 class="text-sm font-semibold">{{ t('adminFailedLoginTrend') }}</h2>
-        <div class="mt-2 flex h-16 items-end gap-1" data-testid="security-trend">
+        <div class="mt-2 flex h-12 items-end gap-1" data-testid="security-trend">
           <div v-for="(count, day) in data.trend" :key="day" class="flex-1 rounded-t bg-primary/60"
-            :style="{ height: count === 0 ? '2px' : `${Math.max(4, Math.round((count / trendMax) * 100))}%` }"
+            :style="{ height: count === 0 ? '2%' : `${Math.max(4, Math.round((count / trendMax) * 100))}%` }"
             :title="`${day}: ${count}`" />
         </div>
       </section>
 
       <div class="mt-6 flex flex-wrap items-end gap-3">
-        <select v-model="event" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="security-event" @change="apply">
-          <option value="">{{ t('adminAllEvents') }}</option>
-          <option v-for="item in data.events" :key="item" :value="item">{{ item }}</option>
-        </select>
-        <select v-model="company" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="security-company" @change="apply">
-          <option value="">{{ t('adminAllCompaniesFilter') }}</option>
-          <option v-for="item in data.companies" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
-        <input v-model="q" type="search" :placeholder="t('adminIpOrEmail')" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-search" @change="apply" />
+        <label class="grid gap-1 text-sm">
+          {{ t('adminEvent') }}
+          <select v-model="event" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-event" @change="apply">
+            <option value="">{{ t('adminAllEvents') }}</option>
+            <option v-for="item in data.events" :key="item" :value="item">{{ item }}</option>
+          </select>
+        </label>
+        <label class="grid gap-1 text-sm">
+          {{ t('adminCompany') }}
+          <select v-model="company" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-company" @change="apply">
+            <option value="">{{ t('adminAllCompaniesFilter') }}</option>
+            <option v-for="item in data.companies" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
+        </label>
+        <label class="grid gap-1 text-sm">
+          {{ t('adminIpOrEmail') }}
+          <input v-model="q" type="search" :placeholder="t('adminSecuritySearchPlaceholder')" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-search" @input="search" @keydown.enter.prevent="apply" />
+        </label>
       </div>
 
       <div class="mt-4 overflow-x-auto rounded-lg border border-border">

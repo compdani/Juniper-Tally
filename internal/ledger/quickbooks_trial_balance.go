@@ -166,7 +166,7 @@ func (s *Service) runQuickBooksTrialBalanceInTx(
 	rows []QuickBooksTrialBalanceRow,
 	commit bool,
 ) (QuickBooksTrialBalanceResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return QuickBooksTrialBalanceResult{}, err
 	}

@@ -174,6 +174,10 @@ func RegisterCompanyRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		return e.JSON(http.StatusOK, settings)
 	})
 
+	r.POST(companySettingsPath+"/restart-onboarding", func(e *core.RequestEvent) error {
+		return restartCompanyOnboarding(e, policy, service)
+	})
+
 	r.PUT(companySettingsPath, func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
 		actor, err := policy.AuthenticateRequest(e.App, e)

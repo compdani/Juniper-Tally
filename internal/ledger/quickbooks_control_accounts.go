@@ -144,7 +144,7 @@ func (s *Service) GetQuickBooksControlAccounts(
 
 	var state ControlAccountsState
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 		if err != nil {
 			return err
 		}
@@ -225,7 +225,7 @@ func (s *Service) commitControlAccountsInTx(
 	companyID string,
 	roleToAccountID map[string]int64,
 ) (ControlAccountsState, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 	if err != nil {
 		return ControlAccountsState{}, err
 	}

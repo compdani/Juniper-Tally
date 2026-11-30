@@ -79,6 +79,7 @@ export interface ProfileInfo {
   locale: string
   available_locales: string[]
   email_change_verified: boolean
+  verified?: boolean
 }
 
 export class SettingsApiError extends Error {
@@ -99,7 +100,7 @@ export interface SettingsApi {
   getAppearance(): Promise<Appearance>
   saveAppearance(input: AppearanceSave): Promise<Appearance>
   getNavigation(): Promise<NavigationSettings>
-  saveNavigation(hidden: string[], reset?: boolean): Promise<NavigationSettings>
+  saveNavigation(hidden: string[], reset?: boolean, companyId?: string): Promise<NavigationSettings>
   getLegal(): Promise<LegalDocumentRow[]>
   getSecurity(): Promise<SecurityInfo>
   changePassword(currentPassword: string, password: string, confirmation: string): Promise<string>
@@ -107,6 +108,7 @@ export interface SettingsApi {
   revokeSession(id: string): Promise<void>
   getProfile(): Promise<ProfileInfo>
   saveProfile(name: string, locale: string): Promise<ProfileInfo>
+  deleteProfile(password: string): Promise<void>
   twoFactorStatus(): Promise<TwoFactorState>
   confirmTwoFactor(otpId: string, code: string): Promise<void>
 }
@@ -167,10 +169,10 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
     getNavigation() {
       return request<NavigationSettings>(`${API_PREFIX}/settings/navigation`)
     },
-    saveNavigation(hidden, reset = false) {
+    saveNavigation(hidden, reset = false, companyId) {
       return request<NavigationSettings>(`${API_PREFIX}/settings/navigation`, {
         method: 'PUT',
-        body: { hidden, reset } as unknown as BodyInit,
+        body: { hidden, reset, company_id: companyId } as unknown as BodyInit,
       })
     },
     async getLegal() {
@@ -207,6 +209,12 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
       return request<ProfileInfo>(`${API_PREFIX}/settings/profile`, {
         method: 'PUT',
         body: { name, locale } as unknown as BodyInit,
+      })
+    },
+    deleteProfile(password) {
+      return request<void>(`${API_PREFIX}/settings/profile`, {
+        method: 'DELETE',
+        body: { password } as unknown as BodyInit,
       })
     },
     twoFactorStatus() {

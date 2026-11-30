@@ -7,11 +7,13 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import DashboardTips from '@/components/DashboardTips.vue'
 import { insightsApi, type InsightsApi, type TodayInsight } from '@/insights/api'
 import {
   workspaceApi,
   workspaceMessage,
   type Dashboard,
+  type OnboardingAction,
   type WorkspaceApi,
 } from '@/workspace/api'
 
@@ -100,6 +102,14 @@ async function dismissBanner(): Promise<void> {
   }
 }
 
+async function updateOnboarding(action: OnboardingAction): Promise<void> {
+  const companySlug = slug.value
+  const onboarding = await api.updateOnboarding(companySlug, action)
+  if (dashboard.value && slug.value === companySlug) {
+    dashboard.value = { ...dashboard.value, onboarding }
+  }
+}
+
 function percentLabel(value: number | null | undefined): string {
   if (value === null || value === undefined) return ''
   const rounded = Math.abs(value).toFixed(1)
@@ -127,6 +137,12 @@ onMounted(load)
   <AppShell>
     <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }} · {{ t('dashboardOverview') }}</p>
     <h1 class="mt-1 text-2xl font-semibold">{{ t('dashboard') }}</h1>
+    <DashboardTips
+      v-if="dashboard?.onboarding"
+      :key="slug"
+      :onboarding="dashboard.onboarding"
+      :update="updateOnboarding"
+    />
 
     <div
       v-if="visibleInsight"

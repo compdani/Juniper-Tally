@@ -68,6 +68,7 @@ func newTestEnv(t testing.TB, opts ...auth.Options) *testEnv {
 	app.Settings().Meta.SenderName = "LineLedger Auth"
 	app.Settings().Meta.SenderAddress = "no-reply@ledger.example.test"
 	app.Settings().Logs.MaxDays = 0
+	app.Settings().TrustedProxy.Headers = []string{"X-Forwarded-For"}
 	if err := app.Save(app.Settings()); err != nil {
 		t.Fatalf("save test settings: %v", err)
 	}
@@ -378,12 +379,16 @@ func extractToken(t testing.TB, html, marker string) string {
 	return tok
 }
 
-func (e *testEnv) startStaffPasswordMFA(email, password string) string {
+func (e *testEnv) startStaffPasswordMFA(email, password string, clientHeaders ...map[string]string) string {
 	e.t.Helper()
-	res := e.do(http.MethodPost, "/api/collections/"+auth.CollectionUsers+"/auth-with-password", map[string]any{
+	var headers map[string]string
+	if len(clientHeaders) > 0 {
+		headers = clientHeaders[0]
+	}
+	res := e.doWithHeaders(http.MethodPost, "/api/collections/"+auth.CollectionUsers+"/auth-with-password", map[string]any{
 		"identity": email,
 		"password": password,
-	}, "")
+	}, "", headers)
 	expectStatus(e.t, res, http.StatusUnauthorized, "staff password first factor")
 	mfaID, _ := res.json(e.t)["mfaId"].(string)
 	if mfaID == "" {
@@ -394,7 +399,7 @@ func (e *testEnv) startStaffPasswordMFA(email, password string) string {
 
 func (e *testEnv) signInStaff(email, password string, headers map[string]string) string {
 	e.t.Helper()
-	mfaID := e.startStaffPasswordMFA(email, password)
+	mfaID := e.startStaffPasswordMFA(email, password, headers)
 	otpID := e.requestOTP(auth.CollectionUsers, email)
 	mailHTML := e.waitForMail(email, 3*time.Second)
 	code := extractOTP(e.t, mailHTML)
@@ -751,17 +756,18 @@ func TestStaffPasswordFirstMFAAndLifecycle(t *testing.T) {
 	}
 	res = env.do(http.MethodGet, "/api/collections/users/records/"+staff.Id, nil, token2)
 	expectStatus(t, res, http.StatusUnauthorized, "suspended staff old token invalidated")
-	res = env.do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
+	anotherIP := map[string]string{"X-Forwarded-For": "203.0.113.91"}
+	res = env.doWithHeaders(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
 		"identity": staff.Email(),
 		"password": testStaffPass,
-	}, "")
+	}, "", anotherIP)
 	expectStatus(t, res, http.StatusForbidden, "suspended staff cannot start login")
 
 	// Re-enabling restores login, and changing AuthToken.Duration rotates AuthToken.Secret automatically.
 	if err := auth.EnableStaff(env.app, staff.Id, other.Id); err != nil {
 		t.Fatalf("EnableStaff: %v", err)
 	}
-	token3 := env.signInStaff(staff.Email(), testStaffPass, nil)
+	token3 := env.signInStaff(staff.Email(), testStaffPass, anotherIP)
 	usersCol, err := env.app.FindCollectionByNameOrId(auth.CollectionUsers)
 	if err != nil {
 		t.Fatal(err)
@@ -1318,7 +1324,7 @@ func TestNativeVerificationPasswordResetAndEmailChange(t *testing.T) {
 	staff := env.createStaff("verify.me@example.test", true, false)
 	env.mailer.Reset()
 	res := env.do(http.MethodPost, "/api/collections/users/request-verification", map[string]any{
-		"email": staff.Email(),
+		"email": staff.Email(), "verification_request_token": env.verificationRequestToken(staff.Email()),
 	}, "")
 	expectStatus(t, res, http.StatusNoContent, "request staff verification")
 	verMail := env.waitForMail(staff.Email(), 3*time.Second)
@@ -1533,6 +1539,8 @@ func TestSignupClosedByDefaultAndControlledOpen(t *testing.T) {
 		t.Fatalf("unexpected created staff state: email=%q active=%v site_admin=%v verified=%v",
 			createdUser.Email(), createdUser.GetBool("active"), createdUser.GetBool("site_admin"), createdUser.Verified())
 	}
+
+	env.waitForMail(createdUser.Email(), 3*time.Second)
 
 	legalRows, err := env.app.FindRecordsByFilter(auth.CollectionLegalAcceptances, "user = {:u}", "", 0, 0, map[string]any{"u": newID})
 	if err != nil || len(legalRows) != 2 {

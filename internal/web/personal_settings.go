@@ -46,6 +46,10 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 	r.PUT(profileSettingsPath, func(e *core.RequestEvent) error {
 		return saveProfileSettings(e, policy)
 	})
+	accountDeletionLimiter := newMinuteLimiter(passwordAttemptsPerMinute)
+	r.DELETE(profileSettingsPath, func(e *core.RequestEvent) error {
+		return deleteProfileAccount(e, policy, accountDeletionLimiter)
+	})
 	r.GET(navigationSettingsPath, func(e *core.RequestEvent) error {
 		return serveNavigationSettings(e, policy)
 	})
@@ -72,9 +76,8 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 		return serveTwoFactorStatus(e, policy)
 	})
 
-	limiter := newMinuteLimiter(passwordAttemptsPerMinute)
 	r.POST(twoFactorConfirmPath, func(e *core.RequestEvent) error {
-		return confirmTwoFactor(e, policy, limiter)
+		return confirmTwoFactor(e, policy)
 	})
 }
 
@@ -143,6 +146,41 @@ func saveProfileSettings(e *core.RequestEvent, policy *access.Access) error {
 	return e.JSON(http.StatusOK, profileResponse(updated))
 }
 
+func deleteProfileAccount(e *core.RequestEvent, policy *access.Access, limiter *cspReportLimiter) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if actor.Kind != access.ActorStaff {
+		return e.ForbiddenError("Only staff accounts can delete this profile.", nil)
+	}
+	if !limiter.allow(actor.ActorID, time.Now()) {
+		e.Response.Header().Set("Retry-After", "60")
+		return e.TooManyRequestsError("Too many password attempts. Try again in a minute.", nil)
+	}
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	err = auth.DeleteOwnStaffAccount(e, actor.ActorID, body.Password)
+	var blocked *auth.DeleteAccountBlocked
+	switch {
+	case errors.Is(err, auth.ErrDeleteAccountPassword):
+		return e.Error(http.StatusUnprocessableEntity, "The provided password is incorrect.", nil)
+	case errors.Is(err, auth.ErrIneligibleAccount):
+		return e.ForbiddenError("A verified staff account is required.", nil)
+	case errors.As(err, &blocked):
+		return e.Error(http.StatusConflict, err.Error(), nil)
+	case err != nil:
+		return e.InternalServerError("Couldn't delete the account.", err)
+	default:
+		return e.NoContent(http.StatusNoContent)
+	}
+}
+
 func profileResponse(user *core.Record) map[string]any {
 	return map[string]any{
 		"name":                  user.GetString("name"),
@@ -150,6 +188,7 @@ func profileResponse(user *core.Record) map[string]any {
 		"locale":                "en",
 		"available_locales":     []string{"en"},
 		"email_change_verified": true,
+		"verified":              user.Verified(),
 	}
 }
 
@@ -249,14 +288,18 @@ func saveNavigationSettings(e *core.RequestEvent, policy *access.Access) error {
 		return e.BadRequestError("Select a company before customizing its sidebar.", nil)
 	}
 	var input struct {
-		Hidden []string `json:"hidden"`
-		Reset  bool     `json:"reset"`
+		Hidden    []string `json:"hidden"`
+		Reset     bool     `json:"reset"`
+		CompanyID string   `json:"company_id"`
 	}
 	if err := decodeStrictJSON(e, &input); err != nil {
 		return err
 	}
 	userID := workspace.tenant.Principal.ActorID
 	companyID := workspace.tenant.Company.Id
+	if input.CompanyID != "" && input.CompanyID != companyID {
+		return e.Error(http.StatusConflict, "The selected company changed. Reload the sidebar settings.", nil)
+	}
 	if input.Reset {
 		if err := companies.SaveHiddenNavigation(e.App, userID, companyID, nil); err != nil {
 			return e.InternalServerError("Couldn't reset the sidebar.", err)
@@ -599,7 +642,7 @@ func serveTwoFactorStatus(e *core.RequestEvent, policy *access.Access) error {
 	})
 }
 
-func confirmTwoFactor(e *core.RequestEvent, policy *access.Access, limiter *cspReportLimiter) error {
+func confirmTwoFactor(e *core.RequestEvent, policy *access.Access) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
 	actor, err := policy.AuthenticateRequest(e.App, e)
 	if err != nil {
@@ -608,9 +651,8 @@ func confirmTwoFactor(e *core.RequestEvent, policy *access.Access, limiter *cspR
 	if _, err := policy.AuthorizeStaffOnboarding(e.App, actor); err != nil {
 		return access.ToAPIError(e, err)
 	}
-	if limiter != nil && !limiter.allow(actor.ActorID, time.Now()) {
-		e.Response.Header().Set("Retry-After", "60")
-		return e.TooManyRequestsError("Too many attempts. Try again in a minute.", nil)
+	if err := auth.LimitStaffTwoFactorConfirmation(e, actor.ActorID); err != nil {
+		return err
 	}
 	var body struct {
 		OTPID string `json:"otp_id"`

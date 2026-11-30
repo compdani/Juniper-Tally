@@ -3,13 +3,98 @@ package auth_test
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/compdani/lineledger/internal/auth"
 )
+
+type screeningTransport func(*http.Request) (*http.Response, error)
+
+func (f screeningTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestPasswordScreeningProductionDefault(t *testing.T) {
+	t.Setenv("PWNED_PASSWORDS_URL", "")
+	t.Setenv("PWNED_PASSWORDS_ENABLED", "")
+	for _, environment := range []string{"", "local", "testing", "production"} {
+		t.Setenv("LINELEDGER_ENV", environment)
+		if enabled := auth.PasswordScreenerFromEnv() != nil; enabled != (environment == "production") {
+			t.Fatalf("environment %q: screening enabled = %v", environment, enabled)
+		}
+	}
+	const custom = "https://provider.example.test/range"
+	t.Setenv("PWNED_PASSWORDS_URL", custom)
+	if s := auth.PasswordScreenerFromEnv(); s == nil || s.URL != custom {
+		t.Fatalf("custom provider was not applied: %+v", s)
+	}
+	t.Setenv("PWNED_PASSWORDS_ENABLED", "false")
+	if s := auth.PasswordScreenerFromEnv(); s != nil {
+		t.Fatal("explicit opt-out did not disable screening")
+	}
+}
+
+func TestPasswordScreeningSendsOnlyPaddedPrefix(t *testing.T) {
+	const password = "CompromisedPassword!1"
+	sum := sha1.Sum([]byte(password))
+	hash := strings.ToUpper(hex.EncodeToString(sum[:]))
+	screener := &auth.PasswordScreener{
+		URL: "https://provider.example.test/range",
+		Client: &http.Client{Transport: screeningTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodGet || r.URL.Path != "/range/"+hash[:5] || r.URL.RawQuery != "" || r.Body != nil {
+				t.Fatalf("unexpected provider request %s %s", r.Method, r.URL)
+			}
+			if r.Header.Get("Add-Padding") != "true" || r.Header.Get("User-Agent") != "" ||
+				r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+				t.Fatalf("unexpected provider headers %v", r.Header)
+			}
+			if _, ok := r.Context().Deadline(); !ok {
+				t.Fatal("provider request has no deadline")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(hash[5:] + ":3\n"))}, nil
+		})},
+	}
+	if err := screener.Check(t.Context(), password); !errors.Is(err, auth.ErrCompromisedPassword) {
+		t.Fatalf("screening returned %v, want compromised-password error", err)
+	}
+}
+
+func TestNativeOperatorStaffPasswordsAreScreened(t *testing.T) {
+	env := newTestEnv(t)
+	user := env.createStaff("screened@example.test", true, true)
+	operator := env.createSuperuser("screening-op@example.test", "OperatorSuperPass9!")
+	token, err := operator.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const password = "CompromisedPassword!1"
+	sum := sha1.Sum([]byte(password))
+	suffix := strings.ToUpper(hex.EncodeToString(sum[:]))[5:]
+	auth.SetPasswordScreener(&auth.PasswordScreener{
+		URL: "https://provider.example.test/range",
+		Client: &http.Client{Transport: screeningTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(suffix + ":1"))}, nil
+		})},
+	})
+	t.Cleanup(func() { auth.SetPasswordScreener(nil) })
+	payload := map[string]string{
+		"email": "screened-create@example.test", "password": password, "passwordConfirm": password,
+	}
+	for method, path := range map[string]string{
+		http.MethodPost:  "/api/collections/users/records",
+		http.MethodPatch: "/api/collections/users/records/" + user.Id,
+	} {
+		res := env.do(method, path, payload, token)
+		expectStatus(t, res, http.StatusBadRequest, "compromised password in operator request")
+		if !strings.Contains(string(res.body), auth.CompromisedPasswordMessage) {
+			t.Fatalf("%s password screening response = %s", method, res.body)
+		}
+	}
+}
 
 func TestCompromisedPasswordScreening(t *testing.T) {
 	password := "CompromisedPassword!1"
@@ -18,17 +103,17 @@ func TestCompromisedPasswordScreening(t *testing.T) {
 	prefix, suffix := hash[:5], hash[5:]
 
 	var requestedPaths []string
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestedPaths = append(requestedPaths, r.URL.Path)
-		if strings.HasSuffix(r.URL.Path, "/range/"+prefix) {
-			_, _ = w.Write([]byte("0000000000000000000000000000000000A:1\r\n" + suffix + ":42\r\n"))
-			return
-		}
-		_, _ = w.Write([]byte("0000000000000000000000000000000000A:1\r\n"))
-	}))
-	defer fake.Close()
-
-	auth.SetPasswordScreener(&auth.PasswordScreener{URL: fake.URL + "/range/", Client: fake.Client()})
+	auth.SetPasswordScreener(&auth.PasswordScreener{
+		URL: "https://provider.example.test/range/",
+		Client: &http.Client{Transport: screeningTransport(func(r *http.Request) (*http.Response, error) {
+			requestedPaths = append(requestedPaths, r.URL.Path)
+			body := "0000000000000000000000000000000000A:1\r\n"
+			if r.URL.Path == "/range/"+prefix {
+				body += suffix + ":42\r\n"
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})},
+	})
 	t.Cleanup(func() { auth.SetPasswordScreener(nil) })
 
 	if err := auth.ValidateNewStaffPassword(t.Context(), password); err == nil || !strings.Contains(err.Error(), "data leak") {
@@ -55,11 +140,12 @@ func TestCompromisedPasswordScreeningFailsOpenAndIsOffWhenUnconfigured(t *testin
 		t.Fatalf("screening must be off when unconfigured: %v", err)
 	}
 
-	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
-	}))
-	defer broken.Close()
-	auth.SetPasswordScreener(&auth.PasswordScreener{URL: broken.URL + "/range/", Client: broken.Client()})
+	auth.SetPasswordScreener(&auth.PasswordScreener{
+		URL: "https://provider.example.test/range/",
+		Client: &http.Client{Transport: screeningTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusInternalServerError, Body: http.NoBody}, nil
+		})},
+	})
 	t.Cleanup(func() { auth.SetPasswordScreener(nil) })
 	if err := auth.ValidateNewStaffPassword(t.Context(), "CompromisedPassword!1"); err != nil {
 		t.Fatalf("a provider outage must fail open: %v", err)
@@ -74,11 +160,15 @@ func TestStaffSignupRejectsCompromisedPassword(t *testing.T) {
 	password := "CompromisedPassword!1"
 	sum := sha1.Sum([]byte(password))
 	hash := strings.ToUpper(hex.EncodeToString(sum[:]))
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(hash[5:] + ":7\r\n"))
-	}))
-	defer fake.Close()
-	auth.SetPasswordScreener(&auth.PasswordScreener{URL: fake.URL + "/", Client: fake.Client()})
+	auth.SetPasswordScreener(&auth.PasswordScreener{
+		URL: "https://provider.example.test/range/",
+		Client: &http.Client{Transport: screeningTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/range/"+hash[:5] {
+				t.Fatalf("signup screening path = %q", r.URL.Path)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(hash[5:] + ":7\r\n"))}, nil
+		})},
+	})
 	t.Cleanup(func() { auth.SetPasswordScreener(nil) })
 
 	res := env.do(http.MethodPost, "/api/collections/users/records", map[string]any{

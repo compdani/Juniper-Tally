@@ -524,7 +524,7 @@ func (s *Service) quickBooksContactsInTx(
 	file quickbooks.ContactsFile,
 	commit bool,
 ) (QuickBooksContactsResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 	if err != nil {
 		return QuickBooksContactsResult{}, err
 	}
@@ -723,7 +723,7 @@ func (s *Service) quickBooksItemsInTx(
 	file quickbooks.ItemsFile,
 	commit bool,
 ) (QuickBooksItemsResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 	if err != nil {
 		return QuickBooksItemsResult{}, err
 	}
@@ -1035,7 +1035,7 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 	file quickbooks.OpenInvoicesFile,
 	commit bool,
 ) (QuickBooksOpenInvoicesResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return QuickBooksOpenInvoicesResult{}, err
 	}
@@ -1313,7 +1313,7 @@ func (s *Service) quickBooksOpenBillsInTx(
 	file quickbooks.OpenBillsFile,
 	commit bool,
 ) (QuickBooksOpenBillsResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return QuickBooksOpenBillsResult{}, err
 	}
@@ -1590,7 +1590,7 @@ func (s *Service) quickBooksInventoryOpeningInTx(
 	commit bool,
 	manual bool,
 ) (QuickBooksInventoryOpeningResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return QuickBooksInventoryOpeningResult{}, err
 	}
@@ -2006,7 +2006,7 @@ func (s *Service) quickBooksFixedAssetsInTx(
 	file quickbooks.FixedAssetsFile,
 	commit bool,
 ) (QuickBooksFixedAssetsResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return QuickBooksFixedAssetsResult{}, err
 	}

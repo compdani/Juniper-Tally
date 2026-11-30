@@ -27,6 +27,7 @@ function makeApi(overrides: Partial<SettingsApi> = {}): SettingsApi {
     revokeSession: vi.fn(),
     getProfile: vi.fn(),
     saveProfile: vi.fn(),
+    deleteProfile: vi.fn(),
     twoFactorStatus: vi.fn(),
     confirmTwoFactor: vi.fn(),
     ...overrides,

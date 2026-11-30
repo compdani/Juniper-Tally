@@ -35,6 +35,7 @@ function makeApi(initial: Appearance = { calculator_mode: 'standard', escape_goe
     revokeSession: vi.fn(),
     getProfile: vi.fn(),
     saveProfile: vi.fn(),
+    deleteProfile: vi.fn(),
     twoFactorStatus: vi.fn(),
     confirmTwoFactor: vi.fn(),
   }

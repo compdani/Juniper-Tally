@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import { backups, type BackupOperation } from '@/backups/api'
 
+const router = useRouter()
 const file = ref<File>()
+const confirmedRestore = ref('')
 const operations = ref<BackupOperation[]>([])
 const busy = ref(false)
 const error = ref('')
@@ -16,6 +19,12 @@ async function load() {
     const result = await backups.restores()
     if (disposed) return
     operations.value = result
+    const completed = result.find((operation) => operation.id === confirmedRestore.value && operation.state === 'completed')
+    if (completed?.company) {
+      confirmedRestore.value = ''
+      await router.push({ name: 'staff-home', params: { company: completed.company.slug } })
+      return
+    }
     if (result.some(({ state }) => state === 'pending' || state === 'running')) {
       poll = setTimeout(() => void load(), 2_000)
     }
@@ -43,6 +52,11 @@ async function run(operation: () => Promise<unknown>) {
   } finally {
     busy.value = false
   }
+}
+
+async function confirm(id: string) {
+  await backups.confirm(id)
+  confirmedRestore.value = id
 }
 
 async function submit() {
@@ -81,7 +95,7 @@ onUnmounted(() => { disposed = true; clearTimeout(poll) })
           <p v-if="record.error" class="text-destructive">{{ record.error }}</p>
           <div class="flex gap-4">
             <button v-if="record.state === 'preview'" type="button" class="underline" :disabled="busy"
-              @click="run(() => backups.confirm(record.id))">Restore as a new company</button>
+              @click="run(() => confirm(record.id))">Restore as a new company</button>
             <button v-if="record.state !== 'completed'" type="button" class="underline" :disabled="busy"
               @click="run(() => backups.cancel(record.id))">Cancel</button>
             <RouterLink v-if="record.company" class="underline"

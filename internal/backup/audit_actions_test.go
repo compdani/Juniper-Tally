@@ -46,6 +46,7 @@ var knownAuditActions = map[string]bool{
 	"tax_return_payment.updated":              true,
 	"account.cash_flow_activity_updated":      true,
 	"account.created":                         true,
+	"company.inventory_defaults_backfilled":   true,
 	"account.deleted":                         true,
 	"account.merged":                          true,
 	"account.updated":                         true,

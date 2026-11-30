@@ -17,7 +17,10 @@ export function classifyAuthError(err: unknown): AuthFailure {
     return { code: 'invalid_credentials', status, message }
   }
   if (status === 403) {
-    return { code: 'forbidden', status, message }
+    const verificationRequestToken = err.response?.data?.verification_request_token
+    return { code: 'forbidden', status, message,
+      ...(typeof verificationRequestToken === 'string' ? { verificationRequestToken } : {}),
+    }
   }
   if (status === 429) {
     return { code: 'rate_limited', status, message }

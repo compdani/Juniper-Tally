@@ -21,8 +21,12 @@
 {$LINELEDGER_PUBLIC_HOST:ledger.example.com} {
 	encode zstd gzip
 
-	request_body {
-		# Adjust to the approved LineLedger upload limit.
+	@quickbooks-upload path /api/lineledger/companies/*/import-from-quickbooks/uploads /api/lineledger/companies/*/import-from-quickbooks/general-ledger/preview /api/lineledger/companies/*/import-from-quickbooks/general-ledger/commit
+	request_body @quickbooks-upload {
+		max_size 221MB
+	}
+	@other-upload not path /api/lineledger/companies/*/import-from-quickbooks/uploads /api/lineledger/companies/*/import-from-quickbooks/general-ledger/preview /api/lineledger/companies/*/import-from-quickbooks/general-ledger/commit
+	request_body @other-upload {
 		max_size 25MB
 	}
 

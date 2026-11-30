@@ -204,6 +204,18 @@ describe('site admin console', () => {
     expect(wrapper.get('[data-testid="security-row"]').text()).toContain('a@example.test')
   })
 
+  it('loads the security filters from the URL and persists changes', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(AdminSecurityView, '/admin/security?event=login_failed&company=c1&q=198.51', api)
+    await flushPromises()
+    expect(api.security).toHaveBeenLastCalledWith({ event: 'login_failed', company: 'c1', q: '198.51', page: 1 })
+    await wrapper.get('[data-testid="security-event"]').setValue('')
+    await flushPromises()
+    expect(api.security).toHaveBeenLastCalledWith({ event: '', company: 'c1', q: '198.51', page: 1 })
+    expect((wrapper.vm as { $route: { query: unknown } }).$route.query).toEqual({ company: 'c1', q: '198.51' })
+    wrapper.unmount()
+  })
+
   it('escapes staff text in the support thread instead of rendering HTML', async () => {
     const body = '<script>alert("x")</script><img src=x onerror="alert(1)">'
     const api = fakeApi({ supportTicket: vi.fn(async () => thread(body)) })

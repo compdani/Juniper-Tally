@@ -46,6 +46,7 @@ export interface AuthFailure {
   status: number
   message: string
   mfaId?: string
+  verificationRequestToken?: string
 }
 
 export interface StaffChallenge {

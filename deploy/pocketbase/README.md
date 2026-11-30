@@ -147,6 +147,16 @@ Supplying both `LINELEDGER_SMTP_PASSWORD_FILE` and
 `LINELEDGER_SMTP_PASSWORD` is rejected. A secret file must be regular and must
 not be group- or world-writable (Docker/Kubernetes `0444` mounts are accepted).
 
+### Staff password screening
+
+Set `LINELEDGER_ENV=production` in the PocketBase process environment to enable
+the default Have I Been Pwned range check for new staff passwords. The request
+sends a five-character SHA-1 prefix and asks for padding. A provider error or a
+three-second timeout allows the password to proceed through the rest of validation.
+Set `PWNED_PASSWORDS_URL` to use a compatible provider, or set
+`PWNED_PASSWORDS_ENABLED=false` to turn screening off. Local development and tests
+default to screening off.
+
 ### Stripe Connect
 
 Set `STRIPE_CLIENT_ID`, `STRIPE_SECRET` and `STRIPE_WEBHOOK_SECRET` in the

@@ -62,6 +62,15 @@ func TestStorageCheckProvesConfigurationAndFindsMissingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	env.save("ll_backup_operations", map[string]any{
+		"company": env.company.Id, "requester": env.owner.Id, "kind": "export",
+		"state": "ready", "archive": "bundle-missing.zip",
+	})
+	report, err = admin.RunStorageCheck(env.app, false)
+	if err != nil || report.Failures != 1 {
+		t.Fatalf("missing tenant bundle: failures=%d checks=%+v err=%v", report.Failures, report.Checks, err)
+	}
+
 	// A row that points at a file the filesystem cannot resolve is a failure.
 	if _, err := env.app.DB().NewQuery(`
 		INSERT INTO attachments (id, company, attachable_type, attachable_id, file, original_filename, mime_type, size_bytes)

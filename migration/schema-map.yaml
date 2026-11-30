@@ -21,7 +21,7 @@ source_tables:
   bills: {disposition: collection, target: bills, models: [Bill]}
   budget_lines: {disposition: collection, target: budget_lines, models: [BudgetLine]}
   budgets: {disposition: collection, target: budgets, models: [Budget]}
-  cache: {disposition: retire, target: null, note: "Retire Laravel cache storage. Derive business caches in their owning collections."}
+  cache: {disposition: replacement, target: ll_staff_auth_limits, note: "Staff authentication rate limits use expiring installation-local buckets. Derive business caches in their owning collections."}
   cache_locks: {disposition: retire, target: null, note: "Retire Laravel cache locks. Use transactions and use-case-specific leases."}
   cca_pools: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [CcaPool]}
   cheque_lines: {disposition: collection, target: cheque_lines, models: [ChequeLine]}
@@ -29,11 +29,11 @@ source_tables:
   classifications: {disposition: collection, target: classifications, models: [Classification]}
   companies: {disposition: phase1, target: companies, models: [Company], note: "Phase 1 tenant root. 1795700005 adds optional lock_date and warn_date as canonical ISO date text; 1795700208 adds the settings JSON document (invoice settings live under invoice_settings); 1795700700 adds the Stripe Connect account and timestamps; 1795700750 adds Laravel's module feature switches and backfills existing companies on; 1795700840 adds the wizard's industry; 1795700850 adds the weekly overtime threshold; 1795700950 adds the generic payroll contact, work location and employee-portal team-calendar settings. The users collection gains the current company pointer and the appearance preferences in the same migration."}
   company_api_keys: {disposition: collection, target: company_api_keys, models: [CompanyApiKey]}
-  company_backups: {disposition: collection, target: company_backups, models: [CompanyBackup]}
+  company_backups: {disposition: collection, target: ll_backup_operations, models: [CompanyBackup], note: "Export operations survive staff deletion with no requester."}
   company_currencies: {disposition: collection, target: company_currencies, models: [CompanyCurrency]}
   company_invitations: {disposition: phase1, target: company_invitations, models: [CompanyInvitation], note: "Use hashed single-use invitation tokens."}
   company_members: {disposition: phase1, target: company_members, models: [Membership], note: "Use native staff relations and live roles."}
-  company_restores: {disposition: collection, target: company_restores, models: [CompanyRestore]}
+  company_restores: {disposition: collection, target: ll_backup_operations, models: [CompanyRestore], note: "Restore operations restrict requester deletion."}
   contacts: {disposition: collection, target: contacts, models: [Contact]}
   credit_memo_lines: {disposition: collection, target: credit_memo_lines, models: [CreditMemoLine]}
   credit_memos: {disposition: collection, target: credit_memos, models: [CreditMemo], note: "1795700900 adds the opening-balance flag."}

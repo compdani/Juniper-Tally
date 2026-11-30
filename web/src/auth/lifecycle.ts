@@ -33,8 +33,14 @@ export async function confirmStaffEmailChange(
   return confirm(token, () => client.collection(STAFF_COLLECTION).confirmEmailChange(token, password))
 }
 
-export async function requestStaffVerification(client: PocketBase, email: string): Promise<LifecycleResult> {
-  return requestEmail(email, (identity) => client.collection(STAFF_COLLECTION).requestVerification(identity))
+export async function requestStaffVerification(client: PocketBase, email: string, token: string): Promise<LifecycleResult> {
+  return requestEmail(email, async (identity) => {
+    await client.send(`/api/collections/${STAFF_COLLECTION}/request-verification`, {
+      method: 'POST',
+      body: { email: identity, verification_request_token: token },
+    })
+    return true
+  })
 }
 
 export async function requestStaffPasswordReset(

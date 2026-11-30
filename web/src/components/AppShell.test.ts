@@ -53,6 +53,7 @@ function makeFake(nav: Navigation = NAV) {
   const search = vi.fn(async () => SEARCH)
   const api = {
     dashboard: vi.fn(),
+    updateOnboarding: vi.fn(),
     dismissImportBanner: vi.fn(),
     navigation,
     search,
@@ -73,6 +74,7 @@ function shellSettings(appearance: Appearance = { calculator_mode: 'standard', e
     revokeSession: vi.fn(),
     getProfile: vi.fn(),
     saveProfile: vi.fn(),
+    deleteProfile: vi.fn(),
     twoFactorStatus: vi.fn(),
     confirmTwoFactor: vi.fn(),
   } as unknown as SettingsApi

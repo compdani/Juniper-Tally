@@ -448,14 +448,8 @@ func reportFiles(ctx context.Context, tx core.App, policy *access.Access, tenant
 		files["trial-balance-"+date+".pdf"] = pdf
 		csvRows := make([][]string, 0, len(trial.Accounts)+1)
 		for _, account := range trial.Accounts {
-			debit, credit := "", ""
-			if account.DebitCents > 0 {
-				debit = amount(int64(account.DebitCents))
-			}
-			if account.CreditCents > 0 {
-				credit = amount(int64(account.CreditCents))
-			}
-			csvRows = append(csvRows, []string{account.Code, account.Name, accountTypeLabel(account.Type), debit, credit})
+			csvRows = append(csvRows, []string{account.Code, account.Name, accountTypeLabel(account.Type),
+				amount(int64(account.DebitCents)), amount(int64(account.CreditCents))})
 		}
 		csvRows = append(csvRows, []string{"", "TOTAL", "", amount(int64(trial.TotalDebitCents)), amount(int64(trial.TotalCreditCents))})
 		files["trial-balance-"+date+".csv"] = csvBytes([]string{"Code", "Account", "Type", "Debit", "Credit"}, csvRows)

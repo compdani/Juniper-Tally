@@ -1016,7 +1016,7 @@ func (s *Service) BackfillQuickBooksControlContacts(
 
 	var updated int64
 	err := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 		if err != nil {
 			return err
 		}

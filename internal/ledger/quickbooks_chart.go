@@ -216,7 +216,7 @@ func (s *Service) runQuickBooksChartInTx(
 	chart quickbooks.Chart,
 	commit bool,
 ) (QuickBooksChartResult, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, accountWriteAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 	if err != nil {
 		return QuickBooksChartResult{}, err
 	}

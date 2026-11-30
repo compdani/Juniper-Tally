@@ -559,6 +559,8 @@ func auditFieldRules(resource string) map[string]*jsonRule {
 		"merged_into":          mergedAccountRule(),
 		"absorbed":             mergedAccountRule(),
 	}
+	rules["default_inventory_asset_account"] = refRecordRule("accounts")
+	rules["default_cogs_account"] = refRecordRule("accounts")
 	if resource != "" {
 		rules["id"] = refPublicRule(resource)
 		rules["public_id"] = refPublicRule(resource)

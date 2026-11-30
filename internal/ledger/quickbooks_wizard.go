@@ -79,10 +79,22 @@ var (
 			access.ActorStaff,
 			access.ActorWorker,
 		},
-		AllSections:          []auth.Section{auth.SectionSettings},
+		AllSections:          QuickBooksImportSections,
 		AllowIncompleteSetup: true,
 	}
 )
+
+// QuickBooksImportSections are both needed for every part of the import.
+// Laravel needs only Settings. An import writes to the whole ledger, so here it
+// needs Accounting as well (decided 2026-11-29).
+var QuickBooksImportSections = []auth.Section{auth.SectionSettings, auth.SectionAccounting}
+
+// The import commands keep their own machine scopes and company-setup checks.
+func quickBooksImportAuthorization(options access.CompanyAuthOptions) access.CompanyAuthOptions {
+	options.AllSections = QuickBooksImportSections
+	options.AnySection = nil
+	return options
+}
 
 // StepsForMode returns the 1-indexed ordered step keys for mode.
 func StepsForMode(mode QuickBooksMigrationMode) []string {

@@ -491,7 +491,7 @@ func (s *Service) runQuickBooksReplay(
 	// Initial read snapshot: live authorization, lock check, existing accounts,
 	// existing contacts, and existing source_external_id fingerprints.
 	initErr := s.app.RunInTransaction(func(txApp core.App) error {
-		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 		if err != nil {
 			return err
 		}
@@ -825,7 +825,7 @@ func (s *Service) runQuickBooksReplay(
 			if opts.ReconstructDocuments && entryRecordID != "" {
 				var docBuilt bool
 				reconErr := s.app.RunInTransaction(func(txApp core.App) error {
-					tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyRecordID, postingAuthOptions)
+					tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyRecordID, quickBooksImportAuthorization(postingAuthOptions))
 					if err != nil {
 						return err
 					}
@@ -957,7 +957,7 @@ func (s *Service) postQuickBooksReplayTransactionInTx(
 	resolver *replayAccountResolver,
 	autoCreate bool,
 ) (int64, string, []reconstructedLineItem, []*replayAccount, error) {
-	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, postingAuthOptions)
+	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(postingAuthOptions))
 	if err != nil {
 		return 0, "", nil, nil, err
 	}

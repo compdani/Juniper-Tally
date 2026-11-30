@@ -404,6 +404,26 @@ async function loadTab(next: Tab): Promise<void> {
   }
 }
 
+async function restartOnboarding(): Promise<void> {
+  if (!settings.value || busy.value || !canWrite.value) return
+  const companySlug = slug.value
+  busy.value = true
+  statusText.value = ''
+  errorText.value = ''
+  try {
+    const result = await api.restartOnboarding(companySlug, settings.value.updated, lock.credentials.value)
+    if (slug.value === companySlug && settings.value) {
+      settings.value = { ...settings.value, updated: result.updated }
+      statusText.value = 'Getting-started tips will show on the dashboard.'
+    }
+  } catch (err) {
+    if (isStepUpRequired(err)) redirectToStepUp()
+    else handleCompanyError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function save(): Promise<void> {
   if (!settings.value || !canWrite.value) {
     return
@@ -1017,6 +1037,22 @@ onMounted(() => {
           <span v-if="errorFor('warn_duplicate_bill_no')" class="mt-1 block text-destructive">{{ errorFor('warn_duplicate_bill_no') }}</span>
           <span v-if="errorFor('require_two_factor')" class="mt-1 block text-destructive">{{ errorFor('require_two_factor') }}</span>
         </fieldset>
+
+        <div class="flex items-start justify-between gap-4 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <div>
+            <h2 class="font-medium">Getting-started tips</h2>
+            <p class="mt-1 text-muted-foreground">Restart the dashboard tour from the first tip.</p>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 rounded-md border border-border px-3 py-1.5 font-medium disabled:opacity-60"
+            data-testid="company-show-onboarding-tips"
+            :disabled="busy || !canWrite"
+            @click="restartOnboarding"
+          >
+            Show tips
+          </button>
+        </div>
 
         <fieldset class="rounded-lg border border-border bg-card px-4 py-3 text-sm">
           <legend class="px-1 font-medium">AI assistant writes</legend>

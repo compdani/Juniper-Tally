@@ -48,7 +48,7 @@ function roleLabel(role: string): string {
       >
         {{ t('companiesNew') }}
       </RouterLink>
-      <RouterLink class="rounded-md border border-border px-4 py-2 text-sm" to="/companies/restore">
+      <RouterLink class="rounded-md border border-border px-4 py-2 text-sm" to="/companies/restore" data-testid="picker-restore-backup">
         {{ t('companiesRestoreTitle') }}
       </RouterLink>
       <RouterLink class="rounded-md border border-border px-4 py-2 text-sm" to="/settings/profile">

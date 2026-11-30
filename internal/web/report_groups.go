@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
+	companysettings "github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 )
@@ -24,6 +24,17 @@ type reportGroup struct {
 	Settings  reporting.CombinedSettings `json:"settings"`
 	CanEdit   bool                       `json:"can_edit"`
 	Updated   string                     `json:"updated,omitempty"`
+}
+
+type combinedCurrencyMismatch struct {
+	Company  string `json:"company"`
+	Currency string `json:"currency"`
+}
+
+type combinedReportResponse struct {
+	reporting.Result
+	CurrencyMismatches []combinedCurrencyMismatch `json:"currency_mismatches,omitempty"`
+	Nonprofit          bool                       `json:"nonprofit,omitempty"`
 }
 
 func registerReportGroupRoutes(r *router.Router[*core.RequestEvent], policy *access.Access) {
@@ -118,7 +129,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			if method == http.MethodPost || method == http.MethodPut && !sections {
 				input.Name = strings.TrimSpace(input.Name)
 				values := input.Companies
-				if input.Name == "" || utf8RuneCount(input.Name) > 255 || len(values) == 0 || len(values) > 50 {
+				if input.Name == "" || utf8RuneCount(input.Name) > 255 || len(values) < 2 || len(values) > 10 {
 					return ledger.ErrInvalidDocument
 				}
 				if input.Updated != "" && input.Updated != record.GetString("updated") {
@@ -128,6 +139,9 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 				companies, err = policy.AuthorizeCombinedReport(tx, actor, values)
 				if err != nil {
 					return err
+				}
+				if len(companies) != len(values) {
+					return ledger.ErrInvalidDocument
 				}
 				currency := companies[0].Company.GetString("currency_code")
 				for _, company := range companies {
@@ -187,11 +201,17 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			}
 			groupCompany := core.NewRecord(companies[0].Company.Collection())
 			pdfCompanyID = companies[0].Company.Id
-			companiesByID := slices.Clone(companies)
-			slices.SortFunc(companiesByID, func(a, b *access.AuthorizedTenant) int {
-				return strings.Compare(a.Company.GetString("name"), b.Company.GetString("name"))
-			})
-			groupCompany.Set("timezone", companiesByID[0].Company.GetString("timezone"))
+			// Laravel uses the current company's calendar for the default dates.
+			// CurrentCompany verifies live membership before returning its timezone.
+			calendar, err := companysettings.CurrentCompany(tx, actor.ActorID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if calendar == nil {
+				groupCompany.Set("timezone", "UTC")
+			} else {
+				groupCompany.Set("timezone", calendar.GetString("timezone"))
+			}
 			paramKey := "reports." + key
 			query := e.Request.URL.Query()
 			if key == "cash-flow" || key == "balance-sheet" {
@@ -200,7 +220,7 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			// Laravel's combined pages default to the current calendar year to
 			// date, not the fiscal year the single-company statements use.
 			if key == "income-statement" || key == "cash-flow" {
-				today := ledger.CompanyToday(companiesByID[0].Company)
+				today := ledger.CompanyToday(groupCompany)
 				if query.Get("start") == "" && query.Get("range") == "" {
 					query.Set("start", string(today)[:4]+"-01-01")
 				}
@@ -212,8 +232,25 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 			if err != nil {
 				return err
 			}
-			result, err = reporting.RunCombinedReport(e.Request.Context(), tx, companies, key, params, group.Settings, group.Currency)
-			return err
+			statement, err := reporting.RunCombinedReport(e.Request.Context(), tx, companies, key, params, group.Settings, group.Currency)
+			if err != nil {
+				return err
+			}
+			response := combinedReportResponse{Result: statement, Nonprofit: true}
+			for _, tenant := range companies {
+				company := tenant.Company
+				if current := company.GetString("currency_code"); current != group.Currency {
+					response.CurrencyMismatches = append(response.CurrencyMismatches,
+						combinedCurrencyMismatch{Company: company.GetString("name"), Currency: current})
+				}
+				switch company.GetString("organization_type") {
+				case "club", "non_profit", "charity":
+				default:
+					response.Nonprofit = false
+				}
+			}
+			result = response
+			return nil
 		})
 		if err != nil {
 			return documentAPIError(e, err)
@@ -228,9 +265,9 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 				if err != nil {
 					return err
 				}
-				return streamReportPDF(e, company.GetString("name"), result.(reporting.Result))
+				return streamReportPDF(e, company.GetString("name"), result.(combinedReportResponse).Result)
 			}
-			return sendReportExport(e, format, "combined-"+key, result.(reporting.Result))
+			return sendReportExport(e, format, "combined-"+key, result.(combinedReportResponse).Result)
 		}
 		return e.JSON(status, result)
 	}

@@ -44,6 +44,7 @@ function makeApi(initial: NavigationSettings = base) {
     revokeSession: vi.fn(),
     getProfile: vi.fn(),
     saveProfile: vi.fn(),
+    deleteProfile: vi.fn(),
     twoFactorStatus: vi.fn(),
     confirmTwoFactor: vi.fn(),
   }
@@ -76,12 +77,11 @@ describe('NavigationSettingsView', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="navigation-group-banking"]').setValue(false)
-    await wrapper.get('[data-testid="navigation-item-banking-register"]').setValue(true)
-    await wrapper.get('[data-testid="navigation-item-banking-transfers"]').setValue(true)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="navigation-item-banking-transfers"]').element.checked).toBe(true)
     await wrapper.get('[data-testid="navigation-form"]').trigger('submit')
     await flushPromises()
 
-    expect(fake.saveNavigation).toHaveBeenCalledWith(['banking'])
+    expect(fake.saveNavigation).toHaveBeenCalledWith(['banking'], false, 'co-1')
   })
 
   it('loads saved hidden keys and resets them', async () => {
@@ -92,7 +92,7 @@ describe('NavigationSettingsView', () => {
 
     await wrapper.get('[data-testid="navigation-reset"]').trigger('click')
     await flushPromises()
-    expect(fake.saveNavigation).toHaveBeenCalledWith([], true)
+    expect(fake.saveNavigation).toHaveBeenCalledWith([], true, 'co-1')
     expect((wrapper.get('[data-testid="navigation-item-banking-transfers"]').element as HTMLInputElement).checked).toBe(true)
   })
 

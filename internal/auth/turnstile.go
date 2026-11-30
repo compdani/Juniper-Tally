@@ -143,28 +143,15 @@ func (p *TurnstilePolicy) Check(ctx context.Context, form TurnstileForm, e *core
 	return nil
 }
 
-// FormMiddleware verifies the challenge of the two public forms that have no
-// hook early enough. PocketBase answers a password reset for an unknown address
-// before its request hook runs, so a missing token would show which addresses
-// exist; and it finds the collection by name or ID. Signing up from an
-// invitation is a registration, as in Laravel.
+// FormMiddleware checks the invitation signup form. The registration
+// rate limiter runs first so failed challenges count as attempts.
 func (p *TurnstilePolicy) FormMiddleware(e *core.RequestEvent) error {
 	if e == nil || e.Request == nil || e.Request.Method != http.MethodPost {
 		return e.Next()
 	}
 	parts := strings.Split(strings.Trim(e.Request.URL.Path, "/"), "/")
-	form := TurnstileForm("")
-	switch {
-	case len(parts) == 4 && parts[0] == "api" && parts[1] == "collections" && parts[3] == "request-password-reset":
-		collection, err := e.App.FindCachedCollectionByNameOrId(parts[2])
-		if err == nil && collection.Name == CollectionUsers {
-			form = TurnstilePasswordReset
-		}
-	case len(parts) == 5 && parts[0] == "api" && parts[1] == "lineledger" && parts[2] == "invitations" && parts[4] == "register":
-		form = TurnstileRegister
-	}
-	if form != "" {
-		if err := p.Check(e.Request.Context(), form, e); err != nil {
+	if len(parts) == 5 && parts[0] == "api" && parts[1] == "lineledger" && parts[2] == "invitations" && parts[4] == "register" {
+		if err := p.Check(e.Request.Context(), TurnstileRegister, e); err != nil {
 			return e.BadRequestError("Verification challenge failed.", nil)
 		}
 	}

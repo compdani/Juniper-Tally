@@ -65,6 +65,22 @@ func TestGenerateThreeYearBundle(t *testing.T) {
 	names := map[string]bool{}
 	for _, file := range archive.File {
 		names[file.Name] = true
+		if file.Name == "reports/trial-balance-2025-12-31.csv" {
+			content, err := archive.Open(file.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := io.ReadAll(content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := content.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(raw, []byte(",0.00\n")) {
+				t.Fatal("a zero debit or credit must be printed as 0.00 in the CSV")
+			}
+		}
 	}
 	for _, want := range []string{
 		"manifest.json",

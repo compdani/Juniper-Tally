@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -179,13 +180,26 @@ func TestAccountSectionPruningIsScopedAndAtomic(t *testing.T) {
 	}
 }
 
+func addReportGroupTestCompany(t *testing.T, env reportTest) string {
+	t.Helper()
+	company := saveJournalRouteRecord(t, env.app, "companies", map[string]any{
+		"name": "Second report fixture", "slug": "second-report-fixture", "active": true,
+		"address_country": "US", "currency_code": env.company.GetString("currency_code"),
+		"fiscal_year_start_month": 1, "setup_completed_at": time.Now().UTC(),
+	})
+	saveJournalRouteRecord(t, env.app, "company_members", map[string]any{
+		"company": company.Id, "user": env.member.GetString("user"), "role": "owner", "active": true,
+	})
+	return company.Id
+}
+
 func TestCombinedReportPrunesRetypedLine(t *testing.T) {
 	env := newReportTest(t)
-	input := `{"name":"Cash flows","companies":[%q],"settings":{"lines":[
+	input := `{"name":"Cash flows","companies":[%q,%q],"settings":{"lines":[
 	    {"name":"Equipment","type":"asset","subtype":"fixed_asset","accounts":[]},
 	    {"name":"Real estate","type":"asset","subtype":"fixed_asset","accounts":[]}],
 	    "sections":{"cash-flow":[{"name":"Investments","bucket":"investing","lines":[0,1]}]}}}`
-	body := []byte(fmt.Sprintf(input, env.company.Id))
+	body := []byte(fmt.Sprintf(input, env.company.Id, addReportGroupTestCompany(t, env)))
 	var payload map[string]any
 	decodeInto(t, body, &payload)
 	var group struct{ ID string }
@@ -362,7 +376,7 @@ func TestStaffContactAndAccountObserverSave(t *testing.T) {
 func TestCombinedReportKeepsMovedMembershipsAndRefusesRenamedRetype(t *testing.T) {
 	env := newReportTest(t)
 	payload := map[string]any{
-		"name": "Balance sheet lines", "companies": []string{env.company.Id},
+		"name": "Balance sheet lines", "companies": []string{env.company.Id, addReportGroupTestCompany(t, env)},
 	}
 	removed := reporting.CombinedLine{Name: "Cash", Type: "asset", Subtype: "bank"}
 	first := reporting.CombinedLine{Name: "Equipment", Type: "asset", Subtype: "fixed_asset"}

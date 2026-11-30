@@ -1,14 +1,21 @@
 package admin
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
+	"github.com/compdani/lineledger/internal/backup"
 	"github.com/spf13/cobra"
 )
 
@@ -27,10 +34,8 @@ type StorageReport struct {
 }
 
 // RunStorageCheck proves where uploads live with a write/read/delete round trip
-// and verifies every attachment and company logo still resolves. The Laravel
-// command also probes public bucket exposure; the port serves every upload
-// through authenticated Go routes and has no public disk, so that probe has no
-// equivalent.
+// and verifies that stored attachment and logo references resolve. For S3 it
+// also checks that each probe object refuses an anonymous HTTP request.
 func RunStorageCheck(app core.App, probes bool) (StorageReport, error) {
 	report := StorageReport{Checks: []StorageCheck{}}
 	add := func(name, detail, status string) {
@@ -70,33 +75,23 @@ func RunStorageCheck(app core.App, probes bool) (StorageReport, error) {
 			}
 		}
 
-		fsys, err := app.NewFilesystem()
-		if err != nil {
-			add("file storage", "cannot be constructed: "+err.Error(), "failure")
-		} else {
-			key := ".lineledger-storage-check/" + randomToken(8) + ".txt"
-			if err := fsys.Upload(payload, key); err != nil {
-				add("file storage", "write failed: "+err.Error(), "failure")
-			} else if ok, err := fsys.Exists(key); err != nil || !ok {
-				add("file storage", "written object is not readable", "failure")
+		for _, probe := range []struct {
+			name string
+			open func() (*filesystem.System, error)
+			s3   core.S3Config
+		}{
+			{"file storage", app.NewFilesystem, app.Settings().S3},
+			{"backups", app.NewBackupsFilesystem, app.Settings().Backups.S3},
+		} {
+			if err := probeStorage(probe.open, probe.s3, payload); err != nil {
+				add(probe.name, err.Error(), "failure")
 			} else {
-				add("file storage", "write + read + delete", "pass")
+				detail := "write + read + delete"
+				if probe.s3.Enabled {
+					detail += "; anonymous reads refused"
+				}
+				add(probe.name, detail, "pass")
 			}
-			if err := fsys.Delete(key); err != nil {
-				add("file storage", "probe object could not be deleted: "+err.Error(), "failure")
-			}
-			_ = fsys.Close()
-		}
-
-		backups := filepath.Join(dataDir, core.LocalBackupsDirName)
-		probe := filepath.Join(backups, ".lineledger-storage-check-"+randomToken(8))
-		if err := os.MkdirAll(backups, 0o700); err != nil {
-			add("backups", "directory is not writable: "+err.Error(), "failure")
-		} else if err := os.WriteFile(probe, payload, 0o600); err != nil {
-			add("backups", "write failed: "+err.Error(), "failure")
-		} else {
-			add("backups", "directory is writable", "pass")
-			_ = os.Remove(probe)
 		}
 	}
 
@@ -112,10 +107,12 @@ func RunStorageCheck(app core.App, probes bool) (StorageReport, error) {
 	checkRecords := func(collection string, filter string) {
 		col, err := app.FindCollectionByNameOrId(collection)
 		if err != nil {
+			add(collection, "cannot be opened: "+err.Error(), "failure")
 			return
 		}
 		records, err := app.FindRecordsByFilter(col.Name, filter, "", 0, 0)
 		if err != nil {
+			add(collection, "cannot be read: "+err.Error(), "failure")
 			return
 		}
 		for _, rec := range records {
@@ -134,13 +131,100 @@ func RunStorageCheck(app core.App, probes bool) (StorageReport, error) {
 	}
 	checkRecords("attachments", "id != ''")
 	checkRecords("companies", "id != ''")
-	checkRecords("company_backups", "id != ''")
+	bundles, err := app.FindRecordsByFilter(backup.Collection, "archive != ''", "", 0, 0)
+	if err != nil {
+		add("tenant bundles", "cannot be read: "+err.Error(), "failure")
+	} else {
+		for _, bundle := range bundles {
+			totalFiles++
+			info, err := os.Stat(backup.ArchivePath(app, bundle))
+			if err != nil || !info.Mode().IsRegular() {
+				missing++
+			}
+		}
+	}
 	if missing > 0 {
 		add("stored files", fmt.Sprintf("%d of %d file reference(s) do not resolve", missing, totalFiles), "failure")
 	} else {
 		add("stored files", fmt.Sprintf("all %d file reference(s) resolve", totalFiles), "pass")
 	}
 	return report, nil
+}
+
+func probeStorage(open func() (*filesystem.System, error), s3 core.S3Config, payload []byte) (err error) {
+	fsys, err := open()
+	if err != nil {
+		return fmt.Errorf("cannot be constructed: %w", err)
+	}
+	defer func() { err = errors.Join(err, fsys.Close()) }()
+	key := ".lineledger-storage-check/" + randomToken(8) + ".txt"
+	if err := fsys.Upload(payload, key); err != nil {
+		return fmt.Errorf("write failed: %w", err)
+	}
+	defer func() {
+		if removeErr := fsys.Delete(key); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("probe object could not be deleted: %w", removeErr))
+			return
+		}
+		if exists, existsErr := fsys.Exists(key); existsErr != nil || exists {
+			err = errors.Join(err, errors.New("could not confirm removal of the probe object"), existsErr)
+		}
+	}()
+	reader, err := fsys.GetReader(key)
+	if err != nil {
+		return fmt.Errorf("open written probe: %w", err)
+	}
+	read, err := io.ReadAll(io.LimitReader(reader, int64(len(payload)+1)))
+	if err := errors.Join(err, reader.Close()); err != nil {
+		return fmt.Errorf("read probe: %w", err)
+	}
+	if !bytes.Equal(read, payload) {
+		return errors.New("read back different bytes")
+	}
+	if s3.Enabled {
+		return probeAnonymousStorageRead(s3, key)
+	}
+	return nil
+}
+
+func probeAnonymousStorageRead(config core.S3Config, key string) error {
+	endpoint := config.Endpoint
+	if !strings.Contains(endpoint, "://") {
+		endpoint = "https://" + endpoint
+	}
+	target, err := url.Parse(endpoint)
+	if err != nil || target.Host == "" || target.User != nil ||
+		(target.Scheme != "http" && target.Scheme != "https") {
+		return errors.New("invalid S3 endpoint for the anonymous exposure probe")
+	}
+	target.RawQuery = ""
+	target.Fragment = ""
+	if config.ForcePathStyle {
+		target = target.JoinPath(config.Bucket, key)
+	} else {
+		target.Host = config.Bucket + "." + target.Host
+		target = target.JoinPath(key)
+	}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	response, err := client.Get(target.String())
+	if err != nil {
+		return fmt.Errorf("anonymous exposure probe failed: %w", err)
+	}
+	defer response.Body.Close()
+	switch {
+	case response.StatusCode >= 200 && response.StatusCode < 300:
+		return fmt.Errorf("storage probe object is publicly readable (HTTP %d)", response.StatusCode)
+	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden ||
+		response.StatusCode == http.StatusNotFound:
+		return nil
+	default:
+		return fmt.Errorf("could not determine anonymous storage access (HTTP %d)", response.StatusCode)
+	}
 }
 
 func newStorageCheckCommand(app *pocketbase.PocketBase) *cobra.Command {

@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
 )
 
@@ -1153,45 +1154,38 @@ func straightLineGrantCents(start, end string, award, deferred Cents) Cents {
 // it backfills the donation revenue, grant revenue and deferred-liability
 // accounts by name keyword, preferring 4900/4910/2500 but stepping to the next
 // free code. It is idempotent and returns the number of accounts created.
-func (s *Service) EnsureFundraisingAccounts(ctx context.Context, companyID string) (int, error) {
+func EnsureFundraisingAccounts(txApp core.App, company *core.Record, actor *access.Principal) (int, error) {
 	created := 0
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
-		company, err := txApp.FindRecordById(auth.CollectionCompanies, companyID)
+	specs := []struct {
+		subtype  string
+		keywords []string
+		code     string
+		name     string
+		acctType string
+		normal   string
+	}{
+		{"income", []string{"donation", "contribution"}, "4900", "Donations & Contributions", "income", "credit"},
+		{"income", []string{"grant"}, "4910", "Grant Revenue", "income", "credit"},
+		{"current_liability", []string{"deferred"}, "2500", "Deferred / Restricted Grants", "liability", "credit"},
+	}
+	for _, spec := range specs {
+		exists, err := fundraisingAccountExists(txApp, company.Id, spec.acctType, spec.keywords)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		specs := []struct {
-			subtype  string
-			keywords []string
-			code     string
-			name     string
-			acctType string
-			normal   string
-		}{
-			{"income", []string{"donation", "contribution"}, "4900", "Donations & Contributions", "income", "credit"},
-			{"income", []string{"grant"}, "4910", "Grant Revenue", "income", "credit"},
-			{"current_liability", []string{"deferred"}, "2500", "Deferred / Restricted Grants", "liability", "credit"},
+		if exists {
+			continue
 		}
-		for _, spec := range specs {
-			exists, err := fundraisingAccountExists(txApp, company.Id, spec.acctType, spec.keywords)
-			if err != nil {
-				return err
-			}
-			if exists {
-				continue
-			}
-			code, err := nextFreeAccountCode(txApp, company.Id, spec.code)
-			if err != nil {
-				return err
-			}
-			if err := createFundraisingAccount(txApp, company, code, spec.name, spec.acctType, spec.subtype, spec.normal); err != nil {
-				return err
-			}
-			created++
+		code, err := nextFreeAccountCode(txApp, company.Id, spec.code)
+		if err != nil {
+			return 0, err
 		}
-		return nil
-	})
-	return created, txErr
+		if err := createFundraisingAccount(txApp, company, actor, code, spec.name, spec.acctType, spec.subtype, spec.normal); err != nil {
+			return 0, err
+		}
+		created++
+	}
+	return created, nil
 }
 
 func fundraisingAccountExists(txApp core.App, companyID, accountType string, keywords []string) (bool, error) {
@@ -1236,7 +1230,7 @@ func nextFreeAccountCode(txApp core.App, companyID, preferred string) (string, e
 	return "", fmt.Errorf("no free account code near %q", preferred)
 }
 
-func createFundraisingAccount(txApp core.App, company *core.Record, code, name, accountType, subtype, normal string) error {
+func createFundraisingAccount(txApp core.App, company *core.Record, actor *access.Principal, code, name, accountType, subtype, normal string) error {
 	publicID, err := NextSequence(txApp, SequenceScopePublicAccounts)
 	if err != nil {
 		return err
@@ -1259,7 +1253,11 @@ func createFundraisingAccount(txApp core.App, company *core.Record, code, name, 
 	if err := txApp.Save(rec); err != nil {
 		return fmt.Errorf("create fundraising account %s: %w", code, err)
 	}
-	return nil
+	return audit.Append(txApp, audit.Event{
+		CompanyID: company.Id, ActorCollection: actor.Collection, ActorID: actor.ActorID,
+		RequestDetails: actor.AuditRequest, Action: "account.created", ResourceType: "account",
+		ResourceID: rec.Id, Payload: map[string]any{"attributes": AuditModelAttributes(rec)},
+	})
 }
 
 func defaultDonationRevenueAccount(txApp core.App, companyID string) (*core.Record, error) {

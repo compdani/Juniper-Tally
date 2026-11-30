@@ -546,7 +546,11 @@ async function upload(mode: 'preview' | 'commit'): Promise<void> {
     state.preview = result
     if (mode === 'commit') {
       state.committed = result
-      statusText.value = t('quickbooksCommitted', { step: stepLabel(step) })
+      if (result.errors.length) {
+        errorText.value = t('quickbooksCommitHasErrors')
+      } else {
+        statusText.value = t('quickbooksCommitted', { step: stepLabel(step) })
+      }
       const refreshed = await api.startOrResumeRun(slug.value)
       run.value = refreshed
       seedSetup(refreshed)

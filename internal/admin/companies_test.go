@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -187,4 +188,18 @@ func TestAdminCompanyPurgeRemovesEverythingOfOneCompany(t *testing.T) {
 	if report, err := audit.Verify(env.app, other.Id); err != nil || !report.OK {
 		t.Fatalf("other chain = %+v, %v", report, err)
 	}
+}
+
+func TestAdminDirectorySearchesLegalCompanyNames(t *testing.T) {
+	env := newEnv(t)
+	env.company.Set("legal_name", "A Legal Name Only")
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/lineledger/admin/companies?q=Legal%20Name%20Only"
+	status, body := env.do(http.MethodGet, path, "", env.adminTk)
+	if status != http.StatusOK || !strings.Contains(string(body), env.company.Id) {
+		t.Fatalf("search did not find legal name: %d %s", status, body)
+	}
+	env.expect(http.MethodGet, path, "", env.ownerTk, http.StatusNotFound)
 }

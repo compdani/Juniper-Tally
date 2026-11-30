@@ -265,6 +265,15 @@ func TestStaffDocumentAttachments(t *testing.T) {
 		t.Fatalf("native attachment file = %d, want 404; body=%s", response.Code, response.Body)
 	}
 
+	// Exercise both routes with the same stored file and no session.
+	private := web.APIPrefix + "/companies/attachment-co/attachments/" + invoiceAttachment.ID + "/download"
+	for path, status := range map[string]int{private: http.StatusUnauthorized, native: http.StatusNotFound} {
+		response := do(http.MethodGet, path, nil, "", "")
+		if response.Code != status || bytes.Contains(response.Body.Bytes(), pdf) {
+			t.Fatalf("anonymous file read %s = %d, want %d without file bytes", path, response.Code, status)
+		}
+	}
+
 	// Upload/list/download/delete on a journal entry with the accounting member.
 	journalResponse := upload(pathFor("journal_entry", 5301), accountingToken, "journal-support.pdf", pdf)
 	if journalResponse.Code != http.StatusCreated {

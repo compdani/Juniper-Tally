@@ -55,6 +55,7 @@ function makeFake(dashboard: Dashboard = FULL) {
   const dismiss = vi.fn(async () => undefined)
   const api = {
     dashboard: getDashboard,
+    updateOnboarding: vi.fn(),
     dismissImportBanner: dismiss,
     navigation: vi.fn(),
     search: vi.fn(),

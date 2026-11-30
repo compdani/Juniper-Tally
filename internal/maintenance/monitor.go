@@ -203,18 +203,6 @@ func (s *Service) failedJobsCountWithin(ctx context.Context, window jobs.Window,
 	return total, err
 }
 
-type securityFindings struct {
-	IPSpikes    int `db:"ip_spikes"`
-	EmailSpikes int `db:"email_spikes"`
-	Lockouts    int `db:"lockouts"`
-	Revocations int `db:"revocations"`
-	Escalations int `db:"escalations"`
-}
-
-func (f securityFindings) total() int {
-	return f.IPSpikes + f.EmailSpikes + f.Lockouts + f.Escalations
-}
-
 func (s *Service) scanSecurity(ctx context.Context, lease *jobs.Lease) error {
 	window, err := lease.Work().Window()
 	if err != nil {
@@ -240,46 +228,18 @@ func (s *Service) scanSecurity(ctx context.Context, lease *jobs.Lease) error {
 
 // SecurityFindings counts Laravel's five security-detector families in one
 // monitor window.
-func (s *Service) SecurityFindings(ctx context.Context, window jobs.Window) (securityFindings, error) {
+func (s *Service) SecurityFindings(ctx context.Context, window jobs.Window) (SecurityAnomalies, error) {
 	return s.securityFindingsWithin(ctx, window, s.SecurityWindow)
 }
 
-func (s *Service) securityFindingsWithin(ctx context.Context, window jobs.Window, lookback time.Duration) (securityFindings, error) {
-	params := windowParams(window, lookback)
-	params["threshold"] = s.SecurityFailedLogins
-	var result securityFindings
-	err := s.app.DB().NewQuery(`
-		WITH events AS (
-			SELECT event, ip_address, attempted_email,
-				CASE json_extract(metadata, '$.from_role')
-					WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'accountant' THEN 2 WHEN 'custom' THEN 1
-				END AS from_level,
-				CASE json_extract(metadata, '$.to_role')
-					WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'accountant' THEN 2 WHEN 'custom' THEN 1
-				END AS to_level
-			FROM security_events WHERE recorded_at >= {:from} AND recorded_at < {:until}
-		)
-		SELECT
-			(SELECT COUNT(*) FROM (
-				SELECT ip_address FROM events WHERE event = 'login_failed' AND ip_address != ''
-				GROUP BY ip_address HAVING COUNT(*) >= {:threshold}
-			)) AS ip_spikes,
-			(SELECT COUNT(*) FROM (
-				SELECT lower(attempted_email) FROM events WHERE event = 'login_failed' AND attempted_email != ''
-				GROUP BY lower(attempted_email) HAVING COUNT(*) >= {:threshold}
-			)) AS email_spikes,
-			(SELECT COUNT(*) FROM events WHERE event = 'login_lockout') AS lockouts,
-			(SELECT COUNT(*) FROM ll_audit_rows WHERE action = 'api_key.revoked'
-				AND occurred_at >= {:from} AND occurred_at < {:until}) AS revocations,
-			(SELECT COUNT(*) FROM events WHERE event = 'company_member_role_changed' AND to_level > from_level) AS escalations
-	`).WithContext(ctx).Bind(params).One(&result)
-	return result, err
+func (s *Service) securityFindingsWithin(ctx context.Context, window jobs.Window, lookback time.Duration) (SecurityAnomalies, error) {
+	return ScanSecurityAnomalies(ctx, s.app, window.Start.Add(-lookback), window.Start, s.SecurityFailedLogins, s.SecurityKeyRevocations)
 }
 
 // RunSecurityMonitor is the operator command form of the hourly schedule. It
 // stores the same durable, deduplicated alert and returns the finding count so
 // the CLI can exit non-zero, like security:monitor.
-func (s *Service) RunSecurityMonitor(ctx context.Context, at time.Time, window time.Duration, alert bool) (securityFindings, error) {
+func (s *Service) RunSecurityMonitor(ctx context.Context, at time.Time, window time.Duration, alert bool) (SecurityAnomalies, error) {
 	if window <= 0 {
 		window = s.SecurityWindow
 	}

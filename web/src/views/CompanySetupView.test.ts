@@ -130,6 +130,7 @@ function makeApi(overrides: Partial<CompanyApi> = {}) {
     deleteCompany: vi.fn(),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
+    restartOnboarding: vi.fn(),
     ...overrides,
   }
   return { setupOptions, chartPreview, createCompany, api }

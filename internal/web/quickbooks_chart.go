@@ -8,7 +8,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
-	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/quickbooks"
 )
@@ -37,7 +36,7 @@ func RegisterQuickBooksChart(r *router.Router[*core.RequestEvent], policy *acces
 			return access.ToAPIError(e, err)
 		}
 		tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
-			AllSections:          []auth.Section{auth.SectionSettings},
+			AllSections:          ledger.QuickBooksImportSections,
 			AllowIncompleteSetup: true,
 		})
 		if err != nil {

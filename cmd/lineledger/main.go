@@ -86,8 +86,10 @@ func run() error {
 	})
 	supportEnabled := os.Getenv("SUPPORT_ENABLED") == "" || (os.Getenv("SUPPORT_ENABLED") != "0" && os.Getenv("SUPPORT_ENABLED") != "false")
 	adminService := admin.New(app, policy, admin.Settings{
-		SupportEnabled: &supportEnabled,
-		Mailer:         maintenanceService,
+		SupportEnabled:         &supportEnabled,
+		Mailer:                 maintenanceService,
+		SecurityFailedLogins:   maintenanceService.SecurityFailedLogins,
+		SecurityKeyRevocations: maintenanceService.SecurityKeyRevocations,
 	})
 	maintenanceService.ExtraHandlers = adminService.Hooks()
 	insightService := insights.New(app)

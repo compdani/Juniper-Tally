@@ -132,6 +132,7 @@ function makeApi(initial: CompanySettings = settings()) {
       deleteCompany: vi.fn(),
       getSettings,
       updateSettings,
+      restartOnboarding: vi.fn(async () => ({ updated: initial.updated })),
     } as CompanyApi,
   }
 }

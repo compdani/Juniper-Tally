@@ -80,11 +80,29 @@ export interface DashboardImport {
   status: string
 }
 
+export interface OnboardingTip {
+  key: string
+  title: string
+  body: string
+  link?: string
+  link_label?: string
+}
+
+export interface DashboardOnboarding {
+  enabled: boolean
+  dismissed: boolean
+  completed: string[]
+  tips: OnboardingTip[]
+}
+
+export type OnboardingAction = { dismiss: true } | { tip: string; completed: boolean }
+
 export interface Dashboard {
   as_of: string
   currency_code: string
   sections: Record<string, boolean>
   quickbooks_import?: DashboardImport
+  onboarding?: DashboardOnboarding
   cash?: DashboardCash
   accounts_receivable?: DashboardBalance
   accounts_payable?: DashboardBalance
@@ -132,6 +150,7 @@ export interface SearchResponse {
 export interface WorkspaceApi {
   dashboard(company: string, signal?: AbortSignal): Promise<Dashboard>
   dismissImportBanner(company: string): Promise<void>
+  updateOnboarding(company: string, action: OnboardingAction): Promise<DashboardOnboarding>
   navigation(company: string, signal?: AbortSignal): Promise<Navigation>
   search(company: string, query: string, signal?: AbortSignal): Promise<SearchResponse>
 }
@@ -176,6 +195,7 @@ export function createWorkspaceApi(
     dismissImportBanner: async (company) => {
       await request('POST', `${companyBase(company)}/dashboard/actions/dismiss-import-banner`)
     },
+    updateOnboarding: (company, action) => json<DashboardOnboarding>('PUT', `${companyBase(company)}/dashboard/actions/onboarding`, action),
     navigation: (company, signal) => json<Navigation>('GET', `${companyBase(company)}/navigation`, undefined, signal),
     search: (company, query, signal) =>
       json<SearchResponse>('GET', `${companyBase(company)}/search?q=${encodeURIComponent(query)}`, undefined, signal),

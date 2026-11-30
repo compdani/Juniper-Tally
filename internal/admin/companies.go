@@ -90,7 +90,7 @@ func (s *Service) handleListCompanies(e *core.RequestEvent) error {
 		filter += " && deleted_at != ''"
 	}
 	if q != "" {
-		filter += " && (name ~ {:q} || slug ~ {:q})"
+		filter += " && (name ~ {:q} || slug ~ {:q} || legal_name ~ {:q})"
 		params["q"] = q
 	}
 	records, err := s.app.FindRecordsByFilter(auth.CollectionCompanies, filter, "name", 0, 0, params)

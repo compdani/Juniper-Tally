@@ -191,6 +191,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"1795702200_journal_audit_indexes.go",
 		"1795702201_combined_balance_sheet_sections.go",
 		"1795702250_inventory_types_and_reasons.go",
+		"1795702500_staff_auth_limits.go",
+		"1795702501_backup_export_requester_optional.go",
+		"1795702502_quickbooks_upload_limit.go",
 	}
 	if !slices.Equal(applied, wantOrder) {
 		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
@@ -349,6 +352,7 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		"companies",
 		"company_members",
 		"ll_auth_challenge_reservations",
+		"ll_staff_auth_limits",
 		"ll_portal_password_sessions",
 		"portal_contact_links",
 		"company_invitations",
@@ -558,6 +562,9 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
 	}
 	if !slices.Equal(revertedPhase4, []string{
+		"1795702502_quickbooks_upload_limit.go",
+		"1795702501_backup_export_requester_optional.go",
+		"1795702500_staff_auth_limits.go",
 		"1795702250_inventory_types_and_reasons.go",
 		"1795702201_combined_balance_sheet_sections.go",
 		"1795702200_journal_audit_indexes.go",

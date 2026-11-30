@@ -8,6 +8,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/exports"
+	"github.com/compdani/lineledger/internal/ledger"
 )
 
 const (
@@ -55,7 +56,7 @@ func RegisterImportTemplateRoutes(r *router.Router[*core.RequestEvent], policy *
 			return access.ToAPIError(e, err)
 		}
 		if _, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
-			AllSections:          []auth.Section{auth.SectionSettings},
+			AllSections:          ledger.QuickBooksImportSections,
 			AllowIncompleteSetup: true,
 		}); err != nil {
 			return access.ToAPIError(e, err)

@@ -58,7 +58,8 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 		"verified": true, "active": true,
 	})
 	member := saveJournalRouteRecord(t, app, "company_members", map[string]any{
-		"company": company.Id, "user": staff.Id, "role": string(auth.RoleOwner), "active": true,
+		"company": company.Id, "user": staff.Id, "role": string(auth.RoleCustom), "active": true,
+		"sections": []string{string(auth.SectionSettings), string(auth.SectionAccounting)},
 	})
 	for _, doc := range policy.Options().RequiredLegalDocs {
 		saveJournalRouteRecord(t, app, "legal_acceptances", map[string]any{
@@ -194,6 +195,23 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 	iif2024 := fixture("full-history-iif", "transactions-2024.iif")
 	iif2025 := fixture("full-history-iif", "transactions-2025.iif")
 
+	preview := postMultipart(glBase+"preview", token, map[string]string{
+		"source_format": "iif", "auto_create_accounts": "true",
+	}, []struct {
+		field, name string
+		data        []byte
+	}{
+		{"files", "transactions-2024.iif", iif2024},
+		{"files", "transactions-2025.iif", iif2025},
+	}, http.StatusOK)
+	var firstOnly ledger.QuickBooksReplayResult
+	if err := json.Unmarshal(preview.Body.Bytes(), &firstOnly); err != nil {
+		t.Fatal(err)
+	}
+	if !firstOnly.DryRun || firstOnly.Summary.Transactions != 7 {
+		t.Fatalf("preview must parse only the first export: %+v", firstOnly.Summary)
+	}
+
 	res = postMultipart(glBase+"commit", token, map[string]string{
 		"source_format":        "iif",
 		"auto_create_accounts": "true",
@@ -234,6 +252,15 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 	if glRes.DryRun || !glRes.OK() || glRes.Summary.Committed != 10 {
 		t.Fatalf("IIF HTTP replay = %+v", glRes)
 	}
+
+	member.Set("sections", []string{string(auth.SectionAccounting)})
+	if err := app.Save(member); err != nil {
+		t.Fatal(err)
+	}
+	postMultipart(tbBase+"preview", token, map[string]string{"conversion_date": "2026-07-31"}, []struct {
+		field, name string
+		data        []byte
+	}{{"file", "tb.csv", tbCSV}}, http.StatusForbidden)
 
 	member.Set("active", false)
 	if err := app.Save(member); err != nil {

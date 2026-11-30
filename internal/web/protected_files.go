@@ -19,10 +19,10 @@ const protectedFilesPath = APIPrefix + "/companies/{slug}/protected-files/{colle
 // protectedFileCollections are files PocketBase must not serve from /api/files.
 // Downloads go through this route after a live company authorization check.
 var protectedFileCollections = map[string]struct {
-	field   string
-	section auth.Section
+	field    string
+	sections []auth.Section
 }{
-	ledger.CollectionQuickBooksUploads: {field: "file", section: auth.SectionSettings},
+	ledger.CollectionQuickBooksUploads: {field: "file", sections: ledger.QuickBooksImportSections},
 }
 
 // RegisterProtectedFileRoutes streams tenant-scoped protected files. Native
@@ -47,7 +47,7 @@ func downloadProtectedFile(e *core.RequestEvent, policy *access.Access) error {
 	}
 	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
 		AllowedAudiences:     []access.ActorKind{access.ActorStaff},
-		AllSections:          []auth.Section{spec.section},
+		AllSections:          spec.sections,
 		AllowIncompleteSetup: true,
 	})
 	if err != nil {

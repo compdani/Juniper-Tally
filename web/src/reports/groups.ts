@@ -33,13 +33,18 @@ export interface CombinedSection {
   lines: number[]
 }
 
+export interface CombinedReport extends StaffReport {
+  currency_mismatches?: { company: string; currency: string }[]
+  nonprofit?: boolean
+}
+
 export interface CombinedReportApi {
   list(signal?: AbortSignal): Promise<{ items: ReportGroup[] }>
   get(id: string, signal?: AbortSignal): Promise<ReportGroup>
   create(payload: ReportGroupPayload, signal?: AbortSignal): Promise<ReportGroup>
   update(id: string, payload: ReportGroupPayload, signal?: AbortSignal): Promise<ReportGroup>
   remove(id: string, signal?: AbortSignal): Promise<void>
-  report(id: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<StaffReport>
+  report(id: string, key: string, query: ReportQuery, signal?: AbortSignal): Promise<CombinedReport>
   export(id: string, key: string, query: ReportQuery, format: 'csv' | 'xlsx' | 'pdf', signal?: AbortSignal): Promise<ReportFile>
   sections(id: string, key: string, signal?: AbortSignal): Promise<{ items: CombinedSection[]; can_edit: boolean }>
   saveSections(id: string, key: string, sections: CombinedSection[], signal?: AbortSignal): Promise<{ items: CombinedSection[]; can_edit: boolean }>

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -38,7 +39,7 @@ func ProvisionFirstSiteAdmin(app core.App, in ProvisionInput) (*core.Record, err
 	if parsed, err := mail.ParseAddress(email); err != nil || !strings.EqualFold(parsed.Address, email) {
 		return nil, fmt.Errorf("admin: a valid email is required")
 	}
-	if err := auth.ValidateStaffPassword(in.Password); err != nil {
+	if err := auth.ValidateNewStaffPassword(context.Background(), in.Password); err != nil {
 		return nil, fmt.Errorf("admin: %w", err)
 	}
 	var admin *core.Record

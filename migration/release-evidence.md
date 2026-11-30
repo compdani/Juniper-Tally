@@ -1598,3 +1598,7 @@ The check is `migration/lane-notes/parity-check-7.md`; the fixes are in `migrati
 ### Parity check 6 fixes, part B (2026-11-29)
 
 The fixes and review corrections are in `migration/lane-notes/parity-fixes-6b.md`. No access changes. The nightly integrity email stays one per company.
+
+### Parity check 4 fixes: sign-in, accounts, QuickBooks, skipped rows (2026-11-29)
+
+The check is `migration/lane-notes/parity-check-4.md`; the fixes and review corrections are in `migration/lane-notes/parity-fixes-4.md`. Auth change: durable sign-in, code, registration and reset limits; password screening on by default in production; staff can delete their own account; wrong two-factor codes are logged. QuickBooks import needs both Settings and Accounting, decided by the owner (Laravel needs only Settings).

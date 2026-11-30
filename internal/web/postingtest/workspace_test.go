@@ -364,6 +364,49 @@ func TestGlobalSearchIsTenantScopedSectionAwareAndCapped(t *testing.T) {
 	}
 }
 
+func TestGlobalSearchOtherNamesUseReachableDestination(t *testing.T) {
+	env := newWorkspaceTest(t)
+	for _, company := range []struct {
+		id, label string
+		publicID  int
+	}{
+		{env.company.Id, "Almanac Own", 611},
+		{env.other.Id, "Almanac Foreign", 612},
+	} {
+		saveJournalRouteRecord(t, env.app, "contacts", map[string]any{
+			"company": company.id, "public_id": company.publicID, "display_name": company.label,
+			"is_other_name": true, "is_active": true,
+		})
+	}
+	const path = web.APIPrefix + "/companies/workspace-co/search?q=almanac"
+	lists, _ := env.member(t, "other-name-lists@example.test", auth.RoleCustom, []string{"lists"})
+	customers, _ := env.member(t, "other-name-customers@example.test", auth.RoleCustom, []string{"customers"})
+	for _, tc := range []struct{ token, want string }{
+		{env.ownerTK, "/workspace-co/reports/transactions?contact=611&range=all&start=1970-01-01"},
+		{lists, "/workspace-co/settings/lists/other-names"},
+	} {
+		res := env.do(t, http.MethodGet, path, tc.token, http.StatusOK)
+		var result struct {
+			Groups []struct {
+				Results []struct {
+					Label string `json:"label"`
+					Path  string `json:"path"`
+				} `json:"results"`
+			} `json:"groups"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Groups) != 1 || len(result.Groups[0].Results) != 1 ||
+			result.Groups[0].Results[0].Label != "Almanac Own" || result.Groups[0].Results[0].Path != tc.want {
+			t.Fatalf("expected only company Other name at %s, got %s", tc.want, res.Body)
+		}
+	}
+	if res := env.do(t, http.MethodGet, path, customers, http.StatusOK); strings.Contains(res.Body.String(), "Almanac") {
+		t.Fatalf("customer-only search exposed Other name: %s", res.Body)
+	}
+}
+
 func TestReminderWorklistSendSnoozeAndOptOut(t *testing.T) {
 	env := newWorkspaceTest(t)
 	base := web.APIPrefix + "/companies/workspace-co/reminders"

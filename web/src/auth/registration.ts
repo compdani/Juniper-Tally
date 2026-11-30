@@ -36,16 +36,6 @@ export async function registerStaffAccount(
   } catch (err) {
     return registrationFailure(err)
   }
-  // Best effort: Laravel sends a verification email after registration. A
-  // failure here does not undo the created account.
-  try {
-    await client.send('/api/collections/users/request-verification', {
-      method: 'POST',
-      body: { email: payload.email },
-    })
-  } catch {
-    // ignored
-  }
   return { ok: true }
 }
 

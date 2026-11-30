@@ -228,6 +228,18 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 			t.Fatalf("%s: got %v, want 279 cents", report.key, got)
 		}
 	}
+	other.Set("currency_code", "USD")
+	if err := env.app.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	body := env.request(t, http.MethodGet, base+"/trial-balance?as_of=2026-12-31", nil, http.StatusOK, nil)
+	var mismatch struct {
+		Companies []struct{ Company, Currency string } `json:"currency_mismatches"`
+	}
+	if err := json.Unmarshal(body, &mismatch); err != nil || len(mismatch.Companies) != 1 ||
+		mismatch.Companies[0].Company != other.GetString("name") || mismatch.Companies[0].Currency != "USD" {
+		t.Fatalf("currency warning = %+v, %v", mismatch, err)
+	}
 	member.Set("active", false)
 	if err := env.app.Save(member); err != nil {
 		t.Fatal(err)

@@ -766,6 +766,16 @@ func TestQuickBooksReplayWorkerFencingOnRollback(t *testing.T) {
 		"1,Deposit,2024-01-05,DEP-1,Ada,,1000 · Chequing,100.00,\n" +
 		",,,,,,4000 · Sales,,100.00\n")
 	upload := stageUploadRecord(t, env.app, env.company.Id, run.ID, "general_ledger", "sample.csv", sampleCSV)
+	// Only a file staged for this step may be replayed.
+	wrongStep := stageUploadRecord(t, env.app, env.company.Id, run.ID, "customers", "wrong-step.csv", sampleCSV)
+	for name, payload := range map[string]ledger.QuickBooksReplayJobPayload{
+		"file of another step":     {UploadIDs: []string{wrongStep.Id}, SourceFormat: "csv"},
+		"accounts of another step": {UploadIDs: []string{upload.Id}, AccountTypesUploadID: wrongStep.Id, SourceFormat: "csv"},
+	} {
+		if _, err := svc.EnqueueQuickBooksReplayJob(ctx, env.actor, env.company.Id, payload); !errors.Is(err, ledger.ErrInvalidCommand) {
+			t.Fatalf("%s = %v", name, err)
+		}
+	}
 
 	job, err := svc.EnqueueQuickBooksReplayJob(ctx, env.actor, env.company.Id, ledger.QuickBooksReplayJobPayload{
 		UploadIDs:          []string{upload.Id},

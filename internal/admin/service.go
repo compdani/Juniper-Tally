@@ -62,7 +62,9 @@ type Settings struct {
 	// Mailer sends durable operator messages through the SMTP transport.
 	Mailer Mailer
 	// Now is overridable in tests.
-	Now func() time.Time
+	Now                    func() time.Time
+	SecurityFailedLogins   int
+	SecurityKeyRevocations int
 }
 
 // Mailer is implemented by the maintenance service so both operator alerts and

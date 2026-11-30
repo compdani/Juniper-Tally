@@ -9,7 +9,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
-	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -21,7 +20,7 @@ const quickBooksControlAccountsPath = APIPrefix + "/companies/{slug}/import-from
 // GET returns the nine control roles, current assignments, and active company
 // candidate accounts. PUT atomically applies the chosen role -> account public
 // ID mapping. Both require Settings authorization on the route, and the ledger
-// service rechecks Accounting authorization inside its transaction.
+// service rechecks Settings authorization inside its transaction.
 func RegisterQuickBooksControlAccounts(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	r.GET(quickBooksControlAccountsPath, func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
@@ -74,7 +73,7 @@ func authorizeQuickBooksRoute(e *core.RequestEvent, policy *access.Access) (*acc
 		return nil, access.ToAPIError(e, err)
 	}
 	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
-		AllSections:          []auth.Section{auth.SectionSettings},
+		AllSections:          ledger.QuickBooksImportSections,
 		AllowIncompleteSetup: true,
 	})
 	if err != nil {

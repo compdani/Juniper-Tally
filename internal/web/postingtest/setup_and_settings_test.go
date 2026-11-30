@@ -15,6 +15,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/web"
@@ -53,6 +54,7 @@ func newPersonalEnv(t *testing.T) *personalEnv {
 	web.RegisterWorkspaceRoutes(router, policy)
 	web.RegisterQuickBooksTemplates(router, policy)
 	web.RegisterSessionRoutes(router, policy)
+	apiv1.RegisterRoutes(router, policy)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -665,6 +667,13 @@ func TestNavigationPreferencesFilterTheSidebarAndStayPerUser(t *testing.T) {
 		t.Fatal("one user's sidebar preference hid another user's link")
 	}
 	_ = other
+	foreign := saveJournalRouteRecord(t, env.app, "companies", map[string]any{
+		"name": "Separate sidebar", "slug": "separate-sidebar", "active": true,
+		"address_country": "US", "currency_code": "USD", "fiscal_year_start_month": 1,
+		"setup_completed_at": time.Now().UTC(),
+	})
+	env.do(t, http.MethodPut, "/api/lineledger/settings/navigation",
+		fmt.Sprintf(`{"company_id":%q,"reset":true}`, foreign.Id), env.token, http.StatusConflict)
 	reset := env.json(t, http.MethodPut, "/api/lineledger/settings/navigation", `{"hidden":[],"reset":true}`, env.token, http.StatusOK)
 	if len(strList(t, reset["hidden"])) != 0 {
 		t.Fatalf("reset left hidden keys: %#v", reset["hidden"])
@@ -915,4 +924,20 @@ func countRecords(t *testing.T, app core.App, collection, filter string) int {
 		t.Fatalf("count %s: %v", collection, err)
 	}
 	return len(records)
+}
+
+func TestTwoFactorConfirmationBudgetSharedAcrossTokens(t *testing.T) {
+	env := newPersonalEnv(t)
+	secondToken, err := auth.NewStaffSessionToken(env.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/lineledger/auth/two-factor/confirm"
+	otp := env.otp(t)
+	for range 5 {
+		env.do(t, http.MethodPost, path, fmt.Sprintf(`{"otp_id":%q,"code":"000000"}`, otp.Id),
+			env.token, http.StatusUnprocessableEntity)
+	}
+	env.do(t, http.MethodPost, path, fmt.Sprintf(`{"otp_id":%q,"code":"123456"}`, otp.Id),
+		secondToken, http.StatusTooManyRequests)
 }

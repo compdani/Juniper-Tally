@@ -2,6 +2,7 @@ package postingtest
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -199,7 +200,7 @@ func TestParityRowsReportGroups(t *testing.T) {
 			ID      string `json:"id"`
 			Updated string `json:"updated"`
 		}
-		e.json(http.MethodPost, base, fmt.Sprintf(`{"name":"Editable","companies":[%q]}`, e.company.Id), e.multiTok, http.StatusCreated, &created)
+		e.json(http.MethodPost, base, fmt.Sprintf(`{"name":"Editable","companies":[%q,%q]}`, e.company.Id, e.other.Id), e.multiTok, http.StatusCreated, &created)
 		var detail struct {
 			ID      string `json:"id"`
 			Name    string `json:"name"`
@@ -215,13 +216,13 @@ func TestParityRowsReportGroups(t *testing.T) {
 		// The optimistic token is the millisecond autodate; make sure the
 		// rename lands in a later millisecond so the stale write is testable.
 		time.Sleep(2 * time.Millisecond)
-		e.json(http.MethodPut, base+"/"+created.ID+"/edit", fmt.Sprintf(`{"name":"Renamed","companies":[%q],
-			"updated":%q}`, e.company.Id, detail.Updated), e.multiTok, http.StatusOK, &updated)
+		e.json(http.MethodPut, base+"/"+created.ID+"/edit", fmt.Sprintf(`{"name":"Renamed","companies":[%q,%q],
+			"updated":%q}`, e.company.Id, e.other.Id, detail.Updated), e.multiTok, http.StatusOK, &updated)
 		if updated.Name != "Renamed" {
 			t.Fatalf("renamed group = %+v", updated)
 		}
-		e.do(http.MethodPut, base+"/"+created.ID+"/edit", fmt.Sprintf(`{"name":"Stale","companies":[%q],
-			"updated":%q}`, e.company.Id, detail.Updated), e.multiTok, http.StatusConflict)
+		e.do(http.MethodPut, base+"/"+created.ID+"/edit", fmt.Sprintf(`{"name":"Stale","companies":[%q,%q],
+			"updated":%q}`, e.company.Id, e.other.Id, detail.Updated), e.multiTok, http.StatusConflict)
 		e.do(http.MethodGet, base+"/"+created.ID+"/edit", "", e.otherTok, http.StatusNotFound)
 	})
 }
@@ -262,4 +263,45 @@ func TestParityRowsTaxReturnsIndex(t *testing.T) {
 		_ = strings.ToLower
 
 	})
+}
+
+func TestReportGroupCompanyCountOnCreateAndEdit(t *testing.T) {
+	e := newParityEnv(t)
+	const base = "/api/lineledger/settings/report-groups"
+	ids := []string{e.company.Id, e.other.Id}
+	for n := len(ids); n < 11; n++ {
+		company := saveJournalRouteRecord(t, e.app, "companies", map[string]any{
+			"name": fmt.Sprintf("Extra Books %d", n), "slug": fmt.Sprintf("extra-books-%d", n),
+			"active": true, "currency_code": "USD", "address_country": "US", "fiscal_year_start_month": 1,
+			"setup_completed_at": time.Now(),
+		})
+		saveJournalRouteRecord(t, e.app, "company_members", map[string]any{
+			"company": company.Id, "user": e.multi.Id, "role": "owner", "active": true,
+		})
+		ids = append(ids, company.Id)
+	}
+	payload := func(companies []string) string {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"name": "Combined Books", "companies": companies})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	var created struct{ ID string }
+	e.json(http.MethodPost, base, payload(ids[:2]), e.multiTok, http.StatusCreated, &created)
+	path := base + "/" + created.ID + "/edit"
+	for _, invalid := range [][]string{ids[:1], ids, {ids[0], ids[0]}} {
+		e.do(http.MethodPost, base, payload(invalid), e.multiTok, http.StatusBadRequest)
+		e.do(http.MethodPut, path, payload(invalid), e.multiTok, http.StatusBadRequest)
+	}
+	e.do(http.MethodPut, path, payload(ids[:10]), e.multiTok, http.StatusOK)
+	for _, legacy := range [][]string{ids[:1], ids} {
+		record := saveJournalRouteRecord(t, e.app, "report_groups", map[string]any{
+			"name": "Legacy Books", "user": e.multi.Id, "companies": legacy, "currency_code": "USD",
+			"settings": map[string]any{},
+		})
+		e.do(http.MethodGet, base+"/"+record.Id+"/edit", "", e.multiTok, http.StatusOK)
+		e.do(http.MethodGet, base+"/"+record.Id+"/edit", "", e.otherTok, http.StatusNotFound)
+	}
 }

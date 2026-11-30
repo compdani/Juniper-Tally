@@ -1003,6 +1003,9 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 		if err != nil {
 			return err
 		}
+		if err := ensureModuleAccounts(txApp, updated, tenant.Principal); err != nil {
+			return err
+		}
 		if err := txApp.Save(updated); err != nil {
 			return fmt.Errorf("save company settings: %w", err)
 		}
@@ -1190,7 +1193,7 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 		return nil, err
 	}
 	company.Set("settings", settings)
-	if err := applyModules(txApp, company, input); err != nil {
+	if err := applyModules(company, input); err != nil {
 		return nil, err
 	}
 	return company, nil
@@ -1256,7 +1259,7 @@ func applyDetails(company *core.Record, settings map[string]any, input UpdateInp
 // applyModules saves the module switches of Laravel's companies.edit page. The
 // organization type is set once, and the contribution method and funds apply
 // to a company that was already a non-profit.
-func applyModules(txApp core.App, company *core.Record, input UpdateInput) error {
+func applyModules(company *core.Record, input UpdateInput) error {
 	validation := &ValidationError{Fields: map[string][]string{}}
 	if input.OrganizationType != nil && *input.OrganizationType != company.GetString("organization_type") {
 		switch {
@@ -1305,25 +1308,7 @@ func applyModules(txApp core.App, company *core.Record, input UpdateInput) error
 			company.Set(field, *value)
 		}
 	}
-	if input.FeaturesFunds == nil || !*input.FeaturesFunds {
-		return nil
-	}
-	// Enabling funds seeds the General Fund that untagged activity belongs to.
-	_, err := txApp.FindFirstRecordByFilter("funds", "company = {:company} && is_default = true", dbx.Params{"company": company.Id})
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	publicID, err := ledger.NextSequence(txApp, "funds.public_id")
-	if err != nil {
-		return err
-	}
-	col, err := txApp.FindCollectionByNameOrId("funds")
-	if err != nil {
-		return err
-	}
-	fund := core.NewRecord(col)
-	fund.Load(map[string]any{"company": company.Id, "public_id": publicID, "name": "General Fund", "fund_type": "general", "is_default": true, "is_active": true})
-	return txApp.Save(fund)
+	return nil
 }
 
 func normalizedLockMode(raw string) string {

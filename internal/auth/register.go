@@ -59,11 +59,11 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerOTPRequestHooks(app)
 	registerOTPAuthHooks(app)
 	registerAuthRefreshHooks(app)
+	registerStaffSessionHooks(app)
 	registerSignupHooks(app, opts)
 	registerAccountLifecycleHooks(app)
 	registerDeactivationHook(app)
 	registerCollectionLifetimeRotationHook(app)
-	registerStaffSessionHooks(app)
 	registerNewDeviceSecurityEvent(app)
 	registerReservationCleanupCron(app)
 	if opts.Turnstile.Active() {
@@ -139,7 +139,15 @@ func registerPasswordAuthHooks(app core.App, opts Options) {
 			return e.BadRequestError("Password authentication must start a fresh sign-in.", nil)
 		}
 
-		err := e.Next()
+		var err error
+		if IsStaffActiveNotDisabled(e.Record) && !e.Record.Verified() {
+			if e.Record.ValidatePassword(e.Password) {
+				return staffVerificationRequired(e)
+			}
+			err = e.BadRequestError("Failed to authenticate.", nil)
+		} else {
+			err = e.Next()
+		}
 		if errors.Is(err, apis.ErrMFA) {
 			recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
 				Event:           EventTwoFactorChallenged,
@@ -502,28 +510,16 @@ var forbiddenSignupBodyFields = []string{
 func registerSignupHooks(app core.App, opts Options) {
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		e.Router.BindFunc(func(req *core.RequestEvent) error {
-			if req.Request.Method != http.MethodPost || req.HasSuperuserAuth() ||
-				(req.Request.URL.Path != "/api/collections/users/records" && req.Request.URL.Path != "/api/collections/_pb_users_auth_/records") {
-				return req.Next()
-			}
-			enabled, err := RegistrationsEnabled(req.App)
-			if err != nil {
-				return req.InternalServerError("Failed to read registration setting.", err)
-			}
-			if enabled {
-				return req.Next()
-			}
-			recordSecurityEvent(req.App, req, securityEventInput{
-				Event: EventSignupBlocked, ActorCollection: CollectionUsers,
-				Metadata: map[string]any{"reason": "registrations_closed"},
-			})
-			return req.ForbiddenError("Registration is currently closed.", nil)
+			return staffAuthLimits(req, opts.Turnstile)
 		})
 		return e.Next()
 	})
 
 	app.OnRecordCreateRequest(CollectionUsers).BindFunc(func(e *core.RecordRequestEvent) error {
 		if e.HasSuperuserAuth() {
+			if err := validateStaffPasswordValue(e.RequestEvent, e.Record.GetString(core.FieldNamePassword)); err != nil {
+				return err
+			}
 			e.Record.SetEmail(NormalizeEmail(e.Record.Email()))
 			return e.Next()
 		}
@@ -583,7 +579,7 @@ func registerSignupHooks(app core.App, opts Options) {
 		e.Record.Set("disabled_reason", "")
 
 		app := e.App
-		return app.RunInTransaction(func(txApp core.App) error {
+		err = app.RunInTransaction(func(txApp core.App) error {
 			e.App = txApp
 			defer func() { e.App = app }()
 			if err := e.Next(); err != nil {
@@ -599,6 +595,10 @@ func registerSignupHooks(app core.App, opts Options) {
 				ActorID: e.Record.Id, UserID: e.Record.Id, AttemptedEmail: e.Record.Email(),
 			})
 		})
+		if err == nil {
+			sendStaffVerification(app, e.Record.Fresh())
+		}
+		return err
 	})
 }
 
@@ -608,6 +608,10 @@ func validateStaffPassword(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to read password.", err)
 	}
 	password, _ := info.Body["password"].(string)
+	return validateStaffPasswordValue(e, password)
+}
+
+func validateStaffPasswordValue(e *core.RequestEvent, password string) error {
 	if err := ValidateNewStaffPassword(e.Request.Context(), password); err != nil {
 		if errors.Is(err, ErrCompromisedPassword) {
 			return e.BadRequestError(CompromisedPasswordMessage, nil)
@@ -631,6 +635,15 @@ func ValidateStaffPassword(password string) error {
 }
 
 func registerAccountLifecycleHooks(app core.App) {
+	app.OnRecordUpdateRequest(CollectionUsers).BindFunc(func(e *core.RecordRequestEvent) error {
+		if password := e.Record.GetString(core.FieldNamePassword); password != "" {
+			if err := validateStaffPasswordValue(e.RequestEvent, password); err != nil {
+				return err
+			}
+		}
+		return e.Next()
+	})
+
 	app.OnRecordRequestVerificationRequest(CollectionUsers).BindFunc(func(e *core.RecordRequestVerificationRequestEvent) error {
 		if !IsStaffActiveNotDisabled(e.Record) {
 			// Enumeration-safe no-op matching PocketBase's unknown-email response.
@@ -792,6 +805,11 @@ func registerCollectionLifetimeRotationHook(app core.App) {
 }
 
 func registerReservationCleanupCron(app core.App) {
+	app.Cron().Add("ll_staff_auth_limit_cleanup", "* * * * *", func() {
+		if err := pruneStaffAuthLimits(app, time.Now()); err != nil {
+			app.Logger().Warn("Failed to prune expired staff rate limits", "error", err)
+		}
+	})
 	app.Cron().Add("ll_auth_reservation_cleanup", "*/15 * * * *", func() {
 		if _, err := PruneExpiredReservations(app, time.Now().UTC()); err != nil {
 			app.Logger().Warn("Failed to prune expired auth challenge reservations", "error", err)

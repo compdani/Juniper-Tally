@@ -49,10 +49,9 @@ export const TEMPLATE_STEPS: ReadonlySet<string> = new Set([
   'general_ledger',
 ])
 
-/** Steps the server refuses to skip are also the non-optional wizard steps. */
+/** Steps handled by their own form in the wizard. */
 export const REQUIRED_STEPS: ReadonlySet<string> = new Set([
   'setup',
-  'chart_of_accounts',
   'confirm_control_accounts',
   'review',
 ])

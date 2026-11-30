@@ -41,6 +41,7 @@ func TestQuickBooksWizardAndIsolatedUploadsRoutes(t *testing.T) {
 	}
 	service := ledger.NewService(app, policy)
 	web.RegisterQuickBooksWizard(router, policy, service)
+	web.RegisterProtectedFileRoutes(router, policy)
 	mux, err := router.BuildMux()
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +163,19 @@ func TestQuickBooksWizardAndIsolatedUploadsRoutes(t *testing.T) {
 	doJSON(http.MethodGet, baseA+"/uploads/"+staged.ID, "", tokenA, http.StatusOK)
 	doJSON(http.MethodGet, baseB+"/uploads/"+staged.ID, "", tokenB, http.StatusNotFound)
 	doJSON(http.MethodGet, baseA+"/uploads/"+staged.ID, "", tokenB, http.StatusNotFound)
+
+	filePath := web.APIPrefix + "/companies/wizard-a/protected-files/ll_quickbooks_uploads/" + staged.ID
+	content := doJSON(http.MethodGet, filePath, "", tokenA, http.StatusOK).Body.Bytes()
+	if !bytes.Contains(content, []byte("1,Deposit,2024-01-01,Cash,10.00,")) {
+		t.Fatalf("expected staged journal bytes, got %q", content)
+	}
+	doJSON(http.MethodGet, filePath, "", "", http.StatusUnauthorized)
+	doJSON(http.MethodGet, filePath, "", tokenB, http.StatusNotFound)
+	stored, err := app.FindRecordById(ledger.CollectionQuickBooksUploads, staged.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doJSON(http.MethodGet, "/api/files/ll_quickbooks_uploads/"+staged.ID+"/"+stored.GetString("file"), "", "", http.StatusNotFound)
 
 	// Native PocketBase collection endpoints stay strictly locked (forbidden).
 	doJSON(http.MethodGet, "/api/collections/ll_quickbooks_uploads/records", "", tokenA, http.StatusForbidden)

@@ -34,6 +34,9 @@ func RegisterWorkspaceRoutes(r *router.Router[*core.RequestEvent], policy *acces
 	r.GET(dashboardPath, func(e *core.RequestEvent) error {
 		return serveDashboard(e, policy)
 	})
+	r.PUT(dashboardPath+"/actions/onboarding", func(e *core.RequestEvent) error {
+		return updateDashboardOnboarding(e, policy)
+	})
 	r.POST(dismissPath, func(e *core.RequestEvent) error {
 		return dismissDashboardImportBanner(e, policy)
 	})
@@ -49,20 +52,24 @@ type workspaceAccess struct {
 }
 
 func newWorkspaceAccess(e *core.RequestEvent, policy *access.Access) (*workspaceAccess, error) {
+	return workspaceAccessForApp(e, e.App, policy)
+}
+
+func workspaceAccessForApp(e *core.RequestEvent, app core.App, policy *access.Access) (*workspaceAccess, error) {
 	if policy == nil {
 		return nil, e.InternalServerError("Workspace routes are not configured.", nil)
 	}
-	actor, err := policy.AuthenticateRequest(e.App, e)
+	actor, err := policy.AuthenticateRequest(app, e)
 	if err != nil {
 		return nil, access.ToAPIError(e, err)
 	}
-	tenant, err := policy.AuthorizeCompanyBySlug(e.App, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
+	tenant, err := policy.AuthorizeCompanyBySlug(app, actor, e.Request.PathValue("slug"), access.CompanyAuthOptions{
 		AllowedAudiences: []access.ActorKind{access.ActorStaff},
 	})
 	if err != nil {
 		return nil, access.ToAPIError(e, err)
 	}
-	return &workspaceAccess{app: e.App, tenant: tenant, enabled: map[auth.Section]bool{}}, nil
+	return &workspaceAccess{app: app, tenant: tenant, enabled: map[auth.Section]bool{}}, nil
 }
 
 // can mirrors the pair EnsureSectionEnabled and EnsureSectionAccess check:
@@ -186,6 +193,7 @@ type dashboardResponse struct {
 	Profit           *dashboardProfit    `json:"profit,omitempty"`
 	Recent           []dashboardActivity `json:"recent"`
 	Shortcuts        []dashboardShortcut `json:"shortcuts"`
+	Onboarding       onboardingView      `json:"onboarding"`
 }
 
 func serveDashboard(e *core.RequestEvent, policy *access.Access) error {
@@ -205,6 +213,7 @@ func serveDashboard(e *core.RequestEvent, policy *access.Access) error {
 		Sections:     map[string]bool{},
 		Recent:       []dashboardActivity{},
 		Shortcuts:    []dashboardShortcut{},
+		Onboarding:   workspaceOnboarding(workspace),
 	}
 	for _, section := range auth.AllSections() {
 		response.Sections[string(section)] = workspace.can(section)

@@ -418,4 +418,20 @@ func TestTaxExpenseToAgencyPayableIsRemittance(t *testing.T) {
 			t.Fatalf("remittance counted as input tax for %s: %+v", period[0], report)
 		}
 	}
+	for _, tc := range []struct {
+		start, end string
+		effect     ledger.Cents
+	}{{"2026-02-01", "2026-02-28", -2500}, {"2026-03-01", "2026-03-31", 2500}} {
+		result, err := f.svc.PreviewTaxFiling(f.ctx, f.env.actor, f.env.company.Id, ledger.FilingInput{
+			TaxAgencyID: f.gst.agency.ID, PeriodStart: tc.start, PeriodEnd: tc.end,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := result.LedgerOnlyLines
+		if len(lines) != 1 || lines[0].Bucket != "payment" || lines[0].AmountCents != tc.effect ||
+			result.Lines == nil || len(*result.Lines) != 0 {
+			t.Fatalf("remittance reconciliation for %s = %+v, return lines = %v", tc.start, lines, result.Lines)
+		}
+	}
 }
