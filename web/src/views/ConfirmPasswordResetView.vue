@@ -52,7 +52,7 @@ async function onSubmit(): Promise<void> {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-xl font-semibold">{{ t('resetConfirmTitle') }}</h1>
+      <h1 class="text-center text-xl font-semibold">{{ t('resetConfirmTitle') }}</h1>
       <Notice v-if="!hasToken" kind="error" :message="t('missingToken')" />
       <Notice v-if="done" kind="status" :message="t('resetDone')" />
       <form v-else-if="hasToken" class="flex flex-col gap-4" @submit.prevent="onSubmit">
@@ -67,7 +67,7 @@ async function onSubmit(): Promise<void> {
           <label class="text-sm font-medium" for="reset-password-confirm">{{ t('confirmPassword') }}</label>
           <input id="reset-password-confirm" v-model="passwordConfirm" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="new-password" required />
         </div>
-        <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
+        <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
           {{ pending ? t('working') : t('savePassword') }}
         </button>
       </form>

@@ -315,10 +315,10 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
         <p class="mt-1 text-sm text-muted-foreground">Group accounts into custom sections with their own subtotal.</p>
       </div>
       <div class="flex gap-2">
-        <RouterLink :to="`/${company}/reports/` + (statement === 'cash-flow' ? 'cash-flow' : statement)" class="text-sm font-medium text-primary hover:underline">
+        <RouterLink :to="`/${company}/reports/` + (statement === 'cash-flow' ? 'cash-flow' : statement)" class="ui-button ui-button-ghost">
           Back to report
         </RouterLink>
-        <button type="button" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="sections-save" @click="save">
+        <button type="button" :disabled="busy" class="ui-button ui-button-primary" data-testid="sections-save" @click="save">
           Save sections
         </button>
       </div>

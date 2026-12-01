@@ -68,7 +68,7 @@ watch(() => props.slug, load)
       </div>
       <RouterLink
         v-if="state"
-        class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+        class="ui-button ui-button-outline"
         :to="{ name: 'customer-statement', params: { company: slug } }"
         data-testid="portal-view-statement"
       >
@@ -99,7 +99,7 @@ watch(() => props.slug, load)
         <RouterLink
           v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0"
           :to="{ name: 'customer-pay', params: { company: slug } }"
-          class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+          class="ui-button ui-button-primary"
           data-testid="portal-pay-now"
         >Pay now</RouterLink>
       </div>
@@ -136,7 +136,7 @@ watch(() => props.slug, load)
         {{ emptyText }}
       </p>
       <div v-else class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="portal-invoices-table">
+        <table class="ui-table" data-testid="portal-invoices-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('portalColInvoiceNo') }}</th>

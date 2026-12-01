@@ -6,6 +6,7 @@ export interface CatalogReport {
   key: string
   label: string
   description: string
+  icon?: string
   path: string
   companyScoped: boolean
   available: boolean

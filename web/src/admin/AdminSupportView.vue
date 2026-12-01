@@ -49,7 +49,7 @@ async function apply(): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminSupport') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminSupport') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminSupportIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
 
@@ -65,7 +65,7 @@ async function apply(): Promise<void> {
 
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
     <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2 text-left">{{ t('adminSubject') }}</th>
@@ -89,7 +89,7 @@ async function apply(): Promise<void> {
             </td>
             <td class="px-3 py-2">{{ ticket.type_label }}</td>
             <td class="px-3 py-2">{{ ticket.status_label }}</td>
-            <td class="px-3 py-2 text-muted-foreground">{{ ticket.last_activity_at?.slice(0, 10) }}</td>
+            <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">{{ ticket.last_activity_at?.slice(0, 10) }}</td>
           </tr>
           <tr v-if="!tickets.length"><td colspan="5" class="px-3 py-8 text-center text-muted-foreground">{{ t('adminNoTickets') }}</td></tr>
         </tbody>

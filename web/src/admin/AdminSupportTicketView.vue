@@ -78,7 +78,7 @@ async function resolve(): Promise<void> {
     <template v-if="thread">
       <div class="mt-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 class="text-2xl font-semibold">{{ thread.ticket.subject }}</h1>
+          <h2 class="text-base font-semibold">{{ thread.ticket.subject }}</h2>
           <p class="mt-1 text-sm text-muted-foreground">
             {{ thread.ticket.type_label }} · {{ thread.ticket.status_label }}
             <span v-if="thread.ticket.company_name"> · {{ thread.ticket.company_name }}</span>
@@ -104,9 +104,9 @@ async function resolve(): Promise<void> {
 
       <form class="mt-6 rounded-lg border border-border p-4" @submit.prevent="send">
         <label class="block text-sm">{{ admin ? t('adminReplyTo', { name: thread.ticket.user_name }) : t('adminAddReply') }}
-          <textarea v-model="reply" rows="4" required class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="reply-body" />
+          <textarea v-model="reply" rows="4" required class="ui-field mt-1 block" data-testid="reply-body" />
         </label>
-        <button type="submit" class="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="sending" data-testid="reply-submit">
+        <button type="submit" class="mt-3 ui-button ui-button-primary" :disabled="sending" data-testid="reply-submit">
           {{ t('adminSendReply') }}
         </button>
       </form>

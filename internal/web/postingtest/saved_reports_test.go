@@ -202,6 +202,12 @@ func TestStaffCombinedReportsRecheckEveryCompany(t *testing.T) {
 	}
 	// The heading is the group, not its first company.
 	assertPrintedText(t, pdfBody, "Harbor Books")
+	balancePDF := shared.request(t, http.MethodGet, base+"/balance-sheet/export/pdf?as_of=2026-12-31", nil, http.StatusOK, nil)
+	assertPrintedText(t, balancePDF, "Bank Cash 1.56 1.23 2.79 Total Assets 1.56 1.23 2.79 LIABILITIES")
+	env.request(t, http.MethodPut, base+"/balance-sheet/sections",
+		[]reporting.CombinedSection{{Name: "Operating cash", Bucket: "bank", Lines: []int{0}}}, http.StatusOK, nil)
+	balancePDF = shared.request(t, http.MethodGet, base+"/balance-sheet/export/pdf?as_of=2026-12-31", nil, http.StatusOK, nil)
+	assertPrintedText(t, balancePDF, "Operating cash Cash 1.56 1.23 2.79 Total Operating cash 1.56 1.23 2.79")
 	trialBody := shared.request(t, http.MethodGet, base+"/trial-balance/export/csv?as_of=2026-12-31", nil, http.StatusOK, nil)
 	if !strings.Contains(string(trialBody), "2.79") {
 		t.Fatalf("combined trial balance CSV lacks 2.79: %s", trialBody)

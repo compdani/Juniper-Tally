@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowLeftIcon, ArrowRightIcon, EllipsisHorizontalIcon, AdjustmentsHorizontalIcon, ArchiveBoxIcon, ArrowTrendingUpIcon, BellAlertIcon, BuildingOffice2Icon, ClockIcon, DocumentCheckIcon, EyeIcon, EyeSlashIcon, ListBulletIcon, QuestionMarkCircleIcon, RectangleStackIcon, ShoppingCartIcon, TableCellsIcon, ArrowDownLeftIcon, ArrowDownRightIcon, ArrowDownTrayIcon, ArrowPathIcon, ArrowRightStartOnRectangleIcon,
-  ArrowUpRightIcon, ArrowsRightLeftIcon, BanknotesIcon, Bars2Icon, Bars3Icon, BellIcon, BookmarkIcon, BookOpenIcon,
+  ArrowUpTrayIcon, ArrowUpRightIcon, ArrowsRightLeftIcon, BanknotesIcon, Bars2Icon, Bars3Icon, BellIcon, BookmarkIcon, BookOpenIcon,
   BuildingLibraryIcon, BuildingStorefrontIcon, CalculatorIcon, CalendarDaysIcon, ChartBarIcon,
   ChartBarSquareIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpDownIcon,
   CheckIcon, ClipboardDocumentCheckIcon, ClipboardDocumentIcon, ClipboardDocumentListIcon, Cog6ToothIcon, CreditCardIcon,
@@ -21,7 +21,7 @@ const icons = {
   'rectangle-stack': RectangleStackIcon, 'shopping-cart': ShoppingCartIcon, 'table-cells': TableCellsIcon,
   'archive-box': ArchiveBoxIcon, 'arrow-down-left': ArrowDownLeftIcon, 'arrow-down-right': ArrowDownRightIcon, 'arrow-down-tray': ArrowDownTrayIcon,
   'arrow-path': ArrowPathIcon, 'arrow-right-start-on-rectangle': ArrowRightStartOnRectangleIcon,
-  'arrow-up-right': ArrowUpRightIcon, 'arrows-right-left': ArrowsRightLeftIcon, banknotes: BanknotesIcon,
+  'arrow-up-right': ArrowUpRightIcon, 'arrow-up-tray': ArrowUpTrayIcon, 'arrows-right-left': ArrowsRightLeftIcon, banknotes: BanknotesIcon,
   'bars-2': Bars2Icon, 'bars-3': Bars3Icon, bell: BellIcon, bookmark: BookmarkIcon, 'book-open': BookOpenIcon,
   'building-library': BuildingLibraryIcon, 'building-storefront': BuildingStorefrontIcon,
   calculator: CalculatorIcon, 'calendar-days': CalendarDaysIcon, 'chart-bar': ChartBarIcon,

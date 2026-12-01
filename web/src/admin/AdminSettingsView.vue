@@ -68,7 +68,7 @@ async function save(): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminFeatureToggles') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminFeatureToggles') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminFeatureTogglesIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />

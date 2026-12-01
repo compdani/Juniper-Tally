@@ -282,7 +282,7 @@ watch(() => props.slug, () => load())
       </div>
 
       <div class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="employee-time-off-table">
+        <table class="ui-table" data-testid="employee-time-off-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('employeeTimeOffType') }}</th>

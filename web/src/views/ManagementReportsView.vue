@@ -215,10 +215,10 @@ watch(company, (slug) => {
   <AppShell>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">Management reports</h1>
+        <h1 class="text-2xl font-semibold">Management Reports</h1>
         <p class="mt-1 text-sm text-muted-foreground">Bundle reports into a single professional PDF with a cover page and table of contents.</p>
       </div>
-      <RouterLink :to="`/${company}/reports`" class="text-sm font-medium text-primary hover:underline">Report Center</RouterLink>
+      <RouterLink :to="`/${company}/reports`" class="ui-button ui-button-ghost">All reports</RouterLink>
     </div>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />

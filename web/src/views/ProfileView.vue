@@ -120,7 +120,7 @@ async function onDeleteAccount(): Promise<void> {
 <template>
   <AppShell>
     <SettingsLayout>
-    <h1 class="text-2xl font-semibold">{{ t('profileTitle') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('profileTitle') }}</h2>
     <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
     <p class="mt-2 max-w-xl text-sm text-muted-foreground">{{ t('profileIntro') }}</p>
     <form class="mt-6 flex max-w-md flex-col gap-4" data-testid="profile-name-form" @submit.prevent="onSaveProfile">
@@ -128,11 +128,11 @@ async function onDeleteAccount(): Promise<void> {
       <Notice v-if="profileDone" kind="status" :message="t('profileSaved')" />
       <div>
         <label class="text-sm font-medium" for="profile-name">{{ t('profileName') }}</label>
-        <input id="profile-name" v-model="name" data-testid="profile-name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="text" autocomplete="name" required />
+        <input id="profile-name" v-model="name" data-testid="profile-name" class="ui-field mt-1" type="text" autocomplete="name" required />
       </div>
       <div>
         <label class="text-sm font-medium" for="profile-language">{{ t('profileLanguage') }}</label>
-        <select id="profile-language" data-testid="profile-language" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" disabled>
+        <select id="profile-language" data-testid="profile-language" class="ui-field mt-1" disabled>
           <option value="en">{{ t('profileLanguageEnglish') }}</option>
         </select>
       </div>
@@ -145,7 +145,7 @@ async function onDeleteAccount(): Promise<void> {
       <Notice v-if="done" kind="status" :message="t('profileSent')" />
       <div>
         <label class="text-sm font-medium" for="new-email">{{ t('newEmail') }}</label>
-        <input id="new-email" v-model="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="email" autocomplete="email" required />
+        <input id="new-email" v-model="email" class="ui-field mt-1" type="email" autocomplete="email" required />
       </div>
       <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
         {{ pending ? t('working') : t('sendEmailChange') }}
@@ -170,7 +170,7 @@ async function onDeleteAccount(): Promise<void> {
             id="logout-others-password"
             v-model="logoutPassword"
             data-testid="logout-others-password"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="password"
             autocomplete="current-password"
             required
@@ -204,7 +204,7 @@ async function onDeleteAccount(): Promise<void> {
           <input
             id="delete-account-password"
             v-model="deletePassword"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="password"
             autocomplete="current-password"
             required

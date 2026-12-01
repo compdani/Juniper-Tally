@@ -100,6 +100,24 @@ const visibleTabs = computed(() =>
     return true
   }),
 )
+const allLists = computed(() => !route.query.tab)
+const listDescriptions: Partial<Record<ReferenceListKind, string>> = {
+  items: 'Products and services you sell or buy.',
+  'item-categories': 'Group items for easier browsing.',
+  'tax-codes': 'Sales tax rates used on transactions.',
+  'payment-terms': 'Used to compute invoice and bill due dates.',
+  'payment-methods': 'Used on receipts and bill payments.',
+  classifications: 'Tag transaction lines by segment or program, then filter reports.',
+  locations: 'Tag transaction lines by location or branch, then filter reports.',
+  'asset-categories': 'Group fixed assets and define default accounts for new asset records.',
+  'tax-agencies': 'Manage authorities and sales tax payable accounts.',
+  funds: 'Manage funds for restricted and unrestricted activity.',
+}
+const listDirectory = computed(() => visibleTabs.value.map(({ kind, labelKey }) => ({
+    label: t(labelKey),
+    description: listDescriptions[kind],
+    to: { path: `/${slug.value}/settings/lists`, query: { tab: kind } },
+})))
 
 const active = ref<ReferenceListKind>(initialKind())
 const rows = ref<Row[]>([])
@@ -600,8 +618,13 @@ function fieldMessage(name: string): string {
 
 watch(
   () => route.query.tab,
-  (tab) => {
-    if (typeof tab !== 'string' || tab === active.value) {
+  (tab, previous) => {
+    if (typeof tab !== 'string') {
+      void closeEditor()
+      return
+    }
+    if (tab === active.value) {
+      if (typeof previous !== 'string') void load()
       return
     }
     if (visibleTabs.value.some((entry) => entry.kind === tab)) {
@@ -612,27 +635,50 @@ watch(
 
 onMounted(async () => {
   void companyFeatures.load().then(async () => {
-    if (!visibleTabs.value.some((tab) => tab.kind === active.value)) {
+    if (!allLists.value && !visibleTabs.value.some((tab) => tab.kind === active.value)) {
       await select(visibleTabs.value[0]?.kind ?? 'payment-terms')
     }
   })
-  await load()
+  if (!allLists.value) await load()
 })
 </script>
 
 <template>
   <AppShell>
     <SettingsLayout>
+    <section v-if="allLists" class="max-w-3xl">
+      <h2 class="text-base font-semibold">All lists</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Every list your company uses.</p>
+      <ul class="mt-5 divide-y divide-border overflow-hidden rounded-lg border border-border" data-testid="all-lists">
+        <li v-for="entry in listDirectory" :key="entry.label" class="px-4 py-3">
+          <RouterLink :to="entry.to" class="text-sm font-medium text-accent-content hover:underline">{{ entry.label }}</RouterLink>
+          <p class="mt-0.5 text-sm text-muted-foreground">{{ entry.description }}</p>
+        </li>
+        <li class="px-4 py-3">
+          <RouterLink :to="`/${slug}/settings/lists/other-names`" class="text-sm font-medium text-accent-content hover:underline">Other names</RouterLink>
+          <p class="mt-0.5 text-sm text-muted-foreground">One-time payees for checks and expenses who aren’t vendors, customers or employees.</p>
+        </li>
+        <li class="px-4 py-3">
+          <RouterLink :to="`/${slug}/settings/lists/form-styles`" class="text-sm font-medium text-accent-content hover:underline">Form styles</RouterLink>
+          <p class="mt-0.5 text-sm text-muted-foreground">Named invoice templates with logo, accent color and footer overrides.</p>
+        </li>
+        <li v-if="companyFeatures.enabled('features_membership')" class="px-4 py-3">
+          <RouterLink :to="`/${slug}/settings/lists/membership-levels`" class="text-sm font-medium text-accent-content hover:underline">Membership levels</RouterLink>
+          <p class="mt-0.5 text-sm text-muted-foreground">Membership tiers and the default dues billed to members.</p>
+        </li>
+      </ul>
+    </section>
+    <template v-else>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('listsTitle') }}</h1>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('listsIntro') }}</p>
+        <h2 class="mt-1 text-base font-semibold">{{ t(tabs.find(tab => tab.kind === active)?.labelKey ?? 'listsTitle') }}</h2>
+        <p class="mt-1 max-w-2xl text-sm text-muted-foreground">{{ listDescriptions[active] }}</p>
       </div>
       <button
         v-if="active !== 'items'"
         type="button"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-primary"
         data-testid="list-new"
         :disabled="loading || saving"
         @click="openCreate"
@@ -704,7 +750,7 @@ onMounted(async () => {
               id="list-authority"
               v-model="authorityKey"
               data-testid="list-authority"
-              class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+              class="ui-field mt-1"
               @change="applyAuthority"
             >
               <option value="">{{ t('listsCustomAuthority') }}</option>
@@ -717,7 +763,7 @@ onMounted(async () => {
           <input
             id="list-name"
             v-model="form.name"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="text"
             autocomplete="off"
             data-testid="list-field-name"
@@ -730,7 +776,7 @@ onMounted(async () => {
           <select
             id="list-fund-type"
             v-model="form.fundType"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             data-testid="list-field-fund-type"
           >
             <option value="general">{{ t('listsFundTypeGeneral') }}</option>
@@ -747,7 +793,7 @@ onMounted(async () => {
           <input
             id="list-days"
             v-model.number="form.days"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="number"
             min="0"
             max="365"
@@ -760,7 +806,7 @@ onMounted(async () => {
           <input
             id="list-code"
             v-model="form.code"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono uppercase"
+            class="ui-field mt-1 font-mono uppercase"
             type="text"
           />
           <p v-if="fieldMessage('code')" class="mt-1 text-sm text-red-700">{{ fieldMessage('code') }}</p>
@@ -770,7 +816,7 @@ onMounted(async () => {
           <input
             id="list-code-name"
             v-model="form.name"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="text"
           />
           <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
@@ -780,7 +826,7 @@ onMounted(async () => {
           <input
             id="list-rate"
             v-model="form.rate"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+            class="ui-field mt-1 font-mono"
             type="text"
             inputmode="decimal"
             placeholder="5"
@@ -794,7 +840,7 @@ onMounted(async () => {
           <select
             id="list-agency"
             v-model.number="form.agencyId"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsNone') }}</option>
             <option v-for="agency in agencies" :key="agency.id" :value="agency.id">
@@ -808,7 +854,7 @@ onMounted(async () => {
           <select
             id="list-applies"
             v-model="form.appliesTo"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option value="both">{{ t('listsAppliesBoth') }}</option>
             <option value="sale_only">{{ t('listsAppliesSale') }}</option>
@@ -821,7 +867,7 @@ onMounted(async () => {
           <input
             id="list-registration"
             v-model="form.registration"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono"
+            class="ui-field mt-1 font-mono"
             type="text"
           />
           <p v-if="fieldMessage('registration_number')" class="mt-1 text-sm text-red-700">
@@ -833,7 +879,7 @@ onMounted(async () => {
           <select
             id="list-payable"
             v-model.number="form.payableAccountId"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsSelectAccount') }}</option>
             <option v-for="account in payableAccountOptions" :key="account.id" :value="account.id">
@@ -851,7 +897,7 @@ onMounted(async () => {
             id="list-parent-category"
             v-model.number="form.parentId"
             data-testid="list-parent-category"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsNone') }}</option>
             <option v-for="category in categoryOptions" :key="category.id" :value="category.id">
@@ -867,7 +913,7 @@ onMounted(async () => {
           <textarea
             id="list-description"
             v-model="form.description"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             rows="2"
           />
         </div>
@@ -876,7 +922,7 @@ onMounted(async () => {
           <select
             id="list-asset-account"
             v-model.number="form.assetAccountId"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsNone') }}</option>
             <option v-for="account in assetAccountOptions" :key="account.id" :value="account.id">
@@ -889,7 +935,7 @@ onMounted(async () => {
           <select
             id="list-accum-account"
             v-model.number="form.accumAccountId"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsNone') }}</option>
             <option v-for="account in accumAccountOptions" :key="account.id" :value="account.id">
@@ -902,7 +948,7 @@ onMounted(async () => {
           <select
             id="list-expense-account"
             v-model.number="form.expenseAccountId"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
           >
             <option :value="0">{{ t('listsNone') }}</option>
             <option v-for="account in expenseAccountOptions" :key="account.id" :value="account.id">
@@ -915,7 +961,7 @@ onMounted(async () => {
           <input
             id="list-useful-life"
             v-model.number="form.usefulLife"
-            class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+            class="ui-field mt-1"
             type="number"
             min="1"
             max="1200"
@@ -1037,6 +1083,7 @@ onMounted(async () => {
         </tbody>
       </table>
     </div>
+    </template>
     </SettingsLayout>
   </AppShell>
 </template>

@@ -200,23 +200,24 @@ onBeforeUnmount(stopTimer)
 
 <template>
   <AuthLayout>
-    <form v-if="step === 'password'" class="flex flex-col gap-4" @submit.prevent="onPassword">
-      <div>
-        <h1 class="text-xl font-semibold">{{ t('staffTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('staffIntro') }}</p>
+    <form v-if="step === 'password'" class="flex flex-col gap-6" @submit.prevent="onPassword">
+      <div class="text-center">
+        <h1 class="text-xl font-semibold">Log in to your account</h1>
+        <p class="mt-2 text-sm text-muted-foreground">Enter your email and password below to log in</p>
       </div>
       <Notice kind="error" :message="notice" />
       <Notice kind="error" :message="errorText" />
       <Notice kind="status" :message="info" />
       <div>
-        <label class="text-sm font-medium" for="staff-email">{{ t('email') }}</label>
+        <label class="text-sm font-medium" for="staff-email">Email address</label>
         <input
           id="staff-email"
           v-model="email"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-2"
           type="email"
           name="email"
           autocomplete="username"
+          placeholder="email@example.com"
           required
           autofocus
           data-test="staff-login-email"
@@ -226,34 +227,36 @@ onBeforeUnmount(stopTimer)
         <div class="flex items-center justify-between">
           <label class="text-sm font-medium" for="staff-password">{{ t('password') }}</label>
           <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/forgot-password">
-            {{ t('forgot') }}
+            Forgot your password?
           </RouterLink>
         </div>
         <input
           id="staff-password"
           v-model="password"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-2"
           type="password"
           name="password"
           autocomplete="current-password"
+          :placeholder="t('password')"
           required
           data-test="staff-login-password"
         />
       </div>
       <TurnstileWidget ref="turnstile" action="login" @update:token="turnstileToken = $event" />
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending" data-test="staff-login-submit">
-        {{ pending ? t('working') : t('signIn') }}
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending" data-test="staff-login-submit">
+        {{ pending ? t('working') : 'Log in' }}
       </button>
       <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" v-if="verificationRequestToken" :disabled="pending || !email" @click="onVerification">
         {{ t('sendVerification') }}
       </button>
-      <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/register" data-test="staff-register-link">
-        {{ t('createAccount') }}
-      </RouterLink>
+      <p class="text-center text-sm text-muted-foreground">
+        Don't have an account?
+        <RouterLink class="text-primary underline-offset-2 hover:underline" to="/register" data-test="staff-register-link">Sign up</RouterLink>
+      </p>
     </form>
 
-    <form v-else class="flex flex-col gap-4" @submit.prevent="onCode">
-      <div>
+    <form v-else class="flex flex-col gap-6" @submit.prevent="onCode">
+      <div class="text-center">
         <h1 class="text-xl font-semibold">{{ t('otpTitle') }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('otpIntro', { email }) }}</p>
         <p class="mt-2 text-sm">{{ t('expiresIn', { time: remaining }) }}</p>
@@ -266,7 +269,7 @@ onBeforeUnmount(stopTimer)
           id="staff-otp"
           ref="codeInput"
           v-model="code"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 tracking-widest"
+          class="ui-field mt-2 tracking-widest"
           type="text"
           name="otp"
           inputmode="numeric"
@@ -278,7 +281,7 @@ onBeforeUnmount(stopTimer)
           data-test="staff-otp"
         />
       </div>
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending || !challenge?.otpId || code.trim().length !== OTP_LENGTH">
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending || !challenge?.otpId || code.trim().length !== OTP_LENGTH">
         {{ pending ? t('working') : t('verify') }}
       </button>
       <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" :disabled="pending" @click="onResend">

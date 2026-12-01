@@ -97,7 +97,7 @@ onMounted(load)
   <AppShell>
     <SettingsLayout>
 
-    <h1 class="text-2xl font-semibold">{{ t('inventorySettingsTitle') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('inventorySettingsTitle') }}</h2>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('inventorySettingsIntro') }}</p>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
@@ -111,7 +111,7 @@ onMounted(load)
           id="inventory-costing"
           v-model="costingMethod"
           data-testid="inventory-costing"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-1"
           :disabled="!settings.can_change_costing_method"
         >
           <option value="weighted_average">{{ t('inventoryCostingWeightedAverage') }}</option>
@@ -129,7 +129,7 @@ onMounted(load)
           id="inventory-default-asset"
           v-model.number="assetAccount"
           data-testid="inventory-default-asset"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-1"
         >
           <option :value="0">{{ t('inventoryAccountNone') }}</option>
           <option v-for="row in assetAccounts" :key="row.id" :value="row.id">{{ accountLabel(row) }}</option>
@@ -142,7 +142,7 @@ onMounted(load)
           id="inventory-default-cogs"
           v-model.number="cogsAccount"
           data-testid="inventory-default-cogs"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field mt-1"
         >
           <option :value="0">{{ t('inventoryAccountNone') }}</option>
           <option v-for="row in cogsAccounts" :key="row.id" :value="row.id">{{ accountLabel(row) }}</option>
@@ -152,7 +152,7 @@ onMounted(load)
       <button
         type="submit"
         data-testid="inventory-settings-save"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-primary"
         :disabled="saving"
       >
         {{ saving ? t('working') : t('save') }}

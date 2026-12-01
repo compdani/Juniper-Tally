@@ -90,7 +90,7 @@ watch(() => [props.slug, invoiceID.value], load)
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <RouterLink
-            class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+            class="ui-button ui-button-outline"
             :to="{ name: 'customer-home', params: { company: slug } }"
             data-testid="portal-invoice-back"
           >
@@ -105,14 +105,14 @@ watch(() => [props.slug, invoiceID.value], load)
           <RouterLink
             v-if="invoice.payments_enabled && invoice.open"
             :to="{ name: 'customer-pay', params: { company: slug } }"
-            class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+            class="ui-button ui-button-primary"
             data-testid="portal-invoice-pay"
           >Pay now</RouterLink>
         </div>
       </div>
 
       <div class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="portal-invoice-lines">
+        <table class="ui-table" data-testid="portal-invoice-lines">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('portalColDescription') }}</th>
@@ -160,7 +160,7 @@ watch(() => [props.slug, invoiceID.value], load)
         data-testid="portal-payment-schedule"
       >
         <h2 class="border-b border-border bg-muted px-4 py-2 text-sm font-semibold">{{ t('portalPaymentSchedule') }}</h2>
-        <table class="w-full text-left text-sm">
+        <table class="ui-table">
           <tbody>
             <tr v-for="row in invoice.payment_schedule" :key="row.id" class="border-t border-border">
               <td class="px-4 py-2">{{ row.label }}</td>

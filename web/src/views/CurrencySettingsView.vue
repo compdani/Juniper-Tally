@@ -203,7 +203,7 @@ watch(slug, () => {
     <p class="text-sm text-muted-foreground">
       <RouterLink :to="`/${slug}/dashboard`" class="text-primary underline-offset-2 hover:underline">{{ company?.name ?? t('dashboard') }}</RouterLink>
     </p>
-    <h1 class="mt-2 text-2xl font-semibold">{{ t('currenciesHeading') }}</h1>
+    <h2 class="mt-2 text-base font-semibold">{{ t('currenciesHeading') }}</h2>
     <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
       {{ t('currenciesIntro', { home: settings?.home_currency.code ?? '' }) }}
     </p>
@@ -266,7 +266,7 @@ watch(slug, () => {
               <option v-for="option in available" :key="option.code" :value="option.code">{{ option.label }}</option>
             </select>
           </label>
-          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="enable-currency-submit" :disabled="busy">
+          <button type="submit" class="ui-button ui-button-primary" data-testid="enable-currency-submit" :disabled="busy">
             {{ t('currenciesEnable') }}
           </button>
         </form>
@@ -290,7 +290,7 @@ watch(slug, () => {
             {{ t('currenciesDate') }}
             <input v-model="rateDate" data-testid="rate-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
           </label>
-          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="save-rate" :disabled="busy">
+          <button type="submit" class="ui-button ui-button-primary" data-testid="save-rate" :disabled="busy">
             {{ t('currenciesSaveRate') }}
           </button>
         </form>
@@ -323,7 +323,7 @@ watch(slug, () => {
             {{ t('currenciesRevaluationAsOf') }}
             <input v-model="revalDate" data-testid="revaluation-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
           </label>
-          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="run-revaluation" :disabled="revaluating">
+          <button type="submit" class="ui-button ui-button-primary" data-testid="run-revaluation" :disabled="revaluating">
             {{ t('currenciesRunRevaluation') }}
           </button>
         </form>

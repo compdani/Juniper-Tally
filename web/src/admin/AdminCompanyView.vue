@@ -72,7 +72,7 @@ async function purge(): Promise<void> {
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
     <template v-if="company">
-      <h1 class="mt-4 text-2xl font-semibold">{{ company.name }}</h1>
+      <h2 class="mt-4 text-base font-semibold">{{ company.name }}</h2>
       <p class="mt-1 text-sm text-muted-foreground">{{ t('adminCompanyIntro') }}</p>
 
       <div v-if="company.deleted_at" class="mt-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800" data-testid="company-deleted-banner">

@@ -90,7 +90,7 @@ async function confirm(): Promise<void> {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-xl font-semibold">{{ t('settingsStepUpTitle') }}</h1>
+      <h1 class="text-center text-xl font-semibold">{{ t('settingsStepUpTitle') }}</h1>
       <p class="text-sm text-muted-foreground">{{ t('settingsStepUpIntro') }}</p>
       <Notice v-if="error" kind="error" :message="error" />
       <p v-if="sent" class="text-sm">{{ t('settingsStepUpSent', { email }) }}</p>

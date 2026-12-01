@@ -114,7 +114,7 @@ async function signOutOthers(): Promise<void> {
   <AppShell>
     <SettingsLayout>
 
-    <h1 class="text-2xl font-semibold">{{ t('settingsSecurity') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('settingsSecurity') }}</h2>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsSecurityIntro') }}</p>
 
     <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
@@ -129,18 +129,18 @@ async function signOutOthers(): Promise<void> {
         <form class="mt-4 flex flex-col gap-3" data-testid="password-form" @submit.prevent="changePassword">
           <label class="block text-sm">
             {{ t('settingsCurrentPassword') }}
-            <input v-model="form.currentPassword" type="password" autocomplete="current-password" required data-testid="current-password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.currentPassword" type="password" autocomplete="current-password" required data-testid="current-password" class="ui-field mt-1 block" />
           </label>
           <label class="block text-sm">
             {{ t('settingsNewPassword') }}
-            <input v-model="form.password" type="password" autocomplete="new-password" required data-testid="new-password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.password" type="password" autocomplete="new-password" required data-testid="new-password" class="ui-field mt-1 block" />
           </label>
           <label class="block text-sm">
             {{ t('settingsConfirmPassword') }}
-            <input v-model="form.confirmation" type="password" autocomplete="new-password" required data-testid="confirm-password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.confirmation" type="password" autocomplete="new-password" required data-testid="confirm-password" class="ui-field mt-1 block" />
           </label>
           <p class="text-xs text-muted-foreground">{{ security.password_policy }}</p>
-          <button type="submit" class="self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="password-save" :disabled="busy">
+          <button type="submit" class="self-start ui-button ui-button-primary" data-testid="password-save" :disabled="busy">
             {{ busy ? t('working') : t('save') }}
           </button>
         </form>
@@ -185,7 +185,7 @@ async function signOutOthers(): Promise<void> {
         <form class="mt-4 flex flex-col gap-3" data-testid="logout-others-form" @submit.prevent="signOutOthers">
           <label class="block text-sm">
             {{ t('logoutOthersPassword') }}
-            <input v-model="logoutPassword" type="password" autocomplete="current-password" required data-testid="logout-others-password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="logoutPassword" type="password" autocomplete="current-password" required data-testid="logout-others-password" class="ui-field mt-1 block" />
           </label>
           <button type="submit" class="self-start rounded-md border border-border px-4 py-2 text-sm font-medium disabled:opacity-60" data-testid="logout-others-submit" :disabled="busy">
             {{ busy ? t('working') : t('logoutOthersSubmit') }}

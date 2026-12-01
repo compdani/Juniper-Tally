@@ -17,7 +17,7 @@ function retry(): void {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-xl font-semibold">{{ t('sessionErrorTitle') }}</h1>
+      <h1 class="text-center text-xl font-semibold">{{ t('sessionErrorTitle') }}</h1>
       <p>{{ t('sessionErrorBody') }}</p>
       <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground" type="button" @click="retry">
         {{ t('retry') }}

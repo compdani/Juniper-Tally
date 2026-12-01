@@ -5,6 +5,8 @@ import { formatCents, parseDecimalToCents } from '@/accounting/api'
 import { documentsApi } from '@/documents/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import ReportDownloadMenu from '@/reports/ReportDownloadMenu.vue'
 import { documentStatusLabel } from '@/format'
 import { filterLabel, reportFilter } from '@/reports/filters'
 import {
@@ -348,7 +350,7 @@ function totalText(key: string, value: ReportCell) {
 
 <template>
   <AppShell>
-    <RouterLink :to="`/${company}/reports`" class="text-sm font-medium text-primary hover:underline">Reports</RouterLink>
+    <RouterLink :to="`/${company}/reports`" class="inline-flex items-center gap-1 text-sm font-medium text-accent-content hover:underline"><UiIcon name="chevron-left" /> Reports</RouterLink>
     <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">{{ definition?.label ?? 'Report' }}</h1>
@@ -372,17 +374,12 @@ function totalText(key: string, value: ReportCell) {
           class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="reconcileSettled">
           Close settled balances
         </button>
-        <button v-if="key !== 'reports.audit-log'" type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('csv')">
-          Export CSV
-        </button>
-        <button v-if="key !== 'reports.audit-log'" type="button" :disabled="exporting" class="rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-50" @click="download('xlsx')">
-          Export XLSX
-        </button>
-        <RouterLink
-          v-if="definition?.printable"
+        <ReportDownloadMenu v-if="key !== 'reports.audit-log'" id-prefix="report" :busy="exporting"
+          :print-to="definition?.printable ? { name: 'report-print', params: { company, reportKey: key }, query: printQuery() } : undefined"
+          @download="format => { if (format !== 'pdf') download(format) }" />
+        <RouterLink v-else-if="definition?.printable"
           :to="{ name: 'report-print', params: { company, reportKey: key }, query: printQuery() }"
-          class="rounded-md border border-border bg-card px-3 py-2 text-sm"
-        >Print PDF</RouterLink>
+          class="ui-button ui-button-ghost">Print PDF</RouterLink>
         <RouterLink
           v-if="key === 'reports.sales-tax' && result.parameters.bucket"
           :to="{ name: 'report-print', params: { company, reportKey: key }, query: currentQuery() }"
@@ -397,7 +394,7 @@ function totalText(key: string, value: ReportCell) {
       </div>
     </div>
 
-    <form v-if="fields.length" class="mt-5 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4" @submit.prevent="applyFilters">
+    <form v-if="fields.length" class="mt-5 flex flex-wrap items-end gap-3 border-b border-border pb-4" @submit.prevent="applyFilters">
       <label v-for="field in fields" :key="field.name" class="grid gap-1 text-sm font-medium">
         {{ field.label }}
         <select v-if="field.options" v-model="form[field.name]" :name="field.name" class="rounded-md border border-border bg-background px-3 py-2">
@@ -421,7 +418,7 @@ function totalText(key: string, value: ReportCell) {
           class="min-w-0 rounded-md border border-border bg-background px-3 py-2"
         />
       </label>
-      <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Run report</button>
+      <button type="submit" class="ui-button ui-button-outline">Run report</button>
     </form>
 
     <dialog ref="deferralDialog" class="mx-auto my-auto max-w-md rounded-lg border border-border bg-card p-6 text-foreground backdrop:bg-black/50">

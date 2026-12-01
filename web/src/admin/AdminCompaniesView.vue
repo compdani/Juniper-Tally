@@ -49,7 +49,7 @@ async function apply(): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminCompanies') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminCompanies') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminCompaniesIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
 
@@ -65,7 +65,7 @@ async function apply(): Promise<void> {
 
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
     <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2 text-left">{{ t('adminName') }}</th>
@@ -83,7 +83,7 @@ async function apply(): Promise<void> {
             <td class="px-3 py-2 font-mono text-muted-foreground">{{ company.slug }}</td>
             <td class="px-3 py-2 text-muted-foreground">{{ company.owner || '—' }}</td>
             <td class="px-3 py-2 text-right font-mono">{{ company.members }}</td>
-            <td class="px-3 py-2 text-muted-foreground">{{ company.created?.slice(0, 10) }}</td>
+            <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">{{ company.created?.slice(0, 10) }}</td>
             <td class="px-3 py-2">
               <span v-if="company.deleted_at" class="text-red-600">{{ t('adminDeleted') }}</span>
               <span v-else>{{ t('adminActive') }}</span>

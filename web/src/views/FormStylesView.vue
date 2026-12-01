@@ -2,7 +2,11 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -37,9 +41,9 @@ const form = reactive<FormStylePayload>({
   is_active: true,
 })
 
-const field = 'mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm'
-const button = 'rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
-const primary = 'rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50'
+const field = 'ui-field mt-1'
+const button = 'ui-button ui-button-outline'
+const primary = 'ui-button ui-button-primary'
 
 function describe(err: unknown): string {
   if (err instanceof SalesTemplatesApiError) {
@@ -149,23 +153,24 @@ onMounted(load)
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">Form styles</h1>
+        <h2 class="text-base font-semibold">Form styles</h2>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Named invoice templates. Each style picks a layout and can override your logo, accent colour and footer
+          Named invoice templates. Each style picks a layout and can override your logo, accent color and footer
           message; choose one on each invoice, or make one the default.
         </p>
       </div>
       <button type="button" :class="primary" data-testid="new-form-style" :disabled="loading || busy" @click="openCreate">
-        New style
+        <UiIcon name="plus" /> New style
       </button>
     </div>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="error" kind="error" :message="error" />
+      <Notice v-if="error && !editorOpen" kind="error" :message="error" />
       <Notice v-if="notice" kind="status" :message="notice" />
-      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <div v-if="!editorOpen && (lock.blocked.value || lock.state.value === 'lost')" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <p class="font-medium">This style is being edited elsewhere.</p>
         <p class="mt-1">{{ lock.message.value }}</p>
         <button v-if="lock.blocked.value" type="button" :class="button" class="mt-3" data-testid="form-style-take-over" @click="takeOver">
@@ -174,11 +179,20 @@ onMounted(load)
       </div>
     </div>
 
-    <form v-if="editorOpen" class="mt-6 space-y-4 rounded-lg border border-border bg-card p-5" data-testid="form-style-editor" @submit.prevent="submit">
+    <UiModal :open="editorOpen" :label="editing ? 'Edit form style' : 'New form style'" class="max-w-lg" @close="close">
+    <form v-if="editorOpen" class="space-y-5 p-6" data-testid="form-style-editor" @submit.prevent="submit">
       <h2 class="text-lg font-semibold">{{ editing ? 'Edit form style' : 'New form style' }}</h2>
-      <div class="grid gap-4 sm:grid-cols-2">
+      <Notice v-if="error" kind="error" :message="error" />
+      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <p class="font-medium">This style is being edited elsewhere.</p>
+        <p class="mt-1">{{ lock.message.value }}</p>
+        <button v-if="lock.blocked.value" type="button" :class="button" class="mt-3" data-testid="form-style-take-over" @click="takeOver">
+          Take over editing
+        </button>
+      </div>
+      <div class="grid gap-4">
         <label class="text-sm">Name
-          <input v-model="form.name" :class="field" required maxlength="255" data-testid="form-style-name">
+          <input v-model="form.name" :class="field" required maxlength="255" autofocus data-testid="form-style-name">
         </label>
         <label class="text-sm">Layout
           <select v-model="form.layout" :class="field" data-testid="form-style-layout">
@@ -186,43 +200,45 @@ onMounted(load)
             <option value="airy">Airy — open layout, logo top right, balance due</option>
           </select>
         </label>
-        <label class="text-sm">Accent colour
+        <label class="text-sm">Accent color
           <input v-model="form.accent_color" :class="field" placeholder="#2563eb" maxlength="7" data-testid="form-style-accent">
+          <span class="text-xs text-muted-foreground">Tints the invoice title, table headers and total. Leave blank for the standard look.</span>
         </label>
         <label class="text-sm">Footer message
-          <input v-model="form.footer_message" :class="field" data-testid="form-style-footer">
+          <textarea v-model="form.footer_message" :class="field" rows="2" data-testid="form-style-footer" />
+          <span class="text-xs text-muted-foreground">Overrides the footer message from invoice settings.</span>
         </label>
       </div>
-      <div class="flex flex-wrap gap-6 text-sm">
+      <div class="grid gap-3 text-sm">
         <label class="flex items-center gap-2"><input v-model="form.show_logo" type="checkbox" data-testid="form-style-show-logo"> Show logo</label>
         <label class="flex items-center gap-2"><input v-model="form.is_default" type="checkbox" data-testid="form-style-default"> Default style</label>
         <label class="flex items-center gap-2"><input v-model="form.is_active" type="checkbox" data-testid="form-style-active"> Active</label>
       </div>
-      <div class="flex gap-2">
+      <div class="flex justify-end gap-2">
+        <button type="button" :class="button" data-testid="form-style-cancel" @click="close">Cancel</button>
         <button type="submit" :class="primary" :disabled="busy || lock.blocked.value" data-testid="form-style-save">Save</button>
-        <button type="button" :class="button" @click="close">Cancel</button>
       </div>
     </form>
+    </UiModal>
 
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground">Loading form styles…</p>
     <div v-else-if="rows.length" class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-left text-sm" data-testid="form-style-table">
+      <table class="ui-table" data-testid="form-style-table">
         <thead class="bg-muted"><tr>
-          <th class="p-3">Name</th><th class="p-3">Layout</th><th class="p-3">Default</th>
-          <th class="p-3">Accent</th><th class="p-3">Status</th><th class="p-3"></th>
+          <th class="p-3">Name</th><th class="p-3">Layout</th><th class="p-3 text-center">Default</th>
+          <th class="p-3 text-center">Accent</th><th class="p-3"><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.id" class="border-t border-border" :data-testid="`form-style-row-${row.id}`">
-            <td class="p-3 font-medium">{{ row.name }}</td>
+          <tr v-for="row in rows" :key="row.id" class="border-t border-border" :class="{ 'opacity-60': !row.is_active }" :data-testid="`form-style-row-${row.id}`">
+            <td class="p-3 font-medium">{{ row.name }}<span v-if="!row.is_active" class="ml-2 text-xs text-muted-foreground">Inactive</span></td>
             <td class="p-3" data-testid="form-style-layout-cell">{{ layoutLabel(row.layout) }}</td>
-            <td class="p-3">
-              <span v-if="row.is_default" class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Default</span>
+            <td class="p-3 text-center">
+              <UiBadge v-if="row.is_default" tone="positive">Default</UiBadge>
             </td>
-            <td class="p-3">
+            <td class="p-3 text-center">
               <span v-if="row.accent_color" class="inline-block h-4 w-4 rounded-full border border-border align-middle" :style="{ background: row.accent_color }" :title="row.accent_color" />
               <span v-else>—</span>
             </td>
-            <td class="p-3">{{ row.is_active ? 'Active' : 'Inactive' }}</td>
             <td class="p-3 text-right">
               <button type="button" :class="button" :data-testid="`edit-form-style-${row.id}`" @click="openEdit(row)">Edit</button>
             </td>
@@ -231,5 +247,6 @@ onMounted(load)
       </table>
     </div>
     <p v-else class="mt-6 text-sm text-muted-foreground">No form styles yet. Invoices use your invoice settings until you add one.</p>
+    </SettingsLayout>
   </AppShell>
 </template>

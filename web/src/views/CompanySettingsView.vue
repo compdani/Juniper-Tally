@@ -787,7 +787,7 @@ onMounted(() => {
   <AppShell>
     <SettingsLayout>
     <div class="mx-auto max-w-5xl">
-      <h1 class="text-2xl font-semibold">{{ t('companySettingsTitle') }}</h1>
+      <h2 class="text-base font-semibold">{{ t('companySettingsTitle') }}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         {{ t('companySettingsIntro', { company: company?.name ?? slug }) }}
       </p>
@@ -843,7 +843,7 @@ onMounted(() => {
       >
         <label class="block text-sm">
           {{ t('companySettingsName') }}
-          <input v-model="form.name" data-testid="settings-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="text" maxlength="255" />
+          <input v-model="form.name" data-testid="settings-name" class="ui-field mt-1 block" type="text" maxlength="255" />
           <span v-if="errorFor('name')" class="mt-1 block text-sm text-destructive">{{ errorFor('name') }}</span>
         </label>
 
@@ -854,7 +854,7 @@ onMounted(() => {
           </label>
           <label class="block text-sm">
             {{ t('companySettingsState') }}
-            <select v-model="form.region" data-testid="settings-region" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="form.region" data-testid="settings-region" class="ui-field mt-1 block">
               <option value="">{{ t('companySetupSelectState') }}</option>
               <option v-for="region in options.regions" :key="region.code" :value="region.code">{{ region.name }}</option>
             </select>
@@ -865,14 +865,14 @@ onMounted(() => {
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
             {{ t('companySettingsCurrency') }}
-            <select v-model="form.currencyCode" data-testid="settings-currency" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="form.currencyCode" data-testid="settings-currency" class="ui-field mt-1 block">
               <option v-for="currency in options.currencies" :key="currency.code" :value="currency.code">{{ currency.label }}</option>
             </select>
             <span v-if="errorFor('currency_code')" class="mt-1 block text-sm text-destructive">{{ errorFor('currency_code') }}</span>
           </label>
           <label class="block text-sm">
             {{ t('companySettingsFiscalMonth') }}
-            <select v-model.number="form.fiscalMonth" data-testid="settings-fiscal-month" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <select v-model.number="form.fiscalMonth" data-testid="settings-fiscal-month" class="ui-field mt-1 block">
               <option v-for="month in options.fiscal_year_start_months" :key="month.value" :value="Number(month.value)">{{ month.label }}</option>
             </select>
             <span v-if="errorFor('fiscal_year_start_month')" class="mt-1 block text-sm text-destructive">{{ errorFor('fiscal_year_start_month') }}</span>
@@ -881,7 +881,7 @@ onMounted(() => {
 
         <label class="block text-sm">
           {{ t('companySettingsTimezone') }}
-          <select v-model="form.timezone" data-testid="settings-timezone" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+          <select v-model="form.timezone" data-testid="settings-timezone" class="ui-field mt-1 block">
             <option v-for="zone in options.timezones" :key="zone.value" :value="zone.value">{{ zone.label }}</option>
             <option v-if="!options.timezones.some((zone) => zone.value === form.timezone)" :value="form.timezone">{{ form.timezone }}</option>
           </select>
@@ -890,7 +890,7 @@ onMounted(() => {
 
         <label class="block text-sm">
           {{ t('companySettingsBasis') }}
-          <select v-model="form.basis" data-testid="settings-basis" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+          <select v-model="form.basis" data-testid="settings-basis" class="ui-field mt-1 block">
             <option v-for="basis in options.accounting_bases" :key="basis.value" :value="basis.value">{{ basis.label }}</option>
           </select>
           <span v-if="errorFor('accounting_basis')" class="mt-1 block text-sm text-destructive">{{ errorFor('accounting_basis') }}</span>
@@ -902,24 +902,24 @@ onMounted(() => {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               {{ t('companySettingsChequeOffsetX') }}
-              <input v-model.number="form.chequeOffsetX" data-testid="settings-cheque-offset-x" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="number" step="0.5" min="-999" max="999" />
+              <input v-model.number="form.chequeOffsetX" data-testid="settings-cheque-offset-x" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
               <span v-if="errorFor('cheque_offset_x')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_x') }}</span>
             </label>
             <label class="block text-sm">
               {{ t('companySettingsChequeOffsetY') }}
-              <input v-model.number="form.chequeOffsetY" data-testid="settings-cheque-offset-y" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="number" step="0.5" min="-999" max="999" />
+              <input v-model.number="form.chequeOffsetY" data-testid="settings-cheque-offset-y" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
               <span v-if="errorFor('cheque_offset_y')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_y') }}</span>
             </label>
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               {{ t('companySettingsLockDate') }}
-              <input v-model="form.lockDate" data-testid="settings-lock-date" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
+              <input v-model="form.lockDate" data-testid="settings-lock-date" class="ui-field mt-1 block" type="date" />
               <span v-if="errorFor('lock_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('lock_date') }}</span>
             </label>
             <label class="block text-sm">
               {{ t('companySettingsLockMode') }}
-              <select v-model="form.lockMode" data-testid="settings-lock-mode" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+              <select v-model="form.lockMode" data-testid="settings-lock-mode" class="ui-field mt-1 block">
                 <option value="block">{{ t('companySettingsLockModeBlock') }}</option>
                 <option value="warn">{{ t('companySettingsLockModeWarn') }}</option>
               </select>
@@ -927,7 +927,7 @@ onMounted(() => {
             </label>
             <label class="block text-sm">
               {{ t('companySettingsWarnDate') }}
-              <input v-model="form.warnDate" data-testid="settings-warn-date" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="date" />
+              <input v-model="form.warnDate" data-testid="settings-warn-date" class="ui-field mt-1 block" type="date" />
               <span v-if="errorFor('warn_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('warn_date') }}</span>
             </label>
           </div>
@@ -938,7 +938,7 @@ onMounted(() => {
           <p class="text-muted-foreground">Invoice settings choose which of these print on your documents.</p>
           <div class="mt-2 grid gap-3 sm:grid-cols-2">
             <label v-for="key in detailKeys" :key="key" class="block">{{ detailLabels[key] }}
-              <input v-model="form.details[key]" :data-testid="'settings-' + key" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+              <input v-model="form.details[key]" :data-testid="'settings-' + key" class="ui-field mt-1 block" />
               <span v-if="errorFor(key)" class="mt-1 block text-destructive">{{ errorFor(key) }}</span>
             </label>
           </div>
@@ -948,7 +948,7 @@ onMounted(() => {
           <legend class="px-1 font-medium">Organization and modules</legend>
           <label class="block">Organization type
             <select v-model="form.organizationType" data-testid="settings-organization-type" :disabled="!!settings.organization_type"
-              class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+              class="ui-field mt-1 block">
               <option v-if="!settings.organization_type" value="">Not specified</option>
               <option value="sole_proprietorship">Sole proprietorship</option>
               <option value="partnership">Partnership</option>
@@ -1008,7 +1008,7 @@ onMounted(() => {
           <template v-if="['club', 'non_profit', 'charity'].includes(settings.organization_type ?? '')">
             <label class="block">Contribution accounting method
               <select v-model="form.contributionMethod" data-testid="settings-contribution-method"
-                class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+                class="ui-field mt-1 block">
                 <option value="">Not specified</option>
                 <option value="deferral">Deferral method</option>
                 <option value="restricted_fund">Restricted fund method</option>
@@ -1079,7 +1079,7 @@ onMounted(() => {
         <div class="flex items-center justify-end gap-3 pt-2">
           <button
             type="submit"
-            class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="settings-save"
             :disabled="busy || !canWrite"
           >
@@ -1188,12 +1188,12 @@ onMounted(() => {
         <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="invitation-form" @submit.prevent="createInvitation">
           <label class="block text-sm">
             {{ t('invitationsEmail') }}
-            <input v-model="inviteForm.email" type="email" required data-testid="invite-email" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="inviteForm.email" type="email" required data-testid="invite-email" class="ui-field mt-1 block" />
             <span v-if="adminErrorFor('email')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('email') }}</span>
           </label>
           <label class="block text-sm">
             {{ t('membersRole') }}
-            <select v-model="inviteForm.role" data-testid="invite-role" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="inviteForm.role" data-testid="invite-role" class="ui-field mt-1 block">
               <option v-for="role in companyRoles" :key="role.value" :value="role.value">{{ role.label }}</option>
             </select>
           </label>
@@ -1255,13 +1255,13 @@ onMounted(() => {
         <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="branding-form" @submit.prevent="saveBranding">
           <label class="block text-sm">
             {{ t('brandingName') }}
-            <input v-model="brandForm.brandName" data-testid="branding-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" maxlength="255" />
+            <input v-model="brandForm.brandName" data-testid="branding-name" class="ui-field mt-1 block" maxlength="255" />
             <span v-if="adminErrorFor('brand_name')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('brand_name') }}</span>
           </label>
           <div class="grid gap-3 sm:grid-cols-3">
             <label class="block text-sm">
               {{ t('brandingInitials') }}
-              <input v-model="brandForm.brandInitials" data-testid="branding-initials" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" maxlength="4" />
+              <input v-model="brandForm.brandInitials" data-testid="branding-initials" class="ui-field mt-1 block" maxlength="4" />
             </label>
             <label class="block text-sm">
               {{ t('brandingTextColor') }}

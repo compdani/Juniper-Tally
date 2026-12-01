@@ -34,22 +34,24 @@ async function onSubmit(): Promise<void> {
 
 <template>
   <AuthLayout>
-    <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
-      <div>
-        <h1 class="text-xl font-semibold">{{ t('resetTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('resetIntro') }}</p>
+    <form class="flex flex-col gap-6" @submit.prevent="onSubmit">
+      <div class="text-center">
+        <h1 class="text-xl font-semibold">Forgot password</h1>
+        <p class="mt-2 text-sm text-muted-foreground">Enter your email to receive a password reset link</p>
       </div>
       <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
       <Notice v-if="done" kind="status" :message="t('resetSent')" />
       <div>
-        <label class="text-sm font-medium" for="reset-email">{{ t('email') }}</label>
-        <input id="reset-email" v-model="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="email" autocomplete="username" required autofocus />
+        <label class="text-sm font-medium" for="reset-email">Email address</label>
+        <input id="reset-email" v-model="email" class="ui-field mt-2" type="email" autocomplete="username" placeholder="email@example.com" required autofocus />
       </div>
       <TurnstileWidget ref="turnstile" action="password-reset" @update:token="turnstileToken = $event" />
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
-        {{ pending ? t('working') : t('sendReset') }}
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
+        {{ pending ? t('working') : 'Email password reset link' }}
       </button>
-      <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/login">{{ t('back') }}</RouterLink>
+      <p class="text-center text-sm text-muted-foreground">
+        Or, return to <RouterLink class="text-primary underline-offset-2 hover:underline" to="/login">log in</RouterLink>
+      </p>
     </form>
   </AuthLayout>
 </template>

@@ -94,7 +94,7 @@ async function forget(): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminMail') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminMail') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminMailIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <Notice v-if="notice" class="mt-4" kind="status" :message="notice" />
@@ -111,34 +111,34 @@ async function forget(): Promise<void> {
       <form class="mt-6 max-w-xl space-y-4" data-testid="mail-form" @submit.prevent="save">
         <div class="grid gap-4 sm:grid-cols-[1fr_8rem]">
           <label class="block text-sm">{{ t('adminMailHost') }}
-            <input v-model="form.host" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-host" required />
+            <input v-model="form.host" class="ui-field mt-1 block" data-testid="mail-host" required />
           </label>
           <label class="block text-sm">{{ t('adminMailPort') }}
-            <input v-model="form.port" type="number" min="1" max="65535" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-port" required />
+            <input v-model="form.port" type="number" min="1" max="65535" class="ui-field mt-1 block" data-testid="mail-port" required />
           </label>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">{{ t('adminMailUsername') }}
-            <input v-model="form.username" autocomplete="off" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-username" />
+            <input v-model="form.username" autocomplete="off" class="ui-field mt-1 block" data-testid="mail-username" />
           </label>
           <label class="block text-sm">{{ t('adminMailPassword') }}
             <input v-model="form.password" type="password" autocomplete="new-password" :placeholder="mail.has_password ? t('adminMailKeepPassword') : ''"
-              class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-password" />
+              class="ui-field mt-1 block" data-testid="mail-password" />
           </label>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">{{ t('adminMailFromAddress') }}
-            <input v-model="form.from_address" type="email" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-from-address" required />
+            <input v-model="form.from_address" type="email" class="ui-field mt-1 block" data-testid="mail-from-address" required />
           </label>
           <label class="block text-sm">{{ t('adminMailFromName') }}
-            <input v-model="form.from_name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="mail-from-name" required />
+            <input v-model="form.from_name" class="ui-field mt-1 block" data-testid="mail-from-name" required />
           </label>
         </div>
         <label class="flex items-center gap-2 text-sm">
           <input v-model="form.tls" type="checkbox" class="size-4" /> {{ t('adminMailTLS') }}
         </label>
         <div class="flex flex-wrap gap-2">
-          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="saving" data-testid="mail-save">{{ t('save') }}</button>
+          <button type="submit" class="ui-button ui-button-primary" :disabled="saving" data-testid="mail-save">{{ t('save') }}</button>
           <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="mail-test" @click="test">{{ t('adminSendTest') }}</button>
           <button v-if="mail.status !== 'unconfigured'" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="mail-forget" @click="forget">{{ t('adminMailForget') }}</button>
         </div>

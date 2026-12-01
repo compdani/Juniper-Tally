@@ -40,6 +40,10 @@ it('lists the requests of every company page', async () => {
       config: { errorHandler: () => undefined, warnHandler: () => undefined },
     } })
     for (let i = 0; i < 8; i++) await flushPromises()
+    if (route.name === 'settings-lists') {
+      await router.push(`${path}?tab=payment-terms`)
+      for (let i = 0; i < 8; i++) await flushPromises()
+    }
     wrapper.unmount()
     pages[String(route.name)] = [...requests].sort()
   }

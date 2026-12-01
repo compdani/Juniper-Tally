@@ -186,7 +186,7 @@ onMounted(() => {
   <AppShell>
     <SettingsLayout>
     <div class="mx-auto max-w-2xl">
-      <h1 class="text-2xl font-semibold">{{ t('invoiceSettingsTitle') }}</h1>
+      <h2 class="text-base font-semibold">{{ t('invoiceSettingsTitle') }}</h2>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('invoiceSettingsIntro') }}</p>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
@@ -217,7 +217,7 @@ onMounted(() => {
           <legend class="px-1 text-sm font-medium">{{ t('invoiceSettingsDefaults') }}</legend>
           <label class="block text-sm">
             {{ t('invoiceSettingsDefaultSalesAccount') }}
-            <select v-model="form.defaultSalesAccountId" data-testid="invoice-default-sales-account" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="form.defaultSalesAccountId" data-testid="invoice-default-sales-account" class="ui-field mt-1 block">
               <option :value="null">{{ t('invoiceSettingsNone') }}</option>
               <option v-for="account in settings.sales_accounts" :key="account.id" :value="account.id">
                 {{ account.code }} — {{ account.name }}
@@ -242,14 +242,14 @@ onMounted(() => {
           <legend class="px-1 text-sm font-medium">{{ t('invoiceSettingsTaxFooter') }}</legend>
           <label class="block text-sm">
             {{ t('invoiceSettingsTaxNumber') }}
-            <input v-model="form.taxNumber" maxlength="50" data-testid="invoice-tax-number" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.taxNumber" maxlength="50" data-testid="invoice-tax-number" class="ui-field mt-1 block" />
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsTaxNumberHint') }}</span>
             <span v-if="errorFor('tax_number')" class="mt-1 block text-sm text-destructive">{{ errorFor('tax_number') }}</span>
           </label>
           <label class="flex items-center gap-2 text-sm"><input v-model="form.showTaxNumber" data-testid="invoice-show-tax-number" type="checkbox" /> {{ t('invoiceSettingsShowTaxNumber') }}</label>
           <label class="block text-sm">
             {{ t('invoiceSettingsFooterMessage') }}
-            <textarea v-model="form.footerMessage" rows="3" data-testid="invoice-footer-message" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2"></textarea>
+            <textarea v-model="form.footerMessage" rows="3" data-testid="invoice-footer-message" class="ui-field mt-1 block"></textarea>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsFooterHint') }}</span>
             <span v-if="errorFor('footer_message')" class="mt-1 block text-sm text-destructive">{{ errorFor('footer_message') }}</span>
           </label>
@@ -260,19 +260,19 @@ onMounted(() => {
           <p class="text-sm text-muted-foreground">{{ t('invoiceSettingsEmailingHint') }}</p>
           <label class="block text-sm">
             {{ t('invoiceSettingsSenderName') }}
-            <input v-model="form.emailFromName" maxlength="255" data-testid="invoice-email-from-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.emailFromName" maxlength="255" data-testid="invoice-email-from-name" class="ui-field mt-1 block" />
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsSenderNameHint') }}</span>
             <span v-if="errorFor('email_from_name')" class="mt-1 block text-sm text-destructive">{{ errorFor('email_from_name') }}</span>
           </label>
           <label class="block text-sm">
             {{ t('invoiceSettingsReplyTo') }}
-            <input v-model="form.emailFromAddress" type="email" maxlength="255" data-testid="invoice-email-from-address" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+            <input v-model="form.emailFromAddress" type="email" maxlength="255" data-testid="invoice-email-from-address" class="ui-field mt-1 block" />
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsReplyToHint') }}</span>
             <span v-if="errorFor('email_from_address')" class="mt-1 block text-sm text-destructive">{{ errorFor('email_from_address') }}</span>
           </label>
           <label class="block text-sm">
             {{ t('invoiceSettingsDefaultMessage') }}
-            <textarea v-model="form.emailDefaultMessage" rows="4" data-testid="invoice-email-default-message" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2"></textarea>
+            <textarea v-model="form.emailDefaultMessage" rows="4" data-testid="invoice-email-default-message" class="ui-field mt-1 block"></textarea>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsDefaultMessageHint') }}</span>
             <span v-if="errorFor('email_default_message')" class="mt-1 block text-sm text-destructive">{{ errorFor('email_default_message') }}</span>
           </label>
@@ -282,7 +282,7 @@ onMounted(() => {
           <legend class="px-1 text-sm font-medium">{{ t('invoiceSettingsPaymentInstructions') }}</legend>
           <label class="block text-sm">
             {{ t('invoiceSettingsHowCustomersPay') }}
-            <textarea v-model="form.paymentInstructions" rows="4" maxlength="2000" data-testid="invoice-payment-instructions" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2"></textarea>
+            <textarea v-model="form.paymentInstructions" rows="4" maxlength="2000" data-testid="invoice-payment-instructions" class="ui-field mt-1 block"></textarea>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('invoiceSettingsPaymentInstructionsHint') }}</span>
             <span v-if="errorFor('payment_instructions')" class="mt-1 block text-sm text-destructive">{{ errorFor('payment_instructions') }}</span>
           </label>
@@ -322,7 +322,7 @@ onMounted(() => {
         </fieldset>
 
         <div class="flex items-center justify-end">
-          <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="invoice-settings-save" :disabled="busy || !canWrite">
+          <button type="submit" class="ui-button ui-button-primary" data-testid="invoice-settings-save" :disabled="busy || !canWrite">
             {{ busy ? t('companySettingsSaving') : t('companySettingsSave') }}
           </button>
         </div>

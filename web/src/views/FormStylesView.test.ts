@@ -93,6 +93,24 @@ describe('FormStylesView', () => {
     })
   })
 
+  it('releases the edit lease when the dialog is closed via Escape or Cancel', async () => {
+    const api = { listFormStyles: vi.fn(async () => ({ items: [style()] })) } as unknown as SalesTemplatesApi
+    const locks = fakeLocks()
+    const { wrapper } = await mountView(api, locks as unknown as EditLocksApi)
+    const edit = wrapper.get('[data-testid="edit-form-style-1"]')
+    for (const close of ['escape', 'cancel']) {
+      await edit.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.get('dialog')
+      expect(dialog.attributes('open')).toBeDefined()
+      if (close === 'escape') await dialog.trigger('cancel')
+      else await wrapper.get('[data-testid="form-style-cancel"]').trigger('click')
+      await flushPromises()
+      expect(dialog.attributes('open')).toBeUndefined()
+    }
+    expect(locks.release).toHaveBeenCalledTimes(2)
+  })
+
   it('shows the server validation message for an invalid accent colour', async () => {
     const { SalesTemplatesApiError } = await import('@/documents/salesTemplatesApi')
     const listFormStyles = vi.fn(async () => ({ items: [] as FormStyleRow[] }))
@@ -122,5 +140,17 @@ describe('FormStylesView', () => {
     })
     await api.listFormStyles('acme')
     expect(calls[0].url).toBe('/api/lineledger/companies/acme/form-styles')
+  })
+
+  it('takes a style over from another member', async () => {
+    const api = { listFormStyles: vi.fn(async () => ({ items: [style()] })) } as unknown as SalesTemplatesApi
+    const locks = fakeLocks(false)
+    const { wrapper } = await mountView(api, locks as unknown as EditLocksApi)
+    await wrapper.get('[data-testid="edit-form-style-1"]').trigger('click')
+    await flushPromises()
+    const before = locks.acquire.mock.calls.length
+    await wrapper.get('[data-testid="form-style-take-over"]').trigger('click')
+    await flushPromises()
+    expect(locks.acquire.mock.calls.slice(before)[0]).toEqual(['acme', 'form_styles', 'style-rec-1', true])
   })
 })

@@ -6,6 +6,8 @@ import { useRoute } from 'vue-router'
 import { adminApi, adminMessage, type AdminApi, type SupportThread } from '@/admin/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -55,14 +57,23 @@ async function send(): Promise<void> {
 
 <template>
   <AppShell>
-    <RouterLink :to="{ name: 'support' }" class="text-sm text-primary underline">← {{ t('adminBackToTickets') }}</RouterLink>
+    <section class="mx-auto max-w-3xl">
+    <RouterLink :to="{ name: 'support' }" class="ui-button ui-button-ghost ui-button-sm"><UiIcon name="chevron-left" /> {{ t('adminBackToTickets') }}</RouterLink>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <Notice v-if="notice" class="mt-4" kind="status" :message="notice" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
     <template v-if="thread">
-      <h1 class="mt-4 text-2xl font-semibold">{{ thread.ticket.subject }}</h1>
-      <p class="mt-1 text-sm text-muted-foreground">{{ thread.ticket.type_label }} · {{ thread.ticket.status_label }}</p>
+      <div class="mt-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 class="text-2xl font-semibold">{{ thread.ticket.subject }}</h1>
+          <p class="mt-1 text-sm text-muted-foreground">Ticket #{{ thread.ticket.id }}</p>
+        </div>
+        <div class="flex gap-2">
+          <UiBadge :tone="thread.ticket.type === 'bug' ? 'danger' : 'neutral'">{{ thread.ticket.type_label }}</UiBadge>
+          <UiBadge :tone="thread.ticket.status === 'open' ? 'warning' : 'neutral'">{{ thread.ticket.status_label }}</UiBadge>
+        </div>
+      </div>
 
       <div class="mt-6 space-y-4" data-testid="ticket-thread">
         <div v-for="message in thread.messages" :key="message.id" class="flex" :class="message.from_admin ? 'justify-start' : 'justify-end'">
@@ -71,19 +82,20 @@ async function send(): Promise<void> {
               <span class="font-medium text-foreground">{{ message.from_admin ? t('adminSupportName') : message.author_name || t('adminYou') }}</span>
               · {{ message.created_at?.slice(0, 16).replace('T', ' ') }}
             </p>
-            <p class="whitespace-pre-wrap text-sm">{{ message.body }}</p>
+            <p class="whitespace-pre-wrap wrap-anywhere text-sm">{{ message.body }}</p>
           </div>
         </div>
       </div>
 
       <form class="mt-6 rounded-lg border border-border p-4" @submit.prevent="send">
         <label class="block text-sm">{{ t('adminAddReply') }}
-          <textarea v-model="reply" rows="4" required class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="reply-body" />
+          <textarea v-model="reply" rows="4" required class="ui-field mt-1 block" data-testid="reply-body" />
         </label>
-        <button type="submit" class="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="sending" data-testid="reply-submit">
+        <button type="submit" class="ui-button ui-button-primary mt-3 ml-auto flex" :disabled="sending" data-testid="reply-submit">
           {{ t('adminSendReply') }}
         </button>
       </form>
     </template>
+    </section>
   </AppShell>
 </template>

@@ -297,6 +297,7 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 			balanceAnchors[bucket] = append(balanceAnchors[bucket], anchor)
 			table := newTable(anchor, columns...)
 			table.Label = strings.ReplaceAll(anchor, "_", " ")
+			table.pdfGroup = bucket
 			tableByKey[anchor] = &table
 		}
 	}
@@ -396,6 +397,9 @@ func RunCombinedReport(ctx context.Context, app core.App, companies []*access.Au
 					continue
 				}
 				table := *tableByKey[fmt.Sprintf("%s_%d", anchor, i+1)]
+				if key == "balance-sheet" {
+					table.pdfGroup = bucket
+				}
 				if err := combinedTableTotals(&table); err != nil {
 					return Result{}, err
 				}

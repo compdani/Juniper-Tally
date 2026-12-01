@@ -6,6 +6,8 @@ import { cachedMe } from '@/auth/session'
 import type { CompanyMembership } from '@/auth/types'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import ReportDownloadMenu from '@/reports/ReportDownloadMenu.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   reportGroupMessage,
   reportGroupsApi,
@@ -110,8 +112,9 @@ const title = computed(() => {
 function columnLabel(key: string, label: string): string {
   if (key.startsWith('company_')) {
     const id = key.slice('company_'.length)
-    return companyOptions.value.find((entry) => entry.id === id)?.name ?? id
+    return companyOptions.value.find((entry) => entry.id === id)?.name ?? label
   }
+  if (key === 'total') return 'Combined'
   return label
 }
 
@@ -235,23 +238,16 @@ watch([company, groupId], ([, id], _, onCleanup) => {
           <input v-model="byCompany" type="checkbox" data-testid="combined-by-company" />
           By company
         </label>
-        <button type="button" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="combined-run" @click="run">
+        <button type="button" :disabled="busy" class="ui-button ui-button-ghost" data-testid="combined-run" @click="run">
           Run
         </button>
-        <button type="button" :disabled="busy" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="combined-export-csv" @click="download('csv')">CSV</button>
-        <button type="button" :disabled="busy" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="combined-export-xlsx" @click="download('xlsx')">Excel</button>
-        <button type="button" :disabled="busy" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="combined-export-pdf" @click="download('pdf')">PDF</button>
         <RouterLink
           v-if="group?.can_edit && sectionReport"
           :to="`/${company}/report-groups/${groupId}/${props.report}/sections`"
-          class="rounded-md border border-border bg-card px-3 py-2 text-sm"
+          class="ui-button ui-button-ghost"
           data-testid="combined-sections-link"
-        >Sections</RouterLink>
-        <RouterLink
-          v-if="group?.can_edit"
-          :to="{ name: 'report-groups-edit', params: { group: groupId } }"
-          class="rounded-md border border-border bg-card px-3 py-2 text-sm"
-        >Edit mapping</RouterLink>
+        ><UiIcon name="cog" class="size-4" /> Sections</RouterLink>
+        <ReportDownloadMenu id-prefix="combined" :busy="busy" include-pdf @download="download" />
       </div>
     </div>
 
@@ -262,6 +258,8 @@ watch([company, groupId], ([, id], _, onCleanup) => {
         :class="entry === props.report ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'">
         {{ entry === 'balance-sheet' ? 'Balance Sheet' : entry === 'income-statement' ? 'Income Statement' : entry === 'cash-flow' ? 'Cash Flow' : 'Trial Balance' }}
       </RouterLink>
+      <RouterLink v-if="group?.can_edit" :to="{ name: 'report-groups-edit', params: { group: groupId } }"
+        class="ui-button ui-button-ghost ui-button-sm ml-auto">Edit mapping</RouterLink>
     </nav>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />

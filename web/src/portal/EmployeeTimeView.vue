@@ -384,7 +384,7 @@ watch(() => props.slug, load)
       </template>
 
       <div v-else class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="employee-time-table">
+        <table class="ui-table" data-testid="employee-time-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('employeeTimeDate') }}</th>

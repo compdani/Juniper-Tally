@@ -65,7 +65,7 @@ async function leave(): Promise<void> {
   <AuthLayout>
     <form class="flex flex-col gap-4" @submit.prevent="accept">
       <div>
-        <h1 class="text-xl font-semibold">{{ t('legalTitle') }}</h1>
+        <h1 class="text-center text-xl font-semibold">{{ t('legalTitle') }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('legalIntro') }}</p>
       </div>
       <Notice kind="error" :message="message" />
@@ -81,7 +81,7 @@ async function leave(): Promise<void> {
         <input v-model="accepted" type="checkbox" :disabled="saving" required />
         {{ t('legalAgree') }}
       </label>
-      <button type="submit" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" :disabled="saving || !accepted">
+      <button type="submit" class="ui-button ui-button-primary" :disabled="saving || !accepted">
         {{ saving ? t('working') : t('legalContinue') }}
       </button>
       <button type="button" class="text-sm text-primary underline" :disabled="saving" @click="leave">

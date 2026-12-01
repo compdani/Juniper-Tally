@@ -22,6 +22,7 @@ import AdminSettingsView from '@/admin/AdminSettingsView.vue'
 import AdminUsersView from '@/admin/AdminUsersView.vue'
 import AdminSupportTicketView from '@/admin/AdminSupportTicketView.vue'
 import SupportView from '@/views/SupportView.vue'
+import SupportTicketView from '@/views/SupportTicketView.vue'
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -233,7 +234,9 @@ describe('staff support desk', () => {
     const api = fakeApi()
     const wrapper = await mountAt(SupportView, '/support', api)
     await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
     await wrapper.get('[data-testid="new-ticket"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
     await wrapper.get('[data-testid="ticket-subject"]').setValue('Invoices will not email')
     await wrapper.get('[data-testid="ticket-body"]').setValue('When I click send nothing happens.')
     await wrapper.get('[data-testid="ticket-form"]').trigger('submit')
@@ -243,6 +246,34 @@ describe('staff support desk', () => {
       type: 'general',
       body: 'When I click send nothing happens.',
     })
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+  })
+
+  it('opens the empty-state dialog and can dismiss it with Cancel or Escape', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(SupportView, '/support', api)
+    await flushPromises()
+    await wrapper.get('[data-testid="new-ticket-empty"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="ticket-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    await wrapper.get('[data-testid="new-ticket"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(api.openTicket).not.toHaveBeenCalled()
+  })
+
+  it('posts a reply from the ticket thread', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(SupportTicketView, '/support/t1', api)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-thread"]').text()).toContain('Please help')
+    await wrapper.get('[data-testid="reply-body"]').setValue('I can send a screenshot.')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.myReply).toHaveBeenCalledWith('t1', 'I can send a screenshot.')
+    expect(wrapper.get('[data-testid="ticket-thread"]').text()).toContain('My reply')
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid="reply-body"]').element.value).toBe('')
   })
 })
 

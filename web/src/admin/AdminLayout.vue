@@ -11,11 +11,11 @@ const route = useRoute()
 const items = [
   { name: 'admin-dashboard', label: 'adminOverview', icon: 'home' },
   { name: 'admin-security', label: 'adminSecurity', icon: 'shield-check' },
-  { name: 'admin-settings', label: 'adminFeatureToggles', icon: 'cog' },
+  { name: 'admin-settings', label: 'adminFeatureToggles', icon: 'adjustments-horizontal' },
   { name: 'admin-mail', label: 'adminMail', icon: 'envelope' },
   { name: 'admin-users', label: 'adminUsers', icon: 'users' },
   { name: 'admin-support', label: 'adminSupport', icon: 'lifebuoy' },
-  { name: 'admin-companies', label: 'adminCompanies', icon: 'building-library' },
+  { name: 'admin-companies', label: 'adminCompanies', icon: 'building-office-2' },
 ] as const
 </script>
 

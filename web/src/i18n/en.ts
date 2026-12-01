@@ -98,7 +98,7 @@ export const en = {
   remindersDueToday: 'today',
   profile: 'Email address',
   back: 'Back',
-  sectionAccessTitle: 'Access denied',
+  sectionAccessTitle: 'Forbidden',
   sectionAccessBody: 'You do not have access to this section.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'That page is not part of Juniper Tally.',

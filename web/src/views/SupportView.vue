@@ -5,6 +5,9 @@ import { useRouter } from 'vue-router'
 import { adminApi, adminMessage, type AdminApi, type SupportTicket } from '@/admin/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -62,36 +65,50 @@ async function submit(): Promise<void> {
         <h1 class="text-2xl font-semibold">{{ t('supportTitle') }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('supportIntro') }}</p>
       </div>
-      <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="new-ticket" @click="showForm = !showForm">
-        {{ t('supportNewTicket') }}
+      <button type="button" class="ui-button ui-button-primary" data-testid="new-ticket" @click="showForm = true">
+        <UiIcon name="plus" class="size-4" /> {{ t('supportNewTicket') }}
       </button>
     </div>
 
-    <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+    <Notice v-if="error && !showForm" class="mt-4" kind="error" :message="error" />
 
-    <form v-if="showForm" class="mt-6 max-w-lg space-y-4 rounded-lg border border-border p-4" data-testid="ticket-form" @submit.prevent="submit">
+    <UiModal :open="showForm" label="New support ticket" class="max-w-lg" @close="showForm = false">
+    <form v-if="showForm" class="space-y-5 p-6" data-testid="ticket-form" @submit.prevent="submit">
+      <div>
+        <h2 class="text-lg font-semibold">New support ticket</h2>
+        <p class="text-sm text-muted-foreground">Tickets are reviewed and typically answered within 24 hours.</p>
+      </div>
+      <Notice v-if="error" kind="error" :message="error" />
       <label class="block text-sm">{{ t('adminSubject') }}
-        <input v-model="form.subject" required maxlength="150" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="ticket-subject" />
+        <input v-model="form.subject" required maxlength="150" autofocus class="ui-field mt-1" data-testid="ticket-subject" />
       </label>
       <label class="block text-sm">{{ t('adminType') }}
-        <select v-model="form.type" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="ticket-type">
+        <select v-model="form.type" class="ui-field mt-1" data-testid="ticket-type">
           <option value="general">{{ t('supportTypeGeneral') }}</option>
           <option value="bug">{{ t('supportTypeBug') }}</option>
           <option value="feature">{{ t('supportTypeFeature') }}</option>
         </select>
       </label>
       <label class="block text-sm">{{ t('supportHowCanWeHelp') }}
-        <textarea v-model="form.body" rows="6" required maxlength="5000" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="ticket-body" />
+        <textarea v-model="form.body" rows="6" required maxlength="5000" class="ui-field mt-1" data-testid="ticket-body" />
       </label>
-      <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="saving" data-testid="ticket-submit">
-        {{ t('supportSubmit') }}
-      </button>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="ui-button ui-button-outline" data-testid="ticket-cancel" @click="showForm = false">{{ t('cancel') }}</button>
+        <button type="submit" class="ui-button ui-button-primary" :disabled="saving" data-testid="ticket-submit">
+          {{ t('supportSubmit') }}
+        </button>
+      </div>
     </form>
+    </UiModal>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
     <div v-else-if="!tickets.length" class="mt-8 rounded-lg border border-dashed border-border py-16 text-center">
-      <p class="font-medium">{{ t('supportNoTickets') }}</p>
+      <UiIcon name="lifebuoy" class="mx-auto size-8 text-muted-foreground" />
+      <p class="mt-3 font-medium">{{ t('supportNoTickets') }}</p>
       <p class="mt-1 text-sm text-muted-foreground">{{ t('supportNoTicketsIntro') }}</p>
+      <button type="button" class="ui-button ui-button-primary mt-4" data-testid="new-ticket-empty" @click="showForm = true">
+        <UiIcon name="plus" class="size-4" /> {{ t('supportNewTicket') }}
+      </button>
     </div>
     <ul v-else class="mt-6 divide-y divide-border rounded-lg border border-border" data-testid="ticket-list">
       <li v-for="ticket in tickets" :key="ticket.id">
@@ -99,9 +116,12 @@ async function submit(): Promise<void> {
           <span class="size-2 shrink-0 rounded-full" :class="ticket.unread ? 'bg-sky-500' : ''" :title="ticket.unread ? t('supportNewReply') : ''" />
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ ticket.subject }}</span>
-            <span class="mt-0.5 block text-xs text-muted-foreground">{{ ticket.type_label }} · {{ ticket.last_activity_at?.slice(0, 10) }}</span>
+            <span class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <UiBadge :tone="ticket.type === 'bug' ? 'danger' : 'neutral'">{{ ticket.type_label }}</UiBadge>
+              <span class="whitespace-nowrap">Updated {{ (ticket.last_activity_at || ticket.created_at).slice(0, 10) }}</span>
+            </span>
           </span>
-          <span class="rounded-full border border-border px-2 py-0.5 text-xs">{{ ticket.status_label }}</span>
+          <UiBadge :tone="ticket.status === 'open' ? 'warning' : 'neutral'">{{ ticket.status_label }}</UiBadge>
         </RouterLink>
       </li>
     </ul>

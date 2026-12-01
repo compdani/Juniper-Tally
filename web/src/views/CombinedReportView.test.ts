@@ -92,6 +92,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
   await router.push('/acme/report-groups/g1/income-statement')
   await router.isReady()
   const wrapper = mount(CombinedReportView, {
+    attachTo: document.body,
     props: { report: 'income-statement', companies, api: fake.api },
     global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
   })
@@ -116,12 +117,32 @@ describe('CombinedReportView', () => {
     expect(table.text()).toContain('1.56')
 
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await wrapper.get('[data-testid="combined-export-csv"]').trigger('click')
-    await flushPromises()
-    expect(fake.exportFile).toHaveBeenCalledWith('g1', 'income-statement', { start: '2026-01-01', end: '2026-12-31' }, 'csv')
-    await wrapper.get('[data-testid="combined-export-pdf"]').trigger('click')
-    await flushPromises()
-    expect(fake.exportFile).toHaveBeenLastCalledWith('g1', 'income-statement', { start: '2026-01-01', end: '2026-12-31' }, 'pdf')
+    const trigger = wrapper.get('[data-testid="combined-download"]')
+    for (const format of ['csv', 'xlsx', 'pdf']) {
+      await trigger.trigger('click')
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      await wrapper.get(`[data-testid="combined-export-${format}"]`).trigger('click')
+      await flushPromises()
+      expect(fake.exportFile).toHaveBeenLastCalledWith('g1', 'income-statement', { start: '2026-01-01', end: '2026-12-31' }, format)
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+    }
+    wrapper.unmount()
+  })
+
+  it('opens the download menu with Arrow Down and restores focus on Escape', async () => {
+    const { wrapper } = await mountView(makeFake())
+    const trigger = wrapper.get('[data-testid="combined-download"]')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    const csv = wrapper.get('[data-testid="combined-export-csv"]')
+    expect(document.activeElement).toBe(csv.element)
+    await csv.trigger('keydown', { key: 'ArrowDown' })
+    const excel = wrapper.get('[data-testid="combined-export-xlsx"]')
+    expect(document.activeElement).toBe(excel.element)
+    await excel.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    wrapper.unmount()
   })
 
   it('re-runs with the chosen dates and shows the section link only for editors', async () => {
@@ -137,8 +158,11 @@ describe('CombinedReportView', () => {
 
     fake.get.mockResolvedValue({ ...group, can_edit: false })
     const second = await mountView(fake)
+    await second.wrapper.get('[data-testid="combined-download"]').trigger('click')
     expect(second.wrapper.find('[data-testid="combined-export-csv"]').exists()).toBe(true)
     expect(second.wrapper.find('[data-testid="combined-sections-link"]').exists()).toBe(false)
+    wrapper.unmount()
+    second.wrapper.unmount()
   })
 
   it('shows an empty state when the members have no activity', async () => {
@@ -149,5 +173,6 @@ describe('CombinedReportView', () => {
     })
     const { wrapper } = await mountView(fake)
     expect(wrapper.get('[data-testid="combined-empty"]').text()).toContain('No activity in this period')
+    wrapper.unmount()
   })
 })

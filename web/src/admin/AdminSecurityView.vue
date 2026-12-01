@@ -70,7 +70,7 @@ function search(): void {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminSecurity') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminSecurity') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminSecurityIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
@@ -126,7 +126,7 @@ function search(): void {
       </div>
 
       <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="w-full text-sm">
+        <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-3 py-2 text-left">{{ t('adminWhen') }}</th>

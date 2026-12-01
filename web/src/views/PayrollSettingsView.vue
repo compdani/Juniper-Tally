@@ -129,7 +129,7 @@ onMounted(load)
     <div class="mx-auto max-w-2xl">
 
       <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-      <h1 class="mt-1 text-2xl font-semibold">{{ t('payrollSettingsTitle') }}</h1>
+      <h2 class="mt-1 text-base font-semibold">{{ t('payrollSettingsTitle') }}</h2>
       <p class="mt-2 text-sm text-muted-foreground">{{ t('payrollSettingsIntro') }}</p>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
@@ -206,7 +206,7 @@ onMounted(load)
         <button
           type="submit"
           data-testid="payroll-settings-save"
-          class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           :disabled="busy"
         >
           {{ t('save') }}

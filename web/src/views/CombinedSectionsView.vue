@@ -261,8 +261,8 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
         <p class="mt-1 text-sm text-muted-foreground">{{ group?.name }} · Group combined lines into custom sections with their own subtotal.</p>
       </div>
       <div class="flex gap-2">
-        <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="text-sm font-medium text-primary hover:underline">Back to report</RouterLink>
-        <button v-if="canEdit" type="button" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="combined-sections-save" @click="saveSections">
+        <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="ui-button ui-button-ghost">Back to report</RouterLink>
+        <button v-if="canEdit" type="button" :disabled="busy" class="ui-button ui-button-primary" data-testid="combined-sections-save" @click="saveSections">
           Save sections
         </button>
       </div>

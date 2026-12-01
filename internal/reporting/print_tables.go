@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compdani/lineledger/internal/ledger"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 func reportPrintTables(report Result) []Table {
@@ -26,6 +29,10 @@ func reportPrintTables(report Result) []Table {
 	case "report-groups.trial-balance":
 		if len(report.Tables) > 1 {
 			return []Table{printCombinedTrial(report.Tables)}
+		}
+	case "report-groups.income-statement", "report-groups.cash-flow", "report-groups.balance-sheet":
+		if len(report.Tables) > 0 && report.Tables[len(report.Tables)-1].Key == "summary" {
+			return printCombinedStatements(report)
 		}
 	case "reports.transactions":
 		if len(report.Tables) > 0 {
@@ -301,9 +308,198 @@ func printAccount(row Row, style string) Row {
 }
 
 func printTotal(label string, totals map[string]any, style string) Row {
-	values := maps.Clone(totals)
-	values["label"] = "Total " + label
+	values := map[string]any{"label": "Total " + label}
+	maps.Copy(values, totals)
 	return Row{pdfStyle: style, Values: values}
+}
+
+func printCombinedStatements(report Result) []Table {
+	summary := report.Tables[len(report.Tables)-1]
+	columns := slices.Clone(summary.Columns)
+	metrics := make(map[string]Row, len(summary.Rows))
+	for _, row := range summary.Rows {
+		key, _ := row.Values["name"].(string)
+		metrics[key] = row
+	}
+	sources := report.Tables[:len(report.Tables)-1]
+	if report.Key == "report-groups.balance-sheet" {
+		return printCombinedBalance(sources, columns, metrics)
+	}
+	cashFlow := report.Key == "report-groups.cash-flow"
+	sections := []string{"income", "cogs", "expense"}
+	if cashFlow {
+		sections = []string{"operating", "investing", "financing"}
+	}
+	table := newTable("statement", columns...)
+	for _, section := range sections {
+		var details []Table
+		for _, source := range sources {
+			if len(source.Rows) > 0 && (source.Key == section || combinedPrintAnchor(source.Key) == section) {
+				details = append(details, source)
+			}
+		}
+		if !cashFlow && len(details) == 0 {
+			continue
+		}
+		heading := strings.TrimPrefix(metricLabel("total_"+section), "Total ")
+		if cashFlow {
+			heading = cases.Title(language.English).String(section) + " Activities"
+		}
+		table.Rows = append(table.Rows, printLabel(heading, "section"))
+		if section == "operating" {
+			row := combinedPrintMetric(metrics["net_income"], "detail", "Net income")
+			table.Rows = append(table.Rows, row)
+		}
+		for _, source := range details {
+			appendCombinedPrintBlock(&table, source, source.Key != section)
+		}
+		label := ""
+		if cashFlow {
+			label = "Net cash from " + heading
+		}
+		table.Rows = append(table.Rows, combinedPrintMetric(metrics["total_"+section], "subtotal", label))
+		if section == "cogs" {
+			table.Rows = append(table.Rows, combinedPrintMetric(metrics["gross_profit"], "subtotal", ""))
+		}
+	}
+	if cashFlow {
+		table.Rows = append(table.Rows,
+			combinedPrintMetric(metrics["net_change"], "total", ""),
+			combinedPrintMetric(metrics["cash_beginning"], "footer", ""),
+			combinedPrintMetric(metrics["cash_ending"], "footer", ""))
+	} else {
+		table.Rows = append(table.Rows, combinedPrintMetric(metrics["net_income"], "total", ""))
+	}
+	tables := []Table{table}
+	if report.Parameters.Prior != nil && !cashFlow {
+		prior := newTable("prior", columns...)
+		prior.Label = "Prior period"
+		for _, key := range []string{"prior_total_income", "prior_total_cogs", "prior_gross_profit", "prior_total_expense", "prior_net_income"} {
+			if row, ok := metrics[key]; ok {
+				style := "subtotal"
+				if key == "prior_net_income" {
+					style = "total"
+				}
+				prior.Rows = append(prior.Rows, combinedPrintMetric(row, style, ""))
+			}
+		}
+		if len(prior.Rows) > 0 {
+			tables = append(tables, prior)
+		}
+	}
+	return tables
+}
+
+// A configured section key is the anchor followed by a numeric section index.
+func combinedPrintAnchor(key string) string {
+	if i := strings.LastIndexByte(key, '_'); i >= 0 {
+		if _, err := strconv.Atoi(key[i+1:]); err == nil {
+			return key[:i]
+		}
+	}
+	return key
+}
+
+func appendCombinedPrintBlock(table *Table, source Table, nested bool) {
+	style := "detail"
+	if nested {
+		table.Rows = append(table.Rows, printLabel(source.Label, "subsection"))
+		style = "nested"
+	}
+	for _, row := range source.Rows {
+		table.Rows = append(table.Rows, printAccount(row, style))
+	}
+	if nested {
+		table.Rows = append(table.Rows, printTotal(source.Label, source.Totals, "subtotal"))
+	}
+}
+
+func combinedPrintMetric(row Row, style, label string) Row {
+	row.pdfStyle = style
+	if label != "" {
+		values := map[string]any{}
+		maps.Copy(values, row.Values)
+		row.Values = values
+		row.Values["label"] = label
+	}
+	return row
+}
+
+func printCombinedBalance(sources []Table, columns []Column, metrics map[string]Row) []Table {
+	assets := metrics["total_assets"]
+	equity := metrics["total_equity"]
+	priorEarnings := metrics["retained_earnings_prior"]
+	ytdIncome := metrics["net_income_ytd"]
+	liabilitiesAndEquity := metrics["total_le"]
+	var tables []Table
+	for _, section := range []struct{ key, title string }{
+		{"assets", "Assets"},
+		{"liabilities", "Liabilities"},
+		{"equity", strings.TrimPrefix(fmt.Sprint(equity.Values["label"]), "Total ")},
+	} {
+		table := newTable(section.key, columns...)
+		table.Columns = slices.Clone(table.Columns)
+		table.Columns[0].Label = section.title
+		for _, parent := range sources {
+			if parent.pdfGroup != section.key || combinedPrintAnchor(parent.Key) != parent.Key {
+				continue
+			}
+			var blocks []Table
+			for _, source := range sources {
+				if source.pdfGroup == section.key && combinedPrintAnchor(source.Key) == parent.Key && len(source.Rows) > 0 {
+					blocks = append(blocks, source)
+				}
+			}
+			if len(blocks) == 0 {
+				continue
+			}
+			label := cases.Title(language.English).String(parent.Label)
+			table.Rows = append(table.Rows, printLabel(label, "group"))
+			totals := map[string]any{}
+			hasSection := false
+			for _, block := range blocks {
+				nested := block.Key != parent.Key
+				hasSection = hasSection || nested
+				appendCombinedPrintBlock(&table, block, nested)
+				for _, column := range columns[1:] {
+					totals[column.Key] = reportAmount(totals[column.Key]) + reportAmount(block.Totals[column.Key])
+				}
+			}
+			if hasSection {
+				table.Rows = append(table.Rows, printTotal(label, totals, "subtotal"))
+			}
+		}
+		if len(table.Rows) == 0 {
+			table.Rows = append(table.Rows, printLabel("No accounts.", "empty"))
+		}
+		total := combinedPrintMetric(metrics["total_"+section.key], "total", "")
+		if section.key == "equity" {
+			total = combinedPrintMetric(total, "total", "Total "+section.title)
+			for _, row := range []Row{priorEarnings, ytdIncome} {
+				nonzero := false
+				for _, column := range columns[1:] {
+					amount := reportAmount(row.Values[column.Key])
+					nonzero = nonzero || amount != 0
+					total.Values[column.Key] = reportAmount(total.Values[column.Key]) + amount
+				}
+				if nonzero {
+					table.Rows = append(table.Rows, combinedPrintMetric(row, "italic", ""))
+				}
+			}
+		}
+		table.Rows = append(table.Rows, total)
+		tables = append(tables, table)
+	}
+	footer := newTable("liabilities_and_equity", slices.Clone(columns)...)
+	for i := range footer.Columns {
+		footer.Columns[i].Label = ""
+	}
+	footer.Rows = append(footer.Rows, combinedPrintMetric(liabilitiesAndEquity, "total", ""))
+	difference := reportAmount(assets.Values["total"]) - reportAmount(liabilitiesAndEquity.Values["total"])
+	if difference != 0 {
+		footer.Rows = append(footer.Rows, printLabel("Out of balance — difference "+DocumentMoney(int64(max(difference, -difference)))+".", "warning"))
+	}
+	return append(tables, footer)
 }
 
 func printOpenDocuments(report Result, table Table) Table {

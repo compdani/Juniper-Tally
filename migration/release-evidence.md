@@ -1622,3 +1622,7 @@ The notes are in `migration/lane-notes/ui-reports.md`; the visual inspection tha
 ### Page interiors, first pass (2026-11-30)
 
 Sales, purchases and banking pages follow their Blade views; notes in `migration/lane-notes/ui-pages-*.md`, remaining differences listed there and assigned to a second pass. Auth: no section or route widened. Existing responses gained figures for members who already have the section: cleared marks and ledger/cleared balances (Banking register), entry totals (Accounting journal list), pay run of a check (Payroll), line counts (Inventory adjustments). `comboSearch.ts` ports Laravel's account picker order. 93 screen breaks on the moved controls: 47 caught, 46 open for the second pass, listed in `migration/lane-notes/ui-pages-review.md`.
+
+### Settings, sign-in, portals, support and reports, first pass (2026-11-30)
+
+Notes in `migration/lane-notes/ui-pages-settings.md`, including what is still different. Auth: no change. Combined statement PDFs follow the Blade sections with a column per company; aging PDFs keep names whole; combined reports are stamped in UTC as in Laravel, single-company ones in the company's timezone.

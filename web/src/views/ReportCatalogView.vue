@@ -4,6 +4,9 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import { StarIcon } from '@heroicons/vue/24/outline'
+import { StarIcon as FilledStarIcon } from '@heroicons/vue/24/solid'
 import { reportMessage, staffReportApi, type CatalogReport, type ReportCategory, type StaffReportApi } from '@/reports/staff'
 import { savedReportMessage, savedReportsApi, type SavedReportRow, type SavedReportsApi } from '@/reports/saved'
 
@@ -29,6 +32,13 @@ const visible = computed(() => {
     reports: reports.filter((report) => `${report.label} ${report.description}`.toLowerCase().includes(term)),
   })).filter((category) => category.reports.length > 0)
 })
+const favoritesCategory = computed(() => search.value.trim() ? [] : categories.value
+  .flatMap((category) => category.reports)
+  .filter((report) => report.available && isFavorite(report.key)))
+const sections = computed(() => [
+  ...(favoritesCategory.value.length ? [{ label: 'Favorites', reports: favoritesCategory.value, favorites: true }] : []),
+  ...visible.value.map((category) => ({ ...category, favorites: false })),
+])
 
 function destination(report: CatalogReport): string | undefined {
   if (!report.available) return
@@ -93,35 +103,44 @@ watch(company, async (slug, _, onCleanup) => {
 <template>
   <AppShell>
     <div class="flex flex-wrap items-end justify-between gap-4">
-      <h1 class="text-2xl font-semibold">Reports</h1>
-      <div class="flex flex-wrap items-center gap-4">
-        <RouterLink :to="`/${company}/reports/memorized`" data-testid="saved-reports-link" class="text-sm font-medium text-primary hover:underline">
-          Saved reports
-        </RouterLink>
-        <RouterLink to="/settings/report-groups" data-testid="combined-report-groups-link" class="text-sm font-medium text-primary hover:underline">
-          Combined report groups
-        </RouterLink>
-        <label class="grid gap-1 text-sm font-medium">
-          Search reports
-          <input v-model="search" type="search" class="rounded-md border border-border bg-card px-3 py-2" />
+      <div>
+        <h1 class="text-2xl font-semibold">Reports</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Browse and run reports. Star a report to pin it to the sidebar.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="relative">
+          <span class="sr-only">Search reports</span>
+          <UiIcon name="magnifying-glass" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input v-model="search" type="search" placeholder="Search reports…" class="ui-field pl-9" />
         </label>
+        <RouterLink :to="`/${company}/reports/memorized`" data-testid="saved-reports-link" class="ui-button ui-button-ghost">
+          <UiIcon name="bookmark" /> Memorized
+        </RouterLink>
+        <RouterLink to="/settings/report-groups" data-testid="combined-report-groups-link" class="ui-button ui-button-ghost">
+          Combined reports
+        </RouterLink>
       </div>
     </div>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <p v-else-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading reports…</p>
-    <p v-else-if="visible.length === 0" class="mt-4 text-sm text-muted-foreground">No reports found.</p>
-    <section v-for="category in visible" :key="category.label" class="mt-7">
+    <div v-else-if="visible.length === 0" class="ui-card mt-6 flex items-center gap-2 p-4 text-sm text-muted-foreground">
+      <UiIcon name="magnifying-glass" /> No reports match your search.
+    </div>
+    <section v-for="category in sections" :key="category.label" class="mt-7" :data-testid="category.favorites ? 'report-favorites-section' : undefined">
       <h2 class="text-lg font-semibold">{{ category.label }}</h2>
       <ul class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <li v-for="report in category.reports" :key="report.key" class="relative rounded-lg border border-border bg-card">
           <RouterLink
             v-if="destination(report)"
             :to="destination(report)!"
-            :data-testid="`report-link-${report.key}`"
-            class="block h-full rounded-lg px-4 py-3 pr-12 hover:bg-muted focus-visible:outline-primary"
+            :data-testid="`${category.favorites ? 'pinned-report-link' : 'report-link'}-${report.key}`"
+            class="flex h-full items-start gap-3 rounded-lg p-4 pr-11 hover:bg-muted focus-visible:outline-primary"
           >
-            <span class="font-medium text-primary">{{ report.label }}</span>
-            <span class="mt-1 block text-sm text-muted-foreground">{{ report.description }}</span>
+            <UiIcon :name="report.icon || 'chart-bar'" class="mt-0.5 size-6 text-muted-foreground" />
+            <span class="min-w-0">
+              <span class="font-medium">{{ report.label }}</span>
+              <span class="mt-0.5 block text-sm text-muted-foreground">{{ report.description }}</span>
+            </span>
           </RouterLink>
           <div v-else class="px-4 py-3 pr-12">
             <span class="font-medium">{{ report.label }}</span>
@@ -130,14 +149,15 @@ watch(company, async (slug, _, onCleanup) => {
           <button
             v-if="report.available"
             type="button"
-            class="absolute right-2 top-2 rounded-md p-1 text-lg leading-none text-muted-foreground hover:bg-muted disabled:opacity-60"
-            :aria-label="isFavorite(report.key) ? `Remove ${report.label} from favourites` : `Add ${report.label} to favourites`"
+            class="absolute right-2 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-60"
+            :aria-label="isFavorite(report.key) ? `Remove ${report.label} from favorites` : `Add ${report.label} to favorites`"
             :aria-pressed="isFavorite(report.key) ? 'true' : 'false'"
             :disabled="favoriteBusy === report.key"
-            :data-testid="`report-favorite-${report.key}`"
+            :data-testid="`${category.favorites ? 'pinned-report-favorite' : 'report-favorite'}-${report.key}`"
             @click="toggleFavorite(report)"
           >
-            {{ isFavorite(report.key) ? '★' : '☆' }}
+            <FilledStarIcon v-if="isFavorite(report.key)" class="size-5 text-amber-500" aria-hidden="true" />
+            <StarIcon v-else class="size-5" aria-hidden="true" />
           </button>
         </li>
       </ul>

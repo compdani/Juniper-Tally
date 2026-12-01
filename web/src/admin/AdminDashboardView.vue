@@ -35,7 +35,7 @@ async function load(): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminOverview') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminOverview') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminOverviewIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>

@@ -90,7 +90,7 @@ function makeFake() {
   }
 }
 
-async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/settings/lists', chart = true) {
+async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/settings/lists?tab=payment-terms', chart = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:company/settings/lists', name: 'settings-lists', component: SettingsListsView }],
@@ -111,6 +111,19 @@ async function mountView(api: ReferenceListsApi, locks?: unknown, path = '/acme/
 }
 
 describe('SettingsListsView', () => {
+  it('opens a list from the directory without loading other lists', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, undefined, '/acme/settings/lists')
+    expect(fake.get).not.toHaveBeenCalled()
+    const directory = wrapper.get('[data-testid="all-lists"]')
+    const terms = directory.findAll('a').find(link => link.text() === 'Payment terms')
+    expect(terms).toBeDefined()
+    await terms!.trigger('click')
+    await flushPromises()
+    expect(fake.get).toHaveBeenCalledExactlyOnceWith('acme', 'payment-terms')
+    expect(wrapper.get('[data-testid="list-table"]').text()).toContain('Net 30')
+  })
+
   it('lists payment terms from the read-only staff endpoint', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

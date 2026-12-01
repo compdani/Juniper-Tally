@@ -11,6 +11,7 @@ import (
 
 	"codeberg.org/go-pdf/fpdf"
 	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goitalic"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
@@ -292,6 +293,7 @@ func newReportPDF() (*fpdf.Fpdf, float64) {
 	pdf := fpdf.New("P", "mm", "Letter", "")
 	pdf.AddUTF8FontFromBytes("Go", "", goregular.TTF)
 	pdf.AddUTF8FontFromBytes("Go", "B", gobold.TTF)
+	pdf.AddUTF8FontFromBytes("Go", "I", goitalic.TTF)
 	pdf.SetMargins(11, 10, 11)
 	pdf.SetAutoPageBreak(false, 0)
 	pageWidth, _ := pdf.GetPageSize()
@@ -331,10 +333,7 @@ func reportTitle(report Result) string {
 }
 
 func reportHeader(pdf *fpdf.Fpdf, width float64, company string, report Result) func() {
-	generated := report.generated
-	if generated.IsZero() {
-		generated = time.Now()
-	}
+	generated := reportGeneratedLabel(report, time.Now())
 	return func() {
 		pdf.SetTextColor(31, 41, 55)
 		pdf.SetFont("Go", "B", 18)
@@ -372,11 +371,21 @@ func reportHeader(pdf *fpdf.Fpdf, width float64, company string, report Result) 
 		if report.Key != "payroll.reports.register" {
 			x, y := pdf.GetXY()
 			pdf.SetXY(11+width*.72, 10)
-			pdf.MultiCell(width*.28, 4, "Generated\n"+generated.Format("2006-01-02 15:04"), "", "R", false)
+			pdf.MultiCell(width*.28, 4, "Generated\n"+generated, "", "R", false)
 			pdf.SetXY(x, y)
 		}
 		pdf.Ln(3)
 	}
+}
+
+func reportGeneratedLabel(report Result, now time.Time) string {
+	generated := report.generated
+	if generated.IsZero() {
+		// Unbound Laravel reports (including report groups) use the app
+		// timezone from config/app.php, regardless of the host timezone.
+		generated = now.UTC()
+	}
+	return generated.Format("2006-01-02 15:04")
 }
 
 func renderReportTables(pdf *fpdf.Fpdf, width float64, report Result) error {
@@ -392,7 +401,8 @@ func renderReportTables(pdf *fpdf.Fpdf, width float64, report Result) error {
 }
 
 func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, table Table) {
-	widths := reportColumnWidths(width, table.Columns)
+	widths := reportColumnWidths(width, report.Key, table.Columns)
+	combinedStatement := strings.HasPrefix(report.Key, "report-groups.") && report.Key != "report-groups.trial-balance"
 	lineHeight, fontSize := 4.2, 9.5
 	if len(table.Columns) >= 8 {
 		lineHeight, fontSize = 3.8, 8
@@ -402,6 +412,24 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 	for i, column := range table.Columns {
 		headers[i] = strings.ToUpper(column.Label)
 		showHeader = showHeader || headers[i] != ""
+	}
+	spansColumns := func(style string) bool {
+		switch style {
+		case "section", "subsection", "empty", "group", "warning":
+			return true
+		}
+		return false
+	}
+	indent := func(style string) float64 {
+		if combinedStatement {
+			switch style {
+			case "subsection", "detail", "italic":
+				return 3
+			case "nested":
+				return 7
+			}
+		}
+		return 0
 	}
 	draw := func(lines [][]string, start, count int, style string, negative []bool) {
 		pdf.SetTextColor(31, 41, 55)
@@ -414,18 +442,26 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 		default:
 			pdf.SetFillColor(249, 250, 251)
 		}
-		if style == "heading" || style == "section" || style == "total" || style == "subtotal" {
+		if style == "heading" || style == "section" || style == "total" || style == "subtotal" || style == "footer" {
 			pdf.Rect(x, y, width, float64(count)*lineHeight, "F")
 		}
-		if style == "section" || style == "subsection" || style == "empty" {
+		if spansColumns(style) {
+			switch style {
+			case "subsection", "group", "empty":
+				pdf.SetTextColor(75, 85, 99)
+			case "warning":
+				pdf.SetTextColor(185, 28, 28)
+			}
 			for line := start; line < start+count; line++ {
-				pdf.CellFormat(width, lineHeight, lines[0][line], "", 1, "L", false, 0, "")
+				pdf.SetX(x + indent(style))
+				pdf.CellFormat(width-indent(style), lineHeight, lines[0][line], "", 1, "L", false, 0, "")
 			}
 		} else {
 			for line := start; line < start+count; line++ {
 				for i, column := range lines {
 					value, align := "", "L"
-					if reportNumeric(table.Columns[i]) {
+					if reportNumeric(table.Columns[i]) || combinedStatement && i == 0 &&
+						(style == "subtotal" || style == "total" || style == "footer") {
 						align = "R"
 					}
 					if line < len(column) {
@@ -445,7 +481,12 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 							pdf.SetFontSize(pointSize * available / textWidth)
 						}
 					}
-					pdf.CellFormat(widths[i], lineHeight, value, "", 0, align, false, 0, "")
+					cellWidth := widths[i]
+					if i == 0 {
+						pdf.SetX(x + indent(style))
+						cellWidth -= indent(style)
+					}
+					pdf.CellFormat(cellWidth, lineHeight, value, "", 0, align, false, 0, "")
 					pdf.SetFontSize(pointSize)
 				}
 				pdf.Ln(lineHeight)
@@ -460,11 +501,14 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 		height := 1
 		for i, value := range values {
 			columnWidth := widths[i]
-			if style == "section" || style == "subsection" || style == "empty" {
+			if spansColumns(style) {
 				if i > 0 {
 					break
 				}
 				columnWidth = width
+			}
+			if i == 0 {
+				columnWidth -= indent(style)
 			}
 			if style != "heading" && reportNumeric(table.Columns[i]) {
 				// An amount has to remain readable as one complete number.
@@ -474,7 +518,7 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 			}
 			height = max(height, len(lines[i]))
 		}
-		if len(lines[0]) == 0 && (style == "section" || style == "subsection" || style == "empty") {
+		if len(lines[0]) == 0 && spansColumns(style) {
 			lines[0] = []string{""}
 		}
 		return lines, height
@@ -504,8 +548,10 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 		}
 		font := ""
 		switch style {
-		case "total", "subtotal", "section", "subsection":
+		case "total", "subtotal", "section", "subsection", "footer":
 			font = "B"
+		case "group", "italic":
+			font = "I"
 		}
 		for i, column := range table.Columns {
 			value := exportCell(column.Type, values[column.Key])
@@ -518,7 +564,10 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 					continue
 				}
 				valuesText[i] = pdfReportMoney(v, report.Parameters, symbol)
-				negatives[i] = v < 0 && report.Parameters.NegativeStyle == "red" && column.Key != "prior"
+				negatives[i] = v < 0 && column.Key != "prior" &&
+					(report.Parameters.NegativeStyle == "red" ||
+						report.Key == "report-groups.cash-flow" && (style == "detail" || style == "nested" || style == "total") ||
+						report.Key == "report-groups.income-statement" && style == "total")
 			case bool:
 				if v {
 					valuesText[i] = "Yes"
@@ -537,13 +586,15 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 				}
 			}
 		}
-		switch style {
-		case "section":
+		if style == "section" {
 			valuesText[0] = strings.ToUpper(valuesText[0])
-		case "subsection", "detail":
-			valuesText[0] = "  " + valuesText[0]
-		case "subtotal", "nested":
-			valuesText[0] = "     " + valuesText[0]
+		} else if !combinedStatement {
+			switch style {
+			case "subsection", "detail":
+				valuesText[0] = "  " + valuesText[0]
+			case "subtotal", "nested":
+				valuesText[0] = "     " + valuesText[0]
+			}
 		}
 		pdf.SetFont("Go", font, fontSize)
 		lines, height := wrap(valuesText, style)
@@ -551,7 +602,7 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 			fit := int((bottom - pdf.GetY()) / lineHeight)
 			// Keep section headings and their first line on the same page.
 			minFit := 1
-			if style == "section" || style == "subsection" {
+			if style == "section" || style == "subsection" || style == "group" {
 				minFit = height + 1
 			}
 			if fit < minFit || (start == 0 && height > fit && float64(height)*lineHeight < bottom-50) {
@@ -607,12 +658,14 @@ func reportNumeric(column Column) bool {
 	return column.Type == Cents || column.Type == Integer || column.Type == Decimal
 }
 
-func reportColumnWidths(width float64, columns []Column) []float64 {
+func reportColumnWidths(width float64, key string, columns []Column) []float64 {
 	weights := make([]float64, len(columns))
 	total := 0.0
 	for i, col := range columns {
 		weight := 1.15
 		switch {
+		case col.Key == "name" && (key == "reports.ar-aging" || key == "reports.ap-aging"):
+			weight = 4
 		case col.Key == "name" || col.Key == "label" || col.Key == "memo" || col.Key == "document" || col.Key == "account":
 			weight = 2.15
 		case col.Type == Date:

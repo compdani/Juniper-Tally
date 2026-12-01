@@ -404,32 +404,38 @@ onMounted(async () => {
 
 <template>
   <OnboardingLayout>
-    <div class="mx-auto max-w-3xl">
-      <h1 class="text-2xl font-semibold">{{ t('companySetupTitle') }}</h1>
-      <p class="mt-2 text-sm text-muted-foreground">{{ t('companySetupIntro') }}</p>
+    <div>
+      <h1 class="text-2xl font-semibold">Setup your organization</h1>
+      <p class="mt-2 text-sm text-muted-foreground">A few quick questions tailor your chart of accounts, tax codes, and terminology. You can change everything later.</p>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
 
-      <ol v-if="options" class="mt-6 flex flex-wrap gap-2 text-xs" data-testid="setup-steps">
+      <div v-if="options" class="mt-6 grid items-start gap-6 md:grid-cols-[16rem_minmax(0,1fr)]">
+      <ol class="ui-card grid gap-1 bg-card p-3" aria-label="Setup progress" data-testid="setup-steps">
         <li v-for="item in STEPS" :key="item.number">
           <button
             type="button"
-            class="rounded-full border px-2.5 py-1"
+            class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm"
             :class="[
-              step === item.number ? 'border-primary text-primary' : step > item.number ? 'border-emerald-600 text-emerald-700' : 'border-border text-muted-foreground',
-              item.number < step ? 'cursor-pointer' : 'cursor-default',
+              step === item.number ? 'bg-muted font-semibold' : 'enabled:hover:bg-muted',
+              item.number > step ? 'opacity-60' : '',
             ]"
             :disabled="item.number >= step"
+            :aria-current="step === item.number ? 'step' : undefined"
             :data-testid="`setup-step-${item.number}`"
             @click="jumpTo(item.number)"
           >
-            {{ item.number }}. {{ t(item.label) }}
+            <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs"
+              :class="step > item.number ? 'border-positive bg-positive text-white' : step === item.number ? 'border-foreground' : 'border-border'">
+              {{ step > item.number ? '✓' : item.number }}
+            </span>
+            {{ t(item.label) }}
           </button>
         </li>
       </ol>
 
-      <form v-if="options" class="mt-6 space-y-5" @submit.prevent="submit">
+      <form class="ui-card min-w-0 space-y-5 bg-card p-4 sm:p-6" @submit.prevent="submit">
         <section v-if="step === 1" class="space-y-4" data-testid="setup-step-one">
           <label class="block text-sm">
             {{ t('companySetupName') }}
@@ -648,13 +654,13 @@ onMounted(async () => {
         </section>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm disabled:opacity-60" :disabled="busy || step === 1" data-testid="setup-back" @click="back">
+          <button type="button" class="ui-button ui-button-outline" :disabled="busy || step === 1" data-testid="setup-back" @click="back">
             {{ t('companySetupBack') }}
           </button>
           <button
             v-if="step < 8"
             type="button"
-            class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="setup-next"
             :disabled="loading || chartLoading"
             @click="next"
@@ -664,7 +670,7 @@ onMounted(async () => {
           <button
             v-else
             type="submit"
-            class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="setup-create"
             :disabled="busy"
           >
@@ -672,6 +678,7 @@ onMounted(async () => {
           </button>
         </div>
       </form>
+      </div>
     </div>
   </OnboardingLayout>
 </template>

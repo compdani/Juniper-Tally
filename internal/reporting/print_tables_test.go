@@ -1,10 +1,15 @@
 package reporting
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/access"
 
 	"github.com/compdani/lineledger/internal/ledger"
 )
@@ -229,5 +234,194 @@ func TestPrintedStatementMoney(t *testing.T) {
 	}
 	if got := metricLabel("prior_net_income"); got != "Prior Net Income" {
 		t.Errorf("prior metric label = %s", got)
+	}
+}
+
+func TestPrintedCombinedIncomeStatementFollowsBlade(t *testing.T) {
+	columns := combinedPrintTestColumns()
+	report := Result{Key: "report-groups.income-statement", Tables: []Table{
+		{Key: "income", Rows: []Row{combinedPrintTestRow("", "Sales", 10000, 6000)}},
+		{Key: "cogs", Rows: []Row{combinedPrintTestRow("", "Materials", 4000, 2500)}},
+		{Key: "expense_1", Label: "Overhead", Rows: []Row{combinedPrintTestRow("", "Rent", 1000, 500)},
+			Totals: combinedPrintTestRow("", "", 1000, 500).Values},
+		{Key: "summary", Columns: columns, Rows: []Row{
+			combinedPrintTestRow("net_income", "Net Income", 5000, 3000),
+			combinedPrintTestRow("gross_profit", "Gross Profit", 6000, 3500),
+			combinedPrintTestRow("total_expense", "Total Expenses", 1000, 500),
+			combinedPrintTestRow("total_income", "Total Income", 10000, 6000),
+			combinedPrintTestRow("total_cogs", "Total Cost of Goods Sold", 4000, 2500),
+		}},
+	}}
+	table := onlyTable(t, reportPrintTables(report))
+	if !slices.Equal(table.Columns, columns) {
+		t.Fatalf("columns = %v, want Line, East Co, West Co, Total", table.Columns)
+	}
+	assertPrintedLines(t, table,
+		"section|Income", "detail|Sales|100.00|60.00|160.00", "subtotal|Total Income|100.00|60.00|160.00",
+		"section|Cost of Goods Sold", "detail|Materials|40.00|25.00|65.00", "subtotal|Total Cost of Goods Sold|40.00|25.00|65.00", "subtotal|Gross Profit|60.00|35.00|95.00",
+		"section|Expenses", "subsection|Overhead", "nested|Rent|10.00|5.00|15.00", "subtotal|Total Overhead|10.00|5.00|15.00", "subtotal|Total Expenses|10.00|5.00|15.00",
+		"total|Net Income|50.00|30.00|80.00")
+	report.Tables[1].Rows = nil
+	if got := strings.Join(printedLines(onlyTable(t, reportPrintTables(report))), "\n"); strings.Contains(got, "Gross Profit") || strings.Contains(got, "Cost of Goods Sold") {
+		t.Errorf("empty COGS section printed:\n%s", got)
+	}
+}
+
+func TestPrintedCombinedBalanceSheetFollowsBlade(t *testing.T) {
+	report := Result{Key: "report-groups.balance-sheet", Tables: []Table{
+		{Key: "current_asset_1", pdfGroup: "assets", Label: "Deposits", Rows: []Row{combinedPrintTestRow("", "Receipts", 5000, 2000)},
+			Totals: combinedPrintTestRow("", "", 5000, 2000).Values},
+		{Key: "current_asset", pdfGroup: "assets", Label: "current asset", Rows: []Row{combinedPrintTestRow("", "Prepaid", 2000, 1000)},
+			Totals: combinedPrintTestRow("", "", 2000, 1000).Values},
+		{Key: "liability", pdfGroup: "liabilities", Label: "liability"},
+		{Key: "equity", pdfGroup: "equity", Label: "equity", Rows: []Row{combinedPrintTestRow("", "Capital", 4200, 1750)},
+			Totals: combinedPrintTestRow("", "", 4200, 1750).Values},
+		{Key: "summary", Columns: combinedPrintTestColumns(), Rows: []Row{
+			combinedPrintTestRow("total_assets", "Total Assets", 7000, 3000),
+			combinedPrintTestRow("total_liabilities", "Total Liabilities", 0, 0),
+			combinedPrintTestRow("total_equity", "Total Equity", 4200, 1750),
+			combinedPrintTestRow("retained_earnings_prior", "Retained earnings (prior years)", 2000, 1000),
+			combinedPrintTestRow("net_income_ytd", "Net income (YTD)", 300, 250),
+			combinedPrintTestRow("total_le", "Total Liabilities & Equity", 6500, 3000),
+		}},
+	}}
+	tables := reportPrintTables(report)
+	if len(tables) != 4 {
+		t.Fatalf("printed %d tables, want assets, liabilities, equity, and footer", len(tables))
+	}
+	assertPrintedLines(t, tables[0], "group|Current Asset", "subsection|Deposits", "nested|Receipts|50.00|20.00|70.00",
+		"subtotal|Total Deposits|50.00|20.00|70.00", "detail|Prepaid|20.00|10.00|30.00",
+		"subtotal|Total Current Asset|70.00|30.00|100.00", "total|Total Assets|70.00|30.00|100.00")
+	assertPrintedLines(t, tables[1], "empty|No accounts.", "total|Total Liabilities|0.00|0.00|0.00")
+	assertPrintedLines(t, tables[2], "group|Equity", "detail|Capital|42.00|17.50|59.50",
+		"italic|Retained earnings (prior years)|20.00|10.00|30.00", "italic|Net income (YTD)|3.00|2.50|5.50",
+		"total|Total Equity|65.00|30.00|95.00")
+	assertPrintedLines(t, tables[3], "total|Total Liabilities & Equity|65.00|30.00|95.00", "warning|Out of balance — difference 5.00.")
+	if tables[2].Columns[0].Label != "Equity" || tables[3].Columns[1].Label != "" {
+		t.Fatalf("equity and footer headers = %v and %v", tables[2].Columns, tables[3].Columns)
+	}
+}
+
+func TestPrintedCombinedCashFlowFollowsBlade(t *testing.T) {
+	report := Result{Key: "report-groups.cash-flow", Tables: []Table{
+		{Key: "investing_2", Label: "Capital projects", Rows: []Row{combinedPrintTestRow("", "Equipment", -1500, -500)},
+			Totals: combinedPrintTestRow("", "", -1500, -500).Values},
+		{Key: "summary", Columns: combinedPrintTestColumns(), Rows: []Row{
+			combinedPrintTestRow("net_income", "Net Income", 1000, 2000),
+			combinedPrintTestRow("total_operating", "Net cash from operating activities", 1000, 2000),
+			combinedPrintTestRow("total_investing", "Net cash from investing activities", -1500, -500),
+			combinedPrintTestRow("total_financing", "Net cash from financing activities", 0, 0),
+			combinedPrintTestRow("net_change", "Net change in cash", -500, 1500),
+			combinedPrintTestRow("cash_beginning", "Cash at beginning of period", 6000, 2000),
+			combinedPrintTestRow("cash_ending", "Cash at end of period", 5500, 3500),
+		}},
+	}}
+	assertPrintedLines(t, onlyTable(t, reportPrintTables(report)),
+		"section|Operating Activities", "detail|Net income|10.00|20.00|30.00", "subtotal|Net cash from Operating Activities|10.00|20.00|30.00",
+		"section|Investing Activities", "subsection|Capital projects", "nested|Equipment|-15.00|-5.00|-20.00",
+		"subtotal|Total Capital projects|-15.00|-5.00|-20.00", "subtotal|Net cash from Investing Activities|-15.00|-5.00|-20.00",
+		"section|Financing Activities", "subtotal|Net cash from Financing Activities|0.00|0.00|0.00",
+		"total|Net change in cash|-5.00|15.00|10.00", "footer|Cash at beginning of period|60.00|20.00|80.00", "footer|Cash at end of period|55.00|35.00|90.00")
+}
+
+func combinedPrintTestColumns() []Column {
+	return []Column{{"label", "Line", Text}, {"company_east", "East Co", Cents}, {"company_west", "West Co", Cents}, {"total", "Total", Cents}}
+}
+
+func combinedPrintTestRow(key, label string, east, west ledger.Cents) Row {
+	row := Row{Values: map[string]any{"label": label, "company_east": east, "company_west": west, "total": east + west}}
+	if key == "" {
+		row.Values["name"] = label
+		delete(row.Values, "label")
+	} else {
+		row.Values["name"] = key
+	}
+	return row
+}
+
+func TestPrintedAgingLeavesRoomForWholeWords(t *testing.T) {
+	pdf, width := newReportPDF()
+	pdf.SetFont("Go", "", 9.5)
+	summary := []Column{{"name", "Contact", Text}, {"current", "Current", Cents}, {"b1_30", "1–30", Cents}, {"b31_60", "31–60", Cents}, {"b61_90", "61–90", Cents}, {"b90_plus", "90+", Cents}, {"total", "Total", Cents}}
+	detail := []Column{{"doc_no", "Document", Text}, {"name", "Contact", Text}, {"doc_date", "Date", Date}, {"due_date", "Due", Date}, {"days_overdue", "Days overdue", Integer}, {"balance", "Balance", Cents}}
+	for _, key := range []string{"reports.ar-aging", "reports.ap-aging"} {
+		for _, view := range []struct {
+			name      string
+			columns   []Column
+			nameIndex int
+		}{{"summary", summary, 0}, {"detail", detail, 1}} {
+			t.Run(key+"/"+view.name, func(t *testing.T) {
+				const longWord = "Featherstonehaugh-Worthington"
+				widths := reportColumnWidths(width, key, view.columns)
+				got := pdf.SplitText(longWord+" Featherstonehaugh Consulting", widths[view.nameIndex])
+				want := []string{longWord, "Featherstonehaugh Consulting"}
+				if !slices.Equal(got, want) {
+					t.Errorf("wrapped contact = %q, want %q", got, want)
+				}
+				for i, col := range view.columns {
+					if col.Type == Date && len(pdf.SplitText("2026-11-30", widths[i])) != 1 {
+						t.Errorf("%s column wraps a date", col.Key)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestPrintedGeneratedTimeMatchesLaravel(t *testing.T) {
+	local := time.FixedZone("server", 3*3600)
+	now := time.Date(2026, 11, 30, 5, 34, 0, 0, local)
+	company := core.NewRecord(core.NewBaseCollection("companies"))
+	company.Set("timezone", "America/Los_Angeles")
+	engine := NewEngine(nil, map[string]Builder{
+		"reports.ap-aging": func(context.Context, core.App, *access.AuthorizedTenant, Parameters) ([]Table, error) {
+			return nil, nil
+		},
+	})
+	report, err := engine.RunAuthorized(context.Background(), nil, &access.AuthorizedTenant{Company: company}, "reports.ap-aging", nil, now, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reportGeneratedLabel(report, now); got != "2026-11-29 18:34" {
+		t.Errorf("Pacific company stamp = %q, want 2026-11-29 18:34", got)
+	}
+	if got := reportGeneratedLabel(Result{Key: "report-groups.income-statement"}, now); got != "2026-11-30 02:34" {
+		t.Errorf("unbound group stamp = %q, want 2026-11-30 02:34", got)
+	}
+}
+
+func TestPrintedCombinedStatementsKeepPriorPeriodAndSignsApart(t *testing.T) {
+	income := Result{Key: "report-groups.income-statement", Parameters: Parameters{Prior: &Period{}}, Tables: []Table{
+		{Key: "income", Rows: []Row{combinedPrintTestRow("", "Sales", 100, 200)}},
+		{Key: "summary", Columns: combinedPrintTestColumns(), Rows: []Row{
+			combinedPrintTestRow("total_income", "Total Income", 100, 200), combinedPrintTestRow("net_income", "Net Income", 100, 200),
+			combinedPrintTestRow("prior_total_income", "Prior Total Income", 50, 60), combinedPrintTestRow("prior_net_income", "Prior Net Income", 50, 60),
+		}},
+	}}
+	tables := reportPrintTables(income)
+	if len(tables) != 2 || tables[1].Label != "Prior period" {
+		t.Fatalf("income statement with a prior period printed %d tables", len(tables))
+	}
+	assertPrintedLines(t, tables[1], "subtotal|Prior Total Income|0.50|0.60|1.10", "total|Prior Net Income|0.50|0.60|1.10")
+
+	block := func(key, group, label string, east ledger.Cents) Table {
+		return Table{Key: key, pdfGroup: group, Label: label, Rows: []Row{combinedPrintTestRow("", label+" account", east, 0)},
+			Totals: combinedPrintTestRow("", "", east, 0).Values}
+	}
+	balance := Result{Key: "report-groups.balance-sheet", Tables: []Table{
+		block("bank", "assets", "bank", 300), block("fixed_asset", "assets", "fixed asset", 200), block("liability", "liabilities", "liability", 600),
+		{Key: "summary", Columns: combinedPrintTestColumns(), Rows: []Row{
+			combinedPrintTestRow("total_assets", "Total Assets", 500, 0), combinedPrintTestRow("total_liabilities", "Total Liabilities", 600, 0),
+			combinedPrintTestRow("total_equity", "Total Equity", 0, 0), combinedPrintTestRow("retained_earnings_prior", "Retained earnings (prior years)", 0, 0),
+			combinedPrintTestRow("net_income_ytd", "Net income (YTD)", 40, 0), combinedPrintTestRow("total_le", "Total Liabilities & Equity", 640, 0),
+		}},
+	}}
+	// Printing twice gives the same figures: the report itself is not changed.
+	for range 2 {
+		tables = reportPrintTables(balance)
+		assertPrintedLines(t, tables[0], "group|Bank", "detail|bank account|3.00|0.00|3.00", "group|Fixed Asset", "detail|fixed asset account|2.00|0.00|2.00",
+			"total|Total Assets|5.00|0.00|5.00")
+		assertPrintedLines(t, tables[2], "empty|No accounts.", "italic|Net income (YTD)|0.40|0.00|0.40", "total|Total Equity|0.40|0.00|0.40")
+		assertPrintedLines(t, tables[3], "total|Total Liabilities & Equity|6.40|0.00|6.40", "warning|Out of balance — difference 1.40.")
 	}
 }

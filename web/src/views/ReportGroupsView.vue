@@ -5,6 +5,9 @@ import { cachedMe } from '@/auth/session'
 import type { CompanyMembership } from '@/auth/types'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import {
   reportGroupMessage,
   reportGroupsApi,
@@ -30,6 +33,7 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
+const creating = ref(false)
 
 const form = reactive({
   name: '',
@@ -47,6 +51,12 @@ function resetForm(): void {
   form.updated = ''
   originalCompanies.value = []
   canEdit.value = true
+}
+
+function setCreateOpen(open: boolean): void {
+  resetForm()
+  error.value = ''
+  creating.value = open
 }
 
 function sameCompanies(left: string[], right: string[]): boolean {
@@ -138,7 +148,7 @@ async function save(): Promise<void> {
     } else {
       const created = await api.create(payload)
       status.value = 'Report group created.'
-      resetForm()
+      setCreateOpen(false)
       await router.push({ name: 'report-groups-edit', params: { group: created.id } })
     }
   } catch (err) {
@@ -171,27 +181,28 @@ watch([isEdit, editingId], load, { immediate: true })
 
 <template>
   <AppShell>
+    <SettingsLayout v-if="!isEdit">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">{{ isEdit ? 'Edit combined report group' : 'Combined reports' }}</h1>
+        <h2 class="text-base font-semibold">Combined reports</h2>
         <p class="mt-1 text-sm text-muted-foreground">Combine reports across companies you belong to.</p>
       </div>
-      <RouterLink v-if="isEdit" :to="{ name: 'report-groups-index' }" class="text-sm font-medium text-primary hover:underline">
-        Back to combined reports
-      </RouterLink>
+      <button type="button" class="ui-button ui-button-primary" data-testid="report-group-new" :disabled="loading" @click="setCreateOpen(true)">
+        <UiIcon name="plus" /> New group
+      </button>
     </div>
 
-    <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+    <Notice v-if="error && !creating" class="mt-4" kind="error" :message="error" />
     <Notice v-else-if="status" class="mt-4" kind="status" :message="status" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading report groups…</p>
 
-    <template v-else-if="!isEdit">
-      <ul v-if="groups.length" class="mt-6 divide-y divide-border rounded-lg border border-border bg-card" data-testid="report-groups-table">
-        <li v-for="group in groups" :key="group.id" class="flex items-center justify-between px-4 py-3" data-testid="report-group-row">
-          <div>
-            <div class="flex items-center gap-2">
+      <ul v-else-if="groups.length" class="mt-6 space-y-3" data-testid="report-groups-table">
+        <li v-for="group in groups" :key="group.id" class="ui-card flex flex-wrap items-center justify-between gap-2 bg-card p-4" data-testid="report-group-row">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ group.name }}</span>
               <span v-if="group.currency_code" class="rounded bg-muted px-2 py-0.5 text-xs">{{ group.currency_code }}</span>
+              <span v-if="group.can_edit === false" class="rounded bg-info-bg px-2 py-0.5 text-xs">Shared</span>
             </div>
             <p class="text-sm text-muted-foreground">
               {{ group.companies.map(companyName).join(', ') }}
@@ -215,15 +226,18 @@ watch([isEdit, editingId], load, { immediate: true })
           </div>
         </li>
       </ul>
-      <p v-else class="mt-6 text-sm text-muted-foreground">No combined report groups yet.</p>
+      <p v-else class="mt-6 py-8 text-center text-sm text-muted-foreground">No combined report groups yet.</p>
 
-      <section class="mt-7 rounded-lg border border-border bg-card p-4">
-        <h2 class="text-lg font-semibold">New combined report group</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Pick two to ten companies that share a currency.</p>
-        <form class="mt-3 grid gap-3" data-testid="report-group-form" @submit.prevent="save">
+      <UiModal :open="creating" label="New combined report group" class="max-w-lg" @close="setCreateOpen(false)">
+        <form v-if="creating" class="space-y-5 p-6" data-testid="report-group-form" @submit.prevent="save">
+          <div>
+            <h2 class="text-lg font-semibold">New combined report group</h2>
+            <p class="mt-1 text-sm text-muted-foreground">Pick two to ten companies that share a currency.</p>
+          </div>
+          <Notice v-if="error" kind="error" :message="error" />
           <label class="grid gap-1 text-sm font-medium">
             Group name
-            <input v-model="form.name" required maxlength="255" class="rounded-md border border-border bg-background px-3 py-2" data-testid="report-group-name" />
+            <input v-model="form.name" required maxlength="255" autofocus class="ui-field" data-testid="report-group-name" />
           </label>
           <fieldset class="grid gap-2">
             <legend class="text-sm font-medium">Companies</legend>
@@ -237,17 +251,28 @@ watch([isEdit, editingId], load, { immediate: true })
               {{ option.name }}
             </label>
           </fieldset>
-          <div>
-            <button type="submit" :disabled="busy" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" data-testid="report-group-save">
+          <div class="flex justify-end gap-2">
+            <button type="button" class="ui-button ui-button-outline" data-testid="report-group-cancel" @click="setCreateOpen(false)">Cancel</button>
+            <button type="submit" :disabled="busy" class="ui-button ui-button-primary" data-testid="report-group-save">
               Create group
             </button>
           </div>
         </form>
-      </section>
-    </template>
+      </UiModal>
+    </SettingsLayout>
 
     <template v-else>
-      <section class="mt-6 rounded-lg border border-border bg-card p-4">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-semibold">Combined report group</h1>
+          <p class="mt-1 text-sm text-muted-foreground">Map accounts across companies into combined lines.</p>
+        </div>
+        <RouterLink :to="{ name: 'report-groups-index' }" class="ui-button ui-button-ghost">Back</RouterLink>
+      </div>
+      <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+      <Notice v-else-if="status" class="mt-4" kind="status" :message="status" />
+      <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading report groups…</p>
+      <section v-else class="ui-card mt-6 max-w-xl bg-card p-4">
         <p v-if="!canEdit" class="mb-3 text-sm text-muted-foreground" data-testid="report-group-readonly">You can view this combined group, but only its creator can edit it.</p>
         <form class="grid gap-3" data-testid="report-group-form" @submit.prevent="save">
           <label class="grid gap-1 text-sm font-medium">

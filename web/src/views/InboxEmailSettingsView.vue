@@ -84,7 +84,7 @@ onMounted(load)
   <AppShell>
     <SettingsLayout>
     <section class="w-full">
-      <h1 class="text-xl font-semibold">{{ t('inboxEmailHeading') }}</h1>
+      <h2 class="text-base font-semibold">{{ t('inboxEmailHeading') }}</h2>
       <p class="mb-6 text-sm text-muted-foreground">{{ t('inboxEmailIntro') }}</p>
 
       <Notice v-if="errorText" kind="error" :message="errorText" />

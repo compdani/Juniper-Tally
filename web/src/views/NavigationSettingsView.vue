@@ -96,7 +96,7 @@ async function reset(): Promise<void> {
   <AppShell>
     <SettingsLayout>
 
-    <h1 class="text-2xl font-semibold">{{ t('settingsNavigation') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('settingsNavigation') }}</h2>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsNavigationIntro') }}</p>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
@@ -133,7 +133,7 @@ async function reset(): Promise<void> {
       <div class="flex flex-wrap gap-3">
         <button
           type="submit"
-          class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           data-testid="navigation-save"
           :disabled="saving"
         >

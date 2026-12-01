@@ -45,7 +45,7 @@ async function mountAt(path: string, api: ReportGroupsApi) {
   await router.isReady()
   const wrapper = mount(ReportGroupsView, {
     props: { api, companies },
-    global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' }, SettingsNav: true } },
   })
   await flushPromises()
   return { wrapper, router }
@@ -67,6 +67,8 @@ describe('ReportGroupsView', () => {
     const fake = makeFake()
     const { wrapper, router } = await mountAt('/settings/report-groups', fake.api)
 
+    await wrapper.get('[data-testid="report-group-new"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
     await wrapper.get('[data-testid="report-group-name"]').setValue('Leadership')
     await wrapper.get('[data-testid="report-group-company-c1"]').setValue(true)
     await wrapper.get('[data-testid="report-group-company-c2"]').setValue(true)
@@ -79,6 +81,21 @@ describe('ReportGroupsView', () => {
       settings: {},
     })
     expect(router.currentRoute.value.name).toBe('report-groups-edit')
+  })
+
+  it('discards unsaved form input when closed by Cancel or Escape', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/settings/report-groups', fake.api)
+    const trigger = wrapper.get('[data-testid="report-group-new"]')
+    await trigger.trigger('click')
+    await wrapper.get('[data-testid="report-group-name"]').setValue('Discard this')
+    await wrapper.get('[data-testid="report-group-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    await trigger.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="report-group-name"]').element.value).toBe('')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(fake.create).not.toHaveBeenCalled()
   })
 
   it('edits group membership and saves the revision', async () => {

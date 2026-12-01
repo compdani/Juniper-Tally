@@ -79,7 +79,7 @@ function onEscapeChange(value: boolean): void {
   <AppShell>
     <SettingsLayout>
 
-    <h1 class="text-2xl font-semibold">{{ t('settingsAppearance') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('settingsAppearance') }}</h2>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsAppearanceIntro') }}</p>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />

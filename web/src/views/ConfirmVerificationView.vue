@@ -30,7 +30,7 @@ if (token) {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-xl font-semibold">{{ t('verifyTitle') }}</h1>
+      <h1 class="text-center text-xl font-semibold">{{ t('verifyTitle') }}</h1>
       <p v-if="status === 'working'" role="status">{{ t('verifyWorking') }}</p>
       <Notice v-else-if="status === 'missing'" kind="error" :message="t('missingToken')" />
       <Notice v-else-if="status === 'error' && failure" kind="error" :message="t(failureMessageKey(failure.code))" />

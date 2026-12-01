@@ -72,16 +72,16 @@ onUnmounted(() => { disposed = true; clearTimeout(poll) })
 
 <template>
   <OnboardingLayout>
-    <div class="mx-auto max-w-2xl space-y-5">
+    <div class="mx-auto max-w-3xl space-y-5">
       <h1 class="text-2xl font-semibold">Restore from backup</h1>
       <p class="text-sm text-muted-foreground">Upload a signed PocketBase company backup to create a new company. You will be its owner.</p>
       <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-      <form class="flex flex-wrap items-end gap-3 rounded-md border border-border p-4" @submit.prevent="run(submit)">
-        <label class="block text-sm font-medium">
+      <form class="ui-card space-y-4 bg-card p-6" @submit.prevent="run(submit)">
+        <label class="block rounded-lg border-2 border-dashed border-border p-4 text-sm font-medium">
           Backup ZIP
           <input type="file" accept=".zip,application/zip" class="mt-2 block w-full text-sm" required @change="choose" />
         </label>
-        <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+        <button type="submit" class="ui-button ui-button-primary"
           :disabled="busy || !file">Inspect bundle</button>
       </form>
       <ul v-if="operations.length" class="divide-y divide-border rounded-md border border-border">

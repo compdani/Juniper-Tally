@@ -91,11 +91,12 @@ type Row struct {
 }
 
 type Table struct {
-	Key     string         `json:"key"`
-	Label   string         `json:"label,omitempty"`
-	Columns []Column       `json:"columns"`
-	Rows    []Row          `json:"rows"`
-	Totals  map[string]any `json:"totals,omitempty"`
+	pdfGroup string
+	Key      string         `json:"key"`
+	Label    string         `json:"label,omitempty"`
+	Columns  []Column       `json:"columns"`
+	Rows     []Row          `json:"rows"`
+	Totals   map[string]any `json:"totals,omitempty"`
 }
 
 type Result struct {
@@ -169,7 +170,7 @@ func (engine *Engine) RunAuthorized(ctx context.Context, tx core.App, tenant *ac
 	if err != nil {
 		return Result{}, err
 	}
-	generated := now
+	generated := now.UTC()
 	if zone, loadErr := time.LoadLocation(tenant.Company.GetString("timezone")); loadErr == nil {
 		generated = now.In(zone)
 	}

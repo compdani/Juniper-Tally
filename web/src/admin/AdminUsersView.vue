@@ -89,7 +89,7 @@ async function disable(user: AdminUser): Promise<void> {
 
 <template>
   <AdminLayout>
-    <h1 class="text-2xl font-semibold">{{ t('adminUsers') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('adminUsers') }}</h2>
     <p class="mt-2 text-sm text-muted-foreground">{{ t('adminUsersIntro') }}</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <Notice v-if="notice" class="mt-4" kind="status" :message="notice" />
@@ -113,14 +113,16 @@ async function disable(user: AdminUser): Promise<void> {
 
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
     <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2 text-left">{{ t('adminName') }}</th>
             <th class="px-3 py-2 text-left">{{ t('email') }}</th>
             <th class="px-3 py-2 text-left">{{ t('adminStatus') }}</th>
+            <th class="px-3 py-2 text-left">2FA</th>
             <th class="px-3 py-2 text-right">{{ t('adminCompanies') }}</th>
-            <th class="px-3 py-2 text-right">{{ t('adminActions') }}</th>
+            <th class="px-3 py-2 text-left">Joined</th>
+            <th class="relative px-3 py-2 text-right"><span class="sr-only">{{ t('adminActions') }}</span></th>
           </tr>
         </thead>
         <tbody class="divide-y divide-border">
@@ -138,7 +140,9 @@ async function disable(user: AdminUser): Promise<void> {
               <span v-else>{{ t('adminActive') }}</span>
               <span v-if="user.disabled_by" class="block text-xs text-muted-foreground">{{ user.disabled_by }}<template v-if="user.disabled_reason"> — {{ user.disabled_reason }}</template></span>
             </td>
+            <td class="whitespace-nowrap px-3 py-2">{{ user.two_factor ? 'Enabled' : 'Off' }}</td>
             <td class="px-3 py-2 text-right font-mono">{{ user.companies }}</td>
+            <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">{{ user.created?.slice(0, 10) }}</td>
             <td class="px-3 py-2">
               <div class="flex flex-wrap justify-end gap-1 text-xs">
                 <button class="rounded border border-border px-2 py-1" data-testid="user-edit" @click="openEdit(user)">{{ t('adminEdit') }}</button>
@@ -161,7 +165,7 @@ async function disable(user: AdminUser): Promise<void> {
               </div>
             </td>
           </tr>
-          <tr v-if="!users.length"><td colspan="5" class="px-3 py-8 text-center text-muted-foreground">{{ t('adminNoUsers') }}</td></tr>
+          <tr v-if="!users.length"><td colspan="7" class="px-3 py-8 text-center text-muted-foreground">{{ t('adminNoUsers') }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -174,10 +178,10 @@ async function disable(user: AdminUser): Promise<void> {
     <section v-if="editing" class="mt-8 max-w-lg rounded-lg border border-border p-4" data-testid="user-form">
       <h2 class="text-lg font-semibold">{{ t('adminEditUser') }}</h2>
       <label class="mt-3 block text-sm">{{ t('name') }}
-        <input v-model="form.name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="user-name" />
+        <input v-model="form.name" class="ui-field mt-1 block" data-testid="user-name" />
       </label>
       <label class="mt-3 block text-sm">{{ t('email') }}
-        <input v-model="form.email" type="email" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" data-testid="user-email" />
+        <input v-model="form.email" type="email" class="ui-field mt-1 block" data-testid="user-email" />
       </label>
       <p class="mt-2 text-xs text-muted-foreground">{{ t('adminEmailChangeHint') }}</p>
       <div class="mt-4 flex gap-2">

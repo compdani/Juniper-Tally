@@ -37,7 +37,7 @@ async function onSubmit(): Promise<void> {
   <AuthLayout>
     <div class="flex flex-col gap-4">
       <div>
-        <h1 class="text-xl font-semibold">{{ t('emailChangeTitle') }}</h1>
+        <h1 class="text-center text-xl font-semibold">{{ t('emailChangeTitle') }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('emailChangeIntro') }}</p>
       </div>
       <Notice v-if="!hasToken" kind="error" :message="t('missingToken')" />
@@ -48,7 +48,7 @@ async function onSubmit(): Promise<void> {
           <label class="text-sm font-medium" for="email-change-password">{{ t('currentPassword') }}</label>
           <input id="email-change-password" v-model="password" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="current-password" required autofocus />
         </div>
-        <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
+        <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
           {{ pending ? t('working') : t('confirmEmail') }}
         </button>
       </form>

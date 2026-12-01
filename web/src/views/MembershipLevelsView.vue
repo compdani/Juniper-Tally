@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
+import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -140,10 +141,11 @@ onBeforeUnmount(() => void lock.release())
 
 <template>
   <AppShell>
+    <SettingsLayout>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p class="text-sm text-muted-foreground">{{ t('membershipLevelsSettings') }}</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ t('membershipLevelsTitle') }}</h1>
+        <h2 class="text-base font-semibold">{{ t('membershipLevelsTitle') }}</h2>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('membershipLevelsIntro') }}</p>
       </div>
       <button type="button" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" data-testid="membership-level-new" @click="openCreate">
@@ -240,5 +242,6 @@ onBeforeUnmount(() => void lock.release())
         <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="busy || lock.blocked.value" data-testid="membership-level-save">{{ t('membershipLevelsSave') }}</button>
       </div>
     </form>
+    </SettingsLayout>
   </AppShell>
 </template>

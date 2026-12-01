@@ -60,7 +60,7 @@ watch(() => props.slug, load)
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <RouterLink
-          class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 text-sm font-medium"
+          class="ui-button ui-button-outline"
           :to="{ name: 'customer-home', params: { company: slug } }"
           data-testid="portal-statement-back"
         >
@@ -113,7 +113,7 @@ watch(() => props.slug, load)
       {{ error }}
     </p>
     <div v-else-if="statement" class="overflow-x-auto rounded-lg border border-border bg-card">
-      <table class="w-full text-left text-sm" data-testid="portal-statement-table">
+      <table class="ui-table" data-testid="portal-statement-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2 font-medium">{{ t('portalColDate') }}</th>

@@ -346,6 +346,8 @@ describe('CompanySetupView', () => {
 
     await wrapper.get('[data-testid="setup-next"]').trigger('click')
     expect(wrapper.get('[data-testid="setup-step-two"]')).toBeTruthy()
+    await wrapper.get('[data-testid="setup-back"]').trigger('click')
+    expect(wrapper.find('[data-testid="setup-step-one"]').exists()).toBe(true)
   })
 
   it('validates the tax number before leaving the sales tax step', async () => {

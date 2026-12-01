@@ -17,6 +17,7 @@ async function mountView() {
     routes: [
       { path: '/companies', name: 'companies', component: CompanyPickerView },
       { path: '/companies/new', name: 'companies-new', component: { template: '<div />' } },
+      { path: '/companies/restore', name: 'companies-restore', component: { template: '<div />' } },
       { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
       { path: '/settings/profile', name: 'profile', component: { template: '<div />' } },
     ],
@@ -26,7 +27,7 @@ async function mountView() {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(CompanyPickerView, { global: { plugins: [router, i18n] } })
   await flushPromises()
-  return wrapper
+  return { wrapper, router }
 }
 
 describe('CompanyPickerView', () => {
@@ -39,7 +40,18 @@ describe('CompanyPickerView', () => {
       audience: 'staff',
       companies: [{ id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' }],
     })
-    const wrapper = await mountView()
-    expect(wrapper.get('[data-testid="picker-new-company"]').attributes('href')).toBe('/companies/new')
+    const { wrapper, router } = await mountView()
+    const routes = {
+      'picker-company': '/acme/dashboard',
+      'picker-new-company': '/companies/new',
+      'picker-restore-backup': '/companies/restore',
+      'picker-account-settings': '/settings/profile',
+    }
+    for (const [control, path] of Object.entries(routes)) {
+      await router.push('/companies')
+      await wrapper.get(`[data-testid="${control}"]`).trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe(path)
+    }
   })
 })

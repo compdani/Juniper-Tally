@@ -148,7 +148,7 @@ function invitationErrorText(err: unknown): string {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-xl font-semibold">{{ t('invitationTitle') }}</h1>
+      <h1 class="text-center text-xl font-semibold">{{ t('invitationTitle') }}</h1>
       <p v-if="loading" class="text-sm text-muted-foreground">{{ t('loading') }}</p>
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="actionError" kind="error" :message="actionError" />
@@ -168,7 +168,7 @@ function invitationErrorText(err: unknown): string {
           <p class="text-sm">{{ t('invitationSignedInAs', { email: signedInEmail }) }}</p>
           <button
             type="button"
-            class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary"
             data-testid="invitation-accept"
             :disabled="submitting"
             @click="accept"
@@ -185,7 +185,7 @@ function invitationErrorText(err: unknown): string {
             <p class="text-sm font-medium">{{ t('invitationCreateAccount') }}</p>
             <label class="block text-sm">
               {{ t('name') }}
-              <input v-model="form.name" required data-testid="invitation-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+              <input v-model="form.name" required data-testid="invitation-name" class="ui-field mt-1 block" />
               <span v-if="fieldError('name')" class="mt-1 block text-sm text-destructive">{{ fieldError('name') }}</span>
             </label>
             <label class="block text-sm">
@@ -194,12 +194,12 @@ function invitationErrorText(err: unknown): string {
             </label>
             <label class="block text-sm">
               {{ t('password') }}
-              <input v-model="form.password" type="password" required data-testid="invitation-password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+              <input v-model="form.password" type="password" required data-testid="invitation-password" class="ui-field mt-1 block" />
               <span v-if="fieldError('password')" class="mt-1 block text-sm text-destructive">{{ fieldError('password') }}</span>
             </label>
             <label class="block text-sm">
               {{ t('confirmPassword') }}
-              <input v-model="form.passwordConfirm" type="password" required data-testid="invitation-password-confirm" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
+              <input v-model="form.passwordConfirm" type="password" required data-testid="invitation-password-confirm" class="ui-field mt-1 block" />
             </label>
             <label class="flex items-start gap-3 text-sm">
               <input v-model="form.terms" type="checkbox" required data-testid="invitation-terms" />
@@ -212,7 +212,7 @@ function invitationErrorText(err: unknown): string {
             </label>
             <span v-if="fieldError('terms')" class="text-sm text-destructive">{{ fieldError('terms') }}</span>
             <TurnstileWidget ref="turnstile" action="register" @update:token="turnstileToken = $event" />
-            <button type="submit" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-60" :disabled="submitting" data-testid="invitation-register">
+            <button type="submit" class="ui-button ui-button-primary" :disabled="submitting" data-testid="invitation-register">
               {{ submitting ? t('working') : t('invitationCreateAccount') }}
             </button>
           </form>

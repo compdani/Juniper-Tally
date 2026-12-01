@@ -38,7 +38,7 @@ function acceptedText(document: LegalDocumentRow): string {
   <AppShell>
     <SettingsLayout>
 
-    <h1 class="text-2xl font-semibold">{{ t('settingsLegal') }}</h1>
+    <h2 class="text-base font-semibold">{{ t('settingsLegal') }}</h2>
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('settingsLegalIntro') }}</p>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />

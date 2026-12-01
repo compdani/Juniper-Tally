@@ -62,7 +62,7 @@ describe('staff reports', () => {
     const router = await routeTo('/acme/reports')
     const api = fakeApi()
     const favoritesApi = {
-      list: vi.fn(async () => ({ items: [] })),
+      list: vi.fn(async (): Promise<{ items: { id: string; name: string; report_key: string }[] }> => ({ items: [] })),
       create: vi.fn(async () => ({ id: 'f1', name: '', report_key: 'reports.trial-balance' })),
       remove: vi.fn(async () => undefined),
     }
@@ -76,12 +76,21 @@ describe('staff reports', () => {
     expect(wrapper.get('[data-testid="saved-reports-link"]').attributes('href')).toBe('/acme/reports/memorized')
     expect(wrapper.get('[data-testid="combined-report-groups-link"]').attributes('href')).toBe('/settings/report-groups')
 
+    favoritesApi.list.mockImplementationOnce(async () => ({
+      items: [{ id: 'f1', name: '', report_key: 'reports.trial-balance' }],
+    }))
     await wrapper.get('[data-testid="report-favorite-reports.trial-balance"]').trigger('click')
     await flushPromises()
     expect(favoritesApi.create).toHaveBeenCalledWith('acme', 'favorites', {
       report_key: 'reports.trial-balance',
       settings: {},
     })
+    const favorites = wrapper.get('[data-testid="report-favorites-section"]')
+    expect(favorites.text()).toContain('Trial Balance')
+    await favorites.get('[data-testid="pinned-report-favorite-reports.trial-balance"]').trigger('click')
+    await flushPromises()
+    expect(favoritesApi.remove).toHaveBeenCalledWith('acme', 'favorites', 'f1')
+    expect(wrapper.find('[data-testid="report-favorites-section"]').exists()).toBe(false)
 
     await wrapper.get('input[type="search"]').setValue('purchase')
     expect(wrapper.find('[data-testid^="report-link-"]').exists()).toBe(false)
@@ -101,7 +110,10 @@ describe('staff reports', () => {
     expect(wrapper.get('table').text()).toContain('123.45')
     expect(wrapper.get('tbody a').attributes('href')).toBe('/acme/reports/general-ledger?account=9&end=2025-03-31')
     expect(wrapper.findAll('tbody a')).toHaveLength(1)
-    expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/acme/reports/print/reports.trial-balance?as_of=2025-03-31')).toBe(true)
+    const download = wrapper.get('[data-testid="report-download"]')
+    await download.trigger('click')
+    expect(wrapper.get('[data-testid="report-print"]').attributes('href')).toBe('/acme/reports/print/reports.trial-balance?as_of=2025-03-31')
+    await download.trigger('click')
 
     await wrapper.get('input[name="as_of"]').setValue('2025-02-28')
     await wrapper.get('input[name="per"]').setValue('20')
@@ -109,9 +121,14 @@ describe('staff reports', () => {
     await flushPromises()
     expect(api.run).toHaveBeenLastCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, expect.any(AbortSignal))
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await wrapper.findAll('button').find((button) => button.text() === 'Export CSV')!.trigger('click')
-    await flushPromises()
-    expect(api.export).toHaveBeenCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, 'csv', expect.any(AbortSignal))
+    for (const format of ['csv', 'xlsx']) {
+      const activeDownload = wrapper.get('[data-testid="report-download"]')
+      await activeDownload.trigger('click')
+      await wrapper.get(`[data-testid="report-export-${format}"]`).trigger('click')
+      await flushPromises()
+      expect(api.export).toHaveBeenLastCalledWith('acme', 'reports.trial-balance', { as_of: '2025-02-28', per: '20' }, format, expect.any(AbortSignal))
+      expect(activeDownload.attributes('aria-expanded')).toBe('false')
+    }
     wrapper.unmount()
   })
 
@@ -158,9 +175,13 @@ describe('staff reports', () => {
       global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
     })
     await flushPromises()
-    const link = wrapper.findAll('a').find((item) => item.text() === 'Print PDF')!
+    await wrapper.get('[data-testid="report-download"]').trigger('click')
+    const link = wrapper.get('[data-testid="report-print"]')
     expect(link.attributes('href')).toContain('kind=ap')
     expect(link.attributes('href')).toContain('contact=9')
+    await link.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('report-print')
     wrapper.unmount()
   })
 

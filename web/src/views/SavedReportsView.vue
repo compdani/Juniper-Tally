@@ -418,9 +418,9 @@ watch(company, load, { immediate: true })
   <AppShell>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">Saved reports</h1>
+        <h1 class="text-2xl font-semibold">Memorized Reports</h1>
         <p class="mt-1 text-sm text-muted-foreground">
-          Memorable reports, favourites, saved report groups and scheduled email delivery.
+          Your saved report views. Run one to reopen it with its saved filters.
         </p>
       </div>
       <RouterLink :to="`/${company}/reports`" class="text-sm font-medium text-primary hover:underline">
