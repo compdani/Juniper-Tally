@@ -276,6 +276,31 @@ describe('PurchaseOrdersView', () => {
     expect(row.findAll('td').map((cell) => cell.text())).toEqual(['BILL-/2', '2026-08-10', '123.45', 'Draft'])
   })
 
+  it('keeps Create bill outside the open order’s secondary actions menu', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getPurchaseOrder).mockResolvedValueOnce({ ...order, status: 'open' })
+    const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/7')
+    const menu = wrapper.get('[data-testid="purchase-order-actions-menu"]')
+    const trigger = menu.get('button')
+    const create = '[data-testid="receive-purchase-order"]'
+    const edit = '[data-testid="edit-purchase-order"]'
+    expect(wrapper.find(create).exists()).toBe(true)
+    expect(menu.find(create).exists()).toBe(false)
+    expect(wrapper.find(edit).exists()).toBe(false)
+
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(menu.text()).toContain('Print PDF')
+    expect(menu.get(edit).attributes('href')).toBe('/acme/purchase-orders/7/edit')
+    expect(menu.find('[data-testid="delete-purchase-order"]').exists()).toBe(true)
+    await menu.get('[data-testid="cancel-purchase-order"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.runPurchaseOrderAction).toHaveBeenCalledWith('acme', 7, 'cancel')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find(create).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows the received, billed, and backordered quantities and creates a draft bill', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountPurchase(fake, '/acme/purchase-orders/7')

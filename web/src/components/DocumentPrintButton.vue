@@ -7,6 +7,7 @@ const props = withDefaults(defineProps<{
   path: string
   download?: boolean
   label?: string
+  menuItem?: boolean
 }>(), { download: false, label: 'Print PDF' })
 
 const pending = ref(false)
@@ -50,10 +51,10 @@ async function openPDF(): Promise<void> {
 </script>
 
 <template>
-  <span class="inline-flex flex-col items-start">
+  <span :class="menuItem ? 'block' : 'inline-flex flex-col items-start'">
     <button
       type="button"
-      class="inline-flex min-h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-60"
+      :class="menuItem ? 'ui-menu-item' : 'inline-flex min-h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-60'"
       :disabled="pending"
       @click="openPDF"
     >{{ label }}</button>

@@ -165,6 +165,21 @@ describe('CombinedReportView', () => {
     second.wrapper.unmount()
   })
 
+  it('omits empty sections while keeping the populated sections and summary', async () => {
+    const fake = makeFake()
+    const [income, summary] = report.tables
+    fake.reportRun.mockResolvedValue({
+      ...report,
+      tables: [income, { ...income, key: 'cogs', rows: [], totals: { total: 0 } }, summary],
+    })
+    const { wrapper } = await mountView(fake)
+    expect(wrapper.get('[data-testid="combined-table-income"]').text()).toContain('Sales')
+    expect(wrapper.find('[data-testid="combined-table-cogs"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="combined-table-summary"]').text()).toContain('Net Income')
+    expect(wrapper.find('[data-testid="combined-empty"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows an empty state when the members have no activity', async () => {
     const fake = makeFake()
     fake.reportRun.mockResolvedValue({

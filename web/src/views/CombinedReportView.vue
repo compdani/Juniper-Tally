@@ -30,6 +30,7 @@ const companyOptions = computed<CompanyMembership[]>(() => props.companies ?? ca
 
 const group = ref<ReportGroup>()
 const result = ref<CombinedReport>()
+const displayedTables = computed(() => result.value?.tables.filter((table) => table.rows.length > 0 || table.key === 'summary') ?? [])
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -282,9 +283,9 @@ watch([company, groupId], ([, id], _, onCleanup) => {
       <p v-if="result.tables.every((table) => table.rows.length === 0)" class="mt-6 text-sm text-muted-foreground" data-testid="combined-empty">
         No activity in this period.
       </p>
-      <section v-for="table in result.tables" :key="table.key" class="mt-6" :data-testid="`combined-table-${table.key}`">
+      <section v-for="table in displayedTables" :key="table.key" class="mt-6" :data-testid="`combined-table-${table.key}`">
         <h2 v-if="result.tables.length > 1 && table.key !== 'summary'" class="mb-2 text-lg font-semibold">{{ tableTitle(table) }}</h2>
-        <div v-if="table.rows.length || table.key === 'summary'" class="overflow-x-auto rounded-lg border border-border bg-card">
+        <div class="overflow-x-auto rounded-lg border border-border bg-card">
           <table class="ui-table min-w-full text-sm">
             <thead class="bg-muted text-left">
               <tr>
@@ -308,9 +309,6 @@ watch([company, groupId], ([, id], _, onCleanup) => {
                   <template v-if="columnIndex === 0">{{ rowLabel(table, row.values[column.key]) }}</template>
                   <template v-else>{{ cellText(row.values[column.key], column.type) }}</template>
                 </td>
-              </tr>
-              <tr v-if="table.rows.length === 0 && table.key !== 'summary'">
-                <td :colspan="visibleColumns(table).length" class="px-4 py-4 text-muted-foreground">No lines in this section.</td>
               </tr>
             </tbody>
             <tfoot v-if="visibleColumns(table).some((column) => totalsFor(table, column.key) !== undefined)" class="border-t border-border bg-muted font-medium">

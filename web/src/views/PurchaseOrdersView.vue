@@ -5,6 +5,7 @@ import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import { useLiveSearch } from '@/documents/liveSearch'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
+import UiActionMenu from '@/components/ui/UiActionMenu.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
 import UiItemCombo from '@/components/ui/UiItemCombo.vue'
@@ -828,17 +829,16 @@ onMounted(() => {
 
     <div v-if="mode === 'show' && current" class="mt-6 space-y-4" data-testid="purchase-order-detail">
       <div class="rounded-lg border border-border bg-card p-5">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p class="font-medium">{{ contactName(current.contact_id) }}</p>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <p class="font-medium [overflow-wrap:anywhere]">{{ contactName(current.contact_id) }}</p>
             <p class="mt-1 text-sm text-muted-foreground">
               {{ current.po_date }}
               <span v-if="current.expected_date"> · {{ t('purchaseOrdersExpected') }} {{ current.expected_date }}</span>
             </p>
             <p class="mt-2 text-sm font-medium" data-testid="purchase-order-status">{{ statusLabel }}</p>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <DocumentPrintButton :company="slug" :path="`purchase-orders/${current.id}/print`" />
+          <div class="flex shrink-0 items-center gap-2 self-end sm:self-start">
             <button
               v-if="current.status === 'open' || current.status === 'partial'"
               type="button"
@@ -848,35 +848,32 @@ onMounted(() => {
             >
               {{ t('purchaseOrdersCreateBill') }}
             </button>
-            <button
-              v-if="current.status === 'open'"
-              type="button"
-              data-testid="edit-purchase-order"
-              class="ui-button ui-button-outline"
-              @click="router.push({ name: 'purchase-orders-edit', params: { company: slug, id: String(current.id) } })"
-            >
-              {{ t('purchaseOrdersEdit') }}
-            </button>
-            <button
-              v-if="current.status === 'open' || current.status === 'partial'"
-              type="button"
-              data-testid="cancel-purchase-order"
-              class="ui-button ui-button-outline"
-              :disabled="busy"
-              @click="cancelOrder"
-            >
-              {{ t('purchaseOrdersCancelOrder') }}
-            </button>
-            <button
-              v-if="current.status === 'open'"
-              type="button"
-              data-testid="delete-purchase-order"
-              class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive"
-              :disabled="busy"
-              @click="deleteOrder"
-            >
-              {{ t('purchaseOrdersDelete') }}
-            </button>
+            <UiActionMenu label="Purchase order actions" caption="Actions" data-testid="purchase-order-actions-menu" v-slot="{ close }">
+              <DocumentPrintButton menu-item :company="slug" :path="`purchase-orders/${current.id}/print`" />
+              <RouterLink
+                v-if="current.status === 'open'"
+                data-testid="edit-purchase-order"
+                class="ui-menu-item"
+                :to="{ name: 'purchase-orders-edit', params: { company: slug, id: String(current.id) } }"
+                @click="close"
+              >{{ t('purchaseOrdersEdit') }}</RouterLink>
+              <button
+                v-if="current.status === 'open' || current.status === 'partial'"
+                type="button"
+                data-testid="cancel-purchase-order"
+                class="ui-menu-item text-destructive"
+                :disabled="busy"
+                @click="close(); cancelOrder()"
+              >{{ t('purchaseOrdersCancelOrder') }}</button>
+              <button
+                v-if="current.status === 'open'"
+                type="button"
+                data-testid="delete-purchase-order"
+                class="ui-menu-item text-destructive"
+                :disabled="busy"
+                @click="close(); deleteOrder()"
+              >{{ t('purchaseOrdersDelete') }}</button>
+            </UiActionMenu>
           </div>
         </div>
         <p v-if="current.ship_to" class="mt-1 text-sm text-muted-foreground">{{ t('purchaseOrdersShipTo') }}: {{ current.ship_to }}</p>
