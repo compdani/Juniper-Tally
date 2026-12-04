@@ -72,6 +72,9 @@ RUN npm ci --no-audit --no-fund
 COPY web/tsconfig.json web/vite.config.ts web/index.html ./
 COPY web/public ./public
 COPY web/src ./src
+# The frontend's prebuild step copies the help screenshots from the repo.
+COPY web/scripts/copy-docs.mjs ./scripts/copy-docs.mjs
+COPY public/docs/screenshots /src/public/docs/screenshots
 ARG SOURCE_URL=https://github.com/compdani/lineledger
 RUN VITE_JUNIPER_TALLY_SOURCE_URL="${SOURCE_URL}" npm run build
 

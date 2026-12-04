@@ -3,9 +3,9 @@
 These are upstream Laravel-to-Laravel upgrades. Juniper Tally starts with a fresh PocketBase volume, with historical data imported from QuickBooks. For that process, see the [migration checklist](docs/pocketbase-parity-checklist.md) and [PocketBase runbooks](docs/operator-runbooks.md).
 
 The operator's guide to moving a self-hosted LineLedger from one release to the next.
-`README.md` covers installing and running it, `CHANGELOG.md` says what changed in each
-release, and this file says what you have to *do* about it. One section per release,
-newest first.
+The [upstream install guide](https://github.com/lineledger/lineledger/blob/cac5fce077f8c0001ad62010844f95acdd2cbe89/README.md#install) covers initial setup.
+The [changelog](CHANGELOG.md) records release changes. This guide covers upgrade steps
+for each release, newest first.
 
 ## How upgrades work
 
@@ -20,8 +20,8 @@ newest first.
   candidates (`1.5.0-rc.1`, `-rc.2` …), which have a section here like any release.
   On next, take each candidate in turn and back up before each one; a candidate's
   section says what to do coming from the stable release before it, and whether you
-  can go back without a restore. `README.md` → Release channels says how to join or
-  leave each.
+  can go back without a restore. The [upstream release channels](https://github.com/lineledger/lineledger/blob/cac5fce077f8c0001ad62010844f95acdd2cbe89/README.md#release-channels)
+  explain how to join or leave each.
 - **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.4.4` is one exact
   release; `1.4` follows the newest 1.4.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates

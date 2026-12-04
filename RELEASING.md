@@ -2,8 +2,8 @@
 
 These are the upstream Laravel release procedures. The Juniper Tally candidate has its own [release checklist](docs/pocketbase-parity-checklist.md) and [PocketBase deployment guide](deploy/pocketbase/README.md).
 
-How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
-`README.md` → Release channels is how they choose what they get.
+This guide covers cutting a release. Operators follow [UPGRADING.md](UPGRADING.md)
+and choose among the [upstream release channels](https://github.com/lineledger/lineledger/blob/cac5fce077f8c0001ad62010844f95acdd2cbe89/README.md#release-channels).
 
 ## Branches and channels
 
@@ -48,7 +48,8 @@ release. So the release flags below matter as much as the tag.
      `docs/api-v1.md`, the comment URL in `docker/digitalocean/droplet/install.sh`,
      the in-app docs (`resources/views/pages/docs/⚡api.blade.php`,
      `⚡self-hosting.blade.php`) and their keys and values in `lang/fr.json`;
-   - `README.md`: every `vX.Y.Z` URL and pin, and the Status paragraph;
+   - every `vX.Y.Z` URL and pin and the Status paragraph in `README.md` on the
+     upstream release branch;
    - `CHANGELOG.md`: move `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD` and add
      its compare link (`ChangelogTest` checks the order and the links);
    - `UPGRADING.md`: a `## <previous> → X.Y.Z` section, and the overview's tag
