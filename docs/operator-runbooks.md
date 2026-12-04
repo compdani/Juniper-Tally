@@ -2,7 +2,7 @@
 
 These procedures apply to the Juniper Tally PocketBase candidate. See the
 [deployment guide](../deploy/pocketbase/README.md) for production environment
-variables, the Caddy boundary, and the staged deployment checks. These examples
+variables, direct HTTPS, and the staged deployment checks. These examples
 use a host data directory at `/var/lib/lineledger/pb_data`. The reference image
 uses `/var/lib/juniper-tally/pb_data` inside the container.
 
@@ -21,9 +21,9 @@ deployment secret manager or protected files. Include the same `--dir` and
    PocketBase operator superuser are separate accounts.
 3. Start the service. Check `/api/lineledger/health/live`,
    `/api/lineledger/health/ready`, and `/api/health`. Confirm that anonymous
-   `/api/lineledger/me` returns `401` and the operator Dashboard is reachable
-   only from the allowlisted network. Check email delivery and the canonical
-   origin in links from the actual deployed stack.
+   `/api/lineledger/me` returns `401`. Verify the native superuser IP restriction
+   and the Dashboard path restriction if one is configured at the edge. Check
+   email delivery and the canonical origin in links from the deployed stack.
 4. Sign in as staff using the password and emailed code. Accept the legal
    documents, then run the first US company wizard at `/welcome`. Choose the
    QuickBooks import mode during setup if bringing in existing books. Use

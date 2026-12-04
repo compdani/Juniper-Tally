@@ -64,8 +64,9 @@ package, which is outside the first-release gate.
   owner disposition for each material difference before treating its row as
   verified.
 - [ ] **Exercise the deployment on a clean host.** Build the release image from
-  the selected commit and record its digest. Verify canonical HTTPS, proxy and
-  operator network restrictions, settings and payroll keys, protected downloads,
+  the selected commit and record its digest. Verify canonical HTTPS,
+  operator network restrictions and any configured proxy, settings and payroll
+  keys, protected downloads,
   first staff onboarding and recovery, and real SMTP delivery. Exercise Stripe,
   MCP, FX and inbound email on staging before enabling them for a company.
 - [ ] **Close the scheduler gate.** The executable has a local managed-clock

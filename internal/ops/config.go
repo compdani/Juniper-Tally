@@ -73,6 +73,7 @@ const (
 	EnvSuperuserIPs      = "LINELEDGER_SUPERUSER_IPS"
 	EnvSuperuserMFA      = "LINELEDGER_SUPERUSER_MFA"
 	EnvRequestLogMaxDays = "LINELEDGER_REQUEST_LOG_MAX_DAYS"
+	EnvTrustForwardedFor = "LINELEDGER_TRUST_FORWARDED_FOR"
 )
 
 const (
@@ -157,6 +158,8 @@ type Config struct {
 	SMTP          SMTPConfig      `json:"smtp"`
 	Superuser     SuperuserConfig `json:"superuser"`
 	Logs          LogsConfig      `json:"logs"`
+	// TrustForwardedFor is for a private backend behind a proxy that sets the client IP.
+	TrustForwardedFor bool `json:"trustForwardedFor"`
 }
 
 // DefaultConfig returns the no-mail local defaults. SMTP stays disabled, the
@@ -249,6 +252,13 @@ func loadConfigFromEnv(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if raw, ok := lookup(EnvSenderAddress); ok {
 		cfg.SenderAddress = raw
+	}
+	if raw, ok := lookup(EnvTrustForwardedFor); ok {
+		enabled, err := parseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("%s must be a boolean", EnvTrustForwardedFor)
+		}
+		cfg.TrustForwardedFor = enabled
 	}
 
 	var smtpEnabledSet bool

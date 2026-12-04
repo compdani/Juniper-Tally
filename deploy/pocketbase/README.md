@@ -12,7 +12,7 @@ keep it on loopback for the initial operator setup.
 | `Dockerfile` | Builds the PocketBase binary and Vue assets into a non-root runtime. |
 | `compose.yaml` | Runs one instance with a named data volume and loopback publication. |
 | `container-smoke.sh` | Verifies first boot, readiness, SPA deep links, staff API authentication, the embedded OpenAPI endpoint, fork branding and notices, and persistence on a disposable volume. |
-| `Caddyfile` | Canonical HTTPS origin, strict SNI/host handling, operator-only paths, security headers, trusted client-IP forwarding, and credential-redacted access logs. |
+| `Caddyfile` | Optional reverse proxy with a canonical HTTPS origin, strict SNI/host handling, operator-only paths, security headers, trusted client-IP forwarding, and credential-redacted access logs. |
 | [Operator bootstrap](../../internal/ops/README.md) | API, CLI, environment variables, and tests. |
 
 ## 1. Build and local no-mail bootstrap
@@ -40,8 +40,7 @@ For a checkout build with and without local SMTP, follow the
 [local setup](../../cmd/lineledger/README.md#local-setup). A source build
 uses `--webDir=web/dist`; the production image embeds the actual build.
 
-The `ops` command is a local CLI command. It is not an HTTP route and is never
-exposed through Caddy.
+The `ops` command runs locally on the host through the CLI.
 
 The public `/api/v1/openapi.json` endpoint serves the contract embedded at
 build time and documents the v1 operations mounted in the current release.
@@ -196,7 +195,43 @@ Use the existing maintenance worker and SMTP transport for receipts and owner
 notices. Refunds recorded in the ledger also require issuing the refund from
 the connected account's Stripe Dashboard.
 
-## 4. Caddy canonical origin and operator boundary
+## 4. Serve directly with PocketBase
+
+Juniper Tally serves Vue, public assets, and protected application downloads
+through the PocketBase process. PocketBase can also terminate HTTPS directly
+and manage certificates for a public DNS name. The reference Compose file is
+a loopback HTTP example. The commands below use the direct host deployment.
+
+1. Point the canonical hostname at the server and allow inbound TCP 80 and
+   443 for certificate validation and web traffic. Run the binary as a
+   dedicated non-root user with permission to bind those ports and write to
+   its data directory.
+2. Run production bootstrap with
+   `LINELEDGER_TRUST_FORWARDED_FOR=false` (the default). Re-run bootstrap if
+   switching an existing data directory from a reverse proxy, so the old
+   forwarded-header setting is cleared. Set the native superuser allowlist
+   to the real operator source IPs or VPN ranges.
+3. Start the service using the same data directory and encryption setting
+   used during bootstrap:
+
+   ```sh
+   /tmp/lineledger serve ledger.example.com \
+     --origins=https://ledger.example.com --dev=false \
+     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+     --dir=/var/lib/lineledger/pb_data --webDir=/opt/juniper-tally/web/dist
+   ```
+
+   Place the built SPA at the path supplied to `--webDir`. A build that
+   embeds the real SPA can omit that flag. Keep the data directory persistent
+   for TLS renewal. Verify HTTPS from outside the host and run the health and
+   access checks below. [PocketBase production deployment](https://pocketbase.io/docs/going-to-production/)
+
+The native superuser allowlist and MFA protect operator authentication and
+superuser API use. When serving directly, the Dashboard page at `/_/` can
+still load publicly. If you require the path itself to be private, enforce
+that restriction at your network edge.
+
+### Optional Caddy reverse proxy
 
 Copy `Caddyfile`, then replace:
 
@@ -204,7 +239,9 @@ Copy `Caddyfile`, then replace:
 - `203.0.113.0/24` and `2001:db8:ffff::/48` with the operator VPN egress ranges;
 - `{$LINELEDGER_UPSTREAM:127.0.0.1:8090}` if PocketBase is not on loopback.
 
-Set `LINELEDGER_CADDY_LOG` to the approved log path. Keep the PocketBase serve
+Set `LINELEDGER_TRUST_FORWARDED_FOR=true` during bootstrap only when all
+requests reach PocketBase through an edge that replaces the forwarded client
+address. Set `LINELEDGER_CADDY_LOG` to the approved log path. Keep the PocketBase serve
 address on loopback (for example `--http=127.0.0.1:8090`) so the Caddy boundary
 cannot be bypassed. The example:
 
@@ -250,7 +287,9 @@ On the deployment host, also verify manually:
 
 - `ops bootstrap --dry-run` succeeds with the production environment;
 - `/api/health` and `/api/lineledger/health/ready` return success;
-- `/_/` is reachable only from the operator network;
+- native operator authentication and superuser APIs reject requests from
+  outside the allowlist; if the deployment hides the Dashboard path, check
+  that separately;
 - a superuser sign-in returns an MFA challenge and requires the OTP;
 - an authenticated superuser request from outside the allowlist returns `403`;
 - the SMTP vendor's sandbox/test endpoint receives a message before using real
@@ -263,7 +302,7 @@ install, restore, identity, and mail-recovery rehearsal passes.
 
 ## Remaining deployment verification
 
-Record the clean-host build and install, the deployed TLS/VPN/Caddy
+Record the clean-host build and install, the deployed HTTPS and operator-network
 boundary, real SMTP delivery and recovery, protected-file checks, and
 timed restore with managed keys and off-host backups. The local example and
 the automated tests exercise the implementation. Production acceptance

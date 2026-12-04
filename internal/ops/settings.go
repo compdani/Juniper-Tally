@@ -46,6 +46,7 @@ type Report struct {
 	SuperuserIPCount    int
 	SuperuserMFAEnabled bool
 	RequestLogMaxDays   int
+	TrustForwardedFor   bool
 }
 
 // String returns a credential-free operator summary.
@@ -73,6 +74,7 @@ func (r Report) String() string {
 	}
 
 	fmt.Fprintf(&b, "  rate limits: enabled with %d rules\n", r.RateLimitRuleCount)
+	fmt.Fprintf(&b, "  trust X-Forwarded-For: %t\n", r.TrustForwardedFor)
 	fmt.Fprintf(&b, "  superuser allowlist: %d entries\n", r.SuperuserIPCount)
 	fmt.Fprintf(&b, "  superuser MFA: %t\n", r.SuperuserMFAEnabled)
 	fmt.Fprintf(&b, "  request log retention: %d days\n", r.RequestLogMaxDays)
@@ -184,7 +186,7 @@ func proposedSettings(app core.App, cfg Config) (*core.Settings, error) {
 	next.Logs.MaxDays = cfg.Logs.MaxDays
 	next.Logs.LogIP = true
 
-	next.TrustedProxy.Headers = []string{TrustedProxyHeader}
+	next.TrustedProxy.Headers = trustedProxyHeaders(cfg)
 	next.TrustedProxy.UseLeftmostIP = false
 
 	// Migration plan item 13 disables the native batch API for this release.
@@ -290,7 +292,7 @@ func verifySettings(app core.App, cfg Config) error {
 		return errors.New("verify native settings: request log retention was not persisted")
 	case !got.Logs.LogIP:
 		return errors.New("verify native settings: client IP logging is disabled")
-	case !slices.Equal(got.TrustedProxy.Headers, []string{TrustedProxyHeader}):
+	case !slices.Equal(got.TrustedProxy.Headers, trustedProxyHeaders(cfg)):
 		return errors.New("verify native settings: trusted proxy headers were not persisted")
 	case got.TrustedProxy.UseLeftmostIP:
 		return errors.New("verify native settings: trusted proxy must use the rightmost address")
@@ -299,6 +301,13 @@ func verifySettings(app core.App, cfg Config) error {
 	}
 
 	return nil
+}
+
+func trustedProxyHeaders(cfg Config) []string {
+	if cfg.TrustForwardedFor {
+		return []string{TrustedProxyHeader}
+	}
+	return []string{}
 }
 
 func setSuperuserMFA(app core.App, enabled bool) error {
@@ -404,5 +413,6 @@ func buildReport(cfg Config, dryRun bool) Report {
 		SuperuserIPCount:    len(cfg.Superuser.IPs),
 		SuperuserMFAEnabled: cfg.SuperuserMFAEnabled(),
 		RequestLogMaxDays:   cfg.Logs.MaxDays,
+		TrustForwardedFor:   cfg.TrustForwardedFor,
 	}
 }

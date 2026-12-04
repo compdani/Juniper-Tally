@@ -9550,7 +9550,7 @@ export const docPages: DocPage[] =
       "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance.",
       "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image.",
       "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down.",
-      "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."
+      "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment, direct HTTPS and optional reverse proxy. See docs/operator-runbooks.md for setup, backup and recovery procedures."
     ],
     "blocks": [
       {
@@ -9599,7 +9599,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."
+        "text": "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment, direct HTTPS and optional reverse proxy. See docs/operator-runbooks.md for setup, backup and recovery procedures."
       }
     ]
   },

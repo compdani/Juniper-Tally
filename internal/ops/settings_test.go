@@ -81,7 +81,7 @@ func TestApplyLocalDefaults(t *testing.T) {
 	if settings.Logs.MaxDays != 5 || !settings.Logs.LogIP {
 		t.Fatalf("unexpected logs config: %+v", settings.Logs)
 	}
-	if !equalStrings(settings.TrustedProxy.Headers, []string{TrustedProxyHeader}) || settings.TrustedProxy.UseLeftmostIP {
+	if len(settings.TrustedProxy.Headers) != 0 || settings.TrustedProxy.UseLeftmostIP {
 		t.Fatalf("unexpected trusted proxy config: %+v", settings.TrustedProxy)
 	}
 	if settings.Batch.Enabled {

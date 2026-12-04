@@ -165,6 +165,41 @@ func TestNativeSuperuserAllowlistRejectsOutsideIP(t *testing.T) {
 	}
 }
 
+func TestNativeSuperuserAllowlistUsesConfiguredClientIPSource(t *testing.T) {
+	t.Setenv("pb_test_env", strings.Repeat("k", 32))
+	app := newTestApp(t)
+	cfg := testProductionConfig()
+	cfg.Superuser.IPs = []string{"192.0.2.0/24"}
+	superuser := createSuperuser(t, app)
+	token, err := superuser.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		trust bool
+		want  int
+	}{
+		{true, http.StatusOK},
+		{false, http.StatusForbidden},
+	} {
+		cfg.TrustForwardedFor = tc.trust
+		if _, err := Apply(app, cfg); err != nil {
+			t.Fatal(err)
+		}
+		mux := nativeMux(t, app)
+		req := httptest.NewRequest(http.MethodGet, "/api/collections/_superusers/records?perPage=1", nil)
+		req.RemoteAddr = "198.51.100.2:12345"
+		req.Header.Set("Authorization", token)
+		req.Header.Set(TrustedProxyHeader, "192.0.2.10")
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, req)
+		if response.Code != tc.want {
+			t.Fatalf("trust forwarded addresses = %v: status = %d, want %d", tc.trust, response.Code, tc.want)
+		}
+	}
+}
+
 func TestNativeLocalDefaultsAllowPasswordOnlySuperuser(t *testing.T) {
 	app := newTestApp(t)
 

@@ -3,9 +3,8 @@
 # From the repository root:
 #   docker compose -f deploy/pocketbase/compose.yaml up -d --build
 #
-# The container publishes only on loopback. Put Caddy (or another reverse
-# proxy) in front of http://127.0.0.1:8090 and terminate TLS there. Do not
-# expose this port directly to the internet.
+# This sample publishes HTTP on loopback. The deployment guide describes
+# direct PocketBase HTTPS and an optional reverse proxy.
 #
 # This file deliberately does not set LINELEDGER_ENV, SMTP credentials,
 # LINELEDGER_PB_SETTINGS_KEY, or any other secret, and it never runs
@@ -13,9 +12,8 @@
 # native settings explicitly after the volume exists.
 #
 # A fresh, empty volume makes PocketBase print its normal first-superuser
-# installer URL. Keep the loopback publication above and the Caddy operator
-# path closed to the internet until that installer is used or `ops bootstrap`
-# provisions the operator boundary.
+# installer URL. Keep the loopback publication above until the initial
+# operator account and native access policy are configured.
 
 name: juniper-tally
 

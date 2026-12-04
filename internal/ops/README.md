@@ -6,7 +6,7 @@ settings used by LineLedger (migration plan work item 15). It owns:
 - canonical metadata: public URL, application name, sender name and address;
 - native SMTP configuration;
 - native request rate limits and request-log retention;
-- the native trusted-proxy header used behind Caddy;
+- optional trust for X-Forwarded-For behind a private reverse proxy;
 - the native `_superusers` IP allowlist and OTP + MFA policy;
 - a credential-redacting configuration loader and CLI.
 
@@ -132,6 +132,7 @@ files, or container commands.
 | Variable | Meaning |
 |---|---|
 | `LINELEDGER_ENV` | `local` (default) or `production`. |
+| `LINELEDGER_TRUST_FORWARDED_FOR` | Defaults to false. Set true only behind a proxy that replaces the client address and keeps the PocketBase backend private. |
 | `LINELEDGER_PUBLIC_URL` | Canonical origin, for example `https://ledger.example.com`. Production requires HTTPS, no path, no query, and no credentials. |
 | `LINELEDGER_APP_NAME` | Native application name. |
 | `LINELEDGER_MAIL_FROM_NAME` | Human sender name. |

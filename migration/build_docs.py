@@ -245,7 +245,7 @@ POCKETBASE_GUIDES = {
         ("Back up the instance and the company", "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance."),
         ("Rehearse an upgrade", "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image."),
         ("Recover an installation", "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down."),
-        ("Deployment instructions", "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."),
+        ("Deployment instructions", "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment, direct HTTPS and optional reverse proxy. See docs/operator-runbooks.md for setup, backup and recovery procedures."),
     ],
     "api": [
         ("REST API", "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs."),
