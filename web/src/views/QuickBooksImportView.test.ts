@@ -262,6 +262,11 @@ function makeFakeApi(options: FakeOptions = {}) {
     templateUrl: (slug: string, step: string) =>
       `/api/lineledger/companies/${slug}/import-from-quickbooks/templates/${step}`,
 
+    downloadTemplate: vi.fn(async (_slug: string, step: string) => ({
+      blob: new Blob(['code,name,subtype\n'], { type: 'text/csv' }),
+      filename: `qb-import-${step}-template.csv`,
+    })),
+
     uploadChart: vi.fn(async (_slug: string, mode: 'preview' | 'commit') => {
       if (mode === 'commit') {
         commit('chart_of_accounts')
@@ -714,5 +719,49 @@ describe('QuickBooksImportView', () => {
     expect(fake.api.abandonRun).not.toHaveBeenCalled()
     expect(router.currentRoute.value.name).toBe('staff-home')
     expect(router.currentRoute.value.path).toBe('/acme/dashboard')
+  })
+
+  it('downloads the CSV template through the authenticated API client', async () => {
+    const fake = makeFakeApi({ run: { current_step: 2 } })
+    const { wrapper } = await mountView(fake.api)
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:template-csv')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const originalCreateElement = document.createElement.bind(document)
+    let createdAnchors: HTMLAnchorElement[] = []
+    const createElement = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
+      const el = originalCreateElement(tagName)
+      if (tagName.toLowerCase() === 'a') {
+        createdAnchors.push(el as HTMLAnchorElement)
+      }
+      return el
+    }) as typeof document.createElement)
+
+    try {
+      await wrapper.get('[data-testid="template-link"]').trigger('click')
+      await flushPromises()
+
+      expect(fake.api.downloadTemplate).toHaveBeenCalledWith('acme', 'chart_of_accounts')
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(createdAnchors[0]?.download).toBe('qb-import-chart_of_accounts-template.csv')
+      expect(createdAnchors[0]?.href).toBe('blob:template-csv')
+    } finally {
+      createElement.mockRestore()
+      click.mockRestore()
+      createObjectURL.mockRestore()
+    }
+  })
+
+  it('shows an error when the CSV template download fails', async () => {
+    const fake = makeFakeApi({ run: { current_step: 2 } })
+    fake.api.downloadTemplate = vi.fn(async () => {
+      throw new QuickBooksApiError(401, 'Sign in again to download the template.')
+    })
+    const { wrapper } = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="template-link"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Sign in again to download the template.')
   })
 })

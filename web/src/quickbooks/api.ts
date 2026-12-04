@@ -246,6 +246,11 @@ export interface GeneralLedgerUploadOptions {
   reconstructDocuments?: boolean
 }
 
+export interface DownloadedTemplate {
+  blob: Blob
+  filename: string
+}
+
 export interface QuickBooksApi {
   startOrResumeRun(slug: string, opts?: StartRunOptions): Promise<QuickBooksRun>
   updateSetup(slug: string, payload: QuickBooksSetupPayload): Promise<QuickBooksRun>
@@ -255,6 +260,7 @@ export interface QuickBooksApi {
   abandonRun(slug: string): Promise<AbandonRunResult>
   rollbackFullHistory(slug: string): Promise<RollbackResult>
   templateUrl(slug: string, step: string): string
+  downloadTemplate(slug: string, step: string): Promise<DownloadedTemplate>
   uploadChart(slug: string, mode: QuickBooksUploadMode, file: File): Promise<QuickBooksChartResult>
   getControlAccounts(slug: string): Promise<ControlAccountsState>
   saveControlAccounts(slug: string, mapping: Record<string, number>): Promise<ControlAccountsState>
@@ -410,6 +416,38 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
 
     templateUrl(slug, step) {
       return `${companyBase(slug)}/templates/${encodeURIComponent(step)}`
+    },
+
+    async downloadTemplate(slug, step) {
+      const headers = new Headers()
+      headers.set('Accept', 'text/csv, application/json')
+      const token = staffToken()
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`)
+      }
+      const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
+      let response: Response
+      try {
+        response = await fetchImpl(`${baseURL}${companyBase(slug)}/templates/${encodeURIComponent(step)}`, {
+          method: 'GET',
+          headers,
+        })
+      } catch {
+        throw new QuickBooksApiError(0, 'network')
+      }
+      if (!response.ok) {
+        const payload = await readPayload(response)
+        throw new QuickBooksApiError(response.status, errorMessage(payload, response.status), payload)
+      }
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const filename =
+        disposition.match(/filename="([^"]+)"/)?.[1] ??
+        disposition.match(/filename=([^;\s]+)/)?.[1] ??
+        `qb-import-${step}-template.csv`
+      return {
+        blob: await response.blob(),
+        filename,
+      }
     },
 
     uploadChart(slug, mode, file) {

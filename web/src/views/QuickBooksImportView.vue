@@ -128,7 +128,7 @@ const previewResult = computed(() => currentUi.value.committed ?? currentUi.valu
 const previewRows = computed(() => previewResult.value?.rows.slice(0, PREVIEW_ROW_LIMIT) ?? [])
 const previewRowTotal = computed(() => previewResult.value?.rows.length ?? 0)
 const columns = computed(() => previewColumns(previewRows.value))
-const templateHref = computed(() => api.templateUrl(slug.value, active.value))
+const templateDownloading = ref(false)
 const canUpload = computed(() => currentUi.value.files.length > 0)
 
 const candidates = computed(() =>
@@ -478,6 +478,29 @@ function acceptFor(step: string): string {
     return '.iif,.csv,text/plain,text/csv'
   }
   return '.csv,text/csv'
+}
+
+async function downloadTemplate(): Promise<void> {
+  if (templateDownloading.value) {
+    return
+  }
+  errorText.value = ''
+  templateDownloading.value = true
+  try {
+    const { blob, filename } = await api.downloadTemplate(slug.value, active.value)
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (err) {
+    errorText.value = describe(err)
+  } finally {
+    templateDownloading.value = false
+  }
 }
 
 function uploadResult(
@@ -957,15 +980,16 @@ onBeforeUnmount(stopReplayPoll)
         <!-- File upload steps -->
         <div v-else>
           <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksUploadIntro') }}</p>
-          <a
+          <button
             v-if="hasTemplate(active)"
-            :href="templateHref"
-            download
-            class="mt-3 inline-flex text-sm font-medium text-primary underline-offset-2 hover:underline"
+            type="button"
+            class="mt-3 inline-flex text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-60"
             data-testid="template-link"
+            :disabled="busy || templateDownloading"
+            @click="downloadTemplate"
           >
             {{ t('quickbooksTemplate') }}
-          </a>
+          </button>
 
           <form class="mt-4 space-y-4" @submit.prevent="previewUpload">
             <div>

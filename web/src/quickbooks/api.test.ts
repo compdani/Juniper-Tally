@@ -150,6 +150,42 @@ describe('QuickBooks API client', () => {
     expect(api.templateUrl('acme', 'chart_of_accounts')).toBe(`${BASE}/templates/chart_of_accounts`)
   })
 
+  it('downloads a CSV template with staff bearer auth and server filename', async () => {
+    const { api, calls } = client(
+      () =>
+        new Response('code,name,subtype\n1000,Cash,bank\n', {
+          status: 200,
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': 'attachment; filename="qb-import-chart_of_accounts-template.csv"',
+          },
+        }),
+    )
+
+    const downloaded = await api.downloadTemplate('acme', 'chart_of_accounts')
+
+    expect(calls[0].url).toBe(`${BASE}/templates/chart_of_accounts`)
+    expect(calls[0].method).toBe('GET')
+    expect(calls[0].headers.get('authorization')).toBe('Bearer staff-token')
+    expect(downloaded.filename).toBe('qb-import-chart_of_accounts-template.csv')
+    expect(await downloaded.blob.text()).toContain('code,name,subtype')
+  })
+
+  it('falls back to the step filename and surfaces API errors when downloading a template', async () => {
+    const { api } = client(
+      () => new Response('name\nAcme\n', { status: 200, headers: { 'content-type': 'text/csv' } }),
+    )
+    const downloaded = await api.downloadTemplate('acme', 'customers')
+    expect(downloaded.filename).toBe('qb-import-customers-template.csv')
+
+    const { api: unauthorized } = client(() => jsonResponse({ message: 'Unauthorized.' }, 401))
+    await expect(unauthorized.downloadTemplate('acme', 'chart_of_accounts')).rejects.toMatchObject({
+      name: 'QuickBooksApiError',
+      status: 401,
+      message: 'Unauthorized.',
+    })
+  })
+
   it('uploads a chart file as multipart form data', async () => {
     const { api, calls } = client(() =>
       jsonResponse({ is_dry_run: true, preview_rows: [], errors: [], created_ids: [], summary: {} }),
