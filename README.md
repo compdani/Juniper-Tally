@@ -35,15 +35,16 @@ root and run it locally with a named volume.
 ```sh
 docker build -f deploy/pocketbase/Dockerfile -t juniper-tally:local .
 docker run --rm -p 127.0.0.1:8090:8090 \
-  --mount type=volume,source=juniper-tally-data,target=/var/lib/juniper-tally/pb_data \
+  --mount type=volume,source=juniper-tally-data,target=/pb/pb_data \
   juniper-tally:local
 ```
 
 For staging, follow the [deployment guide](deploy/pocketbase/README.md) for
 SMTP, settings encryption, operator setup, and backups. On Railway, use
 [one Docker service](deploy/pocketbase/README.md#railway-single-container-deployment)
-and attach the persistent volume at `/var/lib/juniper-tally/pb_data` in the
-Railway service settings. Railway handles HTTPS and PocketBase serves the app.
+and attach the persistent volume at `/pb/pb_data` in the Railway service
+settings. The image supplies the start command. Railway handles HTTPS and
+PocketBase serves the app.
 
 ## Project guides
 

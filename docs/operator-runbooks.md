@@ -4,7 +4,8 @@ These procedures apply to the Juniper Tally PocketBase candidate. See the
 [deployment guide](../deploy/pocketbase/README.md) for production environment
 variables, direct HTTPS, and the staged deployment checks. These examples
 use a host data directory at `/var/lib/lineledger/pb_data`. The reference image
-uses `/var/lib/juniper-tally/pb_data` inside the container.
+uses `/pb/pb_data` by default inside the container. On Railway, use the
+service's configured volume mount path for operator commands.
 
 Keep SMTP passwords, encryption keys, API keys and Stripe secrets in the
 deployment secret manager or protected files. Include the same `--dir` and

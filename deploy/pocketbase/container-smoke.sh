@@ -79,7 +79,7 @@ start_container() {
         --tmpfs /tmp:rw,noexec,nosuid,size=64m \
         --cap-drop ALL \
         --security-opt no-new-privileges:true \
-        -v "$tmp_dir:/var/lib/juniper-tally/pb_data" \
+        -v "$tmp_dir:/pb/pb_data" \
         "$image" >/dev/null
 }
 
@@ -161,15 +161,15 @@ check_instance() {
     in_container grep -q 'Corresponding source:' /usr/share/doc/juniper-tally/SOURCE \
         || fail 'container did not include its corresponding source notice'
 
-    in_container sh -c 'test -s /var/lib/juniper-tally/pb_data/data.db' \
+    in_container sh -c 'test -s /pb/pb_data/data.db' \
         || fail 'PocketBase data.db was not created in the persistent path'
 
     if [ -f "$tmp_dir/persistence-probe" ]; then
-        in_container sh -c 'test -f /var/lib/juniper-tally/pb_data/persistence-probe' \
+        in_container sh -c 'test -f /pb/pb_data/persistence-probe' \
             || fail 'data directory was not preserved across restart'
     fi
 
-    if in_container sh -c 'touch /app/.container-smoke-write 2>/dev/null'; then
+    if in_container sh -c 'touch /pb/.container-smoke-write 2>/dev/null'; then
         fail 'container root filesystem is writable'
     fi
 

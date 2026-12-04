@@ -37,7 +37,7 @@ services:
     # created with the image's 10001:10001 ownership. If you replace it with a
     # host bind mount, chown the host directory to 10001:10001 first.
     volumes:
-      - pb-data:/var/lib/juniper-tally/pb_data
+      - pb-data:/pb/pb_data
 
     # No credentials or bootstrap environment belongs here. TZ is cosmetic.
     environment:

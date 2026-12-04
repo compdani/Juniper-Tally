@@ -104,10 +104,12 @@ LABEL org.opencontainers.image.title="Juniper Tally" \
 RUN apk add --no-cache ca-certificates poppler-utils \
     && addgroup -S -g 10001 juniper-tally \
     && adduser -S -D -H -u 10001 -G juniper-tally juniper-tally \
-    && install -d -m 0700 -o 10001 -g 10001 /var/lib/juniper-tally/pb_data \
-    && install -d -m 0755 -o root -g root /usr/share/doc/juniper-tally /usr/share/licenses/juniper-tally
+    && install -d -m 0700 -o 10001 -g 10001 /pb/pb_data \
+    && install -d -m 0755 -o root -g root /pb /usr/share/doc/juniper-tally /usr/share/licenses/juniper-tally \
+    && ln -s /pb/pocketbase /usr/local/bin/juniper-tally
 
-COPY --from=go-build /out/juniper-tally /usr/local/bin/juniper-tally
+COPY --from=go-build /out/juniper-tally /pb/pocketbase
+COPY --chmod=755 deploy/pocketbase/entrypoint.sh /pb/entrypoint.sh
 
 # Keep the AGPL notice and the source offer discoverable inside the image. The
 # operator must still publish the corresponding source for a network service;
@@ -127,7 +129,7 @@ ENV HOME=/tmp \
     TZ=UTC
 
 USER 10001:10001
-WORKDIR /app
+WORKDIR /pb
 
 EXPOSE 8090
 STOPSIGNAL SIGTERM
@@ -142,5 +144,5 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
 # logging and SQL tracing off. PocketBase listens on all container interfaces;
 # compose publishes it on loopback only. No superuser, SMTP, settings key, or
 # other credential is created at startup. Run `ops bootstrap` separately.
-ENTRYPOINT ["/usr/local/bin/juniper-tally"]
-CMD ["serve", "--http=0.0.0.0:8090", "--dir=/var/lib/juniper-tally/pb_data", "--dev=false"]
+ENTRYPOINT ["/pb/entrypoint.sh"]
+CMD ["serve"]

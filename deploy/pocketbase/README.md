@@ -88,7 +88,7 @@ subsequent `serve` process.
 
 Use a fresh data volume for the first release. The host examples below use
 `/var/lib/lineledger/pb_data`. The reference container uses
-`/var/lib/juniper-tally/pb_data` inside the image. On a container deployment
+`/pb/pb_data` inside the image. On a container deployment
 run the same commands with the image's binary, user and mounted volume, one
 instance at a time. Supply the production environment privately to both
 bootstrap and serve. The sample Compose file omits production secrets.
@@ -246,14 +246,21 @@ HTTP. [Railway Dockerfile builds](https://docs.railway.com/builds/dockerfiles) �
 | Replicas | `1` |
 | `PORT` and public domain target port | `8090` |
 | Healthcheck path | `/api/lineledger/health/ready` |
-| Persistent volume mount path | `/var/lib/juniper-tally/pb_data` |
+| Persistent volume mount path | `/pb/pb_data` for a new Railway service |
 | `RAILWAY_RUN_UID` | `0` for Railway's root-owned volume |
+| Custom Start Command | Leave blank to use the image's entry point |
 
-Create and attach the volume to the service in Railway's dashboard before the
-first deployment. This directory holds the SQLite databases and local uploads.
-The Dockerfile creates the directory in the image. Railway supplies the mount
-at runtime through the service settings. [Railway volumes](https://docs.railway.com/volumes) ·
+Create and attach the volume in Railway's dashboard before the first
+deployment. Mount `/pb/pb_data` directly so `/pb/pocketbase` stays visible
+from the image. The image uses Railway's `RAILWAY_VOLUME_MOUNT_PATH` at startup,
+so an existing volume can stay at its current mount path. Pass the mounted path
+as `--dir` when running operator commands. [Railway volumes](https://docs.railway.com/volumes) ·
 [Railway healthchecks](https://docs.railway.com/deployments/healthchecks)
+
+If the deployment repeatedly exits with `unable to open database file (14)`,
+check the mount path and `--dir` first. The image runs as UID `10001` by default.
+Railway mounts volumes as root, so set `RAILWAY_RUN_UID=0` in the app service's
+Variables and redeploy with the same volume attached. [Railway volume permissions](https://docs.railway.com/volumes#permissions)
 
 Set the [production bootstrap variables](#3-production-bootstrap) in the
 service, including the canonical `LINELEDGER_PUBLIC_URL` and the managed
@@ -265,12 +272,10 @@ SMTP. Railway currently allows outbound SMTP on Pro and above.
 Run migration, bootstrap, and first-admin provisioning as runtime setup against
 the mounted volume before starting `serve`. Railway attaches volumes at startup,
 after its pre-deploy command has run. Use the same data directory and encryption
-flag for each command. Set the Railway production start command to the full
-binary invocation. [Railway start commands](https://docs.railway.com/deployments/start-command)
-
-```sh
-/usr/local/bin/juniper-tally serve --http=0.0.0.0:8090 --dir=/var/lib/juniper-tally/pb_data --dev=false --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
-```
+flag for each command. Clear any existing Railway Start Command override. The
+image starts `/pb/pocketbase` on port `8090` and passes
+`--encryptionEnv=LINELEDGER_PB_SETTINGS_KEY` itself.
+[Railway start commands](https://docs.railway.com/deployments/start-command)
 
 Railway staging verification remains open. Rehearse setup on a fresh volume,
 confirm data survives redeployment, and verify email and the operator IP
