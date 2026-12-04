@@ -1,5 +1,7 @@
 # Changelog
 
+This is the upstream LineLedger changelog. Juniper Tally migration milestones and verification are recorded in the [PocketBase release evidence](migration/release-evidence.md).
+
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

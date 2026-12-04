@@ -25,7 +25,22 @@ If you can't agree to the CLA, please don't submit a PR.
 
 ## Development setup
 
-LineLedger is a **Laravel** application (PHP 8.5+, Livewire, Tailwind).
+For the PocketBase migration branch, follow the [Go and Vue setup](cmd/lineledger/README.md#local-setup).
+Run `go test ./...` and `go vet ./...` from the root, and `npm test` and
+`npm run build` from `web/`. Changes to parity rows also need the manifest
+and schema checks in the [release checklist](docs/pocketbase-parity-checklist.md).
+
+The in-app help starts from the retained Blade copy with PocketBase-specific
+overrides in [migration/build_docs.py](migration/build_docs.py). Update the
+source or the relevant override, run `python3 migration/build_docs.py` and
+commit the regenerated `web/src/docs/content.ts`. The Vue build copies the
+screenshots referenced by that file. Legacy screenshots are identified in the
+help while recapture work is pending.
+
+### Laravel reference setup
+
+The following instructions run the retained Laravel reference (PHP 8.5+,
+Livewire, Tailwind). Use a disposable database when capturing parity fixtures.
 
 **Docker-only (no host PHP / Node / MySQL / poppler):** clone, then
 `docker compose up --build`. The app is at <http://localhost:8000>, Mailpit at
@@ -80,7 +95,7 @@ The rest of this section is the host-native loop.
 
 ## Making changes
 
-1. **Create a branch** off `main` — never commit directly to `main`:
+1. **Create a branch** off the relevant base: `pocketbase-migration` for the Go candidate, or `main` for upstream Laravel changes:
 
    ```shell
    git checkout -b your-branch-name
@@ -89,7 +104,7 @@ The rest of this section is the host-native loop.
 2. **Make your changes.** Keep them focused — one logical change per pull request
    is much easier to review than a large mixed one.
 
-3. **Test locally.** All tests must pass:
+3. **Test locally.** Use the checks for the runtime you changed. For Laravel:
 
    ```shell
    ./vendor/bin/pest
@@ -106,8 +121,7 @@ The rest of this section is the host-native loop.
    DB_CONNECTION=sqlite DB_DATABASE=':memory:' ./vendor/bin/pest
    ```
 
-4. **Run the full CI gate.** Three separate workflows can fail your PR, and
-   `composer run test` covers the first two locally:
+4. **Run the matching CI checks.** The PocketBase workflow runs Go race tests, Vue tests and build, and parity checks. For Laravel, use:
 
    ```shell
    composer run test                                  # Pint check + the full suite

@@ -190,36 +190,17 @@ The handler works with `fstest.MapFS`, `embed.FS`, `os.DirFS`, or a sub-FS. It
 does not require PocketBase, but `RegisterSPA` wraps it in PocketBase's router
 when used by the application.
 
-### Vue build integration seam
+### Vue build and embedded assets
 
-The future Vue build should emit `web/dist`. For local development the command
-serves that directory through `os.DirFS` when it exists; no placeholder assets
-are checked in.
+Vite emits `web/dist`. A checkout build uses that directory via
+`--webDir=web/dist`, so rebuilding the Vue workspace updates the files served
+by a local Go process. The [production Dockerfile](../../deploy/pocketbase/Dockerfile)
+copies the Vite output into the `internal/webassets/dist` embed directory before
+compiling. The normal `serve` command then uses embedded assets. The
+checked-in embed directory contains a placeholder for Go-only builds.
 
-For a production binary, create a package rooted at the build output (for
-example `web/assets.go`) with an embed, then pass the sub-FS to the same SPA
-mechanism:
-
-```go
-package webassets
-
-import (
-	"embed"
-	"io/fs"
-)
-
-//go:embed all:dist
-var dist embed.FS
-
-func Dist() (fs.FS, error) {
-	return fs.Sub(dist, "dist")
-}
-```
-
-Then replace the runtime `webAssets` lookup in `cmd/lineledger/main.go` with the
-embedded FS (or make the embedded FS the production path selected by a build
-tag). Do not point the embed directive at a directory outside its package:
-Go embed patterns cannot contain `..`.
+An explicit nonexistent `--webDir` disables SPA serving. See the
+[local setup](../../cmd/lineledger/README.md#local-setup) for commands.
 
 ## Tests
 

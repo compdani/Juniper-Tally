@@ -1,5 +1,7 @@
 # Releasing LineLedger
 
+These are the upstream Laravel release procedures. The Juniper Tally candidate has its own [release checklist](docs/pocketbase-parity-checklist.md) and [PocketBase deployment guide](deploy/pocketbase/README.md).
+
 How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 `README.md` → Release channels is how they choose what they get.
 

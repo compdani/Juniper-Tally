@@ -1,5 +1,7 @@
 # Upgrading LineLedger
 
+These are upstream Laravel-to-Laravel upgrades. Juniper Tally starts with a fresh PocketBase volume, with historical data imported from QuickBooks. For that process, see the [migration checklist](docs/pocketbase-parity-checklist.md) and [PocketBase runbooks](docs/operator-runbooks.md).
+
 The operator's guide to moving a self-hosted LineLedger from one release to the next.
 `README.md` covers installing and running it, `CHANGELOG.md` says what changed in each
 release, and this file says what you have to *do* about it. One section per release,

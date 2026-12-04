@@ -906,6 +906,7 @@ export const en = {
   editLockExpired: 'The edit session expired. Reload the record before saving.',
   editLockEditing: 'Editing {noun}',
   docsTitle: 'Documentation',
+  docsScreenshotNote: 'Some screenshots show the earlier LineLedger interface.',
   docsMissingTitle: 'Page not found',
   docsMissingBody: 'Choose a documentation page from the list.',
   listsIntro: 'Lists used by invoices, bills, taxes and inventory. Add a row, then edit it to change its details or deactivate it.',

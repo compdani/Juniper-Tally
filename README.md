@@ -1,10 +1,13 @@
 # LineLedger
 
-**PocketBase fork in development.** The independently maintained **Juniper
-Tally** candidate is documented in [the PocketBase operator guide](deploy/pocketbase/README.md).
-See [NOTICE.md](NOTICE.md) for attribution, licensing, and the no-warranty notice.
-The rest of this README documents the original Laravel application retained
-as the migration reference.
+**Juniper Tally on PocketBase** is the independently maintained US-English
+migration candidate. [Run it locally](cmd/lineledger/README.md#local-setup),
+[prepare a staging deployment](deploy/pocketbase/README.md), or see the
+[current migration status, decisions, and release gates](docs/pocketbase-parity-checklist.md).
+See [NOTICE.md](NOTICE.md) for attribution and licensing.
+
+The rest of this README describes upstream LineLedger 1.4.x on Laravel. Those
+commands and images remain the migration reference for the old runtime.
 
 Free, open-source double-entry accounting — a web application
 built with [Laravel 13](https://laravel.com), [Livewire 4](https://livewire.laravel.com),

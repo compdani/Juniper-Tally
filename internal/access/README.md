@@ -102,9 +102,15 @@ The executable calls `ValidateSchema(app)` before serving. Every non-system coll
 | `security_events` | base | `locked` | All `nil` | Disabled |
 | `ll_audit_rows` | base | `locked` | All `nil` | Disabled |
 
-## Outstanding portions of item 13 (deferred to later phases)
+## Scope beyond the original identity slice
 
-- **Reference-table native read projections** for `payment_terms`, `payment_methods`, `item_categories`, `classes`, and `locations` are tracked in `DeferredPhase2Projections()`. The `payment_terms` base collection is locked and the v1 adapter controls access to it.
-- **Protected file ViewRule and custom Go attachment download routes** (e.g., logos vs sensitive transaction attachments, `DocumentFolderPolicy`, `AttachmentAccess`): no Phase 1 collection carries file fields (`avatar` was removed in item 11/12). File token eligibility and fail-closed native download guards are in place; per-record attachment rules arrive with Phase 2/3 file-bearing collections (items 15, 20, 39).
-- **Per-company jurisdiction/feature overrides** (e.g., `companies.features_payroll`, `companies.payroll_admin_enabled_at`, `JurisdictionProfile` for employee portal): `SectionEnabled` already honors `site_settings.disabled_sections` and checks `payroll_admin_enabled_at` when present; full per-company jurisdiction gating lands when Phase 2/3 adds those columns to `companies`.
-- **Concrete non-interactive authenticators** (`APIKeyAuthenticator`, `IntegrationAuthenticator`, `WorkerAuthorizer`): interfaces and validated `New*Principal` helpers exist now; concrete v1 API key, Fosite MCP OAuth, Stripe/inbound webhook, and durable job lease implementations land in Phase 4 (items 50–53).
+The table above documents the identity and navigation collections. The
+[access registry](manifest.go) and [baseline collection definitions](../../migrations/baseline_collections.json)
+govern the full application. Form reference choices use custom routes scoped
+to the section that owns the form. Those projections omit balances. Sensitive
+attachments and other files use live reauthorization at the Go download
+boundary. v1 key, MCP OAuth, integration webhook and worker principals have
+dedicated adapters and authorization checks.
+
+See the [release checklist](../../docs/pocketbase-parity-checklist.md) for
+remaining deployment and role-matrix evidence.

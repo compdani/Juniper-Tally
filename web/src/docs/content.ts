@@ -1,5 +1,5 @@
 // Generated from resources/views/pages/docs by migration/build_docs.py.
-// Keep the manual copy in sync.
+// PocketBase-specific guidance is maintained in that generator.
 export type DocBlock =
   | { type: 'heading'; text: string }
   | { type: 'subheading'; text: string }
@@ -648,558 +648,54 @@ export const docPages: DocPage[] =
     "slug": "api",
     "title": "API",
     "heading": "API",
-    "subheading": "Programmatic access to your organization over REST, and MCP connections for AI assistants.",
+    "subheading": "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
     "paragraphs": [
-      "The API lets external systems read and write an organization's data without using the web app — useful for connecting an e-commerce platform, a POS, a billing service, or your own scripts. All endpoints are JSON over HTTPS. The same keys also connect an AI assistant over MCP, described further down. If you are not writing code yourself, you can hand this page to whoever is building the integration. Examples use our sample business, Demo Company Inc.",
-      "Every request needs a valid API key. Each key belongs to a single organization, can be limited to specific scopes, and can be given an expiry date. Keys live in the API keys section of Settings → Security, just above Authorized applications. Only Owners and Admins can create, edit, rotate, or revoke keys — other members see a notice instead of the Create API key button.",
-      "To create an API key:",
-      "Each key in the list shows its prefix and last four characters, a status badge (Active, Expired, or Revoked — an Active key within seven days of its expiry also carries an Expires soon badge), a Full access badge or one badge per scope, when it was created, when it was last used, and when it expires. Every key that has not been revoked has an Edit button, a Rotate button, and a red trash button. Edit changes the label or scopes without changing the key value, so the integration keeps working; it cannot change the expiry. Rotate asks you to confirm, then mints a replacement with the same label and scopes and stops the current value working immediately, so paste the new key in straight away. The replacement never expires, even if the old key had an expiry — to keep an expiry, create a new key with the window you want and revoke the old one instead. The trash button revokes the key for good once you confirm \"Revoke this API key?\". An expired key still shows those buttons, but none of them does anything: it cannot be edited, rotated, or revoked, so create a new one.",
-      "The full key is shown once, at creation or rotation. If you lose it you cannot recover it — you rotate or create a new key and revoke the old one. Treat keys like passwords and never commit them to source control.",
-      "Pass the key in either header on every request. The key identifies the organization, so there is no organization id in the URL:",
-      "Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. A request whose key lacks the scope returns 403.",
-      "Give a storefront sync invoices:write and customers:write rather than sales:write: it can then create customers and invoices but not touch receipts, credit memos, or sales orders, and revoking it never disturbs your other integrations.",
-      "The 423 is the API side of the app's edit locks: whoever opens a record to edit it in the web app holds a short lease, other members see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "The full machine-readable OpenAPI spec (version 1.4.4, covering every resource) is available without a key at\n .\n Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it.",
-      "Every error response is a bare JSON envelope with a single message field — and a field-keyed errors object on 422. A 500 looks the same shape, so your client only has to parse one format.",
-      "The throttle runs before key authentication, so malformed keys are rate-limited too. If you hit 429, back off and retry — do not tighten the loop. All error responses, including 500s, share the same bare {\"message\": \"...\"} envelope (422 adds an errors object), so client code only needs one parser.",
-      "Every write made through the API is recorded in the organization's audit log and attributed to the key that made it, not to a user — so automated activity is easy to tell apart from manual work. Creating, editing, rotating, and revoking keys are logged as security events. Removing a member or lowering their role also revokes, on the spot, every API key that person created for the organization — so hand a departing admin's integrations a fresh key minted by someone who stays. The API keys panel is pinned to the organization it opened for, so opening another organization in a new tab from the switcher never re-targets a key you are creating or revoking — the panel's heading tells you which organization it manages.",
-      "Nothing was removed or renamed, so a 1.1.0 client keeps working. One request can now be refused where it used to succeed — filing a tax return that does not agree with the ledger. What changed:",
-      "Nothing was removed or renamed, so a 1.0.0 client keeps working. What changed:",
-      "The Business Q&A server is a read-only MCP endpoint that lets an AI assistant — Claude, ChatGPT desktop, Cursor, or anything else that speaks Model Context Protocol — query Demo Company Inc.'s books in plain English. The assistant calls one of the tools below, the server runs the same reporting services the web app uses, and the answer comes back with the numbers already crunched. No data is written and no journal entries are created.",
-      "The server exposes twenty read-only tools. Each one runs the same reporting service that powers the matching page in the web app, so the numbers always agree. The assistant picks whichever fits the question, and every figure is already in your home currency. The first column gives each tool's title and, beneath it, the name your MCP client may show when it asks permission to call it.",
-      "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile, is also published as a resource the assistant can read on its own (six in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist.",
-      "You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. Either way the assistant sees exactly one organization.",
-      "To connect with an API key:",
-      "To connect with OAuth:",
-      "OAuth issues a 15-day access token and a 30-day refresh token, so a well-behaved client keeps working for weeks without prompting you to sign in again. The {company-slug} in the URL is resolved after you are authenticated and every call is re-checked against your live membership, so removing someone from the organization cuts off their MCP connections at once; unused tokens also lapse on their own after the windows above. To cut off a connection yourself, open Settings → Security → Authorized applications: each connected app shows when it connected and a Revoke button, and revoking signs it out immediately — it must be reconnected to be used again.",
-      "The Business Q&A server is strictly read-only — no tool on it creates, edits, posts, or voids anything. To let an assistant draft documents for you, use the separate write-enabled server described next, or give an integration an API key with the right :write scope and point it at the REST API above.",
-      "A second, write-enabled MCP server lets an assistant go beyond answering questions and actually draft an invoice, a vendor bill, a paid expense, or a manual journal entry for Demo Company Inc. It is deliberately kept apart from the Q&A server and is off by default. Because an MCP client has no screen on which a human can eyeball a draft before it posts, every change runs through a mandatory two-step propose-then-confirm handshake — the assistant can never write to your books in a single call. It connects the same two ways as the Q&A server:",
-      "Unlike the REST API, the propose tools take amounts in dollars (for example a unit price of 19.99) — the server converts to exact integer cents for you. A proposal posts to the ledger by default; the assistant can pass post=false to stage a draft document instead. Accounts accept the numeric API id, an exact account code, or a name; customers and vendors accept the numeric API id or a display name; a line's tax code takes only the numeric tax_code_id. The Q&A listings above are how the assistant finds them.",
-      "Agentic writes are protected by two independent switches, and both must be on. If either is off, every propose and confirm call is politely refused with a message saying which switch is missing.",
-      "Treat agentic writes as a power tool. Even with both switches on, the assistant must show you each proposal and you must approve it before anything posts — never confirm a draft you have not read. Line items must use ordinary income, expense, asset, or liability accounts; control accounts (Accounts Receivable, Accounts Payable, Undeposited Funds, Retained Earnings) are rejected because the ledger resolves those itself.",
-      "Every proposal is recorded as a durable row — who proposed it (the API key or the signed-in staff member), the exact payload, the preview, and its status (pending, confirmed, expired, or rejected). The row never touches the general ledger on its own; only a confirm posts, and the posted journal entry is linked back to the proposal that produced it. Confirming the same token twice is a safe no-op that returns the original result instead of double-posting, and an unconfirmed token expires after 24 hours. If a confirm fails — say the period is locked or the entry will not balance — the whole commit rolls back, nothing is written, and the assistant is told to fix the issue and propose again.",
-      "Every endpoint, request body, and response, generated from the OpenAPI spec.",
-      "Open Settings → Security. The page asks you to confirm your identity first — a fresh two-factor code, or your password if you have not set up two-factor authentication — then scroll to API keys.",
-      "Select Create API key and give it a Label that says what it is for (for example \"Storefront sync\" or \"Claude desktop\").",
-      "Choose when it Expires: Never, In 30 days, In 90 days, or In 1 year. An expired key is refused exactly like an invalid one, so pick a window that matches how often you are willing to re-issue it.",
-      "Tick the Scopes the integration needs, or leave them all unchecked for full access (see Scopes below).",
-      "Select Create, then copy the key shown on screen and store it securely — it is displayed only once.",
-      "POST creates and posts a document by default; send \"post\": false to create a draft.",
-      "PATCH edits a draft, or reposts a posted document in place where supported (invoices, credit memos, receipts, bills, bill payments, journal entries, deposits, cheques). A voided document is frozen, and so is a journal entry that another document created — an invoice's or a bill's entry, for example: PATCH /journal-entries/{id} on it returns 409, so change the invoice or bill instead.",
-      "Documents without in-place repost (stock adjustments, transfers, tax-return payments) return 409 if edited after posting — void and recreate.",
-      "DELETE hard-deletes a draft, or voids a posted document with a reversing journal entry. Voiding an already-voided document returns 409.",
-      "Document numbers (invoice_no, bill_no, deposit_no, cheque_no, …) are optional on create — omit one and the next number in the organization's own format is assigned. They are unique per organization; sending one that already exists is a 422 naming the field. Deposits, journal entries, and cheques accept a number on PATCH as well; other types keep their number once created. Two exceptions: cheque_no is required and may repeat (\"EFT\", \"DD\"), and entry_no and transfer_no are only checked by the database, so a duplicate there does not come back as a field error.",
-      "While someone has a record open for editing in the web app, PATCH, DELETE, and actions such as /post on that record return 423 with a Retry-After header. Reads and creates are never refused.",
-      "Amounts are integer cents; dates are YYYY-MM-DD.",
-      "401 — missing, invalid, revoked, or expired API key. A missing key returns the message \"Missing API key\"; an invalid, revoked, or expired key all return \"Invalid API key\", so the response never says which of the three it was.",
-      "403 — the key lacks the required scope.",
-      "404 — the resource was not found in this organization.",
-      "409 — the operation conflicts with the document's lifecycle (editing a posted, non-repostable document; editing a journal entry another document created; editing or voiding a voided one).",
-      "422 — validation failed, the period is locked, the entry is unbalanced, or a document number is already taken. The body carries a message and, for validation, a field-keyed errors object.",
-      "423 — someone is editing the record in the web app right now. Nothing was written; wait the number of seconds in the Retry-After header (the time left on their lease, at most 120 by default), then try again. The message names the kind of record, never who is editing it. Bank reconciliations, stock adjustments, and tax-return payments never return 423, and a wrong-role contact (PATCH /vendors/{id} on a customer) still answers 404.",
-      "429 — rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. The 429 itself carries no Retry-After or X-RateLimit-* headers, so wait up to a minute before trying again. Requests that get through carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.",
-      "500 — an internal error. The body is still a {\"message\": \"...\"} envelope so the same parser handles it.",
-      "Treat API keys like passwords — never check them into source control.",
-      "Generate a separate, narrowly-scoped key per integration, with an expiry, so you can revoke one without breaking the others.",
-      "Handle 422 by surfacing the message to the operator; do not auto-retry.",
-      "Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.",
-      "Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.",
-      "Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server's figures already account for credits and reconciled balances.",
-      "POST /invoices/{invoice}/refund — pays back a customer’s overpayment — the unapplied credit on one of their payments — as a negative receipt from a bank or Undeposited Funds account. It takes refunded_receipt_id, refund_date, amount_cents (no more than the payment’s unapplied_cents), and deposit_to_account_id.",
-      "unapplied_cents — a receipt’s unapplied credit now also nets out what has been refunded from it, and a new refunded_cents shows that amount. A refund receipt carries refunded_receipt_id and from_invoice_id, and so does a refund cheque.",
-      "Negative deposit lines — an account line on a deposit may have a negative amount_cents; only 0 is refused.",
-      "Tax return adjustments — a tax return takes adjustments (kind, account_id, amount_cents, memo) and excluded_journal_line_ids; leave either out on an update to keep what is saved. Returns report other_adjustments_cents, adjustment_journal_entry_id, and the reconciliation against the tax payable account.",
-      "POST /tax-returns/{taxReturn}/file — answers 422 when the return does not agree with the tax payable account, unless accepted_difference_cents names the current difference. Filing posts the adjustments coded to other accounts, and voiding the return reverses that entry.",
-      "OpenAPI 1.2.0 — the spec documents all of the above.",
-      "423 Locked — PATCH, DELETE, and every POST /{resource}/{id}/{action} return 423 with Retry-After while a member has that record open in the web app. Never for GET or for creates; never for bank-reconciliations, stock-adjustments, or tax-return-payments, which take no edit lock; and a wrong-role contact still answers 404. Nothing is written on a 423, so the same request can be sent again unchanged.",
-      "Negative invoice lines — unit_price_cents may be negative on an invoice line to record a discount as its own line. The invoice must still net above zero, or the request fails with 422 (\"Use a credit memo for a net credit\"). Credit memos and sales orders keep unit_price_cents at zero or above.",
-      "balance_cents / unapplied_cents — an invoice now returns balance_cents (total less receipts applied less anything reconciled away by a journal entry) and a receipt returns unapplied_cents (the customer's credit on that receipt). To apply that credit later, re-save the receipt with its full header and the complete applications list — the list is replaced wholesale.",
-      "sales_rep_id — accepted on invoice and credit-memo create and update, and echoed in the response. The contact must be an employee in your organization; its id is the read-only Contact ID (API) on the employee dialog — see Employees .",
-      "Cheques repost — PATCH /cheques/{id} now reposts a posted cheque in place instead of returning 409; only a voided cheque is frozen.",
-      "payee_address — cheques accept and return a payee address block (line1, line2, city, region, postal_code, and a two-letter country). Omit it and the payee contact's billing address is used. Either way it is snapshotted onto the cheque, so editing the contact later never changes a cheque already written.",
-      "No tax on receivable or payable cheque lines — a cheque line coded to Accounts Receivable or Accounts Payable names the customer or vendor it settles in lines.*.contact_id. The API insists on it only when you create a cheque that posts or PATCH one already posted; POST /cheques/{id}/post on a draft does not check, and a line without one falls back to the cheque's payee — so set it before you post. Any tax code on such a line is dropped: it comes back with tax_cents of 0 and the cheque total includes no tax for it. Nothing warns you — read the response back if you rely on the tax.",
-      "Document numbers — the number you send on create is saved and must be unique per organization; a duplicate is a 422 naming the field rather than a server error. PATCH /deposits/{id} accepts a new deposit_no and checks it against every other deposit.",
-      "Cheque numbers may repeat — cheque_no is required but no longer unique, so \"EFT\", \"DD\", or \"e-transfer\" can be reused on every payment made without a physical cheque. The web form only warns; the API accepts it silently.",
-      "Items no longer overwrite API lines — when someone tags a line you created with a catalog item in the web app, the line keeps its own description, unit price, and tax; only the account follows the item.",
-      "OpenAPI 1.1.0 — the spec now documents /transfers, so a generated client covers every resource.",
-      "Open Settings → Security, scroll to API keys, and select Create API key. Name it after the assistant (\"Claude desktop\") so you can revoke it cleanly later, and give it read scopes only — the Q&A server never needs write.",
-      "Copy the key — it is shown only once.",
-      "In your MCP client, add a new server pointing at the URL below and paste the key into the Authorization header as Bearer YOUR_API_KEY.",
-      "In your MCP client, add a server pointing at the URL below, substituting your organization's slug for {company-slug}. The slug is the first segment of the organization's web address — demo for Demo Company Inc.",
-      "Select Authorize. The client opens a browser window on the LineLedger sign-in page.",
-      "Sign in with your normal LineLedger account.",
-      "Approve the consent screen. It is titled Authorize followed by the client's name, says the application will be able to \"Use available MCP functionality\", and shows the email you are signed in as — select Authorize, or Cancel to back out. It does not list the organization or the tools; the organization comes from the slug in the URL, and every tool call is still checked against your membership.",
-      "The assistant calls a propose tool — propose invoice, propose bill, propose expense, or propose journal entry. The server validates the customer or vendor, every line account, and the amounts, computes the exact totals, and stages the draft. It returns a plain-language preview, the line \"Nothing has been written yet. This is a proposal only.\", and a token. Nothing is written to the ledger at this step.",
-      "The assistant shows you the preview and waits for your explicit go-ahead.",
-      "Once you say yes, the assistant calls the confirm-proposal tool with that token. Only this step writes: it replays the staged payload through the very same Save action and poster the web app uses, so the lock-date rule and the audit trail both apply automatically.",
-      "The operator switch — the MCP_WRITE_ENABLED environment variable, set by whoever runs your LineLedger server. It is off by default and fails closed. If you run LineLedger yourself, set MCP_WRITE_ENABLED=true in the server's environment. It is documented with the other environment variables in the README, the operations manual that Self-hosting & upgrades points you to.",
-      "The organization switch — open Settings → Organizations, select your organization, and find the AI assistant writes (MCP) box. Turn on Allow AI assistant writes; it saves as soon as you flip it. The switch applies to this organization only and is also off by default, so an operator flipping the server switch does not silently turn writing on for every organization. Until the operator switch is on, this one is disabled with a note saying so."
+      "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
+      "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID.",
+      "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key.",
+      "Use /mcp/business for questions or /mcp/business-actions for proposal workflows. API-key clients use those URLs. OAuth clients append the company slug and use the canonical HTTPS origin. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity.",
+      "Business Actions needs the server’s MCP write switch and the owner’s company switch. Review the proposed document before explicitly confirming it. Proposals expire after 24 hours."
     ],
     "blocks": [
       {
+        "type": "heading",
+        "text": "REST API"
+      },
+      {
         "type": "paragraph",
-        "text": "The API lets external systems read and write an organization's data without using the web app — useful for connecting an e-commerce platform, a POS, a billing service, or your own scripts. All endpoints are JSON over HTTPS. The same keys also connect an AI assistant over MCP, described further down. If you are not writing code yourself, you can hand this page to whoever is building the integration. Examples use our sample business, Demo Company Inc."
+        "text": "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs."
       },
       {
         "type": "heading",
-        "text": "Create an API key"
+        "text": "Issue or revoke a key"
       },
       {
         "type": "paragraph",
-        "text": "Every request needs a valid API key. Each key belongs to a single organization, can be limited to specific scopes, and can be given an expiry date. Keys live in the API keys section of Settings → Security, just above Authorized applications. Only Owners and Admins can create, edit, rotate, or revoke keys — other members see a notice instead of the Create API key button."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create an API key:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Security. The page asks you to confirm your identity first — a fresh two-factor code, or your password if you have not set up two-factor authentication — then scroll to API keys.",
-          "Select Create API key and give it a Label that says what it is for (for example \"Storefront sync\" or \"Claude desktop\").",
-          "Choose when it Expires: Never, In 30 days, In 90 days, or In 1 year. An expired key is refused exactly like an invalid one, so pick a window that matches how often you are willing to re-issue it.",
-          "Tick the Scopes the integration needs, or leave them all unchecked for full access (see Scopes below).",
-          "Select Create, then copy the key shown on screen and store it securely — it is displayed only once."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Each key in the list shows its prefix and last four characters, a status badge (Active, Expired, or Revoked — an Active key within seven days of its expiry also carries an Expires soon badge), a Full access badge or one badge per scope, when it was created, when it was last used, and when it expires. Every key that has not been revoked has an Edit button, a Rotate button, and a red trash button. Edit changes the label or scopes without changing the key value, so the integration keeps working; it cannot change the expiry. Rotate asks you to confirm, then mints a replacement with the same label and scopes and stops the current value working immediately, so paste the new key in straight away. The replacement never expires, even if the old key had an expiry — to keep an expiry, create a new key with the window you want and revoke the old one instead. The trash button revokes the key for good once you confirm \"Revoke this API key?\". An expired key still shows those buttons, but none of them does anything: it cannot be edited, rotated, or revoked, so create a new one."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/api/api-key.png",
-        "alt": "The API keys section on Settings → Security listing an Active key with scope badges, a key marked Expires soon, and a Revoked key, with Edit, Rotate, and a red trash button on each live row",
-        "caption": "The API keys section on Settings → Security. One key per integration, each with its own scopes and expiry; Edit, Rotate, and the trash (revoke) button sit on every live key."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "The full key is shown once, at creation or rotation. If you lose it you cannot recover it — you rotate or create a new key and revoke the old one. Treat keys like passwords and never commit them to source control."
+        "text": "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID."
       },
       {
         "type": "heading",
-        "text": "Authentication"
+        "text": "Use a key"
       },
       {
         "type": "paragraph",
-        "text": "Pass the key in either header on every request. The key identifies the organization, so there is no organization id in the URL:"
-      },
-      {
-        "type": "code",
-        "text": "Authorization: Bearer YOUR_API_KEY\n# or\nX-Api-Key: YOUR_API_KEY"
+        "text": "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key."
       },
       {
         "type": "heading",
-        "text": "Scopes"
+        "text": "Connect an MCP client"
       },
       {
         "type": "paragraph",
-        "text": "Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. A request whose key lacks the scope returns 403."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/api/api-key-scopes.png",
-        "alt": "The Create API key dialog with a Label, the Expires select, and the Scopes grid with the Sales domain's Refine by resource disclosure expanded to show per-resource read and write checkboxes",
-        "caption": "The Create API key dialog. Leave every scope unchecked for full access, tick a domain to cover everything under it, or open Refine by resource for a key that can only touch, say, invoices."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "Give a storefront sync invoices:write and customers:write rather than sales:write: it can then create customers and invoices but not touch receipts, credit memos, or sales orders, and revoking it never disturbs your other integrations."
+        "text": "Use /mcp/business for questions or /mcp/business-actions for proposal workflows. API-key clients use those URLs. OAuth clients append the company slug and use the canonical HTTPS origin. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity."
       },
       {
         "type": "heading",
-        "text": "Document lifecycle"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "POST creates and posts a document by default; send \"post\": false to create a draft.",
-          "PATCH edits a draft, or reposts a posted document in place where supported (invoices, credit memos, receipts, bills, bill payments, journal entries, deposits, cheques). A voided document is frozen, and so is a journal entry that another document created — an invoice's or a bill's entry, for example: PATCH /journal-entries/{id} on it returns 409, so change the invoice or bill instead.",
-          "Documents without in-place repost (stock adjustments, transfers, tax-return payments) return 409 if edited after posting — void and recreate.",
-          "DELETE hard-deletes a draft, or voids a posted document with a reversing journal entry. Voiding an already-voided document returns 409.",
-          "Document numbers (invoice_no, bill_no, deposit_no, cheque_no, …) are optional on create — omit one and the next number in the organization's own format is assigned. They are unique per organization; sending one that already exists is a 422 naming the field. Deposits, journal entries, and cheques accept a number on PATCH as well; other types keep their number once created. Two exceptions: cheque_no is required and may repeat (\"EFT\", \"DD\"), and entry_no and transfer_no are only checked by the database, so a duplicate there does not come back as a field error.",
-          "While someone has a record open for editing in the web app, PATCH, DELETE, and actions such as /post on that record return 423 with a Retry-After header. Reads and creates are never refused.",
-          "Amounts are integer cents; dates are YYYY-MM-DD."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "One person edits a record at a time",
-        "text": "The 423 is the API side of the app's edit locks: whoever opens a record to edit it in the web app holds a short lease, other members see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
-      },
-      {
-        "type": "heading",
-        "text": "Base URL & spec"
+        "text": "Confirm proposed writes"
       },
       {
         "type": "paragraph",
-        "text": "The full machine-readable OpenAPI spec (version 1.4.4, covering every resource) is available without a key at\n .\n Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it."
-      },
-      {
-        "type": "heading",
-        "text": "Errors"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every error response is a bare JSON envelope with a single message field — and a field-keyed errors object on 422. A 500 looks the same shape, so your client only has to parse one format."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "401 — missing, invalid, revoked, or expired API key. A missing key returns the message \"Missing API key\"; an invalid, revoked, or expired key all return \"Invalid API key\", so the response never says which of the three it was.",
-          "403 — the key lacks the required scope.",
-          "404 — the resource was not found in this organization.",
-          "409 — the operation conflicts with the document's lifecycle (editing a posted, non-repostable document; editing a journal entry another document created; editing or voiding a voided one).",
-          "422 — validation failed, the period is locked, the entry is unbalanced, or a document number is already taken. The body carries a message and, for validation, a field-keyed errors object.",
-          "423 — someone is editing the record in the web app right now. Nothing was written; wait the number of seconds in the Retry-After header (the time left on their lease, at most 120 by default), then try again. The message names the kind of record, never who is editing it. Bank reconciliations, stock adjustments, and tax-return payments never return 423, and a wrong-role contact (PATCH /vendors/{id} on a customer) still answers 404.",
-          "429 — rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. The 429 itself carries no Retry-After or X-RateLimit-* headers, so wait up to a minute before trying again. Requests that get through carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.",
-          "500 — an internal error. The body is still a {\"message\": \"...\"} envelope so the same parser handles it."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The throttle runs before key authentication, so malformed keys are rate-limited too. If you hit 429, back off and retry — do not tighten the loop. All error responses, including 500s, share the same bare {\"message\": \"...\"} envelope (422 adds an errors object), so client code only needs one parser."
-      },
-      {
-        "type": "heading",
-        "text": "Auditing & key lifecycle"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every write made through the API is recorded in the organization's audit log and attributed to the key that made it, not to a user — so automated activity is easy to tell apart from manual work. Creating, editing, rotating, and revoking keys are logged as security events. Removing a member or lowering their role also revokes, on the spot, every API key that person created for the organization — so hand a departing admin's integrations a fresh key minted by someone who stays. The API keys panel is pinned to the organization it opened for, so opening another organization in a new tab from the switcher never re-targets a key you are creating or revoking — the panel's heading tells you which organization it manages."
-      },
-      {
-        "type": "heading",
-        "text": "Best practices"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Treat API keys like passwords — never check them into source control.",
-          "Generate a separate, narrowly-scoped key per integration, with an expiry, so you can revoke one without breaking the others.",
-          "Handle 422 by surfacing the message to the operator; do not auto-retry.",
-          "Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.",
-          "Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.",
-          "Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server's figures already account for credits and reconciled balances."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "What's new in 1.2.0 for integrators"
-      },
-      {
-        "type": "paragraph",
-        "text": "Nothing was removed or renamed, so a 1.1.0 client keeps working. One request can now be refused where it used to succeed — filing a tax return that does not agree with the ledger. What changed:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "POST /invoices/{invoice}/refund — pays back a customer’s overpayment — the unapplied credit on one of their payments — as a negative receipt from a bank or Undeposited Funds account. It takes refunded_receipt_id, refund_date, amount_cents (no more than the payment’s unapplied_cents), and deposit_to_account_id.",
-          "unapplied_cents — a receipt’s unapplied credit now also nets out what has been refunded from it, and a new refunded_cents shows that amount. A refund receipt carries refunded_receipt_id and from_invoice_id, and so does a refund cheque.",
-          "Negative deposit lines — an account line on a deposit may have a negative amount_cents; only 0 is refused.",
-          "Tax return adjustments — a tax return takes adjustments (kind, account_id, amount_cents, memo) and excluded_journal_line_ids; leave either out on an update to keep what is saved. Returns report other_adjustments_cents, adjustment_journal_entry_id, and the reconciliation against the tax payable account.",
-          "POST /tax-returns/{taxReturn}/file — answers 422 when the return does not agree with the tax payable account, unless accepted_difference_cents names the current difference. Filing posts the adjustments coded to other accounts, and voiding the return reverses that entry.",
-          "OpenAPI 1.2.0 — the spec documents all of the above."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "What's new in 1.1.0 for integrators"
-      },
-      {
-        "type": "paragraph",
-        "text": "Nothing was removed or renamed, so a 1.0.0 client keeps working. What changed:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "423 Locked — PATCH, DELETE, and every POST /{resource}/{id}/{action} return 423 with Retry-After while a member has that record open in the web app. Never for GET or for creates; never for bank-reconciliations, stock-adjustments, or tax-return-payments, which take no edit lock; and a wrong-role contact still answers 404. Nothing is written on a 423, so the same request can be sent again unchanged.",
-          "Negative invoice lines — unit_price_cents may be negative on an invoice line to record a discount as its own line. The invoice must still net above zero, or the request fails with 422 (\"Use a credit memo for a net credit\"). Credit memos and sales orders keep unit_price_cents at zero or above.",
-          "balance_cents / unapplied_cents — an invoice now returns balance_cents (total less receipts applied less anything reconciled away by a journal entry) and a receipt returns unapplied_cents (the customer's credit on that receipt). To apply that credit later, re-save the receipt with its full header and the complete applications list — the list is replaced wholesale.",
-          "sales_rep_id — accepted on invoice and credit-memo create and update, and echoed in the response. The contact must be an employee in your organization; its id is the read-only Contact ID (API) on the employee dialog — see Employees .",
-          "Cheques repost — PATCH /cheques/{id} now reposts a posted cheque in place instead of returning 409; only a voided cheque is frozen.",
-          "payee_address — cheques accept and return a payee address block (line1, line2, city, region, postal_code, and a two-letter country). Omit it and the payee contact's billing address is used. Either way it is snapshotted onto the cheque, so editing the contact later never changes a cheque already written.",
-          "No tax on receivable or payable cheque lines — a cheque line coded to Accounts Receivable or Accounts Payable names the customer or vendor it settles in lines.*.contact_id. The API insists on it only when you create a cheque that posts or PATCH one already posted; POST /cheques/{id}/post on a draft does not check, and a line without one falls back to the cheque's payee — so set it before you post. Any tax code on such a line is dropped: it comes back with tax_cents of 0 and the cheque total includes no tax for it. Nothing warns you — read the response back if you rely on the tax.",
-          "Document numbers — the number you send on create is saved and must be unique per organization; a duplicate is a 422 naming the field rather than a server error. PATCH /deposits/{id} accepts a new deposit_no and checks it against every other deposit.",
-          "Cheque numbers may repeat — cheque_no is required but no longer unique, so \"EFT\", \"DD\", or \"e-transfer\" can be reused on every payment made without a physical cheque. The web form only warns; the API accepts it silently.",
-          "Items no longer overwrite API lines — when someone tags a line you created with a catalog item in the web app, the line keeps its own description, unit price, and tax; only the account follows the item.",
-          "OpenAPI 1.1.0 — the spec now documents /transfers, so a generated client covers every resource."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Business Q&A MCP server"
-      },
-      {
-        "type": "paragraph",
-        "text": "The Business Q&A server is a read-only MCP endpoint that lets an AI assistant — Claude, ChatGPT desktop, Cursor, or anything else that speaks Model Context Protocol — query Demo Company Inc.'s books in plain English. The assistant calls one of the tools below, the server runs the same reporting services the web app uses, and the answer comes back with the numbers already crunched. No data is written and no journal entries are created."
-      },
-      {
-        "type": "heading",
-        "text": "Tools"
-      },
-      {
-        "type": "paragraph",
-        "text": "The server exposes twenty read-only tools. Each one runs the same reporting service that powers the matching page in the web app, so the numbers always agree. The assistant picks whichever fits the question, and every figure is already in your home currency. The first column gives each tool's title and, beneath it, the name your MCP client may show when it asks permission to call it."
-      },
-      {
-        "type": "table",
-        "columns": [
-          "Tool",
-          "What it returns",
-          "Notes"
-        ],
-        "rows": [
-          [
-            "Financial summary financial-summary-tool",
-            "Income and expenses for the period, year-to-date net income, cash on hand, and money owed to and by the organization.",
-            "The plain-language \"how are we doing?\" snapshot."
-          ],
-          [
-            "Profit and loss profit-and-loss-tool",
-            "Income and expenses broken down by account, with the net profit or loss for a period.",
-            "Accepts a friendly period (last_quarter) or explicit start/end dates."
-          ],
-          [
-            "Balance Sheet balance-sheet-tool",
-            "Assets, liabilities, and equity as of a date, with the accounting equation.",
-            "As-of date defaults to today."
-          ],
-          [
-            "Statement of Cash Flows cash-flow-tool",
-            "Operating, investing, and financing sections plus the net change in cash for a period.",
-            "Derived from the GL — always reconciles."
-          ],
-          [
-            "Trial balance trial-balance-tool",
-            "Every account with a non-zero balance in its debit or credit column, with totals that tie out.",
-            "Good for spot-checking before period close."
-          ],
-          [
-            "Accounts receivable accounts-receivable-tool",
-            "Customers with an outstanding balance, largest first, and the total owed to you.",
-            "Answers \"who owes me money?\""
-          ],
-          [
-            "Accounts payable accounts-payable-tool",
-            "Vendors the organization still owes, largest first, and the total payable.",
-            "Answers \"who do I owe?\""
-          ],
-          [
-            "Account Balance & Activity account-balance-tool",
-            "Balance and recent ledger activity for a single account by name or code.",
-            "Useful for \"what's in chequing right now?\" questions."
-          ],
-          [
-            "Sales report sales-report-tool",
-            "Sales grouped by customer, by item, or by sales rep, ranked by revenue.",
-            "Mirrors the Sales report in the web app. Grouping by rep covers invoices and credit memos only — sales receipts carry no rep."
-          ],
-          [
-            "Inventory status inventory-status-tool",
-            "On-hand quantity, reorder point, and low-stock flags per tracked item.",
-            "Set low_only to see just the items needing a restock."
-          ],
-          [
-            "Find Contact find-contact-tool",
-            "One customer or vendor with their AR and AP balances and a recent-activity summary.",
-            "Looks up by partial name."
-          ],
-          [
-            "List invoices list-invoices-tool",
-            "Invoices filtered by status, customer, sales rep, or issue-date range, newest first, each showing the rep credited (or \"no rep\").",
-            "Handy for \"what's overdue?\" and \"what did Jane sell this month?\" questions."
-          ],
-          [
-            "Sales Tax Summary sales-tax-tool",
-            "Tax collected, paid, and net owed per agency for a period.",
-            "Lines up with the Sales tax report."
-          ],
-          [
-            "Form 1099 Vendor Totals (US) form1099-tool",
-            "1099-NEC vendor payment totals for a calendar year.",
-            "US organizations only; notes the year’s reporting threshold ($600 before 2026, $2,000 for 2026) and leaves out card payments."
-          ],
-          [
-            "Company profile company-profile-tool",
-            "Organization type, jurisdiction, home currency, fiscal year with the current year's start and end dates, tax numbers, and enabled feature modules.",
-            "Frames reporting periods correctly."
-          ],
-          [
-            "Chart of accounts chart-of-accounts-tool",
-            "Every account with its code, name, subtype, API id, and current balance, grouped by type.",
-            "Finds the account_id the REST API and the propose tools expect — the code is not the id."
-          ],
-          [
-            "Items catalog items-catalog-tool",
-            "Every product and service with its name, SKU, default price, inventory tracking, quantity on hand, and API id.",
-            "Finds item_id — the SKU is not the id."
-          ],
-          [
-            "Tax codes & agencies tax-codes-tool",
-            "Every tax agency and tax code with its rate, what it applies to, whether it is recoverable, its agency, and API id.",
-            "Finds tax_code_id."
-          ],
-          [
-            "Contacts directory contacts-directory-tool",
-            "Every customer and vendor with their display name, roles, email, active status, and API id.",
-            "Finds contact_id; for one contact's balances use Find Contact."
-          ],
-          [
-            "Payment methods payment-methods-tool",
-            "The configured payment methods with each one's name, whether it is a cheque method, active status, and API id.",
-            "Finds payment_method_id for receipts and bill payments."
-          ]
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The last five listings exist so an assistant can look up the numeric API id a REST payload takes as account_id, item_id, tax_code_id, contact_id, or payment_method_id — codes, SKUs, and names can be renamed, ids cannot. Each of those five, plus the company profile, is also published as a resource the assistant can read on its own (six in total; the listings appear as both because some clients only surface tools). The server also offers four guided prompts: month-end close review, AR collections, sales-tax filing prep, and an entity-aware year-end tax-prep checklist."
-      },
-      {
-        "type": "heading",
-        "text": "Connection methods"
-      },
-      {
-        "type": "paragraph",
-        "text": "You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. Either way the assistant sees exactly one organization."
-      },
-      {
-        "type": "paragraph",
-        "text": "To connect with an API key:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Security, scroll to API keys, and select Create API key. Name it after the assistant (\"Claude desktop\") so you can revoke it cleanly later, and give it read scopes only — the Q&A server never needs write.",
-          "Copy the key — it is shown only once.",
-          "In your MCP client, add a new server pointing at the URL below and paste the key into the Authorization header as Bearer YOUR_API_KEY."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "To connect with OAuth:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "In your MCP client, add a server pointing at the URL below, substituting your organization's slug for {company-slug}. The slug is the first segment of the organization's web address — demo for Demo Company Inc.",
-          "Select Authorize. The client opens a browser window on the LineLedger sign-in page.",
-          "Sign in with your normal LineLedger account.",
-          "Approve the consent screen. It is titled Authorize followed by the client's name, says the application will be able to \"Use available MCP functionality\", and shows the email you are signed in as — select Authorize, or Cancel to back out. It does not list the organization or the tools; the organization comes from the slug in the URL, and every tool call is still checked against your membership."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/api/mcp-agentic-consent.png",
-        "alt": "The OAuth consent screen headed Authorize and the client name, stating the application will be able to use available MCP functionality, showing the signed-in email, with Cancel and Authorize buttons",
-        "caption": "The OAuth consent screen, shown here for a client connecting to the write-enabled server — the Q&A server shows the same screen with your client's name. Approve once and the client manages the tokens from then on."
-      },
-      {
-        "type": "paragraph",
-        "text": "OAuth issues a 15-day access token and a 30-day refresh token, so a well-behaved client keeps working for weeks without prompting you to sign in again. The {company-slug} in the URL is resolved after you are authenticated and every call is re-checked against your live membership, so removing someone from the organization cuts off their MCP connections at once; unused tokens also lapse on their own after the windows above. To cut off a connection yourself, open Settings → Security → Authorized applications: each connected app shows when it connected and a Revoke button, and revoking signs it out immediately — it must be reconnected to be used again."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/api/authorized-apps.png",
-        "alt": "The Authorized applications section on Settings → Security listing a connected MCP client with a Full access badge, when it connected, and a Revoke button",
-        "caption": "Authorized applications on Settings → Security. Every OAuth connection you have approved appears here; Revoke signs it out on the spot."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The Business Q&A server is strictly read-only — no tool on it creates, edits, posts, or voids anything. To let an assistant draft documents for you, use the separate write-enabled server described next, or give an integration an API key with the right :write scope and point it at the REST API above."
-      },
-      {
-        "type": "heading",
-        "text": "Agentic writes: let an assistant draft documents"
-      },
-      {
-        "type": "paragraph",
-        "text": "A second, write-enabled MCP server lets an assistant go beyond answering questions and actually draft an invoice, a vendor bill, a paid expense, or a manual journal entry for Demo Company Inc. It is deliberately kept apart from the Q&A server and is off by default. Because an MCP client has no screen on which a human can eyeball a draft before it posts, every change runs through a mandatory two-step propose-then-confirm handshake — the assistant can never write to your books in a single call. It connects the same two ways as the Q&A server:"
-      },
-      {
-        "type": "code",
-        "text": "# or, for the one-click OAuth connector:"
-      },
-      {
-        "type": "heading",
-        "text": "The propose → confirm handshake"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "The assistant calls a propose tool — propose invoice, propose bill, propose expense, or propose journal entry. The server validates the customer or vendor, every line account, and the amounts, computes the exact totals, and stages the draft. It returns a plain-language preview, the line \"Nothing has been written yet. This is a proposal only.\", and a token. Nothing is written to the ledger at this step.",
-          "The assistant shows you the preview and waits for your explicit go-ahead.",
-          "Once you say yes, the assistant calls the confirm-proposal tool with that token. Only this step writes: it replays the staged payload through the very same Save action and poster the web app uses, so the lock-date rule and the audit trail both apply automatically."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Amounts are in dollars here",
-        "text": "Unlike the REST API, the propose tools take amounts in dollars (for example a unit price of 19.99) — the server converts to exact integer cents for you. A proposal posts to the ledger by default; the assistant can pass post=false to stage a draft document instead. Accounts accept the numeric API id, an exact account code, or a name; customers and vendors accept the numeric API id or a display name; a line's tax code takes only the numeric tax_code_id. The Q&A listings above are how the assistant finds them."
-      },
-      {
-        "type": "heading",
-        "text": "Turning it on"
-      },
-      {
-        "type": "paragraph",
-        "text": "Agentic writes are protected by two independent switches, and both must be on. If either is off, every propose and confirm call is politely refused with a message saying which switch is missing."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "The operator switch — the MCP_WRITE_ENABLED environment variable, set by whoever runs your LineLedger server. It is off by default and fails closed. If you run LineLedger yourself, set MCP_WRITE_ENABLED=true in the server's environment. It is documented with the other environment variables in the README, the operations manual that Self-hosting & upgrades points you to.",
-          "The organization switch — open Settings → Organizations, select your organization, and find the AI assistant writes (MCP) box. Turn on Allow AI assistant writes; it saves as soon as you flip it. The switch applies to this organization only and is also off by default, so an operator flipping the server switch does not silently turn writing on for every organization. Until the operator switch is on, this one is disabled with a note saying so."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/api/agentic-writes-switch.png",
-        "alt": "The AI assistant writes (MCP) box on the organization settings page with the Allow AI assistant writes switch turned on",
-        "caption": "The AI assistant writes (MCP) box under Settings → Organizations. The switch is disabled, with an explanation, until the site operator has enabled writes on the server."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "Treat agentic writes as a power tool. Even with both switches on, the assistant must show you each proposal and you must approve it before anything posts — never confirm a draft you have not read. Line items must use ordinary income, expense, asset, or liability accounts; control accounts (Accounts Receivable, Accounts Payable, Undeposited Funds, Retained Earnings) are rejected because the ledger resolves those itself."
-      },
-      {
-        "type": "heading",
-        "text": "The audit trail"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every proposal is recorded as a durable row — who proposed it (the API key or the signed-in staff member), the exact payload, the preview, and its status (pending, confirmed, expired, or rejected). The row never touches the general ledger on its own; only a confirm posts, and the posted journal entry is linked back to the proposal that produced it. Confirming the same token twice is a safe no-op that returns the original result instead of double-posting, and an unconfirmed token expires after 24 hours. If a confirm fails — say the period is locked or the entry will not balance — the whole commit rolls back, nothing is written, and the assistant is told to fix the issue and propose again."
-      },
-      {
-        "type": "heading",
-        "text": "Interactive reference"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every endpoint, request body, and response, generated from the OpenAPI spec."
+        "text": "Business Actions needs the server’s MCP write switch and the owner’s company switch. Review the proposed document before explicitly confirming it. Proposals expire after 24 hours."
       }
     ]
   },
@@ -2205,27 +1701,45 @@ export const docPages: DocPage[] =
     "slug": "creating-a-company",
     "title": "Create an organization",
     "heading": "Create an organization",
-    "subheading": "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed.",
+    "subheading": "After signing in and accepting the legal documents, open /welcome for a first company or choose New company at /companies/new. Juniper Tally starts with US company settings and USD home currency.",
     "paragraphs": [
-      "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed.",
-      "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."
+      "After signing in and accepting the legal documents, open /welcome for a first company or choose New company at /companies/new. Juniper Tally starts with US company settings and USD home currency.",
+      "Enter the company name, state, time zone and fiscal year. Choose the organization type and industry, review enabled modules, select the chart and set sales-tax preferences. Modules can be changed later in Company settings.",
+      "Start fresh or select Import from QuickBooks and choose Opening balances or Full transaction history. With Start fresh, use the Opening balances workspace if you already have closing figures to enter.",
+      "The creator is the owner. Use Company settings to manage the company, invite staff and review branding. A dashboard banner lets authorized staff resume an unfinished QuickBooks import."
     ],
     "blocks": [
       {
         "type": "heading",
-        "text": "Set up a US company"
+        "text": "Start the wizard"
       },
       {
         "type": "paragraph",
-        "text": "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed."
+        "text": "After signing in and accepting the legal documents, open /welcome for a first company or choose New company at /companies/new. Juniper Tally starts with US company settings and USD home currency."
       },
       {
         "type": "heading",
-        "text": "Prepare your books"
+        "text": "Set the company defaults"
       },
       {
         "type": "paragraph",
-        "text": "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."
+        "text": "Enter the company name, state, time zone and fiscal year. Choose the organization type and industry, review enabled modules, select the chart and set sales-tax preferences. Modules can be changed later in Company settings."
+      },
+      {
+        "type": "heading",
+        "text": "Choose how to start the books"
+      },
+      {
+        "type": "paragraph",
+        "text": "Start fresh or select Import from QuickBooks and choose Opening balances or Full transaction history. With Start fresh, use the Opening balances workspace if you already have closing figures to enter."
+      },
+      {
+        "type": "heading",
+        "text": "Continue setup"
+      },
+      {
+        "type": "paragraph",
+        "text": "The creator is the owner. Use Company settings to manage the company, invite staff and review branding. A dashboard banner lets authorized staff resume an unfinished QuickBooks import."
       }
     ]
   },
@@ -2237,31 +1751,18 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "The customer portal is a public, customer-facing page for your organization, separate from the staff app. Your customers use it to see their account statement, open the invoices you email them, view PDFs, and — once you turn on online payments — pay you by card. It lives at a /pay address for your organization and needs no staff account. The portal is deliberately plain: your logo (or your brand name if you have not uploaded one), the signed-in customer’s name, a Sign out button, and nothing else to get lost in. The examples below use our sample business, Demo Company Inc.",
       "Employees have a portal of their own, at a separate /my-pay address, for pay stubs and tax slips. It is covered on the\n Employee portal page; everything below is about customers.",
-      "Sign-in is passwordless. There are no passwords for your customers to manage or for you to reset — they get a one-time link by email each time. Most customers never sign in on purpose: every invoice, payment reminder, and statement you email carries its own one-time link that signs them in and drops them straight onto that document. The portal’s own address is your LineLedger address followed by /pay/ and your organization’s slug — for Demo Company Inc. that is /pay/demo. The app does not print that address on invoices, so add it to your invoice footer or email signature if you want customers to bookmark it.",
-      "To sign in to the portal directly:",
-      "The screen always answers “If an account exists for that address, we just sent a sign-in link” — whether or not the email matched — so nobody can use the form to find out who your customers are. Requests are rate-limited too: after five for the same address, the form asks the customer to wait before trying again. Customer sessions are entirely separate from your staff logins, and a customer you mark inactive can no longer request a sign-in link.",
-      "Three staff-side actions email a customer a one-click portal link. Each link is minted fresh for that send, works once, and expires after 15 minutes — after that, the customer simply signs in from the portal address instead.",
-      "A recurring schedule that posts and emails invoices only emails customers with Email invoices to this customer switched on; a person selecting Send always gets through. Sending invoices, reminders, and statements is covered on the\n Customers page.",
+      "Open the company’s /pay/{company} URL, enter the customer email, and request a code. Enter the code from the email to access the linked company and contact. A generic response avoids confirming whether the address is enrolled.",
+      "A document email can take the customer to the portal. Use the emailed-code sign-in when the page requests authentication. The customer sees only records for their linked contact.",
       "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”",
       "View statement opens the Account statement: every invoice, credit memo, and payment on the customer’s account in date order, with the Opening balance at the top, a running Balance on each row, and the Closing balance at the bottom. It is built by the same engine as the Contact statement your staff run under Reports, so the figures always agree. The on-screen table is trimmed: it shows Date, Type, Doc #, Debit, Credit, and Balance, and leaves out the Rep and Memo columns of the staff report. The range starts on 1 January of the current year and ends today; the customer changes the Start and End dates (a click anywhere in either field opens the calendar) and the table refreshes as they do. Download PDF saves the same date range as a PDF, and Back returns to the dashboard.",
       "Download PDF does not copy the on-screen table. It uses the staff Contact statement’s PDF layout: it adds a Memo column, labels the running column Running, and adds a Period totals row above the Closing balance. Only the Rep column is left out. The memo is each entry’s posting memo. For invoices and receipts that is an automatic line such as “Invoice INV-000003 — Northwind Traders”, but a journal entry you post against the customer shows its memo exactly as you typed it. Write those memos on the assumption that the customer will read them.",
       "You do not have to wait for customers to look. Select Statement… on a customer’s row in the Customers list (or click their Open balance) to open their Customer statement page, choose Open invoices or Account activity, the period and the columns, then select Email… and Send. The email carries the PDF exactly as previewed plus a View statement online button that signs the customer straight into the portal statement above — the live, running-balance view, whichever PDF style you attached. The statement page is described in full on the\n Customers page.",
       "The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, Tax, Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance.",
-      "Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app totals every open invoice on the server (never trusting the browser) and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen.",
-      "A successful card payment posts back in the staff app as a customer receipt — posted automatically, not left as a draft — dated the day it lands, with the memo “Online card payment” and Stripe’s payment identifier as its reference. It debits the “Stripe Clearing” account and credits Accounts Receivable, applied across the customer’s open invoices oldest-due first, and is tagged with the “Card (Stripe)” payment method. Stripe’s processing fee posts as a separate journal entry that debits “Merchant Processing Fees” and credits Stripe Clearing, so the clearing account nets to what Stripe actually pays out to your bank. Payments are matched on Stripe’s identifier, so a webhook retry never double-posts. You will find the receipt under Sales → Receipts (Revenues → Receipts in a non-profit organization) like any other.",
-      "Prefer e-transfer or a bank deposit? Under Settings → Invoices, fill in “How customers can pay” in the Payment instructions section. The text appears under a “How to pay” heading on the pay screen, and on the portal page and the PDF of any invoice that still has a balance — with or without Stripe connected — so customers always know how to reach you. It does not show on the dashboard, so a customer who owes nothing will not see it.",
-      "The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts labelled with your home currency, and Pay now would charge that figure as-is. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.",
+      "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Check the updated invoice and posted receipt after payment completes.",
       "Only the organization’s owner can connect Stripe. Open Settings → Organizations, select Edit organization (the pencil) on your organization, and scroll to the Online payments section — “Connect Stripe so customers can pay invoices by card in the payment portal.” While nothing is linked it reads “Not connected.” The wider settings page is described under\n Online payments (Stripe) on the Settings page.",
       "To connect Stripe:",
       "Connecting also sets up everything the receipts need — a “Stripe Clearing” current-asset account, a “Merchant Processing Fees” expense account, and a “Card (Stripe)” payment method — so card receipts post cleanly with no extra setup. Select Disconnect in the same place to turn online payments back off. It takes effect at once, with no confirmation step: the page reloads with the section reading “Not connected.” again, and receipts already posted are untouched.",
       "Two different things can happen, and only one of them tells you. If you select Disconnect, or you remove LineLedger from your Stripe account on Stripe’s side, the link is simply cleared: the Online payments section goes back to “Not connected.”, the invoice page hides its Pay now button, and a customer who selects Pay now on the dashboard sees “Online payments unavailable — This business isn’t accepting online card payments right now.” No email is sent, so reconnecting is up to you. If instead the link breaks while the app still believes it is connected, the app finds out the moment a customer tries to pay: the section switches to “Stripe connection needs attention — Card payments are paused until you reconnect your Stripe account.” with a Reconnect Stripe button, and the owner receives one email, “Action needed: reconnect Stripe to keep accepting card payments”. Either way, invoices and statements stay fully readable — only card payment pauses until you reconnect.",
-      "The customer opens your portal address and lands on the “View & pay your invoices” screen.",
-      "They enter their Email address and select Send sign-in link.",
-      "If the address matches an active customer record with that email on file, the app sends a “Sign in to Demo Company Inc.” email with a View my invoices button.",
-      "They open the link to sign in. It works once and expires 15 minutes after it was sent.",
-      "Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and you if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal.",
-      "Payment reminders — the automated morning run and the Reminders worklist’s Send now button both email the same View & pay invoice link. The automated run only writes to customers with Send payment reminders switched on.",
-      "Statement… on the Customers list — the email attaches the statement PDF, and its View statement online button lands the customer on their live portal statement.",
       "See every open invoice with its balance, and open any of their invoice PDFs.",
       "View their account statement over a date range and download it as a PDF.",
       "Open an invoice’s own page — line items, totals, payment schedule, and payment instructions — from the link in the email you sent them.",
@@ -2288,27 +1789,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Sign-in is passwordless. There are no passwords for your customers to manage or for you to reset — they get a one-time link by email each time. Most customers never sign in on purpose: every invoice, payment reminder, and statement you email carries its own one-time link that signs them in and drops them straight onto that document. The portal’s own address is your LineLedger address followed by /pay/ and your organization’s slug — for Demo Company Inc. that is /pay/demo. The app does not print that address on invoices, so add it to your invoice footer or email signature if you want customers to bookmark it."
-      },
-      {
-        "type": "paragraph",
-        "text": "To sign in to the portal directly:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "The customer opens your portal address and lands on the “View & pay your invoices” screen.",
-          "They enter their Email address and select Send sign-in link.",
-          "If the address matches an active customer record with that email on file, the app sends a “Sign in to Demo Company Inc.” email with a View my invoices button.",
-          "They open the link to sign in. It works once and expires 15 minutes after it was sent."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "The screen always answers “If an account exists for that address, we just sent a sign-in link” — whether or not the email matched — so nobody can use the form to find out who your customers are. Requests are rate-limited too: after five for the same address, the form asks the customer to wait before trying again. Customer sessions are entirely separate from your staff logins, and a customer you mark inactive can no longer request a sign-in link."
+        "text": "Open the company’s /pay/{company} URL, enter the customer email, and request a code. Enter the code from the email to access the linked company and contact. A generic response avoids confirming whether the address is enrolled."
       },
       {
         "type": "heading",
@@ -2316,20 +1797,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Three staff-side actions email a customer a one-click portal link. Each link is minted fresh for that send, works once, and expires after 15 minutes — after that, the customer simply signs in from the portal address instead."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Send to client on an invoice — the email’s View & pay invoice button opens that invoice in the portal. Everyone on the send receives the identical email, button and PDF included: the To address, anyone in CC or BCC, and you if CC my business email is ticked. The button is one link for the whole send, so whoever opens it first signs in as the customer and uses it up — copy only people you are happy to have in that customer’s portal.",
-          "Payment reminders — the automated morning run and the Reminders worklist’s Send now button both email the same View & pay invoice link. The automated run only writes to customers with Send payment reminders switched on.",
-          "Statement… on the Customers list — the email attaches the statement PDF, and its View statement online button lands the customer on their live portal statement."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "A recurring schedule that posts and emails invoices only emails customers with Email invoices to this customer switched on; a person selecting Send always gets through. Sending invoices, reminders, and statements is covered on the\n Customers page."
+        "text": "A document email can take the customer to the portal. Use the emailed-code sign-in when the page requests authentication. The customer sees only records for their linked contact."
       },
       {
         "type": "heading",
@@ -2397,25 +1865,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app totals every open invoice on the server (never trusting the browser) and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What a card payment does to your books",
-        "text": "A successful card payment posts back in the staff app as a customer receipt — posted automatically, not left as a draft — dated the day it lands, with the memo “Online card payment” and Stripe’s payment identifier as its reference. It debits the “Stripe Clearing” account and credits Accounts Receivable, applied across the customer’s open invoices oldest-due first, and is tagged with the “Card (Stripe)” payment method. Stripe’s processing fee posts as a separate journal entry that debits “Merchant Processing Fees” and credits Stripe Clearing, so the clearing account nets to what Stripe actually pays out to your bank. Payments are matched on Stripe’s identifier, so a webhook retry never double-posts. You will find the receipt under Sales → Receipts (Revenues → Receipts in a non-profit organization) like any other."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "Prefer e-transfer or a bank deposit? Under Settings → Invoices, fill in “How customers can pay” in the Payment instructions section. The text appears under a “How to pay” heading on the pay screen, and on the portal page and the PDF of any invoice that still has a balance — with or without Stripe connected — so customers always know how to reach you. It does not show on the dashboard, so a customer who owes nothing will not see it."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Foreign-currency invoices",
-        "text": "The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts labelled with your home currency, and Pay now would charge that figure as-is. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how."
+        "text": "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Check the updated invoice and posted receipt after payment completes."
       },
       {
         "type": "heading",
@@ -3729,10 +3179,11 @@ export const docPages: DocPage[] =
     "slug": "employee-portal",
     "title": "Employee portal",
     "heading": "Employee portal",
-    "subheading": "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements.",
+    "subheading": "Open the employee portal for your company. Use the emailed code or the company-scoped password if it was enabled for your contact. Portal access is separate from the staff workspace.",
     "paragraphs": [
-      "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements.",
-      "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."
+      "Open the employee portal for your company. Use the emailed code or the company-scoped password if it was enabled for your contact. Portal access is separate from the staff workspace.",
+      "Pay History shows your posted pay statements with period, gross pay, deductions and net pay.",
+      "Use the portal time and time-off pages to review or submit records when those workflows are enabled for the company."
     ],
     "blocks": [
       {
@@ -3741,7 +3192,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements."
+        "text": "Open the employee portal for your company. Use the emailed code or the company-scoped password if it was enabled for your contact. Portal access is separate from the staff workspace."
       },
       {
         "type": "heading",
@@ -3749,7 +3200,15 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."
+        "text": "Pay History shows your posted pay statements with period, gross pay, deductions and net pay."
+      },
+      {
+        "type": "heading",
+        "text": "Time and time off"
+      },
+      {
+        "type": "paragraph",
+        "text": "Use the portal time and time-off pages to review or submit records when those workflows are enabled for the company."
       }
     ]
   },
@@ -7029,9 +6488,7 @@ export const docPages: DocPage[] =
       "There is no menu entry for starting a fresh QuickBooks import on an organization that already exists — the wizard is offered only while you are creating one. If Demo Company Inc. was created with Start fresh, use the Opening balances workspace to carry the balances over. Creating the organization itself is covered in\n Create an organization .",
       "The importer moves your chart of accounts, customers, vendors, items, open invoices and bills, inventory, fixed assets, and account balances. What it deliberately does not reconstruct is the link between a customer payment and the specific invoice it paid — QuickBooks’ exported files do not carry that linkage, so the app keeps the import general-ledger-driven rather than guessing which receipt cleared which invoice.",
       "Balances and journal entries come across faithfully, but payment-to-invoice matching does not. After an import your account totals tie out exactly; individual documents may show as open even where the original was paid. This is intentional — inventing those links from incomplete data would produce wrong history. (The full-history Reconstruct documents option can rebuild invoices and bills and auto-apply payments oldest-first, but that is a best-effort heuristic, not the original linkage.)",
-      "The mode decides how much QuickBooks history you bring across. On the recommended path you choose it in the setup wizard: once you pick Import from QuickBooks, a second question, What do you want to import?, offers Opening balances / trial balance and Full transaction history. The import then opens inside the wizard already set to that mode.",
-      "When you come back to an unfinished run from the dashboard or from Settings, the import opens as its own page. There the same two modes are buttons at the top — Opening balances and Full transaction history — and Demo Company Inc. can switch between them: the step list below rebuilds to match and a toast confirms the change. There is no separate save for the mode.",
-      "You cannot switch modes once any step after Setup has been committed or skipped — the app shows a warning toast and keeps the current mode. The only way out of the mode you are in is Abandon migration at the bottom of the step list on the standalone page, and that ends the run: the app offers no button or menu to start another one afterwards (see Finishing, locking, and abandoning below). Inside the setup wizard that button reads Finish later instead: it parks the run and takes you to the dashboard, where Continue import reopens it as a page.",
+      "In company setup, choose Import from QuickBooks, then select Opening balances to start from a conversion date or Full transaction history to replay the journal from a selected start date. Full history can use Journal CSV or native IIF. Before committing a step, confirm the mode and the dates.",
       "Setup is always the first step, and what it asks depends on the mode. In Opening balances mode it collects the conversion date and the date strategy; in Full transaction history mode it collects an optional history start date and three matching options. Select Save & continue to move on to the Chart of accounts step. A click anywhere in a date field opens the calendar.",
       "To complete Setup in Opening balances mode:",
       "In Full transaction history mode the Setup step looks different: instead of a conversion date it offers a History start date (optional) and three checkboxes — Auto-create accounts found in the file but not in the chart, Link transaction names to customers/vendors (on by default), and Reconstruct documents (invoices, bills, cheques, deposits, receipts) where possible. These shape how the ledger replay later in the run handles unknown accounts, names, and document types; see Options worth knowing below. The history start date matters only if you choose to lock the imported history at the end.",
@@ -7059,8 +6516,6 @@ export const docPages: DocPage[] =
       "Each step commits as you go, so the wizard is not all-or-nothing. If you select Abandon migration in an Opening balances run, the data you already imported stays in the organization; in a Full transaction history run, the replayed transactions and any reconstructed documents are removed. Either way the run is over: the app returns you to the dashboard, the Continue import banner and the Import from QuickBooks item under Settings disappear, and no button or menu starts a new run. To begin again, type the import page’s address into your browser yourself — your organization’s address followed by /import-from-quickbooks, such as …/demo/import-from-quickbooks for Demo Company Inc. — which opens a fresh run; or carry the balances over in the Opening balances workspace instead. Abandon migration is only on the standalone page — inside the setup wizard the button is Finish later, which keeps the run.",
       "Import from QuickBooks — this page. Chosen in the setup wizard when the organization is created. It reads QuickBooks exports (lists, open documents, a trial balance, or the whole journal) and writes them in one guided run, then finalizes it. An Opening balances run always locks the books through its conversion date; a Full transaction history run locks only if you tick the lock box when you finish. Best when you have QuickBooks Desktop exports in hand and want the lists and history loaded for you.",
       "Opening balances — the workspace under Accounting → Opening balances in the sidebar, available to Owners on every organization, however it was started — including one created with Import from QuickBooks. It holds a draft trial balance you type or import, opening balances per customer and vendor, outstanding cheques and deposits in transit, and inventory and fixed-asset imports, across six tabs — Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding cheques, and Deposits in transit. One opening journal entry follows every save, nothing locks until you select Finalize & lock, and Un-finalize reopens it. Best when you are coming from any other system, or want to enter and adjust balances over time rather than in one sitting. See\n Opening balances .",
-      "Opening balances — the default conversion. You set a conversion date and import a trial balance, chart of accounts, and the customer, vendor, and item lists. History before the conversion date is not loaded; one consolidated opening journal entry lifts the books to that day, and finishing locks the organization through that date.",
-      "Full transaction history — replays every historical journal entry from your QuickBooks general ledger, so every past transaction posts in detail. Use it when you want complete reportable history rather than just a starting point. You can upload several ledger files in one go — split exports for large date ranges are merged on import.",
       "Confirm the Conversion date — usually your QuickBooks fiscal year-end. The wizard pre-fills it with your most recent fiscal year-end; change it if you convert on a different day.",
       "Leave “Use original invoice dates when importing open AR invoices” ticked to keep each open invoice on its real date so aging buckets stay accurate. Untick it to date every imported invoice as the conversion day.",
       "Do the same with “Use original bill dates when importing open AP bills” for open bills.",
@@ -7150,37 +6605,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The mode decides how much QuickBooks history you bring across. On the recommended path you choose it in the setup wizard: once you pick Import from QuickBooks, a second question, What do you want to import?, offers Opening balances / trial balance and Full transaction history. The import then opens inside the wizard already set to that mode."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Opening balances — the default conversion. You set a conversion date and import a trial balance, chart of accounts, and the customer, vendor, and item lists. History before the conversion date is not loaded; one consolidated opening journal entry lifts the books to that day, and finishing locks the organization through that date.",
-          "Full transaction history — replays every historical journal entry from your QuickBooks general ledger, so every past transaction posts in detail. Use it when you want complete reportable history rather than just a starting point. You can upload several ledger files in one go — split exports for large date ranges are merged on import."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/migration/setup-wizard-mode.png",
-        "alt": "The setup wizard’s How do you want to start? step with Import from QuickBooks selected and the What do you want to import? choice between Opening balances / trial balance and Full transaction history",
-        "caption": "The mode is chosen in the setup wizard. Pick Import from QuickBooks, then answer What do you want to import? — the import opens inside the wizard already set to that mode."
-      },
-      {
-        "type": "paragraph",
-        "text": "When you come back to an unfinished run from the dashboard or from Settings, the import opens as its own page. There the same two modes are buttons at the top — Opening balances and Full transaction history — and Demo Company Inc. can switch between them: the step list below rebuilds to match and a toast confirms the change. There is no separate save for the mode."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/migration/mode-select.png",
-        "alt": "The Import from QuickBooks page opened from Settings, with the Opening balances and Full transaction history mode buttons above the numbered step list",
-        "caption": "On the standalone Import from QuickBooks page the two mode buttons sit at the top. Whichever you pick rebuilds the numbered step list below."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "You cannot switch modes once any step after Setup has been committed or skipped — the app shows a warning toast and keeps the current mode. The only way out of the mode you are in is Abandon migration at the bottom of the step list on the standalone page, and that ends the run: the app offers no button or menu to start another one afterwards (see Finishing, locking, and abandoning below). Inside the setup wizard that button reads Finish later instead: it parks the run and takes you to the dashboard, where Continue import reopens it as a page."
+        "text": "In company setup, choose Import from QuickBooks, then select Opening balances to start from a conversion date or Full transaction history to replay the journal from a selected start date. Full history can use Journal CSV or native IIF. Before committing a step, confirm the mode and the dates."
       },
       {
         "type": "heading",
@@ -8855,7 +8280,7 @@ export const docPages: DocPage[] =
       "To open a report:",
       "On the Reports hub, select the star on any report card to pin it. Pinned reports gather under a Favorites heading at the top of the hub, and appear as shortcuts in the Reports group in the sidebar — which otherwise stays compact with just All Reports and Budgets. Select the star again to unpin. Pin the three or four statements your team runs every week and you will rarely need to open the hub.",
       "Most reports share the same control bar across the top, so once you learn one you know them all. Not every report shows every control — a report only offers the ones that make sense for it — but they always work the same way:",
-      "The Balance Sheet, Income Statement, and Cash Flow Statement each carry a chart panel that visualizes the same numbers you are reading. It sits at the top of the report, collapsed by default — select Show to open it, Hide to tuck it away. The charts always reflect the period and comparison you have set, and update the moment you change them. Use the tabs to switch between the views for that report, and PNG, PDF, or Print to take the chart with you. A view with nothing to show reads “No data to chart for this period.” The breakdown rings appear as soon as one category has an amount, except the Cash Flow Statement’s Operating drivers ring, which needs at least two operating items to compare — pick a wider date range if a chart looks empty.",
+      "Use the financial statement tables and downloadable report files to review changes across periods. In-report charts and footer notes remain outside this build.",
       "Five reports answer the questions every business owner and accountant asks — the Balance Sheet, Income Statement, and Cash Flow Statement in the Company & Financial group, and the Trial Balance and General Ledger in Accountant & Taxes.",
       "The point-in-time snapshot of what the business owns, owes, and the residual equity. Assets always equal liabilities plus equity — if the report does not balance, something was posted incorrectly to the ledger. Net income for the year so far appears inside equity as “Net income (YTD)”. Set Compare to Prior period or Prior year to see last period-end or last year-end beside today.",
       "Account names on the Balance Sheet, Income Statement, and Cash Flow Statement are links. Select one to open the Transactions report scoped to that account so you can see the exact journal-entry lines behind the figure, and from there open any transaction in place. On the Income Statement and Cash Flow Statement the drill covers the same date range; on the Balance Sheet it runs from the beginning of your books to the As of date, because a balance is the sum of everything ever posted. On the Trial Balance, account names open the General Ledger for that account from the start of the fiscal year to the As of date.",
@@ -8902,7 +8327,7 @@ export const docPages: DocPage[] =
       "Inside a group you can rename or retype the combined lines and organize them into custom sections, and switch on By company to see each member’s figures beside the combined total — on the Cash Flow Statement that includes each member’s net cash per activity and its beginning and ending cash. Combined statements export to CSV, Excel, and PDF. A group is a straight roll-up, not a full consolidation — there are no intercompany eliminations, so balances owed between member organizations are not removed. Every organization in a group must use the same currency. A group is visible to anyone who can open Reports in all of its members, so a colleague with Reports access on every member organization sees the combined reports too (badged Shared); only the person who created it can edit it, and only while they can still open Reports in every member. A deleted organization drops out of every group it was in.",
       "When you have a report set up just the way you like it, select Memorize to save it with its current period, filters, columns, and title. Memorized reports live on the Memorized Reports page — the Memorized button at the top of the Reports hub — so a report you run every month is one click away with the same settings. You can file memorized reports into groups such as “Month-end” or “Board pack”; a group is also what you point an email schedule at, and Download group hands you every report in it as a single ZIP of PDFs. Memorized reports and groups are yours alone — a colleague builds their own.",
       "To memorize a report:",
-      "Any report that can render to PDF — the statements, Trial Balance, Transactions, aging, Cash on Hand, and the lists — has an Email button in its control bar. It sends the report as a PDF attachment exactly as currently filtered: enter up to ten addresses in To (separated by commas), a Subject, an optional Message, tick Also attach as Excel if you want the workbook too, and select Send. The email is queued and the PDF is rendered at delivery, so what the recipient opens matches what was on your screen.",
+      "Use Download for a one-off copy. To send a report on a schedule, save it under Memorized reports and set up the email schedule there.",
       "A memorized report — or a whole group — can be emailed automatically on a schedule, so the month-end pack reaches the board without anyone remembering to send it. Date presets such as Last Month re-resolve at each send, so the same schedule always covers the most recent period. Each report or group holds one schedule; saving a new one replaces it.",
       "To schedule a report email:",
       "A scheduled report or group shows a badge such as “Scheduled · monthly”; select the × beside it to remove the schedule. A schedule ends itself after its End date or Number of sends, and pauses — badged Schedule paused — if the report can no longer be emailed, for example because the feature it reports on was turned off, or because the person who scheduled it was removed from the organization, had their account disabled, or lost access to Reports. Sends go out with the daily scheduled tasks each morning, so on a self-hosted install the scheduler and queue worker must be running — see\n Self-hosting .",
@@ -8921,9 +8346,6 @@ export const docPages: DocPage[] =
       "Sections — on the Balance Sheet, Income Statement, and Cash Flow Statement, define your own named sub-groups with subtotals (covered below).",
       "Print — opens a print-friendly PDF of the report in a new tab, matching the on-screen view.",
       "Download — export the report as CSV, Excel, or PDF from the dropdown.",
-      "Balance Sheet — Assets = Liabilities + Equity (the accounting equation as two stacked bars), Asset composition and Liabilities & equity breakdowns, and a Current vs prior comparison when a comparison column is on.",
-      "Income Statement — a Profit bridge from revenue down to net income, a Summary bar, and Expense breakdown and Income breakdown rings of your biggest categories.",
-      "Cash Flow Statement — a Cash bridge from opening to closing cash, an Activities bar of operating / investing / financing, and an Operating drivers breakdown.",
       "Open Reports, run the Cash Flow Statement, and select Sections in the control bar.",
       "Find the account under Operating Activities, Investing Activities, or Financing Activities — in one of your sections or in the Unassigned list.",
       "In the first dropdown on its row, choose the new activity. The account moves there on the spot (and leaves any custom section it was in, since sections belong to an activity).",
@@ -9055,22 +8477,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Balance Sheet, Income Statement, and Cash Flow Statement each carry a chart panel that visualizes the same numbers you are reading. It sits at the top of the report, collapsed by default — select Show to open it, Hide to tuck it away. The charts always reflect the period and comparison you have set, and update the moment you change them. Use the tabs to switch between the views for that report, and PNG, PDF, or Print to take the chart with you. A view with nothing to show reads “No data to chart for this period.” The breakdown rings appear as soon as one category has an amount, except the Cash Flow Statement’s Operating drivers ring, which needs at least two operating items to compare — pick a wider date range if a chart looks empty."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/reports/chart-panel.png",
-        "alt": "The Income Statement chart panel expanded, showing a profit-bridge chart with tabs for other views and PNG, PDF, and Print buttons",
-        "caption": "The chart panel on the Income Statement. The tabs along the top switch between the views; the buttons export the active chart."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Balance Sheet — Assets = Liabilities + Equity (the accounting equation as two stacked bars), Asset composition and Liabilities & equity breakdowns, and a Current vs prior comparison when a comparison column is on.",
-          "Income Statement — a Profit bridge from revenue down to net income, a Summary bar, and Expense breakdown and Income breakdown rings of your biggest categories.",
-          "Cash Flow Statement — a Cash bridge from opening to closing cash, an Activities bar of operating / investing / financing, and an Operating drivers breakdown."
-        ]
+        "text": "Use the financial statement tables and downloadable report files to review changes across periods. In-report charts and footer notes remain outside this build."
       },
       {
         "type": "heading",
@@ -9577,7 +8984,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Any report that can render to PDF — the statements, Trial Balance, Transactions, aging, Cash on Hand, and the lists — has an Email button in its control bar. It sends the report as a PDF attachment exactly as currently filtered: enter up to ten addresses in To (separated by commas), a Subject, an optional Message, tick Also attach as Excel if you want the workbook too, and select Send. The email is queued and the PDF is rendered at delivery, so what the recipient opens matches what was on your screen."
+        "text": "Use Download for a one-off copy. To send a report on a schedule, save it under Memorized reports and set up the email schedule there."
       },
       {
         "type": "heading",
@@ -10136,438 +9543,63 @@ export const docPages: DocPage[] =
     "slug": "self-hosting",
     "title": "Self-hosting & upgrades",
     "heading": "Self-hosting & upgrades",
-    "subheading": "Know where your data lives, back it up, move to a new release safely, and get back to a known-good copy if you ever need to.",
+    "subheading": "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
     "paragraphs": [
-      "This page is for whoever runs the LineLedger server — the person who installed it with Docker or on a Laravel Forge host and who is on the hook when a release comes out. It stays at the level of what to run and why. Everyone else on the team can skip it: the pages under Settings cover what an organization Owner can do from inside the app.",
-      "There are two supported ways to run LineLedger. With Docker, one prebuilt image runs the web app, the queue worker, and the scheduler as three containers beside a MySQL database, and everything below assumes you are in the folder holding your docker-compose.yml and .env. On Laravel Forge (or any bare-metal Laravel host), the same commands run from the site directory with php artisan in front of them. The queue worker matters in both: organization backups, restores, recurring documents, reminders, and the emails LineLedger sends on an organization’s behalf — invoices, statements, invitations, portal sign-in links — are queued jobs, and without a worker they simply wait. Only the account emails (confirming an email address and resetting a password) and the operator alerts go out straight away — the failed-job and crashed-task alerts sent to OPS_ALERT_EMAIL, and the ledger-integrity, security, and exchange-rate alerts sent to LEDGER_INTEGRITY_ALERT_EMAIL, SECURITY_ALERT_EMAIL, and EXCHANGE_RATE_HEALTH_ALERT_EMAIL — so a failed job or a crashed scheduled task still gets reported. A worker that has simply stopped does not: its jobs wait without ever failing, and nothing sends an alert, so check now and then that the worker is running.",
-      "Everything LineLedger knows is in three places, and a complete backup of an installation means all three:",
-      "On Docker, docker compose down -v deletes every named volume the stack declares in one go — the database (dbdata) and the storage volume, along with Caddy’s certificate store and the Redis and MinIO data if you use those. Nothing under a plain docker compose down or a container restart touches them, but treat -v as “erase the installation”. Backups written to BACKUP_DIR survive it because that is a folder on the host, not a volume.",
-      "LineLedger has two kinds of backup, and they answer different questions. An organization backup is a ZIP an Owner creates from Settings → Backup & Export inside the app. It holds every record scoped to that one organization — chart of accounts, transactions, attachments, settings, and API keys — and it is built by the queue worker, so it shows as Pending, then Running, then Ready, and each Download link works for one hour. Its purpose is portability: an Owner can upload it on any LineLedger server, using Restore from backup on the organization picker or the Restore from a backup option in the new-organization wizard, and get a brand-new organization with themselves as Owner. It is the right tool for moving one organization between servers or handing an accountant an archive.",
-      "An instance backup is what this page is about: a database dump plus the storage volume plus .env, taken outside the app by the operator. It captures every organization at once, every user account, the audit-log triggers, and the site settings, and restoring it puts the whole server back exactly as it was. Organization backups cannot do that — they carry one organization’s records, not user accounts, passkeys, or site settings, and a restore matches users by email and attributes the rest to whoever restores — so keep taking instance backups even if every Owner downloads their own ZIPs. Organization backups land in the storage volume (or on BACKUP_DISK when you use S3), which is one more reason the storage archive belongs in every instance backup. See\n Settings → Backup & export \n for how an Owner creates one, and\n Create an organization \n for restoring one into a new organization.",
-      "A release can carry a database change that cannot be undone, and restoring a backup is the only supported way back. So the routine starts the same way every time: take an instance backup, confirm the files exist and have a sensible size, and only then upgrade.",
-      "backup.sh sits beside docker-compose.yml. Run it with the stack up:",
-      "It writes three timestamped files into ./backups (or BACKUP_DIR, if you set one in .env): a compressed database dump taken with the audit-log triggers included, a tarball of the storage volume, and a copy of .env. The database password never leaves the container — the dump runs inside MySQL — and the files are created readable by you alone. When it finishes it prints the exact restore.sh command that would load that backup, so keep the output. Copy the three files somewhere off the server: a backup beside the database is not a backup of the server.",
-      "From the site directory, dump the database as the MySQL root user — the audit-log triggers carry a definer, and only a privileged user can restore them — then archive storage/ and copy .env:",
-      "The audit log is protected by database triggers that block any edit or deletion of its rows. A dump taken without --triggers restores a ledger whose history can be changed, and nothing warns you: integrity:check does not look for the triggers, and its audit-chain check only reports a problem after a row has actually been altered. Always include them, and always restore as a user allowed to recreate them.",
-      "Every upgrade ends with the same command, php artisan app:upgrade. It is the one thing to run after pulling a release: it applies any pending database migrations, then runs the post-upgrade data steps that release ships (the backfills that bring older rows in line with new behaviour), in order, and stops at the first step that fails. Every step is safe to repeat — a second run finds nothing to migrate and nothing to backfill. Three options are worth knowing:",
-      "To upgrade a Docker installation:",
-      "Pinning matters. The image tag 1.4.4 is one exact release; 1.4 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.",
-      "If you would rather see a dry run first, or keep the container boot short, set MIGRATE_ON_BOOT=false in .env before you bring the stack up. The app container then starts on the existing database without touching it and prints the command to run: docker compose exec app php artisan app:upgrade. Do it straight away — until you do, the site is serving new code against the old database schema.",
-      "To upgrade a Forge installation:",
-      "app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.",
-      "Two housekeeping items are not part of app:upgrade. php artisan storage:check proves each file-storage role (attachments, logos, backups) can be written and read back, which is worth a run after any change to disks or S3 settings. And php artisan proof:generate rebuilds the public /verification page from the current code; nothing runs it for you, so add it to your deploy script or run it after each upgrade if you publish that page.",
-      "A rollback is a restore of the backup you took before the upgrade, onto the previous release’s code. Re-pinning the old version on its own is not enough — that runs old code against a newer database — and you should never use migrate:rollback on a live ledger: its reverse steps drop columns and tables that now hold data, and some changes cannot be reversed at all. Anything entered after the backup was taken is lost either way, so decide quickly.",
-      "To roll back a Docker installation:",
-      "Passing only the database dump restores the database and leaves the storage volume alone, which is the right call when no files changed. restore.sh’s last step is app:upgrade --verify on whatever version you pinned; on a release too old to have that command it reports an error after the restore has already completed, and you run php artisan integrity:check instead.",
-      "To roll back a Forge installation:",
-      "The upgrade notes for each release spell out the exact rollback for that version, including anything that differs from the general recipe above. Read them before you start, not after.",
-      "A backup taken only when you remember to upgrade is not a backup plan. On Docker, the compose file ships an optional sidecar that dumps the database on a schedule:",
-      "It writes lineledger-db- .sql.gz, triggers included, into BACKUP_DIR — by default ./backups, a folder on the host rather than a volume, so docker compose down -v cannot delete it — every BACKUP_INTERVAL_SECONDS (default 86400, once a day) and prunes dumps older than BACKUP_KEEP_DAYS (default 14). All three are set in .env, and backup.sh writes to the same folder, so on-demand and scheduled backups sit together. Two things it does not do: it dumps the database only — attachments and other uploads live in the storage volume, so run backup.sh for those, weekly at least — and it does not copy anything off the machine. Sync ./backups to another host or bucket; the folder holds financial data and a copy of .env, so keep it private.",
-      "If you deploy from a git clone, the default ./backups lands inside the checkout. Both the sidecar and backup.sh drop a .gitignore there so git never lists the dumps, but an out-of-tree location such as BACKUP_DIR=/var/backups/lineledger is the better choice.",
-      "The mysqldump command under Back up before you upgrade asks for the root password, which works at a terminal but not on a schedule: cron and Forge’s Scheduled Jobs have no terminal to type it into, so the job fails. Cron also turns every unescaped percent sign in a crontab line into a line break, which breaks the date in the file name. For a nightly dump, keep the root credentials in a file only you can read, and put the command in a small script. First the credentials file, ~/.lineledger-backup.cnf:",
-      "Then the script, ~/lineledger-backup.sh:",
-      "Once running it by hand leaves a dump in ~/lineledger-backups, schedule the script by its full path — in Forge → Server → Scheduled Jobs as the same user, nightly, or with a crontab line such as 0 3 * * * /home/forge/lineledger-backup.sh. Like the Docker sidecar, it keeps --triggers in every dump and prunes dumps older than 14 days — and, also like the sidecar, it neither archives storage/ (run the tar command above for that, weekly at least) nor copies anything off the server, so sync ~/lineledger-backups to another host or bucket.",
-      "Every backup you cannot restore is a guess. Restore one onto a scratch machine or a second Docker project now and then, run php artisan integrity:check on the result, and you will know the day you need it that the routine works. Set OPS_ALERT_EMAIL in .env to your own inbox, too: the scheduler emails that address within the hour whenever a queued job fails, which is the usual reason an organization backup never reaches Ready.",
-      "A handful of optional .env settings make an installation your own. All of them have safe defaults, and a change takes effect once the configuration is reloaded — recreate the containers on Docker, or redeploy on Forge.",
-      "Languages for people and organizations are set inside the app; see\n Languages .",
-      "The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version as v1.2.0, then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release.",
-      "From the server, docker compose exec app cat VERSION (or cat VERSION in the site directory) prints the same number, and php artisan app:upgrade --dry-run tells you whether the database has caught up with it — “Up to date” under Migrations means it has.",
-      "Two files in the repository travel with every release, and reading both before an upgrade is the whole of the homework:",
-      "Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on.",
-      "The README in the same repository is the installation and operations manual: environment variables, the scheduler, HTTPS and reverse-proxy setup, object storage, and the annual payroll-table refresh that must land before the first January pay run. The in-app documentation you are reading now stays at the user level on purpose.",
-      "The database — every organization, its ledger, contacts, documents, users, and settings. On Docker this is the dbdata volume; on Forge it is the MySQL database you created for the site.",
-      "The storage volume or directory — attachments, logos, in-app organization backups, proof artifacts, the installed payroll slip templates, and the OAuth keys the API uses. On Docker this is the storage volume; on Forge it is the storage/ folder under the site, unless you have pointed the attachment, logo, or backup roles at S3.",
-      "The .env file — your configuration, including APP_KEY and PASSKEYS_USER_HANDLE_SECRET.",
-      "--verify finishes with integrity:check, which proves the ledger still balances, the balance caches match the ledger, and the audit chain is intact. Run it after every upgrade and every restore.",
-      "--dry-run lists the pending migrations and what each backfill would change, without writing anything. Use it to see what a release will do before you let it.",
-      "--company= limits the backfills (and the check) to one organization, by its numeric ID or its slug, when you want to work through a large server one organization at a time.",
-      "Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.",
-      "Run ./backup.sh and confirm the three files landed.",
-      "In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.4.4. The line ships commented out, so uncomment it the first time.",
-      "Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.",
-      "Confirm and prove the books.",
-      "Read the release’s notes and take the backup described above.",
-      "Check, once, that your deploy script (Forge → Site → Deployment) calls php artisan app:upgrade where an older script called migrate --force, and that it still builds the front end with npm ci and npm run build and ends with queue:restart so the worker picks up the new code.",
-      "If the release notes call for it on a large database, put the site into maintenance mode first with php artisan down.",
-      "Select Deploy Now. The deploy script pulls the release, installs dependencies, builds assets, runs app:upgrade, refreshes the caches, and restarts the queue worker.",
-      "From the site directory, run php artisan app:upgrade --verify (and php artisan up if you took the site down).",
-      "Stop the application containers: docker compose stop app queue scheduler. MySQL stays up.",
-      "In .env, set LINELEDGER_VERSION back to the version you were running. If .env itself changed since the backup, copy the saved lineledger-env- file back over it first — APP_KEY must match the dump.",
-      "Run restore.sh with the database dump and the storage archive from the same backup run. It checks both archives are intact, asks you to type “restore” to confirm, drops and recreates the database, loads the dump as root so the audit-log triggers come back, empties and refills the storage volume, and brings the stack back up on the pinned version.",
-      "Prove the books: run integrity:check (or app:upgrade --verify on a release that has it) and fix nothing until it passes.",
-      "Put the site into maintenance mode with php artisan down, and stop the queue worker daemon.",
-      "Deploy the previous release’s code (check out its tag or release branch and run your deploy script without the app:upgrade line, or point the site back at the branch you were on).",
-      "Drop and recreate the database as root, then load the dump; restore the storage archive and, if it changed, the saved .env.",
-      "Clear the caches (php artisan config:cache, route:cache, view:cache), restart the worker, run php artisan integrity:check, then php artisan up.",
-      "BRAND_LOGO replaces the mark on the sign-in, registration, and onboarding screens, and in the sidebar until an organization uploads its own logo. Any address the browser can fetch works: a file under public/, a /storage/… path (which survives a deploy), or a full URL. BRAND_LOGO_DARK is an optional variant for the dark theme. The name beside the logo, in the browser tab, and in outgoing email is APP_NAME.",
-      "BRAND_FOOTER_OWNER is the name in the footer’s copyright line — whoever operates this installation.",
-      "BRAND_SHOW_PROJECT_LINKS=false drops the version link and the AGPL-3.0, Source, and Legal links from the footer, leaving the copyright line and a plain version number. Read the note in config/brand.php first: the Source link is how the app offers its source code to the people using it, which section 13 of the AGPL-3.0 requires of anyone running a modified version as a network service. Hiding the link does not remove that obligation.",
-      "SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.",
-      "APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher shown to signed-out visitors only appears on those hosts, so on your own domain you never need to change them.",
-      "CHANGELOG.md \n — the release notes: what was added, changed, and fixed in each version, newest first. The footer’s version link opens that release’s page on GitHub rather than this file.",
-      "UPGRADING.md \n — the operator’s guide: one section per release listing what you have to do about it. Each section says how to back up first, gives the Docker and Forge steps, explains what the migrations and backfills touch, lists behaviour changes that are on by default, and spells out the rollback for that version.",
-      "Site administration \n — the /admin portal for site admins: users, organizations, support tickets, maintenance mode, and whether registration stays open. The first person to register on the server becomes a site admin automatically, and any site admin can make other users admins (or revoke them) from Users.",
-      "Settings \n — Backup & Export, where an Owner creates a per-organization ZIP.",
-      "Create an organization \n — the Restore from a backup path that turns an organization ZIP into a new organization on this server."
+      "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
+      "Apply migrate up and ops bootstrap, then configure SMTP and provision the first staff site administrator with admin:provision. Keep the native operator Dashboard behind the operator network. Staff sign in with a password and an emailed code.",
+      "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance.",
+      "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image.",
+      "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down.",
+      "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."
     ],
     "blocks": [
       {
-        "type": "paragraph",
-        "text": "This page is for whoever runs the LineLedger server — the person who installed it with Docker or on a Laravel Forge host and who is on the hook when a release comes out. It stays at the level of what to run and why. Everyone else on the team can skip it: the pages under Settings cover what an organization Owner can do from inside the app."
+        "type": "heading",
+        "text": "Run Juniper Tally on PocketBase"
       },
       {
         "type": "paragraph",
-        "text": "There are two supported ways to run LineLedger. With Docker, one prebuilt image runs the web app, the queue worker, and the scheduler as three containers beside a MySQL database, and everything below assumes you are in the folder holding your docker-compose.yml and .env. On Laravel Forge (or any bare-metal Laravel host), the same commands run from the site directory with php artisan in front of them. The queue worker matters in both: organization backups, restores, recurring documents, reminders, and the emails LineLedger sends on an organization’s behalf — invoices, statements, invitations, portal sign-in links — are queued jobs, and without a worker they simply wait. Only the account emails (confirming an email address and resetting a password) and the operator alerts go out straight away — the failed-job and crashed-task alerts sent to OPS_ALERT_EMAIL, and the ledger-integrity, security, and exchange-rate alerts sent to LEDGER_INTEGRITY_ALERT_EMAIL, SECURITY_ALERT_EMAIL, and EXCHANGE_RATE_HEALTH_ALERT_EMAIL — so a failed job or a crashed scheduled task still gets reported. A worker that has simply stopped does not: its jobs wait without ever failing, and nothing sends an alert, so check now and then that the worker is running."
+        "text": "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume."
       },
       {
         "type": "heading",
-        "text": "Where your data lives"
+        "text": "Start with a fresh volume"
       },
       {
         "type": "paragraph",
-        "text": "Everything LineLedger knows is in three places, and a complete backup of an installation means all three:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "The database — every organization, its ledger, contacts, documents, users, and settings. On Docker this is the dbdata volume; on Forge it is the MySQL database you created for the site.",
-          "The storage volume or directory — attachments, logos, in-app organization backups, proof artifacts, the installed payroll slip templates, and the OAuth keys the API uses. On Docker this is the storage volume; on Forge it is the storage/ folder under the site, unless you have pointed the attachment, logo, or backup roles at S3.",
-          "The .env file — your configuration, including APP_KEY and PASSKEYS_USER_HANDLE_SECRET."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "On Docker, docker compose down -v deletes every named volume the stack declares in one go — the database (dbdata) and the storage volume, along with Caddy’s certificate store and the Redis and MinIO data if you use those. Nothing under a plain docker compose down or a container restart touches them, but treat -v as “erase the installation”. Backups written to BACKUP_DIR survive it because that is a folder on the host, not a volume."
+        "text": "Apply migrate up and ops bootstrap, then configure SMTP and provision the first staff site administrator with admin:provision. Keep the native operator Dashboard behind the operator network. Staff sign in with a password and an emailed code."
       },
       {
         "type": "heading",
-        "text": "Organization backups versus instance backups"
+        "text": "Back up the instance and the company"
       },
       {
         "type": "paragraph",
-        "text": "LineLedger has two kinds of backup, and they answer different questions. An organization backup is a ZIP an Owner creates from Settings → Backup & Export inside the app. It holds every record scoped to that one organization — chart of accounts, transactions, attachments, settings, and API keys — and it is built by the queue worker, so it shows as Pending, then Running, then Ready, and each Download link works for one hour. Its purpose is portability: an Owner can upload it on any LineLedger server, using Restore from backup on the organization picker or the Restore from a backup option in the new-organization wizard, and get a brand-new organization with themselves as Owner. It is the right tool for moving one organization between servers or handing an accountant an archive."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/self-hosting/organization-backups.png",
-        "alt": "Settings → Backup & Export with a Create backup button and a list of recent organization backups showing their status, size, and expiry",
-        "caption": "An organization backup from Settings → Backup & Export. It covers one organization and is meant to be restored into a new organization — it is not a copy of the server."
-      },
-      {
-        "type": "paragraph",
-        "text": "An instance backup is what this page is about: a database dump plus the storage volume plus .env, taken outside the app by the operator. It captures every organization at once, every user account, the audit-log triggers, and the site settings, and restoring it puts the whole server back exactly as it was. Organization backups cannot do that — they carry one organization’s records, not user accounts, passkeys, or site settings, and a restore matches users by email and attributes the rest to whoever restores — so keep taking instance backups even if every Owner downloads their own ZIPs. Organization backups land in the storage volume (or on BACKUP_DISK when you use S3), which is one more reason the storage archive belongs in every instance backup. See\n Settings → Backup & export \n for how an Owner creates one, and\n Create an organization \n for restoring one into a new organization."
+        "text": "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance."
       },
       {
         "type": "heading",
-        "text": "Back up before you upgrade"
+        "text": "Rehearse an upgrade"
       },
       {
         "type": "paragraph",
-        "text": "A release can carry a database change that cannot be undone, and restoring a backup is the only supported way back. So the routine starts the same way every time: take an instance backup, confirm the files exist and have a sensible size, and only then upgrade."
+        "text": "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image."
       },
       {
         "type": "heading",
-        "text": "Docker"
+        "text": "Recover an installation"
       },
       {
         "type": "paragraph",
-        "text": "backup.sh sits beside docker-compose.yml. Run it with the stack up:"
-      },
-      {
-        "type": "code",
-        "text": "./backup.sh"
-      },
-      {
-        "type": "paragraph",
-        "text": "It writes three timestamped files into ./backups (or BACKUP_DIR, if you set one in .env): a compressed database dump taken with the audit-log triggers included, a tarball of the storage volume, and a copy of .env. The database password never leaves the container — the dump runs inside MySQL — and the files are created readable by you alone. When it finishes it prints the exact restore.sh command that would load that backup, so keep the output. Copy the three files somewhere off the server: a backup beside the database is not a backup of the server."
+        "text": "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down."
       },
       {
         "type": "heading",
-        "text": "Forge or bare metal"
+        "text": "Deployment instructions"
       },
       {
         "type": "paragraph",
-        "text": "From the site directory, dump the database as the MySQL root user — the audit-log triggers carry a definer, and only a privileged user can restore them — then archive storage/ and copy .env:"
-      },
-      {
-        "type": "code",
-        "text": "mysqldump --single-transaction --triggers --routines -u root -p lineledger \\\n | gzip > ~/lineledger-db-$(date +%Y%m%d).sql.gz\ntar czf ~/lineledger-storage-$(date +%Y%m%d).tar.gz storage/\ncp .env ~/lineledger-env-$(date +%Y%m%d) && chmod 600 ~/lineledger-env-$(date +%Y%m%d)"
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Why --triggers matters",
-        "text": "The audit log is protected by database triggers that block any edit or deletion of its rows. A dump taken without --triggers restores a ledger whose history can be changed, and nothing warns you: integrity:check does not look for the triggers, and its audit-chain check only reports a problem after a row has actually been altered. Always include them, and always restore as a user allowed to recreate them."
-      },
-      {
-        "type": "heading",
-        "text": "Upgrade"
-      },
-      {
-        "type": "paragraph",
-        "text": "Every upgrade ends with the same command, php artisan app:upgrade. It is the one thing to run after pulling a release: it applies any pending database migrations, then runs the post-upgrade data steps that release ships (the backfills that bring older rows in line with new behaviour), in order, and stops at the first step that fails. Every step is safe to repeat — a second run finds nothing to migrate and nothing to backfill. Three options are worth knowing:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "--verify finishes with integrity:check, which proves the ledger still balances, the balance caches match the ledger, and the audit chain is intact. Run it after every upgrade and every restore.",
-          "--dry-run lists the pending migrations and what each backfill would change, without writing anything. Use it to see what a release will do before you let it.",
-          "--company= limits the backfills (and the check) to one organization, by its numeric ID or its slug, when you want to work through a large server one organization at a time."
-        ]
-      },
-      {
-        "type": "heading",
-        "text": "Docker"
-      },
-      {
-        "type": "paragraph",
-        "text": "To upgrade a Docker installation:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.",
-          "Run ./backup.sh and confirm the three files landed.",
-          "In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.4.4. The line ships commented out, so uncomment it the first time.",
-          "Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.",
-          "Confirm and prove the books."
-        ]
-      },
-      {
-        "type": "code",
-        "text": "./backup.sh\n# in .env: LINELEDGER_VERSION=1.4.4\ndocker compose pull && docker compose up -d\ndocker compose logs -f app # wait for \"LineLedger ready (role: app)\"\ndocker compose exec app php artisan app:upgrade --verify"
-      },
-      {
-        "type": "paragraph",
-        "text": "Pinning matters. The image tag 1.4.4 is one exact release; 1.4 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run."
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Run the upgrade step yourself",
-        "text": "If you would rather see a dry run first, or keep the container boot short, set MIGRATE_ON_BOOT=false in .env before you bring the stack up. The app container then starts on the existing database without touching it and prints the command to run: docker compose exec app php artisan app:upgrade. Do it straight away — until you do, the site is serving new code against the old database schema."
-      },
-      {
-        "type": "heading",
-        "text": "Laravel Forge"
-      },
-      {
-        "type": "paragraph",
-        "text": "To upgrade a Forge installation:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Read the release’s notes and take the backup described above.",
-          "Check, once, that your deploy script (Forge → Site → Deployment) calls php artisan app:upgrade where an older script called migrate --force, and that it still builds the front end with npm ci and npm run build and ends with queue:restart so the worker picks up the new code.",
-          "If the release notes call for it on a large database, put the site into maintenance mode first with php artisan down.",
-          "Select Deploy Now. The deploy script pulls the release, installs dependencies, builds assets, runs app:upgrade, refreshes the caches, and restarts the queue worker.",
-          "From the site directory, run php artisan app:upgrade --verify (and php artisan up if you took the site down)."
-        ]
-      },
-      {
-        "type": "code",
-        "text": "php artisan app:upgrade --verify"
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "What a good result looks like",
-        "text": "app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going."
-      },
-      {
-        "type": "paragraph",
-        "text": "Two housekeeping items are not part of app:upgrade. php artisan storage:check proves each file-storage role (attachments, logos, backups) can be written and read back, which is worth a run after any change to disks or S3 settings. And php artisan proof:generate rebuilds the public /verification page from the current code; nothing runs it for you, so add it to your deploy script or run it after each upgrade if you publish that page."
-      },
-      {
-        "type": "heading",
-        "text": "Roll back"
-      },
-      {
-        "type": "paragraph",
-        "text": "A rollback is a restore of the backup you took before the upgrade, onto the previous release’s code. Re-pinning the old version on its own is not enough — that runs old code against a newer database — and you should never use migrate:rollback on a live ledger: its reverse steps drop columns and tables that now hold data, and some changes cannot be reversed at all. Anything entered after the backup was taken is lost either way, so decide quickly."
-      },
-      {
-        "type": "paragraph",
-        "text": "To roll back a Docker installation:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Stop the application containers: docker compose stop app queue scheduler. MySQL stays up.",
-          "In .env, set LINELEDGER_VERSION back to the version you were running. If .env itself changed since the backup, copy the saved lineledger-env- file back over it first — APP_KEY must match the dump.",
-          "Run restore.sh with the database dump and the storage archive from the same backup run. It checks both archives are intact, asks you to type “restore” to confirm, drops and recreates the database, loads the dump as root so the audit-log triggers come back, empties and refills the storage volume, and brings the stack back up on the pinned version.",
-          "Prove the books: run integrity:check (or app:upgrade --verify on a release that has it) and fix nothing until it passes."
-        ]
-      },
-      {
-        "type": "code",
-        "text": "docker compose stop app queue scheduler\n# in .env: LINELEDGER_VERSION=1.1.0\n./restore.sh backups/lineledger-db-<ts>.sql.gz backups/lineledger-storage-<ts>.tar.gz"
-      },
-      {
-        "type": "paragraph",
-        "text": "Passing only the database dump restores the database and leaves the storage volume alone, which is the right call when no files changed. restore.sh’s last step is app:upgrade --verify on whatever version you pinned; on a release too old to have that command it reports an error after the restore has already completed, and you run php artisan integrity:check instead."
-      },
-      {
-        "type": "paragraph",
-        "text": "To roll back a Forge installation:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Put the site into maintenance mode with php artisan down, and stop the queue worker daemon.",
-          "Deploy the previous release’s code (check out its tag or release branch and run your deploy script without the app:upgrade line, or point the site back at the branch you were on).",
-          "Drop and recreate the database as root, then load the dump; restore the storage archive and, if it changed, the saved .env.",
-          "Clear the caches (php artisan config:cache, route:cache, view:cache), restart the worker, run php artisan integrity:check, then php artisan up."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "tip",
-        "heading": "Tip",
-        "text": "The upgrade notes for each release spell out the exact rollback for that version, including anything that differs from the general recipe above. Read them before you start, not after."
-      },
-      {
-        "type": "heading",
-        "text": "Keep nightly backups"
-      },
-      {
-        "type": "paragraph",
-        "text": "A backup taken only when you remember to upgrade is not a backup plan. On Docker, the compose file ships an optional sidecar that dumps the database on a schedule:"
-      },
-      {
-        "type": "code",
-        "text": "docker compose --profile backup up -d"
-      },
-      {
-        "type": "paragraph",
-        "text": "It writes lineledger-db- .sql.gz, triggers included, into BACKUP_DIR — by default ./backups, a folder on the host rather than a volume, so docker compose down -v cannot delete it — every BACKUP_INTERVAL_SECONDS (default 86400, once a day) and prunes dumps older than BACKUP_KEEP_DAYS (default 14). All three are set in .env, and backup.sh writes to the same folder, so on-demand and scheduled backups sit together. Two things it does not do: it dumps the database only — attachments and other uploads live in the storage volume, so run backup.sh for those, weekly at least — and it does not copy anything off the machine. Sync ./backups to another host or bucket; the folder holds financial data and a copy of .env, so keep it private."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Note",
-        "text": "If you deploy from a git clone, the default ./backups lands inside the checkout. Both the sidecar and backup.sh drop a .gitignore there so git never lists the dumps, but an out-of-tree location such as BACKUP_DIR=/var/backups/lineledger is the better choice."
-      },
-      {
-        "type": "heading",
-        "text": "Scheduled dumps on Forge or bare metal"
-      },
-      {
-        "type": "paragraph",
-        "text": "The mysqldump command under Back up before you upgrade asks for the root password, which works at a terminal but not on a schedule: cron and Forge’s Scheduled Jobs have no terminal to type it into, so the job fails. Cron also turns every unescaped percent sign in a crontab line into a line break, which breaks the date in the file name. For a nightly dump, keep the root credentials in a file only you can read, and put the command in a small script. First the credentials file, ~/.lineledger-backup.cnf:"
-      },
-      {
-        "type": "code",
-        "text": "[client]\nuser=root\npassword=your-mysql-root-password"
-      },
-      {
-        "type": "paragraph",
-        "text": "Then the script, ~/lineledger-backup.sh:"
-      },
-      {
-        "type": "code",
-        "text": "#!/usr/bin/env bash\nset -euo pipefail\numask 077\nmkdir -p \"$HOME/lineledger-backups\"\nout=\"$HOME/lineledger-backups/lineledger-db-$(date +%Y%m%d-%H%M%S).sql.gz\"\nmysqldump --defaults-extra-file=\"$HOME/.lineledger-backup.cnf\" \\\n --single-transaction --triggers --routines lineledger | gzip > \"$out.part\"\nmv \"$out.part\" \"$out\"\nfind \"$HOME/lineledger-backups\" -name 'lineledger-db-*.sql.gz' -mtime +14 -delete"
-      },
-      {
-        "type": "code",
-        "text": "chmod 600 ~/.lineledger-backup.cnf\nchmod 700 ~/lineledger-backup.sh\n~/lineledger-backup.sh && ls -l ~/lineledger-backups"
-      },
-      {
-        "type": "paragraph",
-        "text": "Once running it by hand leaves a dump in ~/lineledger-backups, schedule the script by its full path — in Forge → Server → Scheduled Jobs as the same user, nightly, or with a crontab line such as 0 3 * * * /home/forge/lineledger-backup.sh. Like the Docker sidecar, it keeps --triggers in every dump and prunes dumps older than 14 days — and, also like the sidecar, it neither archives storage/ (run the tar command above for that, weekly at least) nor copies anything off the server, so sync ~/lineledger-backups to another host or bucket."
-      },
-      {
-        "type": "paragraph",
-        "text": "Every backup you cannot restore is a guess. Restore one onto a scratch machine or a second Docker project now and then, run php artisan integrity:check on the result, and you will know the day you need it that the routine works. Set OPS_ALERT_EMAIL in .env to your own inbox, too: the scheduler emails that address within the hour whenever a queued job fails, which is the usual reason an organization backup never reaches Ready."
-      },
-      {
-        "type": "heading",
-        "text": "Branding, region, and language"
-      },
-      {
-        "type": "paragraph",
-        "text": "A handful of optional .env settings make an installation your own. All of them have safe defaults, and a change takes effect once the configuration is reloaded — recreate the containers on Docker, or redeploy on Forge."
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "BRAND_LOGO replaces the mark on the sign-in, registration, and onboarding screens, and in the sidebar until an organization uploads its own logo. Any address the browser can fetch works: a file under public/, a /storage/… path (which survives a deploy), or a full URL. BRAND_LOGO_DARK is an optional variant for the dark theme. The name beside the logo, in the browser tab, and in outgoing email is APP_NAME.",
-          "BRAND_FOOTER_OWNER is the name in the footer’s copyright line — whoever operates this installation.",
-          "BRAND_SHOW_PROJECT_LINKS=false drops the version link and the AGPL-3.0, Source, and Legal links from the footer, leaving the copyright line and a plain version number. Read the note in config/brand.php first: the Source link is how the app offers its source code to the people using it, which section 13 of the AGPL-3.0 requires of anyone running a modified version as a network service. Hiding the link does not remove that obligation.",
-          "SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.",
-          "APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher shown to signed-out visitors only appears on those hosts, so on your own domain you never need to change them."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Languages for people and organizations are set inside the app; see\n Languages ."
-      },
-      {
-        "type": "heading",
-        "text": "Which version am I running"
-      },
-      {
-        "type": "paragraph",
-        "text": "The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version as v1.2.0, then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/self-hosting/footer-version.png",
-        "alt": "The footer at the bottom of the dashboard showing the copyright line, the version link, and the AGPL-3.0, Source, and Legal links",
-        "caption": "The footer at the bottom of the dashboard. The version number links to that release’s page on GitHub."
-      },
-      {
-        "type": "paragraph",
-        "text": "From the server, docker compose exec app cat VERSION (or cat VERSION in the site directory) prints the same number, and php artisan app:upgrade --dry-run tells you whether the database has caught up with it — “Up to date” under Migrations means it has."
-      },
-      {
-        "type": "heading",
-        "text": "Where to read what changed"
-      },
-      {
-        "type": "paragraph",
-        "text": "Two files in the repository travel with every release, and reading both before an upgrade is the whole of the homework:"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "CHANGELOG.md \n — the release notes: what was added, changed, and fixed in each version, newest first. The footer’s version link opens that release’s page on GitHub rather than this file.",
-          "UPGRADING.md \n — the operator’s guide: one section per release listing what you have to do about it. Each section says how to back up first, gives the Docker and Forge steps, explains what the migrations and backfills touch, lists behaviour changes that are on by default, and spells out the rollback for that version."
-        ]
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "One release at a time",
-        "text": "Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on."
-      },
-      {
-        "type": "paragraph",
-        "text": "The README in the same repository is the installation and operations manual: environment variables, the scheduler, HTTPS and reverse-proxy setup, object storage, and the annual payroll-table refresh that must land before the first January pay run. The in-app documentation you are reading now stays at the user level on purpose."
-      },
-      {
-        "type": "heading",
-        "text": "Related pages"
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Site administration \n — the /admin portal for site admins: users, organizations, support tickets, maintenance mode, and whether registration stays open. The first person to register on the server becomes a site admin automatically, and any site admin can make other users admins (or revoke them) from Users.",
-          "Settings \n — Backup & Export, where an Owner creates a per-organization ZIP.",
-          "Create an organization \n — the Restore from a backup path that turns an organization ZIP into a new organization on this server."
-        ]
+        "text": "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."
       }
     ]
   },
@@ -10581,15 +9613,12 @@ export const docPages: DocPage[] =
       "The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a Company group for the organization you are working in (Invoices, Tax & filing, Payroll, Currencies, Inventory, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:\n Reports , Tax returns , Payroll , and Lists .",
       "Your profile holds the Name and Email used to sign in and to deliver account notifications. It is account-level — the same no matter which organization you are working in. If you change your email, the page shows “Your email address is unverified” with a link to re-send the verification email until you confirm the new address.",
       "To update your profile:",
-      "Settings → Security gathers everything about how you sign in: Update password, Two-factor authentication, Passkeys, and Browser sessions, followed by the API keys panel for the organization you are working in and the Authorized applications panel for your whole account (see API keys below). Two-factor authentication is TOTP-based — you pair an authenticator app and enter a rotating code at sign-in. Passkeys let you sign in without a password using your device’s fingerprint, face, or PIN.",
-      "Opening Settings → Security or an organization’s edit page is a sensitive step, so the app first checks it is really you. If two-factor authentication is on, you land on a Confirm your identity screen and enter a fresh code from your authenticator app — or select “confirm using a recovery code” — and the confirmation lasts 15 minutes. A passkey does not satisfy this check, and neither does a device you asked the app to remember at sign-in. If you do not use two-factor, the app asks for your password instead.",
-      "To turn on two-factor authentication:",
-      "Once 2FA is on, the Security page lets you view, hide, or regenerate your recovery codes at any time, and Disable 2FA if you no longer want it. At sign-in, the two-factor step offers “Remember this device for 60 days”; devices you remember appear under Trusted devices with their IP address, when they were added or last used, and when the trust expires. They skip the two-factor prompt at login only — they never bypass the identity check above. Select Forget all trusted devices to make every device ask for a code at its next sign-in.",
-      "Keep your recovery codes somewhere outside the app; without them and without your authenticator you can be locked out. Never remember a shared or public computer.",
-      "Under Passkeys, add a passkey to sign in with your device’s fingerprint, face, or PIN; each one lists its authenticator and when it was added and last used, and can be removed. Under Update password, enter your Current password, a New password, and Confirm password, then select Save. Browser sessions lists every device where you are signed in, with its IP address and when it was last active; the one you are using is badged This device. Select Sign out next to any session you do not recognise, or Sign out other sessions to end all of them at once — that one asks for your password.",
+      "Use Settings → Security to change your password, review devices and revoke sessions. Opening it can require a fresh emailed code.",
+      "Sensitive company and security screens can ask for an emailed code. Actions such as key issuance and OAuth consent can instead require recent password confirmation; the emailed code does not replace that password check.",
+      "Staff sign in with a password followed by an emailed code. Keep the mailbox available for both sign-in and account recovery.",
+      "Update your password or revoke signed-in devices from Security. Passkeys are planned for after the PocketBase migration.",
       "Owners and Admins can make two-factor authentication mandatory for an organization. On its edit page, turn on “Require two-factor authentication for owners & admins” and save. Every Owner and Admin is then prompted to set up 2FA before they can use that organization; lower-privilege roles such as Accountant and Custom members are unaffected.",
-      "Settings → Organizations lists every organization you belong to, and a New organization button that asks for an Organization name, Country, province or state, Base currency, and Timezone. Each organization keeps its own books, contacts, and reports; organizations never share data. The button at the end of each row opens the edit page: Edit organization for Owners and Admins, View organization (read-only) for everyone else. See\n Creating a company \n for the full setup wizard and for restoring an organization from a backup.",
-      "The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.",
+      "Open Organizations to view your active memberships. New company opens the US setup wizard. The person creating a company becomes its owner.",
       "The organization switcher at the top of the sidebar lists your organizations under an Organizations heading, with a check mark on the current one. Choosing another opens it in a new browser tab — the tab you were in stays on the organization you were in — so you can keep two sets of books open side by side. The same menu ends with New organization.",
       "At the bottom of the edit page, Owners see a Delete company section. Select Delete company and type the organization’s name to confirm. It disappears for every member at once, but it is not erased on the spot — a site administrator can still restore it or purge it permanently (see\n Site administration ). An organization badged Personal on the Organizations list cannot be deleted.",
       "Invite teammates to an organization and control what each can reach. Beyond the role, every member has section access: an Owner or Admin sees everything, an Accountant sees the books, and a Custom member is granted only the specific areas you choose — Customers, Vendors, Banking, Reports, and so on. People only see the sidebar sections they have access to, and the app blocks the rest even by direct link.",
@@ -10623,36 +9652,23 @@ export const docPages: DocPage[] =
       "Just below, “Read receipts automatically” turns on optional AI reading of each forwarded or uploaded document: LineLedger extracts the vendor, total, and date so the draft bill is pre-filled and you only have to review it. This is off by default and opt-in — until you switch it on, documents go straight to manual review and nothing is ever sent to an AI service. Switch it on and select Save to enable it.",
       "The forwarding address only appears once your operator has configured an inbound mail domain on the server. Until then, switching on Accept documents by email shows a “not configured” notice instead of an address. Automatic reading also depends on the operator enabling the AI layer, so both you and the operator must opt in before any document is read. See\n Self-hosting .",
       "Settings → Currencies is where you enable the foreign currencies you trade in, manage exchange rates, and run period-end revaluations. The Home currency block at the top shows the currency your books are kept in — the Base currency chosen when the organization was created — with the note that it is fixed and cannot be changed. Every amount already in your ledger is recorded in that currency. The organization edit page still shows it in an editable Currency field, but editing it there converts nothing: your posted amounts would simply carry the wrong currency label, so leave it as it is. See\n Multi-currency \n for how foreign transactions are recorded.",
-      "Owners can create a full backup of an organization from Settings → Backup & Export. The backup is built as a queued job, so it is not instant — the page refreshes itself every few seconds while one is in progress. Each backup holds every record scoped to the organization: chart of accounts, transactions, attachments, settings, and API keys — so treat the ZIP as sensitive. The page lists the organization’s 10 most recent backups.",
-      "A backup is kept for 7 days after it is built; the row shows when it expires. After that the Download button disappears, and a daily clean-up deletes the ZIP and marks the backup Expired — the row stays as a record that the backup was made. Download it well before then if you want to keep it. The Download link itself is created fresh each time the page loads and works for one hour; if you left the page open longer, reload it to get a new link.",
-      "To create a backup:",
-      "A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members are matched by email address where they already have an account on the server, and anything recorded by someone who is not matched is attributed to you.",
-      "API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations.",
-      "Inbox email comes back switched off, so mail sent to the original organization’s forwarding address never reaches the restored one; turn on Accept documents by email in Settings → Inbox email for a new address. Invitations that were never accepted come back expired, as do proposals from an AI assistant still waiting to be confirmed, so invite those people or ask the assistant again. The restored organization is not connected to Stripe, and card payments taken through Stripe keep the Stripe payment id in their reference.",
-      "To restore a backup into a new organization:",
-      "See\n Creating a company \n for the new-organization wizard.",
-      "A backup from this page covers one organization and can only be restored as a new organization. It does not protect the server itself — the database with every organization and user, the storage volume, and the .env configuration. If you run your own LineLedger server, set up instance backups as well; see\n Self-hosting → Organization backups versus instance backups .",
-      "Owners can connect a Stripe account so customers pay invoices by card through the customer portal. The Online payments section of the edit page shows Not connected with a Connect Stripe button, or Stripe connected with the account id and a Disconnect button; once connected, the accounts and payment method Stripe needs are created for you. If Stripe reports a problem, the section says the connection needs attention, card payments pause, and a Reconnect Stripe button appears. See\n Customer portal \n for how payments flow into your books.",
+      "A company owner can create a signed backup ZIP under Settings → Backup & Export. Finish the security confirmation if prompted, wait for Ready, and download the ZIP before the seven-day expiry.",
+      "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup.",
+      "An owner can connect Stripe from Online payments in Company settings. A connected company can accept supported USD payments through Stripe-hosted Checkout in the customer portal.",
       "Under Settings → Sidebar you can tailor the sidebar to the work you actually do. Each group — Sales (called Revenues for a non-profit organization), Purchases, Banking, Accounting, Reports, and so on — and every individual link inside it has its own switch. Turning off a whole section hides it and all its links, even if individual links are still on. A Reset to defaults button brings everything back. Links that only some members can reach, such as the Owner-only Opening balances entry under Accounting, are listed only for those members.",
       "Your choices are saved per person and per organization: they only change what you see, never what your teammates see, and you can keep different layouts in different organizations. In the sidebar itself you can collapse or expand each group as you work, and the Reports group keeps a Favorites quick-list of the reports you star.",
       "To customize your sidebar:",
       "Settings → Appearance holds three personal preferences. Calculator mode and Escape goes back are saved on your account, so they follow you into every organization and onto every device you sign in from. The theme is different: it is remembered by the browser you pick it in, so a new browser or another computer starts on Light until you choose again there.",
       "Settings → Legal lists the legal documents your operator has published — typically the Terms of Service, Privacy Policy, Data Processing Addendum, Security, and Sub-processors pages — each opening in a new tab. The ones you must agree to, such as the Terms of Service and Privacy Policy, show “You agreed on” with the date; the others are there for reference only.",
       "You never have to come here to accept anything. Whenever a document that needs your agreement is new to you, or has been updated since you agreed, the next page you open is replaced by a Review our terms screen — Our terms have been updated if you had agreed to an earlier version — listing each document with a Read link. Tick “I have read and agree to the documents above.” and select Accept and continue to go on into the app, or select Log out. Until you accept, no other page opens, including this one; afterwards, Settings → Legal shows the new date.",
-      "API keys grant programs and integrations access to your organization’s data through the /api/v1 REST API. Owners and Admins manage them in the API keys panel near the bottom of Settings → Security, for the organization you are working in. Select Create API key, give it a Label, choose when it Expires (Never, In 30 days, In 90 days, or In 1 year), and tick Scopes — leave all unchecked for full access, or grant read or write per domain and refine by resource for a narrower key. The key is shown once, at creation; copy it then, because you cannot retrieve it later. Each row shows whether the key is Active, Expires soon, Expired, or Revoked, plus when it was last used, with Edit (label and scopes only), Rotate (a new value, the old one stops at once), and Revoke.",
-      "See the\n API documentation \n for the full step-by-step on creating a key and which endpoints accept it.",
-      "Right below API keys, the Authorized applications panel lists every app you have connected to your account over OAuth — for example an AI assistant (MCP) connector. Each shows the scopes it holds (or a Full access badge), when it connected, and how many active sessions it has. Select Revoke to cut it off: its tokens stop working immediately and it must be reconnected to use again.",
+      "An eligible company owner or admin can issue and revoke keys through the staff API. See API & MCP for the staff endpoint and the confirmations it requires.",
+      "Open Profile → Manage authorized apps to review OAuth grants and revoke apps you no longer use.",
       "LineLedger ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the\n API documentation \n covers the setup.",
       "A separate, write-enabled mode lets a connected assistant draft invoices, bills, expenses, and journal entries for an organization. It is deliberately gated twice. The site operator must first turn on writes on the server (MCP_WRITE_ENABLED); then an Owner or Admin opens the organization’s edit page (Settings → Organizations → Edit organization), finds the AI assistant writes (MCP) block, and turns on Allow AI assistant writes — it applies to this organization only and saves immediately. Until the operator has enabled writes, the switch is greyed out with a note that it cannot be turned on yet.",
       "Even with both switches on, the assistant can only propose a document. Nothing is saved until the proposal is confirmed in a second, explicit step — it never writes directly to your ledger. With either switch off, which is the default, the assistant stays strictly read-only. See\n API documentation → MCP \n for the propose-and-confirm flow, and\n Self-hosting \n for the operator switch.",
       "Open Settings → Profile.",
       "Edit your Name or Email.",
       "Select Save.",
-      "Open Settings → Security.",
-      "Select Enable 2FA.",
-      "Scan the QR code with your authenticator app — or, if you cannot scan, enter the setup key shown below the code manually.",
-      "Enter the 6-digit confirmation code from the app to verify the pairing.",
-      "Save the recovery codes somewhere safe — they are your only way back in if you lose your authenticator.",
       "Owner — full access, including company settings and ownership.",
       "Admin — full access to every section, including settings.",
       "Accountant — access to every section except settings.",
@@ -10696,14 +9712,6 @@ export const docPages: DocPage[] =
       "Switch on “Accept documents by email.”",
       "Select Save. Saving creates the organization’s forwarding address, in the form inbox+yourtoken@your-inbound-domain, and the Forwarding address field appears.",
       "Copy the Forwarding address and share it with your team — or add it as a contact so a supplier invoice can be forwarded in one tap.",
-      "Open Settings → Backup & Export.",
-      "Select Create backup. The job is queued and the backup shows as Pending, then Running.",
-      "Wait a moment — the status changes to Ready when the ZIP is built. A backup that could not be built shows Failed with the reason.",
-      "Select Download to save the ZIP to your computer. Use the trash icon to delete a backup you no longer need; the ZIP is removed and its link stops working at once.",
-      "Select Restore from backup on the organization picker, or choose Restore from a backup in the new-organization wizard.",
-      "Drop the backup ZIP onto the upload area, or click to choose it (up to 100 MB), then select Inspect bundle.",
-      "Under Bundle ready to restore, check the Source company, the Records to restore, and the User attribution summary.",
-      "Select Confirm and restore. The page updates as it works and takes you to the new organization’s dashboard when it is done.",
       "Open Settings → Sidebar.",
       "Switch off any groups or links you do not want to see; switch on anything you want back.",
       "Select Save. To start over, select Reset to defaults.",
@@ -10747,7 +9755,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Settings → Security gathers everything about how you sign in: Update password, Two-factor authentication, Passkeys, and Browser sessions, followed by the API keys panel for the organization you are working in and the Authorized applications panel for your whole account (see API keys below). Two-factor authentication is TOTP-based — you pair an authenticator app and enter a rotating code at sign-in. Passkeys let you sign in without a password using your device’s fingerprint, face, or PIN."
+        "text": "Use Settings → Security to change your password, review devices and revoke sessions. Opening it can require a fresh emailed code."
       },
       {
         "type": "heading",
@@ -10755,13 +9763,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Opening Settings → Security or an organization’s edit page is a sensitive step, so the app first checks it is really you. If two-factor authentication is on, you land on a Confirm your identity screen and enter a fresh code from your authenticator app — or select “confirm using a recovery code” — and the confirmation lasts 15 minutes. A passkey does not satisfy this check, and neither does a device you asked the app to remember at sign-in. If you do not use two-factor, the app asks for your password instead."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/security.png",
-        "alt": "The Confirm your identity screen asking for an authentication code, with a link to confirm using a recovery code instead",
-        "caption": "With two-factor on, the Security page and an organization’s edit page open only after a fresh authenticator code. Without two-factor, you confirm with your password."
+        "text": "Sensitive company and security screens can ask for an emailed code. Actions such as key issuance and OAuth consent can instead require recent password confirmation; the emailed code does not replace that password check."
       },
       {
         "type": "heading",
@@ -10769,34 +9771,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "To turn on two-factor authentication:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Security.",
-          "Select Enable 2FA.",
-          "Scan the QR code with your authenticator app — or, if you cannot scan, enter the setup key shown below the code manually.",
-          "Enter the 6-digit confirmation code from the app to verify the pairing.",
-          "Save the recovery codes somewhere safe — they are your only way back in if you lose your authenticator."
-        ]
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/two-factor-setup.png",
-        "alt": "The two-factor setup modal showing a QR code and a copyable manual setup key",
-        "caption": "The two-factor setup modal. Scan the QR code in your authenticator app, or copy the setup key to enter it by hand."
-      },
-      {
-        "type": "paragraph",
-        "text": "Once 2FA is on, the Security page lets you view, hide, or regenerate your recovery codes at any time, and Disable 2FA if you no longer want it. At sign-in, the two-factor step offers “Remember this device for 60 days”; devices you remember appear under Trusted devices with their IP address, when they were added or last used, and when the trust expires. They skip the two-factor prompt at login only — they never bypass the identity check above. Select Forget all trusted devices to make every device ask for a code at its next sign-in."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "Keep your recovery codes somewhere outside the app; without them and without your authenticator you can be locked out. Never remember a shared or public computer."
+        "text": "Staff sign in with a password followed by an emailed code. Keep the mailbox available for both sign-in and account recovery."
       },
       {
         "type": "heading",
@@ -10804,13 +9779,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Under Passkeys, add a passkey to sign in with your device’s fingerprint, face, or PIN; each one lists its authenticator and when it was added and last used, and can be removed. Under Update password, enter your Current password, a New password, and Confirm password, then select Save. Browser sessions lists every device where you are signed in, with its IP address and when it was last active; the one you are using is badged This device. Select Sign out next to any session you do not recognise, or Sign out other sessions to end all of them at once — that one asks for your password."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/trusted-devices-sessions.png",
-        "alt": "The Security page showing the Trusted devices list with Forget all trusted devices, and the Browser sessions list with This device badged and Sign out other sessions",
-        "caption": "Trusted devices and Browser sessions. Forget all trusted devices forces a two-factor code at every device’s next sign-in; Sign out other sessions ends every session but this one."
+        "text": "Update your password or revoke signed-in devices from Security. Passkeys are planned for after the PocketBase migration."
       },
       {
         "type": "heading",
@@ -10826,11 +9795,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Settings → Organizations lists every organization you belong to, and a New organization button that asks for an Organization name, Country, province or state, Base currency, and Timezone. Each organization keeps its own books, contacts, and reports; organizations never share data. The button at the end of each row opens the edit page: Edit organization for Owners and Admins, View organization (read-only) for everyone else. See\n Creating a company \n for the full setup wizard and for restoring an organization from a backup."
-      },
-      {
-        "type": "paragraph",
-        "text": "The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below."
+        "text": "Open Organizations to view your active memberships. New company opens the US setup wizard. The person creating a company becomes its owner."
       },
       {
         "type": "heading",
@@ -11181,31 +10146,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Owners can create a full backup of an organization from Settings → Backup & Export. The backup is built as a queued job, so it is not instant — the page refreshes itself every few seconds while one is in progress. Each backup holds every record scoped to the organization: chart of accounts, transactions, attachments, settings, and API keys — so treat the ZIP as sensitive. The page lists the organization’s 10 most recent backups."
-      },
-      {
-        "type": "paragraph",
-        "text": "A backup is kept for 7 days after it is built; the row shows when it expires. After that the Download button disappears, and a daily clean-up deletes the ZIP and marks the backup Expired — the row stays as a record that the backup was made. Download it well before then if you want to keep it. The Download link itself is created fresh each time the page loads and works for one hour; if you left the page open longer, reload it to get a new link."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/backup-export.png",
-        "alt": "Settings → Backup & Export with a Create backup button and a list of backups showing their status badge, size, expiry, and Download and delete controls",
-        "caption": "Settings → Backup & Export. Each backup shows its status, size, and when it expires — 7 days after it was built. While it is Ready, Download saves the ZIP and the trash icon removes it."
-      },
-      {
-        "type": "paragraph",
-        "text": "To create a backup:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Settings → Backup & Export.",
-          "Select Create backup. The job is queued and the backup shows as Pending, then Running.",
-          "Wait a moment — the status changes to Ready when the ZIP is built. A backup that could not be built shows Failed with the reason.",
-          "Select Download to save the ZIP to your computer. Use the trash icon to delete a backup you no longer need; the ZIP is removed and its link stops working at once."
-        ]
+        "text": "A company owner can create a signed backup ZIP under Settings → Backup & Export. Finish the security confirmation if prompted, wait for Ready, and download the ZIP before the seven-day expiry."
       },
       {
         "type": "heading",
@@ -11213,39 +10154,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A restore never overwrites an existing organization. It always creates a brand-new organization from the ZIP, and whoever uploads it becomes that organization’s Owner; the organization the backup came from is left exactly as it is. Team members are matched by email address where they already have an account on the server, and anything recorded by someone who is not matched is attributed to you."
-      },
-      {
-        "type": "paragraph",
-        "text": "API keys come back revoked. A backup never holds a key’s secret, so the restored keys only record which integrations you had; create new ones in the API keys panel of Settings → Security and update those integrations."
-      },
-      {
-        "type": "paragraph",
-        "text": "Inbox email comes back switched off, so mail sent to the original organization’s forwarding address never reaches the restored one; turn on Accept documents by email in Settings → Inbox email for a new address. Invitations that were never accepted come back expired, as do proposals from an AI assistant still waiting to be confirmed, so invite those people or ask the assistant again. The restored organization is not connected to Stripe, and card payments taken through Stripe keep the Stripe payment id in their reference."
-      },
-      {
-        "type": "paragraph",
-        "text": "To restore a backup into a new organization:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Select Restore from backup on the organization picker, or choose Restore from a backup in the new-organization wizard.",
-          "Drop the backup ZIP onto the upload area, or click to choose it (up to 100 MB), then select Inspect bundle.",
-          "Under Bundle ready to restore, check the Source company, the Records to restore, and the User attribution summary.",
-          "Select Confirm and restore. The page updates as it works and takes you to the new organization’s dashboard when it is done."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "See\n Creating a company \n for the new-organization wizard."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Organization backups are not server backups",
-        "text": "A backup from this page covers one organization and can only be restored as a new organization. It does not protect the server itself — the database with every organization and user, the storage volume, and the .env configuration. If you run your own LineLedger server, set up instance backups as well; see\n Self-hosting → Organization backups versus instance backups ."
+        "text": "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup."
       },
       {
         "type": "heading",
@@ -11253,7 +10162,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Owners can connect a Stripe account so customers pay invoices by card through the customer portal. The Online payments section of the edit page shows Not connected with a Connect Stripe button, or Stripe connected with the account id and a Disconnect button; once connected, the accounts and payment method Stripe needs are created for you. If Stripe reports a problem, the section says the connection needs attention, card payments pause, and a Reconnect Stripe button appears. See\n Customer portal \n for how payments flow into your books."
+        "text": "An owner can connect Stripe from Online payments in Company settings. A connected company can accept supported USD payments through Stripe-hosted Checkout in the customer portal."
       },
       {
         "type": "heading",
@@ -11333,11 +10242,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "API keys grant programs and integrations access to your organization’s data through the /api/v1 REST API. Owners and Admins manage them in the API keys panel near the bottom of Settings → Security, for the organization you are working in. Select Create API key, give it a Label, choose when it Expires (Never, In 30 days, In 90 days, or In 1 year), and tick Scopes — leave all unchecked for full access, or grant read or write per domain and refine by resource for a narrower key. The key is shown once, at creation; copy it then, because you cannot retrieve it later. Each row shows whether the key is Active, Expires soon, Expired, or Revoked, plus when it was last used, with Edit (label and scopes only), Rotate (a new value, the old one stops at once), and Revoke."
-      },
-      {
-        "type": "paragraph",
-        "text": "See the\n API documentation \n for the full step-by-step on creating a key and which endpoints accept it."
+        "text": "An eligible company owner or admin can issue and revoke keys through the staff API. See API & MCP for the staff endpoint and the confirmations it requires."
       },
       {
         "type": "heading",
@@ -11345,13 +10250,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Right below API keys, the Authorized applications panel lists every app you have connected to your account over OAuth — for example an AI assistant (MCP) connector. Each shows the scopes it holds (or a Full access badge), when it connected, and how many active sessions it has. Select Revoke to cut it off: its tokens stop working immediately and it must be reconnected to use again."
-      },
-      {
-        "type": "figure",
-        "src": "/docs/screenshots/settings/authorized-apps.png",
-        "alt": "The Authorized applications panel on Settings → Security listing a connected AI assistant with its scope badges, connection time, active session count, and a Revoke button",
-        "caption": "Authorized applications. Revoke signs an app out on the spot; it has to go through the connection flow again to come back."
+        "text": "Open Profile → Manage authorized apps to review OAuth grants and revoke apps you no longer use."
       },
       {
         "type": "heading",
@@ -11385,14 +10284,10 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "The Site Admin portal is the operator’s side of LineLedger. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host LineLedger for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin.",
       "One naming note before you start. The portal labels organizations as Companies — the Companies page, the Companies tile, the Company filter — because that is what the underlying records are called. They are the same thing the rest of the app calls an organization, and the buttons on the detail page (Restore organization, Permanently delete this organization?) say so.",
-      "Site admin is a flag on a user account, not a role inside an organization. Being an Owner of every organization on the server does not make you a site admin, and being a site admin does not make you a member of any organization — you still switch into an organization the normal way to see its books.",
-      "There are only two ways to become one. The very first person to register on a fresh install is made the site admin automatically, so the platform can always be bootstrapped; that first sign-up also ignores the New registrations switch and the sign-up rate limit. After that, an existing site admin grants the flag from the Users page with Make admin (see Grant or revoke site admin below). In the seeded demo, test@example.com / password is already a site admin, so once you enrol that account in two-factor you can explore the portal right after php artisan migrate --seed.",
-      "To open the Site Admin portal:",
-      "The portal has its own left-hand navigation with six pages: Overview, Security, Feature toggles, Users, Support, and Companies. The Support entry carries an amber badge with the number of tickets waiting for a reply.",
-      "Nothing in the portal is filtered to an organization — every list shows every tenant on the server, and the Security page can filter by any of them. In exchange, the sensitive actions are written to the immutable security log with your email as the actor: disabling or enabling a user, editing a user’s profile, resetting their two-factor, sending a password reset, and marking an organization deleted, restoring it, or purging it. Anyone who is not a site admin gets a 404 from every /admin address, so the portal stays undiscoverable.",
+      "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity.",
       "Overview is the landing page. Four tiles count Users, Site admins, Companies, and Deleted companies across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.",
       "Feature toggles holds the site-wide kill switches. Every switch saves the moment you flip it (a Saved toast confirms) and takes effect immediately for everyone — there is no publish step. The page has two groups, Access and Main sections.",
-      "On by default. Switch it off and the sign-up page is replaced by a “Registration is closed” notice, the Sign up link disappears from the login page, and any sign-up request is refused with “Registration is currently closed.” Existing users are unaffected and can still sign in, and the one exception is a server with no users at all, which always accepts its first registration. Closing registrations is not an invitation-only mode: accepting an invitation means signing in first, so an invitation only works for someone who already has an account, and a person without one has no way to create it while registrations are closed. Close them when your list of users is complete; to bring in someone new later, open registrations long enough for them to sign up, then close them again.",
+      "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address.",
       "Off by default. When it is on, everyone except site admins who opens LineLedger in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is LineLedger’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too.",
       "To put the web app into maintenance mode:",
       "Maintenance mode covers the web app only. The REST API (/api/v1) and the MCP endpoints that AI assistants connect to never check it, so integrations using an API key and connected assistants keep reading and writing organizations’ books the whole time it is on. If your work needs the books to hold still, plan around those integrations separately.",
@@ -11400,12 +10295,9 @@ export const docPages: DocPage[] =
       "A platform-wide switch is a blunt instrument, so Payroll has a per-organization override. Turn the Payroll section off here and then grant it back to the organizations that need it from their Companies detail page (Payroll access, below). That lets you roll payroll out to a few organizations at a time, or keep it off for everyone except the ones you have set up.",
       "Users lists every account on the platform, 25 per page, with columns for Name, Email, Status (Active or Disabled, plus a purple Site admin badge), 2FA (On or Off), Companies (how many organizations they belong to), and Joined. Search by name or email, and use the filter to show All, Active, or Disabled accounts. The Reason for disabling (optional) box above the list is read when you disable someone — fill it in first if you want the reason kept with the account.",
       "Each row ends in a menu of operator actions: Edit, Mark email verified and Re-send verification (only while the address is unverified), Send password reset, Reset 2FA (only while it is on), Make admin or Revoke site admin, and Enable account or Disable account. You never see or set anyone’s password from here — the most you can do is email them the standard reset link.",
-      "Disabling is a platform-wide lockout: it applies to every organization the person belongs to, not just one. Use it for a compromised account, an abuse report, or a customer who has asked you to shut their access off. It is reversible, but not everything comes back.",
-      "To disable a user:",
-      "The moment you confirm, every one of their sessions is dropped and their remember-me cookie is invalidated, every connected app (for example an MCP client authorized through OAuth) loses its tokens, and every API key they created — in any organization — is revoked. The next time they try to sign in they see “This account has been disabled. Contact support if you believe this is a mistake.” The row dims and shows a Disabled badge; the date, the admin who did it, and the reason are kept with the account and shown on the stacked card view on narrow screens. Enable account lets them sign in again, but the revoked API keys and app connections stay revoked: they create new ones once they are back in.",
-      "Two guardrails apply. You cannot disable your own account, and you cannot disable the last enabled site admin — the portal would have nobody left to run it. Disabling is also what actually enforces the lockout on the API: an API key identifies an organization, not a person, so revoking the keys they made is the only way to stop their integrations, which is why re-enabling does not restore them.",
+      "Use the Users action menu to disable a staff account and record a reason. Disabling revokes its active sessions and credentials. The last eligible site administrator is protected from lockout.",
       "Make admin turns any user into a site admin after a confirmation that reminds you they will be able to manage the whole platform. They still need two-factor authentication before the portal will open for them. Revoke site admin takes the flag away again. The portal insists on keeping at least one site admin who can actually sign in, so revoking the last one (or the last one who is not disabled) is refused with “At least one site admin is required.” Keep at least two admins on any server that matters, so one can recover the other.",
-      "The rest of the row menu is for support requests. Send password reset emails the same reset link the login page offers; you never handle the password itself. Reset 2FA clears a user’s authenticator enrolment and recovery codes when they have lost both — it also forgets their trusted devices, leaves any passkeys in place, and is refused if they are the last site admin with two-factor on, since that would lock every operator out of the portal. Mark email verified and Re-send verification unstick a new account whose verification mail never arrived. Edit changes the name or email; changing the email clears its verified status, so the user has to confirm the new address. Edit, Send password reset, Reset 2FA, and Mark email verified are each recorded in the security log as user_updated_by_admin against the user, with you as the actor; Re-send verification only sends the email and leaves no entry.",
+      "Use the Users action menu to send a password reset email or reset two-factor enrollment when appropriate. Confirm the person controls the staff mailbox before starting recovery.",
       "Support is the in-app help desk. Any signed-in user can raise a ticket from their user menu — Support → New ticket — with a Subject, a Type (General, Bug or issue, or Feature request), and a description under How can we help? Feature ideas come in the same way as bugs. The ticket is tagged with the organization they were working in, every site admin gets an email, and the user is told “We usually reply within 24 hours.” Tickets are platform records: they never touch any organization’s ledger.",
       "Site Admin → Support lists every ticket with its Subject, From (the person and their organization), Type, Status, and Updated time. Open tickets sort to the top, and an amber dot next to the subject means the user has written something you have not read yet. Search by subject, name, or email, and filter by All statuses, Open, Answered, or Resolved.",
       "To answer a ticket:",
@@ -11424,16 +10316,11 @@ export const docPages: DocPage[] =
       "The page opens with four tiles — Failed logins (24h), Lockouts (7d), API key events (7d), and Role changes (7d) — and a red Anomalies (last 24h) box when the scanner has found something: a failed-login spike from one IP address, an account lockout, a burst of API-key revocations, or a role change that raised someone’s privileges. Below that, Failed logins (14 days) draws a bar per day; hover a bar for the date and count. The same checks run on the server every hour (the scheduled security:monitor task) and email any finding to the address in the SECURITY_ALERT_EMAIL environment variable — not OPS_ALERT_EMAIL, which covers failed background jobs. If SECURITY_ALERT_EMAIL is not set, alerts go to EXCHANGE_RATE_HEALTH_ALERT_EMAIL, and if that is not set either, to the LineLedger project’s own inbox, so set it to your address. The box on this page runs those checks over the last 24 hours.",
       "The log table lists When, Event, User / email, Company, and IP, newest first, 50 per page. Narrow it with the Event list (every event name the app records, such as login_failed or user_disabled), the Company list (which includes deleted organizations, so you can still investigate one after it is gone), or the IP or email box, which matches the address or the email that was typed at a failed sign-in. The operator actions read differently. For user_disabled, user_enabled, and user_updated_by_admin, the User / email column is the person the action was taken on. For company_deleted, company_restored, and company_purged, it is the admin who did it, and the Company column shows that admin’s own current organization, not the one acted on. The acting admin’s email (and, for the company events, the organization acted on) is stored with the row, but this page does not display it.",
       "Two quick checks worth doing after any incident: filter Event to login_failed and search the IP that appears in the anomaly box to see what it was aiming at; then filter to company_member_role_changed to confirm no one quietly promoted themselves. Owners can see their own organization’s events on the Audit Logs report inside the app, but only this page shows the whole server side by side.",
-      "Turn on two-factor authentication for your own account under Settings → Security. The portal refuses to open without it: an admin who has not enrolled is sent to the Security page with the message “Enable two-factor authentication to access the site admin area.”",
-      "Open the user menu at the bottom of the left sidebar — it shows your initials and your name — and choose Site Admin. The entry only appears for site admins. On a phone, the same menu opens from your initials in the top bar.",
-      "Confirm your password when asked. The portal re-checks it on entry even though you are already signed in.",
+      "See Self-hosting & upgrades for first administrator provisioning, PocketBase backups and the operator boundary. See Settings for staff security and company membership.",
       "Open Site Admin → Feature toggles.",
       "Turn on Maintenance mode. The change is live as soon as the Saved toast appears; the Overview badge switches to Maintenance mode ON.",
       "Do the work. Other people using LineLedger in a browser are bounced to the maintenance page on their next click, but nothing they had already saved is lost.",
       "Turn Maintenance mode off again. Users can carry on where they were.",
-      "Open Site Admin → Users and find the person.",
-      "Optionally type a note in Reason for disabling (optional), such as “Abuse report” or “Customer request”. It is kept with the account; the stacked card view on a narrow screen shows it, while the desktop table shows only the Disabled badge.",
-      "Open the row menu and choose Disable account, then confirm. The confirmation spells out the consequences: they are signed out everywhere, and their API keys and connected apps are revoked for good.",
       "Open Site Admin → Support and select the ticket. Opening it marks the user’s messages as read and clears the dot.",
       "Read the thread. The user’s messages sit on the left; replies from any site admin sit on the right, labelled Support.",
       "Type your answer in Reply to (the user’s name) and select Send reply. The ticket moves to Answered and the user receives your reply by email, with a link back to the ticket.",
@@ -11445,10 +10332,7 @@ export const docPages: DocPage[] =
       "Mark it as deleted first. Delete permanently is only offered on a deleted organization; there is no way to purge a live one.",
       "In the Danger zone, select Delete permanently.",
       "In the dialog, type the organization’s exact name in the Type “…” to confirm box. A mismatch is refused with “The organization name does not match.”",
-      "Select Delete permanently. You are returned to the Companies list, and the organization is gone.",
-      "Self-hosting & upgrades \n — installing the server, and the scheduler and queue worker that the hourly security scan and ticket emails depend on.",
-      "Settings \n — turning on two-factor authentication for your own account (Settings → Security), which the portal requires, and the per-organization security options owners control themselves.",
-      "Create an organization \n — the setup wizard a new user goes through after registering, which is where every organization in the Companies list starts."
+      "Select Delete permanently. You are returned to the Companies list, and the organization is gone."
     ],
     "blocks": [
       {
@@ -11465,34 +10349,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Site admin is a flag on a user account, not a role inside an organization. Being an Owner of every organization on the server does not make you a site admin, and being a site admin does not make you a member of any organization — you still switch into an organization the normal way to see its books."
-      },
-      {
-        "type": "paragraph",
-        "text": "There are only two ways to become one. The very first person to register on a fresh install is made the site admin automatically, so the platform can always be bootstrapped; that first sign-up also ignores the New registrations switch and the sign-up rate limit. After that, an existing site admin grants the flag from the Users page with Make admin (see Grant or revoke site admin below). In the seeded demo, test@example.com / password is already a site admin, so once you enrol that account in two-factor you can explore the portal right after php artisan migrate --seed."
-      },
-      {
-        "type": "paragraph",
-        "text": "To open the Site Admin portal:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Turn on two-factor authentication for your own account under Settings → Security. The portal refuses to open without it: an admin who has not enrolled is sent to the Security page with the message “Enable two-factor authentication to access the site admin area.”",
-          "Open the user menu at the bottom of the left sidebar — it shows your initials and your name — and choose Site Admin. The entry only appears for site admins. On a phone, the same menu opens from your initials in the top bar.",
-          "Confirm your password when asked. The portal re-checks it on entry even though you are already signed in."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The portal has its own left-hand navigation with six pages: Overview, Security, Feature toggles, Users, Support, and Companies. The Support entry carries an amber badge with the number of tickets waiting for a reply."
-      },
-      {
-        "type": "callout",
-        "kind": "note",
-        "heading": "Cross-tenant, and on the record",
-        "text": "Nothing in the portal is filtered to an organization — every list shows every tenant on the server, and the Security page can filter by any of them. In exchange, the sensitive actions are written to the immutable security log with your email as the actor: disabling or enabling a user, editing a user’s profile, resetting their two-factor, sending a password reset, and marking an organization deleted, restoring it, or purging it. Anyone who is not a site admin gets a 404 from every /admin address, so the portal stays undiscoverable."
+        "text": "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity."
       },
       {
         "type": "heading",
@@ -11528,7 +10385,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "On by default. Switch it off and the sign-up page is replaced by a “Registration is closed” notice, the Sign up link disappears from the login page, and any sign-up request is refused with “Registration is currently closed.” Existing users are unaffected and can still sign in, and the one exception is a server with no users at all, which always accepts its first registration. Closing registrations is not an invitation-only mode: accepting an invitation means signing in first, so an invitation only works for someone who already has an account, and a person without one has no way to create it while registrations are closed. Close them when your list of users is complete; to bring in someone new later, open registrations long enough for them to sign up, then close them again."
+        "text": "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address."
       },
       {
         "type": "heading",
@@ -11596,30 +10453,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Disabling is a platform-wide lockout: it applies to every organization the person belongs to, not just one. Use it for a compromised account, an abuse report, or a customer who has asked you to shut their access off. It is reversible, but not everything comes back."
-      },
-      {
-        "type": "paragraph",
-        "text": "To disable a user:"
-      },
-      {
-        "type": "list",
-        "ordered": true,
-        "items": [
-          "Open Site Admin → Users and find the person.",
-          "Optionally type a note in Reason for disabling (optional), such as “Abuse report” or “Customer request”. It is kept with the account; the stacked card view on a narrow screen shows it, while the desktop table shows only the Disabled badge.",
-          "Open the row menu and choose Disable account, then confirm. The confirmation spells out the consequences: they are signed out everywhere, and their API keys and connected apps are revoked for good."
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "The moment you confirm, every one of their sessions is dropped and their remember-me cookie is invalidated, every connected app (for example an MCP client authorized through OAuth) loses its tokens, and every API key they created — in any organization — is revoked. The next time they try to sign in they see “This account has been disabled. Contact support if you believe this is a mistake.” The row dims and shows a Disabled badge; the date, the admin who did it, and the reason are kept with the account and shown on the stacked card view on narrow screens. Enable account lets them sign in again, but the revoked API keys and app connections stay revoked: they create new ones once they are back in."
-      },
-      {
-        "type": "callout",
-        "kind": "warning",
-        "heading": "Heads up",
-        "text": "Two guardrails apply. You cannot disable your own account, and you cannot disable the last enabled site admin — the portal would have nobody left to run it. Disabling is also what actually enforces the lockout on the API: an API key identifies an organization, not a person, so revoking the keys they made is the only way to stop their integrations, which is why re-enabling does not restore them."
+        "text": "Use the Users action menu to disable a staff account and record a reason. Disabling revokes its active sessions and credentials. The last eligible site administrator is protected from lockout."
       },
       {
         "type": "heading",
@@ -11635,7 +10469,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The rest of the row menu is for support requests. Send password reset emails the same reset link the login page offers; you never handle the password itself. Reset 2FA clears a user’s authenticator enrolment and recovery codes when they have lost both — it also forgets their trusted devices, leaves any passkeys in place, and is refused if they are the last site admin with two-factor on, since that would lock every operator out of the portal. Mark email verified and Re-send verification unstick a new account whose verification mail never arrived. Edit changes the name or email; changing the email clears its verified status, so the user has to confirm the new address. Edit, Send password reset, Reset 2FA, and Mark email verified are each recorded in the security log as user_updated_by_admin against the user, with you as the actor; Re-send verification only sends the email and leaves no entry."
+        "text": "Use the Users action menu to send a password reset email or reset two-factor enrollment when appropriate. Confirm the person controls the staff mailbox before starting recovery."
       },
       {
         "type": "heading",
@@ -11800,13 +10634,8 @@ export const docPages: DocPage[] =
         "text": "Related pages"
       },
       {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          "Self-hosting & upgrades \n — installing the server, and the scheduler and queue worker that the hourly security scan and ticket emails depend on.",
-          "Settings \n — turning on two-factor authentication for your own account (Settings → Security), which the portal requires, and the per-organization security options owners control themselves.",
-          "Create an organization \n — the setup wizard a new user goes through after registering, which is where every organization in the Companies list starts."
-        ]
+        "type": "paragraph",
+        "text": "See Self-hosting & upgrades for first administrator provisioning, PocketBase backups and the operator boundary. See Settings for staff security and company membership."
       }
     ]
   },

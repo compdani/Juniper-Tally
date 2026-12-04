@@ -1,5 +1,7 @@
 # Manuals
 
+The manual below is a Laravel 1.2.0 historical walkthrough. The PocketBase candidate has its own in-app help and [local setup instructions](../../cmd/lineledger/README.md#local-setup).
+
 PDF user manuals built from live LineLedger sessions: real organization, real postings, unretouched screenshots.
 
 > **Captures, prose and the PDF were regenerated 2026-10-18 for LineLedger 1.2.0.** Every figure

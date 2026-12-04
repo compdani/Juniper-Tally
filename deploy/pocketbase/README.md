@@ -30,24 +30,15 @@ distributed, including local changes. The default points to the development
 repository. The [original source](https://github.com/lineledger/lineledger) is
 listed separately for attribution.
 
-Use a fresh data directory. Local defaults are deliberately no-mail:
+The reference Compose file is a loopback development sample. It publishes
+port 8090, keeps one persistent volume, and uses the embedded SPA. Keep the
+vendor's first-superuser installer on the private operator network. Complete
+native operator setup and app bootstrap explicitly before exposing an
+instance. Staff login needs SMTP for its emailed code.
 
-- SMTP stays disabled;
-- the superuser Dashboard is restricted to `127.0.0.1/32` and `::1/128`;
-- superuser MFA stays off so password-only local Dashboard sign-in works;
-- rate limits are enabled;
-- request logs are retained for five days.
-
-```sh
-go build -o /tmp/lineledger ./cmd/lineledger
-/tmp/lineledger migrate up --dir=/tmp/lineledger-pb-data
-/tmp/lineledger ops bootstrap --dir=/tmp/lineledger-pb-data
-/tmp/lineledger serve --http=127.0.0.1:8090 --dir=/tmp/lineledger-pb-data
-```
-
-The production binary embeds the Vue build, so `serve` does not need `--webDir`.
-Pass `--webDir=web/dist` after `npm run build` in `web/` when a local checkout
-should serve a freshly built SPA instead of the copy compiled into the binary.
+For a checkout build with and without local SMTP, follow the
+[local setup](../../cmd/lineledger/README.md#local-setup). A source build
+uses `--webDir=web/dist`; the production image embeds the actual build.
 
 The `ops` command is a local CLI command. It is not an HTTP route and is never
 exposed through Caddy.
@@ -96,6 +87,13 @@ subsequent `serve` process.
 
 ## 3. Production bootstrap
 
+Use a fresh data volume for the first release. The host examples below use
+`/var/lib/lineledger/pb_data`. The reference container uses
+`/var/lib/juniper-tally/pb_data` inside the image. On a container deployment
+run the same commands with the image's binary, user and mounted volume, one
+instance at a time. Supply the production environment privately to both
+bootstrap and serve. The sample Compose file omits production secrets.
+
 ```sh
 export LINELEDGER_ENV=production
 export LINELEDGER_PUBLIC_URL=https://ledger.example.com
@@ -114,6 +112,21 @@ export LINELEDGER_SUPERUSER_IPS=203.0.113.0/24,2001:db8:ffff::/48
   --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
   --dir=/var/lib/lineledger/pb_data
 ```
+
+After staging SMTP works, provision the first staff site admin once. This is
+the app account used to sign in and accept terms, separate from the native
+operator superuser at `/_/`.
+
+```sh
+/tmp/lineledger admin:provision --name="Site administrator" --email=admin@example.com \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+  --dir=/var/lib/lineledger/pb_data < /run/secrets/lineledger-first-admin-password
+```
+
+Provide the initial password through a protected file or
+`LINELEDGER_ADMIN_PASSWORD` from the secret manager. Keep the native
+PocketBase superuser installer on the operator network and complete the
+superuser account there.
 
 Add non-secret overrides as flags when preferred. The command prints a
 credential-free summary. Run the bootstrap while the PocketBase service is
@@ -219,8 +232,8 @@ address. Do not make PocketBase trust a header that an untrusted client can set.
 Validate the example:
 
 ```sh
-caddy adapt --config deploy/pocketbase/Caddyfile \
-  --adapter caddyfile --validate
+LINELEDGER_CADDY_LOG="$(mktemp "${TMPDIR:-/tmp}/lineledger-caddy.XXXXXX")" \
+  caddy adapt --config deploy/pocketbase/Caddyfile --adapter caddyfile --validate
 ```
 
 The repository test runs the same command when Caddy is installed and always
@@ -248,18 +261,13 @@ On the deployment host, also verify manually:
 Do not enable the first production company until work item 16's fresh-VM
 install, restore, identity, and mail-recovery rehearsal passes.
 
-## Remaining work-item 15 scope
+## Remaining deployment verification
 
-This slice implements and tests the native settings bootstrap and the example
-operator boundary. It does not:
+Record the clean-host build and install, the deployed TLS/VPN/Caddy
+boundary, real SMTP delivery and recovery, protected-file checks, and
+timed restore with managed keys and off-host backups. The local example and
+the automated tests exercise the implementation. Production acceptance
+requires evidence from the actual deployment environment.
 
-- deploy Caddy, configure the operator VPN, or change DNS/TLS/firewall rules;
-- run a real SMTP delivery or failure drill;
-- provision volumes, backups to S3, or the separate field-level application
-  encryption key;
-- implement protected-file policy or reauthorized streaming for sensitive
-  attachments, payroll, and backups;
-- complete the full platform readiness gate (work item 16) or the cron
-  production release gate.
-
-Those remain with the deployment, access, web, and release owners.
+See the [release checklist](../../docs/pocketbase-parity-checklist.md)
+for the scheduler gate, first-company rehearsal and approvals.

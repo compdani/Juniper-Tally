@@ -81,6 +81,19 @@ describe('DocsView', () => {
     expect(figure.get('img').attributes('src')).toBe(
       '/docs/screenshots/getting-started/company-switcher.png',
     )
+    expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('earlier LineLedger interface')
+  })
+
+  it.each([
+    ['self-hosting', 'admin:provision', 'php artisan'],
+    ['site-administration', 'Public registration starts closed', 'first person to register'],
+    ['customer-portal', 'request a code', 'Send sign-in link'],
+    ['api', 'Access tokens last 15 minutes', '15-day access token'],
+  ])('renders current PocketBase instructions for %s', async (slug, current, obsolete) => {
+    const { wrapper } = await mountAt(`/docs/${slug}`)
+    const text = wrapper.get('[data-testid="docs-page"]').text()
+    expect(text).toContain(current)
+    expect(text).not.toContain(obsolete)
   })
 
   it('shows a friendly missing state for an unknown page', async () => {

@@ -10,8 +10,9 @@ const route = useRoute()
 
 const slug = computed(() => (typeof route.params.slug === 'string' ? route.params.slug : ''))
 const page = computed(() => docBySlug.get(slug.value) ?? null)
+const hasScreenshots = computed(() => page.value?.blocks.some((block) => block.type === 'figure'))
 const order = [
-  { label: '', slugs: ['getting-started', 'creating-a-company', 'languages', 'dashboard', 'insights'] },
+  { label: '', slugs: ['getting-started', 'creating-a-company', 'dashboard', 'insights'] },
   { label: 'Banking', slugs: ['banking'] },
   { label: 'Fundraising', slugs: ['fundraising'] },
   { label: 'Sales', slugs: ['customers', 'members', 'estimates', 'sales-orders', 'recurring', 'sales-receipts', 'customer-portal'] },
@@ -47,6 +48,7 @@ const groups = [
       <article v-if="page" data-testid="docs-page" class="max-w-3xl">
         <h1 class="text-2xl font-semibold">{{ page.heading || page.title }}</h1>
         <p v-if="page.subheading" class="mt-1 text-sm text-muted-foreground">{{ page.subheading }}</p>
+        <p v-if="hasScreenshots" class="mt-2 text-xs text-muted-foreground">{{ t('docsScreenshotNote') }}</p>
         <div class="mt-6 space-y-4 border-t border-border pt-6 text-sm leading-6">
           <template v-for="(block, index) in page.blocks" :key="index">
             <h2 v-if="block.type === 'heading'" class="mt-8 text-xl font-semibold first:mt-0">

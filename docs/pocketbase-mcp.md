@@ -7,7 +7,7 @@ Set the PocketBase public application URL to the HTTPS origin clients use. The r
 | Business Q&A | `/mcp/business` | `/mcp/business/{company}` |
 | Business Actions | `/mcp/business-actions` | `/mcp/business-actions/{company}` |
 
-Replace `{company}` with the company slug. For an API-key connection, create a company API key and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs. The Business Q&A route exposes 20 read tools, six reference resources and four prompts.
+Replace `{company}` with the company slug. For an API-key connection, issue a company key through the [staff API](api-v1.md#pocketbase-candidate) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs. The Business Q&A route exposes 20 read tools, six reference resources and four prompts.
 
 For Claude, add a custom connector using the company-scoped OAuth URL. Sign in to LineLedger when prompted and review the client, company, callback domain and requested access before approving. Approving asks for your password unless you confirmed it in this session within the last three hours. Other clients can use the same URL if they support Streamable HTTP, resource indicators, public client registration and authorization code with S256 PKCE. The resource indicator is the full company-scoped MCP URL, including its origin. Each OAuth connection is bound to one company and one server.
 

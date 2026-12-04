@@ -218,7 +218,7 @@ OUT_OF_SCOPE_COPY = re.compile(
 )
 
 # These Laravel pages describe workflows that changed materially in PocketBase.
-US_GUIDES = {
+POCKETBASE_GUIDES = {
     "payroll": [
         ("Set up an employee", "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved."),
         ("Calculate and post", "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity."),
@@ -229,14 +229,69 @@ US_GUIDES = {
         ("File or void", "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."),
     ],
     "creating-a-company": [
-        ("Set up a US company", "Enter the company name, state or region, fiscal year start and time zone. Use USD for home currency and enable foreign currencies as needed."),
-        ("Prepare your books", "Set up your chart of accounts and opening balances, or import QuickBooks history. Set up sales tax agencies, rates and payment methods for your business."),
+        ("Start the wizard", "After signing in and accepting the legal documents, open /welcome for a first company or choose New company at /companies/new. Juniper Tally starts with US company settings and USD home currency."),
+        ("Set the company defaults", "Enter the company name, state, time zone and fiscal year. Choose the organization type and industry, review enabled modules, select the chart and set sales-tax preferences. Modules can be changed later in Company settings."),
+        ("Choose how to start the books", "Start fresh or select Import from QuickBooks and choose Opening balances or Full transaction history. With Start fresh, use the Opening balances workspace if you already have closing figures to enter."),
+        ("Continue setup", "The creator is the owner. Use Company settings to manage the company, invite staff and review branding. A dashboard banner lets authorized staff resume an unfinished QuickBooks import."),
     ],
     "employee-portal": [
-        ("Sign in", "Open the employee portal for your company and complete the email sign-in flow. Each employee sees their own posted pay statements."),
-        ("View pay statements", "The pay history lists the pay date, period, hours, gross wages, deductions and net pay."),
+        ("Sign in", "Open the employee portal for your company. Use the emailed code or the company-scoped password if it was enabled for your contact. Portal access is separate from the staff workspace."),
+        ("View pay statements", "Pay History shows your posted pay statements with period, gross pay, deductions and net pay."),
+        ("Time and time off", "Use the portal time and time-off pages to review or submit records when those workflows are enabled for the company."),
+    ],
+    "self-hosting": [
+        ("Run Juniper Tally on PocketBase", "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume."),
+        ("Start with a fresh volume", "Apply migrate up and ops bootstrap, then configure SMTP and provision the first staff site administrator with admin:provision. Keep the native operator Dashboard behind the operator network. Staff sign in with a password and an emailed code."),
+        ("Back up the instance and the company", "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance."),
+        ("Rehearse an upgrade", "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image."),
+        ("Recover an installation", "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down."),
+        ("Deployment instructions", "In the Juniper Tally source, see deploy/pocketbase/README.md for the Compose example, production environment and Caddy configuration. See docs/operator-runbooks.md for setup, backup and recovery procedures."),
+    ],
+    "api": [
+        ("REST API", "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs."),
+        ("Issue or revoke a key", "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID."),
+        ("Use a key", "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key."),
+        ("Connect an MCP client", "Use /mcp/business for questions or /mcp/business-actions for proposal workflows. API-key clients use those URLs. OAuth clients append the company slug and use the canonical HTTPS origin. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity."),
+        ("Confirm proposed writes", "Business Actions needs the server’s MCP write switch and the owner’s company switch. Review the proposed document before explicitly confirming it. Proposals expire after 24 hours."),
     ],
 }
+
+# Keep unchanged workflow reference material and replace sections whose
+# controls, security contract, or availability differ in PocketBase.
+POCKETBASE_SECTIONS = {
+    "customer-portal": {
+        "How a customer signs in": "Open the company’s /pay/{company} URL, enter the customer email, and request a code. Enter the code from the email to access the linked company and contact. A generic response avoids confirming whether the address is enrolled.",
+        "The links customers receive": "A document email can take the customer to the portal. Use the emailed-code sign-in when the page requests authentication. The customer sees only records for their linked contact.",
+        "Paying by card": "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Check the updated invoice and posted receipt after payment completes.",
+    },
+    "settings": {
+        "Security": "Use Settings → Security to change your password, review devices and revoke sessions. Opening it can require a fresh emailed code.",
+        "Confirming it is you": "Sensitive company and security screens can ask for an emailed code. Actions such as key issuance and OAuth consent can instead require recent password confirmation; the emailed code does not replace that password check.",
+        "Two-factor authentication": "Staff sign in with a password followed by an emailed code. Keep the mailbox available for both sign-in and account recovery.",
+        "Passkeys, password, and browser sessions": "Update your password or revoke signed-in devices from Security. Passkeys are planned for after the PocketBase migration.",
+        "Organizations": "Open Organizations to view your active memberships. New company opens the US setup wizard. The person creating a company becomes its owner.",
+        "API keys": "An eligible company owner or admin can issue and revoke keys through the staff API. See API & MCP for the staff endpoint and the confirmations it requires.",
+        "Authorized applications": "Open Profile → Manage authorized apps to review OAuth grants and revoke apps you no longer use.",
+        "Backup & export": "A company owner can create a signed backup ZIP under Settings → Backup & Export. Finish the security confirmation if prompted, wait for Ready, and download the ZIP before the seven-day expiry.",
+        "Restoring a backup": "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup.",
+        "Online payments (Stripe)": "An owner can connect Stripe from Online payments in Company settings. A connected company can accept supported USD payments through Stripe-hosted Checkout in the customer portal.",
+    },
+    "site-administration": {
+        "Who can get in": "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity.",
+        "New registrations": "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address.",
+        "Disable an account": "Use the Users action menu to disable a staff account and record a reason. Disabling revokes its active sessions and credentials. The last eligible site administrator is protected from lockout.",
+        "Help someone who is locked out": "Use the Users action menu to send a password reset email or reset two-factor enrollment when appropriate. Confirm the person controls the staff mailbox before starting recovery.",
+        "Related pages": "See Self-hosting & upgrades for first administrator provisioning, PocketBase backups and the operator boundary. See Settings for staff security and company membership.",
+    },
+    "reports": {
+        "Charts on the financial statements": "Use the financial statement tables and downloadable report files to review changes across periods. In-report charts and footer notes remain outside this build.",
+        "Emailing a report": "Use Download for a one-off copy. To send a report on a schedule, save it under Memorized reports and set up the email schedule there.",
+    },
+    "migration": {
+        "Choose an import mode": "In company setup, choose Import from QuickBooks, then select Opening balances to start from a conversion date or Full transaction history to replay the journal from a selected start date. Full history can use Journal CSV or native IIF. Before committing a step, confirm the mode and the dates.",
+    },
+}
+
 
 US_RETIRED_SECTIONS = {
     "fundraising": ("Issue an official donation receipt", "Reports tied to this area"),
@@ -289,6 +344,29 @@ def us_blocks(blocks: list[dict[str, object]]) -> list[dict[str, object]]:
     return result
 
 
+def replace_pocketbase_sections(slug: str, blocks: list[dict[str, object]]) -> list[dict[str, object]]:
+    replacements = POCKETBASE_SECTIONS.get(slug)
+    if not replacements:
+        return blocks
+    updated = []
+    active = False
+    found = set()
+    for block in blocks:
+        if block["type"] == "heading":
+            heading = block["text"]
+            active = heading in replacements
+            updated.append(block)
+            if active:
+                found.add(heading)
+                updated.append({"type": "paragraph", "text": replacements[heading]})
+        elif not active:
+            updated.append(block)
+    if missing := replacements.keys() - found:
+        raise ValueError(f"{slug}: missing documentation headings {sorted(missing)}")
+    return updated
+
+
+
 def build_page(path: Path) -> dict[str, object]:
     raw = path.read_text(encoding="utf-8")
     slug = path.name.removeprefix("⚡").removesuffix(".blade.php")
@@ -300,7 +378,7 @@ def build_page(path: Path) -> dict[str, object]:
     if layout:
         subheading = attribute(layout.group("attrs"), "subheading")
     title = extract_title(raw) or heading or slug.replace("-", " ").title()
-    guides = US_GUIDES.get(slug)
+    guides = POCKETBASE_GUIDES.get(slug)
     if guides:
         subheading = guides[0][1]
         blocks = [
@@ -314,7 +392,7 @@ def build_page(path: Path) -> dict[str, object]:
             start, end = US_RETIRED_SECTIONS[slug]
             headings = {block["text"]: index for index, block in enumerate(blocks) if block["type"] == "heading"}
             del blocks[headings[start]:headings[end]]
-        blocks = us_blocks(blocks)
+        blocks = replace_pocketbase_sections(slug, us_blocks(blocks))
         if OUT_OF_SCOPE_COPY.search(subheading):
             subheading = ""
     paragraphs = [
@@ -342,7 +420,7 @@ def main() -> None:
     pages = [build_page(path) for path in sources if path.name.removeprefix("⚡").removesuffix(".blade.php") not in RETIRED_PAGES]
     lines = [
         "// Generated from resources/views/pages/docs by migration/build_docs.py.",
-        "// Keep the manual copy in sync.",
+        "// PocketBase-specific guidance is maintained in that generator.",
         "export type DocBlock =",
         "  | { type: 'heading'; text: string }",
         "  | { type: 'subheading'; text: string }",

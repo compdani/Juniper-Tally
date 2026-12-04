@@ -1,49 +1,40 @@
 # Operator runbooks
 
-These runbooks describe what the Go/PocketBase build can do today. Anything
-that depends on a feature that is still being ported is marked **TODO** and is
-not a supported procedure yet. Commands assume the binary is `lineledger` and
-the data directory is `--dir=/var/lib/lineledger/pb_data`.
+These procedures apply to the Juniper Tally PocketBase candidate. See the
+[deployment guide](../deploy/pocketbase/README.md) for production environment
+variables, the Caddy boundary, and the staged deployment checks. These examples
+use a host data directory at `/var/lib/lineledger/pb_data`. The reference image
+uses `/var/lib/juniper-tally/pb_data` inside the container.
 
-Do not put SMTP passwords, PocketBase settings keys, API keys or Stripe secrets
-in command arguments or shell history. Use environment variables or protected
-files as described in [the operator bootstrap](../internal/ops/README.md) and
-[deploy/pocketbase/README.md](../deploy/pocketbase/README.md).
+Keep SMTP passwords, encryption keys, API keys and Stripe secrets in the
+deployment secret manager or protected files. Include the same `--dir` and
+`--encryptionEnv` flags whenever a command targets an encrypted data directory.
 
 ## 1. New installation onboarding
 
-1. Deploy the image with one persistent volume and the canonical HTTPS origin.
-   The Caddy example terminates TLS and keeps `/_/` on the operator network.
-2. Create `/run/secrets/lineledger-smtp-password` (mode `0400`) and a
-   32-character settings key in your secret manager.
-3. Run the bootstrap in production mode:
-   ```sh
-   export LINELEDGER_ENV=production
-   export LINELEDGER_PB_SETTINGS_KEY='<32-character secret>'
-   export LINELEDGER_SMTP_USERNAME='mailer'
-   export LINELEDGER_SMTP_PASSWORD_FILE=/run/secrets/lineledger-smtp-password
-   lineledger ops bootstrap --dev=false --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-     --dir=/var/lib/lineledger/pb_data \
-     --app-url=https://ledger.example.com \
-     --sender-address=no-reply@example.com \
-     --smtp-host=smtp.example.com \
-     --smtp-port=587 \
-     --superuser-ips=203.0.113.0/24
-   ```
-   The command is idempotent. Use `--dry-run` first on a restored copy.
-4. Start the service and confirm:
-   - `/api/health` and `/api/lineledger/health/ready` return success;
-   - `/api/lineledger/health/live` returns success without dependencies;
-   - an anonymous `/api/lineledger/me` returns `401`;
-   - the superuser Dashboard is reachable only from the allowlisted network.
-5. Sign in as a staff user (password plus email OTP). **TODO:** company
-   creation and the setup wizard are not wired to the Vue shell yet. Until they
-   are, create the first company and memberships with the operator tooling
-   planned in item 14, or import through the QuickBooks wizard after the company
-   exists.
-6. **TODO:** staff invitations, portal enrollment and site-admin provisioning
-   still need the item 11/14 commands.
-7. Record the image digest, configuration revision and the bootstrap report.
+1. On the staging host, provision a fresh persistent volume, canonical HTTPS,
+   the operator VPN/allowlist, protected SMTP credentials, and a settings
+   encryption key. Follow [production bootstrap](../deploy/pocketbase/README.md#3-production-bootstrap).
+2. With the service stopped, run `lineledger migrate up`, validate and apply
+   `lineledger ops bootstrap`, and provision the initial staff account with
+   `lineledger admin:provision`. The initial staff site admin and the native
+   PocketBase operator superuser are separate accounts.
+3. Start the service. Check `/api/lineledger/health/live`,
+   `/api/lineledger/health/ready`, and `/api/health`. Confirm that anonymous
+   `/api/lineledger/me` returns `401` and the operator Dashboard is reachable
+   only from the allowlisted network. Check email delivery and the canonical
+   origin in links from the actual deployed stack.
+4. Sign in as staff using the password and emailed code. Accept the legal
+   documents, then run the first US company wizard at `/welcome`. Choose the
+   QuickBooks import mode during setup if bringing in existing books. Use
+   `/companies/new` for an additional company.
+5. In **Company settings → Invitations**, add the required staff after
+   confirming the posting boundary. Review the public-registration setting
+   before inviting a recipient who needs to create a staff account. Enroll
+   customer and employee portal users from the relevant contact workflows
+   when the company is ready for them.
+6. Record the image digest, configuration revision, bootstrap summary, and
+   rehearsal results. [Release checklist](pocketbase-parity-checklist.md)
 
 ## 2. Credential recovery
 
@@ -52,8 +43,8 @@ files as described in [the operator bootstrap](../internal/ops/README.md) and
 1. Staff can use **Forgot password** on the sign-in page. The link is a
    PocketBase password-reset token delivered to the mailbox; no operator action
    is needed.
-2. If the mailbox is also lost, an owner or site administrator must change the
-   staff email in PocketBase and trigger a new reset.
+2. If the mailbox is also lost, a site administrator can verify the
+   recovery request, update the email from Site Admin, and send a reset.
 3. To sign out every device, a staff member uses **Sign out other devices** on
    the profile page. The route is `POST /api/lineledger/auth/logout-all`; it
    checks the password and rotates the token key, so every other session stops
@@ -61,7 +52,8 @@ files as described in [the operator bootstrap](../internal/ops/README.md) and
    revoking API keys and similar privileged actions require a recent password
    confirmation (10 minutes) or a live token issued within three hours of it.
    If the account is compromised and the password is unknown, disable the staff
-   user instead and reset it through the superuser recovery above.
+   user first. Use the operator recovery procedure below if the operator
+   account itself needs recovery.
 
 ### Operator superuser
 
@@ -83,10 +75,11 @@ files as described in [the operator bootstrap](../internal/ops/README.md) and
 
 ### API keys
 
-1. Staff issue and revoke tenant API keys in the staff API. A revoked key stops
-   authenticating immediately.
-2. **TODO:** the API-key management screen is not in the Vue shell yet; use the
-   authenticated `/api/lineledger` routes from a trusted client until it lands.
+An eligible company owner or admin issues and revokes tenant keys through the
+[staff API](api-v1.md#pocketbase-candidate). The management endpoints require
+recent password confirmation. Store the plaintext returned at creation in a
+secret manager. Revocation takes effect on the next request. Create a
+replacement, update the client, then revoke the previous key.
 
 ## 3. Exchange-rate and mail health
 
@@ -102,9 +95,11 @@ files as described in [the operator bootstrap](../internal/ops/README.md) and
 2. Manual rates can be saved from **Settings → Currencies**. A missing rate for
    a document date blocks posting with a validation error; the operator should
    add a manual rate or wait for the next provider fetch.
-3. **TODO:** the scheduled `rates.fetch` and `rates.health` jobs and the staff
-   rate-management screen are not complete. Until then, verify `/health/fx`
-   after each deployment and save manual rates when a pair is stale.
+3. The service schedules provider fetching at 06:00 UTC and the rate-health
+   check at 08:30 UTC. On the host, `lineledger rates:fetch` and
+   `lineledger rates:health` run the corresponding operator checks on demand.
+   Check provider results after a deployment, and save a manual rate when
+   required for an entry.
 
 ### Mail
 
@@ -112,102 +107,116 @@ files as described in [the operator bootstrap](../internal/ops/README.md) and
    SMTP relay through PocketBase.
 2. Test mail by requesting a staff password reset for a controlled mailbox and
    confirming delivery and the link host.
-3. **TODO:** there is no product-mail health endpoint or failed-job mail alert
-   yet. Check the PocketBase request logs and the operator mailbox manually.
+3. Check the PocketBase request logs, the outbox/worker, and the operator
+   mailbox. The failed-jobs monitor can deliver an alert when configured.
+   Check the relay directly if it cannot deliver the alert itself.
 4. On relay credential rotation, update the protected file and re-run
    `ops bootstrap`. Do not restart with the old environment value.
 
-## 4. Backup and restore
+## 4. Full-instance backup and restore
 
-### Backup
+1. Use native PocketBase backups from the restricted Dashboard or backup API.
+   Keep an off-host copy and record the backup timestamp, image digest,
+   storage configuration and secret references. Include any externally stored
+   files in the recovery plan.
+2. Restore the complete backup to a separate, isolated installation first.
+   Restore the matching settings encryption key, payroll key if configured,
+   and other required credentials. Keep the restored service off public
+   routes and disable delivery to real recipients during the rehearsal.
+3. Confirm readiness and verify each relevant company on the restored copy.
+   These checks exit nonzero on a defect. The repair flag is opt-in.
 
-1. PocketBase writes native backups to its configured backup directory. Use the
-   operator Dashboard or the PocketBase backup API from the operator network.
-2. Copy backups to a separate S3-compatible bucket. A backup on the same volume
-   is not a recovery point.
-3. Before an upgrade or import, take a fresh backup and record its timestamp and
-   size.
-4. **TODO:** hourly/daily retention automation and the timed restore rehearsal
-   are release gates, not implemented runbook steps yet.
-
-### Restore
-
-1. Stop the service. Restore the PocketBase data directory and uploaded files
-   from the same backup set.
-2. Restore the settings-encryption key. A backup restored without its key cannot
-   decrypt PocketBase settings.
-3. Start the service and verify:
    ```sh
-   lineledger ops audit-verify <company-slug> --dir=/var/lib/lineledger/pb_data
-   lineledger ops ledger-check <company-slug> --dir=/var/lib/lineledger/pb_data
+   lineledger ops audit-verify COMPANY_SLUG --dir=/var/lib/lineledger/pb_data \
+     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
+   lineledger ops ledger-check COMPANY_SLUG --dir=/var/lib/lineledger/pb_data \
+     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
    ```
-   Both commands exit nonzero on a defect and make no repairs.
-4. Confirm `/api/lineledger/health/ready` and `/api/health`, sign in, and spot
-   check the trial balance, AR/AP aging and the bank reconciliation state.
-5. **TODO:** the versioned tenant bundle export/import/restore (`export.tenant-*`)
-   is not implemented. Use PocketBase backups only.
 
-## 5. Cheque printing
+4. Spot-check trial balances, AR/AP aging, bank reconciliation and the
+   download of protected files. Record the recovery point and time.
+   The first-release recovery targets are one hour and four hours,
+   respectively. [Release thresholds](../migration/release-evidence.md#release-checks)
 
-**TODO — not implemented.** The current build records and posts cheques but has
-no cheque PDF, printer calibration or stock layout (`web.cheques.print`,
-`export.document-cheque-pdf`). Do not promise cheque printing to a company.
-Until it lands, print cheque details from the Banking screen and write cheques
-manually, or keep the legacy installation for cheque output.
+## 5. Check printing
 
-## 6. Tenant export
+Open the check or payroll check and use its print action. The PDF supports
+preprinted check stock with per-company calibration. Print a test page on
+plain paper at actual size (100%), compare the field positions with the stock,
+and apply the company's offsets before issuing payable checks. Confirm that
+the resulting PDF shows the intended payee, date and amount.
 
-**TODO — not implemented.** There is no supported operator command that exports,
-imports or restores a tenant bundle, and no attachment bundle. Do not run ad hoc
-SQL exports against a live volume. The release gate expects
-`export.tenant-backup-zip` and `export.tenant-restore`; track them in the parity
-manifest.
+## 6. Tenant export and restore
+
+A tenant bundle is an application-level backup. Use the full-instance backup
+for server disaster recovery.
+
+1. A company owner opens **Settings → Backup and export** and requests the
+   backup. Complete the security confirmation when prompted and download the
+   signed ZIP when it is ready. Download it before the seven-day expiry.
+2. From the organization picker, open **Restore from backup**
+   (`/companies/restore`). Upload the signed archive, review the preview, then
+   confirm. Restore creates a separate company. Compare its counts, opening
+   and closing balances, audit chain and attachments before anyone uses it.
+3. Credentials and external destinations must be set up independently.
+   For cross-installation restore, get the source's public verification key
+   with `lineledger backup:public-key` and add it to the target's
+   `LINELEDGER_BACKUP_TRUSTED_KEYS`. Use the same protected base64-encoded
+   32-byte `LINELEDGER_BACKUP_ENCRYPTION_KEY` on both installations *before*
+   exporting a bundle containing sensitive fields. Validate on a disposable
+   target with `lineledger backup:import BUNDLE.zip --dry-run`.
 
 ## 7. Provider reconnection
 
 ### Exchange-rate provider
 
-Frankfurter is a public provider with no credentials. If it is unavailable,
-rates stop refreshing; add manual rates and keep posting. `FRANKFURTER_BASE_URL`
-can point at a compatible mirror.
+Frankfurter needs no account credential. Use manual company rates if the feed
+is unavailable. `FRANKFURTER_BASE_URL` can select a compatible provider.
+Check `/health/fx` after restoring service.
 
 ### SMTP relay
 
-Rotate the protected password file, re-run `ops bootstrap`, and send a test
-reset. No database migration is required.
+Update the protected password file, re-run `ops bootstrap` against the same
+data directory, and send a test message and password reset.
 
 ### Stripe Connect
 
-**TODO — not implemented.** Onboarding, webhooks and payment application are
-still open (`web.stripe.*`). Do not configure Stripe for a company yet.
+The owner reconnects from **Online payments** in Company settings. Verify the
+OAuth callback, connected-account webhook, paid Checkout Session, posted
+receipt and ledger entry in test mode. See
+[Stripe setup](../deploy/pocketbase/README.md#stripe-connect) for the
+credentials, callback and supported currency conditions.
 
 ### QuickBooks
 
-Re-running the wizard is the supported reconnection path. A committed run can
-be rolled back before re-importing, and the worker refuses a second concurrent
-run for the same company. Keep the original QuickBooks export files until the
-company signs off.
+For an unfinished run, use the dashboard's import banner or the wizard link
+in Company settings. Confirm the mode before committing steps. Abandoning
+opening-balance mode retains work already committed; abandoning full history
+rolls back its replayed transactions and reconstructed documents. A finalized
+run is a completed cutover record. Keep the source exports and reconcile any
+new import before opening posting. [First-company plan](pocketbase-migration-plan.md#phase-5--import-and-reconcile-quickbooks)
 
 ## 8. PocketBase upgrades
 
-1. Pin the Go module and the build image. The current baseline is PocketBase
-   v0.42.3. Do not track `latest`.
-2. Read the upstream release notes and check for collection, auth and migration
-   changes that affect `internal/access/manifest.go`.
-3. Restore a production backup to a disposable volume. Run the upgraded binary
-   against that copy first:
+1. The first release starts on the fresh-install baseline. Subsequent schema
+   changes use new, ordered Go migrations. Review the pinned dependency change,
+   collection policy, and release notes before changing an installation.
+2. Restore the full backup and keys onto an isolated volume. Run the upgraded
+   binary against that copy:
+
    ```sh
-   lineledger migrate up --dir=/tmp/lineledger-upgrade
-   lineledger serve --http=127.0.0.1:8090 --dir=/tmp/lineledger-upgrade
+   lineledger app:upgrade --dry-run --dir=/tmp/lineledger-upgrade \
+     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
+   lineledger app:upgrade --verify --dir=/tmp/lineledger-upgrade \
+     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
    ```
-4. Run `go test -race ./...`, `go vet ./...`, the manifest and schema checks,
-   and the container smoke script. Confirm readiness, SPA deep links, native
-   auth, the OpenAPI endpoint and `/health/fx`.
-5. The pinned v0.42.3 `tools/cron` shutdown race remains an open platform gate.
-   Do not treat an upgrade as release-ready until the upstream fix is verified.
-6. Back up production, deploy the same image digest, watch the first scheduler
-   tick and the first sign-in, and keep the previous image available for
-   rollback.
+
+3. Verify the pinned image on the restored data, including scheduler startup
+   and shutdown, protected files, logs, native auth, and health probes.
+   Record the digest and evidence before using the image for production.
+4. Keep the pre-upgrade image, backup and matching keys. If rollback is
+   necessary, stop writes and restore that set. The initial baseline refuses
+   `migrate down`.
 
 ## 9. Bank statement PDF import (pdftotext)
 

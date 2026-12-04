@@ -1,6 +1,6 @@
 # LineLedger PocketBase Migration — Review to Date
 
-This report records the original review. See [release evidence](release-evidence.md#review-remediation) for fixes and open release gates.
+This report is the November 26 snapshot. See [review remediation](release-evidence.md#review-remediation) for fixes and the [current release checklist](../docs/pocketbase-parity-checklist.md) for open gates. Deleted migration source from this era is available in Git, for example with `git show bb106087:migrations/1795700001_phase1_identity_collections.go`.
 
 - **Reviewer:** Antigravity Gemini 4 Neon (defensive review sub-agent)
 - **Date:** 2026-11-26
@@ -41,7 +41,7 @@ However, critical source review and independent test execution identified **17 c
 | **02** PocketBase Primitive Proofs | Disposable integration tests on pinned Go + PocketBase for auth, tenant rules, files, transactions, limits, scan benchmark | [go.mod](../go.mod), [go.sum](../go.sum), [internal/pbproof/](../internal/pbproof/README.md) | `go test ./internal/pbproof` passes (`3.365s`); gaps candidly documented | **F-09** (upstream `tools/cron` race also impacts `internal/auth`, not only `pbproof`) |
 | **03** Release Evidence Register | Thresholds, evidence register, identity approval table | [release-evidence.md](../migration/release-evidence.md) | Register defined; approvals properly marked `Pending` | **F-08**, **F-09**, **F-17** (manual `data_version` check lacks automated test; cron race scope understated; PHP test count not re-executable without `vendor/`) |
 | **10** Go Command Scaffold & Web Boundary | Embed PocketBase, explicit Go migrations (`Automigrate: false`), anonymous live/ready probes, strict SPA handler coexisting with `/api/*` and `/_/*` | [cmd/lineledger/](../cmd/lineledger/main.go), [internal/web/](../internal/web/README.md) | Compiles & tests pass; `os.OpenRoot` confines static assets cleanly | **F-01** (SPA heuristic breaks JWT email links), **F-08** (`DataVersionCheck` untested / nil panic / brittle JSON match), **F-14** (Dashboard `/_/` coexistence not tested against live `ui.DistDirFS`; `405` doc mismatch) |
-| **11** Identity, Company & Policy Migrations | Ordered reversible Go migrations for `site_settings`, `users`, separate portal auth collections, `companies`, `company_members`, `user_preferences`, internal auth/audit tables; batch disabled; signup closed by default | [migrations/](../migrations/1795700001_phase1_identity_collections.go), [migrations_test.go](../migrations/migrations_test.go) | Applies cleanly on fresh DB, idempotent `Up()`, all business/policy collections locked (`nil`) | **F-02** (`/portal` route mismatch), **F-03** (`users.avatar` SVG field left open), **F-06** (8-char password min), **F-07** (non-unique `legal_acceptances`), **F-11** (incomplete `Down()` + `fiscal_year_start_month` allows `0`) |
+| **11** Identity, Company & Policy Migrations | Ordered reversible Go migrations for `site_settings`, `users`, separate portal auth collections, `companies`, `company_members`, `user_preferences`, internal auth/audit tables; batch disabled; signup closed by default | `migrations/`, [migrations_test.go](../migrations/migrations_test.go) | Applies cleanly on fresh DB, idempotent `Up()`, all business/policy collections locked (`nil`) | **F-02** (`/portal` route mismatch), **F-03** (`users.avatar` SVG field left open), **F-06** (8-char password min), **F-07** (non-unique `legal_acceptances`), **F-11** (incomplete `Down()` + `fiscal_year_start_month` allows `0`) |
 | **12** Native Auth Hooks & Services (Partial) | Staff password-first MFA + OTP, atomic single-use reservation, portal OTP-only + link lifecycle, token lifetimes/rotation/step-up, invitations, logout-all, suspension | [internal/auth/](../internal/auth/register.go), [service.go](../internal/auth/service.go), [auth_test.go](../internal/auth/auth_test.go) | Core OTP/MFA single-use guard, staff/portal separation, token rotation & step-up pass `go test` (`12.020s`) | **F-02** (portal verification unguarded), **F-04** (dead closed-signup hook/telemetry), **F-05** (reconciliation state bugs), **F-07** (non-atomic/silent legal recording), **F-09** (`-race` failure via PB cron), **F-10** (invitation active-member gap), **F-15** (case-only self email change), **F-16** (direct Dashboard edits don't rotate `tokenKey` for system auth tables) |
 
 ---
@@ -53,7 +53,7 @@ However, critical source review and independent test execution identified **17 c
 #### F-01 (High): SPA static-asset heuristic hard-404s all JWT-bearing auth confirmation links
 - **Evidence (source-observed):**
   - [internal/web/spa.go:93-96](../internal/web/spa.go:93-96), [internal/web/spa.go:217-233](../internal/web/spa.go:217-233)
-  - [migrations/1795700001_phase1_identity_collections.go:255](../migrations/1795700001_phase1_identity_collections.go:255), [migrations/1795700001_phase1_identity_collections.go:262](../migrations/1795700001_phase1_identity_collections.go:262), [migrations/1795700001_phase1_identity_collections.go:269](../migrations/1795700001_phase1_identity_collections.go:269), [migrations/1795700001_phase1_identity_collections.go:360](../migrations/1795700001_phase1_identity_collections.go:360)
+  - `migrations/1795700001_phase1_identity_collections.go:255`, `migrations/1795700001_phase1_identity_collections.go:262`, `migrations/1795700001_phase1_identity_collections.go:269`, `migrations/1795700001_phase1_identity_collections.go:360`
 - **Expected vs. actual consequence:**
   - **Expected:** Clicking a verification, password-reset, or email-change link from email opens the Vue SPA (`index.html`), which reads the token and posts it to PocketBase's native confirm endpoint.
   - **Actual:** The configured email templates embed PocketBase's `{TOKEN}` as the final URL path segment (`/auth/confirm-verification/{TOKEN}`, `/auth/confirm-password-reset/{TOKEN}`, `/auth/confirm-email-change/{TOKEN}`). PocketBase auth action tokens are 3-segment JWTs containing dots (`header.payload.signature`, matched in [internal/auth/auth_test.go:37](../internal/auth/auth_test.go:37)). When the browser requests that URL, `web.RegisterSPA` routes it to `spaHandler.ServeHTTP`, which runs `isStaticAssetPath(name)` -> `path.Ext(path.Base(name)) != ""`. Because the JWT contains `.`, `path.Ext` returns `".<signature>"`, causing **every verification, password-reset, and email-change link to fail with HTTP `404 Not found.`** once the Vue SPA is present.
@@ -67,7 +67,7 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-02 (High): Customer portal templates emit `/portal` instead of canonical `/pay/{company}`, and portal verification endpoints are unguarded
 - **Evidence (source-observed):**
-  - [migrations/1795700001_phase1_identity_collections.go:38](../migrations/1795700001_phase1_identity_collections.go:38), [migrations/1795700001_phase1_identity_collections.go:356-365](../migrations/1795700001_phase1_identity_collections.go:356-365)
+  - `migrations/1795700001_phase1_identity_collections.go:38`, `migrations/1795700001_phase1_identity_collections.go:356-365`
   - [internal/auth/register.go:500-524](../internal/auth/register.go:500-524)
   - [internal/auth/auth_test.go:1068-1075](../internal/auth/auth_test.go:1068-1075)
   - Contract sources: [routes/web.php:550-569](../routes/web.php:550-569), [docs/pocketbase-migration-plan.md:20](../docs/pocketbase-migration-plan.md:20), [migration/parity-manifest.yaml:379-387](../migration/parity-manifest.yaml:379-387) (`disposition: retain`, `/pay/{company}`)
@@ -87,7 +87,7 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-03 (High): PocketBase's default `users.avatar` field stays public and accepts `image/svg+xml`
 - **Evidence (source-observed):**
-  - [migrations/1795700001_phase1_identity_collections.go:150-295](../migrations/1795700001_phase1_identity_collections.go:150-295)
+  - `migrations/1795700001_phase1_identity_collections.go:150-295`
   - [internal/auth/register.go:403-411](../internal/auth/register.go:403-411) (`forbiddenSignupBodyFields` does not block `avatar`)
   - PocketBase v0.42.3 system migration: `migrations/1640988000_init.go:329-333` seeds `users` with `FileField{Name: "avatar", MaxSelect: 1, MimeTypes: []string{"image/jpeg", "image/png", "image/svg+xml", "image/gif", "image/webp"}, Protected: false}`.
 - **Expected vs. actual consequence:**
@@ -100,7 +100,7 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-04 (High): Closed-signup hook is unreachable on native API requests, dropping `signup_blocked` telemetry
 - **Evidence (source-observed):**
-  - [migrations/1795700001_phase1_identity_collections.go:281-290](../migrations/1795700001_phase1_identity_collections.go:281-290)
+  - `migrations/1795700001_phase1_identity_collections.go:281-290`
   - [internal/auth/register.go:414-432](../internal/auth/register.go:414-432)
   - [internal/auth/auth_test.go:1336-1338](../internal/auth/auth_test.go:1336-1338), [internal/auth/auth_test.go:1435-1437](../internal/auth/auth_test.go:1435-1437)
   - PocketBase v0.42.3 source: `apis/record_crud.go:308-329` evaluates `CreateRule` and returns HTTP `400` *before* triggering `OnRecordCreateRequest` at `apis/record_crud.go:346`.
@@ -118,7 +118,7 @@ However, critical source review and independent test execution identified **17 c
   - [internal/auth/service.go:743-795](../internal/auth/service.go:743-795) (`EnrollPortalContact` only queries `status = 'active'` for the contact's prior link)
   - [internal/auth/service.go:799-870](../internal/auth/service.go:799-870) (`EnrollPortalContact` checks `contact_ref != {:contact}` and unconditionally inserts a new `reconciliation` link)
   - [internal/auth/service.go:1040-1069](../internal/auth/service.go:1040-1069) (`ResolvePortalLinkAmbiguity` overwrites `chosen` in a loop without revoking earlier duplicate rows for `chosenContactRef`, ignores prior active links for `chosenContactRef` under another email, and does not ensure `account.active = true`)
-  - [migrations/1795700003_phase1_internal_identity_records.go:208-221](../migrations/1795700003_phase1_internal_identity_records.go:208-221) (unique partial indexes only cover `status = 'active'`, not `status = 'reconciliation'`)
+  - `migrations/1795700003_phase1_internal_identity_records.go:208-221` (unique partial indexes only cover `status = 'active'`, not `status = 'reconciliation'`)
 - **Expected vs. actual consequence:**
   1. **Duplicate reconciliation rows:** Calling `EnrollPortalContact` repeatedly for a contact already in `reconciliation` under the same `(audience, company, email)` creates a brand-new `reconciliation` row on every call.
   2. **Stuck reconciliation rows after resolution:** When `ResolvePortalLinkAmbiguity` runs after duplicates exist, `for _, link := range links` sets `chosen = link` on each matching row (`service.go:1042-1044`) and only updates the final `chosen` row to `active`, leaving earlier duplicate row(s) permanently in `reconciliation` status.
@@ -136,7 +136,7 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-06 (Medium): Staff password policy downgrades from Laravel's production contract (`min(8)` vs. `min(12)` + complexity)
 - **Evidence (source-observed):**
-  - [migrations/1795700001_phase1_identity_collections.go:150-295](../migrations/1795700001_phase1_identity_collections.go:150-295) leaves PocketBase's default `PasswordField` unchanged (`Min: 8`, no complexity checks in PocketBase `core/field_password.go`).
+  - `migrations/1795700001_phase1_identity_collections.go:150-295` leaves PocketBase's default `PasswordField` unchanged (`Min: 8`, no complexity checks in PocketBase `core/field_password.go`).
   - Laravel contract: [app/Providers/AppServiceProvider.php:189-197](../app/Providers/AppServiceProvider.php:189-197) enforces `Password::min(12)->mixedCase()->letters()->numbers()->symbols()->uncompromised()` in production; documented in [docs/laravel-php-functionality-inventory.md](../docs/laravel-php-functionality-inventory.md) §4.1.
 - **Expected vs. actual consequence:** Public signup and password reset accept weak 8-character single-class passwords (e.g. `12345678`), weakening credential strength relative to the Laravel production contract.
 - **Remediation:** Configure `PasswordField.Min = 12` on `users` via an ordered migration, and enforce mixed-case + letter + number + symbol validation in `OnRecordValidate(CollectionUsers)` / password-reset confirmation hooks (with production-only compromised-password check wired alongside item 54 integrations).
@@ -146,7 +146,7 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-07 (Medium): `legal_acceptances` index is non-unique, and signup legal persistence is non-atomic and can silently write zero rows
 - **Evidence (source-observed):**
-  - [migrations/1795700003_phase1_internal_identity_records.go:347](../migrations/1795700003_phase1_internal_identity_records.go:347) (`col.AddIndex("idx_legal_acceptances_user_doc", false, ...)` — `unique=false`).
+  - `migrations/1795700003_phase1_internal_identity_records.go:347` (`col.AddIndex("idx_legal_acceptances_user_doc", false, ...)` — `unique=false`).
   - Laravel contract: [database/migrations/2026_06_07_140000_create_legal_acceptances_table.php:24](../database/migrations/2026_06_07_140000_create_legal_acceptances_table.php:24) (`$table->unique(['user_id', 'document_key', 'version'], 'legal_acceptances_unique')`).
   - [internal/auth/register.go:465-486](../internal/auth/register.go:465-486) calls `recordSignupLegalAcceptances` *after* `e.Next()` completes, logs errors only at `Warn`, and writes zero rows if `RequireLegalAcceptance: true` is used with empty `LegalTermsVersion`/`LegalPrivacyVersion`.
 - **Expected vs. actual consequence:** Duplicate acceptance rows can be persisted for the same `(user, document_key, version)`. During public signup, if legal persistence fails (or versions are misconfigured empty), the user record is still committed and HTTP `200` is returned with missing legal evidence.
@@ -162,7 +162,7 @@ However, critical source review and independent test execution identified **17 c
   - [internal/web/readiness_pocketbase_test.go:1-79](../internal/web/readiness_pocketbase_test.go:1-79) and [cmd/lineledger/main_test.go](../cmd/lineledger/main_test.go) (grep confirms zero test references to `DataVersionCheck`)
 - **Expected vs. actual consequence:**
   1. Unlike `DatabaseReadiness` (`readiness_pocketbase.go:70`) and `MigrationReadiness` (`readiness_pocketbase.go:94`), `DataVersionCheck(nil, 1)` panics with a nil-pointer dereference on `app.DB()`.
-  2. `site_settings.value` is a PocketBase `JSONField` ([1795700001_phase1_identity_collections.go:106-109](../migrations/1795700001_phase1_identity_collections.go:106-109)). `DataVersionCheck` compares raw SQL text `version != strconv.Itoa(expected)`. If `data_version.value` is ever saved as a JSON string (`"1"` -> `"\"1\""` in SQLite) or with JSON whitespace via Dashboard/API, `/api/lineledger/health/ready` fails closed with `503` even though the version matches.
+  2. `site_settings.value` is a PocketBase `JSONField` (`1795700001_phase1_identity_collections.go:106-109`). `DataVersionCheck` compares raw SQL text `version != strconv.Itoa(expected)`. If `data_version.value` is ever saved as a JSON string (`"1"` -> `"\"1\""` in SQLite) or with JSON whitespace via Dashboard/API, `/api/lineledger/health/ready` fails closed with `503` even though the version matches.
   3. Despite [migration/release-evidence.md:15](../migration/release-evidence.md:15) citing a manual `503` check for an incompatible marker, there is no automated test covering `DataVersionCheck` or `cmd/lineledger`'s readiness probe after applying migrations.
 - **Remediation:** Guard `if app == nil`, decode `value` as JSON (accepting integer `expected`), and add automated tests in `internal/web/readiness_pocketbase_test.go` covering nil app, missing row, disabled row, mismatched version, malformed JSON, and matching version after `RunAppMigrations()`.
 - **Relevant verification:** `go test ./internal/web ./cmd/lineledger -count=1` covering all `DataVersionCheck` branches.
@@ -200,8 +200,8 @@ However, critical source review and independent test execution identified **17 c
 
 #### F-11 (Medium): Migration `1795700001` `Down()` rollback is incomplete, and `companies.fiscal_year_start_month` allows invalid `0`
 - **Evidence (source-observed):**
-  - [migrations/1795700001_phase1_identity_collections.go:56-91](../migrations/1795700001_phase1_identity_collections.go:56-91)
-  - [migrations/1795700002_phase1_company_and_policy_collections.go:114-119](../migrations/1795700002_phase1_company_and_policy_collections.go:114-119)
+  - `migrations/1795700001_phase1_identity_collections.go:56-91`
+  - `migrations/1795700002_phase1_company_and_policy_collections.go:114-119`
   - PocketBase v0.42.3 `core/field_number.go:149-156`: when `val == 0` and `f.Required == false`, `ValidateValue` returns `nil` without checking `Min`/`Max`.
   - [migrations/migrations_test.go:240-265](../migrations/migrations_test.go:240-265)
 - **Expected vs. actual consequence:**

@@ -1,5 +1,7 @@
 # TODOS
 
+This file is the upstream Laravel backlog. The [PocketBase migration checklist](docs/pocketbase-parity-checklist.md) tracks work for Juniper Tally.
+
 ## Deployment
 
 ### Point both marketing builds at one feature-requests database

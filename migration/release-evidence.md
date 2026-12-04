@@ -1,5 +1,12 @@
 # PocketBase release evidence
 
+This is an implementation evidence log. Entries are snapshots from the
+indicated development phase and can name superseded requirements, source files
+or commands. See the [current status, decisions and gates](../docs/pocketbase-parity-checklist.md)
+for release planning and the [operator runbooks](../docs/operator-runbooks.md)
+for current procedures.
+
+
 This register defines the release checks from work item 03 of the [migration plan](../docs/pocketbase-migration-plan.md). Operations records the exact release image digest and configuration revision with each rehearsal. Use synthetic fixtures for automated runs. Keep actual QuickBooks source files and financial evidence in restricted storage and record only their evidence references here.
 
 ## US-only scope change
@@ -1626,3 +1633,48 @@ Sales, purchases and banking pages follow their Blade views; notes in `migration
 ### Settings, sign-in, portals, support and reports, first pass (2026-11-30)
 
 Notes in `migration/lane-notes/ui-pages-settings.md`, including what is still different. Auth: no change. Combined statement PDFs follow the Blade sections with a column per company; aging PDFs keep names whole; combined reports are stamped in UTC as in Laravel, single-company ones in the company's timezone.
+
+
+### Second UI pass and independent inspection (2026-12-03)
+
+The four second-pass changesets are `1be59851`, `ccb798b7`, `7f56ef41`, and
+`0c164d35`. The [banking](lane-notes/ui-pages-banking-2.md),
+[sales](lane-notes/ui-pages-sales-2.md), [purchasing](lane-notes/ui-pages-purchases-2.md),
+and [settings](lane-notes/ui-pages-settings-2.md) notes provide their coverage,
+response additions and remaining differences. The combined build passed the
+Go suite, targeted race checks, 1,000 Vue tests and embedded startup.
+
+The final desktop-first inspection covered 70 states at 1440×900 and 1280×900,
+plus mobile and dark samples. No tested page failed or overflowed at desktop
+widths. Three findings were fixed in `4b0def00`: purchase-order actions now
+collapse into a menu, empty combined report sections are suppressed, and
+mobile sales editors hide the clipped desktop table header. After the fixes,
+1,002 Vue tests and the production build passed. The 70-state live inspection
+preceded that fix commit.
+
+### Fresh-install schema baseline (2026-12-03)
+
+Commit `7da56808` replaced 145 development migrations with
+[one Go baseline](../migrations/1795700000_baseline.go). On separate disposable
+volumes the two install paths produced equivalent collection metadata and
+rules, 557 SQLite objects, storage constraints and default records. Auth
+and OAuth secrets are generated for each installation. The Go suite,
+`go vet`, structural schema checks and a fresh-install CLI run passed.
+A second `migrate up` did no work. Baseline rollback is refused.
+
+### Release evidence checkpoint (2026-12-04)
+
+The structural checker reports 676 rows. The strict gate still reports 624
+implementation rows awaiting verification and 13 referenced fixture families
+planned. The 625th release-blocking row has an approved retirement. The real
+first-company QuickBooks rehearsal (case 65), clean-host deployment, restore
+drill and signed approvals are outstanding.
+
+The documented local setup passed on a disposable volume with Go 1.27.4
+and Node 24.22.1. The smoke test applied the baseline, ran bootstrap and
+first-admin provisioning, checked readiness and the SPA and OpenAPI routes,
+completed staff password plus OTP using a loopback SMTP capture, accepted
+legal documents, and created a US company. The Vue suite passed 1,006 tests
+and the production asset build passed. Caddy validation and Compose
+configuration parsing passed. The container runtime was unavailable for an
+image smoke test, and production SMTP and staging remain unverified.

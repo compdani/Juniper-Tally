@@ -1,16 +1,10 @@
 # Migration oracles — work item 01
 
-This directory is the executable start of the Laravel baseline-oracle work in
-[`docs/pocketbase-migration-plan.md`](../../docs/pocketbase-migration-plan.md)
-(work item **01, Generate oracles**). It owns only:
-
-- `migration/oracles/` — runner, synthetic fixtures, golden snapshots, this scope/gap record.
-- `tests/Feature/MigrationOracle/` — Pest verification against the committed goldens.
-
-It does **not** own `migration/parity-manifest.yaml`, `migration/release-evidence.md`,
-`migration/check_parity_manifest.py`, the Go tree, or any Laravel application code.
-The runner exercises the existing production importers and posting/reporting
-services; it does not fork or patch them.
+This directory runs the retained Laravel code against synthetic inputs and
+records the source contract as golden snapshots. The Pest checks live in
+`tests/Feature/MigrationOracle/`. The [QuickBooks parity matrix](../quickbooks-parity.yaml)
+tracks matching Go cases separately. The [release checklist](../../docs/pocketbase-parity-checklist.md)
+tracks remaining fixture families and the first-company rehearsal.
 
 Every company, contact, account name and amount here is synthetic. No fixture
 or snapshot contains live customer, payroll, banking or QuickBooks data. The

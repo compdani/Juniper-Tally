@@ -1,6 +1,6 @@
 # LineLedger Laravel/PHP Functionality Inventory
 
-This inventory records LineLedger’s current Laravel and PHP functionality as the baseline for PocketBase migration planning.
+This inventory is the frozen Laravel/PHP source contract. See the [current release checklist](pocketbase-parity-checklist.md) for the PocketBase implementation and remaining evidence.
 
 **Baseline commit:** `cac5fce077f8c0001ad62010844f95acdd2cbe89` (`feat(api): invoices take and return customer_po (#254)`, 2026-11-20).
 **Inventory date:** 2026-11-26.

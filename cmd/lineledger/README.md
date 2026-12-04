@@ -1,53 +1,62 @@
 # cmd/lineledger
 
-This is the runnable Go entry point for the PocketBase-based LineLedger backend
-(migration plan work item 10). It embeds PocketBase v0.42.3, registers the native
-CLI and explicit Go migration command, exposes application health probes, and
-serves a built Vue SPA when one exists.
+This Go entry point runs the Juniper Tally PocketBase candidate. It serves the
+Vue workspace alongside PocketBase's native APIs, app routes, scheduler, and
+durable workers. See the [migration status](../../docs/pocketbase-parity-checklist.md)
+and [production deployment guide](../../deploy/pocketbase/README.md).
 
-The binary registers the application’s identity migrations and native auth
-hooks at startup. It can serve PocketBase’s native APIs and Dashboard before
-the Vue build is available.
+## Local setup
 
-## Build and run
-
-Build the Vue shell with the Node version in `web/.nvmrc`:
-
-```sh
-cd web
-npm ci
-npm run build
-cd ..
-```
+Use the Go version in [go.mod](../../go.mod) and the Node version in
+[web/.nvmrc](../../web/.nvmrc). Install Poppler if you need bank statement PDF
+import. From the repository root, with an empty or previously initialized
+PocketBase data directory:
 
 ```sh
-go build -o /tmp/lineledger ./cmd/lineledger
-/tmp/lineledger serve --http=127.0.0.1:8090 --dir=./pb_data
+(cd web && npm ci && npm run build)
+go build -o ./lineledger ./cmd/lineledger
+./lineledger migrate up --dir=./pb_data
+./lineledger ops bootstrap --app-url=http://127.0.0.1:8090 --dir=./pb_data
+./lineledger serve --http=127.0.0.1:8090 --dir=./pb_data --webDir=web/dist
 ```
 
-Build with a version stamped into liveness/readiness responses:
+Open <http://127.0.0.1:8090/>. From another terminal, check the same instance:
 
 ```sh
-go build -ldflags "-X main.buildVersion=0.1.0" -o /tmp/lineledger ./cmd/lineledger
+curl -fsS http://127.0.0.1:8090/api/lineledger/health/ready
+curl -fsS http://127.0.0.1:8090/api/v1/openapi.json
 ```
 
-Useful commands:
+The no-mail setup is sufficient for building and checking the app. To sign in
+as staff, start a local SMTP capture server (for example Mailpit, with SMTP on
+`127.0.0.1:1025`), stop the app, and update the same data directory:
 
 ```sh
-/tmp/lineledger --help
-/tmp/lineledger migrate up --dir=./pb_data
-/tmp/lineledger ops bootstrap --dry-run --dir=./pb_data
-/tmp/lineledger ops bootstrap --dir=./pb_data
-/tmp/lineledger migrate create add_companies --dir=./pb_data
-/tmp/lineledger superuser upsert operator@example.test 'change-me'
+./lineledger ops bootstrap --dir=./pb_data \
+  --app-url=http://127.0.0.1:8090 --sender-address=no-reply@example.test \
+  --smtp-host=127.0.0.1 --smtp-port=1025
+./lineledger admin:provision --dir=./pb_data \
+  --name="Local Administrator" --email=admin@example.test < /path/to/protected-password-file
 ```
 
-PocketBase writes `data.db`, auxiliary databases, logs, uploads, and backups
-under `--dir`. The default is `pb_data` beside the executable; the repository
-ignores `/pb_data/`.
+Use a protected file with a strong password on its first line. Alternatively,
+`admin:provision` accepts `LINELEDGER_ADMIN_PASSWORD` from a secret manager.
+This command bootstraps the initial staff site administrator once. PocketBase's
+operator account at `/_/` is separate. For a fresh local installation, use its
+one-time installer privately from the local server console.
 
-The default build disables debug logging. Production bootstrap rejects debug mode
-and requires settings encryption. See the [operator runbook](../../deploy/pocketbase/README.md).
+Restart `serve`, sign in with the provisioned email and password, and read the
+email code in the capture inbox. Accept the legal documents and use
+`/welcome` for the first company or `/companies/new` to add another company.
+To test only the backend, pass `--webDir` with a path that does not exist.
+
+PocketBase stores its database, uploads, logs, and local backups under
+`--dir`. The default is `pb_data` next to the binary. Keep the flag explicit
+across commands. The local binary uses the supplied `web/dist` directory.
+The [PocketBase image](../../deploy/pocketbase/Dockerfile) embeds the built
+SPA, so its `serve` command omits `--webDir`. An empty `--webDir` also selects
+the embedded assets in a source build, where the checked-in asset is a
+placeholder.
 
 ## Current routes
 
@@ -62,18 +71,11 @@ and requires settings encryption. See the [operator runbook](../../deploy/pocket
 | `GET /api/health` | PocketBase native health. | `200` |
 | `/api/collections`, `/api/files`, ... | PocketBase native APIs. | Available with native auth rules |
 | `/_/` | PocketBase operator Dashboard. | Available |
-| `GET /{path...}` | SPA shell when `--webDir` has a build. | Not registered when no build exists |
+| `GET /{path...}` | SPA shell from the embedded assets or the specified build directory. | Disabled by an explicit nonexistent asset directory. |
 
-Run without web assets:
-
-```sh
-/tmp/lineledger serve --webDir= --dir=./pb_data
-```
-
-When `--webDir` points to an existing directory, the SPA handler requires a root
-`index.html`. A missing directory is treated as "frontend not built yet" and
-static serving stays off. Missing assets, `/api/*`, and `/_/*` are never routed
-to the SPA shell; see `internal/web/README.md`.
+An existing asset directory must contain its root `index.html`. Missing static
+assets, `/api/*`, and `/_/*` stay outside the SPA fallback. See the
+[HTTP package notes](../../internal/web/README.md).
 
 ## Explicit migrations and automigration
 

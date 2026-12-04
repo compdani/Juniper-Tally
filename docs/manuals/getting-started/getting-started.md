@@ -1,5 +1,9 @@
 # Welcome
 
+This walkthrough documents the Laravel 1.2.0 release and its captured
+screens. For Juniper Tally on PocketBase, use the in-app Getting started
+guide and the [current setup instructions](../../../cmd/lineledger/README.md#local-setup).
+
 This guide walks you through your first month of bookkeeping in LineLedger, from a brand-new account to a reconciled bank statement and a clean set of month-end reports.
 
 *Written for LineLedger 1.2.0 (October 2026).*

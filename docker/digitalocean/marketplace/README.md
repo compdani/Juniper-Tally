@@ -1,5 +1,7 @@
 # DigitalOcean Marketplace image
 
+This image runs the upstream Laravel stack. See the [PocketBase deployment guide](../../../deploy/pocketbase/README.md) for Juniper Tally.
+
 This builds the snapshot behind the **LineLedger** 1-Click App on the
 DigitalOcean Marketplace: Ubuntu 24.04, Docker, and the LineLedger Compose
 stack from `docker/` with its images pre-pulled. Nothing in the snapshot is
