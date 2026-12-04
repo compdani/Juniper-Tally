@@ -114,6 +114,8 @@ func ApplyWithOptions(app core.App, cfg Config, opts ApplyOptions) (Report, erro
 	if err != nil {
 		return Report{}, err
 	}
+	// Report and verify the effective list, including a preserved native list.
+	cfg.Superuser.IPs = next.SuperuserIPs
 
 	applyMFA := cfg.SuperuserMFAEnabled()
 	changeMFA := applyMFA || cfg.Superuser.MFA == MFADisabled
@@ -181,7 +183,9 @@ func proposedSettings(app core.App, cfg Config) (*core.Settings, error) {
 	next.RateLimits.Enabled = true
 	next.RateLimits.Rules = rateLimitRules()
 
-	next.SuperuserIPs = slices.Clone(cfg.Superuser.IPs)
+	if cfg.Superuser.IPs != nil {
+		next.SuperuserIPs = slices.Clone(cfg.Superuser.IPs)
+	}
 
 	next.Logs.MaxDays = cfg.Logs.MaxDays
 	next.Logs.LogIP = true

@@ -56,9 +56,13 @@ The production bootstrap requires:
 
 1. A canonical HTTPS origin.
 2. An explicit sender address and SMTP relay.
-3. An explicit operator VPN egress allowlist.
-4. Native superuser MFA, which needs SMTP for the OTP factor.
-5. PocketBase settings encryption via `--encryptionEnv`. Payroll uses that key for employee tax IDs unless `LINELEDGER_PAYROLL_TAX_ID_KEY` supplies a separate 32-byte key.
+3. Native superuser MFA, which needs SMTP for the OTP factor.
+4. PocketBase settings encryption via `--encryptionEnv`. Payroll uses that key for employee tax IDs unless `LINELEDGER_PAYROLL_TAX_ID_KEY` supplies a separate 32-byte key.
+
+The native superuser IP allowlist is optional. Set `LINELEDGER_SUPERUSER_IPS`
+to operator source IPs or VPN CIDRs to configure it. Omitting it preserves any
+saved list. Set it to an empty value or pass `ops bootstrap --superuser-ips=` to
+clear a saved list.
 
 Create the SMTP credential as a protected file. Do not put it in a command
 argument, unit file, or shell history:
@@ -101,7 +105,6 @@ export LINELEDGER_SMTP_HOST=smtp.example.com
 export LINELEDGER_SMTP_PORT=587
 export LINELEDGER_SMTP_USERNAME=mailer
 export LINELEDGER_SMTP_PASSWORD_FILE=/run/secrets/lineledger-smtp-password
-export LINELEDGER_SUPERUSER_IPS=203.0.113.0/24,2001:db8:ffff::/48
 
 /tmp/lineledger migrate up \
   --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
@@ -148,7 +151,7 @@ The bootstrap refuses to run in production when:
   characters;
 - SMTP is not enabled or the relay host/port is invalid;
 - an SMTP username has no credential, or a credential has no username;
-- the superuser allowlist is missing, malformed, or includes `0.0.0.0/0` or
+- a supplied superuser allowlist is malformed or includes `0.0.0.0/0` or
   `::/0`;
 - superuser MFA is disabled;
 - request log retention is below one day;
@@ -209,8 +212,8 @@ a loopback HTTP example. The commands below use the direct host deployment.
 2. Run production bootstrap with
    `LINELEDGER_TRUST_FORWARDED_FOR=false` (the default). Re-run bootstrap if
    switching an existing data directory from a reverse proxy, so the old
-   forwarded-header setting is cleared. Set the native superuser allowlist
-   to the real operator source IPs or VPN ranges.
+   forwarded-header setting is cleared. If using an allowlist, set it to the
+   real operator source IPs or VPN ranges.
 3. Start the service using the same data directory and encryption setting
    used during bootstrap:
 
@@ -226,8 +229,8 @@ a loopback HTTP example. The commands below use the direct host deployment.
    for TLS renewal. Verify HTTPS from outside the host and run the health and
    access checks below. [PocketBase production deployment](https://pocketbase.io/docs/going-to-production/)
 
-The native superuser allowlist and MFA protect operator authentication and
-superuser API use. When serving directly, the Dashboard page at `/_/` can
+Native superuser MFA protects operator sign-in. A configured allowlist also
+restricts superuser API use. When serving directly, the Dashboard page at `/_/` can
 still load publicly. If you require the path itself to be private, enforce
 that restriction at your network edge.
 
@@ -262,11 +265,10 @@ check the mount path and `--dir` first. The image runs as UID `10001` by default
 Railway mounts volumes as root, so set `RAILWAY_RUN_UID=0` in the app service's
 Variables and redeploy with the same volume attached. [Railway volume permissions](https://docs.railway.com/volumes#permissions)
 
-Set the [production bootstrap variables](#3-production-bootstrap) in the
-service, including the canonical `LINELEDGER_PUBLIC_URL` and the managed
-`LINELEDGER_PB_SETTINGS_KEY`. The `LINELEDGER_SMTP_PASSWORD` service secret can
-supply the relay credential. Staff and operator email codes require working
-SMTP. Railway currently allows outbound SMTP on Pro and above.
+Use the [Railway Variables block](../../README.md#deploy-on-railway) for the
+service's runtime and production bootstrap settings. Staff and operator email
+codes require working SMTP. Railway currently allows outbound SMTP on Pro and
+above.
 [Railway outbound networking](https://docs.railway.com/networking/outbound-networking)
 
 Run migration, bootstrap, and first-admin provisioning as runtime setup against
@@ -274,7 +276,9 @@ the mounted volume before starting `serve`. Railway attaches volumes at startup,
 after its pre-deploy command has run. Use the same data directory and encryption
 flag for each command. Clear any existing Railway Start Command override. The
 image starts `/pb/pocketbase` on port `8090` and passes
-`--encryptionEnv=LINELEDGER_PB_SETTINGS_KEY` itself.
+`--encryptionEnv=LINELEDGER_PB_SETTINGS_KEY` itself. The
+[first-deployment runbook](../../docs/operator-runbooks.md#first-deployment-on-railway)
+includes the temporary Start Command for setup.
 [Railway start commands](https://docs.railway.com/deployments/start-command)
 
 Railway staging verification remains open. Rehearse setup on a fresh volume,
@@ -310,8 +314,8 @@ cannot be bypassed. The example:
   API-key headers, and redacts query credentials/tokens from access logs;
 - caps request bodies at 25 MB.
 
-The native PocketBase `SuperuserIPs` allowlist set by `ops bootstrap` is the
-authoritative control for every superuser-only API route, including collection
+When configured, the native PocketBase `SuperuserIPs` allowlist applies to
+every superuser-only API route, including collection
 management routes that share the `/api/collections` prefix with staff/portal
 auth. Caddy's path rule is defense in depth for the obvious operator surfaces.
 
@@ -340,11 +344,10 @@ On the deployment host, also verify manually:
 
 - `ops bootstrap --dry-run` succeeds with the production environment;
 - `/api/health` and `/api/lineledger/health/ready` return success;
-- native operator authentication and superuser APIs reject requests from
-  outside the allowlist; if the deployment hides the Dashboard path, check
-  that separately;
+- if an allowlist is configured, native operator authentication and
+  authenticated superuser requests from outside it return `403`;
+- if the deployment hides the Dashboard path, verify that restriction;
 - a superuser sign-in returns an MFA challenge and requires the OTP;
-- an authenticated superuser request from outside the allowlist returns `403`;
 - the SMTP vendor's sandbox/test endpoint receives a message before using real
   recipients;
 - access logs contain no `Authorization`, cookie, SMTP credential, OTP ID, MFA

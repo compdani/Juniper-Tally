@@ -173,6 +173,32 @@ func TestApplyProductionSettingsIdempotent(t *testing.T) {
 	}
 }
 
+func TestApplyProductionOptionalSuperuserIPs(t *testing.T) {
+	t.Setenv("pb_test_env", strings.Repeat("k", 32))
+	app := newTestApp(t)
+	cfg := testProductionConfig()
+	configuredIPs := cfg.Superuser.IPs
+	cfg.Superuser.IPs = nil
+	report, err := Apply(app, cfg)
+	if err != nil || report.SuperuserIPCount != 0 || !report.SuperuserMFAEnabled {
+		t.Fatalf("fresh bootstrap without an allowlist: report = %+v, error = %v", report, err)
+	}
+	cfg.Superuser.IPs = configuredIPs
+	if _, err := Apply(app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Superuser.IPs = nil
+	report, err = Apply(app, cfg)
+	if err != nil || report.SuperuserIPCount != len(configuredIPs) || !equalStrings(app.Settings().SuperuserIPs, configuredIPs) {
+		t.Fatalf("omitted allowlist should preserve IPs: report = %+v, IPs = %v, error = %v", report, app.Settings().SuperuserIPs, err)
+	}
+	cfg.Superuser.IPs = []string{}
+	report, err = Apply(app, cfg)
+	if err != nil || report.SuperuserIPCount != 0 || len(app.Settings().SuperuserIPs) != 0 || !report.SuperuserMFAEnabled {
+		t.Fatalf("explicitly clearing the allowlist: report = %+v, IPs = %v, error = %v", report, app.Settings().SuperuserIPs, err)
+	}
+}
+
 func TestApplyDryRunWritesNothing(t *testing.T) {
 	t.Setenv("pb_test_env", strings.Repeat("k", 32))
 	app := newTestApp(t)

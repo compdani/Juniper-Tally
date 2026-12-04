@@ -120,7 +120,7 @@ func newBootstrapCommand(app core.App, lookupEnv func(string) (string, bool)) *c
 	command.Flags().BoolVar(&flags.smtpTLS, "smtp-tls", defaults.SMTP.TLS, "use implicit TLS (port 465); false uses STARTTLS when offered")
 	command.Flags().StringVar(&flags.smtpAuthMethod, "smtp-auth-method", defaults.SMTP.AuthMethod, "SMTP auth method: PLAIN or LOGIN")
 	command.Flags().StringVar(&flags.smtpLocalName, "smtp-local-name", defaults.SMTP.LocalName, "optional SMTP EHLO/HELO local name")
-	command.Flags().StringVar(&flags.superuserIPs, "superuser-ips", joinIPs(defaults.Superuser.IPs), "superuser IP allowlist (comma or space separated IPs/CIDRs)")
+	command.Flags().StringVar(&flags.superuserIPs, "superuser-ips", joinIPs(defaults.Superuser.IPs), "superuser IP allowlist (comma or space separated IPs/CIDRs; empty clears it)")
 	command.Flags().StringVar(&flags.superuserMFA, "superuser-mfa", string(defaults.Superuser.MFA), "superuser MFA policy: auto, enabled, or disabled")
 	command.Flags().IntVar(&flags.requestLogDays, "request-log-days", defaults.Logs.MaxDays, "native request log retention in days")
 	command.Flags().BoolVar(&flags.dryRun, "dry-run", false, "validate native models without writing settings or the superuser collection")

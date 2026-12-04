@@ -118,8 +118,7 @@ lineledger ops bootstrap --dev=false --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY 
   --app-url=https://ledger.example.com \
   --sender-address=no-reply@example.com \
   --smtp-host=smtp.example.com \
-  --smtp-port=587 \
-  --superuser-ips=203.0.113.0/24
+  --smtp-port=587
 ```
 
 There is deliberately no SMTP-password flag. The SMTP username comes from the
@@ -146,7 +145,7 @@ files, or container commands.
 | `LINELEDGER_SMTP_TLS` | `true` for implicit TLS (for example port 465); `false` uses STARTTLS when offered. |
 | `LINELEDGER_SMTP_AUTH_METHOD` | `PLAIN` (default) or `LOGIN`. |
 | `LINELEDGER_SMTP_LOCAL_NAME` | Optional EHLO/HELO name. |
-| `LINELEDGER_SUPERUSER_IPS` | Comma/space-separated superuser IPs or CIDRs. Required in production. `0.0.0.0/0` and `::/0` are rejected. |
+| `LINELEDGER_SUPERUSER_IPS` | Optional comma/space-separated superuser IPs or CIDRs. Unset preserves the saved list in production. An empty value or `--superuser-ips=` clears it. `0.0.0.0/0` and `::/0` are rejected. |
 | `LINELEDGER_SUPERUSER_MFA` | `auto` (default), `enabled`, or `disabled`. Production rejects `disabled`. |
 | `LINELEDGER_REQUEST_LOG_MAX_DAYS` | Native request-log retention. Production requires at least one day. |
 
@@ -158,9 +157,11 @@ The bootstrap always sets:
 - `SMTP` from the configuration above;
 - `RateLimits.Enabled = true` with the reviewed rule set;
 - `TrustedProxy.Headers = ["X-Forwarded-For"]` and `UseLeftmostIP = false`;
-- `SuperuserIPs` from the normalized allowlist;
 - `Logs.MaxDays` and `Logs.LogIP = true`;
 - `Batch.Enabled = false` (migration plan item 13).
+
+The bootstrap sets `SuperuserIPs` when provided. Local bootstrap defaults to
+loopback addresses.
 
 ### Superuser MFA
 
@@ -190,8 +191,8 @@ outside the allowlist.
   `LINELEDGER_SMTP_PASSWORD`. Supplying both fails.
 - `Secret` redacts under `%v`, `%+v`, `%#v`, `String`, and `MarshalJSON`.
 - Errors name configuration fields and environment variables, never values.
-- Production requires HTTPS, explicit sender metadata, SMTP, an operator
-  allowlist, MFA, log retention, and a 32-character settings encryption key.
+- Production requires HTTPS, explicit sender metadata, SMTP, MFA, log
+  retention, and a 32-character settings encryption key.
 - Production auto-MFA never falls back to password-only superuser access.
 - Credentials are not accepted as CLI arguments.
 

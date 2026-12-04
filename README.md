@@ -39,12 +39,51 @@ docker run --rm -p 127.0.0.1:8090:8090 \
   juniper-tally:local
 ```
 
-For staging, follow the [deployment guide](deploy/pocketbase/README.md) for
-SMTP, settings encryption, operator setup, and backups. On Railway, use
-[one Docker service](deploy/pocketbase/README.md#railway-single-container-deployment)
-and attach the persistent volume at `/pb/pb_data` in the Railway service
-settings. The image supplies the start command. Railway handles HTTPS and
-PocketBase serves the app.
+## Deploy on Railway
+
+Create one service from the repository root. Paste this into the service's
+**Variables → RAW Editor** and replace the example values with your own.
+[Railway Variables](https://docs.railway.com/variables)
+
+```dotenv
+RAILWAY_DOCKERFILE_PATH=/deploy/pocketbase/Dockerfile
+RAILWAY_RUN_UID=0
+PORT=8090
+LINELEDGER_ENV=production
+LINELEDGER_PUBLIC_URL=https://ledger.example.com
+LINELEDGER_PB_SETTINGS_KEY=replace-with-a-generated-32-character-key
+LINELEDGER_MAIL_FROM_ADDRESS=no-reply@example.com
+LINELEDGER_SMTP_HOST=smtp.example.com
+LINELEDGER_SMTP_PORT=587
+LINELEDGER_SMTP_USERNAME=replace-with-your-smtp-username
+LINELEDGER_SMTP_PASSWORD=replace-with-your-smtp-password
+```
+
+- Set `LINELEDGER_PUBLIC_URL` to your public HTTPS origin.
+- To restrict native superusers by IP, optionally set `LINELEDGER_SUPERUSER_IPS`
+  to comma-separated operator IPs or CIDRs. Omitting it preserves any saved
+  list. To remove a saved restriction, run bootstrap with `--superuser-ips=`.
+- Generate the settings key once with `openssl rand -base64 24`. Keep the same
+  key across redeploys and with your backups. Store it and the SMTP password as
+  Railway secrets.
+- Use your provider's SMTP settings and verified sender address. Set
+  `LINELEDGER_SMTP_TLS=true` for implicit TLS, commonly on port `465`. Railway
+  allows outbound SMTP on Pro plans and above. [Railway email delivery](https://docs.railway.com/networking/outbound-networking#email-delivery)
+
+Set the remaining options in the service's **Settings**.
+
+| Setting | Value |
+| --- | --- |
+| Public domain target port | `8090` |
+| Healthcheck path | `/api/lineledger/health/ready` |
+| Volume mount path | `/pb/pb_data` for a new service |
+| Custom Start Command | Leave blank. Clear any existing override. |
+
+The image starts `/pb/pocketbase` and reads Railway's volume mount path. Keep
+an existing volume attached at its current path. The first deployment still
+requires operator bootstrap and first-admin provisioning. If you use the
+`LINELEDGER_ADMIN_PASSWORD` variable to provision that account, supply it only
+for that command. [Railway deployment guide](deploy/pocketbase/README.md#railway-single-container-deployment)
 
 ## Project guides
 

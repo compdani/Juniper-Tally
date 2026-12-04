@@ -2,10 +2,11 @@
 
 These procedures apply to the Juniper Tally PocketBase candidate. See the
 [deployment guide](../deploy/pocketbase/README.md) for production environment
-variables, direct HTTPS, and the staged deployment checks. These examples
-use a host data directory at `/var/lib/lineledger/pb_data`. The reference image
-uses `/pb/pb_data` by default inside the container. On Railway, use the
-service's configured volume mount path for operator commands.
+variables, direct HTTPS, and the staged deployment checks. The container's
+binary is `/pb/pocketbase`. Its default data directory is `/pb/pb_data`.
+The examples use `RAILWAY_VOLUME_MOUNT_PATH` when Railway supplies it, so
+operator commands target the same volume as the running service. On a host
+install, use the installed `lineledger` binary and the service's `--dir` value.
 
 Keep SMTP passwords, encryption keys, API keys and Stripe secrets in the
 deployment secret manager or protected files. Include the same `--dir` and
@@ -14,7 +15,7 @@ deployment secret manager or protected files. Include the same `--dir` and
 ## 1. New installation onboarding
 
 1. On the staging host, provision a fresh persistent volume, canonical HTTPS,
-   the operator VPN/allowlist, protected SMTP credentials, and a settings
+   protected SMTP credentials, and a settings
    encryption key. Follow [production bootstrap](../deploy/pocketbase/README.md#3-production-bootstrap).
 2. With the service stopped, run `lineledger migrate up`, validate and apply
    `lineledger ops bootstrap`, and provision the initial staff account with
@@ -22,8 +23,8 @@ deployment secret manager or protected files. Include the same `--dir` and
    PocketBase operator superuser are separate accounts.
 3. Start the service. Check `/api/lineledger/health/live`,
    `/api/lineledger/health/ready`, and `/api/health`. Confirm that anonymous
-   `/api/lineledger/me` returns `401`. Verify the native superuser IP restriction
-   and the Dashboard path restriction if one is configured at the edge. Check
+   `/api/lineledger/me` returns `401`. Verify any configured native superuser IP
+   and Dashboard path restrictions. Check
    email delivery and the canonical origin in links from the deployed stack.
 4. Sign in as staff using the password and emailed code. Accept the legal
    documents, then run the first US company wizard at `/welcome`. Choose the
@@ -36,6 +37,53 @@ deployment secret manager or protected files. Include the same `--dir` and
    when the company is ready for them.
 6. Record the image digest, configuration revision, bootstrap summary, and
    rehearsal results. [Release checklist](pocketbase-parity-checklist.md)
+
+### First deployment on Railway
+
+1. Add the [Railway service variables](../README.md#deploy-on-railway) in
+   **Variables → RAW Editor**. Attach one volume at `/pb/pb_data` for a new
+   service. Keep an existing volume at its current mount path. Use `PORT=8090`,
+   `RAILWAY_RUN_UID=0`, and `/api/lineledger/health/ready` as the healthcheck
+   path. Keep public access restricted during setup. Staff and operator email
+   codes require SMTP. Railway allows outbound SMTP on Pro and above.
+   [Railway volumes](https://docs.railway.com/volumes) ·
+   [Railway SMTP](https://docs.railway.com/networking/outbound-networking#email-delivery)
+2. For the first staff site admin, temporarily add `LINELEDGER_ADMIN_PASSWORD`
+   as a service secret. Replace `admin@example.com` in the command below and
+   paste the single line into **Settings → Custom Start Command**. Deploy to
+   apply the migrations, validate and write PocketBase settings, and provision
+   the admin before the server starts. Railway mounts volumes at container
+   startup, after its Pre-deploy Command phase.
+   [Railway start commands](https://docs.railway.com/deployments/start-command)
+
+   ```sh
+   /bin/sh -ec 'data_dir=${RAILWAY_VOLUME_MOUNT_PATH:?Attach the Railway volume}; : "${LINELEDGER_ADMIN_PASSWORD:?Set the first staff admin password}"; /pb/pocketbase migrate up --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase ops bootstrap --dev=false --dry-run --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase ops bootstrap --dev=false --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase admin:provision --name="Site Administrator" --email=admin@example.com --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; unset LINELEDGER_ADMIN_PASSWORD; exec /pb/entrypoint.sh serve'
+   ```
+
+3. After the logs show `Site admin ready`, clear the Custom Start Command,
+   remove the temporary admin password variable, and redeploy. The image starts
+   `/pb/pocketbase` on port `8090` using `RAILWAY_VOLUME_MOUNT_PATH` and the
+   same `LINELEDGER_PB_SETTINGS_KEY`. On a restart after first-admin creation,
+   `admin:provision` refuses to create a second admin. Clear the temporary
+   override once you have confirmed the intended account was created.
+4. Check readiness after the redeploy and confirm the same staff account can
+   sign in with an email code. Complete the separate native PocketBase
+   superuser setup privately. If an IP allowlist is configured, verify it using
+   an allowed and a disallowed client before opening access. Proceed with the
+   company setup and evidence checks above.
+
+If startup reports `unable to open database file (14)`, verify that the volume
+is attached to this service, that `RAILWAY_RUN_UID=0` is applied, and that any
+operator command uses `--dir="$RAILWAY_VOLUME_MOUNT_PATH"`. Redeploy with the
+same volume attached. [Railway volume permissions](https://docs.railway.com/volumes#permissions)
+
+If bootstrap reports `read SMTP password file` with a missing file under
+`/run/secrets`, remove `LINELEDGER_SMTP_PASSWORD_FILE` from the service's
+effective Variables and set `LINELEDGER_SMTP_PASSWORD` as a secret. Delete the
+file variable entirely, including any shared reference. Bootstrap rejects an
+empty file variable and rejects setting both variables. Redeploy with the
+temporary first-run Start Command still in place if provisioning has yet to
+complete.
 
 ## 2. Credential recovery
 
@@ -58,10 +106,27 @@ deployment secret manager or protected files. Include the same `--dir` and
 
 ### Operator superuser
 
+If `superuser otp` reports `OTP auth is not enabled for the _superusers
+collection`, check that you are using the same mounted database as the server.
+Creating a native superuser does not enable OTP. Apply production
+`ops bootstrap` against that volume with the existing settings key, working
+SMTP, and any configured operator IP allowlist. On Railway, set `LINELEDGER_ENV=production`
+and use this temporary **Custom Start Command** if the staff admin is already
+provisioned or if you only need to update native settings.
+
+```sh
+/bin/sh -ec 'data_dir=${RAILWAY_VOLUME_MOUNT_PATH:?Attach the Railway volume}; /pb/pocketbase ops bootstrap --dev=false --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; exec /pb/entrypoint.sh serve'
+```
+
+When bootstrap reports `superuser MFA: true`, clear the override and redeploy.
+Use the first-deployment command above if you also need to create the first
+staff admin.
+
 1. If the password is known but the OTP mailbox is unavailable, issue a
-   short-lived native OTP on the host that owns the data directory:
+   short-lived native OTP from the instance that owns the data directory.
    ```sh
-   lineledger superuser otp operator@example.com --dir=/var/lib/lineledger/pb_data \
+   /pb/pocketbase superuser otp operator@example.com \
+     --dir="${RAILWAY_VOLUME_MOUNT_PATH:-/pb/pb_data}" \
      --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
    ```
    The command prints the OTP id, passcode and lifetime. Treat that terminal
@@ -111,8 +176,10 @@ replacement, update the client, then revoke the previous key.
 3. Check the PocketBase request logs, the outbox/worker, and the operator
    mailbox. The failed-jobs monitor can deliver an alert when configured.
    Check the relay directly if it cannot deliver the alert itself.
-4. On relay credential rotation, update the protected file and re-run
-   `ops bootstrap`. Do not restart with the old environment value.
+4. On relay credential rotation, update the protected file or, on Railway,
+   the `LINELEDGER_SMTP_PASSWORD` service variable. Re-run `ops bootstrap`
+   against the mounted data directory during the restart. PocketBase saves
+   the SMTP settings in the database. Verify delivery after the change.
 
 ## 4. Full-instance backup and restore
 
@@ -128,9 +195,11 @@ replacement, update the client, then revoke the previous key.
    These checks exit nonzero on a defect. The repair flag is opt-in.
 
    ```sh
-   lineledger ops audit-verify COMPANY_SLUG --dir=/var/lib/lineledger/pb_data \
+   /pb/pocketbase ops audit-verify COMPANY_SLUG \
+     --dir="${RAILWAY_VOLUME_MOUNT_PATH:-/pb/pb_data}" \
      --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
-   lineledger ops ledger-check COMPANY_SLUG --dir=/var/lib/lineledger/pb_data \
+   /pb/pocketbase ops ledger-check COMPANY_SLUG \
+     --dir="${RAILWAY_VOLUME_MOUNT_PATH:-/pb/pb_data}" \
      --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
    ```
 

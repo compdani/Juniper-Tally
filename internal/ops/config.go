@@ -35,7 +35,7 @@ const (
 	EnvironmentLocal Environment = "local"
 
 	// EnvironmentProduction requires a canonical HTTPS origin, explicit SMTP,
-	// an explicit operator IP allowlist, and superuser MFA.
+	// and superuser MFA.
 	EnvironmentProduction Environment = "production"
 )
 
@@ -135,8 +135,8 @@ type SMTPConfig struct {
 
 // SuperuserConfig is the native operator boundary configuration.
 type SuperuserConfig struct {
-	// IPs is the native PocketBase SuperuserIPs allowlist. Bare addresses are
-	// normalized to single-address CIDRs.
+	// IPs is the native PocketBase SuperuserIPs allowlist. Nil preserves the
+	// saved setting. An empty slice clears it. Bare addresses become CIDRs.
 	IPs []string `json:"ips"`
 
 	// MFA selects the native _superusers OTP + MFA policy.
@@ -671,7 +671,7 @@ func normalizeAuthMethod(raw string) (string, error) {
 
 func normalizeSuperuserIPs(raw []string) ([]string, error) {
 	if len(raw) == 0 {
-		return nil, errors.New("superuser IP allowlist must contain at least one IP or CIDR")
+		return raw, nil
 	}
 
 	result := make([]string, 0, len(raw))
@@ -726,7 +726,7 @@ func normalizeSuperuserIPs(raw []string) ([]string, error) {
 
 func parseIPList(raw string) ([]string, error) {
 	if strings.TrimSpace(raw) == "" {
-		return nil, errors.New("allowlist must contain at least one IP or CIDR")
+		return []string{}, nil
 	}
 
 	var fields []string
@@ -736,9 +736,6 @@ func parseIPList(raw string) ([]string, error) {
 			return nil, errors.New("allowlist contains an empty entry")
 		}
 		fields = append(fields, strings.Fields(segment)...)
-	}
-	if len(fields) == 0 {
-		return nil, errors.New("allowlist must contain at least one IP or CIDR")
 	}
 	return fields, nil
 }

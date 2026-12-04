@@ -66,6 +66,20 @@ func TestDefaultConfigIsNoMailLocalAndValid(t *testing.T) {
 	}
 }
 
+func TestLoadProductionConfigWithOptionalSuperuserIPs(t *testing.T) {
+	env := productionEnv(t)
+	delete(env, EnvSuperuserIPs)
+	cfg, err := LoadConfigFromEnv(lookupFrom(env))
+	if err != nil || cfg.Superuser.IPs != nil {
+		t.Fatalf("omitted allowlist: IPs = %#v, error = %v", cfg.Superuser.IPs, err)
+	}
+	env[EnvSuperuserIPs] = ""
+	cfg, err = LoadConfigFromEnv(lookupFrom(env))
+	if err != nil || cfg.Superuser.IPs == nil || len(cfg.Superuser.IPs) != 0 {
+		t.Fatalf("empty allowlist: IPs = %#v, error = %v", cfg.Superuser.IPs, err)
+	}
+}
+
 func TestLoadProductionConfigFromEnv(t *testing.T) {
 	env := productionEnv(t)
 	cfg, err := LoadConfigFromEnv(lookupFrom(env))
@@ -160,12 +174,6 @@ func TestLoadProductionConfigFailClosed(t *testing.T) {
 			},
 		},
 		{
-			name: "missing operator allowlist",
-			mutate: func(_ *testing.T, env map[string]string) {
-				delete(env, EnvSuperuserIPs)
-			},
-		},
-		{
 			name: "allow entire IPv4 space",
 			mutate: func(_ *testing.T, env map[string]string) {
 				env[EnvSuperuserIPs] = "0.0.0.0/0"
@@ -224,7 +232,6 @@ func TestLoadConfigRejectsInvalidEnvironmentValues(t *testing.T) {
 		{name: "SMTP enabled", key: EnvSMTPEnabled, val: "sometimes"},
 		{name: "SMTP TLS", key: EnvSMTPTLS, val: "sometimes"},
 		{name: "MFA policy", key: EnvSuperuserMFA, val: "sometimes"},
-		{name: "empty allowlist", key: EnvSuperuserIPs, val: ""},
 		{name: "malformed allowlist", key: EnvSuperuserIPs, val: "203.0.113.10,,198.51.100.0/24"},
 	}
 	for _, test := range tests {
@@ -313,9 +320,6 @@ func TestSuperuserIPNormalization(t *testing.T) {
 		if _, err := normalizeSuperuserIPs([]string{invalid}); err == nil {
 			t.Fatalf("expected %q to be rejected", invalid)
 		}
-	}
-	if _, err := normalizeSuperuserIPs(nil); err == nil {
-		t.Fatal("expected an empty allowlist to be rejected")
 	}
 }
 
