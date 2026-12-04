@@ -60,8 +60,8 @@ var notificationParity = []notificationParityRow{
 	{
 		Laravel: "NewDeviceLoginNotification", Subject: "New sign-in to your LineLedger account",
 		Recipients: "signed-in user", Link: "/settings/security", LaravelRetry: "queued",
-		GoFile:   "migrations/1795701750_new_device_login_link.go",
-		GoSource: []string{`New sign-in to your LineLedger account`, `/settings/security`},
+		GoFile:   "migrations/baseline_collections.json",
+		GoSource: []string{`New sign-in to your {APP_NAME} account`, `/settings/security`},
 	},
 	{
 		Laravel: "Payroll/TimeOffRequestSubmitted", Subject: "{employee} requested time off",
@@ -161,7 +161,7 @@ var notificationRecipientFragments = map[string][]string{
 	"ExchangeRateHealthAlert":                      {`s.FXAlertEmail`, `s.alertRecipients`},
 	"FailedJobsAlert":                              {`s.OpsAlertEmail`, `s.alertRecipients`},
 	"LedgerIntegrityAlert":                         {`LEDGER_INTEGRITY_ALERT_EMAIL`, `site_admin`},
-	"NewDeviceLoginNotification":                   {`AuthAlert`},
+	"NewDeviceLoginNotification":                   {`"authAlert"`},
 	"Payroll/TimeOffRequestSubmitted":              {`payload.UserID`, `SectionPayroll`},
 	"Payroll/TimeOffRequestAwaitingConfirmation":   {`payload.UserID`, `SectionPayroll`},
 	"Portal/TimeOffRequestDecided":                 {`employee.GetString("email")`},

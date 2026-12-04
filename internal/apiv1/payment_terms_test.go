@@ -18,32 +18,8 @@ import (
 
 const paymentTermsURL = "/api/v1/payment-terms"
 
-func TestPaymentTermsCollectionIsLockedAndReversible(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	const migration = "1795700019_phase4_payment_terms.go"
-	var throughPaymentTerms core.MigrationsList
-	for _, item := range core.AppMigrations.Items() {
-		throughPaymentTerms.Add(item)
-		if item.File == migration {
-			break
-		}
-	}
-	runner := core.NewMigrationsRunner(app, throughPaymentTerms)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(applied) == 0 || applied[len(applied)-1] != migration {
-		t.Fatalf("last migration = %v", applied)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
+func TestPaymentTermsBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
 	col, err := app.FindCollectionByNameOrId(collectionPaymentTerms)
 	if err != nil {
 		t.Fatal(err)
@@ -78,23 +54,6 @@ func TestPaymentTermsCollectionIsLockedAndReversible(t *testing.T) {
 		if !found {
 			t.Fatalf("missing index %s in %#v", index, col.Indexes)
 		}
-	}
-
-	reverted, err := runner.Down(1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reverted) != 1 || reverted[0] != migration {
-		t.Fatalf("reverted = %v", reverted)
-	}
-	if _, err := app.FindCollectionByNameOrId(collectionPaymentTerms); err == nil {
-		t.Fatal("payment_terms survived its down migration")
-	}
-	if _, err := runner.Up(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.FindCollectionByNameOrId(collectionPaymentTerms); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -440,126 +399,4 @@ func TestPaymentTermsMachineWritesRespectStaffLease(t *testing.T) {
 	}
 	a.request(http.MethodDelete, path, writer.Plaintext, "", "", 204)
 	a.request(http.MethodGet, path, writer.Plaintext, "", "", 404)
-}
-
-func TestMasterDataEditLockMigrationKeepsOlderLeases(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	const phaseFile = "1795700025_phase4_master_data_edit_locks.go"
-	var before, upgrade core.MigrationsList
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == phaseFile {
-			upgrade.Add(item)
-			break
-		}
-		before.Add(item)
-		upgrade.Add(item)
-	}
-	if len(upgrade.Items()) != len(before.Items())+1 {
-		t.Fatal("master-data edit-lock migration was not registered")
-	}
-	if _, err := core.NewMigrationsRunner(app, before).Up(); err != nil {
-		t.Fatal(err)
-	}
-
-	company := core.NewRecord(mustCollection(t, app, "companies"))
-	company.Set("name", "master data")
-	company.Set("slug", "master-data-locks")
-	company.Set("active", true)
-	company.Set("currency_code", "CAD")
-	company.Set("timezone", "UTC")
-	company.Set("fiscal_year_start_month", 1)
-	if err := app.Save(company); err != nil {
-		t.Fatal(err)
-	}
-
-	accountToken := strings.Repeat("a", 40)
-	journalToken := strings.Repeat("b", 40)
-	categoryToken := strings.Repeat("c", 40)
-	accountLease := saveEditLease(t, app, company.Id, "accounts", "account-row", accountToken)
-	journalLease := saveEditLease(t, app, company.Id, "journal_entries", "journal-row", journalToken)
-	categoryLease := saveEditLease(t, app, company.Id, "asset_categories", "category-row", categoryToken)
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	wantExpanded := []string{
-		"accounts", "journal_entries", "asset_categories",
-		"payment_terms", "payment_methods", "tax_agencies", "tax_codes",
-	}
-	assertEditLockResources(t, app, wantExpanded)
-	for leaseID, token := range map[string]string{
-		accountLease.Id:  accountToken,
-		journalLease.Id:  journalToken,
-		categoryLease.Id: categoryToken,
-	} {
-		if got := leaseToken(t, app, leaseID); got != token {
-			t.Fatalf("earlier lease token after up = %q, want %q", got, token)
-		}
-	}
-
-	termToken := strings.Repeat("d", 40)
-	codeToken := strings.Repeat("e", 40)
-	termLease := saveEditLease(t, app, company.Id, "payment_terms", "term-row", termToken)
-	codeLease := saveEditLease(t, app, company.Id, "tax_codes", "code-row", codeToken)
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Down(1); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	wantPrior := []string{"accounts", "journal_entries", "asset_categories"}
-	assertEditLockResources(t, app, wantPrior)
-	for leaseID, token := range map[string]string{
-		accountLease.Id:  accountToken,
-		journalLease.Id:  journalToken,
-		categoryLease.Id: categoryToken,
-	} {
-		if got := leaseToken(t, app, leaseID); got != token {
-			t.Fatalf("earlier lease token after down = %q, want %q", got, token)
-		}
-	}
-	for _, leaseID := range []string{termLease.Id, codeLease.Id} {
-		if _, err := app.FindRecordById("edit_locks", leaseID); err == nil {
-			t.Fatalf("down migration left a master-data lease %s in the narrowed select", leaseID)
-		}
-	}
-	rows, err := app.FindRecordsByFilter("edit_locks", "company = {:company}", "", 0, 0, dbx.Params{"company": company.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 3 {
-		t.Fatalf("edit locks after down = %d, want the three earlier leases", len(rows))
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, wantExpanded)
-	for leaseID, token := range map[string]string{
-		accountLease.Id:  accountToken,
-		journalLease.Id:  journalToken,
-		categoryLease.Id: categoryToken,
-	} {
-		if got := leaseToken(t, app, leaseID); got != token {
-			t.Fatalf("earlier lease token after re-up = %q, want %q", got, token)
-		}
-	}
-	for _, leaseID := range []string{termLease.Id, codeLease.Id} {
-		if _, err := app.FindRecordById("edit_locks", leaseID); err == nil {
-			t.Fatalf("re-applying the migration restored deleted lease %s", leaseID)
-		}
-	}
 }

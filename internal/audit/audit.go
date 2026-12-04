@@ -19,7 +19,7 @@
 //
 // # Protections and Documented Limits
 //
-// Migration 1795700006_phase2_audit.go installs three SQLite triggers on
+// The baseline migration installs three SQLite triggers on
 // ll_audit_rows:
 //   - BEFORE UPDATE: rejects all updates to preserve append-only immutability.
 //   - BEFORE DELETE: rejects all deletes to preserve append-only immutability.
@@ -99,7 +99,7 @@ const (
 	verifyChunkSize = 1000
 )
 
-// SQLite trigger and index names managed by migration 1795700006_phase2_audit.go.
+// SQLite trigger and index names installed by the baseline migration.
 const (
 	TriggerNoUpdate    = "trg_ll_audit_rows_no_update"
 	TriggerNoDelete    = "trg_ll_audit_rows_no_delete"

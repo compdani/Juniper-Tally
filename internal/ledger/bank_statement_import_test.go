@@ -64,38 +64,8 @@ func oneTxnOFXFixture(fitid, name, amount, date, balAmt string) string {
 		"</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
 }
 
-// TestBankStatementImportMigrationLockedAndReversible verifies migration 0030
-// creates all three locked collections (all API rules nil), is idempotent, and
-// rolls back cleanly on Down.
-func TestBankStatementImportMigrationLockedAndReversible(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatalf("bootstrap: %v", err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	runner := core.NewMigrationsRunner(app, core.AppMigrations)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatalf("migrations up: %v", err)
-	}
-	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
-		t.Fatalf("migrations re-run: reapplied=%v err=%v", reapplied, err)
-	}
-
-	const targetMigration = "1795700030_phase4_bank_statement_imports.go"
-	targetIdx := -1
-	for i, name := range applied {
-		if name == targetMigration {
-			targetIdx = i
-			break
-		}
-	}
-	if targetIdx < 0 {
-		t.Fatalf("expected %s in applied migrations: %v", targetMigration, applied)
-	}
-
+func TestBankStatementImportBaselineSchema(t *testing.T) {
+	app := newAccountEnv(t).app
 	cols := []string{
 		ledger.CollectionBankImportProfiles,
 		ledger.CollectionBankStatementImports,
@@ -109,32 +79,12 @@ func TestBankStatementImportMigrationLockedAndReversible(t *testing.T) {
 		if col.ListRule != nil || col.ViewRule != nil || col.CreateRule != nil || col.UpdateRule != nil || col.DeleteRule != nil {
 			t.Fatalf("collection %s must keep all API rules locked (nil)", name)
 		}
-		// Ensure no unprotected file field was introduced while raw upload storage is deferred.
+		// Stored originals must use protected file tokens.
 		for _, f := range col.Fields {
 			if ff, ok := f.(*core.FileField); ok && !ff.Protected {
 				t.Fatalf("collection %s has unprotected file field %q", name, ff.Name)
 			}
 		}
-	}
-
-	// Verify Down cleanly removes migration 0030's three collections (even if later migrations exist).
-	downSteps := len(applied) - targetIdx
-	reverted, err := runner.Down(downSteps)
-	if err != nil {
-		t.Fatalf("migrations down(%d): %v", downSteps, err)
-	}
-	if len(reverted) != downSteps || reverted[len(reverted)-1] != targetMigration {
-		t.Fatalf("reverted = %v, want %d migrations ending with %s", reverted, downSteps, targetMigration)
-	}
-	for _, name := range cols {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("collection %s still exists after Down", name)
-		}
-	}
-	// Re-applying Up after Down succeeds cleanly.
-	reup, err := runner.Up()
-	if err != nil || len(reup) != downSteps || reup[0] != targetMigration {
-		t.Fatalf("re-up after down: applied=%v err=%v", reup, err)
 	}
 }
 

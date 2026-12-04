@@ -1090,72 +1090,29 @@ func TestJournalEntriesTaxCodeValidationCrossTenantAndRollback(t *testing.T) {
 	}
 }
 
-func TestJournalLineTaxCodeMigrationUpDownRollback(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
+func TestJournalLineTaxCodeBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
+	lines, err := app.FindCollectionByNameOrId(ledger.CollectionJournalLines)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	if err := app.RunAppMigrations(); err != nil {
+	taxCodes, err := app.FindCollectionByNameOrId(ledger.CollectionTaxCodes)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	assertFieldAndIndex := func(wantPresent bool) {
-		t.Helper()
-		lines, err := app.FindCollectionByNameOrId(ledger.CollectionJournalLines)
-		if err != nil {
-			t.Fatal(err)
-		}
-		taxCodes, err := app.FindCollectionByNameOrId(ledger.CollectionTaxCodes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		field := lines.Fields.GetByName("tax_code")
-		hasIndex := false
-		for _, idx := range lines.Indexes {
-			if strings.Contains(idx, "idx_journal_lines_company_tax_code") {
-				hasIndex = true
-				break
-			}
-		}
-		if wantPresent {
-			rel, ok := field.(*core.RelationField)
-			if !ok || rel.CollectionId != taxCodes.Id || rel.Required || rel.CascadeDelete || rel.MaxSelect != 1 {
-				t.Fatalf("unexpected journal_lines.tax_code relation: %#v", field)
-			}
-			if !hasIndex {
-				t.Fatalf("missing idx_journal_lines_company_tax_code index: %v", lines.Indexes)
-			}
-			return
-		}
-		if field != nil {
-			t.Fatalf("journal_lines.tax_code was not removed on rollback: %#v", field)
-		}
-		if hasIndex {
-			t.Fatalf("idx_journal_lines_company_tax_code was not removed on rollback: %v", lines.Indexes)
-		}
-	}
-
-	assertFieldAndIndex(true)
-
-	var target *core.Migration
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == "1795700022_phase4_journal_line_tax_code.go" {
-			target = item
+	field := lines.Fields.GetByName("tax_code")
+	hasIndex := false
+	for _, idx := range lines.Indexes {
+		if strings.Contains(idx, "idx_journal_lines_company_tax_code") {
+			hasIndex = true
 			break
 		}
 	}
-	if target == nil {
-		t.Fatal("migration 1795700022_phase4_journal_line_tax_code.go is not registered")
+	rel, ok := field.(*core.RelationField)
+	if !ok || rel.CollectionId != taxCodes.Id || rel.Required || rel.CascadeDelete || rel.MaxSelect != 1 {
+		t.Fatalf("unexpected journal_lines.tax_code relation: %#v", field)
 	}
-
-	if err := app.RunInTransaction(target.Down); err != nil {
-		t.Fatalf("rollback migration 0022: %v", err)
+	if !hasIndex {
+		t.Fatalf("missing idx_journal_lines_company_tax_code index: %v", lines.Indexes)
 	}
-	assertFieldAndIndex(false)
-
-	if err := app.RunInTransaction(target.Up); err != nil {
-		t.Fatalf("re-apply migration 0022: %v", err)
-	}
-	assertFieldAndIndex(true)
 }

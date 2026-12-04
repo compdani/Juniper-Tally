@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -180,113 +179,6 @@ func TestInvoiceLeaseUsesCustomersSection(t *testing.T) {
 // TestInvoiceEditLockMigrationKeepsEarlierLeases proves migration 0201 appends
 // invoices after the earlier select values, keeps every earlier lease row, and
 // reverses only the invoice value and its lease rows.
-func TestInvoiceEditLockMigrationKeepsEarlierLeases(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	const phaseFile = "1795700201_phase4_invoice_edit_locks.go"
-	var before, upgrade core.MigrationsList
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == phaseFile {
-			upgrade.Add(item)
-			break
-		}
-		before.Add(item)
-		upgrade.Add(item)
-	}
-	if len(upgrade.Items()) != len(before.Items())+1 {
-		t.Fatal("invoice edit-lock migration was not registered")
-	}
-	if _, err := core.NewMigrationsRunner(app, before).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
-	company := core.NewRecord(mustCollection(t, app, "companies"))
-	company.Set("name", "invoice locks")
-	company.Set("slug", "invoice-locks")
-	company.Set("active", true)
-	company.Set("currency_code", "CAD")
-	company.Set("timezone", "UTC")
-	company.Set("fiscal_year_start_month", 1)
-	if err := app.Save(company); err != nil {
-		t.Fatal(err)
-	}
-
-	prior := append([]string(nil), mustCollection(t, app, "edit_locks").Fields.GetByName("resource").(*core.SelectField).Values...)
-	priorTail := []string{editlock.ResourceExpenses, editlock.ResourceJournalTemplates, editlock.ResourceTaxReturns, editlock.ResourceSalesReceipts}
-	if len(prior) < len(priorTail) || !equalStringList(prior[len(prior)-len(priorTail):], priorTail) {
-		t.Fatalf("select before invoice locks = %v, want ending %v", prior, priorTail)
-	}
-	if strings.Contains(","+strings.Join(prior, ",")+",", ",invoices,") {
-		t.Fatalf("select before invoice locks already contains invoices: %v", prior)
-	}
-
-	leases := map[string]string{}
-	for i, resource := range prior {
-		token := fmt.Sprintf("%040d", i+1)
-		leases[saveEditLease(t, app, company.Id, resource, resource+"-row", token).Id] = token
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	expanded := append(append([]string(nil), prior...), editlock.ResourceInvoices)
-	assertEditLockResources(t, app, expanded)
-	if supported := editlock.SupportedResources(); len(supported) < len(expanded) ||
-		!equalStringList(expanded, supported[:len(expanded)]) {
-		t.Fatalf("expanded select = %v, supported = %v", expanded, editlock.SupportedResources())
-	}
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after up = %q, want %q", got, token)
-		}
-	}
-
-	invoiceLease := saveEditLease(t, app, company.Id, editlock.ResourceInvoices, "invoice-row", strings.Repeat("i", 40))
-	if _, err := core.NewMigrationsRunner(app, upgrade).Down(1); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, prior)
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after down = %q, want %q", got, token)
-		}
-	}
-	if _, err := app.FindRecordById("edit_locks", invoiceLease.Id); err == nil {
-		t.Fatal("down migration left an invoice lease in the narrowed select")
-	}
-	rows, err := app.FindRecordsByFilter("edit_locks", "company = {:company}", "", 0, 0, dbx.Params{"company": company.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != len(prior) {
-		t.Fatalf("edit locks after down = %d, want the %d earlier leases", len(rows), len(prior))
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, expanded)
-	if _, err := app.FindRecordById("edit_locks", invoiceLease.Id); err == nil {
-		t.Fatal("re-applying the migration restored a deleted invoice lease")
-	}
-}
 
 func setupInvoiceBooks(t *testing.T, a *apiTest) *core.Record {
 	t.Helper()

@@ -94,12 +94,18 @@ migration compiled into the binary.
 
 ### Application schema and readiness
 
-Importing the root `migrations` package registers the identity and posting migrations.
-Readiness checks the data database, the compiled application migration
-history, and the version marker in `site_settings`. When the data contract
-changes, add an ordered migration that updates the marker and change the
-version required by the executable. Keep optional integrations out of this
-probe.
+Importing the root `migrations` package registers a single application baseline
+for the first PocketBase release. It installs the collection snapshot and
+standalone SQLite objects, seeds site settings, and generates an OAuth signing
+key for the installation. Apply it to an empty PocketBase data directory.
+The baseline cannot be rolled back with `migrate down`. Restore a backup to
+recover a populated installation.
+
+Readiness checks the data database, the compiled application migration history,
+and the version marker in `site_settings`. Add future schema changes as new Go
+migrations ordered after the baseline. If the data contract changes, update the
+marker in the new migration and change the version required by the executable.
+Keep optional integrations out of this probe.
 
 ## Native auth
 

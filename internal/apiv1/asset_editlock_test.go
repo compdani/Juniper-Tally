@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
-	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
@@ -159,116 +157,3 @@ func TestAssetLeaseUsesAccountingSection(t *testing.T) {
 // TestAssetEditLockMigrationKeepsEarlierLeases proves migration 0033 appends
 // assets after the banking/item values, keeps every earlier lease row, and
 // reverses only the asset value and its lease rows.
-func TestAssetEditLockMigrationKeepsEarlierLeases(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	const phaseFile = "1795700033_phase4_asset_edit_locks.go"
-	var before, upgrade core.MigrationsList
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == phaseFile {
-			upgrade.Add(item)
-			break
-		}
-		before.Add(item)
-		upgrade.Add(item)
-	}
-	if len(upgrade.Items()) != len(before.Items())+1 {
-		t.Fatal("fixed-asset edit-lock migration was not registered")
-	}
-	if _, err := core.NewMigrationsRunner(app, before).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
-	company := core.NewRecord(mustCollection(t, app, "companies"))
-	company.Set("name", "asset locks")
-	company.Set("slug", "asset-locks")
-	company.Set("active", true)
-	company.Set("currency_code", "CAD")
-	company.Set("timezone", "UTC")
-	company.Set("fiscal_year_start_month", 1)
-	if err := app.Save(company); err != nil {
-		t.Fatal(err)
-	}
-
-	prior := append([]string(nil), mustCollection(t, app, "edit_locks").Fields.GetByName("resource").(*core.SelectField).Values...)
-	for _, name := range []string{"accounts", "journal_entries", "asset_categories", "payment_terms", "payment_methods", "tax_agencies", "tax_codes", "contacts", "deposits", "cheques", "items"} {
-		if !strings.Contains(","+strings.Join(prior, ",")+",", ","+name+",") {
-			t.Fatalf("select before asset locks = %v, missing %s", prior, name)
-		}
-	}
-	if strings.Contains(","+strings.Join(prior, ",")+",", ",assets,") {
-		t.Fatalf("select before asset locks already contains assets: %v", prior)
-	}
-
-	leases := map[string]string{}
-	for i, resource := range prior {
-		token := strings.Repeat(string(rune('a'+i)), 40)
-		leases[saveEditLease(t, app, company.Id, resource, resource+"-row", token).Id] = token
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	expanded := append(append([]string(nil), prior...), editlock.ResourceAssets)
-	assertEditLockResources(t, app, expanded)
-	if supported := editlock.SupportedResources(); len(supported) < len(expanded) ||
-		!equalStringList(expanded, supported[:len(expanded)]) {
-		t.Fatalf("expanded select = %v, supported = %v", expanded, editlock.SupportedResources())
-	}
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after up = %q, want %q", got, token)
-		}
-	}
-
-	assetLease := saveEditLease(t, app, company.Id, editlock.ResourceAssets, "asset-row", strings.Repeat("z", 40))
-	if _, err := core.NewMigrationsRunner(app, upgrade).Down(1); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, prior)
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after down = %q, want %q", got, token)
-		}
-	}
-	if _, err := app.FindRecordById("edit_locks", assetLease.Id); err == nil {
-		t.Fatal("down migration left an asset lease in the narrowed select")
-	}
-	rows, err := app.FindRecordsByFilter("edit_locks", "company = {:company}", "", 0, 0, dbx.Params{"company": company.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != len(prior) {
-		t.Fatalf("edit locks after down = %d, want the %d earlier leases", len(rows), len(prior))
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, expanded)
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after re-up = %q, want %q", got, token)
-		}
-	}
-	if _, err := app.FindRecordById("edit_locks", assetLease.Id); err == nil {
-		t.Fatal("re-applying the migration restored a deleted asset lease")
-	}
-}

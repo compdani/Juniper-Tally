@@ -338,68 +338,31 @@ func TestAccountDefaultTaxCodeMachineWriteRespectsLease(t *testing.T) {
 	}
 }
 
-func TestAccountDefaultTaxCodeMigrationUpDown(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
+func TestAccountDefaultTaxCodeBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
+	accounts, err := app.FindCollectionByNameOrId(ledger.CollectionAccounts)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	if err := app.RunAppMigrations(); err != nil {
+	taxCodes, err := app.FindCollectionByNameOrId(ledger.CollectionTaxCodes)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	assertRelation := func(want bool) {
-		t.Helper()
-		accounts, err := app.FindCollectionByNameOrId(ledger.CollectionAccounts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		taxCodes, err := app.FindCollectionByNameOrId(ledger.CollectionTaxCodes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		field := accounts.Fields.GetByName("default_tax_code")
-		hasIndex := false
-		for _, idx := range accounts.Indexes {
-			if strings.Contains(idx, "idx_accounts_company_default_tax_code") {
-				hasIndex = true
-				break
-			}
-		}
-		if want {
-			rel, ok := field.(*core.RelationField)
-			if !ok || rel.CollectionId != taxCodes.Id || rel.Required || rel.CascadeDelete || rel.MaxSelect != 1 {
-				t.Fatalf("accounts.default_tax_code = %#v", field)
-			}
-			if !hasIndex {
-				t.Fatalf("missing default tax code index: %v", accounts.Indexes)
-			}
-			return
-		}
-		if field != nil || hasIndex {
-			t.Fatalf("default tax code relation survived down: field=%#v indexes=%v", field, accounts.Indexes)
-		}
-	}
-
-	assertRelation(true)
-	var target *core.Migration
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == "1795700024_phase4_account_default_tax_code.go" {
-			target = item
+	field := accounts.Fields.GetByName("default_tax_code")
+	hasIndex := false
+	for _, idx := range accounts.Indexes {
+		if strings.Contains(idx, "idx_accounts_company_default_tax_code") {
+			hasIndex = true
 			break
 		}
 	}
-	if target == nil {
-		t.Fatal("account default tax code migration is not registered")
+	rel, ok := field.(*core.RelationField)
+	if !ok || rel.CollectionId != taxCodes.Id || rel.Required || rel.CascadeDelete || rel.MaxSelect != 1 {
+		t.Fatalf("accounts.default_tax_code = %#v", field)
 	}
-	if err := app.RunInTransaction(target.Down); err != nil {
-		t.Fatalf("down: %v", err)
+	if !hasIndex {
+		t.Fatalf("missing default tax code index: %v", accounts.Indexes)
 	}
-	assertRelation(false)
-	if err := app.RunInTransaction(target.Up); err != nil {
-		t.Fatalf("up: %v", err)
-	}
-	assertRelation(true)
 }
 
 func accountsByCode(t *testing.T, app core.App, companyID, code string) []*core.Record {

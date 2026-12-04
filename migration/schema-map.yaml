@@ -163,7 +163,7 @@ source_tables:
   workers_comp_settings: {disposition: retire, target: null, note: "Owner decision 2026-11-27: US-only scope; preserved on branch pocketbase-ca-uk", models: [WorkersCompSetting]}
 
 stripe_connect:
-  native_migration: 1795700700_stripe_connect.go
+  native_migration: 1795700000_baseline.go
   native_api_rules: locked
   fields:
     companies: [stripe_account_id, stripe_connected_at, stripe_disconnected_at]
@@ -185,7 +185,7 @@ stripe_connect:
 
 posting:
   status: native_foundations
-  native_migration: 1795700005_phase2_posting.go
+  native_migration: 1795700000_baseline.go
   native_api_rules: locked
   common:
     cents_max: 9007199254740991
@@ -294,8 +294,8 @@ posting:
         - Validate line splits and exact home-currency balance before posting.
 
 phase2:
-  migration: 1795700005_phase2_posting.go
-  data_version: {value: 1, changed: false, reason: "IdentityDataVersion stays the Phase 1 bootstrap marker. A bump also requires 1795700001 and cmd/lineledger/main.go."}
+  migration: 1795700000_baseline.go
+  data_version: {value: 1, changed: false, reason: "The baseline seeds IdentityDataVersion. A future contract bump requires a migration that updates the marker and a corresponding readiness version."}
   company_fields:
     lock_date: {kind: iso_date_text, required: false, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", note: "Optional books-closed-through date. Laravel stores this as a date column."}
     warn_date: {kind: iso_date_text, required: false, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", note: "Optional warning boundary. Not a Laravel column; Laravel's lock_mode switch is stored on companies and checked with lock_date."}
@@ -307,7 +307,7 @@ phase2:
     - journal_lines.bank_reconciliation
   posting_source_kinds: [bank_reconciliation, bank_statement_import, bill, bill_payment, cheque, credit_memo, currency_revaluation, customer_receipt, deposit, donation, expense, grant, invoice, opening_balance, pay_run, payroll_cheque, qbd_import, sales_receipt, stock_adjustment, tax_return, tax_return_payment, transfer, vendor_credit]
   operations:
-    ll_audit_rows: {status: extended, migration: 1795700006_phase2_audit.go}
+    ll_audit_rows: {status: extended, migration: 1795700000_baseline.go}
     ll_sequences:
       rules: locked
       fields:
@@ -359,15 +359,7 @@ phase2:
 # with their native storage decision.
 leftovers_i:
   migrations:
-    - 1795701950_invoice_payment_requests.go
-    - 1795701951_company_automation_settings.go
-    - 1795701952_invoice_void_tracking.go
-    - 1795701953_document_void_tracking.go
-    - 1795701954_journal_template_tax_code.go
-    - 1795701955_memorized_report_order.go
-    - 1795701956_payroll_profile_generic_fields.go
-    - 1795701958_payroll_tax_payment_attribution.go
-    - 1795701959_staff_two_factor_enrollment.go
+    - 1795700000_baseline.go
   collections:
     invoice_payment_requests:
       fields: [public_id, company, invoice, label, request_type, percent, amount_cents, due_date, status, sort_order, deleted_at, created, updated]

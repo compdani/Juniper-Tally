@@ -17,42 +17,10 @@ import (
 
 const (
 	paymentMethodsURL = "/api/v1/payment-methods"
-
-	paymentMethodsMigration = "1795700021_phase4_payment_methods.go"
 )
 
-func TestPaymentMethodsCollectionIsLockedAndReversible(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	var throughPaymentMethods core.MigrationsList
-	found := false
-	for _, item := range core.AppMigrations.Items() {
-		throughPaymentMethods.Add(item)
-		if item.File == paymentMethodsMigration {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("migration %s is not registered", paymentMethodsMigration)
-	}
-	runner := core.NewMigrationsRunner(app, throughPaymentMethods)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(applied) == 0 || applied[len(applied)-1] != paymentMethodsMigration {
-		t.Fatalf("last migration = %v", applied)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
+func TestPaymentMethodsBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
 	col, err := app.FindCollectionByNameOrId(collectionPaymentMethods)
 	if err != nil {
 		t.Fatal(err)
@@ -78,44 +46,6 @@ func TestPaymentMethodsCollectionIsLockedAndReversible(t *testing.T) {
 		if !paymentMethodHasIndex(col, index) {
 			t.Fatalf("missing index %s in %#v", index, col.Indexes)
 		}
-	}
-	assertPaymentMethodConsumers(t, app, col.Id)
-
-	reverted, err := runner.Down(1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reverted) != 1 || reverted[0] != paymentMethodsMigration {
-		t.Fatalf("reverted = %v", reverted)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.FindCollectionByNameOrId(collectionPaymentMethods); err == nil {
-		t.Fatal("payment_methods survived its down migration")
-	}
-	for _, name := range []string{"bill_payments", "customer_receipts"} {
-		consumer, err := app.FindCollectionByNameOrId(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if consumer.Fields.GetByName("payment_method") != nil {
-			t.Fatalf("%s.payment_method survived the down migration", name)
-		}
-		if paymentMethodHasIndex(consumer, "idx_"+name+"_company_payment_method") {
-			t.Fatalf("%s company/payment_method index survived the down migration", name)
-		}
-	}
-
-	if _, err := runner.Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	col, err = app.FindCollectionByNameOrId(collectionPaymentMethods)
-	if err != nil {
-		t.Fatal(err)
 	}
 	assertPaymentMethodConsumers(t, app, col.Id)
 }

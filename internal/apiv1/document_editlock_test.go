@@ -3,7 +3,6 @@ package apiv1
 import (
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -214,112 +213,6 @@ func TestItemMachineWritesRespectStaffLease(t *testing.T) {
 	}
 	a.request(http.MethodDelete, path, writer.Plaintext, "", "", http.StatusNoContent)
 	a.request(http.MethodGet, path, writer.Plaintext, "", "", http.StatusNotFound)
-}
-
-func TestBankingItemEditLockMigrationKeepsEarlierLeases(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	const phaseFile = "1795700031_phase4_banking_item_edit_locks.go"
-	var before, upgrade core.MigrationsList
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == phaseFile {
-			upgrade.Add(item)
-			break
-		}
-		before.Add(item)
-		upgrade.Add(item)
-	}
-	if len(upgrade.Items()) != len(before.Items())+1 {
-		t.Fatal("banking and item edit-lock migration was not registered")
-	}
-	if _, err := core.NewMigrationsRunner(app, before).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
-	company := core.NewRecord(mustCollection(t, app, "companies"))
-	company.Set("name", "document locks")
-	company.Set("slug", "document-locks")
-	company.Set("active", true)
-	company.Set("currency_code", "CAD")
-	company.Set("timezone", "UTC")
-	company.Set("fiscal_year_start_month", 1)
-	if err := app.Save(company); err != nil {
-		t.Fatal(err)
-	}
-
-	prior := append([]string(nil), mustCollection(t, app, "edit_locks").Fields.GetByName("resource").(*core.SelectField).Values...)
-	for _, name := range []string{"accounts", "journal_entries", "asset_categories", "payment_terms", "payment_methods", "tax_agencies", "tax_codes", "contacts"} {
-		if !strings.Contains(","+strings.Join(prior, ",")+",", ","+name+",") {
-			t.Fatalf("select before banking item locks = %v, missing %s", prior, name)
-		}
-	}
-	for _, name := range []string{"deposits", "cheques", "items"} {
-		if strings.Contains(","+strings.Join(prior, ",")+",", ","+name+",") {
-			t.Fatalf("select before banking item locks already contains %s: %v", name, prior)
-		}
-	}
-	leases := map[string]string{}
-	for i, resource := range prior {
-		token := strings.Repeat(string(rune('a'+i)), 40)
-		leases[saveEditLease(t, app, company.Id, resource, resource+"-row", token).Id] = token
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	expanded := append(append([]string(nil), prior...), "deposits", "cheques", "items")
-	assertEditLockResources(t, app, expanded)
-	// Later migrations append after items; the 0031 prefix must stay in place.
-	if supported := editlock.SupportedResources(); len(supported) < len(expanded) ||
-		!equalStringList(expanded, supported[:len(expanded)]) {
-		t.Fatalf("expanded select = %v, supported = %v", expanded, editlock.SupportedResources())
-	}
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after up = %q, want %q", got, token)
-		}
-	}
-	added := map[string]string{}
-	for i, resource := range []string{"deposits", "cheques", "items"} {
-		token := strings.Repeat(string(rune('x'+i)), 40)
-		added[saveEditLease(t, app, company.Id, resource, resource+"-row", token).Id] = token
-	}
-
-	if _, err := core.NewMigrationsRunner(app, upgrade).Down(1); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	assertEditLockResources(t, app, prior)
-	for id, token := range leases {
-		if got := leaseToken(t, app, id); got != token {
-			t.Fatalf("earlier lease token after down = %q, want %q", got, token)
-		}
-	}
-	for id := range added {
-		if _, err := app.FindRecordById("edit_locks", id); err == nil {
-			t.Fatalf("down migration left lease %s in the narrowed select", id)
-		}
-	}
-	rows, err := app.FindRecordsByFilter("edit_locks", "company = {:company}", "", 0, 0, dbx.Params{"company": company.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != len(prior) {
-		t.Fatalf("edit locks after down = %d, want the %d earlier leases", len(rows), len(prior))
-	}
 }
 
 func bankingRecord(t *testing.T, a *apiTest, collection string, publicID int64) *core.Record {

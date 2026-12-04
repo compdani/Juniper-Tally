@@ -16,37 +16,12 @@ import (
 )
 
 const (
-	depositsURL        = "/api/v1/deposits"
-	chequesURL         = "/api/v1/cheques"
-	v1BankingMigration = "1795700029_phase4_v1_banking_fields.go"
+	depositsURL = "/api/v1/deposits"
+	chequesURL  = "/api/v1/cheques"
 )
 
-func TestDepositsMigrationIsReversible(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-	var through core.MigrationsList
-	found := false
-	for _, item := range core.AppMigrations.Items() {
-		through.Add(item)
-		if item.File == v1BankingMigration {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatal("migration 1795700029_phase4_v1_banking_fields.go is not registered")
-	}
-	runner := core.NewMigrationsRunner(app, through)
-	if _, err := runner.Up(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
+func TestDepositsAndChequesBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
 	lines, err := app.FindCollectionByNameOrId(ledger.CollectionDepositLines)
 	if err != nil {
 		t.Fatal(err)
@@ -83,22 +58,6 @@ func TestDepositsMigrationIsReversible(t *testing.T) {
 		if chequeLines.Fields.GetByName(name) == nil {
 			t.Fatalf("cheque_lines.%s missing", name)
 		}
-	}
-	if _, err := runner.Down(1); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	lines, err = app.FindCollectionByNameOrId(ledger.CollectionDepositLines)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lines.Fields.GetByName("customer_receipt") != nil {
-		t.Fatal("customer_receipt survived down migration")
-	}
-	if _, err := runner.Up(); err != nil {
-		t.Fatal(err)
 	}
 }
 

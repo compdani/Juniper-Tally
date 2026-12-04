@@ -152,30 +152,6 @@ func TestExchangeRatesCollectionSchemaConstraintsAndCascade(t *testing.T) {
 	if rate, err := ledger.LookupExchangeRate(env.app, env.company.Id, "USD", "CAD", "2026-01-05"); err != nil || rate != "1.45" {
 		t.Fatalf("primary company rate after cascade = (%q, %v), want (1.45, nil)", rate, err)
 	}
-
-	// Migration 1795700018 is cleanly reversible independently of later migrations.
-	var fxMig *core.Migration
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == "1795700018_phase4_exchange_rates.go" {
-			fxMig = item
-			break
-		}
-	}
-	if fxMig == nil {
-		t.Fatal("1795700018_phase4_exchange_rates.go not registered in core.AppMigrations")
-	}
-	if err := fxMig.Down(env.app); err != nil {
-		t.Fatalf("revert 1795700018_phase4_exchange_rates.go: %v", err)
-	}
-	if _, err := env.app.FindCollectionByNameOrId(ledger.CollectionExchangeRates); err == nil {
-		t.Fatal("exchange_rates collection still exists after Down()")
-	}
-	if err := fxMig.Up(env.app); err != nil {
-		t.Fatalf("reapply 1795700018_phase4_exchange_rates.go: %v", err)
-	}
-	if _, err := env.app.FindCollectionByNameOrId(ledger.CollectionExchangeRates); err != nil {
-		t.Fatalf("exchange_rates collection missing after Up(): %v", err)
-	}
 }
 
 func TestExchangeRateLookupPrecedenceTenantIsolationAndAsOf(t *testing.T) {

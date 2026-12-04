@@ -7,57 +7,8 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
-func TestExpensesMigrationUpLockedAndReversible(t *testing.T) {
-	app := newFreshApp(t)
-	const previous = "1795700034_phase4_bank_rules.go"
-	const migration = "1795700035_phase4_expenses.go"
-
-	var throughPrevious core.MigrationsList
-	var expensesMigration *core.Migration
-	foundPrevious := false
-	foundExpenses := false
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == migration {
-			expensesMigration = item
-			foundExpenses = true
-			continue
-		}
-		if !foundPrevious {
-			throughPrevious.Add(item)
-			if item.File == previous {
-				foundPrevious = true
-			}
-		}
-	}
-	if !foundPrevious || !foundExpenses {
-		t.Fatalf("migration list missing %s or %s", previous, migration)
-	}
-
-	runner := core.NewMigrationsRunner(app, throughPrevious)
-	if _, err := runner.Up(); err != nil {
-		t.Fatalf("apply migrations through bank_rules: %v", err)
-	}
-
-	var withExpenses core.MigrationsList
-	for _, item := range throughPrevious.Items() {
-		withExpenses.Add(item)
-	}
-	withExpenses.Add(expensesMigration)
-
-	runner = core.NewMigrationsRunner(app, withExpenses)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatalf("apply expenses migration: %v", err)
-	}
-	if len(applied) != 1 || applied[0] != migration {
-		t.Fatalf("applied = %v, want [%s]", applied, migration)
-	}
-	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
-		t.Fatalf("idempotent re-up = %v, err=%v", reapplied, err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatalf("reload cached collections: %v", err)
-	}
+func TestExpensesBaselineSchema(t *testing.T) {
+	app := newMigratedApp(t)
 
 	// Both collections must be locked base collections with expected relations and fields.
 	expenses, err := app.FindCollectionByNameOrId("expenses")
@@ -119,19 +70,4 @@ func TestExpensesMigrationUpLockedAndReversible(t *testing.T) {
 	}
 
 	// Reversing the migration removes both collections cleanly.
-	reverted, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("down expenses migration: %v", err)
-	}
-	if len(reverted) != 1 || reverted[0] != migration {
-		t.Fatalf("reverted = %v, want [%s]", reverted, migration)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatalf("reload cached collections after down: %v", err)
-	}
-	for _, name := range []string{"expenses", "expense_lines"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("collection %s still exists after Down(1)", name)
-		}
-	}
 }

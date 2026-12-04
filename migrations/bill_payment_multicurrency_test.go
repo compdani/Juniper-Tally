@@ -6,57 +6,8 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
-func TestBillPaymentMulticurrencyMigrationUpLockedAndReversible(t *testing.T) {
-	app := newFreshApp(t)
-	const previous = "1795700037_phase4_expense_edit_locks.go"
-	const migration = "1795700038_phase4_bill_payment_multicurrency.go"
-
-	var throughPrevious core.MigrationsList
-	var targetMigration *core.Migration
-	foundPrevious := false
-	foundTarget := false
-	for _, item := range core.AppMigrations.Items() {
-		if item.File == migration {
-			targetMigration = item
-			foundTarget = true
-			continue
-		}
-		if !foundPrevious {
-			throughPrevious.Add(item)
-			if item.File == previous {
-				foundPrevious = true
-			}
-		}
-	}
-	if !foundPrevious || !foundTarget {
-		t.Fatalf("migration list missing %s or %s", previous, migration)
-	}
-
-	runner := core.NewMigrationsRunner(app, throughPrevious)
-	if _, err := runner.Up(); err != nil {
-		t.Fatalf("apply migrations through %s: %v", previous, err)
-	}
-
-	var withTarget core.MigrationsList
-	for _, item := range throughPrevious.Items() {
-		withTarget.Add(item)
-	}
-	withTarget.Add(targetMigration)
-
-	runner = core.NewMigrationsRunner(app, withTarget)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatalf("apply %s: %v", migration, err)
-	}
-	if len(applied) != 1 || applied[0] != migration {
-		t.Fatalf("applied = %v, want [%s]", applied, migration)
-	}
-	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
-		t.Fatalf("idempotent re-up = %v, err=%v", reapplied, err)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatalf("reload cached collections: %v", err)
-	}
+func TestBillPaymentMulticurrencyBaselineSchema(t *testing.T) {
+	app := newMigratedApp(t)
 
 	companies, err := app.FindCollectionByNameOrId("companies")
 	if err != nil {
@@ -194,32 +145,4 @@ func TestBillPaymentMulticurrencyMigrationUpLockedAndReversible(t *testing.T) {
 	}
 
 	// Reversing removes the added fields cleanly.
-	reverted, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("down %s: %v", migration, err)
-	}
-	if len(reverted) != 1 || reverted[0] != migration {
-		t.Fatalf("reverted = %v, want [%s]", reverted, migration)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatalf("reload cached collections after down: %v", err)
-	}
-	companiesAfter, err := app.FindCollectionByNameOrId("companies")
-	if err != nil {
-		t.Fatalf("find companies after down: %v", err)
-	}
-	for _, fieldName := range []string{"multicurrency_enabled", "exchange_gain_loss_account", "unrealized_gain_loss_account"} {
-		if companiesAfter.Fields.GetByName(fieldName) != nil {
-			t.Fatalf("companies.%s still exists after Down(1)", fieldName)
-		}
-	}
-	billPaymentsAfter, err := app.FindCollectionByNameOrId("bill_payments")
-	if err != nil {
-		t.Fatalf("find bill_payments after down: %v", err)
-	}
-	for _, fieldName := range []string{"currency_code", "fx_rate", "has_home_amount_cents", "home_amount_cents", "voided_at", "voided_by_user"} {
-		if billPaymentsAfter.Fields.GetByName(fieldName) != nil {
-			t.Fatalf("bill_payments.%s still exists after Down(1)", fieldName)
-		}
-	}
 }

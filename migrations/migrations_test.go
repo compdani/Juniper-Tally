@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 
 	"github.com/compdani/lineledger/internal/audit"
-	_ "github.com/compdani/lineledger/migrations"
+	"github.com/compdani/lineledger/migrations"
 )
 
 func newFreshApp(t *testing.T) *core.BaseApp {
@@ -34,169 +35,15 @@ func newFreshApp(t *testing.T) *core.BaseApp {
 	return app
 }
 
-func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
+func TestBaselineFreshInstall(t *testing.T) {
 	app := newFreshApp(t)
-	original, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	batchEnabled := app.Settings().Batch.Enabled
-
 	runner := core.NewMigrationsRunner(app, core.AppMigrations)
 	applied, err := runner.Up()
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-
-	wantOrder := []string{
-		"1795700001_phase1_identity_collections.go",
-		"1795700002_phase1_company_and_policy_collections.go",
-		"1795700003_phase1_internal_identity_records.go",
-		"1795700004_phase1_access_policy.go",
-		"1795700005_phase2_posting.go",
-		"1795700006_phase2_audit.go",
-		"1795700007_phase5_quickbooks_wizard.go",
-		"1795700008_phase5_subledgers.go",
-		"1795700009_phase5_jobs.go",
-		"1795700010_phase3_inventory_layers.go",
-		"1795700011_phase3_tax_payroll.go",
-		"1795700012_phase4_api_keys.go",
-		"1795700013_phase4_schedules.go",
-		"1795700014_juniper_tally_legal.go",
-		"1795700015_phase4_edit_locks.go",
-		"1795700016_phase4_asset_categories.go",
-		"1795700017_phase4_asset_category_edit_locks.go",
-		"1795700018_phase4_exchange_rates.go",
-		"1795700019_phase4_payment_terms.go",
-		"1795700020_phase4_tax_code_fields.go",
-		"1795700021_phase4_payment_methods.go",
-		"1795700022_phase4_journal_line_tax_code.go",
-		"1795700023_phase4_bank_reconciliations.go",
-		"1795700024_phase4_account_default_tax_code.go",
-		"1795700025_phase4_master_data_edit_locks.go",
-		"1795700026_phase4_contact_defaults.go",
-		"1795700027_phase4_item_defaults.go",
-		"1795700028_phase4_contact_edit_locks.go",
-		"1795700029_phase4_v1_banking_fields.go",
-		"1795700030_phase4_bank_statement_imports.go",
-		"1795700031_phase4_banking_item_edit_locks.go",
-		"1795700032_phase4_assets.go",
-		"1795700033_phase4_asset_edit_locks.go",
-		"1795700034_phase4_bank_rules.go",
-		"1795700035_phase4_expenses.go",
-		"1795700036_phase4_bill_multicurrency.go",
-		"1795700037_phase4_expense_edit_locks.go",
-		"1795700038_phase4_bill_payment_multicurrency.go",
-		"1795700100_durable_work.go",
-		"1795700101_depreciation_drafts.go",
-		"1795700102_time_off_accrual.go",
-		"1795700103_recurring_schedules.go",
-		"1795700104_reminder_tiers.go",
-		"1795700105_recurring_occurrences.go",
-		"1795700106_receivables_currency.go",
-		"1795700107_payment_funding_currency.go",
-		"1795700108_currency_revaluations.go",
-		"1795700109_bill_line_taxes.go",
-		"1795700110_tax_return_lifecycle.go",
-		"1795700111_tax_return_payments.go",
-		"1795700112_staff_action_resources.go",
-		"1795700113_stock_adjustment_line_notes.go",
-		"1795700114_item_components.go",
-		"1795700115_payroll_ytd.go",
-		"1795700119_payroll_cheques.go",
-		"1795700120_payroll_policy_accruals.go",
-		"1795700121_payroll_run_earnings.go",
-		"1795700122_payroll_recurring_items.go",
-		"1795700123_payroll_accrual_settlements.go",
-		"1795700124_report_budgets.go",
-		"1795700125_vendor_1099_tracking.go",
-		"1795700126_saved_reports.go",
-		"1795700127_report_email_schedules.go",
-		"1795700128_stock_movement_reversal_links.go",
-		"1795700129_sales_receipts.go",
-		"1795700130_document_reconciliation.go",
-		"1795700200_phase4_invoice_customer_po.go",
-		"1795700201_phase4_invoice_edit_locks.go",
-		"1795700202_phase4_credit_memo_edit_locks.go",
-		"1795700203_phase4_sales_purchase_transfers.go",
-		"1795700204_phase4_document_repost_refunds.go",
-		"1795700205_phase4_credit_memo_line_tax.go",
-		"1795700206_phase4_recurring_edit_locks.go",
-		"1795700207_phase4_draft_soft_deletes.go",
-		"1795700208_company_settings.go",
-		"1795700209_purchase_orders_vendor_credits.go",
-		"1795700210_reporting_dimensions.go",
-		"1795700211_document_line_discounts.go",
-		"1795700212_company_branding.go",
-		"1795700300_phase4_journal_entry_templates.go",
-		"1795700301_phase4_estimates.go",
-		"1795700302_late_reporting_dimension_lines.go",
-		"1795700303_bank_statement_original_files.go",
-		"1795700304_create_attachments.go",
-		"1795700400_mcp_write_proposals.go",
-		"1795700401_mcp_oauth.go",
-		"1795700500_budget_scope_and_edit_locks.go",
-		"1795700600_form_styles.go",
-		"1795700601_invoice_templates.go",
-		"1795700602_invoice_shipping_fields.go",
-		"1795700650_fundraising_membership.go",
-		"1795700700_stripe_connect.go",
-		"1795700749_company_contact_details.go",
-		"1795700750_company_module_features.go",
-		"1795700840_personal_settings_company_profile.go",
-		"1795700850_payroll_schedules_time_entries.go",
-		"1795700851_time_off_requests.go",
-		"1795700900_opening_balances.go",
-		"1795700950_payroll_profile_settings.go",
-		"1795701000_tenant_backups.go",
-		"1795701100_document_folders.go",
-		"1795701101_inbox_items.go",
-		"1795701102_inbound_email.go",
-		"1795701200_admin_support.go",
-		"1795701250_employee_portal_password.go",
-		"1795701400_daily_insights.go",
-		"1795701401_recurring_soft_deletes.go",
-		"1795701450_staff_sessions.go",
-		"1795701451_invoice_line_service_date.go",
-		"1795701452_payroll_module_switch.go",
-		"1795701453_inventory_default_accounts.go",
-		"1795701454_other_names.go",
-		"1795701455_contact_profile_fields.go",
-		"1795701550_phase4_review_tax_payment_locks.go",
-		"1795701551_cheque_line_tax_overrides.go",
-		"1795701553_company_cheque_calibration.go",
-		"1795701600_period_lock_mode.go",
-		"1795701601_item_category_hierarchy.go",
-		"1795701750_new_device_login_link.go",
-		"1795701850_bill_line_tax_overrides.go",
-		"1795701851_invoice_document_discount.go",
-		"1795701852_credit_memo_customer_message.go",
-		"1795701853_sales_order_shipping_fields.go",
-		"1795701854_company_warn_duplicate_bill_no.go",
-		"1795701950_invoice_payment_requests.go",
-		"1795701951_company_automation_settings.go",
-		"1795701952_invoice_void_tracking.go",
-		"1795701953_document_void_tracking.go",
-		"1795701954_journal_template_tax_code.go",
-		"1795701955_memorized_report_order.go",
-		"1795701956_payroll_profile_generic_fields.go",
-		"1795701958_payroll_tax_payment_attribution.go",
-		"1795701959_staff_two_factor_enrollment.go",
-		"1795702050_payroll_profile_amounts.go",
-		"1795702100_audit_request_details.go",
-		"1795702101_prune_report_section_accounts.go",
-		"1795702102_asset_source.go",
-		"1795702103_stock_movement_details.go",
-		"1795702150_payroll_wage_snapshot.go",
-		"1795702200_journal_audit_indexes.go",
-		"1795702201_combined_balance_sheet_sections.go",
-		"1795702250_inventory_types_and_reasons.go",
-		"1795702500_staff_auth_limits.go",
-		"1795702501_backup_export_requester_optional.go",
-		"1795702502_quickbooks_upload_limit.go",
-	}
-	if !slices.Equal(applied, wantOrder) {
-		t.Fatalf("applied migrations = %v, want %v", applied, wantOrder)
+	if !slices.Equal(applied, []string{"1795700000_baseline.go"}) {
+		t.Fatalf("applied migrations = %v, want a single baseline", applied)
 	}
 	for _, check := range []struct {
 		collection, field string
@@ -532,6 +379,20 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find maintenance_mode setting: %v", err)
 	}
+	if maint.GetBool("enabled") {
+		t.Fatal("maintenance_mode must default to false")
+	}
+	version, err := app.FindFirstRecordByFilter("site_settings", "key = 'data_version'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dataVersion int
+	if err := version.UnmarshalJSONField("value", &dataVersion); err != nil {
+		t.Fatal(err)
+	}
+	if !version.GetBool("enabled") || dataVersion != migrations.IdentityDataVersion {
+		t.Fatal("missing baseline readiness version")
+	}
 	maint.Set("enabled", true)
 	if err := app.Save(maint); err != nil {
 		t.Fatalf("enable maintenance_mode: %v", err)
@@ -557,419 +418,53 @@ func TestPhase1MigrationsFreshInstallIdempotentAndReversible(t *testing.T) {
 		t.Fatalf("declarative users.CreateRule allowed signup while registrations_enabled=false: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	revertedPhase4, err := runner.Down(len(wantOrder) - 11)
-	if err != nil {
-		t.Fatalf("revert fork legal policy and Phase 4 foundations: %v", err)
+	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
+		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if !slices.Equal(revertedPhase4, []string{
-		"1795702502_quickbooks_upload_limit.go",
-		"1795702501_backup_export_requester_optional.go",
-		"1795702500_staff_auth_limits.go",
-		"1795702250_inventory_types_and_reasons.go",
-		"1795702201_combined_balance_sheet_sections.go",
-		"1795702200_journal_audit_indexes.go",
-		"1795702150_payroll_wage_snapshot.go",
-		"1795702103_stock_movement_details.go",
-		"1795702102_asset_source.go",
-		"1795702101_prune_report_section_accounts.go",
-		"1795702100_audit_request_details.go",
-		"1795702050_payroll_profile_amounts.go",
-		"1795701959_staff_two_factor_enrollment.go",
-		"1795701958_payroll_tax_payment_attribution.go",
-		"1795701956_payroll_profile_generic_fields.go",
-		"1795701955_memorized_report_order.go",
-		"1795701954_journal_template_tax_code.go",
-		"1795701953_document_void_tracking.go",
-		"1795701952_invoice_void_tracking.go",
-		"1795701951_company_automation_settings.go",
-		"1795701950_invoice_payment_requests.go",
-		"1795701854_company_warn_duplicate_bill_no.go",
-		"1795701853_sales_order_shipping_fields.go",
-		"1795701852_credit_memo_customer_message.go",
-		"1795701851_invoice_document_discount.go",
-		"1795701850_bill_line_tax_overrides.go",
-		"1795701750_new_device_login_link.go",
-		"1795701601_item_category_hierarchy.go",
-		"1795701600_period_lock_mode.go",
-		"1795701553_company_cheque_calibration.go",
-		"1795701551_cheque_line_tax_overrides.go",
-		"1795701550_phase4_review_tax_payment_locks.go",
-		"1795701455_contact_profile_fields.go",
-		"1795701454_other_names.go",
-		"1795701453_inventory_default_accounts.go",
-		"1795701452_payroll_module_switch.go",
-		"1795701451_invoice_line_service_date.go",
-		"1795701450_staff_sessions.go",
-		"1795701401_recurring_soft_deletes.go",
-		"1795701400_daily_insights.go",
-		"1795701250_employee_portal_password.go",
-		"1795701200_admin_support.go",
-		"1795701102_inbound_email.go",
-		"1795701101_inbox_items.go",
-		"1795701100_document_folders.go",
-		"1795701000_tenant_backups.go",
-		"1795700950_payroll_profile_settings.go",
-		"1795700900_opening_balances.go",
-		"1795700851_time_off_requests.go",
-		"1795700850_payroll_schedules_time_entries.go",
-		"1795700840_personal_settings_company_profile.go",
-		"1795700750_company_module_features.go",
-		"1795700749_company_contact_details.go",
-		"1795700700_stripe_connect.go",
-		"1795700650_fundraising_membership.go",
-		"1795700602_invoice_shipping_fields.go",
-		"1795700601_invoice_templates.go",
-		"1795700600_form_styles.go",
-		"1795700500_budget_scope_and_edit_locks.go",
-		"1795700401_mcp_oauth.go",
-		"1795700400_mcp_write_proposals.go",
-		"1795700304_create_attachments.go",
-		"1795700303_bank_statement_original_files.go",
-		"1795700302_late_reporting_dimension_lines.go",
-		"1795700301_phase4_estimates.go",
-		"1795700300_phase4_journal_entry_templates.go",
-		"1795700212_company_branding.go",
-		"1795700211_document_line_discounts.go",
-		"1795700210_reporting_dimensions.go",
-		"1795700209_purchase_orders_vendor_credits.go",
-		"1795700208_company_settings.go",
-		"1795700207_phase4_draft_soft_deletes.go",
-		"1795700206_phase4_recurring_edit_locks.go",
-		"1795700205_phase4_credit_memo_line_tax.go",
-		"1795700204_phase4_document_repost_refunds.go",
-		"1795700203_phase4_sales_purchase_transfers.go",
-		"1795700202_phase4_credit_memo_edit_locks.go",
-		"1795700201_phase4_invoice_edit_locks.go",
-		"1795700200_phase4_invoice_customer_po.go",
-		"1795700130_document_reconciliation.go",
-		"1795700129_sales_receipts.go",
-		"1795700128_stock_movement_reversal_links.go",
-		"1795700127_report_email_schedules.go",
-		"1795700126_saved_reports.go",
-		"1795700125_vendor_1099_tracking.go",
-		"1795700124_report_budgets.go",
-		"1795700123_payroll_accrual_settlements.go",
-		"1795700122_payroll_recurring_items.go",
-		"1795700121_payroll_run_earnings.go",
-		"1795700120_payroll_policy_accruals.go",
-		"1795700119_payroll_cheques.go",
-		"1795700115_payroll_ytd.go",
-		"1795700114_item_components.go",
-		"1795700113_stock_adjustment_line_notes.go",
-		"1795700112_staff_action_resources.go",
-		"1795700111_tax_return_payments.go",
-		"1795700110_tax_return_lifecycle.go",
-		"1795700109_bill_line_taxes.go",
-		"1795700108_currency_revaluations.go",
-		"1795700107_payment_funding_currency.go",
-		"1795700106_receivables_currency.go",
-		"1795700105_recurring_occurrences.go",
-		"1795700104_reminder_tiers.go",
-		"1795700103_recurring_schedules.go",
-		"1795700102_time_off_accrual.go",
-		"1795700101_depreciation_drafts.go",
-		"1795700100_durable_work.go",
-		"1795700038_phase4_bill_payment_multicurrency.go",
-		"1795700037_phase4_expense_edit_locks.go",
-		"1795700036_phase4_bill_multicurrency.go",
-		"1795700035_phase4_expenses.go",
-		"1795700034_phase4_bank_rules.go",
-		"1795700033_phase4_asset_edit_locks.go",
-		"1795700032_phase4_assets.go",
-		"1795700031_phase4_banking_item_edit_locks.go",
-		"1795700030_phase4_bank_statement_imports.go",
-		"1795700029_phase4_v1_banking_fields.go",
-		"1795700028_phase4_contact_edit_locks.go",
-		"1795700027_phase4_item_defaults.go",
-		"1795700026_phase4_contact_defaults.go",
-		"1795700025_phase4_master_data_edit_locks.go",
-		"1795700024_phase4_account_default_tax_code.go",
-		"1795700023_phase4_bank_reconciliations.go",
-		"1795700022_phase4_journal_line_tax_code.go",
-		"1795700021_phase4_payment_methods.go",
-		"1795700020_phase4_tax_code_fields.go",
-		"1795700019_phase4_payment_terms.go",
-		"1795700018_phase4_exchange_rates.go",
-		"1795700017_phase4_asset_category_edit_locks.go",
-		"1795700016_phase4_asset_categories.go",
-		"1795700015_phase4_edit_locks.go", "1795700014_juniper_tally_legal.go", "1795700013_phase4_schedules.go", "1795700012_phase4_api_keys.go",
-	}) {
-		t.Fatalf("unexpected Phase 4 rollback order: %v", revertedPhase4)
+	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
+		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
-	for _, name := range []string{"company_api_keys", "ll_schedule_runs", "edit_locks", "exchange_rates", "payment_terms", "payment_methods", "bank_reconciliations", "bank_import_profiles", "bank_statement_imports", "bank_statement_lines", "bank_rules", "expenses", "expense_lines", "company_currencies", "journal_entry_templates", "journal_entry_template_lines"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after rollback", name)
-		}
+}
+
+func newMigratedApp(t *testing.T) *core.BaseApp {
+	t.Helper()
+	app := newFreshApp(t)
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"ll_stripe_oauth_states", "ll_stripe_checkouts"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 1795700700", name)
-		}
-	}
-	for collection, fields := range map[string][]string{
-		"companies":         {"stripe_account_id", "stripe_connected_at", "stripe_disconnected_at"},
-		"customer_receipts": {"stripe_payment_intent_id", "stripe_fee_cents"},
-	} {
-		restored, err := app.FindCollectionByNameOrId(collection)
+	return app
+}
+
+func TestBaselineGeneratesInstallationKeys(t *testing.T) {
+	oauthKey := func(app core.App) string {
+		t.Helper()
+		key, err := app.FindRecordById("ll_oauth_keys", "mcpoauthsecret0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, field := range fields {
-			if restored.Fields.GetByName(field) != nil {
-				t.Fatalf("%s.%s should be removed after reverting 1795700700", collection, field)
-			}
+		secret := key.GetString("secret")
+		if decoded, err := hex.DecodeString(secret); err != nil || len(decoded) != 32 {
+			t.Fatal("baseline did not generate a 32-byte OAuth key")
 		}
-	}
-	companiesAfterBrandingDown, err := app.FindCollectionByNameOrId("companies")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"brand_name", "brand_initials", "brand_text_color", "brand_background_color", "document_logo_max_height", "logo", "document_logo"} {
-		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
-			t.Fatalf("companies.%s should be removed after reverting 1795700212", name)
-		}
-	}
-	for _, name := range []string{
-		"features_employees", "features_inventory", "features_fixed_assets",
-		"features_estimates", "features_sales_orders", "features_purchase_orders",
-		"features_recurring_invoices", "features_recurring_bills", "features_classes",
-		"features_locations", "features_budgets", "industry",
-		"legal_name", "tax_number", "phone", "email", "website",
-	} {
-		if companiesAfterBrandingDown.Fields.GetByName(name) != nil {
-			t.Fatalf("companies.%s should be removed after reverting 1795700750", name)
-		}
-	}
-	usersAfterRollback, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"current_company", "calculator_mode", "escape_goes_back"} {
-		if usersAfterRollback.Fields.GetByName(name) != nil {
-			t.Fatalf("users.%s should be removed after reverting 1795700840", name)
-		}
+		return secret
 	}
 
-	for _, name := range []string{"time_entries", "time_off_requests", "payroll_schedules", "time_off_policies"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 1795700851", name)
-		}
+	first, second := newMigratedApp(t), newMigratedApp(t)
+	if oauthKey(first) == oauthKey(second) {
+		t.Fatal("OAuth signing keys are identical on separate installations")
 	}
-	if companiesAfterPayrollDown, err := app.FindCollectionByNameOrId("companies"); err != nil {
-		t.Fatal(err)
-	} else if companiesAfterPayrollDown.Fields.GetByName("payroll_overtime_weekly_threshold_hours") != nil {
-		t.Fatal("companies.payroll_overtime_weekly_threshold_hours should be removed after reverting 1795700850")
-	}
-	if companiesAfterProfileSettingsDown, err := app.FindCollectionByNameOrId("companies"); err != nil {
-		t.Fatal(err)
-	} else {
-		for _, name := range []string{
-			"portal_team_calendar", "payroll_contact_name", "payroll_contact_email",
-			"payroll_contact_phone", "payroll_work_location",
-		} {
-			if companiesAfterProfileSettingsDown.Fields.GetByName(name) != nil {
-				t.Fatalf("companies.%s should be removed after reverting 1795700950", name)
-			}
-		}
-	}
-	if profilesAfterSettingsDown, err := app.FindCollectionByNameOrId("employee_payroll_profiles"); err == nil {
-		if profilesAfterSettingsDown.Fields.GetByName("approver") != nil {
-			t.Fatal("employee_payroll_profiles.approver should be removed after reverting 1795700950")
-		}
-	}
-
-	for _, name := range []string{"opening_balance_rows", "opening_balance_states"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 1795700900", name)
-		}
-	}
-	for collection, field := range map[string]string{
-		"credit_memos": "is_opening_balance", "deposits": "is_opening_balance",
-		"cheques": "is_opening_balance", "journal_entries": "opening_balance_state",
-	} {
-		record, err := app.FindCollectionByNameOrId(collection)
+	for _, name := range []string{"users", "customer_portal_accounts", "employee_portal_accounts"} {
+		a, err := first.FindCollectionByNameOrId(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if record.Fields.GetByName(field) != nil {
-			t.Fatalf("%s.%s should be removed after reverting 1795700900", collection, field)
+		b, err := second.FindCollectionByNameOrId(name)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-
-	// Verify reverting migration 0011 drops tax and payroll collections.
-	reverted0011, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0011: %v", err)
-	}
-	if !slices.Equal(reverted0011, []string{"1795700011_phase3_tax_payroll.go"}) {
-		t.Fatalf("reverted migration 0011 = %v", reverted0011)
-	}
-	for _, name := range []string{"tax_agencies", "tax_codes", "tax_returns", "employee_payroll_profiles", "pay_runs", "pay_run_items"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 0011", name)
+		if a.AuthToken.Secret == "" || b.AuthToken.Secret == "" || a.AuthToken.Secret == b.AuthToken.Secret {
+			t.Fatalf("%s has no installation-specific auth token secret", name)
 		}
-	}
-
-	// Verify reverting migration 0010 drops stock_layers and stock_movements.
-	reverted0010, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0010: %v", err)
-	}
-	if !slices.Equal(reverted0010, []string{"1795700010_phase3_inventory_layers.go"}) {
-		t.Fatalf("reverted migration 0010 = %v", reverted0010)
-	}
-	for _, name := range []string{"stock_layers", "stock_movements"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 0010", name)
-		}
-	}
-
-	// Verify reverting migration 0009 drops ll_jobs and data_migration_runs.fencing_token.
-	reverted0009, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0009: %v", err)
-	}
-	if !slices.Equal(reverted0009, []string{"1795700009_phase5_jobs.go"}) {
-		t.Fatalf("reverted migration 0009 = %v", reverted0009)
-	}
-	if _, err := app.FindCollectionByNameOrId("ll_jobs"); err == nil {
-		t.Fatal("ll_jobs should be deleted after reverting 0009")
-	}
-
-	// Verify reverting migration 0008 drops sub-ledger collections and journal_lines.contact.
-	reverted0008, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0008: %v", err)
-	}
-	if !slices.Equal(reverted0008, []string{"1795700008_phase5_subledgers.go"}) {
-		t.Fatalf("reverted migration 0008 = %v", reverted0008)
-	}
-	for _, name := range []string{"contacts", "items", "invoices", "bills", "cheques", "deposits", "assets", "stock_adjustments"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 0008", name)
-		}
-	}
-
-	// Verify reverting migration 0007 drops QuickBooks wizard & upload collections.
-	reverted0007, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0007: %v", err)
-	}
-	if !slices.Equal(reverted0007, []string{"1795700007_phase5_quickbooks_wizard.go"}) {
-		t.Fatalf("reverted migration 0007 = %v", reverted0007)
-	}
-	for _, name := range []string{"data_migration_runs", "ll_quickbooks_uploads"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 0007", name)
-		}
-	}
-
-	// Verify reverting migration 0006 drops audit triggers, hash-chain fields,
-	// and unique chain indexes while keeping ll_audit_rows locked and intact.
-	reverted0006, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0006: %v", err)
-	}
-	if !slices.Equal(reverted0006, []string{"1795700006_phase2_audit.go"}) {
-		t.Fatalf("reverted migration 0006 = %v", reverted0006)
-	}
-	auditAfterDown0006, err := app.FindCollectionByNameOrId(audit.CollectionAuditRows)
-	if err != nil {
-		t.Fatalf("ll_audit_rows must remain after reverting 0006: %v", err)
-	}
-	if auditAfterDown0006.ListRule != nil || auditAfterDown0006.ViewRule != nil ||
-		auditAfterDown0006.CreateRule != nil || auditAfterDown0006.UpdateRule != nil ||
-		auditAfterDown0006.DeleteRule != nil {
-		t.Fatal("ll_audit_rows must stay locked after reverting 0006")
-	}
-	for _, name := range []string{"sequence", "envelope_version", "previous_hash", "hash_input", "row_hash"} {
-		if auditAfterDown0006.Fields.GetByName(name) != nil {
-			t.Fatalf("ll_audit_rows.%s should be removed after reverting 0006", name)
-		}
-	}
-	if companyRel, ok := auditAfterDown0006.Fields.GetByName("company").(*core.RelationField); !ok || companyRel.Required || companyRel.CascadeDelete {
-		t.Fatalf("ll_audit_rows.company after reverting 0006 = %#v, want optional non-cascading relation", auditAfterDown0006.Fields.GetByName("company"))
-	}
-	for _, trig := range []string{audit.TriggerNoUpdate, audit.TriggerNoDelete, audit.TriggerInsertGuard} {
-		if hasSQLiteTrigger(t, app, trig) {
-			t.Fatalf("trigger %q should be dropped after reverting 0006", trig)
-		}
-	}
-
-	// Verify reverting migration 0005 drops posting collections and company date fields.
-	reverted0005, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0005: %v", err)
-	}
-	if !slices.Equal(reverted0005, []string{"1795700005_phase2_posting.go"}) {
-		t.Fatalf("reverted migration 0005 = %v", reverted0005)
-	}
-	for _, name := range []string{"accounts", "journal_entries", "journal_lines", "ll_sequences", "ll_command_results", "ll_outbox"} {
-		if _, err := app.FindCollectionByNameOrId(name); err == nil {
-			t.Fatalf("%s should be deleted after reverting 0005", name)
-		}
-	}
-	companiesAfterDown, err := app.FindCollectionByNameOrId("companies")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if companiesAfterDown.Fields.GetByName("lock_date") != nil || companiesAfterDown.Fields.GetByName("warn_date") != nil {
-		t.Fatal("companies lock_date and warn_date should be removed after reverting 0005")
-	}
-	if _, err := app.FindCollectionByNameOrId("ll_audit_rows"); err != nil {
-		t.Fatalf("ll_audit_rows must remain after reverting 0005: %v", err)
-	}
-
-	// Verify reverting migration 0004 alone drops company_nav_summaries and re-locks user_preferences.
-	reverted0004, err := runner.Down(1)
-	if err != nil {
-		t.Fatalf("revert migration 0004: %v", err)
-	}
-	if !slices.Equal(reverted0004, []string{"1795700004_phase1_access_policy.go"}) {
-		t.Fatalf("reverted migration 0004 = %v", reverted0004)
-	}
-	if _, err := app.FindCollectionByNameOrId("company_nav_summaries"); err == nil {
-		t.Fatal("company_nav_summaries should be deleted after reverting 0004")
-	}
-	relockedPrefs, err := app.FindCollectionByNameOrId("user_preferences")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if relockedPrefs.ListRule != nil || relockedPrefs.ViewRule != nil || relockedPrefs.CreateRule != nil || relockedPrefs.UpdateRule != nil || relockedPrefs.DeleteRule != nil {
-		t.Fatal("user_preferences rules should be nil after reverting 0004")
-	}
-
-	// Verify clean Down() of remaining migrations and full Up() round-trip.
-	reverted, err := runner.Down(3)
-	if err != nil {
-		t.Fatalf("revert remaining app migrations: %v", err)
-	}
-	if len(reverted) != 3 {
-		t.Fatalf("reverted %d remaining migrations, want 3: %v", len(reverted), reverted)
-	}
-	if _, err := app.FindCollectionByNameOrId("ll_auth_challenge_reservations"); err == nil {
-		t.Fatal("ll_auth_challenge_reservations should be deleted after Down")
-	}
-
-	restored, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if restored.Fields.GetByName("avatar") == nil || restored.Fields.GetByName("name").(*core.TextField).Required ||
-		!slices.Equal(restored.Indexes, original.Indexes) || restored.OTP != original.OTP ||
-		restored.MFA != original.MFA || restored.AuthToken.Duration != original.AuthToken.Duration ||
-		restored.FileToken.Duration != original.FileToken.Duration ||
-		restored.VerificationTemplate != original.VerificationTemplate || restored.ResetPasswordTemplate != original.ResetPasswordTemplate ||
-		restored.ConfirmEmailChangeTemplate != original.ConfirmEmailChangeTemplate || app.Settings().Batch.Enabled != batchEnabled {
-		t.Fatal("Down did not restore native users or batch defaults")
-	}
-
-	reappliedAfterDown, err := runner.Up()
-	if err != nil {
-		t.Fatalf("re-apply app migrations after Down: %v", err)
-	}
-	if !slices.Equal(reappliedAfterDown, wantOrder) {
-		t.Fatalf("re-applied migrations after Down = %v, want %v", reappliedAfterDown, wantOrder)
 	}
 }
 

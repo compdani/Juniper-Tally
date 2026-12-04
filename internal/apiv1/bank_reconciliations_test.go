@@ -16,8 +16,7 @@ import (
 )
 
 const (
-	bankReconciliationsURL       = "/api/v1/bank-reconciliations"
-	bankReconciliationsMigration = "1795700023_phase4_bank_reconciliations.go"
+	bankReconciliationsURL = "/api/v1/bank-reconciliations"
 )
 
 func (a *apiTest) bankRecAccount(companyID string, pubID int64, code, name, typ, subtype, normal, currency string) *core.Record {
@@ -48,38 +47,8 @@ func bankRecHasIndex(col *core.Collection, needle string) bool {
 	return false
 }
 
-func TestBankReconciliationsMigrationIsLockedAndReversible(t *testing.T) {
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
-	if err := app.Bootstrap(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.ClearBootstrap() })
-	app.Settings().Logs.MaxDays = 0
-
-	var throughRec core.MigrationsList
-	found := false
-	for _, item := range core.AppMigrations.Items() {
-		throughRec.Add(item)
-		if item.File == bankReconciliationsMigration {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("migration %s is not registered", bankReconciliationsMigration)
-	}
-	runner := core.NewMigrationsRunner(app, throughRec)
-	applied, err := runner.Up()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(applied) == 0 || applied[len(applied)-1] != bankReconciliationsMigration {
-		t.Fatalf("last migration = %v", applied)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-
+func TestBankReconciliationsBaselineSchema(t *testing.T) {
+	app := newAPITest(t).app
 	col, err := app.FindCollectionByNameOrId(ledger.CollectionBankReconciliations)
 	if err != nil {
 		t.Fatal(err)
@@ -119,33 +88,6 @@ func TestBankReconciliationsMigrationIsLockedAndReversible(t *testing.T) {
 		if !bankRecHasIndex(jlCol, idx) {
 			t.Fatalf("missing journal_lines index %s in %#v", idx, jlCol.Indexes)
 		}
-	}
-
-	// Down migration reverts cleanly.
-	reverted, err := runner.Down(1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reverted) != 1 || reverted[0] != bankReconciliationsMigration {
-		t.Fatalf("reverted = %v", reverted)
-	}
-	if err := app.ReloadCachedCollections(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.FindCollectionByNameOrId(ledger.CollectionBankReconciliations); err == nil {
-		t.Fatal("bank_reconciliations survived down migration")
-	}
-	jlCol, err = app.FindCollectionByNameOrId(ledger.CollectionJournalLines)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if jlCol.Fields.GetByName("bank_reconciliation") != nil {
-		t.Fatal("journal_lines.bank_reconciliation survived down migration")
-	}
-
-	// Re-apply cleanly.
-	if _, err := runner.Up(); err != nil {
-		t.Fatal(err)
 	}
 }
 

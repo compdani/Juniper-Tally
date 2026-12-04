@@ -138,8 +138,8 @@ type DeferredProjection struct {
 	Notes      string
 }
 
-// Declarative rule strings mirrored from migrations/1795700004_phase1_access_policy.go
-// and 1795700001_phase1_identity_collections.go so manifest validation catches drift.
+// Declarative rules mirror migrations/baseline_collections.json so manifest
+// validation catches drift.
 const (
 	ruleStaffEligible = "@request.auth.id != '' && " +
 		"@request.auth.collectionName = 'users' && " +
