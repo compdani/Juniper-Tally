@@ -10,7 +10,7 @@ function __(string $message): string
     return $message;
 }
 
-$root = dirname(__DIR__, 3);
+$root = dirname(__DIR__, 3).'/old';
 require $root.'/app/Support/Reporting/ReportCatalog.php';
 
 $definitions = (new ReflectionMethod(App\Support\Reporting\ReportCatalog::class, 'definitions'))->invoke(null);

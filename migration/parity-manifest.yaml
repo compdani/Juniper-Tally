@@ -2,6 +2,8 @@
 # Phase 0 is a scope freeze: every row starts planned and must not claim a future Go test.
 # Validate: python3 migration/check_parity_manifest.py --manifest migration/parity-manifest.yaml
 # Release:  python3 migration/check_parity_manifest.py --manifest migration/parity-manifest.yaml --release
+# Laravel source paths (routes/, app/, resources/, database/) are relative to old/.
+# tests.link, target and evidence paths are relative to the repository root.
 #
 # Section defaults set status=planned, release_blocking=true, tests.link=null and
 # tests.status=planned. Each row assigns its own tests.planned and fixtures;

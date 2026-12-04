@@ -13,7 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
-	apiassets "github.com/compdani/lineledger/resources/api"
+	apiassets "github.com/compdani/lineledger/api"
 	"gopkg.in/yaml.v3"
 )
 

@@ -97,6 +97,10 @@ func prepareQuickBooksSubledgerUpload(e *core.RequestEvent, policy *access.Acces
 		_ = file.Close()
 		return "", nil, nil, e.BadRequestError("Upload one CSV file of up to 5 MB.", nil)
 	}
+	if err := rejectQuickBooksBackupUpload(e, header); err != nil {
+		_ = file.Close()
+		return "", nil, nil, err
+	}
 	return mode, tenant, file, nil
 }
 

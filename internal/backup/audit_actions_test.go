@@ -219,12 +219,19 @@ var knownAuditActions = map[string]bool{
 	"vendor_credit.posted":                    true,
 	"vendor_credit.reposted":                  true,
 	"vendor_credit.voided":                    true,
+
+	"quickbooks_migration.backup_configuration_linked": true,
+	"quickbooks_migration.backup_directory_linked":     true,
 }
 
 // Keys that an audit payload may contain without naming a record reference.
 // The remapper leaves them untouched; a new key in an audit writer fails the
 // classification test until it is added here.
 var literalAuditKeys = map[string]bool{
+	"is_active":                          true,
+	"role":                               true,
+	"sha256":                             true,
+	"source_parent_id":                   true,
 	"absorbed":                           true,
 	"confirmation":                       true,
 	"action":                             true,

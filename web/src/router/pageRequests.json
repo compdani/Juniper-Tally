@@ -97,7 +97,7 @@
   "/opening-balances/deposits"
  ],
  "quickbooks-import": [
-  "/import-from-quickbooks/run?mode=opening_balance"
+  "/import-from-quickbooks/run"
  ],
  "banking": [
   "/cheques",

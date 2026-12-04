@@ -55,6 +55,7 @@ const RUN: QuickBooksRun = {
   step_key: 'setup',
   steps: ['setup', 'chart_of_accounts'],
   revision: 1,
+  fencing_token: 0,
   open_invoices_use_original_date: true,
   open_bills_use_original_date: true,
   auto_create_accounts: false,
@@ -78,6 +79,42 @@ describe('QuickBooks API client', () => {
     expect(calls[0].method).toBe('GET')
     expect(calls[0].headers.get('authorization')).toBe('Bearer staff-token')
     expect(calls[0].headers.get('content-type')).toBeNull()
+  })
+
+  it('binds backup chart review, preview and approval to one run and job', async () => {
+    const { api, calls } = client(() => jsonResponse({}))
+    const selection = { fencing_token: 4, source_sha256: 'hash', selected_ids: [0xff110014] }
+    const approval = { ...selection, destination: 'Acme', approval: 'plan' }
+    const path = `${BASE}/run/run%201/backup/job%201/chart`
+
+    await api.reviewBackupChart('acme', 'run 1', 'job 1')
+    await api.previewBackupChart('acme', 'run 1', 'job 1', selection)
+    await api.commitBackupChart('acme', 'run 1', 'job 1', approval)
+
+    expect(calls.map(({ url, method }) => [url, method])).toEqual([
+      [path, 'GET'], [`${path}/preview`, 'POST'], [`${path}/commit`, 'POST'],
+    ])
+    expect(JSON.parse(String(calls[1].body))).toEqual(selection)
+    expect(JSON.parse(String(calls[2].body))).toEqual(approval)
+    expect(calls.every(({ headers }) => headers.get('authorization') === 'Bearer staff-token')).toBe(true)
+  })
+
+  it('binds backup payment selections and approvals to the staged job', async () => {
+    const { api, calls } = client(() => jsonResponse({}))
+    const selection = {
+      fencing_token: 4, source_sha256: 'hash', term_ids: [3], methods: { 3: 'cheque' as const },
+    }
+    const approval = { ...selection, destination: 'Acme', approval: 'plan' }
+    const path = `${BASE}/run/run%201/backup/job%201/configuration`
+
+    await api.previewBackupConfiguration('acme', 'run 1', 'job 1', selection)
+    await api.commitBackupConfiguration('acme', 'run 1', 'job 1', approval)
+
+    expect(calls.map(({ url, method }) => [url, method])).toEqual([
+      [`${path}/preview`, 'POST'], [`${path}/commit`, 'POST'],
+    ])
+    expect(JSON.parse(String(calls[0].body))).toEqual(selection)
+    expect(JSON.parse(String(calls[1].body))).toEqual(approval)
   })
 
   it('passes mode and conversion_date as run query parameters', async () => {
@@ -143,6 +180,32 @@ describe('QuickBooks API client', () => {
     expect(JSON.parse(String(calls[0].body))).toEqual({ step: 7 })
     expect(JSON.parse(String(calls[1].body))).toEqual({ step: 'items' })
     expect(JSON.parse(String(calls[2].body))).toEqual({ lock_books: true })
+  })
+
+  it('uses the run-scoped inspection route for backup uploads and actions', async () => {
+    const inspection = { id: 'backup-1', status: 'queued' }
+    const { api, calls } = client((call) =>
+      call.method === 'GET' ? jsonResponse({ inspection }) : jsonResponse(inspection),
+    )
+    const file = new File(['synthetic'], 'backup.qbb')
+
+    await expect(api.inspectBackup('acme', 'run-1', 7, file)).resolves.toEqual(inspection)
+    await expect(api.getBackupInspection('acme', 'run-1')).resolves.toEqual(inspection)
+    await api.retryBackupInspection('acme', 'run-1', 'backup-1')
+    await api.dismissBackupInspection('acme', 'run-1', 'backup-1')
+
+    const path = `${BASE}/run/run-1/backup`
+    expect(calls.map(({ url, method }) => [url, method])).toEqual([
+      [path, 'POST'],
+      [path, 'GET'],
+      [`${path}/backup-1/retry`, 'POST'],
+      [`${path}/backup-1`, 'DELETE'],
+    ])
+    expect(calls[0].headers.get('authorization')).toBe('Bearer staff-token')
+    expect(calls[0].headers.get('content-type')).toBeNull()
+    const form = calls[0].body as FormData
+    expect(form.get('file')).toEqual(file)
+    expect(form.get('fencing_token')).toBe('7')
   })
 
   it('builds a template URL for the requested step', () => {

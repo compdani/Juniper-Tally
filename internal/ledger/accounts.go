@@ -130,6 +130,7 @@ type normalizedAccount struct {
 	defaultTaxSet      bool
 	defaultTaxPublicID int64
 	defaultTaxRecordID string
+	quickBooksBackup   *quickBooksBackupAccountReference
 }
 
 // SaveAccount creates or fully updates one chart-of-accounts account.
@@ -331,10 +332,14 @@ func createAccount(txApp core.App, tenant *access.AuthorizedTenant, norm normali
 		}
 		return AccountResult{}, fmt.Errorf("create account: %w", err)
 	}
-	if err := writeAccountAuditRow(txApp, tenant, nowUTC, auditActionAccountCreated, rec.Id, map[string]any{
+	payload := map[string]any{
 		"account":    snapshotAccount(txApp, rec),
 		"attributes": AuditModelAttributes(rec),
-	}); err != nil {
+	}
+	if norm.quickBooksBackup != nil {
+		payload["quickbooks_backup"] = norm.quickBooksBackup
+	}
+	if err := writeAccountAuditRow(txApp, tenant, nowUTC, auditActionAccountCreated, rec.Id, payload); err != nil {
 		return AccountResult{}, err
 	}
 	if norm.openingCents > 0 {

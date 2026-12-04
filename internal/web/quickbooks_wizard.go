@@ -35,8 +35,10 @@ const (
 //   - POST .../run/rollback     (roll back full-history journals while in progress)
 //   - POST .../uploads          (stage a protected tenant-scoped source file)
 //   - GET  .../uploads          (list staged files for the current company's run)
-//   - GET  .../uploads/{id}     (stream a staged file only for the owning company)
+//   - GET  .../uploads/{id}     (read staged export metadata for the owning company)
 func RegisterQuickBooksWizard(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
+	registerQuickBooksBackup(r, policy, service)
+
 	r.GET(quickBooksWizardBasePath+"/run", func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "no-store")
 		tenant, err := authorizeQuickBooksRoute(e, policy)
@@ -176,11 +178,11 @@ func RegisterQuickBooksWizard(r *router.Router[*core.RequestEvent], policy *acce
 		}
 		records, err := e.App.FindRecordsByFilter(
 			ledger.CollectionQuickBooksUploads,
-			"company = {:company}",
+			"company = {:company} && step != {:backup}",
 			"-created",
 			100,
 			0,
-			dbx.Params{"company": tenant.Company.Id},
+			dbx.Params{"company": tenant.Company.Id, "backup": ledger.QuickBooksBackupStep},
 		)
 		if err != nil {
 			return e.InternalServerError("Failed to list staged uploads.", err)
@@ -201,8 +203,8 @@ func RegisterQuickBooksWizard(r *router.Router[*core.RequestEvent], policy *acce
 		id := strings.TrimSpace(e.Request.PathValue("id"))
 		rec, err := e.App.FindFirstRecordByFilter(
 			ledger.CollectionQuickBooksUploads,
-			"id = {:id} && company = {:company}",
-			dbx.Params{"id": id, "company": tenant.Company.Id},
+			"id = {:id} && company = {:company} && step != {:backup}",
+			dbx.Params{"id": id, "company": tenant.Company.Id, "backup": ledger.QuickBooksBackupStep},
 		)
 		if err != nil || rec == nil {
 			return e.NotFoundError("The requested staged upload was not found.", nil)
@@ -217,7 +219,7 @@ func handleQuickBooksStageUpload(e *core.RequestEvent, tenant *access.Authorized
 	}
 	defer e.Request.MultipartForm.RemoveAll()
 	step := strings.TrimSpace(e.Request.FormValue("step"))
-	if step == "" || len(step) > 64 {
+	if step == "" || len(step) > 64 || step == ledger.QuickBooksBackupStep {
 		return e.BadRequestError("Specify a valid migration step for the upload.", nil)
 	}
 	headers := e.Request.MultipartForm.File["file"]
@@ -225,6 +227,9 @@ func handleQuickBooksStageUpload(e *core.RequestEvent, tenant *access.Authorized
 		return e.BadRequestError("Upload one nonempty QuickBooks file of up to 100 MiB in the 'file' field.", nil)
 	}
 
+	if err := rejectQuickBooksBackupUpload(e, headers[0]); err != nil {
+		return err
+	}
 	run, err := service.StartOrResumeQuickBooksMigration(e.Request.Context(), tenant.Principal, tenant.Company.Id, "", "")
 	if err != nil {
 		return quickBooksWizardError(e, err)

@@ -88,15 +88,19 @@ type QuickBooksJobView struct {
 	Updated       string          `json:"updated"`
 }
 
-// QuickBooksHandlers returns the handler for the application's single durable
-// worker pool. The pool lease is the only replay claim; there is no second
-// worker over ll_jobs and no HTTP route that executes the replay itself.
+// QuickBooksHandlers registers replay and read-only backup inspection with the
+// application's durable worker pool.
 func (s *Service) QuickBooksHandlers() []jobs.Handler {
 	return []jobs.Handler{{
 		Queue:  jobs.Job,
 		Serial: true,
 		Kind:   QuickBooksReplayQueueKind,
 		Run:    s.runQueuedQuickBooksReplay,
+	}, {
+		Queue:  jobs.Job,
+		Serial: true,
+		Kind:   quickBooksBackupKind,
+		Run:    s.runQueuedQuickBooksBackup,
 	}}
 }
 
@@ -343,8 +347,8 @@ func (s *Service) executeQuickBooksReplayJob(
 		for _, uid := range stagePayload.UploadIDs {
 			rec, err := txApp.FindFirstRecordByFilter(
 				CollectionQuickBooksUploads,
-				"id = {:id} && company = {:company}",
-				dbx.Params{"id": uid, "company": companyID},
+				"id = {:id} && company = {:company} && run = {:run} && step = 'general_ledger'",
+				dbx.Params{"id": uid, "company": companyID, "run": runID},
 			)
 			if err != nil || rec == nil {
 				return fmt.Errorf("%w: staged upload %q missing", ErrInvalidCommand, uid)
@@ -354,8 +358,8 @@ func (s *Service) executeQuickBooksReplayJob(
 		if stagePayload.AccountTypesUploadID != "" {
 			rec, err := txApp.FindFirstRecordByFilter(
 				CollectionQuickBooksUploads,
-				"id = {:id} && company = {:company}",
-				dbx.Params{"id": stagePayload.AccountTypesUploadID, "company": companyID},
+				"id = {:id} && company = {:company} && run = {:run} && (step = 'chart_of_accounts' || step = 'general_ledger')",
+				dbx.Params{"id": stagePayload.AccountTypesUploadID, "company": companyID, "run": runID},
 			)
 			if err != nil || rec == nil {
 				return fmt.Errorf("%w: staged account types upload missing", ErrInvalidCommand)

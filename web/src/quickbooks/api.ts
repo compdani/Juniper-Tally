@@ -54,6 +54,309 @@ export interface QuickBooksJob {
   updated: string
 }
 
+export interface QuickBooksBackupDirectory {
+  contacts?: Array<{ id: number; role: 'customer' | 'job' | 'vendor' | 'payee'; name: string }>
+  classes?: Array<{ id: number; name: string }>
+  totals: Record<string, number>
+}
+
+export interface QuickBooksBackupJournal {
+  splits: {
+    candidate_records: number
+    opaque_records: number
+    invalid_records: number
+    decoded_splits: number
+    decoded_groups: number
+    posting_groups: number
+    nonposting_groups: number
+    unresolved_groups: number
+    limited?: boolean
+    groups?: Array<{
+      id: number
+      date: string
+      classification: 'posting_candidate' | 'nonposting' | 'unresolved'
+      journal_number?: string
+      document_type?: string
+      settlement?: 'open' | 'settled'
+      split_count: number
+      splits: Array<{
+        id: number
+        account_id?: number
+        account_name?: string
+        account_native_type?: string
+        cents?: number
+        reference?: string
+        memo?: string
+        due_date?: string
+      }>
+    }>
+  }
+  applications: {
+    candidate_records: number
+    opaque_records: number
+    invalid_records: number
+    reciprocal_pairs: number
+    unclassified_pairs: number
+    supplemental_pairs?: number
+    receivable_payments: number
+    payable_payments: number
+    vendor_credits: number
+    limited?: boolean
+    samples?: Array<{
+      id: number
+      reciprocal_id: number
+      kind: 'receivable_payment' | 'payable_payment' | 'vendor_credit'
+      document_group_id: number
+      document_split_id: number
+      related_group_id: number
+      related_split_id: number
+      cents: number
+      date: string
+    }>
+  }
+  documents?: {
+    decoded_headers: number
+    matched: number
+    rejected: number
+    unknown_kinds: number
+    limited?: boolean
+  }
+  samples_omitted?: boolean
+}
+
+export interface QuickBooksBackupInventory {
+  inventory_items: number
+  decoded_items: number
+  mapped_items: number
+  movement_count: number
+  movement_groups: number
+  supplemental_cost_entries: number
+  direct_asset_cents: string
+  supplemental_asset_cents: string
+  supplemental_cogs_cents: string
+  asset_change_cents: string
+  closing_quantity: number
+  closing_asset_cents: string
+  fractional_closing_quantities: number
+  fractional_movement_quantities: number
+  unsupported_closing_quantities: number
+  unsupported_movement_quantities: number
+  unattributed_asset_splits: number
+  unclassified_companions: number
+  unknown_item_companions: number
+  conflicting_items: number
+  conflicting_companions: number
+  journal_incomplete: boolean
+  limited?: boolean
+  balances_verified: boolean
+  samples_omitted?: boolean
+  items?: Array<{
+    id: number
+    name: string
+    income_account_id: number
+    asset_account_id: number
+    cogs_account_id: number
+    closing_quantity: number
+    closing_asset_cents: string
+    balance_status: string
+  }>
+  movements?: Array<{
+    group_id: number
+    split_id: number
+    item_id: number
+    journal_account_id: number
+    asset_account_id: number
+    cogs_account_id: number
+    quantity: number
+    direct_asset_cents: string
+    supplemental_asset_cents: string
+    supplemental_cogs_cents: string
+  }>
+}
+
+export interface QuickBooksBackupTrialBalance {
+  account_count: number
+  debit_cents: string
+  credit_cents: string
+  included_groups: number
+  included_splits: number
+  excluded_nonposting_groups: number
+  zero_only_groups: number
+  ambiguous_groups: number
+  unresolved_accounts: number
+  unresolved_amounts: number
+  unresolved_supplemental: number
+  supplemental_pairs: number
+  supplemental_asset_cents: string
+  supplemental_cogs_cents: string
+  candidate_records: number
+  opaque_records: number
+  invalid_records: number
+  decoded_groups: number
+  earliest_date?: string
+  latest_date?: string
+  limited?: boolean
+  inventory_limited?: boolean
+  totals_withheld?: boolean
+  supplemental_unverified?: boolean
+  incomplete: boolean
+  balanced: boolean
+  projection_complete: boolean
+  samples_omitted?: boolean
+  rows?: Array<{
+    account_id: number
+    number?: string
+    name?: string
+    full_name?: string
+    native_type?: string
+    debit_cents: string
+    credit_cents: string
+  }>
+}
+
+export interface QuickBooksBackupOpenBalances {
+  provisional: boolean
+  receivables?: QuickBooksBackupOpenSide
+  payables?: QuickBooksBackupOpenSide
+  limited?: boolean
+  samples_omitted?: boolean
+  rejected_chains: number
+  unresolved_chains: number
+  nonposting_chains: number
+  opaque_split_records: number
+  rejected_link_records: number
+  opaque_link_records: number
+  unclassified_pairs: number
+}
+
+export interface QuickBooksBackupOpenSide {
+  document_count: number
+  open_cents: string
+  credit_count: number
+  unapplied_cents: string
+  ambiguous_account_groups: number
+  ambiguous_party_groups: number
+  inconsistent_balance_groups: number
+  groups_with_unresolved_links: number
+  documents?: QuickBooksBackupOpenRow[]
+  unapplied?: QuickBooksBackupOpenRow[]
+}
+
+export interface QuickBooksBackupOpenRow {
+  group_id: number
+  control_split_id: number
+  account_id: number
+  account_number?: string
+  account_name?: string
+  party_id: number
+  party_name?: string
+  date: string
+  due_date?: string
+  reference?: string
+  original_cents: string
+  balance_cents: string
+  has_unresolved_links?: boolean
+}
+
+export interface QuickBooksBackupInspection extends Omit<QuickBooksJob, 'result'> {
+  result?: {
+    format: 'legacy_binary_qbb' | 'compound_file' | 'unknown'
+    diagnostic: 'legacy_header_validated' | 'unsupported_backup' | 'unsupported_qbw' |
+      'unrecognized_backup' | 'malformed_backup' | 'backup_limit'
+    source_sha256: string
+    decoder: string
+    compressed_bytes: number
+    expanded_bytes?: number
+    chart_diagnostic?: 'chart_unavailable' | 'chart_limit' | 'unsupported_chart' | 'invalid_chart' | 'no_accounts' | 'restore_limit'
+    chart_restorable?: boolean
+    chart_created?: number
+    coverage?: Array<{ class: string; status: 'decoded' | 'preview' | 'unresolved' | 'unsupported' | 'unavailable' | 'limited'; candidate_records?: number }>
+    lists?: QuickBooksBackupLists
+    unattributed_families?: Array<{ group: number; records: number }>
+    directory?: QuickBooksBackupDirectory
+    journal?: QuickBooksBackupJournal
+    open_balances?: QuickBooksBackupOpenBalances
+    inventory?: QuickBooksBackupInventory
+    trial_balance?: QuickBooksBackupTrialBalance
+    configuration_restored?: number
+    chart?: {
+      total_rows: number
+      preview_rows: Array<{
+        number?: string
+        full_name: string
+        native_type?: string
+        type_code: number
+      }>
+    }
+  }
+}
+
+export interface QuickBooksBackupLists {
+  terms?: Array<{ id: number; name: string; due_days: number; discount_percent?: number; discount_days?: number }>
+  payment_methods?: Array<{ id: number; name: string }>
+}
+
+export type QuickBooksBackupPaymentClassification = 'cheque' | 'card' | 'other'
+
+export interface QuickBooksBackupConfigurationSelection {
+  fencing_token: number
+  source_sha256: string
+  term_ids: number[]
+  methods: Record<number, QuickBooksBackupPaymentClassification>
+}
+
+export interface QuickBooksBackupConfigurationPlan {
+  destination: string
+  approval?: string
+  created: number
+  matched: number
+  rows?: Array<{
+    id: number
+    kind: 'term' | 'method'
+    name: string
+    due_days: number
+    classification?: QuickBooksBackupPaymentClassification
+    action: 'create' | 'match' | 'conflict'
+  }>
+}
+
+export interface QuickBooksBackupConfigurationApproval extends QuickBooksBackupConfigurationSelection {
+  destination: string
+  approval: string
+}
+
+export interface QuickBooksBackupChartReview {
+  destination: string
+  selected_ids?: number[]
+  rows: Array<{
+    id: number
+    parent_id?: number
+    number?: string
+    name: string
+    path: string
+    type_code: number
+    native_type?: string
+    exclusion?: 'nonposting' | 'unknown_type' | 'ambiguous_chart' | 'unavailable_parent' | 'invalid_account'
+  }>
+}
+
+export interface QuickBooksBackupChartSelection {
+  fencing_token: number
+  source_sha256: string
+  selected_ids: number[]
+}
+
+export interface QuickBooksBackupChartPlan {
+  destination: string
+  approval?: string
+  result: QuickBooksChartResult
+}
+
+export interface QuickBooksBackupChartApproval extends QuickBooksBackupChartSelection {
+  destination: string
+  approval: string
+}
+
 /** Serialized run state from ledger.QuickBooksMigrationRun. */
 export interface QuickBooksRun {
   id: string
@@ -65,6 +368,7 @@ export interface QuickBooksRun {
   step_key: string
   steps: string[]
   revision: number
+  fencing_token: number
   open_invoices_use_original_date: boolean
   open_bills_use_original_date: boolean
   auto_create_accounts: boolean
@@ -259,6 +563,15 @@ export interface QuickBooksApi {
   finalizeRun(slug: string, lockBooks: boolean): Promise<QuickBooksRun>
   abandonRun(slug: string): Promise<AbandonRunResult>
   rollbackFullHistory(slug: string): Promise<RollbackResult>
+  getBackupInspection(slug: string, runID: string): Promise<QuickBooksBackupInspection | null>
+  inspectBackup(slug: string, runID: string, fence: number, file: File): Promise<QuickBooksBackupInspection>
+  dismissBackupInspection(slug: string, runID: string, id: string): Promise<void>
+  retryBackupInspection(slug: string, runID: string, id: string): Promise<void>
+  reviewBackupChart(slug: string, runID: string, id: string): Promise<QuickBooksBackupChartReview>
+  previewBackupChart(slug: string, runID: string, id: string, selection: QuickBooksBackupChartSelection): Promise<QuickBooksBackupChartPlan>
+  commitBackupChart(slug: string, runID: string, id: string, approval: QuickBooksBackupChartApproval): Promise<QuickBooksChartSummary>
+  previewBackupConfiguration(slug: string, runID: string, id: string, selection: QuickBooksBackupConfigurationSelection): Promise<QuickBooksBackupConfigurationPlan>
+  commitBackupConfiguration(slug: string, runID: string, id: string, approval: QuickBooksBackupConfigurationApproval): Promise<QuickBooksBackupConfigurationPlan>
   templateUrl(slug: string, step: string): string
   downloadTemplate(slug: string, step: string): Promise<DownloadedTemplate>
   uploadChart(slug: string, mode: QuickBooksUploadMode, file: File): Promise<QuickBooksChartResult>
@@ -377,6 +690,10 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
     })
   }
 
+  function backupPath(slug: string, runID: string): string {
+    return `${companyBase(slug)}/run/${encodeURIComponent(runID)}/backup`
+  }
+
   return {
     startOrResumeRun(slug, opts = {}) {
       const query = new URLSearchParams()
@@ -412,6 +729,46 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
 
     rollbackFullHistory(slug) {
       return json<RollbackResult>(`${companyBase(slug)}/run/rollback`, 'POST')
+    },
+
+    async getBackupInspection(slug, runID) {
+      const { inspection } = await request<{ inspection: QuickBooksBackupInspection | null }>(backupPath(slug, runID))
+      return inspection
+    },
+
+    inspectBackup(slug, runID, fence, file) {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('fencing_token', String(fence))
+      return request<QuickBooksBackupInspection>(backupPath(slug, runID), { method: 'POST', body: form })
+    },
+
+    dismissBackupInspection(slug, runID, id) {
+      return request<void>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+
+    retryBackupInspection(slug, runID, id) {
+      return json<void>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/retry`, 'POST')
+    },
+
+    reviewBackupChart(slug, runID, id) {
+      return request<QuickBooksBackupChartReview>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/chart`)
+    },
+
+    previewBackupChart(slug, runID, id, selection) {
+      return json<QuickBooksBackupChartPlan>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/chart/preview`, 'POST', selection)
+    },
+
+    commitBackupChart(slug, runID, id, approval) {
+      return json<QuickBooksChartSummary>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/chart/commit`, 'POST', approval)
+    },
+
+    previewBackupConfiguration(slug, runID, id, selection) {
+      return json<QuickBooksBackupConfigurationPlan>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/configuration/preview`, 'POST', selection)
+    },
+
+    commitBackupConfiguration(slug, runID, id, approval) {
+      return json<QuickBooksBackupConfigurationPlan>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/configuration/commit`, 'POST', approval)
     },
 
     templateUrl(slug, step) {

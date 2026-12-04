@@ -38,7 +38,7 @@ COPY web/public ./public
 COPY web/src ./src
 # The frontend's prebuild step copies the help screenshots from the repo.
 COPY web/scripts/copy-docs.mjs ./scripts/copy-docs.mjs
-COPY public/docs/screenshots /src/public/docs/screenshots
+COPY old/public/docs/screenshots /src/old/public/docs/screenshots
 ARG SOURCE_URL=https://github.com/compdani/lineledger
 # Vue type checking can exceed Node's default heap in container builders.
 RUN NODE_OPTIONS=--max-old-space-size=2048 \
@@ -63,7 +63,7 @@ RUN test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2; exit }' go.mod
 COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
-COPY resources/api ./resources/api
+COPY api ./api
 # Replace the placeholder SPA with the Vite build so production does not need --webDir.
 COPY --from=web-build /src/web/dist ./internal/webassets/dist
 

@@ -133,6 +133,9 @@ func run() error {
 		if err := access.ValidateSchema(se.App); err != nil {
 			return fmt.Errorf("validate collection access policy: %w", err)
 		}
+		if err := ledger.RegisterQuickBooksBackupPrune(se.App); err != nil {
+			return err
+		}
 		if err := editlock.RegisterPrune(se.App); err != nil {
 			return fmt.Errorf("register edit lease cleanup: %w", err)
 		}

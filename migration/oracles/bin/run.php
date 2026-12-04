@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 use LineLedger\MigrationOracle\ScenarioRunner;
 use LineLedger\MigrationOracle\Snapshot;
 
-$root = dirname(__DIR__, 3);
+$root = dirname(__DIR__, 3).'/old';
 
 require_once __DIR__.'/../src/Snapshot.php';
 require_once __DIR__.'/../src/ScenarioRunner.php';
@@ -179,7 +179,7 @@ foreach ($scenarioKeys as $key) {
     }
 }
 
-$goldenDir = (string) ($options['golden'] ?? $root.'/migration/oracles/golden');
+$goldenDir = (string) ($options['golden'] ?? dirname(__DIR__).'/golden');
 $report = [
     'runner' => 'migration/oracles',
     'driver' => $driver,

@@ -165,7 +165,7 @@ func TestRoutesRespectPocketBaseReservations(t *testing.T) {
 	})
 
 	t.Run("every documentation and welcome page receives the SPA shell", func(t *testing.T) {
-		source, err := os.ReadFile("../../routes/docs.php")
+		source, err := os.ReadFile("../../old/routes/docs.php")
 		if err != nil {
 			t.Fatal(err)
 		}

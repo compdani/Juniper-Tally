@@ -18,7 +18,7 @@ declare(strict_types=1);
 use App\Enums\PayFrequency;
 use Carbon\CarbonImmutable;
 
-require_once __DIR__.'/../../../vendor/autoload.php';
+require_once __DIR__.'/../../../old/vendor/autoload.php';
 
 /** Mirrors the private computePeriod() method in the pay-run form. */
 function nextOpenPeriod(PayFrequency $frequency, string $anchor, ?string $lastPeriodEnd, string $today, int $offset): array

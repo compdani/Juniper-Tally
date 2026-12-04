@@ -1,8 +1,11 @@
 # Migration oracles — work item 01
 
 This directory runs the retained Laravel code against synthetic inputs and
-records the source contract as golden snapshots. The Pest checks live in
-`tests/Feature/MigrationOracle/`. The [QuickBooks parity matrix](../quickbooks-parity.yaml)
+records the source contract as golden snapshots. The Laravel app lives in
+[`old/`](../../old/README.md), and the Pest checks live in
+`old/tests/Feature/MigrationOracle/`. Run the `php migration/oracles/bin/…`
+commands from the repository root (the scripts find `old/` themselves) and the
+Pest commands from `old/`. Test paths below are relative to `old/`. The [QuickBooks parity matrix](../quickbooks-parity.yaml)
 tracks matching Go cases separately. The [release checklist](../../docs/pocketbase-parity-checklist.md)
 tracks remaining fixture families and the first-company rehearsal.
 
@@ -112,7 +115,7 @@ php migration/oracles/bin/run.php --driver=sqlite --verify \
   --metrics-out=/tmp/lineledger-oracle-metrics.json
 ```
 
-Pest verification:
+Pest verification, from `old/`:
 
 ```bash
 DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest tests/Feature/MigrationOracle

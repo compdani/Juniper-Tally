@@ -28,7 +28,7 @@ def validate_document(document, catalog=None):
     tables = document["source_tables"]
     check_coverage("inventory tables", set(tables), set(re.findall(r"`([a-z_0-9]+)`", inventory_tables)))
 
-    model_files = {path.stem for path in (ROOT / "app/Models").rglob("*.php")}
+    model_files = {path.stem for path in (ROOT / "old/app/Models").rglob("*.php")}
     models = Counter(model for table in tables.values() for model in table.get("models", []))
     check_coverage("model files", set(models), model_files)
     duplicates = [model for model, count in models.items() if count != 1]

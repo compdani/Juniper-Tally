@@ -22,7 +22,7 @@ from pathlib import Path
 # directory. Running this from another directory used to find no pages and
 # overwrite content.ts with an empty list.
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "resources/views/pages/docs"
+SOURCE = ROOT / "old/resources/views/pages/docs"
 TARGET = ROOT / "web/src/docs/content.ts"
 
 
@@ -419,7 +419,7 @@ def main() -> None:
         sys.exit(f"no documentation sources found under {SOURCE}")
     pages = [build_page(path) for path in sources if path.name.removeprefix("⚡").removesuffix(".blade.php") not in RETIRED_PAGES]
     lines = [
-        "// Generated from resources/views/pages/docs by migration/build_docs.py.",
+        "// Generated from old/resources/views/pages/docs by migration/build_docs.py.",
         "// PocketBase-specific guidance is maintained in that generator.",
         "export type DocBlock =",
         "  | { type: 'heading'; text: string }",

@@ -1,18 +1,30 @@
 <script setup lang="ts">
 import UiModal from '@/components/ui/UiModal.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import UiPagination from '@/components/ui/UiPagination.vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import BackupChartRestore from '@/quickbooks/BackupChartRestore.vue'
+import BackupPaymentRestore from '@/quickbooks/BackupPaymentRestore.vue'
+import BackupDirectoryPreview from '@/quickbooks/BackupDirectoryPreview.vue'
+import BackupDirectoryRestore from '@/quickbooks/BackupDirectoryRestore.vue'
+import type { BackupDirectoryReceipt } from '@/quickbooks/backupDirectoryApi'
+import BackupInventoryPreview from '@/quickbooks/BackupInventoryPreview.vue'
+import BackupJournalPreview from '@/quickbooks/BackupJournalPreview.vue'
+import BackupOpenBalances from '@/quickbooks/BackupOpenBalances.vue'
+import BackupTrialBalance from '@/quickbooks/BackupTrialBalance.vue'
 import {
   QuickBooksApiError,
   quickBooksApi,
   type AccountSummary,
   type QuickBooksApi,
+  type QuickBooksBackupInspection,
   type QuickBooksChartResult,
+  type QuickBooksChartSummary,
   type QuickBooksJob,
   type QuickBooksMode,
   type QuickBooksReplayResult,
@@ -39,6 +51,7 @@ import {
   summaryEntries,
   type NormalizedPreview,
 } from '@/quickbooks/wizard'
+import { quickBooksNativeTypeLabel } from '@/quickbooks/nativeType'
 
 const props = defineProps<{ api?: QuickBooksApi }>()
 
@@ -50,9 +63,10 @@ const router = useRouter()
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
-const requestedMode = computed<QuickBooksMode>(() =>
-  route.query.mode === 'full_history' ? 'full_history' : 'opening_balance',
-)
+const requestedMode = computed<QuickBooksMode | undefined>(() => {
+  const mode = route.query.mode
+  return mode === 'full_history' || mode === 'opening_balance' ? mode : undefined
+})
 
 const STEP_LABEL_KEYS: Record<string, string> = {
   setup: 'quickbooksStepSetup',
@@ -86,6 +100,179 @@ let replayTimer = 0
 const replayRunning = computed(
   () => replayJob.value?.status === 'queued' || replayJob.value?.status === 'running',
 )
+
+const backupSource = ref<'exports' | 'backup'>('exports')
+const backupFile = ref<File | null>(null)
+const backupJob = ref<QuickBooksBackupInspection | null>(null)
+const backupBusy = ref(false)
+const backupError = ref('')
+let backupTimer = 0
+let backupRequest = 0
+
+const backupRunning = computed(
+  () => backupJob.value?.status === 'queued' || backupJob.value?.status === 'running',
+)
+
+const backupCoverage = computed(() => backupJob.value?.result?.coverage ?? [])
+const backupPeopleStep = computed(() => {
+  const step = active.value
+  return step === 'customers' || step === 'vendors' ? step : undefined
+})
+const backupBalanceSide = computed(() => {
+  if (active.value === 'customers' || active.value === 'open_invoices') return 'receivables'
+  if (active.value === 'vendors' || active.value === 'open_bills') return 'payables'
+  return undefined
+})
+const backupPeopleAvailable = computed(() => {
+  const totals = backupJob.value?.result?.directory?.totals
+  if (!totals) return false
+  if (backupPeopleStep.value === 'customers') return (totals.customer ?? 0) + (totals.job ?? 0) > 0
+  return backupPeopleStep.value === 'vendors' && (totals.vendor ?? 0) > 0
+})
+const backupClassByStep: Record<string, string> = {
+  chart_of_accounts: 'accounts',
+  confirm_control_accounts: 'control_accounts',
+  customers: 'customers_jobs',
+  vendors: 'vendors',
+  items: 'items',
+  open_invoices: 'receivables_payables',
+  open_bills: 'receivables_payables',
+  inventory_opening_balance: 'inventory',
+  fixed_assets: 'fixed_assets',
+  trial_balance: 'trial_balance',
+  general_ledger: 'transactions_splits',
+}
+const backupStepCoverage = computed(() => backupCoverage.value.find((row) => row.class === backupClassByStep[active.value]))
+const directoryRestoreCoverage = new Set(['customers_jobs', 'vendors', 'classes', 'payees'])
+const backupDecoded = computed(() => backupJob.value?.status === 'completed' && backupJob.value.result?.diagnostic === 'legacy_header_validated')
+const backupChartRestoreActive = computed(() => active.value === 'chart_of_accounts' && run.value?.status === 'in_progress' && !!backupJob.value?.result?.chart_restorable)
+const backupInventoryPreviewActive = computed(() => active.value === 'inventory_opening_balance' && !!backupJob.value?.result?.inventory)
+const backupCsvSecondary = computed(() => backupDecoded.value && (backupChartRestoreActive.value || backupInventoryPreviewActive.value))
+const backupExportOnlyStep = computed(() => backupDecoded.value && (active.value === 'items' || active.value === 'fixed_assets'))
+const showBackupIdentityWarning = computed(() => {
+  const result = backupJob.value?.result
+  if (!result) return true
+  if (result.diagnostic === 'legacy_header_validated') return false
+  const identity = result.coverage?.find((row) => row.class === 'company_identity')
+  if (!identity) return true
+  return identity.status === 'unresolved' || identity.status === 'unavailable' || identity.status === 'unsupported'
+})
+const csvAlternativeOpen = ref(false)
+const chartPreviewPage = ref(1)
+const chartPreviewPageSize = 25
+const chartPreviewRows = computed(() => backupJob.value?.result?.chart?.preview_rows ?? [])
+const chartPreviewPages = computed(() => Math.max(1, Math.ceil(chartPreviewRows.value.length / chartPreviewPageSize)))
+const chartPreviewVisible = computed(() => {
+  const start = (chartPreviewPage.value - 1) * chartPreviewPageSize
+  return chartPreviewRows.value.slice(start, start + chartPreviewPageSize)
+})
+watch(() => backupJob.value?.id, () => { chartPreviewPage.value = 1 })
+
+function nativeType(code?: string): string {
+  return quickBooksNativeTypeLabel((key) => String(t(key)), code)
+}
+
+function coverageStatusText(row: { class: string; status: string }): string {
+  if (row.status === 'preview' && directoryRestoreCoverage.has(row.class)) return t('quickbooksBackupCoverage_directory')
+  return t(`quickbooksBackupCoverage_${row.status}`)
+}
+
+function directoryRestored(receipt: BackupDirectoryReceipt): void {
+  statusText.value = t('quickbooksBackupDirectoryReceipt', {
+    company: receipt.destination,
+    created: receipt.created,
+    matched: receipt.matched,
+  })
+}
+
+async function chartRestored(summary: QuickBooksChartSummary): Promise<void> {
+  await perform(async () => {
+    statusText.value = t('quickbooksBackupChartRestored', { count: summary.created })
+    run.value = await api.startOrResumeRun(slug.value)
+    void loadBackupInspection()
+  })
+}
+
+function stopBackupPoll(): void {
+  window.clearTimeout(backupTimer)
+  backupRequest++
+}
+
+function scheduleBackupPoll(): void {
+  window.clearTimeout(backupTimer)
+  if (backupRunning.value) {
+    backupTimer = window.setTimeout(() => void loadBackupInspection(), 1500)
+  }
+}
+
+async function loadBackupInspection(restoreSource = false): Promise<void> {
+  const current = run.value
+  if (!current || current.status !== 'in_progress') return
+  const request = ++backupRequest
+  try {
+    const inspection = await api.getBackupInspection(slug.value, current.id)
+    if (request !== backupRequest) return
+    if (!inspection && backupJob.value) {
+      backupError.value = t('quickbooksBackupExpired')
+    } else {
+      backupError.value = ''
+    }
+    backupJob.value = inspection
+    if (restoreSource && inspection) backupSource.value = 'backup'
+  } catch (err) {
+    if (request !== backupRequest) return
+    if (err instanceof QuickBooksApiError && (err.status === 404 || err.status === 409)) {
+      backupJob.value = null
+    }
+    backupError.value = describe(err)
+  }
+  if (request === backupRequest) scheduleBackupPoll()
+}
+
+function chooseBackup(event: Event): void {
+  backupFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
+  backupError.value = ''
+}
+
+async function changeBackup(action: 'inspect' | 'dismiss' | 'retry'): Promise<void> {
+  const current = run.value
+  const inspection = backupJob.value
+  const file = backupFile.value
+  if (!current || backupBusy.value) return
+  if (action === 'inspect' && (!file || file.size < 1 || file.size > 100 * 1024 * 1024)) {
+    backupError.value = t('quickbooksBackupFileLimit')
+    return
+  }
+  stopBackupPoll()
+  const request = backupRequest
+  backupBusy.value = true
+  backupError.value = ''
+  try {
+    if (action === 'inspect' && file) {
+      const job = await api.inspectBackup(slug.value, current.id, current.fencing_token, file)
+      if (request !== backupRequest) return
+      backupJob.value = job
+      backupFile.value = null
+    } else if (action === 'dismiss' && inspection) {
+      await api.dismissBackupInspection(slug.value, current.id, inspection.id)
+      if (request !== backupRequest) return
+      backupJob.value = null
+    } else if (action === 'retry' && inspection) {
+      await api.retryBackupInspection(slug.value, current.id, inspection.id)
+      if (request !== backupRequest) return
+      await loadBackupInspection()
+      return
+    }
+  } catch (err) {
+    if (request !== backupRequest) return
+    // A response can be lost after the job has already been accepted.
+    await loadBackupInspection()
+    backupError.value = describe(err)
+  } finally {
+    backupBusy.value = false
+  }
+  if (request === backupRequest) scheduleBackupPoll()
+}
 
 const setup = reactive({
   mode: 'opening_balance' as QuickBooksMode,
@@ -123,6 +310,7 @@ function uiFor(step: string): StepUiState {
 
 const steps = computed<readonly string[]>(() => run.value?.steps ?? [])
 const active = computed(() => (run.value ? currentStepKey(run.value) : 'setup'))
+watch(active, () => { csvAlternativeOpen.value = false })
 const currentUi = computed(() => uiFor(active.value))
 const previewResult = computed(() => currentUi.value.committed ?? currentUi.value.preview)
 const previewRows = computed(() => previewResult.value?.rows.slice(0, PREVIEW_ROW_LIMIT) ?? [])
@@ -243,6 +431,7 @@ async function load(): Promise<void> {
       })
     }
     resumeReplay(loaded)
+    void loadBackupInspection(true)
   } catch (err) {
     loadError.value = describe(err)
   } finally {
@@ -382,6 +571,8 @@ async function selectStep(step: string): Promise<void> {
   await perform(async () => {
     run.value = await api.jumpToStep(slug.value, target)
     await ensureStepData(step)
+    if ((step === 'setup' || step === 'chart_of_accounts' || step === 'customers' || step === 'vendors') &&
+      !backupBusy.value) void loadBackupInspection()
   })
 }
 
@@ -613,6 +804,8 @@ async function finalizeRun(): Promise<void> {
     const lock = current.mode === 'opening_balance' ? true : lockAtHistoryStart.value
     const updated = await api.finalizeRun(slug.value, lock)
     run.value = updated
+    stopBackupPoll()
+    backupJob.value = null
     statusText.value =
       updated.status === 'completed' ? t('quickbooksRunCompleted') : t('quickbooksFinalized')
   })
@@ -622,6 +815,8 @@ async function rollback(): Promise<void> {
   await perform(async () => {
     const result = await api.rollbackFullHistory(slug.value)
     rollbackConfirm.value = false
+    stopBackupPoll()
+    backupJob.value = null
     statusText.value = t('quickbooksRolledBack', { count: result.removed_journal_entries })
     const next = await api.startOrResumeRun(slug.value)
     run.value = next
@@ -646,7 +841,10 @@ function candidateLabel(account: AccountSummary): string {
 }
 
 onMounted(load)
-onBeforeUnmount(stopReplayPoll)
+onBeforeUnmount(() => {
+  stopReplayPoll()
+  stopBackupPoll()
+})
 </script>
 
 <template>
@@ -717,8 +915,8 @@ onBeforeUnmount(stopReplayPoll)
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('quickbooksLoading') }}</p>
 
-    <div v-else-if="run" class="mt-6 grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-      <nav :aria-label="t('quickbooksStepsNav')">
+    <div v-else-if="run" class="mt-6 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <nav class="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto" :aria-label="t('quickbooksStepsNav')">
         <ol class="ui-card space-y-1 bg-card p-3" data-testid="step-nav">
           <li v-for="(step, index) in steps" :key="step">
             <button
@@ -770,15 +968,171 @@ onBeforeUnmount(stopReplayPoll)
         </div>
       </nav>
 
-      <section class="ui-card bg-card p-5" :aria-labelledby="'wizard-step-heading'">
+      <section class="ui-card min-w-0 bg-card p-5" :aria-labelledby="'wizard-step-heading'">
         <h2 id="wizard-step-heading" class="text-lg font-semibold">{{ stepLabel(active) }}</h2>
+
+        <BackupJournalPreview v-if="active === 'general_ledger' && backupJob?.result?.journal"
+          class="mt-3" :journal="backupJob.result.journal" />
+        <BackupInventoryPreview v-else-if="active === 'inventory_opening_balance' && backupJob?.result?.inventory"
+          class="mt-3" :inventory="backupJob.result.inventory" />
+        <BackupOpenBalances v-else-if="backupBalanceSide && backupJob?.result?.open_balances"
+          class="mt-3" :balances="backupJob.result.open_balances" :side="backupBalanceSide" />
+        <BackupTrialBalance v-else-if="active === 'trial_balance' && backupJob?.result?.trial_balance"
+          class="mt-3" :trial="backupJob.result.trial_balance" />
+        <p v-else-if="backupExportOnlyStep" class="mt-2 text-sm">{{ t('quickbooksBackupExportOnly') }}</p>
+        <p v-else-if="backupStepCoverage && backupStepCoverage.status !== 'decoded'" class="mt-2 text-sm text-muted-foreground">
+          {{ t('quickbooksBackupStepUnavailable', { status: coverageStatusText(backupStepCoverage) }) }}
+        </p>
+
+        <BackupDirectoryPreview v-if="backupPeopleAvailable && backupPeopleStep && backupJob?.result?.directory"
+          :directory="backupJob.result.directory" :step="backupPeopleStep" />
+        <p v-else-if="backupPeopleStep && backupJob?.result?.diagnostic === 'legacy_header_validated'"
+          class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksBackupNamesUnavailable') }}</p>
 
         <!-- Setup -->
         <div v-if="active === 'setup'">
           <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksSetupIntro') }}</p>
+          <div class="mt-4 space-y-3">
+            <label class="text-sm font-medium" for="quickbooks-setup-source">{{ t('quickbooksSetupSource') }}</label>
+            <select id="quickbooks-setup-source" v-model="backupSource" class="ui-field block px-3 py-2" @change="backupFile = null">
+              <option value="exports">{{ t('quickbooksSetupSourceExports') }}</option>
+              <option value="backup">{{ t('quickbooksSetupSourceBackup') }}</option>
+            </select>
+            <div v-if="backupSource === 'backup' || backupJob" class="space-y-3 rounded-md border border-border p-3">
+              <p class="text-sm">{{ t('quickbooksBackupExports') }}</p>
+              <p v-if="company" class="text-sm">{{ t('quickbooksBackupDestination', { company: company.name }) }}</p>
+              <p v-if="showBackupIdentityWarning" class="text-sm">{{ t('quickbooksBackupIdentitySeparate') }}</p>
+              <form v-if="!backupJob" class="flex flex-wrap items-end gap-2" @submit.prevent="changeBackup('inspect')">
+                <div>
+                  <label class="block text-sm" for="quickbooks-backup">{{ t('quickbooksBackupUpload') }}</label>
+                  <input id="quickbooks-backup" class="ui-field mt-1 p-2" type="file" accept=".qbb"
+                    :disabled="backupBusy" @change="chooseBackup" />
+                </div>
+                <button type="submit" class="ui-button ui-button-ghost" :disabled="!backupFile || backupBusy">
+                  {{ t('quickbooksBackupInspect') }}
+                </button>
+              </form>
+              <div v-else class="space-y-2">
+                <div role="status" class="text-sm">
+                  <p v-if="backupJob.status === 'queued'">{{ t('quickbooksBackupQueued') }}</p>
+                  <p v-else-if="backupJob.status === 'running'">{{ t('quickbooksBackupRunning') }}</p>
+                  <p v-else-if="backupJob.status === 'failed'">{{ t('quickbooksBackupFailed') }}</p>
+                  <p v-else-if="backupJob.status === 'canceled'">{{ t('quickbooksBackupCanceled') }}</p>
+                  <template v-else-if="backupJob.result">
+                    <p>{{ t('quickbooksBackupFormat') }} · {{ t('quickbooksBackupFormat_' + backupJob.result.format) }}</p>
+                    <p>{{ t('quickbooksBackupDiagnostic_' + backupJob.result.diagnostic) }}</p>
+                    <p v-if="backupJob.result.chart_diagnostic">
+                      {{ t('quickbooksBackupChartDiagnostic_' + backupJob.result.chart_diagnostic) }}
+                    </p>
+                  </template>
+                </div>
+                <details v-if="backupJob.status === 'completed' && backupJob.result?.chart" class="min-w-0 rounded-md border border-border p-3">
+                  <summary id="quickbooks-backup-chart" class="cursor-pointer text-sm font-medium">
+                    {{ t('quickbooksBackupChartTitle') }}
+                    <span class="font-normal text-muted-foreground"> · {{ t('quickbooksBackupChartCount', {
+                      shown: backupJob.result.chart.preview_rows.length, total: backupJob.result.chart.total_rows,
+                    }) }}</span>
+                  </summary>
+                  <div class="mt-2 space-y-2">
+                    <p class="text-sm">
+                      {{ t(backupJob.result.chart_restorable ? 'quickbooksBackupChartGoToRestore' : 'quickbooksBackupChartReadOnly') }}
+                    </p>
+                    <p v-if="backupJob.result.chart_created" class="text-sm">
+                      {{ t('quickbooksBackupChartRestored', { count: backupJob.result.chart_created }) }}
+                    </p>
+                    <div class="min-w-0 overflow-x-auto rounded-md border border-border">
+                      <table class="ui-table" aria-labelledby="quickbooks-backup-chart">
+                        <thead class="bg-muted">
+                          <tr>
+                            <th scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartNumber') }}</th>
+                            <th scope="col" class="px-3 py-2">{{ t('quickbooksBackupChartFullName') }}</th>
+                            <th scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartNativeType') }}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="(row, index) in chartPreviewVisible" :key="index" class="border-t border-border">
+                            <td class="whitespace-nowrap px-3 py-2">{{ row.number ?? t('quickbooksBackupChartNoNumber') }}</td>
+                            <td class="break-words px-3 py-2">{{ row.full_name }}</td>
+                            <td class="whitespace-nowrap px-3 py-2">
+                              {{ row.native_type ? nativeType(row.native_type) : t('quickbooksBackupChartUnknownType', { code: row.type_code }) }}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <UiPagination v-if="chartPreviewPages > 1" class="justify-end" :page="chartPreviewPage" :pages="chartPreviewPages"
+                      :label="t('quickbooksBackupChartTitle')" @change="chartPreviewPage = $event" />
+                  </div>
+                </details>
+                <details v-if="backupCoverage.length" class="rounded-md border border-border p-3 text-sm">
+                  <summary class="cursor-pointer font-medium">{{ t('quickbooksBackupCoverage') }}</summary>
+                  <dl class="mt-2 divide-y divide-border">
+                    <div v-for="row in backupCoverage" :key="row.class" class="flex flex-wrap justify-between gap-x-3 py-1">
+                      <dt>{{ t('quickbooksBackupClass_' + row.class) }}</dt>
+                      <dd>
+                        {{ coverageStatusText(row) }}
+                        <span v-if="row.candidate_records"> · {{ t(
+                          row.class === 'transactions_splits' || row.class === 'applications'
+                            ? 'quickbooksBackupJournalCandidateRecords'
+                            : row.class === 'trial_balance'
+                              ? 'quickbooksBackupTrialAccounts'
+                              : 'quickbooksBackupCoverageCandidates',
+                          { count: row.candidate_records },
+                        ) }}</span>
+                      </dd>
+                    </div>
+                  </dl>
+                </details>
+                <BackupDirectoryPreview v-if="backupJob.result?.directory" :directory="backupJob.result.directory" />
+                <BackupDirectoryRestore
+                  v-if="run.status === 'in_progress' && backupJob.status === 'completed' && backupJob.result?.directory"
+                  :key="`${backupJob.id}:${run.fencing_token}:${backupJob.result.source_sha256}`"
+                  :slug="slug"
+                  :run-id="run.id"
+                  :job-id="backupJob.id"
+                  :fence="run.fencing_token"
+                  :source-hash="backupJob.result.source_sha256"
+                  @committed="directoryRestored"
+                />
+                <BackupJournalPreview v-if="backupJob.result?.journal" :journal="backupJob.result.journal" />
+                <BackupInventoryPreview v-if="backupJob.result?.inventory" :inventory="backupJob.result.inventory" />
+                <BackupOpenBalances v-if="backupJob.result?.open_balances" :balances="backupJob.result.open_balances" />
+                <BackupTrialBalance v-if="backupJob.result?.trial_balance" :trial="backupJob.result.trial_balance" />
+                <details v-if="backupJob.result?.unattributed_families?.length"
+                  class="space-y-2 rounded-md border border-border p-3 text-sm">
+                  <summary class="cursor-pointer font-medium">{{ t('quickbooksBackupFamilyTitle') }}</summary>
+                  <p>{{ t('quickbooksBackupNamesUnavailable') }}</p>
+                  <dl>
+                    <div v-for="family in backupJob.result.unattributed_families" :key="family.group" class="flex gap-2">
+                      <dt>{{ t('quickbooksBackupFamily', { group: family.group }) }}</dt>
+                      <dd>{{ t('quickbooksBackupCoverageCandidates', { count: family.records }) }}</dd>
+                    </div>
+                  </dl>
+                </details>
+                <BackupPaymentRestore v-if="backupJob.result?.lists && run.status === 'in_progress'"
+                  :key="`${backupJob.id}:${run.fencing_token}`" :api="api" :slug="slug" :run-id="run.id" :job-id="backupJob.id"
+                  :fence="run.fencing_token" :source-hash="backupJob.result.source_sha256" :lists="backupJob.result.lists"
+                  :decoder="backupJob.result.decoder" :restored="backupJob.result.configuration_restored"
+                  :terms-at-limit="backupCoverage.some((row) => row.class === 'terms' && row.status === 'limited')"
+                  :methods-at-limit="backupCoverage.some((row) => row.class === 'payment_methods' && row.status === 'limited')"
+                  @committed="loadBackupInspection()" />
+                <p v-else-if="backupJob.result?.diagnostic === 'legacy_header_validated'" class="text-sm text-muted-foreground">
+                  {{ t('quickbooksBackupPaymentEmpty') }}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <button v-if="backupJob.status === 'failed'" type="button" class="ui-button ui-button-ghost"
+                    :disabled="backupBusy" @click="changeBackup('retry')">{{ t('quickbooksBackupRetry') }}</button>
+                  <button type="button" class="ui-button ui-button-ghost" :disabled="backupBusy"
+                    @click="changeBackup('dismiss')">
+                    {{ t(backupRunning ? 'quickbooksBackupCancel' : 'quickbooksBackupDismiss') }}
+                  </button>
+                </div>
+              </div>
+              <p v-if="backupError" role="alert" class="text-sm">{{ backupError }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('quickbooksBackupRetention') }}</p>
+            </div>
+          </div>
           <form class="mt-4 space-y-5" @submit.prevent="saveSetup">
-
-
             <fieldset v-if="setup.mode === 'opening_balance'" class="space-y-3">
               <legend class="text-sm font-medium">{{ t('quickbooksOpeningOptions') }}</legend>
               <div>
@@ -979,6 +1333,21 @@ onBeforeUnmount(stopReplayPoll)
 
         <!-- File upload steps -->
         <div v-else>
+          <BackupChartRestore
+            v-if="active === 'chart_of_accounts' && run.status === 'in_progress' && backupJob?.result?.chart_restorable"
+            :key="backupJob.id" :api="api" :slug="slug" :run-id="run.id" :job-id="backupJob.id"
+            :fence="run.fencing_token" :source-hash="backupJob.result.source_sha256" @committed="chartRestored"
+          />
+          <p v-if="backupDecoded && backupInventoryPreviewActive" class="mt-3 text-sm text-muted-foreground">
+            {{ t('quickbooksBackupInventoryExport') }}
+          </p>
+          <div :class="backupCsvSecondary ? 'mt-4 rounded-md border border-border' : ''">
+            <button v-if="backupCsvSecondary" type="button"
+              class="flex w-full items-center px-3 py-2 text-left text-sm font-medium"
+              :aria-expanded="csvAlternativeOpen" @click="csvAlternativeOpen = !csvAlternativeOpen">
+              {{ t('quickbooksBackupExportInstead') }}
+            </button>
+            <div v-show="!backupCsvSecondary || csvAlternativeOpen" :class="backupCsvSecondary ? 'border-t border-border px-3 pb-3' : ''">
           <p class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksUploadIntro') }}</p>
           <button
             v-if="hasTemplate(active)"
@@ -1075,7 +1444,7 @@ onBeforeUnmount(stopReplayPoll)
                 {{ t('quickbooksCommit') }}
               </button>
               <button
-                v-if="isOptionalStep(active)"
+                v-if="isOptionalStep(active) && !backupCsvSecondary"
                 type="button"
                 data-testid="skip-step"
                 class="ui-button ui-button-outline"
@@ -1125,7 +1494,7 @@ onBeforeUnmount(stopReplayPoll)
               </ol>
             </div>
 
-            <div v-if="previewRows.length" class="overflow-x-auto border-t border-border">
+            <div v-if="previewRows.length" class="min-w-0 overflow-x-auto border-t border-border">
               <table class="ui-table" data-testid="preview-table">
                 <thead class="bg-muted">
                   <tr>
@@ -1136,7 +1505,7 @@ onBeforeUnmount(stopReplayPoll)
                 </thead>
                 <tbody>
                   <tr v-for="(row, index) in previewRows" :key="index" class="border-t border-border">
-                    <td v-for="column in columns" :key="column" class="px-3 py-2 wrap-anywhere">
+                    <td v-for="column in columns" :key="column" class="break-words px-3 py-2">
                       {{ displayCell(row[column]) }}
                     </td>
                   </tr>
@@ -1145,6 +1514,19 @@ onBeforeUnmount(stopReplayPoll)
               <p v-if="previewRowTotal > previewRows.length" class="px-4 py-2 text-xs text-muted-foreground">
                 {{ t('quickbooksPreviewTruncated', { count: PREVIEW_ROW_LIMIT }) }}
               </p>
+            </div>
+          </div>
+            </div>
+            <div v-if="backupCsvSecondary && isOptionalStep(active)" class="border-t border-border px-3 py-3">
+              <button
+                type="button"
+                data-testid="skip-step"
+                class="ui-button ui-button-outline"
+                :disabled="busy"
+                @click="skipCurrentStep"
+              >
+                {{ t('quickbooksSkipStep') }}
+              </button>
             </div>
           </div>
         </div>

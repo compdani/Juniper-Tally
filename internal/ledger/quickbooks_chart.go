@@ -45,14 +45,16 @@ const (
 const quickBooksValidSubtypeList = "bank, accounts_receivable, undeposited_funds, inventory, current_asset, fixed_asset, other_asset, accounts_payable, credit_card, tax_payable, current_liability, long_term_liability, other_liability, equity, retained_earnings, unrestricted_net_assets, restricted_net_assets, endowment_net_assets, income, other_income, cost_of_goods_sold, expense, other_expense"
 
 // QuickBooksChartPreviewRow is one ordered non-error row planned or applied by
-// PreviewQuickBooksChart or CommitQuickBooksChart. Every row carries the same
-// five JSON fields as Laravel's ChartOfAccountsImporter::run().
+// PreviewQuickBooksChart or CommitQuickBooksChart. Export imports retain
+// Laravel's five fields. Backup restore also binds destination account IDs.
 type QuickBooksChartPreviewRow struct {
-	Row    int     `json:"row"`
-	Code   string  `json:"code"`
-	Name   string  `json:"name"`
-	Parent *string `json:"parent"`
-	Action string  `json:"action"`
+	Row       int     `json:"row"`
+	Code      string  `json:"code"`
+	Name      string  `json:"name"`
+	Parent    *string `json:"parent"`
+	Action    string  `json:"action"`
+	AccountID int64   `json:"account_id,omitempty"`
+	ParentID  int64   `json:"parent_account_id,omitempty"`
 }
 
 // QuickBooksChartSummary reports exact file-wide counts across all input rows,
@@ -97,14 +99,19 @@ type chartAccountSnapshot struct {
 	Code      string `db:"code"`
 	Name      string `db:"name"`
 	Type      string `db:"type"`
+	Subtype   string `db:"subtype"`
 	DeletedAt string `db:"deleted_at"`
 }
 
 type chartAccountEntry struct {
-	publicID    int64
-	code        string
-	accountType string
-	label       string
+	publicID       int64
+	code           string
+	accountType    string
+	label          string
+	subtype        string
+	name           string
+	recordID       string
+	parentRecordID string
 }
 
 // PreviewQuickBooksChart evaluates a parsed QuickBooks Account Listing or
@@ -158,42 +165,47 @@ func (s *Service) runQuickBooksChart(
 		return QuickBooksChartResult{}, err
 	}
 
+	var result QuickBooksChartResult
+	err := retryQuickBooksTransaction(ctx, func() error {
+		return s.app.RunInTransaction(func(txApp core.App) error {
+			var err error
+			result, err = s.runQuickBooksChartInTx(ctx, txApp, actor, companyID, chart, commit, nil)
+			return err
+		})
+	})
+	if err != nil {
+		return QuickBooksChartResult{}, err
+	}
+	return result, nil
+}
+
+func retryQuickBooksTransaction(ctx context.Context, run func() error) error {
 	var lastErr error
 	for attempt := 0; attempt < maxTxRetryAttempts; attempt++ {
 		if ctx != nil {
 			if err := ctx.Err(); err != nil {
-				return QuickBooksChartResult{}, err
+				return err
 			}
 		}
-
-		var result QuickBooksChartResult
-		txErr := s.app.RunInTransaction(func(txApp core.App) error {
-			var err error
-			result, err = s.runQuickBooksChartInTx(ctx, txApp, actor, companyID, chart, commit)
-			return err
-		})
-		if txErr == nil {
-			return result, nil
+		txErr := run()
+		if !isBusyError(txErr) && !errors.Is(txErr, errRetryableTxRace) {
+			return txErr
 		}
-		if isBusyError(txErr) || errors.Is(txErr, errRetryableTxRace) {
-			lastErr = txErr
-			backoff := time.Duration(attempt%5+1) * time.Millisecond
-			if ctx != nil {
-				timer := time.NewTimer(backoff)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return QuickBooksChartResult{}, ctx.Err()
-				case <-timer.C:
-				}
-			} else {
-				time.Sleep(backoff)
-			}
+		lastErr = txErr
+		backoff := time.Duration(attempt%5+1) * time.Millisecond
+		if ctx == nil {
+			time.Sleep(backoff)
 			continue
 		}
-		return QuickBooksChartResult{}, txErr
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
-	return QuickBooksChartResult{}, fmt.Errorf("quickbooks chart import exhausted retries: %w", lastErr)
+	return fmt.Errorf("quickbooks transaction exhausted retries: %w", lastErr)
 }
 
 func validateQuickBooksChartInput(chart quickbooks.Chart) error {
@@ -215,6 +227,7 @@ func (s *Service) runQuickBooksChartInTx(
 	companyID string,
 	chart quickbooks.Chart,
 	commit bool,
+	restore *quickBooksBackupChartOptions,
 ) (QuickBooksChartResult, error) {
 	tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, quickBooksImportAuthorization(accountWriteAuthOptions))
 	if err != nil {
@@ -240,27 +253,47 @@ func (s *Service) runQuickBooksChartInTx(
 	// Parent/path lookup maps hold only non-deleted accounts because
 	// createAccount rejects soft-deleted parents.
 	existingCodes := make(map[string]bool, len(existingAccounts))
+	existingCodesFolded := make(map[string]bool, len(existingAccounts))
+	ambiguousNumberless := make(map[string]bool)
 	taken := make(map[string]bool, len(existingAccounts)+len(chart.Rows))
 	byCode := make(map[string]chartAccountEntry, len(activeAccounts)+len(chart.Rows))
 	byPath := make(map[string]chartAccountEntry, len(activeAccounts)+len(chart.Rows))
 	importedByPath := make(map[string]chartAccountEntry)
+	// Restore leaves existing accounts out of byPath, so it tracks their paths
+	// here to avoid creating a second account under the same name and parent.
+	restorePaths := make(map[string]bool)
 
 	for _, acc := range existingAccounts {
 		existingCodes[acc.Code] = true
+		if restore != nil {
+			existingCodesFolded[strings.ToLower(acc.Code)] = true
+		}
 		taken[strings.ToLower(acc.Code)] = true
 	}
 	for _, acc := range activeAccounts {
 		path := existingPaths[acc.RecordID]
 		pathKey := strings.ToLower(path)
 		entry := chartAccountEntry{
-			publicID:    acc.PublicID,
-			code:        acc.Code,
-			accountType: acc.Type,
-			label:       path,
+			publicID:       acc.PublicID,
+			code:           acc.Code,
+			accountType:    acc.Type,
+			label:          path,
+			subtype:        acc.Subtype,
+			name:           acc.Name,
+			recordID:       acc.RecordID,
+			parentRecordID: acc.ParentID,
 		}
 		byCode[acc.Code] = entry
-		byPath[pathKey] = entry
+		if restore != nil {
+			restore.byID[acc.RecordID] = entry
+			restorePaths[pathKey] = true
+		} else {
+			byPath[pathKey] = entry
+		}
 		if isQuickBooksCodeFromName(acc.Code, acc.Name) {
+			if _, found := importedByPath[pathKey]; restore != nil && found {
+				ambiguousNumberless[pathKey] = true
+			}
 			importedByPath[pathKey] = entry
 		}
 	}
@@ -284,10 +317,14 @@ func (s *Service) runQuickBooksChartInTx(
 	processedCodes := make(map[string]bool, len(chart.Rows))
 	processedPaths := make(map[string]bool, len(chart.Rows))
 
+	previewLimit, errorLimit := QuickBooksChartMaxPreviewRows, QuickBooksChartMaxErrors
+	if restore != nil {
+		previewLimit, errorLimit = len(chart.Rows), len(chart.Rows)
+	}
 	res := QuickBooksChartResult{
 		Format:      chart.Format,
 		DryRun:      !commit,
-		PreviewRows: make([]QuickBooksChartPreviewRow, 0, min(len(chart.Rows), QuickBooksChartMaxPreviewRows)),
+		PreviewRows: make([]QuickBooksChartPreviewRow, 0, min(len(chart.Rows), previewLimit)),
 		Errors:      make([]quickbooks.Diagnostic, 0),
 		CreatedIDs:  make([]int64, 0),
 		Summary: QuickBooksChartSummary{
@@ -296,7 +333,7 @@ func (s *Service) runQuickBooksChartInTx(
 	}
 
 	addPreview := func(row QuickBooksChartPreviewRow) {
-		if len(res.PreviewRows) < QuickBooksChartMaxPreviewRows {
+		if len(res.PreviewRows) < previewLimit {
 			res.PreviewRows = append(res.PreviewRows, row)
 			return
 		}
@@ -304,7 +341,7 @@ func (s *Service) runQuickBooksChartInTx(
 	}
 	addError := func(rowNum int, message string) {
 		res.Summary.Errors++
-		if len(res.Errors) < QuickBooksChartMaxErrors {
+		if len(res.Errors) < errorLimit {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{
 				Row:     rowNum,
 				Message: message,
@@ -349,6 +386,56 @@ func (s *Service) runQuickBooksChartInTx(
 		if !ok {
 			addError(rowNum, fmt.Sprintf("Unknown subtype '%s'. Valid values: %s", subtypeRaw, quickBooksValidSubtypeList))
 			continue
+		}
+
+		if restore != nil {
+			selected := restore.selected[rowNum]
+			existing, found := byCode[code]
+			if code == "" {
+				existing, found = importedByPath[pathKey]
+				if ambiguousNumberless[pathKey] {
+					if selected {
+						addError(rowNum, "Several destination accounts match this unnumbered backup account.")
+					}
+					continue
+				}
+			}
+			if prior, applied := restore.applied[rowNum]; applied {
+				existing, found = restore.byID[prior]
+				if !found || (code != "" && existing.code != code) {
+					if selected {
+						addError(rowNum, "The account previously restored from this backup has moved or been removed.")
+					}
+					continue
+				}
+			}
+			if found || (code != "" && existingCodesFolded[strings.ToLower(code)]) {
+				parentMatches := existing.parentRecordID == "" && parentLabel == ""
+				if parent, ok := byPath[strings.ToLower(parentLabel)]; ok && parent.recordID != "" {
+					parentMatches = existing.parentRecordID == parent.recordID
+				}
+				if !found || !parentMatches || !strings.EqualFold(existing.label, path) ||
+					!strings.EqualFold(existing.name, name) || existing.subtype != subtypeRaw {
+					if selected {
+						addError(rowNum, "An existing account conflicts with this backup account's code, type or hierarchy.")
+					}
+					continue
+				}
+				byPath[pathKey] = existing
+				if selected {
+					res.Summary.SkippedExisting++
+					addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
+						Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
+				}
+				continue
+			}
+			if !selected {
+				continue
+			}
+			if restorePaths[pathKey] {
+				addError(rowNum, "An existing account already uses this backup account's name and parent.")
+				continue
+			}
 		}
 
 		if code == "" {
@@ -407,7 +494,7 @@ func (s *Service) runQuickBooksChartInTx(
 			if found, ok := byPath[parentKey]; ok {
 				cp := found
 				parent = &cp
-			} else if parentNumber != "" {
+			} else if restore == nil && parentNumber != "" {
 				if found, ok := byCode[parentNumber]; ok {
 					cp := found
 					parent = &cp
@@ -453,7 +540,7 @@ func (s *Service) runQuickBooksChartInTx(
 		}
 
 		if commit {
-			created, err := createAccount(txApp, tenant, normalizedAccount{
+			norm := normalizedAccount{
 				code:          code,
 				name:          name,
 				subtype:       subtypeRaw,
@@ -462,7 +549,15 @@ func (s *Service) runQuickBooksChartInTx(
 				active:        true,
 				accountType:   accountType,
 				normalBalance: normalBalance,
-			}, nowUTC)
+			}
+			if restore != nil {
+				source := restore.sourceAccounts[rowNum]
+				norm.quickBooksBackup = &quickBooksBackupAccountReference{
+					SourceSHA256: restore.sourceHash, SourceID: source.ID,
+					SourceParentID: source.ParentID, SourceTypeCode: source.TypeCode,
+				}
+			}
+			created, err := createAccount(txApp, tenant, norm, nowUTC)
 			if err != nil {
 				return QuickBooksChartResult{}, err
 			}
@@ -472,13 +567,12 @@ func (s *Service) runQuickBooksChartInTx(
 		}
 
 		res.Summary.WouldCreate++
-		addPreview(QuickBooksChartPreviewRow{
-			Row:    rowNum,
-			Code:   code,
-			Name:   name,
-			Parent: parentDisplay,
-			Action: QuickBooksChartActionCreate,
-		})
+		preview := QuickBooksChartPreviewRow{Row: rowNum, Code: code, Name: name, Parent: parentDisplay, Action: QuickBooksChartActionCreate}
+		if restore != nil {
+			preview.AccountID = entry.publicID
+			preview.ParentID = parentPublicID
+		}
+		addPreview(preview)
 
 		byCode[code] = entry
 		if pathKey != "" {
@@ -498,6 +592,7 @@ func loadCompanyChartAccounts(ctx context.Context, txApp core.App, companyID str
 			code,
 			name,
 			type,
+			subtype,
 			deleted_at
 		FROM ` + CollectionAccounts + `
 		WHERE company = {:company}

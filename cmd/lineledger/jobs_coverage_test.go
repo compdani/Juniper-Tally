@@ -46,7 +46,7 @@ func readJobsManifest(t *testing.T) jobsManifest {
 func TestEveryLaravelCommandAndScheduleIsInTheManifest(t *testing.T) {
 	manifest := readJobsManifest(t)
 	commands := map[string]bool{}
-	paths, err := filepath.Glob(filepath.Join("..", "..", "app", "Console", "Commands", "*.php"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "old", "app", "Console", "Commands", "*.php"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestEveryLaravelCommandAndScheduleIsInTheManifest(t *testing.T) {
 		}
 	}
 
-	scheduleData, err := os.ReadFile(filepath.Join("..", "..", "routes", "console.php"))
+	scheduleData, err := os.ReadFile(filepath.Join("..", "..", "old", "routes", "console.php"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,11 +118,11 @@ func TestEveryLaravelCommandAndScheduleIsInTheManifest(t *testing.T) {
 func TestEveryLaravelQueuedJobIsInTheManifest(t *testing.T) {
 	manifest := readJobsManifest(t)
 	var source []string
-	paths, err := filepath.Glob(filepath.Join("..", "..", "app", "Jobs", "**", "*.php"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "old", "app", "Jobs", "**", "*.php"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	more, err := filepath.Glob(filepath.Join("..", "..", "app", "Jobs", "*.php"))
+	more, err := filepath.Glob(filepath.Join("..", "..", "old", "app", "Jobs", "*.php"))
 	if err != nil {
 		t.Fatal(err)
 	}

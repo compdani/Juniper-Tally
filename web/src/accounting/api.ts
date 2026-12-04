@@ -270,12 +270,22 @@ export function newIdempotencyKey(): string {
  * Formats exact integer cents for display, e.g. 123456 -> "1,234.56".
  * String-based so no floating point arithmetic touches the amount.
  */
-export function formatCents(cents: number): string {
-  if (!Number.isSafeInteger(cents)) {
-    return ''
+export function formatCents(cents: number | bigint | string): string {
+  let value: bigint
+  if (typeof cents === 'number') {
+    if (!Number.isSafeInteger(cents)) {
+      return ''
+    }
+    value = BigInt(cents)
+  } else {
+    try {
+      value = BigInt(cents)
+    } catch {
+      return ''
+    }
   }
-  const negative = cents < 0
-  const digits = String(Math.abs(cents)).padStart(3, '0')
+  const negative = value < 0n
+  const digits = (negative ? -value : value).toString().padStart(3, '0')
   const whole = digits.slice(0, -2)
   const fraction = digits.slice(-2)
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')

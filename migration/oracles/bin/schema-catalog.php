@@ -6,7 +6,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 
-$root = dirname(__DIR__, 3);
+$root = dirname(__DIR__, 3).'/old';
 require $root.'/vendor/autoload.php';
 
 $app = require $root.'/bootstrap/app.php';

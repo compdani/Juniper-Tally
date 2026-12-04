@@ -37,65 +37,17 @@ commit the regenerated `web/src/docs/content.ts`. The Vue build copies the
 screenshots referenced by that file. Legacy screenshots are identified in the
 help while recapture work is pending.
 
-### Laravel reference setup
+### Laravel reference app
 
-The following instructions run the retained Laravel reference (PHP 8.5+,
-Livewire, Tailwind). Use a disposable database when capturing parity fixtures.
-
-**Docker-only (no host PHP / Node / MySQL / poppler):** clone, then
-`docker compose up --build`. The app is at <http://localhost:8000>, Mailpit at
-<http://localhost:8025>. Commands such as Pest become
-`docker compose exec app sh docker/pest.sh` (never plain `./vendor/bin/pest` in the container: compose's
-environment would point it at the dev database). See README → Develop with Docker.
-The rest of this section is the host-native loop.
-
-1. **Fork** the repository (the "Fork" button, top right), then **clone** your fork:
-
-   ```shell
-   git clone https://github.com/YOUR_USERNAME/lineledger.git
-   cd lineledger
-   ```
-
-2. **Install dependencies:**
-
-   ```shell
-   composer install
-   npm install
-   ```
-
-3. **Create the databases.** `.env.example` defaults to MySQL, and the test suite
-   uses a **separate** database from the app. Create both before migrating:
-
-   ```shell
-   mysql -u root -e "CREATE DATABASE lineledger; CREATE DATABASE lineledger_test;"
-   ```
-
-4. **Set up your environment:**
-
-   ```shell
-   cp .env.example .env
-   php artisan key:generate
-   php artisan migrate
-   ```
-
-5. **Run the app:**
-
-   ```shell
-   composer run dev
-   ```
-
-   This starts the PHP server, the **queue worker**, the log tailer, and Vite
-   together, and is the recommended loop. The queue worker matters: backups,
-   restores, recurring-document generation, and all outgoing mail are queued jobs,
-   and without a worker they just accumulate in the `jobs` table. If you'd rather
-   run things separately, remember to start `php artisan queue:listen` alongside
-   `php artisan serve` and `npm run dev`.
+The retained Laravel app lives in [old/](old/README.md). It is the parity
+reference and is not deployed. Its setup, tests and lint steps are in
+[old/README.md](old/README.md).
 
 <br>
 
 ## Making changes
 
-1. **Create a branch** off the relevant base: `pocketbase-migration` for the Go candidate, or `main` for upstream Laravel changes:
+1. **Create a branch** off `pocketbase-migration` for the Go app:
 
    ```shell
    git checkout -b your-branch-name
@@ -104,39 +56,22 @@ The rest of this section is the host-native loop.
 2. **Make your changes.** Keep them focused — one logical change per pull request
    is much easier to review than a large mixed one.
 
-3. **Test locally.** Use the checks for the runtime you changed. For Laravel:
+3. **Test locally.** From the repository root:
 
    ```shell
-   ./vendor/bin/pest
+   go test ./...
+   go vet ./...
+   (cd web && npm test && npm run build)
    ```
 
-   Please add or update tests for any behavior you change.
+   Please add or update tests for any behavior you change. Changes to parity
+   rows also need `python3 migration/check_parity_manifest.py` and
+   `python3 migration/check_schema_map.py`.
 
-   **Run the suite on both databases.** Locally the suite runs against **MySQL**
-   (`lineledger_test`, from `phpunit.xml`), but CI runs it against **SQLite
-   `:memory:`**. The two genuinely diverge on date handling, so a change can pass
-   locally and fail in CI. Reproduce CI exactly with:
-
-   ```shell
-   DB_CONNECTION=sqlite DB_DATABASE=':memory:' ./vendor/bin/pest
-   ```
-
-4. **Run the matching CI checks.** The PocketBase workflow runs Go race tests, Vue tests and build, and parity checks. For Laravel, use:
-
-   ```shell
-   composer run test                                  # Pint check + the full suite
-   vendor/bin/phpstan analyse --memory-limit=1G       # static analysis
-   ```
-
-   - **Pint** — `vendor/bin/pint` fixes formatting; CI runs it in `--test` mode.
-     Never pass a `.blade.php` path to Pint: the Volt single-file components
-     (`⚡*.blade.php`) are excluded by the preset, but an explicit path bypasses
-     that exclusion and mangles the file. Use `vendor/bin/pint --dirty`.
-   - **PHPStan / Larastan** — level 5, baselined in `phpstan-baseline.neon`, so it
-     fails only on **new** findings. This gate is easy to miss because it lives in a
-     separate `linter` workflow from the tests.
-   - **Dependency audit** — `composer audit --locked` and `npm audit` also run on
-     every PR.
+4. **Run the matching CI checks.** The `migration-parity` workflow runs Go race
+   tests, Vue tests and build, govulncheck, and the parity checks. The Laravel
+   workflows (`tests`, `linter`, `security`) run from `old/`; see
+   [old/README.md](old/README.md) if you change the Laravel reference.
 
 5. **Commit** with a clear, concise message:
 
@@ -158,10 +93,9 @@ The rest of this section is the host-native loop.
 
 ## Coding standards
 
-- PHP code follows the Laravel/Pint default style — run `./vendor/bin/pint`
-  before committing.
-- Write tests with [Pest](https://pestphp.com/). New features and bug fixes
-  should come with coverage.
+- Go code is `gofmt`-clean and passes `go vet`. Vue code passes
+  `npm run typecheck` in `web/`.
+- New features and bug fixes should come with tests.
 - Prefer small, reviewable PRs and clear commit messages.
 - Don't include unrelated formatting churn — it makes review harder.
 

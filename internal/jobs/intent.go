@@ -29,6 +29,7 @@ var (
 	ErrDedupeConflict = errors.New("dedupe key already used for a different intent")
 	ErrLeaseLost      = errors.New("durable work lease lost")
 	ErrPermanent      = errors.New("permanent work failure")
+	ErrJobCanceled    = errors.New("durable job canceled")
 	ErrCancelled      = errors.New("delivery cancelled before sending")
 	ErrAmbiguous      = errors.New("delivery needs operator review")
 )

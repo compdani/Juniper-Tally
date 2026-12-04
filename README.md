@@ -85,6 +85,20 @@ requires operator bootstrap and first-admin provisioning. If you use the
 `LINELEDGER_ADMIN_PASSWORD` variable to provision that account, supply it only
 for that command. [Railway deployment guide](deploy/pocketbase/README.md#railway-single-container-deployment)
 
+## Repository layout
+
+| Path | Holds |
+| --- | --- |
+| `cmd/lineledger` | The server binary: `serve`, `migrate`, `ops` and admin commands |
+| `internal/` | Go packages: ledger, access, auth, REST API, MCP, jobs, reporting, web handlers |
+| `migrations/` | PocketBase schema migrations |
+| `api/` | The OpenAPI contract embedded by the REST API |
+| `web/` | The Vue app, built into `web/dist` and served by the binary |
+| `deploy/pocketbase/` | Container image, entry point and compose file |
+| `docs/` | Operator, API, MCP and migration guides |
+| `migration/` | Parity manifest, checkers, oracles and evidence |
+| `old/` | The original Laravel app, kept as the parity reference ([details](old/README.md)) |
+
 ## Project guides
 
 - [Development and tests](cmd/lineledger/README.md)

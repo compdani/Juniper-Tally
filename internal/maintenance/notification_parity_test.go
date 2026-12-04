@@ -181,7 +181,7 @@ var notificationRecipientFragments = map[string][]string{
 func TestEveryLaravelNotificationHasTheSameSubjectRecipientsLinkAndRetryRule(t *testing.T) {
 	root := filepath.Join("..", "..")
 	files := []string{}
-	err := filepath.Walk(filepath.Join(root, "app", "Notifications"), func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(filepath.Join(root, "old", "app", "Notifications"), func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".php") {
 			return err
 		}
@@ -197,7 +197,7 @@ func TestEveryLaravelNotificationHasTheSameSubjectRecipientsLinkAndRetryRule(t *
 		if err != nil {
 			t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(filepath.Join(root, "app", "Notifications"), path)
+		rel, _ := filepath.Rel(filepath.Join(root, "old", "app", "Notifications"), path)
 		rel = strings.TrimSuffix(strings.TrimSuffix(filepath.ToSlash(rel), ".php"), "")
 		found[rel] = string(raw)
 	}

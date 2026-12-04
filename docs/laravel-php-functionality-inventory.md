@@ -1,10 +1,10 @@
 # LineLedger Laravel/PHP Functionality Inventory
 
-This inventory is the frozen Laravel/PHP source contract. See the [current release checklist](pocketbase-parity-checklist.md) for the PocketBase implementation and remaining evidence.
+This inventory is the frozen Laravel/PHP source contract. The Laravel app now lives in [`old/`](../old/README.md); source paths below such as `app/…`, `routes/…` and `tests/…` are relative to that folder. See the [current release checklist](pocketbase-parity-checklist.md) for the PocketBase implementation and remaining evidence.
 
 **Baseline commit:** `cac5fce077f8c0001ad62010844f95acdd2cbe89` (`feat(api): invoices take and return customer_po (#254)`, 2026-11-20).
 **Inventory date:** 2026-11-26.
-**Repository version:** `1.4.4` ([VERSION](../VERSION), [config/version.php](../config/version.php)).
+**Repository version:** `1.4.4` ([VERSION](../old/VERSION), [config/version.php](../old/config/version.php)).
 
 ---
 
@@ -14,12 +14,12 @@ The review used tracked source, migrations, configuration, routes, views, and te
 
 Validation performed:
 
-- Parsed all first-party route registrations from [routes/web.php](../routes/web.php), [routes/settings.php](../routes/settings.php), [routes/admin.php](../routes/admin.php), [routes/docs.php](../routes/docs.php), and [routes/api.php](../routes/api.php): **363 web/UI/controller route names** plus **143 generated `/api/v1` routes** (125 CRUD + 18 lifecycle actions) and the public OpenAPI route.
+- Parsed all first-party route registrations from [routes/web.php](../old/routes/web.php), [routes/settings.php](../old/routes/settings.php), [routes/admin.php](../old/routes/admin.php), [routes/docs.php](../old/routes/docs.php), and [routes/api.php](../old/routes/api.php): **363 web/UI/controller route names** plus **143 generated `/api/v1` routes** (125 CRUD + 18 lifecycle actions) and the public OpenAPI route.
 - Resolved every `Route::livewire(...)` component alias against `resources/views/pages/**` (Livewire 4 single-file components): **285 unique routed aliases, 0 unresolved**.
 - Cross-checked **28 registered Artisan commands**, **13 schedule entries**, and **10 queued jobs**; every scheduled command exists and every command signature is unique.
 - Counted **314 migrations**, **158 SQLite tables**, including Laravel’s `migrations` bookkeeping table, and **144 Eloquent models**.
 - Counted **664 feature test files**, **39 unit test files**, and **6 JS test files**; cited representative frontline tests in each domain.
-- Checked route-name→section coverage against [app/Enums/Section.php](../app/Enums/Section.php) and the repository's own guard test [tests/Feature/Security/RouteSectionCoverageTest.php](../tests/Feature/Security/RouteSectionCoverageTest.php).
+- Checked route-name→section coverage against [app/Enums/Section.php](../old/app/Enums/Section.php) and the repository's own guard test [tests/Feature/Security/RouteSectionCoverageTest.php](../old/tests/Feature/Security/RouteSectionCoverageTest.php).
 
 The runtime registered **586 routes**, including **79** unnamed, framework or package registrations beyond the 363 named web and 144 API entries. The complete route index spans §11 and §12. Validation details and limits are in §16–17.
 
@@ -47,7 +47,7 @@ The application is intentionally **integer-cents end-to-end** for money and uses
 
 ### 3.1 Bootstrap and route loading
 
-[bootstrap/app.php](../bootstrap/app.php) configures:
+[bootstrap/app.php](../old/bootstrap/app.php) configures:
 
 - Web routes: `routes/web.php`
 - API routes: `routes/api.php`, prefix `api`
@@ -60,22 +60,22 @@ The application is intentionally **integer-cents end-to-end** for money and uses
 - API error policy: only `ClientSafeException` messages, validation messages, and authored HTTP messages reach API clients; other exceptions become a generic 500. `AlreadyPosted` maps to 409, edit locks to 423 with `Retry-After`, other safe posting failures to 422.
 - Guest redirects for `pay/*` and `my-pay/*` go to the relevant portal login rather than staff login.
 
-Provider registration is in [bootstrap/providers.php](../bootstrap/providers.php): `AppServiceProvider`, `BankingServiceProvider`, `ClassificationServiceProvider`, `FortifyServiceProvider`, `InboxServiceProvider`, `InsightServiceProvider`, `InventoryServiceProvider`.
+Provider registration is in [bootstrap/providers.php](../old/bootstrap/providers.php): `AppServiceProvider`, `BankingServiceProvider`, `ClassificationServiceProvider`, `FortifyServiceProvider`, `InboxServiceProvider`, `InsightServiceProvider`, `InventoryServiceProvider`.
 
 ### 3.2 Route registration beyond the route files
 
-- [routes/web.php](../routes/web.php) ends by requiring `routes/settings.php` and `routes/admin.php`.
-- [routes/web.php](../routes/web.php) also requires `routes/docs.php` near the top.
-- [routes/ai.php](../routes/ai.php) registers four MCP paths. Each path has a POST transport and package handlers that return 405 for GET and DELETE after origin validation. OAuth discovery/client registration is registered later in `AppServiceProvider::configurePassport()` via `Mcp::oauthRoutes()` so Passport's own routes exist first.
-- `/api/v1` resources are registered by a **dynamic closure** in [routes/api.php](../routes/api.php), producing five standard endpoints per resource plus named lifecycle actions.
-- **Fortify** registers login/logout/register/password-reset/email-verification/two-factor/passkey routes from [config/fortify.php](../config/fortify.php). Its views and actions are customized in [app/Providers/FortifyServiceProvider.php](../app/Providers/FortifyServiceProvider.php).
+- [routes/web.php](../old/routes/web.php) ends by requiring `routes/settings.php` and `routes/admin.php`.
+- [routes/web.php](../old/routes/web.php) also requires `routes/docs.php` near the top.
+- [routes/ai.php](../old/routes/ai.php) registers four MCP paths. Each path has a POST transport and package handlers that return 405 for GET and DELETE after origin validation. OAuth discovery/client registration is registered later in `AppServiceProvider::configurePassport()` via `Mcp::oauthRoutes()` so Passport's own routes exist first.
+- `/api/v1` resources are registered by a **dynamic closure** in [routes/api.php](../old/routes/api.php), producing five standard endpoints per resource plus named lifecycle actions.
+- **Fortify** registers login/logout/register/password-reset/email-verification/two-factor/passkey routes from [config/fortify.php](../old/config/fortify.php). Its views and actions are customized in [app/Providers/FortifyServiceProvider.php](../old/app/Providers/FortifyServiceProvider.php).
 - **Passport** registers OAuth authorization/token routes; the consent view is `mcp.authorize`.
 - **Livewire** registers its asset/update endpoint, including a hashed prefix; tenant gates are re-run on updates through `Livewire::addPersistentMiddleware(...)`.
 - `Route::redirect('settings', 'settings/profile')` and `Route::redirect('docs', 'docs/getting-started')` are unnamed conveniences.
 
 ### 3.3 Middleware catalogue
 
-All first-party middleware lives in [app/Http/Middleware](../app/Http/Middleware):
+All first-party middleware lives in [app/Http/Middleware](../old/app/Http/Middleware):
 
 | Middleware | Role |
 |---|---|
@@ -104,10 +104,10 @@ All first-party middleware lives in [app/Http/Middleware](../app/Http/Middleware
 
 ### 3.4 Tenant binding and isolation
 
-- Every company-owned model uses [app/Concerns/BelongsToCompany.php](../app/Concerns/BelongsToCompany.php), which adds [app/Scopes/CompanyScope.php](../app/Scopes/CompanyScope.php) and forces `company_id` from `current_company` on create.
+- Every company-owned model uses [app/Concerns/BelongsToCompany.php](../old/app/Concerns/BelongsToCompany.php), which adds [app/Scopes/CompanyScope.php](../old/app/Scopes/CompanyScope.php) and forces `company_id` from `current_company` on create.
 - `CompanyScope` is inert when `current_company` is unbound (console, seeders, tests, queued work that binds explicitly). This is deliberate but means background code must scope explicitly; backup/restore and report builders do so.
 - Tenant middleware is prepended before `SubstituteBindings` for web, API, and portal requests, preventing cross-tenant IDOR through route-model binding.
-- On Livewire updates, persistent middleware re-authorizes membership, sections, 2FA, portal audience, and site admin; [app/Livewire/Hooks/BindCurrentCompanyHook.php](../app/Livewire/Hooks/BindCurrentCompanyHook.php) re-binds the component's company and re-checks the snapshot's company against the original page route.
+- On Livewire updates, persistent middleware re-authorizes membership, sections, 2FA, portal audience, and site admin; [app/Livewire/Hooks/BindCurrentCompanyHook.php](../old/app/Livewire/Hooks/BindCurrentCompanyHook.php) re-binds the component's company and re-checks the snapshot's company against the original page route.
 - `tests/Feature/Security/TenantIsolationTest.php`, `CrossTenantLivewireReadTest.php`, `CrossTenantLivewireActionTest.php`, `CrossTenantPrintAndDownloadTest.php`, and `LivewireReplayAfterDeprovisioningTest.php` are the frontline regressions.
 
 ---
@@ -118,12 +118,12 @@ All first-party middleware lives in [app/Http/Middleware](../app/Http/Middleware
 
 Implemented by Fortify plus application actions:
 
-- Registration: [app/Actions/Fortify/CreateNewUser.php](../app/Actions/Fortify/CreateNewUser.php). The first registered user becomes `site_admin`; later registration can be closed in site settings; registration is rate-limited by `REGISTER_RATE_LIMIT` / `REGISTER_RATE_DECAY`; terms and privacy acceptance are recorded per document.
-- Login pipeline: [app/Providers/FortifyServiceProvider.php](../app/Providers/FortifyServiceProvider.php) restates Fortify's pipeline and inserts `EnsureUserIsNotDisabled`, plus the app's remember-device-aware 2FA gate.
+- Registration: [app/Actions/Fortify/CreateNewUser.php](../old/app/Actions/Fortify/CreateNewUser.php). The first registered user becomes `site_admin`; later registration can be closed in site settings; registration is rate-limited by `REGISTER_RATE_LIMIT` / `REGISTER_RATE_DECAY`; terms and privacy acceptance are recorded per document.
+- Login pipeline: [app/Providers/FortifyServiceProvider.php](../old/app/Providers/FortifyServiceProvider.php) restates Fortify's pipeline and inserts `EnsureUserIsNotDisabled`, plus the app's remember-device-aware 2FA gate.
 - Password reset, email verification, 2FA challenge, password confirmation, and passkey login use Fortify views under `resources/views/pages/auth`.
 - Passkeys are enabled (`Features::passkeys`, relying party from `APP_URL`) with rate limiting.
-- Password defaults: production requires 12+ characters, mixed case, letters, numbers, symbols, and an uncompromised password ([AppServiceProvider](../app/Providers/AppServiceProvider.php)).
-- Email links for password reset and verification are built on `APP_URL` through [app/Support/Http/CanonicalUrl.php](../app/Support/Http/CanonicalUrl.php), not the request host.
+- Password defaults: production requires 12+ characters, mixed case, letters, numbers, symbols, and an uncompromised password ([AppServiceProvider](../old/app/Providers/AppServiceProvider.php)).
+- Email links for password reset and verification are built on `APP_URL` through [app/Support/Http/CanonicalUrl.php](../old/app/Support/Http/CanonicalUrl.php), not the request host.
 - Rate limits: login per email+IP and per account-global; two-factor per login session; passkeys per credential/IP; registration per IP.
 
 ### 4.2 Two-factor, passkeys, devices, lockout
@@ -132,13 +132,13 @@ Implemented by Fortify plus application actions:
 - `EnforceTwoFactor` forces owner/admin enrollment when a company opts in.
 - `RequireTwoFactorConfirmation` provides a default 15-minute step-up for sensitive settings.
 - Remembered 2FA devices are rows in `two_factor_remembered_devices`; new-device detection uses `login_devices`.
-- Disabling a user via the site admin portal logs them out, revokes Passport tokens, revokes all API keys they minted, and pauses their report schedules ([app/Services/Security/AccessRevoker.php](../app/Services/Security/AccessRevoker.php)).
+- Disabling a user via the site admin portal logs them out, revokes Passport tokens, revokes all API keys they minted, and pauses their report schedules ([app/Services/Security/AccessRevoker.php](../old/app/Services/Security/AccessRevoker.php)).
 - Removing or downgrading a member revokes sessions/API keys as appropriate, clears leave-approver references, and repoints `current_company_id`.
-- Security events are recorded by [app/Listeners/Security/SecurityLogListener.php](../app/Listeners/Security/SecurityLogListener.php) and [app/Listeners/Security/NotifyNewDeviceLogin.php](../app/Listeners/Security/NotifyNewDeviceLogin.php) into `security_logs`.
+- Security events are recorded by [app/Listeners/Security/SecurityLogListener.php](../old/app/Listeners/Security/SecurityLogListener.php) and [app/Listeners/Security/NotifyNewDeviceLogin.php](../old/app/Listeners/Security/NotifyNewDeviceLogin.php) into `security_logs`.
 
 ### 4.3 Company roles, permissions, and sections
 
-Defined in [app/Enums/CompanyRole.php](../app/Enums/CompanyRole.php), [app/Enums/CompanyPermission.php](../app/Enums/CompanyPermission.php), and [app/Enums/Section.php](../app/Enums/Section.php):
+Defined in [app/Enums/CompanyRole.php](../old/app/Enums/CompanyRole.php), [app/Enums/CompanyPermission.php](../old/app/Enums/CompanyPermission.php), and [app/Enums/Section.php](../old/app/Enums/Section.php):
 
 - Roles: **Owner** (level 4), **Admin** (3), **Accountant** (2), **Custom** (1).
 - Owner: every section and every company/member permission.
@@ -147,13 +147,13 @@ Defined in [app/Enums/CompanyRole.php](../app/Enums/CompanyRole.php), [app/Enums
 - Custom: only the sections stored on the `company_members.sections` pivot.
 - Sections: Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, Documents, Settings.
 - `Section::forRouteName()` maps route-name prefixes to sections; recurring routes require either Customers or Vendors; dashboard/insights and attachment downloads are deliberately ungated (attachments check the underlying record).
-- Policies: [CompanyPolicy](../app/Policies/CompanyPolicy.php), [DocumentFolderPolicy](../app/Policies/DocumentFolderPolicy.php), [ReportGroupPolicy](../app/Policies/ReportGroupPolicy.php).
+- Policies: [CompanyPolicy](../old/app/Policies/CompanyPolicy.php), [DocumentFolderPolicy](../old/app/Policies/DocumentFolderPolicy.php), [ReportGroupPolicy](../old/app/Policies/ReportGroupPolicy.php).
 - Owner-only UI surfaces: audit log report, opening balances, Stripe connect/disconnect.
 - Tenant route coverage is enforced by `tests/Feature/Security/RouteSectionCoverageTest.php`, which fails if a tenant route is neither section-mapped nor explicitly reviewed.
 
 ### 4.4 Edit locks
 
-[app/Services/EditLocks/EditLockManager.php](../app/Services/EditLocks/EditLockManager.php) implements one-editor-at-a-time leases:
+[app/Services/EditLocks/EditLockManager.php](../old/app/Services/EditLocks/EditLockManager.php) implements one-editor-at-a-time leases:
 
 - Lease token, random version, expiry, last activity, holder.
 - Acquire/takeover is compare-and-set; Owner/Admin only may take over.
@@ -161,7 +161,7 @@ Defined in [app/Enums/CompanyRole.php](../app/Enums/CompanyRole.php), [app/Enums
 - Writes from show pages, list rows, API, and portal are guarded by `guardWrite()`; a holder's save requires both its token and the version it acquired.
 - API writes answer 423 with `Retry-After` while another user holds a lock.
 - `edit-locks:prune` deletes old released rows.
-- UI: [resources/js/edit-lock.js](../resources/js/edit-lock.js), `app/Livewire/Concerns/HoldsEditLock.php`, `GuardsEditLockedForm.php`, `ShowsEditLock.php`, attributes `GuardsEditLock`/`LockedRows`.
+- UI: [resources/js/edit-lock.js](../old/resources/js/edit-lock.js), `app/Livewire/Concerns/HoldsEditLock.php`, `GuardsEditLockedForm.php`, `ShowsEditLock.php`, attributes `GuardsEditLock`/`LockedRows`.
 
 ---
 
@@ -202,7 +202,7 @@ Non-Livewire GET endpoints are not just decorative; they are part of the contrac
 
 ### 5.3 UI surfaces and behavior gating
 
-The staff UI is organized around the sidebar catalog in [app/Support/Navigation/SidebarNavCatalog.php](../app/Support/Navigation/SidebarNavCatalog.php), which is also the source of truth for hide/show preferences:
+The staff UI is organized around the sidebar catalog in [app/Support/Navigation/SidebarNavCatalog.php](../old/app/Support/Navigation/SidebarNavCatalog.php), which is also the source of truth for hide/show preferences:
 
 - Banking: register, cheques, deposits, transfers, reconciliation, import, review, rules.
 - Sales: customers, members, estimates, sales orders, invoices, invoice templates, sales receipts, credit memos, recurring, receipts, reminders.
@@ -222,22 +222,22 @@ Livewire page components are single-file: class plus Blade in `resources/views/p
 
 ### 5.4 JavaScript dependencies
 
-[resources/js/app.js](../resources/js/app.js) wires:
+[resources/js/app.js](../old/resources/js/app.js) wires:
 
-- Chart.js report/dashboard charts and PNG/PDF capture ([charts.js](../resources/js/charts.js)).
+- Chart.js report/dashboard charts and PNG/PDF capture ([charts.js](../old/resources/js/charts.js)).
 - Amount-expression calculator and adding-machine calculator.
-- Edit-lock keeper/blocked poller ([edit-lock.js](../resources/js/edit-lock.js)).
-- Account combo search/ranking ([account-combo.js](../resources/js/account-combo.js)).
+- Edit-lock keeper/blocked poller ([edit-lock.js](../old/resources/js/edit-lock.js)).
+- Account combo search/ranking ([account-combo.js](../old/resources/js/account-combo.js)).
 - Date picker, escape-goes-back, resizable columns.
 - Guest country-switcher banner.
-- Passkey client ([passkeys.js](../resources/js/passkeys.js)).
+- Passkey client ([passkeys.js](../old/resources/js/passkeys.js)).
 - Shared JS tests under `tests/js` (6 files).
 
 ---
 
 ## 6. Functional domains and accounting behavior
 
-The central posting invariant is in [app/Services/Posting/JournalPoster.php](../app/Services/Posting/JournalPoster.php):
+The central posting invariant is in [app/Services/Posting/JournalPoster.php](../old/app/Services/Posting/JournalPoster.php):
 
 - Posting is a DB transaction.
 - An entry may be posted only once (`journal_entry_id` / `is_posted` guard → `AlreadyPostedException`).
@@ -250,20 +250,20 @@ The central posting invariant is in [app/Services/Posting/JournalPoster.php](../
 Cross-cutting posting rules:
 
 - **Period lock:** `Company::isLockedFor()` with `lock_date` and `lock_mode` (`block` / `warn`). Interactive forms may open a one-action `PeriodLockOverride`; API/MCP/jobs never do. Overrides are audited with the crossed dates.
-- **Filed tax period:** [app/Services/Tax/TaxPeriodLockGuard.php](../app/Services/Tax/TaxPeriodLockGuard.php) refuses new/changed postings whose tax code belongs to an agency with a filed return covering the date.
-- **Completed reconciliation:** [app/Services/Reconciliation/BankReconciliationLockGuard.php](../app/Services/Reconciliation/BankReconciliationLockGuard.php) refuses rewriting/voiding lines already ticked by a completed reconciliation. New backdated postings are allowed; they appear as uncleared.
+- **Filed tax period:** [app/Services/Tax/TaxPeriodLockGuard.php](../old/app/Services/Tax/TaxPeriodLockGuard.php) refuses new/changed postings whose tax code belongs to an agency with a filed return covering the date.
+- **Completed reconciliation:** [app/Services/Reconciliation/BankReconciliationLockGuard.php](../old/app/Services/Reconciliation/BankReconciliationLockGuard.php) refuses rewriting/voiding lines already ticked by a completed reconciliation. New backdated postings are allowed; they appear as uncleared.
 - **Account ownership:** enforced at posting, including lines added after an entry was loaded.
-- **Foreign currency:** amounts are home cents with locked `fx_rate` and foreign debit/credit memo columns; independent leg rounding is plugged onto the largest leg ([PlugsForeignRounding](../app/Services/Posting/Concerns/PlugsForeignRounding.php)).
-- **Line tax:** up to two taxes per line (e.g. GST + PST/QST), each to its own agency payable account; non-recoverable purchase tax is grossed into the expense ([SplitsLineTax](../app/Services/Posting/Concerns/SplitsLineTax.php), [TaxCalculator](../app/Services/Posting/TaxCalculator.php)).
+- **Foreign currency:** amounts are home cents with locked `fx_rate` and foreign debit/credit memo columns; independent leg rounding is plugged onto the largest leg ([PlugsForeignRounding](../old/app/Services/Posting/Concerns/PlugsForeignRounding.php)).
+- **Line tax:** up to two taxes per line (e.g. GST + PST/QST), each to its own agency payable account; non-recoverable purchase tax is grossed into the expense ([SplitsLineTax](../old/app/Services/Posting/Concerns/SplitsLineTax.php), [TaxCalculator](../old/app/Services/Posting/TaxCalculator.php)).
 - **Dimensions:** class and location are carried onto grouped journal legs; funds are used for non-profit restricted accounting.
-- **Posted documents cannot be deleted:** [GuardsPostedDeletion](../app/Concerns/GuardsPostedDeletion.php) throws for any model with `journal_entry_id`. Posted documents are voided; drafts are hard-deleted.
+- **Posted documents cannot be deleted:** [GuardsPostedDeletion](../old/app/Concerns/GuardsPostedDeletion.php) throws for any model with `journal_entry_id`. Posted documents are voided; drafts are hard-deleted.
 - **Balances:** `accounts.balance_cents`, `contacts.ar_balance_cents/ap_balance_cents`, and invoice/bill `amount_paid_cents` are denormalized caches. Reports ignore account caches; nightly integrity checks detect drift, and `--fix` heals.
-- **Audit:** [app/Services/Audit/AccountingAuditRecorder.php](../app/Services/Audit/AccountingAuditRecorder.php) writes a per-company monotonic sequence with `previous_hash`, canonical JSON, and `row_hash`; `audit:verify` and `integrity:check` verify the chain. MySQL triggers make accounting-audit rows insert-only; legal acceptance rows are protected by a uniqueness constraint rather than a trigger.
+- **Audit:** [app/Services/Audit/AccountingAuditRecorder.php](../old/app/Services/Audit/AccountingAuditRecorder.php) writes a per-company monotonic sequence with `previous_hash`, canonical JSON, and `row_hash`; `audit:verify` and `integrity:check` verify the chain. MySQL triggers make accounting-audit rows insert-only; legal acceptance rows are protected by a uniqueness constraint rather than a trigger.
 
 ### 6.1 Companies, onboarding, and organization settings
 
-- [CreateCompany](../app/Actions/Companies/CreateCompany.php) creates the company, owner membership, switches the user's current company, seeds onboarding state, and pre-hides sales nav for non-profits.
-- [CompanyObserver](../app/Observers/CompanyObserver.php) seeds the jurisdiction chart of accounts, payment terms, payment methods, tax agency/codes, and inventory defaults. The chart derives from [app/Support/Defaults](../app/Support/Defaults) with organization-type adjustments (net assets, partnership capital, club accounts).
+- [CreateCompany](../old/app/Actions/Companies/CreateCompany.php) creates the company, owner membership, switches the user's current company, seeds onboarding state, and pre-hides sales nav for non-profits.
+- [CompanyObserver](../old/app/Observers/CompanyObserver.php) seeds the jurisdiction chart of accounts, payment terms, payment methods, tax agency/codes, and inventory defaults. The chart derives from [app/Support/Defaults](../old/app/Support/Defaults) with organization-type adjustments (net assets, partnership capital, club accounts).
 - Company country is immutable after creation; timezone, locale, fiscal year, currency, branding, tax numbers, payroll identifiers, lock date/mode, feature flags, Stripe connection, and integration switches are editable.
 - Setup wizard reviews/trims the seeded chart. Restore-from-backup creates the company through the restore path instead.
 - Company lifecycle: soft delete, restore, and site-admin-only permanent purge. Purge walks tables in reverse dependency order, preserves security/restore/support history, deletes attachment/backup/logo files, and deletes audit rows only via FK cascade (the trigger permits that, direct deletes are blocked).
@@ -297,7 +297,7 @@ Shared save actions build documents; posters post them. Livewire, API, recurring
 | Invoice payment request | `SaveInvoicePaymentRequests` | Requested/cancelled; paid derived | Deposit/progress milestones. |
 | Refund | `RecordCustomerRefund` | Cheque draft or posted negative receipt | Source-locked; capped at remaining credit; linked to source/invoice. |
 
-Invoice posting detail ([InvoicePoster](../app/Services/Posting/InvoicePoster.php)):
+Invoice posting detail ([InvoicePoster](../old/app/Services/Posting/InvoicePoster.php)):
 
 - Preconditions: not already posted, invoice date outside lock, tax codes not in a filed period, non-empty lines, total > 0, stock preflight.
 - Header totals recalculated from lines.
@@ -312,7 +312,7 @@ Invoice posting detail ([InvoicePoster](../app/Services/Posting/InvoicePoster.ph
 - Credit memo posting mirrors an invoice; refund cap is enforced; voiding a refunded memo is refused.
 - Sales receipts have no AR leg and no payment lifecycle.
 
-Recurring generation ([app/Services/Recurring](../app/Services/Recurring)):
+Recurring generation ([app/Services/Recurring](../old/app/Services/Recurring)):
 
 - Due occurrences generated up to today, max 60 catch-up iterations, row-locked and re-read for concurrency.
 - Blocking references pause the schedule with a reason.
@@ -321,7 +321,7 @@ Recurring generation ([app/Services/Recurring](../app/Services/Recurring)):
 - Bills always draft; journal schedules generate draft journal entries through `SaveJournalEntry`.
 - `NextRunDateCalculator` supports daily/weekly/monthly/yearly, day anchor, end date/max occurrences.
 
-Reminders ([app/Services/Reminders/DueReminderResolver.php](../app/Services/Reminders/DueReminderResolver.php)):
+Reminders ([app/Services/Reminders/DueReminderResolver.php](../old/app/Services/Reminders/DueReminderResolver.php)):
 
 - Open invoices with balance, reminders enabled, customer opted in, customer email.
 - Highest reached tier only; unique `(invoice, tier)` log makes sending idempotent.
@@ -349,7 +349,7 @@ Customer portal and Stripe:
 | Vendor credit | `SaveVendorCredit` | `VendorCreditPoster::post/repost/void` | DR AP, CR expense/tax; GL-netted, no per-bill application. |
 | Reimbursement | `SaveBill` with `bill_type=reimbursement` | `BillPoster` | Credits Employee Reimbursements Payable instead of AP. |
 
-Bill posting detail ([BillPoster](../app/Services/Posting/BillPoster.php)):
+Bill posting detail ([BillPoster](../old/app/Services/Posting/BillPoster.php)):
 
 - Control account selected by bill type (AP vs Employee Reimbursements Payable).
 - Recoverable tax splits to tax payable; non-recoverable tax grosses into expense.
@@ -359,7 +359,7 @@ Bill posting detail ([BillPoster](../app/Services/Posting/BillPoster.php)):
 
 1099/T4A:
 
-- US vendors can be flagged for 1099 tracking; `Form1099Calculator` and the 1099 summary report use payment data and thresholds ([app/Support/Tax/Form1099Threshold.php](../app/Support/Tax/Form1099Threshold.php), [Form1099Calculator](../app/Services/Reporting/Form1099Calculator.php)).
+- US vendors can be flagged for 1099 tracking; `Form1099Calculator` and the 1099 summary report use payment data and thresholds ([app/Support/Tax/Form1099Threshold.php](../old/app/Support/Tax/Form1099Threshold.php), [Form1099Calculator](../old/app/Services/Reporting/Form1099Calculator.php)).
 - Canadian vendors can be flagged for T4A tracking; T4A slip/report support exists alongside T4.
 
 ### 6.5 Banking
@@ -377,7 +377,7 @@ Bill posting detail ([BillPoster](../app/Services/Posting/BillPoster.php)):
 | Bank rules | `BankRuleEngine`, `SaveBankRule`, `CreateBankRuleFromLine` | Match description/amount/contact and suggest account/contact/tax/action. |
 | Reconciliation lock | `BankReconciliationLockGuard` | Protects completed reconciliation lines from edits/voids. |
 
-Foreign bank accounts track both home and account-currency amounts ([AccountCurrencyAmounts](../app/Services/Banking/AccountCurrencyAmounts.php)); reconciliation figures stay in the account's currency, while posted service charges use home value plus foreign memo.
+Foreign bank accounts track both home and account-currency amounts ([AccountCurrencyAmounts](../old/app/Services/Banking/AccountCurrencyAmounts.php)); reconciliation figures stay in the account's currency, while posted service charges use home value plus foreign memo.
 
 ### 6.6 General ledger and accounting
 
@@ -450,7 +450,7 @@ Core:
 
 ### 6.12 Reporting and exports
 
-The report center catalog is [app/Support/Reporting/ReportCatalog.php](../app/Support/Reporting/ReportCatalog.php); gating combines feature flags, jurisdiction capabilities, organization type, and owner-only rules.
+The report center catalog is [app/Support/Reporting/ReportCatalog.php](../old/app/Support/Reporting/ReportCatalog.php); gating combines feature flags, jurisdiction capabilities, organization type, and owner-only rules.
 
 Report families:
 
@@ -485,7 +485,7 @@ Output paths:
 
 ### 6.14 Imports, opening balances, and migration
 
-- QuickBooks-style CSV import wizard ([app/Services/Migration](../app/Services/Migration)): chart of accounts, customers, vendors, items/categories, fixed assets, open invoices/bills, inventory opening balances, trial balance, general-ledger replay.
+- QuickBooks-style CSV import wizard ([app/Services/Migration](../old/app/Services/Migration)): chart of accounts, customers, vendors, items/categories, fixed assets, open invoices/bills, inventory opening balances, trial balance, general-ledger replay.
 - Importers support preview/dry-run, per-row errors, idempotency via source external IDs, account/contact resolution, and reconstruction of documents from GL history where requested.
 - General-ledger replay preserves transaction dates, dedupes overlapping files, posts through the ledger pipeline, and applies FIFO payment linking.
 - `DataMigrationRun` tracks step status/mode/results; full-history rollback deletes reconstructed documents and imported entries.
@@ -497,7 +497,7 @@ Output paths:
 Backup:
 
 - `CompanyExporter` writes a ZIP containing `manifest.json`, per-table JSONL, attachments, and referenced users.
-- [BackupTableRegistry](../app/Services/Backup/BackupTableRegistry.php) is the authoritative dependency-ordered table list; coverage tests guard registry/reference coverage.
+- [BackupTableRegistry](../old/app/Services/Backup/BackupTableRegistry.php) is the authoritative dependency-ordered table list; coverage tests guard registry/reference coverage.
 - Manifest: schema version, app version, GIFI revision, export time/user, company identity, per-table row count/sha256/bytes/encrypted-column metadata, file counts/bytes, users hash, exclusions, import hints.
 - Encrypted columns are exported with plaintext plus encoding metadata; unreadable ciphertext is counted, not silently dropped.
 - Jobs: `ExportCompanyDataJob` (30-min timeout, one try) wraps the exporter; CLI `backup:export` can run sync.
@@ -513,7 +513,7 @@ Restore:
 
 ### 6.16 REST API v1
 
-Entry points: [routes/api.php](../routes/api.php), [app/Http/Controllers/Api/V1](../app/Http/Controllers/Api/V1), [app/Http/Requests/Api/V1](../app/Http/Requests/Api/V1), [app/Http/Resources/Api/V1](../app/Http/Resources/Api/V1), [resources/api/openapi.yaml](../resources/api/openapi.yaml), and the narrative [docs/api-v1.md](api-v1.md).
+Entry points: [routes/api.php](../old/routes/api.php), [app/Http/Controllers/Api/V1](../old/app/Http/Controllers/Api/V1), [app/Http/Requests/Api/V1](../old/app/Http/Requests/Api/V1), [app/Http/Resources/Api/V1](../old/app/Http/Resources/Api/V1), [resources/api/openapi.yaml](../old/resources/api/openapi.yaml), and the narrative [docs/api-v1.md](api-v1.md).
 
 - Auth: `Authorization: Bearer ll_live_…` or `X-Api-Key`; SHA-256 hash stored, prefix/last4 displayed; revoked/expired keys 401.
 - Scopes: seven domains (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`, `settings`) plus resource scopes; empty abilities = full access; write implies read; domain is superset.
@@ -556,7 +556,7 @@ Entry points: [routes/api.php](../routes/api.php), [app/Http/Controllers/Api/V1]
 - Support tickets are platform-level, user-owned, with replies, read state, and admin notification. `SUPPORT_ENABLED=false` removes the user surface but preserves history.
 - Global search is section-aware and company-scoped; results link to records the viewer can open.
 - In-app docs are a 36-page authenticated manual.
-- The public proof page reads pre-generated manifests and offers their evidence ZIPs. The `proof:generate` command runs deterministic accounting scenarios, validates the results, and writes the artifacts. [Verification page](../resources/views/pages/verification/⚡index.blade.php), [ProofGenerateCommand](../app/Console/Commands/ProofGenerateCommand.php)
+- The public proof page reads pre-generated manifests and offers their evidence ZIPs. The `proof:generate` command runs deterministic accounting scenarios, validates the results, and writes the artifacts. [Verification page](../old/resources/views/pages/verification/⚡index.blade.php), [ProofGenerateCommand](../old/app/Console/Commands/ProofGenerateCommand.php)
 
 ### 6.19 Integrations, notifications, and mail
 
@@ -571,7 +571,7 @@ Integrations:
 - Cloudflare Turnstile (optional).
 - Laravel mail supports SMTP, log, array, and Resend transports; the admin mail page selects/overrides SMTP at runtime.
 
-Mail notifications come from [app/Notifications](../app/Notifications).
+Mail notifications come from [app/Notifications](../old/app/Notifications).
 
 - Company invitation, Stripe connection broken.
 - New device login.
@@ -697,7 +697,7 @@ Use this as the migration parity checklist:
 
 ### 8.2 Scheduled tasks (13)
 
-From [routes/console.php](../routes/console.php), all with `SchedulerFailureAlert`:
+From [routes/console.php](../old/routes/console.php), all with `SchedulerFailureAlert`:
 
 | Command | App time (UTC) | Prevent overlap | Single server |
 |---|---|---|---|
@@ -764,7 +764,7 @@ Important environment families (from `.env.example`):
 
 - UI locales: `en`, `fr` (`config/app.php`).
 - Locale priority: `?lang` → portal cookie/contact/company → staff user → cookie → default.
-- Customer/vendor documents use contact locale, then company locale, then default ([Locales::forDocument](../app/Support/Locales.php)).
+- Customer/vendor documents use contact locale, then company locale, then default ([Locales::forDocument](../old/app/Support/Locales.php)).
 - Translation JSON lives at `lang/fr.json`; translation support classes extract/translate chart/GIFI/mail/payment/report/statutory/tax copy.
 - Company timezone drives all "today", fiscal year, due dates, schedules, and report generated-at timestamps. Default timezone depends on country + region.
 
@@ -775,7 +775,7 @@ Important environment families (from `.env.example`):
 - **Canada:** GST/HST + provincial PST/RST/QST; payroll/CPP/EI/T4127; T4/T4A/RL-1/ROE; PD7A; workers comp; T2/T5013/T2125/T3010; GIFI; CCA; donation receipts.
 - **United States:** USD, state sales tax modeled as tax codes, 1099-NEC tracking/summary, no payroll module.
 - **United Kingdom:** GBP, VAT nine-box return, FRS 102 1A / FRS 105 statutory accounts, Companies House-style reports, Isle of Man VAT agency naming.
-- **Sibling deployments** are optional cross-install links configured by region. Within one installation, the organization’s country controls ledger defaults and country-specific features. [App configuration](../config/app.php), [CreateCompany](../app/Actions/Companies/CreateCompany.php)
+- **Sibling deployments** are optional cross-install links configured by region. Within one installation, the organization’s country controls ledger defaults and country-specific features. [App configuration](../old/config/app.php), [CreateCompany](../old/app/Actions/Companies/CreateCompany.php)
 
 ### 9.4 Runtime/deployment/tooling
 
@@ -1686,22 +1686,22 @@ All paths are under `/api/v1`. The public `GET /api/v1/openapi.json` is not a re
 
 Route-name pattern: every standard operation is `api.v1.{resource}.{index|show|store|update|destroy}`; every extra action is `api.v1.{resource}.{action}` (for example `api.v1.invoices.post`, `api.v1.tax-returns.file`). The table covers every resource and lifecycle action. The OpenAPI document describes request and response schemas.
 
-Coverage arithmetic: **25 resources × 5 standard operations = 125**, plus **18 named lifecycle actions = 143 protected routes**, plus the public spec route = **144 `/api/v1` routes**. The runtime registered 168 resource method/path pairs excluding implicit HEAD, counting PUT and PATCH separately. The spec lists 143 operations. All paths and operations match after applying the PUT-to-PATCH normalization used by the [OpenAPI parity test](../tests/Feature/Api/V1/OpenApiSpecTest.php).
+Coverage arithmetic: **25 resources × 5 standard operations = 125**, plus **18 named lifecycle actions = 143 protected routes**, plus the public spec route = **144 `/api/v1` routes**. The runtime registered 168 resource method/path pairs excluding implicit HEAD, counting PUT and PATCH separately. The spec lists 143 operations. All paths and operations match after applying the PUT-to-PATCH normalization used by the [OpenAPI parity test](../old/tests/Feature/Api/V1/OpenApiSpecTest.php).
 
 Supporting API implementation:
 
-- Shared base: [ApiController](../app/Http/Controllers/Api/V1/ApiController.php) — transaction wrapper, draft opt-out, safe exception mapping.
-- List behavior: [AppliesApiListFilters](../app/Http/Concerns/AppliesApiListFilters.php).
-- Request validation: [app/Http/Requests/Api/V1](../app/Http/Requests/Api/V1) with company-scoped `exists` rules and line-level invariants (`InvoiceLineRules`, `CreditMemoLineRules`, `ControlAccountLineRules`).
-- Response shape: [app/Http/Resources/Api/V1](../app/Http/Resources/Api/V1); money is integer cents, quantities are strings, balances/`unapplied` are server-computed.
-- Auth/scopes: [AuthenticateApiKey](../app/Http/Middleware/AuthenticateApiKey.php), [EnsureApiAbility](../app/Http/Middleware/EnsureApiAbility.php), [CompanyApiKey](../app/Models/CompanyApiKey.php), [ApiAbility](../app/Enums/ApiAbility.php), [ApiResource](../app/Enums/ApiResource.php).
+- Shared base: [ApiController](../old/app/Http/Controllers/Api/V1/ApiController.php) — transaction wrapper, draft opt-out, safe exception mapping.
+- List behavior: [AppliesApiListFilters](../old/app/Http/Concerns/AppliesApiListFilters.php).
+- Request validation: [app/Http/Requests/Api/V1](../old/app/Http/Requests/Api/V1) with company-scoped `exists` rules and line-level invariants (`InvoiceLineRules`, `CreditMemoLineRules`, `ControlAccountLineRules`).
+- Response shape: [app/Http/Resources/Api/V1](../old/app/Http/Resources/Api/V1); money is integer cents, quantities are strings, balances/`unapplied` are server-computed.
+- Auth/scopes: [AuthenticateApiKey](../old/app/Http/Middleware/AuthenticateApiKey.php), [EnsureApiAbility](../old/app/Http/Middleware/EnsureApiAbility.php), [CompanyApiKey](../old/app/Models/CompanyApiKey.php), [ApiAbility](../old/app/Enums/ApiAbility.php), [ApiResource](../old/app/Enums/ApiResource.php).
 - Lifecycle semantics and worked examples: [docs/api-v1.md](api-v1.md).
 
 ---
 
 ## 13. Coverage index C — CLI, scheduled, and background entry points
 
-**Reconciliation:** 28 command classes were found; 13 are scheduled in `routes/console.php`; 10 queued jobs exist. Every scheduled command name resolves to a command class. The 15 unscheduled command classes are operational and manual entry points. A separate `inspire` closure in [routes/console.php](../routes/console.php) prints a quote.
+**Reconciliation:** 28 command classes were found; 13 are scheduled in `routes/console.php`; 10 queued jobs exist. Every scheduled command name resolves to a command class. The 15 unscheduled command classes are operational and manual entry points. A separate `inspire` closure in [routes/console.php](../old/routes/console.php) prints a quote.
 
 - Release/upgrade: `app:upgrade`, `backup:repair-encrypted-columns`
 - Verification: `audit:verify`, `payroll:verify-calculations`, `payroll:verify-constants`, `payroll:verify-slip-templates`, `storage:check`
@@ -1727,7 +1727,7 @@ Supporting API implementation:
 
 All 314 migrations applied to a clean SQLite database and produced **158 tables**, including Laravel’s `migrations` bookkeeping table. The source contains 144 Eloquent models. Framework tables (`cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `sessions`, `password_reset_tokens`, OAuth tables) are included because they are part of the runtime data model a migration must account for.
 
-The authoritative per-company export list, dependency order, and exclusions live in [app/Services/Backup/BackupTableRegistry.php](../app/Services/Backup/BackupTableRegistry.php). Key domains and relationships are described in §7.
+The authoritative per-company export list, dependency order, and exclusions live in [app/Services/Backup/BackupTableRegistry.php](../old/app/Services/Backup/BackupTableRegistry.php). Key domains and relationships are described in §7.
 
 ### Complete table list
 
@@ -1831,27 +1831,27 @@ The authoritative per-company export list, dependency order, and exclusions live
 
 | Domain | Representative tests |
 |---|---|
-| Ledger/posting | [JournalPostingTest](../tests/Feature/Accounting/JournalPostingTest.php), [InvoicePostingTest](../tests/Feature/Accounting/InvoicePostingTest.php), [RepostTest](../tests/Feature/Accounting/RepostTest.php), [PostedDocumentDeletionGuardTest](../tests/Feature/Accounting/PostedDocumentDeletionGuardTest.php), [PaymentApplicationConcurrencyTest](../tests/Feature/Accounting/PaymentApplicationConcurrencyTest.php) |
-| AR | [EstimateConversionTest](../tests/Feature/Sales/EstimateConversionTest.php), [RecordCustomerRefundTest](../tests/Feature/Sales/RecordCustomerRefundTest.php), [ReceiptRefundTest](../tests/Feature/Sales/ReceiptRefundTest.php), [InvoicePaymentRequestTest](../tests/Feature/Sales/InvoicePaymentRequestTest.php) |
-| AP | [BillPostingTest](../tests/Feature/Accounting/BillPostingTest.php), [BillPaymentReassignRecomputesOldBillTest](../tests/Feature/Purchasing/BillPaymentReassignRecomputesOldBillTest.php), [FulfillPurchaseOrderTest](../tests/Feature/Purchasing/FulfillPurchaseOrderTest.php), [PerTaxLineOverridesTest](../tests/Feature/Purchasing/PerTaxLineOverridesTest.php) |
-| Banking | [BankReconciliationTest](../tests/Feature/Banking/BankReconciliationTest.php), [ReconciliationLockTest](../tests/Feature/Banking/ReconciliationLockTest.php), [BankStatementImportTest](../tests/Feature/Banking/BankStatementImportTest.php), [StatementCategorizationTest](../tests/Feature/Banking/StatementCategorizationTest.php) |
-| Payroll | [PayRunPostingTest](../tests/Feature/Payroll/PayRunPostingTest.php), [CalculatePayRunTest](../tests/Feature/Payroll/CalculatePayRunTest.php), [CraSlipXmlTest](../tests/Feature/Payroll/CraSlipXmlTest.php), [PayrollVerificationTest](../tests/Feature/Payroll/PayrollVerificationTest.php), [TimeOffAccrualTest](../tests/Feature/Payroll/TimeOffAccrualTest.php) |
-| Reports | [ReportRendererTest](../tests/Feature/Reporting/ReportRendererTest.php), [CashBasisIncomeStatementTest](../tests/Feature/Reporting/CashBasisIncomeStatementTest.php), [UkStatutoryAccountsTest](../tests/Feature/Reporting/UkStatutoryAccountsTest.php), [GifiFileExportTest](../tests/Feature/Reporting/GifiFileExportTest.php), [QuickZoomTest](../tests/Feature/Reporting/QuickZoomTest.php) |
-| Tenancy/authorization | [TenantIsolationTest](../tests/Feature/Security/TenantIsolationTest.php), [CrossTenantLivewireReadTest](../tests/Feature/Security/CrossTenantLivewireReadTest.php), [RouteSectionCoverageTest](../tests/Feature/Security/RouteSectionCoverageTest.php), [LivewireReplayAfterDeprovisioningTest](../tests/Feature/Security/LivewireReplayAfterDeprovisioningTest.php) |
-| API | [OpenApiSpecTest](../tests/Feature/Api/V1/OpenApiSpecTest.php), [ErrorMessageHardeningTest](../tests/Feature/Api/V1/ErrorMessageHardeningTest.php), [ResourceScopeTest](../tests/Feature/Api/V1/ResourceScopeTest.php), [EditLockTest](../tests/Feature/Api/V1/EditLockTest.php), [InvoiceLifecycleTest](../tests/Feature/Api/V1/InvoiceLifecycleTest.php) |
-| Auth/2FA/passkeys | [AuthenticationTest](../tests/Feature/Auth/AuthenticationTest.php), [TwoFactorChallengeTest](../tests/Feature/Auth/TwoFactorChallengeTest.php), [TwoFactorRememberDeviceTest](../tests/Feature/Auth/TwoFactorRememberDeviceTest.php), [LoginThrottleTest](../tests/Feature/Auth/LoginThrottleTest.php) |
-| Edit locks | [EditLocks](../tests/Feature/EditLocks) (19 files, including rollout) |
-| Backup/restore | [CompanyExportEndToEndTest](../tests/Feature/Backup/CompanyExportEndToEndTest.php), [RoundTripTest](../tests/Feature/Restore/RoundTripTest.php), [PayrollRoundTripTest](../tests/Feature/Restore/PayrollRoundTripTest.php), [ImportCompanyCommandTest](../tests/Feature/Restore/ImportCompanyCommandTest.php) |
-| Portals/Stripe | [PortalTenantIsolationTest](../tests/Feature/Portal/PortalTenantIsolationTest.php), [PortalPaymentTest](../tests/Feature/Portal/PortalPaymentTest.php), [EmployeePortalTest](../tests/Feature/Portal/EmployeePortalTest.php), [StripeConnectionBrokenTest](../tests/Feature/Portal/StripeConnectionBrokenTest.php) |
-| Inbox/classification | [Inbox](../tests/Feature/Inbox) (4 files), [Classification](../tests/Feature/Classification) (2 files), [Banking/ImportWizardSuggestionsTest](../tests/Feature/Banking/ImportWizardSuggestionsTest.php) |
-| Imports/opening balances | [Migration](../tests/Feature/Migration) (12 files), [OpeningBalances](../tests/Feature/OpeningBalances) (4 files) |
-| Assets/inventory | [DepreciationGenerationTest](../tests/Feature/Assets/DepreciationGenerationTest.php), [Inventory](../tests/Feature/Inventory) (7 files), [CcaCalculatorTest](../tests/Feature/Tax/CcaCalculatorTest.php) |
-| Non-profit/fundraising | [Fundraising](../tests/Feature/Fundraising) (6 files), [DonationReceiptTest](../tests/Feature/Charity/DonationReceiptTest.php), [Membership](../tests/Feature/Membership) (4 files) |
-| UK/CA tax | [UnitedKingdom](../tests/Feature/UnitedKingdom) (5 files), [Tax](../tests/Feature/Tax) (3 files), [Reporting/T2125StatementTest](../tests/Feature/Reporting/T2125StatementTest.php), [Reporting/T5013StatementTest](../tests/Feature/Reporting/T5013StatementTest.php) |
-| MCP | [Mcp](../tests/Feature/Mcp) (22 files) |
-| Console/ops | [Console](../tests/Feature/Console) (10 files), including [CheckLedgerIntegrityTest](../tests/Feature/Console/CheckLedgerIntegrityTest.php), [OpsAlertingTest](../tests/Feature/Console/OpsAlertingTest.php) |
-| Admin/support/settings | [Admin](../tests/Feature/Admin) (10 files), [Settings](../tests/Feature/Settings) (21 files), [Support/SupportTicketTest](../tests/Feature/Support/SupportTicketTest.php) |
-| Security hardening | [Security](../tests/Feature/Security) (27 files), including [SpreadsheetFormulaInjectionTest](../tests/Feature/Security/SpreadsheetFormulaInjectionTest.php), [TrustedHostsTest](../tests/Feature/Security/TrustedHostsTest.php), [CspReportEndpointTest](../tests/Feature/Security/CspReportEndpointTest.php) |
+| Ledger/posting | [JournalPostingTest](../old/tests/Feature/Accounting/JournalPostingTest.php), [InvoicePostingTest](../old/tests/Feature/Accounting/InvoicePostingTest.php), [RepostTest](../old/tests/Feature/Accounting/RepostTest.php), [PostedDocumentDeletionGuardTest](../old/tests/Feature/Accounting/PostedDocumentDeletionGuardTest.php), [PaymentApplicationConcurrencyTest](../old/tests/Feature/Accounting/PaymentApplicationConcurrencyTest.php) |
+| AR | [EstimateConversionTest](../old/tests/Feature/Sales/EstimateConversionTest.php), [RecordCustomerRefundTest](../old/tests/Feature/Sales/RecordCustomerRefundTest.php), [ReceiptRefundTest](../old/tests/Feature/Sales/ReceiptRefundTest.php), [InvoicePaymentRequestTest](../old/tests/Feature/Sales/InvoicePaymentRequestTest.php) |
+| AP | [BillPostingTest](../old/tests/Feature/Accounting/BillPostingTest.php), [BillPaymentReassignRecomputesOldBillTest](../old/tests/Feature/Purchasing/BillPaymentReassignRecomputesOldBillTest.php), [FulfillPurchaseOrderTest](../old/tests/Feature/Purchasing/FulfillPurchaseOrderTest.php), [PerTaxLineOverridesTest](../old/tests/Feature/Purchasing/PerTaxLineOverridesTest.php) |
+| Banking | [BankReconciliationTest](../old/tests/Feature/Banking/BankReconciliationTest.php), [ReconciliationLockTest](../old/tests/Feature/Banking/ReconciliationLockTest.php), [BankStatementImportTest](../old/tests/Feature/Banking/BankStatementImportTest.php), [StatementCategorizationTest](../old/tests/Feature/Banking/StatementCategorizationTest.php) |
+| Payroll | [PayRunPostingTest](../old/tests/Feature/Payroll/PayRunPostingTest.php), [CalculatePayRunTest](../old/tests/Feature/Payroll/CalculatePayRunTest.php), [CraSlipXmlTest](../old/tests/Feature/Payroll/CraSlipXmlTest.php), [PayrollVerificationTest](../old/tests/Feature/Payroll/PayrollVerificationTest.php), [TimeOffAccrualTest](../old/tests/Feature/Payroll/TimeOffAccrualTest.php) |
+| Reports | [ReportRendererTest](../old/tests/Feature/Reporting/ReportRendererTest.php), [CashBasisIncomeStatementTest](../old/tests/Feature/Reporting/CashBasisIncomeStatementTest.php), [UkStatutoryAccountsTest](../old/tests/Feature/Reporting/UkStatutoryAccountsTest.php), [GifiFileExportTest](../old/tests/Feature/Reporting/GifiFileExportTest.php), [QuickZoomTest](../old/tests/Feature/Reporting/QuickZoomTest.php) |
+| Tenancy/authorization | [TenantIsolationTest](../old/tests/Feature/Security/TenantIsolationTest.php), [CrossTenantLivewireReadTest](../old/tests/Feature/Security/CrossTenantLivewireReadTest.php), [RouteSectionCoverageTest](../old/tests/Feature/Security/RouteSectionCoverageTest.php), [LivewireReplayAfterDeprovisioningTest](../old/tests/Feature/Security/LivewireReplayAfterDeprovisioningTest.php) |
+| API | [OpenApiSpecTest](../old/tests/Feature/Api/V1/OpenApiSpecTest.php), [ErrorMessageHardeningTest](../old/tests/Feature/Api/V1/ErrorMessageHardeningTest.php), [ResourceScopeTest](../old/tests/Feature/Api/V1/ResourceScopeTest.php), [EditLockTest](../old/tests/Feature/Api/V1/EditLockTest.php), [InvoiceLifecycleTest](../old/tests/Feature/Api/V1/InvoiceLifecycleTest.php) |
+| Auth/2FA/passkeys | [AuthenticationTest](../old/tests/Feature/Auth/AuthenticationTest.php), [TwoFactorChallengeTest](../old/tests/Feature/Auth/TwoFactorChallengeTest.php), [TwoFactorRememberDeviceTest](../old/tests/Feature/Auth/TwoFactorRememberDeviceTest.php), [LoginThrottleTest](../old/tests/Feature/Auth/LoginThrottleTest.php) |
+| Edit locks | [EditLocks](../old/tests/Feature/EditLocks) (19 files, including rollout) |
+| Backup/restore | [CompanyExportEndToEndTest](../old/tests/Feature/Backup/CompanyExportEndToEndTest.php), [RoundTripTest](../old/tests/Feature/Restore/RoundTripTest.php), [PayrollRoundTripTest](../old/tests/Feature/Restore/PayrollRoundTripTest.php), [ImportCompanyCommandTest](../old/tests/Feature/Restore/ImportCompanyCommandTest.php) |
+| Portals/Stripe | [PortalTenantIsolationTest](../old/tests/Feature/Portal/PortalTenantIsolationTest.php), [PortalPaymentTest](../old/tests/Feature/Portal/PortalPaymentTest.php), [EmployeePortalTest](../old/tests/Feature/Portal/EmployeePortalTest.php), [StripeConnectionBrokenTest](../old/tests/Feature/Portal/StripeConnectionBrokenTest.php) |
+| Inbox/classification | [Inbox](../old/tests/Feature/Inbox) (4 files), [Classification](../old/tests/Feature/Classification) (2 files), [Banking/ImportWizardSuggestionsTest](../old/tests/Feature/Banking/ImportWizardSuggestionsTest.php) |
+| Imports/opening balances | [Migration](../old/tests/Feature/Migration) (12 files), [OpeningBalances](../old/tests/Feature/OpeningBalances) (4 files) |
+| Assets/inventory | [DepreciationGenerationTest](../old/tests/Feature/Assets/DepreciationGenerationTest.php), [Inventory](../old/tests/Feature/Inventory) (7 files), [CcaCalculatorTest](../old/tests/Feature/Tax/CcaCalculatorTest.php) |
+| Non-profit/fundraising | [Fundraising](../old/tests/Feature/Fundraising) (6 files), [DonationReceiptTest](../old/tests/Feature/Charity/DonationReceiptTest.php), [Membership](../old/tests/Feature/Membership) (4 files) |
+| UK/CA tax | [UnitedKingdom](../old/tests/Feature/UnitedKingdom) (5 files), [Tax](../old/tests/Feature/Tax) (3 files), [Reporting/T2125StatementTest](../old/tests/Feature/Reporting/T2125StatementTest.php), [Reporting/T5013StatementTest](../old/tests/Feature/Reporting/T5013StatementTest.php) |
+| MCP | [Mcp](../old/tests/Feature/Mcp) (22 files) |
+| Console/ops | [Console](../old/tests/Feature/Console) (10 files), including [CheckLedgerIntegrityTest](../old/tests/Feature/Console/CheckLedgerIntegrityTest.php), [OpsAlertingTest](../old/tests/Feature/Console/OpsAlertingTest.php) |
+| Admin/support/settings | [Admin](../old/tests/Feature/Admin) (10 files), [Settings](../old/tests/Feature/Settings) (21 files), [Support/SupportTicketTest](../old/tests/Feature/Support/SupportTicketTest.php) |
+| Security hardening | [Security](../old/tests/Feature/Security) (27 files), including [SpreadsheetFormulaInjectionTest](../old/tests/Feature/Security/SpreadsheetFormulaInjectionTest.php), [TrustedHostsTest](../old/tests/Feature/Security/TrustedHostsTest.php), [CspReportEndpointTest](../old/tests/Feature/Security/CspReportEndpointTest.php) |
 
 
 ---
@@ -1925,14 +1925,14 @@ If you only read one path per area, use these:
 
 | Concern | Start here |
 |---|---|
-| Request/tenant pipeline | [bootstrap/app.php](../bootstrap/app.php), [app/Http/Middleware/EnsureCompanyMembership.php](../app/Http/Middleware/EnsureCompanyMembership.php), [app/Scopes/CompanyScope.php](../app/Scopes/CompanyScope.php) |
-| Posting invariants | [app/Services/Posting/JournalPoster.php](../app/Services/Posting/JournalPoster.php), [app/Services/Posting/InvoicePoster.php](../app/Services/Posting/InvoicePoster.php), [app/Services/Posting/BillPoster.php](../app/Services/Posting/BillPoster.php) |
-| Shared document build | [app/Actions/Sales/SaveInvoice.php](../app/Actions/Sales/SaveInvoice.php), [app/Actions/Purchasing/SaveBill.php](../app/Actions/Purchasing/SaveBill.php), [app/Actions/Sales/SaveReceipt.php](../app/Actions/Sales/SaveReceipt.php) |
-| Authorization model | [app/Enums/CompanyRole.php](../app/Enums/CompanyRole.php), [app/Enums/Section.php](../app/Enums/Section.php), [app/Policies](../app/Policies) |
-| API contract | [routes/api.php](../routes/api.php), [resources/api/openapi.yaml](../resources/api/openapi.yaml), [docs/api-v1.md](api-v1.md) |
-| Payroll | [app/Services/Payroll/CalculatePayRun.php](../app/Services/Payroll/CalculatePayRun.php), [app/Services/Posting/PayRunPoster.php](../app/Services/Posting/PayRunPoster.php), [app/Support/Payroll](../app/Support/Payroll) |
-| Reports | [app/Support/Reporting/ReportCatalog.php](../app/Support/Reporting/ReportCatalog.php), [app/Services/Reporting](../app/Services/Reporting) |
-| Backup/restore | [app/Services/Backup/BackupTableRegistry.php](../app/Services/Backup/BackupTableRegistry.php), [app/Services/Restore/CompanyImporter.php](../app/Services/Restore/CompanyImporter.php) |
-| Operations | [routes/console.php](../routes/console.php), [app/Console/Commands](../app/Console/Commands), [app/Jobs](../app/Jobs) |
-| Schema | [database/migrations](../database/migrations), [app/Models](../app/Models) |
-| Security | [app/Http/Middleware/SecurityHeaders.php](../app/Http/Middleware/SecurityHeaders.php), [app/Services/Security/AccessRevoker.php](../app/Services/Security/AccessRevoker.php), [app/Services/Audit/AccountingAuditRecorder.php](../app/Services/Audit/AccountingAuditRecorder.php) |
+| Request/tenant pipeline | [bootstrap/app.php](../old/bootstrap/app.php), [app/Http/Middleware/EnsureCompanyMembership.php](../old/app/Http/Middleware/EnsureCompanyMembership.php), [app/Scopes/CompanyScope.php](../old/app/Scopes/CompanyScope.php) |
+| Posting invariants | [app/Services/Posting/JournalPoster.php](../old/app/Services/Posting/JournalPoster.php), [app/Services/Posting/InvoicePoster.php](../old/app/Services/Posting/InvoicePoster.php), [app/Services/Posting/BillPoster.php](../old/app/Services/Posting/BillPoster.php) |
+| Shared document build | [app/Actions/Sales/SaveInvoice.php](../old/app/Actions/Sales/SaveInvoice.php), [app/Actions/Purchasing/SaveBill.php](../old/app/Actions/Purchasing/SaveBill.php), [app/Actions/Sales/SaveReceipt.php](../old/app/Actions/Sales/SaveReceipt.php) |
+| Authorization model | [app/Enums/CompanyRole.php](../old/app/Enums/CompanyRole.php), [app/Enums/Section.php](../old/app/Enums/Section.php), [app/Policies](../old/app/Policies) |
+| API contract | [routes/api.php](../old/routes/api.php), [resources/api/openapi.yaml](../old/resources/api/openapi.yaml), [docs/api-v1.md](api-v1.md) |
+| Payroll | [app/Services/Payroll/CalculatePayRun.php](../old/app/Services/Payroll/CalculatePayRun.php), [app/Services/Posting/PayRunPoster.php](../old/app/Services/Posting/PayRunPoster.php), [app/Support/Payroll](../old/app/Support/Payroll) |
+| Reports | [app/Support/Reporting/ReportCatalog.php](../old/app/Support/Reporting/ReportCatalog.php), [app/Services/Reporting](../old/app/Services/Reporting) |
+| Backup/restore | [app/Services/Backup/BackupTableRegistry.php](../old/app/Services/Backup/BackupTableRegistry.php), [app/Services/Restore/CompanyImporter.php](../old/app/Services/Restore/CompanyImporter.php) |
+| Operations | [routes/console.php](../old/routes/console.php), [app/Console/Commands](../old/app/Console/Commands), [app/Jobs](../old/app/Jobs) |
+| Schema | [database/migrations](../old/database/migrations), [app/Models](../old/app/Models) |
+| Security | [app/Http/Middleware/SecurityHeaders.php](../old/app/Http/Middleware/SecurityHeaders.php), [app/Services/Security/AccessRevoker.php](../old/app/Services/Security/AccessRevoker.php), [app/Services/Audit/AccountingAuditRecorder.php](../old/app/Services/Audit/AccountingAuditRecorder.php) |

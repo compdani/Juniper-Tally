@@ -127,7 +127,19 @@ func (m *remapper) changeRow(t table, r row) error {
 			r[f.name] = id
 		}
 		if f.kind == "json" {
-			v, err := m.jsonField(t.name, f.name, asString(r["resource_type"]), r[f.name])
+			resourceType := asString(r["resource_type"])
+			if t.name == "ll_audit_rows" && f.name == "payload" && r["action"] == "quickbooks_migration.backup_configuration_linked" {
+				// The event belongs to the migration run, but record_id names
+				// the destination payment setting used for deduplication.
+				payload, _ := r[f.name].(map[string]any)
+				switch payload["kind"] {
+				case "term":
+					resourceType = "payment_term"
+				case "method":
+					resourceType = "payment_method"
+				}
+			}
+			v, err := m.jsonField(t.name, f.name, resourceType, r[f.name])
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", t.name, f.name, err)
 			}

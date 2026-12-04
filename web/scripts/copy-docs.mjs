@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url))
-const source = join(webRoot, '..', 'public', 'docs', 'screenshots')
+const source = join(webRoot, '..', 'old', 'public', 'docs', 'screenshots')
 const target = join(webRoot, 'public', 'docs', 'screenshots')
 const content = await readFile(join(webRoot, 'src', 'docs', 'content.ts'), 'utf8')
 const images = new Set(Array.from(

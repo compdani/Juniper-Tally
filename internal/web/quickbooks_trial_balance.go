@@ -47,6 +47,9 @@ func RegisterQuickBooksTrialBalance(r *router.Router[*core.RequestEvent], policy
 			return e.BadRequestError("Upload one CSV file of up to 5 MB.", nil)
 		}
 
+		if err := rejectQuickBooksBackupUpload(e, header); err != nil {
+			return err
+		}
 		parsed, parseErr := quickbooks.ParseTrialBalance(io.LimitReader(file, quickBooksChartMaxUpload))
 		if parseErr != nil {
 			return e.JSON(http.StatusOK, ledger.QuickBooksTrialBalanceResult{

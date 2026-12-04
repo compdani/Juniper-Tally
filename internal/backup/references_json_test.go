@@ -304,3 +304,24 @@ func TestAssetSourceRemapsItsOriginatingTable(t *testing.T) {
 		}
 	}
 }
+
+func TestQuickBooksBackupConfigurationLinkRemapsDestination(t *testing.T) {
+	m := referenceFixture()
+	const oldSetting, oldRun = "payold000000000", "runold000000000"
+	m.ids["payment_terms"] = map[string]string{oldSetting: "trmnew000000000"}
+	m.ids["data_migration_runs"] = map[string]string{oldRun: "runnew000000000"}
+	for kind, want := range map[string]string{"term": "trmnew000000000", "method": "paynew000000000"} {
+		event := row{
+			"action":        "quickbooks_migration.backup_configuration_linked",
+			"resource_type": "data_migration_run", "resource_id": oldRun,
+			"payload": map[string]any{"kind": kind, "record_id": oldSetting, "source_id": jn("7")},
+		}
+		if err := m.changeRow(table{name: "ll_audit_rows", columns: []column{{name: "payload", kind: "json"}}}, event); err != nil {
+			t.Fatal(err)
+		}
+		payload := event["payload"].(map[string]any)
+		if event["resource_id"] != "runnew000000000" || payload["record_id"] != want || payload["source_id"] != jn("7") {
+			t.Fatalf("unexpected restored %s link: %+v", kind, event)
+		}
+	}
+}

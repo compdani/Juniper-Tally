@@ -86,6 +86,9 @@ func readQuickBooksChartUpload(e *core.RequestEvent) (quickbooks.Chart, error) {
 	if header.Size > quickBooksChartMaxUpload {
 		return quickbooks.Chart{}, e.BadRequestError("Upload one CSV file of up to 5 MB.", nil)
 	}
+	if err := rejectQuickBooksBackupUpload(e, header); err != nil {
+		return quickbooks.Chart{}, err
+	}
 	chart, err := quickbooks.ParseChart(io.LimitReader(file, quickBooksChartMaxUpload))
 	if err != nil {
 		if errors.Is(err, quickbooks.ErrNoHeader) {

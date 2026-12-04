@@ -302,6 +302,8 @@ func (l *Lease) finish(workErr error) error {
 		case workErr == nil:
 		case l.queue == Outbox && errors.Is(workErr, ErrCancelled):
 			state, reason = "cancelled", "delivery cancelled before sending"
+		case l.queue == Job && errors.Is(workErr, ErrJobCanceled):
+			state, reason = "canceled", "work canceled"
 		case rec.GetInt("attempts") >= rec.GetInt("max_attempts") || errors.Is(workErr, ErrPermanent):
 			state, runState, reason = "failed", "failed", "work failed"
 		default:

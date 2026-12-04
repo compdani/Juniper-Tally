@@ -6,7 +6,7 @@ the column may be renamed, kept in JSON, replaced, or out of scope.
 """
 import re,glob,yaml
 tabs={}
-for f in sorted(glob.glob('database/migrations/*.php')):
+for f in sorted(glob.glob('old/database/migrations/*.php')):
     s=open(f).read().split('function down')[0]
     for m in re.finditer(r"Schema::(create|table)\('(\w+)'",s):
         nxt=s.find('Schema::',m.end()); body=s[m.end():nxt if nxt>0 else None]

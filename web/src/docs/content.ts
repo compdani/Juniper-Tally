@@ -1,4 +1,4 @@
-// Generated from resources/views/pages/docs by migration/build_docs.py.
+// Generated from old/resources/views/pages/docs by migration/build_docs.py.
 // PocketBase-specific guidance is maintained in that generator.
 export type DocBlock =
   | { type: 'heading'; text: string }

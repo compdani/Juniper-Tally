@@ -619,6 +619,10 @@ def validate_structure(
     return summary, entries
 
 
+# Laravel sources moved under old/ when the Go app became the main tree.
+LARAVEL_DIR = "old"
+
+
 def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[str, int]:
     counts: dict[str, int] = {}
 
@@ -631,7 +635,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     prefixes: set[str] = set()
     literals: list[tuple[str, str]] = []
     for filename in ("routes/web.php", "routes/settings.php", "routes/admin.php", "routes/docs.php"):
-        path = root / filename
+        path = root / LARAVEL_DIR / filename
         if not path.exists():
             report.error("source", f"missing route file {filename}")
             continue
@@ -658,7 +662,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["web"] = len(resolved)
 
     # API resource closure.
-    api_source = root / "routes/api.php"
+    api_source = root / LARAVEL_DIR / "routes/api.php"
     expected_api: dict[str, dict[str, Any]] = {}
     text = ""
     if api_source.exists():
@@ -714,7 +718,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["api"] = len(expected_api)
 
     # MCP transport paths.
-    mcp_source = root / "routes/ai.php"
+    mcp_source = root / LARAVEL_DIR / "routes/ai.php"
     source_transports: set[str] = set()
     if mcp_source.exists():
         source_transports = set(re.findall(r"Mcp::web\(\s*'([^']+)'", mcp_source.read_text()))
@@ -731,7 +735,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["mcp"] = len(source_transports)
 
     # Commands.
-    command_dir = root / "app/Console/Commands"
+    command_dir = root / LARAVEL_DIR / "app/Console/Commands"
     source_commands: set[str] = set()
     if command_dir.exists():
         for path in command_dir.rglob("*.php"):
@@ -750,7 +754,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["commands"] = len(source_commands)
 
     # Schedules.
-    schedule_file = root / "routes/console.php"
+    schedule_file = root / LARAVEL_DIR / "routes/console.php"
     source_schedules: set[str] = set()
     if schedule_file.exists():
         source_schedules = set(re.findall(r"Schedule::command\(\s*'([^']+)'", schedule_file.read_text()))
@@ -766,7 +770,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["schedules"] = len(source_schedules)
 
     # Queued jobs.
-    jobs_dir = root / "app/Jobs"
+    jobs_dir = root / LARAVEL_DIR / "app/Jobs"
     source_jobs: set[str] = set()
     if jobs_dir.exists():
         for path in jobs_dir.rglob("*.php"):
@@ -786,10 +790,10 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
 
     # Company feature flags assigned to functional features.
     source_flags: set[str] = set()
-    company_model = root / "app/Models/Company.php"
+    company_model = root / LARAVEL_DIR / "app/Models/Company.php"
     if company_model.exists():
         source_flags |= set(re.findall(r"features_[a-z_]+", company_model.read_text()))
-    migrations_dir = root / "database/migrations"
+    migrations_dir = root / LARAVEL_DIR / "database/migrations"
     if migrations_dir.exists():
         for path in migrations_dir.glob("*.php"):
             source_flags |= set(re.findall(r"features_[a-z_]+", path.read_text()))
@@ -807,10 +811,10 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     def classes_in(directory: Path) -> set[str]:
         return {path.stem for path in directory.glob("*.php")} if directory.exists() else set()
 
-    read_classes = classes_in(root / "app/Mcp/Tools")
-    write_classes = classes_in(root / "app/Mcp/Tools/Write")
-    resource_classes = classes_in(root / "app/Mcp/Resources")
-    prompt_classes = classes_in(root / "app/Mcp/Prompts")
+    read_classes = classes_in(root / LARAVEL_DIR / "app/Mcp/Tools")
+    write_classes = classes_in(root / LARAVEL_DIR / "app/Mcp/Tools/Write")
+    resource_classes = classes_in(root / LARAVEL_DIR / "app/Mcp/Resources")
+    prompt_classes = classes_in(root / LARAVEL_DIR / "app/Mcp/Prompts")
     manifest_tools = {
         str(entry.get("source", "")).split("\\")[-1]
         for entry in manifest.get("mcp", {}).get("tools", [])
@@ -841,7 +845,7 @@ def source_audit(manifest: dict[str, Any], root: Path, report: Report) -> dict[s
     counts["mcp_prompts"] = len(prompt_classes)
 
     def server_classes(filename: str, property_name: str) -> set[str]:
-        path = root / f"app/Mcp/Servers/{filename}"
+        path = root / LARAVEL_DIR / f"app/Mcp/Servers/{filename}"
         if not path.exists():
             return set()
         text = path.read_text()
@@ -912,7 +916,7 @@ def audit_runtime_web_routes(manifest: dict[str, Any], rows: list[dict[str, Any]
         report.error("runtime", f"unnamed Laravel redirects changed: expected {sorted(expected_redirects)}, found {sorted(redirects)}")
     declared_redirects = {}
     for filename in manifest["coverage"]["source"]["web_route_files"]:
-        source = (root / filename).read_text()
+        source = (root / LARAVEL_DIR / filename).read_text()
         for uri, target in re.findall(r"Route::redirect\(\s*'([^']+)'\s*,\s*'([^']+)'", source):
             declared_redirects["/" + uri.lstrip("/")] = "/" + target.lstrip("/")
     for uri, target in expected_redirects.items():

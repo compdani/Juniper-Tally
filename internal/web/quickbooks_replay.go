@@ -75,6 +75,9 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 			if header.Size == 0 || header.Size > quickBooksMaxStageBytes {
 				return e.BadRequestError("Each QuickBooks export must be nonempty and at most 100 MiB.", nil)
 			}
+			if err := rejectQuickBooksBackupUpload(e, header); err != nil {
+				return err
+			}
 			totalBytes += header.Size
 		}
 		if totalBytes > quickBooksReplayMaxTotalBytes {
@@ -84,6 +87,9 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 		if headers := e.Request.MultipartForm.File["account_types_file"]; len(headers) > 0 && autoCreate && format == "csv" {
 			if len(headers) != 1 || headers[0].Size > quickBooksAccountTypesMaxBytes {
 				return e.BadRequestError("Upload one account listing file of up to 10 MiB.", nil)
+			}
+			if err := rejectQuickBooksBackupUpload(e, headers[0]); err != nil {
+				return err
 			}
 			accountTypesHeader = headers[0]
 		}
@@ -182,6 +188,17 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 }
 
 func stageQuickBooksFile(app core.App, tenant *access.AuthorizedTenant, runID, step string, header *multipart.FileHeader) (*core.Record, error) {
+	rec, err := prepareQuickBooksFile(app, tenant, runID, step, header)
+	if err != nil {
+		return nil, err
+	}
+	if err := app.Save(rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+func prepareQuickBooksFile(app core.App, tenant *access.AuthorizedTenant, runID, step string, header *multipart.FileHeader) (*core.Record, error) {
 	file, err := header.Open()
 	if err != nil {
 		return nil, err
@@ -210,9 +227,6 @@ func stageQuickBooksFile(app core.App, tenant *access.AuthorizedTenant, runID, s
 	rec.Set("file", pbFile)
 	if tenant.Principal.Kind == access.ActorStaff {
 		rec.Set("uploaded_by", tenant.Principal.ActorID)
-	}
-	if err := app.Save(rec); err != nil {
-		return nil, err
 	}
 	return rec, nil
 }

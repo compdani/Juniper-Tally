@@ -114,6 +114,7 @@ type QuickBooksMigrationRun struct {
 	CurrentStep                 int                       `json:"current_step"`
 	StepKey                     string                    `json:"step_key"`
 	Steps                       []string                  `json:"steps"`
+	FencingToken                int                       `json:"fencing_token"`
 	Revision                    int64                     `json:"revision"`
 	OpenInvoicesUseOriginalDate bool                      `json:"open_invoices_use_original_date"`
 	OpenBillsUseOriginalDate    bool                      `json:"open_bills_use_original_date"`
@@ -214,6 +215,7 @@ func (s *Service) StartOrResumeQuickBooksMigration(
 			existing.Set("current_step", 1)
 			existing.Set("step_results", map[string]any{})
 			existing.Set("started_at", nowUTC)
+			existing.Set("fencing_token", existing.GetInt("fencing_token")+1)
 			existing.Set("completed_at", "")
 			existing.Set("revision", existing.GetInt("revision")+1)
 			if err := txApp.Save(existing); err != nil {
@@ -571,6 +573,9 @@ func (s *Service) FinalizeQuickBooksMigration(
 			}
 		}
 
+		if err := discardQuickBooksBackupForRun(txApp, run); err != nil {
+			return err
+		}
 		run.Set("status", string(QuickBooksStatusCompleted))
 		run.Set("completed_at", nowUTC)
 		run.Set("revision", run.GetInt("revision")+1)
@@ -671,6 +676,9 @@ func (s *Service) AbandonQuickBooksMigration(
 			}
 		}
 
+		if err := discardQuickBooksBackupForRun(txApp, run); err != nil {
+			return err
+		}
 		run.Set("status", string(QuickBooksStatusAbandoned))
 		run.Set("completed_at", nowUTC)
 		run.Set("revision", run.GetInt("revision")+1)
@@ -753,6 +761,9 @@ func rollbackFullHistoryInTx(txApp core.App, tenant *access.AuthorizedTenant, ru
 	delete(results, "general_ledger")
 	run.Set("step_results", results)
 	run.Set("revision", run.GetInt("revision")+1)
+	if err := discardQuickBooksBackupForRun(txApp, run); err != nil {
+		return 0, err
+	}
 	run.Set("fencing_token", run.GetInt("fencing_token")+1)
 	if err := txApp.Save(run); err != nil {
 		return 0, fmt.Errorf("clear general_ledger step result: %w", err)
@@ -894,6 +905,7 @@ func projectMigrationRun(run *core.Record) QuickBooksMigrationRun {
 		StepKey:                     stepKey,
 		Steps:                       steps,
 		Revision:                    int64(run.GetInt("revision")),
+		FencingToken:                run.GetInt("fencing_token"),
 		OpenInvoicesUseOriginalDate: run.GetBool("open_invoices_use_original_date"),
 		OpenBillsUseOriginalDate:    run.GetBool("open_bills_use_original_date"),
 		AutoCreateAccounts:          run.GetBool("auto_create_accounts"),

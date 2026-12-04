@@ -53,7 +53,7 @@ func TestEveryLaravelNamedRouteHasAManifestReplacement(t *testing.T) {
 	}
 	text := ""
 	for _, name := range []string{"web.php", "settings.php", "admin.php", "docs.php"} {
-		data, err := os.ReadFile(filepath.Join(root, "routes", name))
+		data, err := os.ReadFile(filepath.Join(root, "old", "routes", name))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -12,9 +12,9 @@ import (
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	apiassets "github.com/compdani/lineledger/api"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
-	apiassets "github.com/compdani/lineledger/resources/api"
 	"gopkg.in/yaml.v3"
 )
 

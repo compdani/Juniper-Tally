@@ -58,7 +58,11 @@ SPA, so its `serve` command omits `--webDir`. An empty `--webDir` also selects
 the embedded assets in a source build, where the checked-in asset is a
 placeholder.
 
-## Current routes
+## Core routes
+
+These are the entry points to check a running instance. Every app route, with
+its Laravel counterpart, is listed in the
+[parity manifest](../../migration/parity-manifest.yaml).
 
 | Route | Purpose | State |
 |---|---|---|

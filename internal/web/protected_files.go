@@ -60,7 +60,7 @@ func downloadProtectedFile(e *core.RequestEvent, policy *access.Access) error {
 		"id = {:id} && company = {:company}",
 		dbx.Params{"id": id, "company": tenant.Company.Id},
 	)
-	if err != nil || rec == nil {
+	if err != nil || rec == nil || rec.GetString("step") == ledger.QuickBooksBackupStep {
 		return e.NotFoundError("The requested file wasn't found.", nil)
 	}
 	stored := strings.TrimSpace(rec.GetString(spec.field))

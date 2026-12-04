@@ -90,8 +90,8 @@ package, which is outside the first-release gate.
 - [ ] **Cut over and retire the reference.** Enable people and integrations only
   after the first-company gates pass. Keep the source exports, QuickBooks
   reference, and previous application artifacts through acceptance. Remove
-  the Laravel runtime and its packaging only after the cutover and restore
-  are accepted. [Cutover and rollback plan](pocketbase-migration-plan.md#phase-7--launch-the-first-production-company)
+  the Laravel runtime and its packaging in [`old/`](../old/README.md) only
+  after the cutover and restore are accepted. [Cutover and rollback plan](pocketbase-migration-plan.md#phase-7--launch-the-first-production-company)
 
 Post-parity work includes passkeys, automatic US payroll tax calculations and
 filings, and recapturing the remaining Laravel-source help images for the

@@ -17,9 +17,9 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	apiassets "github.com/compdani/lineledger/api"
 	"github.com/compdani/lineledger/internal/access"
 	_ "github.com/compdani/lineledger/migrations"
-	apiassets "github.com/compdani/lineledger/resources/api"
 	"gopkg.in/yaml.v3"
 )
 

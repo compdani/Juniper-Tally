@@ -14,22 +14,23 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'web/**'
-      - 'tests/**'
+      - 'api/**'
+      - 'old/tests/**'
       - 'docs/pocketbase-migration-plan.md'
       - 'docs/laravel-php-functionality-inventory.md'
-      - 'routes/web.php'
-      - 'routes/settings.php'
-      - 'routes/admin.php'
-      - 'routes/docs.php'
-      - 'routes/api.php'
-      - 'routes/ai.php'
-      - 'routes/console.php'
-      - 'app/Mcp/**'
-      - 'app/Console/Commands/**'
-      - 'app/Jobs/**'
-      - 'app/Models/**'
-      - 'database/migrations/**'
-      - 'resources/api/openapi.yaml'
+      - 'old/routes/web.php'
+      - 'old/routes/settings.php'
+      - 'old/routes/admin.php'
+      - 'old/routes/docs.php'
+      - 'old/routes/api.php'
+      - 'old/routes/ai.php'
+      - 'old/routes/console.php'
+      - 'old/app/Mcp/**'
+      - 'old/app/Console/Commands/**'
+      - 'old/app/Jobs/**'
+      - 'old/app/Models/**'
+      - 'old/database/migrations/**'
+      - 'old/resources/api/openapi.yaml'
   pull_request:
     branches:
       - main
@@ -43,22 +44,23 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'web/**'
-      - 'tests/**'
+      - 'api/**'
+      - 'old/tests/**'
       - 'docs/pocketbase-migration-plan.md'
       - 'docs/laravel-php-functionality-inventory.md'
-      - 'routes/web.php'
-      - 'routes/settings.php'
-      - 'routes/admin.php'
-      - 'routes/docs.php'
-      - 'routes/api.php'
-      - 'routes/ai.php'
-      - 'routes/console.php'
-      - 'app/Mcp/**'
-      - 'app/Console/Commands/**'
-      - 'app/Jobs/**'
-      - 'app/Models/**'
-      - 'database/migrations/**'
-      - 'resources/api/openapi.yaml'
+      - 'old/routes/web.php'
+      - 'old/routes/settings.php'
+      - 'old/routes/admin.php'
+      - 'old/routes/docs.php'
+      - 'old/routes/api.php'
+      - 'old/routes/ai.php'
+      - 'old/routes/console.php'
+      - 'old/app/Mcp/**'
+      - 'old/app/Console/Commands/**'
+      - 'old/app/Jobs/**'
+      - 'old/app/Models/**'
+      - 'old/database/migrations/**'
+      - 'old/resources/api/openapi.yaml'
   workflow_dispatch:
     inputs:
       release_mode:
@@ -111,7 +113,7 @@ jobs:
           case "${{ matrix.shard }}" in
             ledger)
               packages="./internal/ledger"
-              unformatted=$(gofmt -l cmd internal migrations)
+              unformatted=$(gofmt -l api cmd internal migrations)
               if [ -n "$unformatted" ]; then
                 printf '%s\n' "$unformatted"
                 exit 1
