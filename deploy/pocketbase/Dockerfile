@@ -20,7 +20,32 @@ ARG NODE_VERSION=24.22.1
 ARG ALPINE_VERSION=3.23
 
 ############################################################
-# Stage 1: Go backend
+# Stage 1: Vue assets
+############################################################
+FROM node:${NODE_VERSION}-bookworm-slim AS web-build
+
+WORKDIR /src/web
+
+# Fail the build if the image and the checked-in Node pin disagree.
+COPY web/.nvmrc ./
+RUN test "$(node --version)" = "v$(cat .nvmrc)"
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY web/tsconfig.json web/vite.config.ts web/index.html ./
+COPY web/public ./public
+COPY web/src ./src
+# The frontend's prebuild step copies the help screenshots from the repo.
+COPY web/scripts/copy-docs.mjs ./scripts/copy-docs.mjs
+COPY public/docs/screenshots /src/public/docs/screenshots
+ARG SOURCE_URL=https://github.com/compdani/lineledger
+# Vue type checking can exceed Node's default heap in container builders.
+RUN NODE_OPTIONS=--max-old-space-size=2048 \
+    VITE_JUNIPER_TALLY_SOURCE_URL="${SOURCE_URL}" npm run build
+
+############################################################
+# Stage 2: Go backend
 ############################################################
 FROM golang:${GO_VERSION}-alpine AS go-build
 
@@ -54,29 +79,6 @@ RUN GOOS="${TARGETOS:-linux}" \
       -ldflags "-s -w -X main.buildVersion=${VERSION}" \
       -o /out/juniper-tally \
       ./cmd/lineledger
-
-############################################################
-# Stage 2: Vue assets
-############################################################
-FROM node:${NODE_VERSION}-bookworm-slim AS web-build
-
-WORKDIR /src/web
-
-# Fail the build if the image and the checked-in Node pin disagree.
-COPY web/.nvmrc ./
-RUN test "$(node --version)" = "v$(cat .nvmrc)"
-
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
-COPY web/tsconfig.json web/vite.config.ts web/index.html ./
-COPY web/public ./public
-COPY web/src ./src
-# The frontend's prebuild step copies the help screenshots from the repo.
-COPY web/scripts/copy-docs.mjs ./scripts/copy-docs.mjs
-COPY public/docs/screenshots /src/public/docs/screenshots
-ARG SOURCE_URL=https://github.com/compdani/lineledger
-RUN VITE_JUNIPER_TALLY_SOURCE_URL="${SOURCE_URL}" npm run build
 
 ############################################################
 # Stage 3: minimal non-root runtime
