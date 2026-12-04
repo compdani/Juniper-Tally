@@ -453,11 +453,34 @@ describe('InventoryView', () => {
     expect(wrapper.find('[data-testid="category-form"]').exists()).toBe(false)
   })
 
+  it('updates stock and adjustment searches as the user types', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('[aria-label="Search by name or SKU"]').setValue('Widget')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(fake.api.listItems).toHaveBeenLastCalledWith('acme', { page: 1, q: 'Widget', low: false })
+      await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="Search by number or notes"]').setValue('Recount')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(fake.listStockAdjustments).toHaveBeenLastCalledWith('acme', { page: 1, q: 'Recount' })
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('creates a draft adjustment with dynamic lines and only asks for cost on increases', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
     await wrapper.get('[data-testid="tab-adjustments"]').trigger('click')
+    await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
+    expect(wrapper.find('[data-testid="adjustment-form"]').exists()).toBe(true)
+    await wrapper.get(`dialog[aria-label="${en.inventoryAdjustmentFormHeading}"]`).trigger('cancel')
+    expect(wrapper.find('[data-testid="adjustment-form"]').exists()).toBe(false)
     await wrapper.get('[data-testid="new-adjustment"]').trigger('click')
     await flushPromises()
 
@@ -556,6 +579,10 @@ describe('InventoryView', () => {
     expect(wrapper.find('[data-testid="post-adjustment-6"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="void-adjustment-5"]').exists()).toBe(false)
 
+    await wrapper.get('[data-testid="post-adjustment-5"]').trigger('click')
+    expect(wrapper.find('[data-testid="post-offset-account"]').exists()).toBe(true)
+    await wrapper.get(`dialog[aria-label="${en.inventoryConfirmPost}"]`).trigger('cancel')
+    expect(wrapper.find('[data-testid="post-offset-account"]').exists()).toBe(false)
     await wrapper.get('[data-testid="post-adjustment-5"]').trigger('click')
     await wrapper.get('[data-testid="post-offset-account"]').setValue('60')
     await wrapper.get('[data-testid="post-form"]').trigger('submit')

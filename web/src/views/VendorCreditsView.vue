@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { tabToAddLine } from '@/documents/lineEditor'
+import PurchaseTotals from '@/documents/PurchaseTotals.vue'
+import { useLiveSearch } from '@/documents/liveSearch'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
@@ -137,6 +140,10 @@ async function loadCreditList(): Promise<void> {
   credits.value = response.items
   listMeta.value = response.meta ?? null
 }
+
+const searchOnInput = useLiveSearch(() => {
+  if (mode.value === 'list') applyCreditFilters()
+})
 
 function applyCreditFilters(): void {
   void changeCreditPage(1)
@@ -548,28 +555,28 @@ onMounted(() => {
       </div>
 
       <div class="ui-card mt-6">
-        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2">
+        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
           <caption class="sr-only">{{ t('documentLinesHeading') }}</caption>
-          <thead class="hidden bg-muted xl:table-header-group">
+          <thead class="hidden bg-muted lg:table-header-group">
             <tr>
-              <th class="w-[12%]" scope="col">Item</th>
+              <th class="w-[11%]" scope="col">Item</th>
               <th scope="col">{{ t('documentLineDescription') }}</th>
-              <th class="w-[14%]" scope="col">{{ t('documentLineAccount') }}</th>
-              <th class="w-14 text-right" scope="col">{{ t('documentLineQuantity') }}</th>
-              <th class="w-18 text-right" scope="col">{{ t('documentLineUnitPrice') }}</th>
-              <th class="w-14 text-right" scope="col">Disc %</th>
+              <th class="w-[12%]" scope="col">{{ t('documentLineAccount') }}</th>
+              <th class="w-14 whitespace-nowrap text-right" scope="col">Qty</th>
+              <th class="w-24 whitespace-nowrap text-right" scope="col">Unit cost</th>
+              <th class="w-14 whitespace-nowrap text-right" scope="col">Disc %</th>
               <th class="w-[12%]" scope="col">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes')" class="w-[8%]" scope="col">{{ t('documentLineClass') }}</th>
-              <th v-if="companyFeatures.enabled('features_locations')" class="w-[8%]" scope="col">{{ t('documentLineLocation') }}</th>
-              <th class="w-18 text-right" scope="col">{{ t('documentTotal') }}</th>
-              <th class="w-11" scope="col"><span class="sr-only">Actions</span></th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-[7.5%]" scope="col">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-[7.5%]" scope="col">{{ t('documentLineLocation') }}</th>
+              <th class="w-22 whitespace-nowrap text-right" scope="col">{{ t('documentTotal') }}</th>
+              <th class="w-10" scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             <template v-for="(line, index) in formLines" :key="line.key">
-              <tr class="block border-b border-border p-2 align-top xl:table-row xl:border-0 xl:p-0" data-testid="vendor-credit-line">
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">Item</span>
+              <tr data-line-editor-row class="block border-b border-border p-2 align-top lg:table-row lg:border-0 lg:p-0" data-testid="vendor-credit-line">
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">Item</span>
                   <UiItemCombo
                       v-model="line.item_id"
                       data-testid="vendor-credit-line-item"
@@ -580,8 +587,8 @@ onMounted(() => {
                       :options="items.map((option) => ({ value: option.id, label: option.name }))"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineDescription') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineDescription') }}</span>
                   <input
                       v-model="line.description"
                       data-testid="vendor-credit-line-description"
@@ -591,8 +598,8 @@ onMounted(() => {
                       :placeholder="t('documentLineDescription')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineAccount') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineAccount') }}</span>
                   <UiAccountCombo
                       v-model="line.account_id"
                       data-testid="vendor-credit-line-account"
@@ -603,8 +610,8 @@ onMounted(() => {
                       :options="selectableAccounts.map((option) => ({ value: option.id, label: `${option.code} · ${option.name}` }))"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineQuantity') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineQuantity') }}</span>
                   <input
                       v-model="line.quantity"
                       data-testid="vendor-credit-line-quantity"
@@ -614,8 +621,8 @@ onMounted(() => {
                       :aria-label="t('documentLineQuantity')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineUnitPrice') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineUnitPrice') }}</span>
                   <input
                       v-model="line.unit_price"
                       data-testid="vendor-credit-line-unit-price"
@@ -625,12 +632,12 @@ onMounted(() => {
                       :aria-label="t('documentLineUnitPrice')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">Disc %</span>
-                  <input v-model="line.discount_pct" class="ui-field px-2 py-2 text-right font-mono text-sm" type="text" inputmode="decimal" :aria-label="t('documentLineDiscountPct')" :placeholder="t('documentLineDiscountPct')" data-testid="vendor-credit-line-discount-pct" />
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">Disc %</span>
+                  <input v-model="line.discount_pct" class="ui-field px-2 py-2 text-right font-mono text-sm" type="text" inputmode="decimal" :aria-label="t('documentLineDiscountPct')" placeholder="0" data-testid="vendor-credit-line-discount-pct" />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineTax') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineTax') }}</span>
                   <div class="space-y-1">
                     <UiTaxCombo
                         v-model="line.tax_code_id"
@@ -650,25 +657,25 @@ onMounted(() => {
                       />
                   </div>
                 </td>
-                <td v-if="companyFeatures.enabled('features_classes')" class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineClass') }}</span>
+                <td v-if="companyFeatures.enabled('features_classes')" class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineClass') }}</span>
                   <select v-model.number="line.class_id" class="ui-field px-2 py-2 text-sm" :aria-label="t('documentLineClass')" data-testid="vendor-credit-line-class">
                       <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
                       <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
                 </td>
-                <td v-if="companyFeatures.enabled('features_locations')" class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineLocation') }}</span>
+                <td v-if="companyFeatures.enabled('features_locations')" class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineLocation') }}</span>
                   <select v-model.number="line.location_id" class="ui-field px-2 py-2 text-sm" :aria-label="t('documentLineLocation')" data-testid="vendor-credit-line-location">
                       <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
                       <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
                     </select>
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentTotal') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentTotal') }}</span>
                   <span class="block text-right font-mono tabular-nums whitespace-nowrap">{{ formatCents(purchaseLineAmounts(line, taxCodes).total) }}</span>
                 </td>
-                <td class="block xl:table-cell">
+                <td class="block lg:table-cell">
                   <button
                     type="button"
                     class="ui-button ui-button-ghost ui-button-icon"
@@ -679,8 +686,8 @@ onMounted(() => {
                   ><UiIcon name="trash" /></button>
                 </td>
               </tr>
-              <tr class="block xl:table-row">
-                <td :colspan="9 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))" class="block xl:table-cell">
+              <tr class="block lg:table-row">
+                <td :colspan="9 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))" class="block lg:table-cell">
                   <label class="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {{ t('documentLineServiceDate') }}
                     <input v-model="line.service_date" class="rounded-lg border border-input bg-card text-foreground" type="date" data-testid="vendor-credit-line-service-date" />
@@ -689,6 +696,11 @@ onMounted(() => {
               </tr>
             </template>
           </tbody>
+          <PurchaseTotals
+            :columns-before-total="7 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))"
+            v-bind="formTotals"
+            test-id-prefix="vendor-credit"
+          />
         </table>
       </div>
 
@@ -700,21 +712,6 @@ onMounted(() => {
       >
         <UiIcon name="plus" /> {{ t('documentAddLine') }}
       </button>
-
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm">
-        <span>
-          {{ t('documentSubtotal') }}:
-          <span class="font-mono tabular-nums" data-testid="vendor-credit-subtotal">{{ formatCents(formTotals.subtotal) }}</span>
-        </span>
-        <span>
-          {{ t('documentTax') }}:
-          <span class="font-mono tabular-nums" data-testid="vendor-credit-tax">{{ formatCents(formTotals.tax) }}</span>
-        </span>
-        <span>
-          {{ t('documentTotal') }}:
-          <span class="font-mono tabular-nums font-semibold" data-testid="vendor-credit-total">{{ formatCents(formTotals.total) }}</span>
-        </span>
-      </div>
 
       <div class="mt-5 flex flex-wrap gap-2">
         <button
@@ -829,7 +826,7 @@ onMounted(() => {
     </div>
 
     <form v-if="mode === 'list'" class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyCreditFilters">
-      <input v-model="search" type="search" data-testid="vendor-credit-search" :placeholder="t('vendorCreditsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+      <input v-model="search" type="search" data-testid="vendor-credit-search" @input="searchOnInput" :placeholder="t('vendorCreditsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
       <select v-model="statusFilter" data-testid="vendor-credit-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyCreditFilters">
         <option value="">{{ t('vendorCreditsAllStatuses') }}</option>
         <option value="draft">{{ t('vendorCreditsStatusDraft') }}</option>
@@ -872,7 +869,7 @@ onMounted(() => {
             <td class="px-4 py-2 font-mono">
               <RouterLink
                 :to="{ name: 'vendor-credits-show', params: { company: slug, id: String(credit.id) } }"
-                class="underline"
+                class="whitespace-nowrap underline"
               >{{ credit.vendor_credit_no }}</RouterLink>
             </td>
             <td class="px-4 py-2">{{ contactName(credit.contact_id) }}</td>

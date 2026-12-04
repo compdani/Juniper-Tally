@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tabToAddLine } from '@/documents/lineEditor'
+import { useLiveSearch } from '@/documents/liveSearch'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
@@ -734,6 +736,10 @@ function expenseQuery(): Record<string, string> {
   }
 }
 
+const searchOnInput = useLiveSearch(() => {
+  if (mode.value === 'list') applyFilters()
+})
+
 function applyFilters(): void {
   applied.value = {
     search: search.value.trim(),
@@ -1033,7 +1039,7 @@ onBeforeUnmount(() => {
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('expensesLoading') }}</p>
 
     <form
-      v-if="mode === 'list' && !loading"
+      v-if="mode === 'list'"
       class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
       data-testid="expense-filters"
       @submit.prevent="applyFilters"
@@ -1042,7 +1048,7 @@ onBeforeUnmount(() => {
         <span class="sr-only">{{ t('expensesSearch') }}</span>
         <input
           v-model="search"
-          data-testid="expense-search"
+          data-testid="expense-search" @input="searchOnInput"
           class="ui-field px-3 py-2"
           type="search"
           :placeholder="t('expensesSearch')"
@@ -1059,7 +1065,7 @@ onBeforeUnmount(() => {
       </label>
       <label class="block min-w-0 max-w-full text-sm">
         <span class="sr-only">{{ t('expensesPaymentMethod') }}</span>
-        <select v-model="methodFilter" data-testid="expense-method-filter" class="ui-field max-w-full sm:w-auto">
+        <select v-model="methodFilter" data-testid="expense-method-filter" @change="applyFilters" class="ui-field max-w-full sm:w-auto">
           <option value="">{{ t('expensesAllMethods') }}</option>
           <option v-for="method in options.payment_methods" :key="method.id" :value="String(method.id)">
             {{ namedLabel(method.id, options.payment_methods) }}
@@ -1140,7 +1146,7 @@ onBeforeUnmount(() => {
             <tr v-for="expense in items" :key="expense.id" data-testid="expense-row">
               <td class="px-4 py-2 whitespace-nowrap">{{ expense.expense_date }}</td>
               <td class="px-4 py-2 font-mono">
-                <RouterLink :to="`/${slug}/expenses/${expense.id}`" class="underline">{{ expense.reference || t('expensesNoMethod') }}</RouterLink>
+                <RouterLink :to="`/${slug}/expenses/${expense.id}`" class="whitespace-nowrap underline">{{ expense.reference || t('expensesNoMethod') }}</RouterLink>
               </td>
               <td class="px-4 py-2">{{ expense.payee_name }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ accountLabel(expense.payment_account_id, options.payment_accounts) }}</td>
@@ -1288,20 +1294,21 @@ onBeforeUnmount(() => {
       </label>
 
       <div class="ui-card">
-        <table class="ui-table">
+        <table class="ui-table table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
-              <th class="px-2 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
+              <th class="w-[18%] px-2 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineDescription') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('expensesAmount') }}</th>
-              <th class="px-2 py-2 text-left font-medium">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
-              <th class="px-2 py-2 text-right font-medium">{{ t('documentTotal') }}</th>
-              <th class="px-2 py-2"></th>
+              <th class="w-28 px-2 py-2 text-right font-medium">{{ t('expensesAmount') }}</th>
+              <th class="w-[15%] px-2 py-2 text-left font-medium">{{ t('documentLineTax') }}</th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-[8%] px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-[8%] px-2 py-2 text-left font-medium">{{ t('documentLineLocation') }}</th>
+              <th class="w-24 px-2 py-2 text-right font-medium">{{ t('documentTotal') }}</th>
+              <th class="w-10 px-2 py-2"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0" v-for="(line, index) in lines" :key="line.key" data-testid="expense-line">
+            <tr data-line-editor-row class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0" v-for="(line, index) in lines" :key="line.key" data-testid="expense-line">
               <td class="block lg:table-cell px-2 py-2 align-top">
                 <UiAccountCombo
                   :model-value="line.accountId"
@@ -1317,7 +1324,7 @@ onBeforeUnmount(() => {
                 <input v-model="line.description" data-testid="line-description" :aria-label="t('documentLineDescription')" :placeholder="t('documentLineDescription')" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2" type="text" />
               </td>
               <td class="block lg:table-cell px-2 py-2 align-top">
-                <input v-model="line.amount" data-testid="line-amount" :aria-label="t('expensesColAmount')" placeholder="0.00" class="w-full lg:w-24 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
+                <input v-model="line.amount" data-testid="line-amount" :aria-label="t('expensesColAmount')" placeholder="0.00" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
               </td>
               <td class="block lg:table-cell px-2 py-2 align-top">
                 <UiTaxCombo
@@ -1360,37 +1367,37 @@ onBeforeUnmount(() => {
                 />
                 <span class="mt-1 block text-xs text-muted-foreground">{{ t('expensesTaxOverrideHint') }}</span>
               </td>
-              <td class="block lg:table-cell px-2 py-2 text-right align-top font-mono" data-testid="line-total">
-                {{ money(previews[index]?.totalCents) }}
-              </td>
-                            <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-2 py-2 align-top">
-                <div class="grid gap-1">
-                  <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
+              <td v-if="companyFeatures.enabled('features_classes')" class="block px-2 py-2 align-top lg:table-cell">
+                  <select v-model.number="line.classId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
-                  <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
+              </td>
+              <td v-if="companyFeatures.enabled('features_locations')" class="block px-2 py-2 align-top lg:table-cell">
+                  <select v-model.number="line.locationId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
-                </div>
               </td>
-<td class="block lg:table-cell px-2 py-2 text-right align-top">
-                <button type="button" class="text-sm underline-offset-2 hover:underline" data-testid="remove-line" :disabled="lines.length <= 1" @click="removeLine(line.key)">
-                  {{ t('expensesRemoveLine') }}
+              <td class="block lg:table-cell px-2 py-2 text-right align-top font-mono whitespace-nowrap" data-testid="line-total">
+                {{ money(previews[index]?.totalCents) }}
+              </td>
+              <td class="block lg:table-cell px-2 py-2 text-right align-top">
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon" :aria-label="t('expensesRemoveLine')" data-testid="remove-line" :disabled="lines.length <= 1" @click="removeLine(line.key)">
+                  <UiIcon name="trash" />
                 </button>
               </td>
             </tr>
           </tbody>
           <tfoot class="bg-muted">
             <tr v-for="row in formTaxRows" :key="row.id" data-testid="expense-tax-row">
-              <td colspan="4" class="px-2 py-2 text-right font-medium">{{ row.label }}</td>
-              <td class="block lg:table-cell px-2 py-2 text-right font-mono whitespace-nowrap">{{ money(row.taxCents) }}</td>
+              <td :colspan="4 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))" class="px-2 py-2 text-right font-medium">{{ row.label }}</td>
+              <td class="px-2 py-2 text-right font-mono whitespace-nowrap">{{ money(row.taxCents) }}</td>
               <td></td>
             </tr>
             <tr>
-              <td colspan="4" class="px-2 py-2 text-right font-semibold">{{ t('documentTotal') }}</td>
-              <td class="block lg:table-cell px-2 py-2 text-right font-mono font-semibold whitespace-nowrap" data-testid="expense-total">{{ money(formTotal) }}</td>
+              <td :colspan="4 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))" class="px-2 py-2 text-right font-semibold">{{ t('documentTotal') }}</td>
+              <td class="px-2 py-2 text-right font-mono font-semibold whitespace-nowrap" data-testid="expense-total">{{ money(formTotal) }}</td>
               <td></td>
             </tr>
           </tfoot>

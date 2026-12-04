@@ -108,6 +108,50 @@ describe('BillPaymentsView', () => {
     expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[3]?.text())).toEqual(['Bill', 'Reimbursement'])
   })
 
+  it.each([true, false])('shows only stored applications for an $888.88 payment (applied=%s)', async (applied) => {
+    const fake = makeFake([payment({
+      amount_cents: 88888,
+      applications: applied ? [{ bill_id: 7, bill_no: 'BILL-/2', amount_cents: 88888 }] : [],
+    })])
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/21')
+    expect(wrapper.get('[data-testid="bill-payment-detail"]').text()).toContain('888.88')
+    const rows = wrapper.findAll('[data-testid="payment-application-row"]')
+    expect(rows).toHaveLength(applied ? 1 : 0)
+    if (applied) {
+      expect(rows[0]!.get('a').attributes('href')).toBe('/acme/purchases/bills/7')
+      expect(rows[0]!.findAll('td').map((cell) => cell.text())).toEqual(['BILL-/2', '888.88'])
+    }
+  })
+
+  it('reopens a fully paid bill in the payment edit table with its saved amount', async () => {
+    const fake = makeFake([payment({
+      amount_cents: 88888,
+      applications: [{ bill_id: 99, bill_no: 'BILL-/2', due_date: '2026-05-09', amount_cents: 88888 }],
+    })])
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/21/edit')
+    const field = wrapper.get<HTMLInputElement>('[data-testid="bill-payment-apply-99"]')
+    expect(field.element.value).toBe('888.88')
+    expect(field.element.closest('tr')?.textContent).toContain('BILL-/2')
+    expect(field.element.closest('tr')?.textContent).toContain('888.88')
+  })
+
+  it('voids the viewed payment through the actions menu', async () => {
+    const fake = makeFake([payment({ record_id: undefined })])
+    const { wrapper, router } = await mountView(fake, '/acme/purchases/bill-payments/21')
+    await wrapper.get('[data-testid="payment-actions-menu"] > button').trigger('click')
+    await wrapper.get('[data-testid="void-bill-payment"]').trigger('click')
+    expect(wrapper.find('[data-testid="confirm-payment-void"]').exists()).toBe(true)
+    expect(fake.api.runBillPaymentAction).not.toHaveBeenCalled()
+    await wrapper.get('dialog[aria-label="Void payment"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="confirm-payment-void"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="payment-actions-menu"] > button').trigger('click')
+    await wrapper.get('[data-testid="void-bill-payment"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-payment-void"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.runBillPaymentAction).toHaveBeenCalledWith('acme', 21, 'void', undefined)
+    expect(router.currentRoute.value.name).toBe('purchases-bill-payments')
+  })
+
   it('shows the vendor available-credit panel and the AP statement link', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')

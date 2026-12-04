@@ -265,6 +265,17 @@ describe('PurchaseOrdersView', () => {
     expect(row).toContain('1,000.00')
   })
 
+  it('shows related bills with their draft status and own total', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getPurchaseOrder).mockResolvedValueOnce({
+      ...order, bills: [{ id: 30, bill_no: 'BILL-/2', bill_date: '2026-08-10', total_cents: 12345, status: 'draft' }],
+    })
+    const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/7')
+    const row = wrapper.get('[data-testid="linked-bill-row"]')
+    expect(row.get('a').attributes('href')).toBe('/acme/purchases/bills/30')
+    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['BILL-/2', '2026-08-10', '123.45', 'Draft'])
+  })
+
   it('shows the received, billed, and backordered quantities and creates a draft bill', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountPurchase(fake, '/acme/purchase-orders/7')
@@ -275,6 +286,25 @@ describe('PurchaseOrdersView', () => {
     expect(fake.receivePurchaseOrder).toHaveBeenCalledWith('acme', 7, [{ line_id: 11, quantity: '6' }])
     expect(router.currentRoute.value.name).toBe('purchases-bills')
   })
+})
+
+it.each([
+  ['purchase-order', '/acme/purchase-orders', mountPurchase, 'listPurchaseOrders'],
+  ['vendor-credit', '/acme/vendor-credits', mountCredit, 'listVendorCredits'],
+] as const)('updates %s search as the user types', async (prefix, path, mountPage, list) => {
+  const fake = makeFake()
+  const { wrapper } = await mountPage(fake, path)
+  vi.useFakeTimers()
+  try {
+    await wrapper.get(`[data-testid="${prefix}-search"]`).setValue('Paper')
+    await vi.advanceTimersByTimeAsync(300)
+    const args = fake[list].mock.lastCall as unknown[] | undefined
+    expect(args?.[0]).toBe('acme')
+    expect(args?.at(-1)).toMatchObject({ q: 'Paper', page: 1 })
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
 })
 
 it('keeps a purchase-order search when moving to the next page', async () => {
@@ -314,6 +344,53 @@ describe('PurchaseOrdersView vendor and account defaults', () => {
       expect(options).toContain('Acme Supply')
       expect(options).not.toContain('Archived Supply')
     }
+  })
+
+  it.each([
+    ['purchase-order', '/acme/purchase-orders/create', mountPurchase],
+    ['vendor-credit', '/acme/vendor-credits/create', mountCredit],
+  ] as const)('tabs from the last dimension to the next %s line', async (prefix, path, mountPage) => {
+    const { wrapper } = await mountPage(makeFake(), path)
+    document.body.append(wrapper.element)
+    await wrapper.get(`[data-testid="${prefix}-line-location"]`).trigger('keydown', { key: 'Tab' })
+    const options = wrapper.findAll(`[data-testid="${prefix}-line-item"]`)
+    expect(options).toHaveLength(2)
+    expect(document.activeElement).toBe(options[1]!.element)
+    wrapper.unmount()
+  })
+
+  it('creates a typed vendor from the purchase-order picker', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/create')
+    const vendor = wrapper.get('[data-testid="purchase-order-vendor"]')
+    await chooseCombo(vendor, 4)
+    await vendor.setValue('Fresh Supply')
+    await vendor.trigger('keydown', { key: 'Enter' })
+    await chooseCombo(wrapper.get('[data-testid="purchase-order-line-account"]'), 5)
+    await wrapper.get('[data-testid="purchase-order-line-description"]').setValue('Paper')
+    await wrapper.get('[data-testid="purchase-order-line-unit-price"]').setValue('10')
+    await wrapper.get('[data-testid="purchase-order-form"]').trigger('submit')
+    await flushPromises()
+    const call = vi.mocked(fake.api.createPurchaseOrder).mock.calls[0]
+    expect(call?.[0]).toBe('acme')
+    expect(call?.[1]).toMatchObject({ contact_id: 0, new_contact_name: 'Fresh Supply' })
+  })
+
+  it('creates a typed vendor from the vendor-credit picker', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountCredit(fake, '/acme/vendor-credits/create')
+    const vendor = wrapper.get('[data-testid="vendor-credit-vendor"]')
+    await chooseCombo(vendor, 4)
+    await vendor.setValue('Fresh Supply')
+    await vendor.trigger('keydown', { key: 'Enter' })
+    await chooseCombo(wrapper.get('[data-testid="vendor-credit-line-account"]'), 5)
+    await wrapper.get('[data-testid="vendor-credit-line-description"]').setValue('Paper')
+    await wrapper.get('[data-testid="vendor-credit-line-unit-price"]').setValue('10')
+    await wrapper.get('[data-testid="vendor-credit-form"]').trigger('submit')
+    await flushPromises()
+    const call = vi.mocked(fake.api.createVendorCredit).mock.calls[0]
+    expect(call?.[0]).toBe('acme')
+    expect(call?.[1]).toMatchObject({ contact_id: 0, new_contact_name: 'Fresh Supply' })
   })
 
   it('applies vendor terms and default purchase tax to blank lines', async () => {

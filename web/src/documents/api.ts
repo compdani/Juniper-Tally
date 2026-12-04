@@ -610,6 +610,7 @@ export interface BillWritePayload {
 }
 
 export interface BillResult extends BillSummary {
+  applied_payments?: { payment_id: number; payment_no: string; payment_date: string; amount_cents: number }[]
   contact_id: number
   terms_id?: number
   journal_entry_id?: number
@@ -791,6 +792,7 @@ export interface PurchaseOrderLineResult {
 }
 
 export interface PurchaseOrderResult {
+  bills?: { id: number; bill_no: string; bill_date: string; total_cents: number; status: string }[]
   id: number
   record_id?: string
   contact_id: number

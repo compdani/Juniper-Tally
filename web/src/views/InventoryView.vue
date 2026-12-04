@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLiveSearch } from '@/documents/liveSearch'
 import { formAccountOptions, formReferenceOptions } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -253,6 +254,13 @@ const costingLabel = computed(() => {
 })
 
 const reconciled = computed(() => valuation.value?.difference_cents === 0)
+
+const searchItems = useLiveSearch(() => {
+  if (tab.value === 'items') void perform(() => refreshTrackedItems(1))
+})
+const searchAdjustments = useLiveSearch(() => {
+  if (tab.value === 'adjustments') void perform(() => refreshAdjustments(1))
+})
 
 async function refreshItems(): Promise<void> {
   items.value = await api.listAllItems(slug.value)
@@ -1159,7 +1167,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
 
 
       <form v-if="!catalogOnly" class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshTrackedItems(1))">
-        <input v-model="itemSearch" type="search" :aria-label="t('inventoryItemSearch')" :placeholder="t('inventoryItemSearch')" class="ui-field max-w-sm">
+        <input v-model="itemSearch" type="search" @input="searchItems" :aria-label="t('inventoryItemSearch')" :placeholder="t('inventoryItemSearch')" class="ui-field max-w-sm">
         <button class="ui-button ui-button-outline" :disabled="busy"><UiIcon name="magnifying-glass" /> {{ t('inventorySearch') }}</button>
         <label class="flex items-center gap-2">
           <input v-model="lowStockOnly" type="checkbox" :disabled="busy" @change="perform(() => refreshTrackedItems(1))">
@@ -1522,7 +1530,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
       </UiModal>
 
       <form class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="perform(() => refreshAdjustments(1))">
-        <input v-model="adjustmentSearch" type="search" :aria-label="t('inventoryAdjustmentSearch')" :placeholder="t('inventoryAdjustmentSearch')" class="ui-field max-w-sm">
+        <input v-model="adjustmentSearch" type="search" @input="searchAdjustments" :aria-label="t('inventoryAdjustmentSearch')" :placeholder="t('inventoryAdjustmentSearch')" class="ui-field max-w-sm">
         <button class="ui-button ui-button-outline" :disabled="busy"><UiIcon name="magnifying-glass" /> {{ t('inventorySearch') }}</button>
       </form>
 

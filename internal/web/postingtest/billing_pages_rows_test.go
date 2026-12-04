@@ -684,17 +684,49 @@ func TestWebBillPaymentsShowRow(t *testing.T) {
 	method := p.saveRecord("payment_methods", map[string]any{
 		"public_id": 7200, "company": p.company.Id, "name": "Cheque", "is_cheque": true, "is_active": true,
 	})
-	bill := p.createBill(t, p.vendorA.GetInt64("public_id"), "BP-SHOW", "2026-05-01", 7000, true)
+	bill := p.createBill(t, p.vendorA.GetInt64("public_id"), "BILL-/2", "2026-05-01", 88888, true)
 	_, data := p.do(t, http.MethodPost, p.base+"/bill-payments", fmt.Sprintf(`{
 		"contact_id": %d, "payment_type": "vendor", "payment_date": "2026-05-10",
-		"paid_from_account_id": 7001, "payment_method_id": %d, "reference": "CHQ-77", "amount_cents": 7000, "post": true,
-		"applications": [{"bill_id": %d, "amount_cents": 7000}]
+		"paid_from_account_id": 7001, "payment_method_id": %d, "reference": "CHQ-77", "amount_cents": 88888, "post": true,
+		"applications": [{"bill_id": %d, "amount_cents": 88888}]
 	}`, p.vendorA.GetInt64("public_id"), method.GetInt64("public_id"), bill.ID), p.ownerTok, http.StatusOK)
 	payment := decodeJSON[ledger.BillPaymentResult](t, data)
 	_, data = p.do(t, http.MethodGet, fmt.Sprintf("%s/bill-payments/%d", p.base, payment.ID), "", p.ownerTok, http.StatusOK)
-	if !strings.Contains(string(data), `"applications"`) || !strings.Contains(string(data), `"Paper Co"`) ||
-		!strings.Contains(string(data), `"amount_cents":7000`) {
-		t.Fatalf("detail = %s", data)
+	type application struct {
+		BillID      int64  `json:"bill_id"`
+		BillNo      string `json:"bill_no"`
+		AmountCents int64  `json:"amount_cents"`
+	}
+	detail := decodeJSON[struct {
+		ContactName  string        `json:"contact_name"`
+		Applications []application `json:"applications"`
+	}](t, data)
+	if detail.ContactName != "Paper Co" || len(detail.Applications) != 1 ||
+		detail.Applications[0] != (application{bill.ID, bill.BillNo, 88888}) {
+		t.Fatalf("applied payment detail = %s", data)
+	}
+	_, data = p.do(t, http.MethodPost, p.base+"/bill-payments", fmt.Sprintf(`{
+		"contact_id": %d, "payment_type": "vendor", "payment_date": "2026-05-11",
+		"paid_from_account_id": 7001, "amount_cents": 88888, "post": true
+	}`, p.vendorA.GetInt64("public_id")), p.ownerTok, http.StatusOK)
+	unapplied := decodeJSON[ledger.BillPaymentResult](t, data)
+	_, data = p.do(t, http.MethodGet, fmt.Sprintf("%s/bill-payments/%d", p.base, unapplied.ID), "", p.ownerTok, http.StatusOK)
+	if got := decodeJSON[struct{ Applications []application }](t, data).Applications; got == nil || len(got) != 0 {
+		t.Fatalf("unapplied payment detail = %s", data)
+	}
+	type appliedPayment struct {
+		ID          int64  `json:"payment_id"`
+		Number      string `json:"payment_no"`
+		Date        string `json:"payment_date"`
+		AmountCents int64  `json:"amount_cents"`
+	}
+	billPath := fmt.Sprintf("%s/bills/%d", p.base, bill.ID)
+	_, data = p.do(t, http.MethodGet, billPath, "", p.ownerTok, http.StatusOK)
+	got := decodeJSON[struct {
+		AppliedPayments []appliedPayment `json:"applied_payments"`
+	}](t, data).AppliedPayments
+	if len(got) != 1 || got[0] != (appliedPayment{payment.ID, payment.PaymentNo, payment.PaymentDate, 88888}) {
+		t.Fatalf("bill applied payments = %s", data)
 	}
 	status, pdf, header := p.doHeaders(t, http.MethodGet, fmt.Sprintf("%s/bill-payments/%d/print-cheque", p.base, payment.ID), "", p.ownerTok, nil, http.StatusOK)
 	if status != http.StatusOK || !bytes.HasPrefix(pdf, []byte("%PDF-")) || !strings.Contains(header.Get("Content-Type"), "application/pdf") {
@@ -711,6 +743,14 @@ func TestWebBillPaymentsShowRow(t *testing.T) {
 	if bytes.Equal(pdf, shifted) {
 		t.Fatal("cheque offsets did not change the rendered PDF")
 	}
+	p.do(t, http.MethodPost, fmt.Sprintf("%s/bill-payments/%d/actions/void", p.base, payment.ID), "", p.ownerTok, http.StatusOK)
+	_, data = p.do(t, http.MethodGet, billPath, "", p.ownerTok, http.StatusOK)
+	if got := decodeJSON[struct {
+		AppliedPayments []appliedPayment `json:"applied_payments"`
+	}](t, data).AppliedPayments; got == nil || len(got) != 0 {
+		t.Fatalf("bill shows voided payment: %s", data)
+	}
+
 }
 
 // TestWebBillPaymentsBatchRow proves one payment per supplier and that two

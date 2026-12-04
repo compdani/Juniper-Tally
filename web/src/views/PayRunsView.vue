@@ -756,20 +756,27 @@ async function recalculate(): Promise<void> {
 
 <template>
   <AppShell>
+    <RouterLink v-if="mode !== 'list'" data-testid="back-to-runs" :to="{ name: 'pay-runs', params: { company: slug } }" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+      <UiIcon name="arrow-left" /> {{ t('payrollRunsHeading') }}
+    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          {{
-            mode === 'create'
-              ? t('payrollFormHeading')
-              : mode === 'edit'
-                ? t('payrollRunEditHeading', { no: run?.pay_run_no ?? '' })
-                : mode === 'show' && run
-                  ? t('payrollRunDetailHeading', { no: run.pay_run_no })
-                  : t('payrollRunsHeading')
-          }}
-        </h1>
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="text-2xl font-semibold leading-tight tracking-tight">
+            <span v-if="mode === 'show' && run" class="whitespace-nowrap">{{ run.pay_run_no }}</span>
+            <template v-else-if="mode === 'create'">{{ t('payrollFormHeading') }}</template>
+            <template v-else-if="mode === 'edit'">{{ t('payrollRunEditHeading', { no: run?.pay_run_no ?? '' }) }}</template>
+            <template v-else>{{ t('payrollRunsHeading') }}</template>
+          </h1>
+          <span v-if="mode === 'show' && run" :data-testid="`run-status-${run.id}`" class="rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClass(run.status)">
+            {{ statusLabel(run.status) }}
+          </span>
+        </div>
+        <p v-if="mode === 'show' && run" class="mt-1 text-sm text-muted-foreground">
+          Pay date <time class="whitespace-nowrap">{{ run.pay_date }}</time> · period
+          <time class="whitespace-nowrap">{{ run.period_start }}</time> – <time class="whitespace-nowrap">{{ run.period_end }}</time>
+          · {{ frequencyLabel(run.pay_frequency) }}
+        </p>
         <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">
           {{ t('payrollRunsIntro') }}
         </p>
@@ -789,14 +796,6 @@ async function recalculate(): Promise<void> {
         >
           <UiIcon name="plus" />
         {{ t('payrollNewRun') }}
-        </RouterLink>
-        <RouterLink
-          v-else
-          :to="{ name: 'pay-runs', params: { company: slug } }"
-          data-testid="back-to-runs"
-          class="ui-button ui-button-outline"
-        >
-          {{ t('payrollBackToRuns') }}
         </RouterLink>
       </div>
     </div>
@@ -865,7 +864,7 @@ async function recalculate(): Promise<void> {
                 <td class="px-3 py-2 font-medium">
                   <button
                     type="button"
-                    class="underline-offset-2 hover:underline"
+                    class="whitespace-nowrap underline-offset-2 hover:underline"
                     :data-testid="`open-run-${item.id}`"
                     @click="openRun(item)"
                   >
@@ -873,7 +872,7 @@ async function recalculate(): Promise<void> {
                   </button>
                 </td>
                 <td class="px-3 py-2 whitespace-nowrap">{{ item.pay_date }}</td>
-                <td class="px-3 py-2">{{ item.period_start }} – {{ item.period_end }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ item.period_start }} – {{ item.period_end }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap" :data-testid="`run-employees-${item.id}`">{{ item.lines_count ?? 0 }}</td>
                 <td
                   class="px-3 py-2 text-right font-mono tabular-nums"
@@ -1180,20 +1179,6 @@ async function recalculate(): Promise<void> {
       </section>
 
       <section v-else-if="mode === 'show' && run" class="mt-6" data-testid="pay-run-detail">
-        <div class="flex flex-wrap items-center gap-3">
-          <span
-            :data-testid="`run-status-${run.id}`"
-            class="rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="statusClass(run.status)"
-          >
-            {{ statusLabel(run.status) }}
-          </span>
-          <span class="text-sm text-muted-foreground">
-            {{ frequencyLabel(run.pay_frequency) }} · {{ run.period_start }} – {{ run.period_end }}
-            · {{ t('payrollColPayDate') }} {{ run.pay_date }}
-          </span>
-        </div>
-
         <p v-if="run.status === 'draft'" class="mt-3 text-sm text-muted-foreground">
           {{ t('payrollRunDraftNote') }}
         </p>
@@ -1205,24 +1190,24 @@ async function recalculate(): Promise<void> {
         </p>
         <p v-else-if="run.status === 'voided'" class="mt-3 text-sm text-muted-foreground">{{ t('payrollRunVoidedNote') }}</p>
 
-        <div class="mt-4 grid gap-3 sm:grid-cols-4">
-          <div class="rounded-lg border border-border bg-card p-3">
+        <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div class="rounded-lg border border-border bg-card p-4">
             <p class="text-xs text-muted-foreground">{{ t('payrollColGross') }}</p>
-            <p class="mt-1 font-mono tabular-nums">{{ payrollMoney(run.gross_cents) }}</p>
+            <p class="mt-1 whitespace-nowrap font-mono text-lg font-semibold tabular-nums">{{ payrollMoney(run.gross_cents) }}</p>
           </div>
-          <div class="rounded-lg border border-border bg-card p-3">
+          <div class="rounded-lg border border-border bg-card p-4">
             <p class="text-xs text-muted-foreground">{{ t('payrollColDeductions') }}</p>
-            <p class="mt-1 font-mono tabular-nums">
+            <p class="mt-1 whitespace-nowrap font-mono text-lg font-semibold tabular-nums">
               {{ payrollMoney(run.employee_deductions_cents) }}
             </p>
           </div>
-          <div class="rounded-lg border border-border bg-card p-3">
+          <div class="rounded-lg border border-border bg-card p-4">
             <p class="text-xs text-muted-foreground">{{ t('payrollColNet') }}</p>
-            <p class="mt-1 font-mono tabular-nums">{{ payrollMoney(run.net_cents) }}</p>
+            <p class="mt-1 whitespace-nowrap font-mono text-lg font-semibold tabular-nums">{{ payrollMoney(run.net_cents) }}</p>
           </div>
-          <div class="rounded-lg border border-border bg-card p-3">
+          <div class="rounded-lg border border-border bg-card p-4">
             <p class="text-xs text-muted-foreground">{{ t('payrollColEmployer') }}</p>
-            <p class="mt-1 font-mono tabular-nums">
+            <p class="mt-1 whitespace-nowrap font-mono text-lg font-semibold tabular-nums">
               {{ payrollMoney(run.employer_contributions_cents) }}
             </p>
           </div>

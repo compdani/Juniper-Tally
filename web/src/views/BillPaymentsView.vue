@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
 import UiRowActions from '@/components/ui/UiActionMenu.vue'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -76,6 +77,7 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
+const voidTarget = ref<BillPaymentResult | null>(null)
 
 const { lock, withLease } = useRecordActionLease({
   locks: props.locks,
@@ -109,10 +111,31 @@ const batchError = ref('')
 
 const openBills = computed(() => {
   const rows = options.value?.open_bills ?? []
-  if (contactRole.value === 'employee') {
-    return rows.filter((row) => row.vendor_name !== '')
+  const current = editing.value
+  const editingSamePayee = isForm.value && current?.contact_id === formContact.value &&
+    (current?.payment_type === 'employee_reimbursement') === (contactRole.value === 'employee')
+  const filtered = contactRole.value === 'employee' ? rows.filter((row) => row.vendor_name !== '') : rows
+  if (!current || !editingSamePayee || current.status !== 'posted') return filtered
+
+  // Open balances already exclude this posted payment. Put its own applied
+  // cents back for editing, including when the bill was paid in full.
+  const byBill = new Map(filtered.map((row) => [row.bill_id, row]))
+  for (const application of current.applications) {
+    if (!application.bill_id) continue
+    const bill = byBill.get(application.bill_id)
+    byBill.set(application.bill_id, {
+      bill_id: application.bill_id,
+      contact_id: current.contact_id,
+      vendor_name: current.contact_name ?? '',
+      bill_no: application.bill_no || String(application.bill_id),
+      bill_date: '',
+      due_date: application.due_date ?? '',
+      currency_code: current.currency_code ?? '',
+      ...bill,
+      balance_cents: (bill?.balance_cents ?? 0) + application.amount_cents,
+    })
   }
-  return rows
+  return [...byBill.values()].sort((left, right) => left.due_date.localeCompare(right.due_date))
 })
 
 const totalApplied = computed(() => {
@@ -225,6 +248,7 @@ async function loadInitial(): Promise<void> {
   loading.value = true
   loadError.value = ''
   detail.value = null
+  editing.value = null
   try {
     if (isIndex.value) {
       const page = await api.listBillPayments(slug.value, {
@@ -360,10 +384,13 @@ async function save(print = false): Promise<void> {
   })
 }
 
-async function voidPayment(record: BillPaymentResult): Promise<void> {
+async function voidPayment(): Promise<void> {
+  const record = voidTarget.value
+  if (!record) return
   await withLease(slug.value, 'bill_payments', record.record_id, async () => {
     await perform(async () => {
       await api.runBillPaymentAction(slug.value, record.id, 'void', lock.credentials.value)
+      voidTarget.value = null
       statusText.value = t('billPaymentsVoided')
       await router.push({ name: 'purchases-bill-payments', params: { company: slug.value } })
     })
@@ -411,6 +438,7 @@ watch(search, () => {
 watch(
   () => route.fullPath,
   () => {
+    voidTarget.value = null
     void loadInitial()
   },
 )
@@ -480,7 +508,7 @@ onMounted(loadInitial)
           class="ui-menu-item text-destructive disabled:opacity-50"
           :disabled="busy"
           data-testid="void-bill-payment"
-          @click="close(); voidPayment(detail)"
+          @click="close(); voidTarget = detail"
         >
           {{ t('billPaymentsVoid') }}
         </button>
@@ -489,7 +517,7 @@ onMounted(loadInitial)
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="errorText && !voidTarget" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
@@ -538,7 +566,7 @@ onMounted(loadInitial)
               <td class="px-3 py-2 font-mono">
                 <RouterLink
                   :to="{ name: 'purchases-bill-payments-show', params: { company: slug, id: String(payment.id) } }"
-                  class="underline"
+                  class="whitespace-nowrap underline"
                 >
                   {{ payment.payment_no }}
                 </RouterLink>
@@ -683,7 +711,7 @@ onMounted(loadInitial)
               <td colspan="4" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsNoOpenBills') }}</td>
             </tr>
             <tr v-for="bill in openBills" :key="bill.bill_id" class="border-t border-border">
-              <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2 whitespace-nowrap font-mono">{{ bill.bill_no }}</td>
               <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">
@@ -744,6 +772,17 @@ onMounted(loadInitial)
     </form>
 
     <section v-else-if="isShow && detail" class="mt-6 space-y-4" data-testid="bill-payment-detail">
+      <UiModal :open="!!voidTarget" label="Void payment" class="max-w-lg" @close="voidTarget = null">
+        <div v-if="voidTarget" class="space-y-4 p-5">
+          <h2 class="text-lg font-semibold">Void payment?</h2>
+          <Notice v-if="errorText" kind="error" :message="errorText" />
+          <p class="text-sm">Applied bills will be reopened and a reversing GL entry will be posted.</p>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="ui-button ui-button-outline" :disabled="busy" @click="voidTarget = null">Cancel</button>
+            <button type="button" class="ui-button ui-button-danger" :disabled="busy" data-testid="confirm-payment-void" @click="voidPayment">Void payment</button>
+          </div>
+        </div>
+      </UiModal>
       <dl class="mb-5 grid gap-4 text-sm sm:grid-cols-3">
         <div>
           <dt class="text-muted-foreground">{{ t('billPaymentsAmount') }}</dt>
@@ -765,13 +804,12 @@ onMounted(loadInitial)
             <thead class="bg-muted">
               <tr>
                 <th scope="col">{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : t('billPaymentsBill') }}</th>
-                <th scope="col">{{ t('billPaymentsDue') }}</th>
-                <th scope="col" class="text-right">{{ t('billPaymentsApplied') }}</th>
+                <th scope="col" class="text-right">Amount applied</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="application in detail.applications" :key="application.bill_id">
-                <td class="font-mono">
+              <tr v-for="(application, index) in detail.applications" :key="index" data-testid="payment-application-row">
+                <td class="whitespace-nowrap font-mono">
                   <RouterLink
                     v-if="application.bill_id"
                     :to="detail.payment_type === 'employee_reimbursement' ? `/${slug}/reimbursements/${application.bill_id}` : `/${slug}/purchases/bills/${application.bill_id}`"
@@ -779,7 +817,6 @@ onMounted(loadInitial)
                   >{{ application.bill_no || application.bill_id }}</RouterLink>
                   <span v-else>{{ application.bill_no || '—' }}</span>
                 </td>
-                <td class="whitespace-nowrap">{{ application.due_date || '—' }}</td>
                 <td class="text-right font-mono whitespace-nowrap">{{ formatCents(application.amount_cents) }}</td>
               </tr>
             </tbody>
@@ -838,7 +875,7 @@ onMounted(loadInitial)
             </tr>
             <tr v-for="bill in options?.open_bills ?? []" :key="bill.bill_id" class="border-t border-border">
               <td class="px-3 py-2">{{ bill.vendor_name }}</td>
-              <td class="px-3 py-2 font-mono">{{ bill.bill_no }}</td>
+              <td class="px-3 py-2 whitespace-nowrap font-mono">{{ bill.bill_no }}</td>
               <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">

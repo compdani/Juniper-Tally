@@ -15,6 +15,14 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+type purchaseOrderBillRow struct {
+	ID         int64  `db:"id" json:"id"`
+	BillNo     string `db:"bill_no" json:"bill_no"`
+	BillDate   string `db:"bill_date" json:"bill_date"`
+	TotalCents int64  `db:"total_cents" json:"total_cents"`
+	Status     string `db:"status" json:"status"`
+}
+
 // RegisterPurchaseOrderRoutes mounts the staff purchase-order lifecycle:
 // list, show, create, update, receive (convert to a draft bill), cancel, and
 // soft-delete. Purchase orders do not post.
@@ -84,7 +92,21 @@ func RegisterPurchaseOrderRoutes(r *router.Router[*core.RequestEvent], policy *a
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, order)
+		bills := make([]purchaseOrderBillRow, 0)
+		err = e.App.DB().NewQuery(`
+			SELECT public_id AS id, bill_no, bill_date, total_cents, status
+			FROM bills
+			WHERE company = {:company} AND purchase_order = {:order}
+			  AND bill_type = 'vendor' AND deleted_at = ''
+			ORDER BY public_id
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "order": order.RecordID}).All(&bills)
+		if err != nil {
+			return e.InternalServerError("Couldn't load related bills.", err)
+		}
+		return e.JSON(http.StatusOK, struct {
+			ledger.PurchaseOrderResult
+			Bills []purchaseOrderBillRow `json:"bills"`
+		}{order, bills})
 	})
 	r.POST(base+"/purchase-orders", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)

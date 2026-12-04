@@ -365,8 +365,9 @@ func billPaymentDetailForPage(app core.App, companyID string, record *core.Recor
 		billNo := ""
 		billDate := ""
 		dueDate := ""
-		billID := lookupPublicID(app, ledger.CollectionBills, application.GetString("bill"))
-		if bill, err := app.FindRecordById(ledger.CollectionBills, application.GetString("bill")); err == nil {
+		var billID int64
+		if bill, err := app.FindRecordById(ledger.CollectionBills, application.GetString("bill")); err == nil && bill.GetString("company") == companyID {
+			billID = bill.GetInt64("public_id")
 			billNo = bill.GetString("bill_no")
 			billDate = bill.GetString("bill_date")
 			dueDate = bill.GetString("due_date")

@@ -92,6 +92,20 @@ func TestStaffPurchaseOrderReceiveConvertAndReport(t *testing.T) {
 		t.Fatalf("partial order = %s", resp.Body)
 	}
 
+	bills := decodeJSON[struct {
+		Bills []struct {
+			ID         int64  `json:"id"`
+			Number     string `json:"bill_no"`
+			Date       string `json:"bill_date"`
+			TotalCents int64  `json:"total_cents"`
+			Status     string `json:"status"`
+		} `json:"bills"`
+	}](t, resp.Body.Bytes()).Bills
+	if len(bills) != 1 || bills[0].ID != bill.ID || bills[0].Number != bill.BillNo ||
+		bills[0].Date != bill.BillDate || bills[0].TotalCents != 40000 || bills[0].Status != "draft" {
+		t.Fatalf("order related bills = %s", resp.Body)
+	}
+
 	// The report source query lists only orders still open or partial.
 	principal, err := env.policy.ResolvePrincipal(env.app, env.owner)
 	if err != nil {
@@ -268,4 +282,82 @@ func TestStaffPurchaseOrderEditLeaseAndSoftDelete(t *testing.T) {
 
 func companyDateNow() string {
 	return time.Now().UTC().Format("2006-01-02")
+}
+
+// TestPurchaseDetailRelationshipScopes verifies that only the owning company
+// supplies the related rows, even with inconsistent imported relation IDs.
+func TestPurchaseDetailRelationshipScopes(t *testing.T) {
+	e := newParityEnv(t)
+	base := e.base("parity-co")
+	localVendor := e.contact(9020, "Local supplier", map[string]any{"is_vendor": true})
+	otherVendor := e.contact(9021, "Other supplier", map[string]any{"is_vendor": true}, e.other)
+	order := e.record(ledger.CollectionPurchaseOrders, map[string]any{
+		"company": e.company.Id, "contact": localVendor.Id, "public_id": 9030,
+		"po_no": "PO-SCOPE", "po_date": "2026-05-10", "status": "open",
+	})
+	writeBill := func(id int, company, contact, number string) *core.Record {
+		return e.record(ledger.CollectionBills, map[string]any{
+			"company": company, "contact": contact, "public_id": id,
+			"bill_no": number, "bill_type": "vendor", "purchase_order": order.Id,
+			"bill_date": "2026-05-10", "due_date": "2026-05-10", "status": "draft",
+		})
+	}
+	bill := writeBill(9031, e.company.Id, localVendor.Id, "BILL-LOCAL")
+	otherBill := writeBill(9032, e.other.Id, otherVendor.Id, "BILL-OTHER")
+
+	otherBank := e.account(9023, "1011", "Second-company bank", "asset", "bank", "debit", e.other)
+	writePayment := func(id int, company, contact, account, number string) *core.Record {
+		return e.record(ledger.CollectionBillPayments, map[string]any{
+			"company": company, "public_id": id, "contact": contact, "payment_type": "vendor",
+			"payment_no": number, "payment_date": "2026-05-12", "status": "posted", "paid_from_account": account,
+		})
+	}
+	localPayment := writePayment(9033, e.company.Id, localVendor.Id, e.bank.Id, "PAY-LOCAL")
+	otherPayment := writePayment(9034, e.other.Id, otherVendor.Id, otherBank.Id, "PAY-OTHER")
+	for _, app := range []struct {
+		id                     int
+		company, bill, payment string
+	}{
+		{9035, e.company.Id, bill.Id, localPayment.Id},
+		{9036, e.company.Id, bill.Id, otherPayment.Id},
+		{9037, e.other.Id, bill.Id, otherPayment.Id},
+		{9038, e.company.Id, otherBill.Id, localPayment.Id},
+	} {
+		e.record(ledger.CollectionBillPaymentApplications, map[string]any{
+			"company": app.company, "public_id": app.id, "bill": app.bill, "bill_payment": app.payment,
+			"amount_cents": 775,
+		})
+	}
+
+	var orderDetail struct{ Bills []struct{ ID int64 } }
+	e.json(http.MethodGet, base+"/purchase-orders/9030", "", e.vendorsTok, http.StatusOK, &orderDetail)
+	if len(orderDetail.Bills) != 1 || orderDetail.Bills[0].ID != 9031 {
+		t.Fatalf("order related bills = %+v", orderDetail.Bills)
+	}
+	var billDetail struct {
+		AppliedPayments []struct {
+			ID int64 `json:"payment_id"`
+		} `json:"applied_payments"`
+	}
+	e.json(http.MethodGet, base+"/bills/9031", "", e.vendorsTok, http.StatusOK, &billDetail)
+	if len(billDetail.AppliedPayments) != 1 || billDetail.AppliedPayments[0].ID != 9033 {
+		t.Fatalf("bill applied payments = %+v", billDetail.AppliedPayments)
+	}
+	var paymentDetail struct {
+		Applications []struct {
+			Number string `json:"bill_no"`
+			ID     int64  `json:"bill_id"`
+		}
+	}
+	e.json(http.MethodGet, base+"/bill-payments/9033", "", e.vendorsTok, http.StatusOK, &paymentDetail)
+	if rows := paymentDetail.Applications; len(rows) != 2 || rows[0].Number != "BILL-LOCAL" || rows[0].ID != 9031 ||
+		rows[1].Number != "" || rows[1].ID != 0 {
+		t.Fatalf("payment applications = %+v", rows)
+	}
+
+	for _, path := range []string{"/purchase-orders/9030", "/bills/9031", "/bill-payments/9033"} {
+		e.do(http.MethodGet, base+path, "", e.customersTok, http.StatusForbidden)
+		e.do(http.MethodGet, base+path, "", e.otherTok, http.StatusNotFound)
+	}
+	e.do(http.MethodGet, base+"/bills/9032", "", e.vendorsTok, http.StatusNotFound)
 }

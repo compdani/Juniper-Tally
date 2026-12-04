@@ -328,7 +328,9 @@
   "/assets/depreciation-drafts",
   "/assets?sort=asset_no&dir=asc&page=1&per_page=25"
  ],
- "payroll": [],
+ "payroll": [
+  "/payroll/overview"
+ ],
  "payroll-employees": [
   "/form-options/payroll-employees/contacts",
   "/payroll/profiles"

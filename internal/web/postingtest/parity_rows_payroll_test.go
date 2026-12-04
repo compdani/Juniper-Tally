@@ -45,12 +45,29 @@ func TestParityRowsPayroll(t *testing.T) {
 		if !found {
 			t.Fatalf("payroll navigation missing: %+v", nav.Groups)
 		}
+		e.record(ledger.CollectionContacts, map[string]any{
+			"company": e.company.Id, "public_id": 996321, "display_name": "Unenrolled employee", "is_employee": true, "is_active": true,
+		})
+		for i, active := range []bool{true, false} {
+			e.record(ledger.CollectionPayrollSchedules, map[string]any{
+				"company": e.company.Id, "public_id": 996332 + i, "name": fmt.Sprint("Overview schedule ", i),
+				"frequency": "biweekly", "periods_per_year": 26, "anchor_period_end_date": "2026-08-01", "is_active": active,
+			})
+		}
+		var counts map[string]int
+		e.json(http.MethodGet, base+"/overview", "", e.payrollTok, http.StatusOK, &counts)
+		if counts["employees"] != 2 || counts["enrolled"] != 1 || counts["active_schedules"] != 1 {
+			t.Fatalf("payroll overview = %+v", counts)
+		}
+		e.do(http.MethodGet, base+"/overview", "", e.customersTok, http.StatusForbidden)
+		e.do(http.MethodGet, e.base("other-parity")+"/payroll/overview", "", e.payrollTok, http.StatusNotFound)
 		// The hub's server-side feature gate: payroll switched off is a 404.
 		e.company.Set("features_payroll", false)
 		if err := e.app.Save(e.company); err != nil {
 			t.Fatal(err)
 		}
-		e.do(http.MethodGet, e.base("parity-co")+"/payroll/pay-runs", "", e.payrollTok, http.StatusNotFound)
+		e.do(http.MethodGet, base+"/pay-runs", "", e.payrollTok, http.StatusNotFound)
+		e.do(http.MethodGet, base+"/overview", "", e.payrollTok, http.StatusNotFound)
 		e.company.Set("features_payroll", true)
 		if err := e.app.Save(e.company); err != nil {
 			t.Fatal(err)

@@ -109,6 +109,22 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/reimbu
 }
 
 describe('ReimbursementsView', () => {
+  it('updates reimbursement search as the user types', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('[aria-label="Search reimbursements"]').setValue('Dana')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(fake.listReimbursements).toHaveBeenLastCalledWith('acme', {
+        q: 'Dana', status: undefined, page: 1, per_page: 25,
+      })
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('lists reimbursements with totals and balances', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -121,6 +137,35 @@ describe('ReimbursementsView', () => {
     expect(wrapper.text()).toContain('REIM-000001')
     expect(wrapper.text()).toContain('Dana Employee')
     expect(wrapper.text()).toContain('105.00')
+  })
+
+  it.each([
+    ['reimbursement-line-tax-code', 'reimbursement-line-tax-override'],
+    ['reimbursement-line-secondary-tax', 'reimbursement-line-secondary-tax-override'],
+  ])('clears a discarded override when reselecting %s', async (taxId, overrideId) => {
+    const fake = makeFake()
+    const base = options()
+    fake.getReimbursementOptions.mockResolvedValue({
+      ...base,
+      tax_codes: [...base.tax_codes, { ...base.tax_codes[0]!, id: 10, code: 'ALT' }],
+    })
+    const { wrapper } = await mountView(fake, '/acme/reimbursements/create')
+    const tax = wrapper.get(taxId.endsWith('-secondary-tax') ? '[aria-label="Second tax"]' : `[data-testid="${taxId}"]`)
+    await chooseCombo(tax, 9)
+    await wrapper.get(`[data-testid="${overrideId}"]`).setValue('4.25')
+    await chooseCombo(tax, 10)
+    await chooseCombo(tax, 9)
+    expect(wrapper.get<HTMLInputElement>(`[data-testid="${overrideId}"]`).element.value).toBe('')
+  })
+
+  it('tabs from the second tax into the new line description', async () => {
+    const { wrapper } = await mountView(makeFake(), '/acme/reimbursements/create')
+    document.body.append(wrapper.element)
+    await wrapper.get('[aria-label="Second tax"]').trigger('keydown', { key: 'Tab' })
+    const fields = wrapper.findAll('[data-testid="reimbursement-line-description"]')
+    expect(fields).toHaveLength(2)
+    expect(document.activeElement).toBe(fields[1]!.element)
+    wrapper.unmount()
   })
 
   it('creates a reimbursement with an employee and taxed expense lines', async () => {
@@ -159,6 +204,11 @@ describe('ReimbursementsView', () => {
     const lease = locks(true)
     const { wrapper } = await mountView(fake, '/acme/reimbursements/8', lease)
 
+    await wrapper.findAll('button').find((button) => button.text() === 'Pay employee')!.trigger('click')
+    expect(wrapper.find('[data-testid="reimbursement-pay-form"]').exists()).toBe(true)
+    await wrapper.get('dialog[aria-label="Pay reimbursement"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="reimbursement-pay-form"]').exists()).toBe(false)
+    expect(fake.payReimbursement).not.toHaveBeenCalled()
     await wrapper.findAll('button').find((button) => button.text() === 'Pay employee')!.trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="reimbursement-pay-form"]').trigger('submit')

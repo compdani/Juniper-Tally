@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { tabToAddLine } from '@/documents/lineEditor'
+import PurchaseTotals from '@/documents/PurchaseTotals.vue'
+import { useLiveSearch } from '@/documents/liveSearch'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiRowActions from '@/components/ui/UiActionMenu.vue'
 import { billStatusTone } from '@/format'
@@ -9,6 +12,7 @@ import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
 import UiItemCombo from '@/components/ui/UiItemCombo.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
+import UiCombo from '@/components/ui/UiCombo.vue'
 import { usableDefaultTaxPair } from '@/documents/taxDefaults'
 import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
@@ -242,6 +246,10 @@ function billQuery(): Record<string, string> {
     ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
   }
 }
+
+const searchOnInput = useLiveSearch(() => {
+  if (!formMode.value && !detail.value) applyBillFilters()
+})
 
 function applyBillFilters(): void {
   listPage.value = 1
@@ -841,7 +849,7 @@ onMounted(loadInitial)
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
 
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : detail ? `Bill ${billRecord?.bill_no ?? ''}` : t('billsTitle') }}</h1>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : detail ? 'Bill ' : t('billsTitle') }}<span v-if="detail && !formMode" class="whitespace-nowrap">{{ billRecord?.bill_no }}</span></h1>
         <p v-if="!formMode && !detail" class="mt-1 text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
       </div>
       <button
@@ -855,6 +863,54 @@ onMounted(loadInitial)
         <UiIcon name="plus" />
         {{ t('billsNew') }}
       </button>
+      <div v-if="detail && billRecord && !formMode" class="flex flex-wrap items-center gap-2">
+        <button
+          v-if="billRecord.status === 'posted' || billRecord.status === 'partial'"
+          type="button"
+          class="ui-button ui-button-primary"
+          :disabled="busy"
+          @click="openPayment(billRecord)"
+        >{{ t('billsPay') }}</button>
+        <UiRowActions label="Bill actions" caption="Actions" data-testid="bill-detail-actions" v-slot="{ close }">
+          <DocumentPrintButton :company="slug" :path="`bills/${billRecord.id}/print`" />
+          <RouterLink
+            v-if="billRecord.status !== 'voided'"
+            class="ui-menu-item"
+            data-testid="edit-bill"
+            :to="{ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } }"
+            @click="close"
+          >{{ t('billsEdit') }}</RouterLink>
+          <button
+            v-if="billRecord.status !== 'voided'"
+            type="button"
+            class="ui-menu-item"
+            :disabled="busy"
+            data-testid="duplicate-bill"
+            @click="close(); duplicateBill()"
+          >{{ t('billsDuplicate') }}</button>
+          <button
+            v-if="billRecord.status === 'draft'"
+            type="button"
+            class="ui-menu-item"
+            :disabled="busy"
+            data-testid="post-bill-detail"
+            @click="close(); postBill(billRecord)"
+          >{{ t('billsPost') }}</button>
+          <template v-if="billRecord.status === 'posted' || billRecord.status === 'partial'">
+            <button
+              v-if="billRecord.bill_type !== 'employee_reimbursement'"
+              type="button"
+              class="ui-menu-item"
+              :disabled="busy"
+              data-testid="reconcile-bill-detail"
+              @click="close(); reconcile(billRecord.id)"
+            >Close settled balance</button>
+            <button type="button" class="ui-menu-item text-destructive" :disabled="busy" data-testid="void-bill-detail" @click="close(); requestVoid(billRecord)">
+              {{ t('billsVoid') }}
+            </button>
+          </template>
+        </UiRowActions>
+      </div>
     </div>
 
     <div class="mt-4 space-y-3">
@@ -939,10 +995,24 @@ onMounted(loadInitial)
             id="bill-reference"
             v-model="formReference"
             data-testid="bill-reference"
+            placeholder="Their invoice #"
             class="mt-1 ui-field px-3 py-2"
             type="text"
             autocomplete="off"
           />
+        </div>
+        <div>
+          <label class="text-sm font-medium" for="bill-terms">{{ t('billsTerms') }}</label>
+          <select
+            id="bill-terms"
+            v-model.number="formTerms"
+            data-testid="bill-terms"
+            class="mt-1 ui-field px-3 py-2"
+            @change="applyTerms"
+          >
+            <option :value="null">{{ t('billsTermsNone') }}</option>
+            <option v-for="term in termOptions" :key="term.id" :value="term.id">{{ term.name }}</option>
+          </select>
         </div>
         <div>
           <label class="text-sm font-medium" for="bill-date">{{ t('billsDate') }}</label>
@@ -964,19 +1034,6 @@ onMounted(loadInitial)
             type="date"
           />
         </div>
-        <div>
-          <label class="text-sm font-medium" for="bill-terms">{{ t('billsTerms') }}</label>
-          <select
-            id="bill-terms"
-            v-model.number="formTerms"
-            data-testid="bill-terms"
-            class="mt-1 ui-field px-3 py-2"
-            @change="applyTerms"
-          >
-            <option :value="null">{{ t('billsTermsNone') }}</option>
-            <option v-for="term in termOptions" :key="term.id" :value="term.id">{{ term.name }}</option>
-          </select>
-        </div>
         <div class="md:col-span-2">
           <label class="text-sm font-medium" for="bill-memo">{{ t('billsMemo') }}</label>
           <input
@@ -991,28 +1048,28 @@ onMounted(loadInitial)
       </div>
 
       <div class="ui-card mt-6">
-        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2">
+        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
           <caption class="sr-only">{{ t('documentLinesHeading') }}</caption>
-          <thead class="hidden bg-muted xl:table-header-group">
+          <thead class="hidden bg-muted lg:table-header-group">
             <tr>
-              <th class="w-[12%]" scope="col">Item</th>
+              <th class="w-[11%]" scope="col">Item</th>
               <th scope="col">{{ t('documentLineDescription') }}</th>
-              <th class="w-[14%]" scope="col">{{ t('documentLineAccount') }}</th>
-              <th class="w-14 text-right" scope="col">{{ t('documentLineQuantity') }}</th>
-              <th class="w-18 text-right" scope="col">{{ t('documentLineUnitPrice') }}</th>
-              <th class="w-14 text-right" scope="col">Disc %</th>
+              <th class="w-[12%]" scope="col">{{ t('documentLineAccount') }}</th>
+              <th class="w-14 whitespace-nowrap text-right" scope="col">Qty</th>
+              <th class="w-24 whitespace-nowrap text-right" scope="col">Unit cost</th>
+              <th class="w-14 whitespace-nowrap text-right" scope="col">Disc %</th>
               <th class="w-[12%]" scope="col">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes')" class="w-[8%]" scope="col">{{ t('documentLineClass') }}</th>
-              <th v-if="companyFeatures.enabled('features_locations')" class="w-[8%]" scope="col">{{ t('documentLineLocation') }}</th>
-              <th class="w-18 text-right" scope="col">{{ t('documentTotal') }}</th>
-              <th class="w-11" scope="col"><span class="sr-only">Actions</span></th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-[7.5%]" scope="col">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-[7.5%]" scope="col">{{ t('documentLineLocation') }}</th>
+              <th class="w-22 whitespace-nowrap text-right" scope="col">{{ t('documentTotal') }}</th>
+              <th class="w-10" scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             <template v-for="(line, index) in formLines" :key="line.key">
-              <tr class="block border-b border-border p-2 align-top xl:table-row xl:border-0 xl:p-0" data-testid="bill-line">
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">Item</span>
+              <tr data-line-editor-row class="block border-b border-border p-2 align-top lg:table-row lg:border-0 lg:p-0" data-testid="bill-line">
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">Item</span>
                   <UiItemCombo
                       v-model="line.item_id"
                       data-testid="bill-line-item"
@@ -1023,8 +1080,8 @@ onMounted(loadInitial)
                       :options="itemOptions.map((option) => ({ value: option.id, label: option.name, sublabel: option.sku }))"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineDescription') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineDescription') }}</span>
                   <input
                       v-model="line.description"
                       data-testid="bill-line-description"
@@ -1034,8 +1091,8 @@ onMounted(loadInitial)
                       :placeholder="t('documentLineDescription')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineAccount') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineAccount') }}</span>
                   <UiAccountCombo
                       v-model="line.account_id"
                       data-testid="bill-line-account"
@@ -1046,8 +1103,8 @@ onMounted(loadInitial)
                       :options="selectableAccounts.map((option) => ({ value: option.id, label: accountOptionLabel(option) }))"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineQuantity') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineQuantity') }}</span>
                   <input
                       v-model="line.quantity"
                       data-testid="bill-line-quantity"
@@ -1058,8 +1115,8 @@ onMounted(loadInitial)
                       :placeholder="t('documentLineQuantity')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineUnitPrice') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineUnitPrice') }}</span>
                   <input
                       v-model="line.unit_price"
                       data-testid="bill-line-unit-price"
@@ -1070,8 +1127,8 @@ onMounted(loadInitial)
                       :placeholder="t('documentLineUnitPrice')"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">Disc %</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">Disc %</span>
                   <input
                       v-model="line.discount_pct"
                       data-testid="bill-line-discount-pct"
@@ -1079,11 +1136,11 @@ onMounted(loadInitial)
                       type="text"
                       inputmode="decimal"
                       :aria-label="t('documentLineDiscountPct')"
-                      :placeholder="t('documentLineDiscountPct')"
+                      placeholder="0"
                     />
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineTax') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineTax') }}</span>
                   <div class="space-y-1">
                     <UiTaxCombo
                         v-model="line.tax_code_id"
@@ -1127,8 +1184,8 @@ onMounted(loadInitial)
                     </div>
                   </div>
                 </td>
-                <td v-if="companyFeatures.enabled('features_classes')" class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineClass') }}</span>
+                <td v-if="companyFeatures.enabled('features_classes')" class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineClass') }}</span>
                   <select
                       v-if="companyFeatures.enabled('features_classes')"
                       v-model.number="line.class_id"
@@ -1142,8 +1199,8 @@ onMounted(loadInitial)
                       </option>
                     </select>
                 </td>
-                <td v-if="companyFeatures.enabled('features_locations')" class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentLineLocation') }}</span>
+                <td v-if="companyFeatures.enabled('features_locations')" class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineLocation') }}</span>
                   <select
                       v-if="companyFeatures.enabled('features_locations')"
                       v-model.number="line.location_id"
@@ -1157,11 +1214,11 @@ onMounted(loadInitial)
                       </option>
                     </select>
                 </td>
-                <td class="block xl:table-cell">
-                  <span class="mb-1 block text-xs font-medium text-muted-foreground xl:hidden">{{ t('documentTotal') }}</span>
+                <td class="block lg:table-cell">
+                  <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentTotal') }}</span>
                   <span class="block text-right font-mono tabular-nums whitespace-nowrap">{{ formatCents(purchaseLineAmounts(line, taxCodeOptions).total) }}</span>
                 </td>
-                <td class="block xl:table-cell">
+                <td class="block lg:table-cell">
                   <button
                     type="button"
                     class="ui-button ui-button-ghost ui-button-icon"
@@ -1174,6 +1231,11 @@ onMounted(loadInitial)
               </tr>
             </template>
           </tbody>
+          <PurchaseTotals
+            :columns-before-total="7 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))"
+            v-bind="formTotals"
+            test-id-prefix="bill"
+          />
         </table>
       </div>
 
@@ -1185,24 +1247,6 @@ onMounted(loadInitial)
       >
         <UiIcon name="plus" /> {{ t('documentAddLine') }}
       </button>
-
-      <div
-        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
-        data-testid="bill-totals"
-      >
-        <span>
-          {{ t('documentSubtotal') }}:
-          <span class="font-mono tabular-nums" data-testid="bill-subtotal">{{ formatCents(formTotals.subtotal) }}</span>
-        </span>
-        <span>
-          {{ t('documentTax') }}:
-          <span class="font-mono tabular-nums" data-testid="bill-tax">{{ formatCents(formTotals.tax) }}</span>
-        </span>
-        <span>
-          {{ t('documentTotal') }}:
-          <span class="font-mono tabular-nums font-semibold" data-testid="bill-total">{{ formatCents(formTotals.total) }}</span>
-        </span>
-      </div>
 
       <AttachmentsPanel
         v-if="editingBill"
@@ -1313,12 +1357,13 @@ onMounted(loadInitial)
         <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="text-sm font-medium" for="payment-vendor">{{ t('paymentVendor') }}</label>
-            <UiContactCombo
+            <UiCombo
               id="payment-vendor"
               v-model="paymentVendor"
               data-testid="payment-vendor"
               class="mt-1"
               @update:model-value="applyPaymentVendorDefaults"
+              :aria-label="t('paymentVendor')"
               :placeholder="t('billsVendorPlaceholder')"
               clearable
               :options="vendors.map((option) => ({ value: option.id, label: option.display_name }))"
@@ -1347,11 +1392,12 @@ onMounted(loadInitial)
           </div>
           <div>
             <label class="text-sm font-medium" for="payment-account">{{ t('paymentAccount') }}</label>
-            <UiAccountCombo
+            <UiCombo
               id="payment-account"
               v-model="paymentAccount"
               data-testid="payment-account"
               class="mt-1"
+              :aria-label="t('paymentAccount')"
               :placeholder="t('paymentAccountPlaceholder')"
               clearable
               :options="paymentAccounts.map((option) => ({ value: option.id, label: accountOptionLabel(option) }))"
@@ -1424,7 +1470,6 @@ onMounted(loadInitial)
         <div><dt class="text-muted-foreground">Due</dt><dd>{{ billRecord.due_date }}</dd></div>
         <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge :tone="billStatusTone(billRecord.status)">{{ statusLabel(billRecord.status) }}</UiBadge></dd></div>
       </dl>
-      <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
       <div class="ui-card overflow-x-auto">
         <table class="ui-table">
           <thead class="bg-muted"><tr>
@@ -1438,58 +1483,43 @@ onMounted(loadInitial)
               <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
               <td class="p-3 text-right">{{ line.quantity }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
-              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents) }}</td>
+              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_total_cents) }} {{ billRecord.currency_code }}</td>
             </tr>
           </tbody>
+          <tfoot class="bg-muted">
+            <tr><th scope="row" colspan="5" class="text-right">Subtotal</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.subtotal_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Tax</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.tax_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Total</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(billRecord.total_cents) }} {{ billRecord.currency_code }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Paid</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.amount_paid_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Balance due</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(balanceOf(billRecord)) }}</td></tr>
+          </tfoot>
         </table>
       </div>
-      <dl class="ml-auto grid max-w-xs grid-cols-2 gap-2 text-sm tabular-nums">
-        <dt>Subtotal</dt><dd class="text-right">{{ formatCents(billRecord.subtotal_cents) }}</dd>
-        <dt>Tax</dt><dd class="text-right">{{ formatCents(billRecord.tax_cents) }}</dd>
-        <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{{ formatCents(billRecord.total_cents) }} {{ billRecord.currency_code }}</dd>
-        <dt>Paid</dt><dd class="text-right">{{ formatCents(billRecord.amount_paid_cents) }}</dd>
-        <dt class="font-semibold">Balance</dt><dd class="text-right font-semibold">{{ formatCents(balanceOf(billRecord)) }}</dd>
-      </dl>
-      <div class="flex flex-wrap gap-2">
-        <DocumentPrintButton :company="slug" :path="`bills/${billRecord.id}/print`" />
-        <button
-          v-if="(billRecord.status === 'posted' || billRecord.status === 'partial') && billRecord.bill_type !== 'employee_reimbursement'"
-          type="button"
-          :class="buttonClass"
-          :disabled="busy"
-          @click="reconcile(billRecord.id)"
-        >Close settled balance</button>
-        <button v-if="billRecord.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postBill(billRecord)">{{ t('billsPost') }}</button>
-        <button
-          v-if="billRecord.status !== 'voided'"
-          type="button"
-          :class="buttonClass"
-          :disabled="busy"
-          data-testid="edit-bill"
-          @click="router.push({ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } })"
-        >
-          {{ t('billsEdit') }}
-        </button>
-        <button
-          v-if="billRecord.status !== 'voided'"
-          type="button"
-          :class="buttonClass"
-          :disabled="busy"
-          data-testid="duplicate-bill"
-          @click="duplicateBill"
-        >
-          {{ t('billsDuplicate') }}
-        </button>
-        <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="openPayment(billRecord)">{{ t('billsPay') }}</button>
-        <button v-if="billRecord.status === 'posted' || billRecord.status === 'partial'" type="button" :class="buttonClass" :disabled="busy" @click="requestVoid(billRecord)">{{ t('billsVoid') }}</button>
-      </div>
+      <section v-if="billRecord.applied_payments?.length" aria-label="Payments applied" data-testid="bill-payment-applications">
+        <h2 class="mb-2 font-semibold">Payments applied</h2>
+        <div class="ui-card overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted">
+              <tr><th scope="col">Payment #</th><th scope="col">Date</th><th scope="col" class="text-right">Applied</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(payment, index) in billRecord.applied_payments" :key="index" data-testid="bill-payment-application-row">
+                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bill-payments/${payment.payment_id}`" class="underline">{{ payment.payment_no }}</RouterLink></td>
+                <td class="whitespace-nowrap">{{ payment.payment_date }}</td>
+                <td class="whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(payment.amount_cents) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
       <AttachmentsPanel :slug="slug" document-type="bill" :document-id="billRecord.id" />
     </section>
 
     <template v-else-if="!formMode">
       <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyBillFilters">
-        <input v-model="search" type="search" data-testid="bill-search" :placeholder="t('billsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
+        <input v-model="search" type="search" data-testid="bill-search" @input="searchOnInput" :placeholder="t('billsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
         <select v-model="statusFilter" data-testid="bill-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyBillFilters">
           <option value="">{{ t('billsAllStatuses') }}</option>
           <option value="draft">{{ t('documentStatusDraft') }}</option>
@@ -1547,7 +1577,7 @@ onMounted(loadInitial)
             >
               <td class="px-3 py-2 whitespace-nowrap">{{ bill.bill_date }}</td>
               <td class="px-3 py-2 font-medium">
-                <RouterLink class="text-primary hover:underline" :to="{ name: 'purchases-bills-show', params: { company: slug, id: bill.id } }">
+                <RouterLink class="whitespace-nowrap text-primary hover:underline" :to="{ name: 'purchases-bills-show', params: { company: slug, id: bill.id } }">
                   {{ bill.bill_no }}
                 </RouterLink>
               </td>

@@ -22,7 +22,7 @@ const options: ExpenseOptions = {
     { id: 3, name: 'Interac', active: true },
     { id: 4, name: 'Retired card', active: false },
   ],
-  payees: [{ id: 4, name: 'Northwind', active: true }],
+  payees: [{ id: 4, name: 'Northwind', account_no: 'NW-4', active: true }, { id: 5, name: 'Cafe', account_no: 'CAFE-5', active: true }],
   tax_codes: [
     { id: 1, code: 'GST', name: 'GST (5%)', rate_percent: '5', is_recoverable: true, active: true },
     { id: 2, code: 'PST', name: 'PST', rate_percent: '7', is_recoverable: false, active: true },
@@ -155,11 +155,50 @@ describe('ExpensesView', () => {
     })
   })
 
-  it('creates a payee typed in the new-payee field', async () => {
+  it('updates expense search as the user types', async () => {
+    const fake = makeApi()
+    const wrapper = await mountAt('/acme/expenses', fake.api)
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('[data-testid="expense-search"]').setValue('Lunch')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(fake.listExpenses).toHaveBeenLastCalledWith('acme', expect.objectContaining({ search: 'Lunch' }))
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('applies the payment-method filter on change', async () => {
+    const fake = makeApi()
+    const wrapper = await mountAt('/acme/expenses', fake.api)
+    await wrapper.get('[data-testid="expense-method-filter"]').setValue('3')
+    await flushPromises()
+    expect(fake.listExpenses).toHaveBeenLastCalledWith('acme', expect.objectContaining({ payment_method_id: 3 }))
+  })
+
+  it('tabs from the last enabled field into a new expense account picker', async () => {
+    const wrapper = await mountAt('/acme/expenses/create', makeApi().api)
+    document.body.append(wrapper.element)
+    await wrapper.get('[data-testid="line-location"]').trigger('keydown', { key: 'Tab' })
+    const rows = wrapper.findAll('[data-testid="expense-line"]')
+    expect(rows).toHaveLength(2)
+    expect(document.activeElement).toBe(rows[1]!.get('[data-testid="line-account"]').element)
+    wrapper.unmount()
+  })
+
+  it.each(['picker', 'manual field'])('creates a typed payee through the %s', async (method) => {
     const fake = makeApi()
     const wrapper = await mountAt('/acme/expenses/create', fake.api)
-    await wrapper.get('[data-testid="expense-new-payee-start"]').trigger('click')
-    await wrapper.get('[data-testid="expense-new-payee"]').setValue('One-off Payee')
+    if (method === 'picker') {
+      const payee = wrapper.get('[data-testid="expense-payee"]')
+      await chooseCombo(payee, 4)
+      await payee.setValue('One-off Payee')
+      await payee.trigger('keydown', { key: 'Enter' })
+    } else {
+      await wrapper.get('[data-testid="expense-new-payee-start"]').trigger('click')
+      await wrapper.get('[data-testid="expense-new-payee"]').setValue('One-off Payee')
+    }
     await chooseCombo(wrapper.get('[data-testid="line-account"]'), '20')
     await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
     await wrapper.get('[data-testid="save-draft"]').trigger('click')
@@ -167,6 +206,26 @@ describe('ExpensesView', () => {
 
     expect(fake.createExpense).toHaveBeenCalledWith('acme', expect.objectContaining({
       new_payee_name: 'One-off Payee',
+    }), expect.any(String))
+  })
+
+  it('uses the selected payee and keeps a memo when another payee is chosen', async () => {
+    const fake = makeApi()
+    const wrapper = await mountAt('/acme/expenses/create', fake.api)
+    const payee = wrapper.get('[data-testid="expense-payee"]')
+    const memo = wrapper.get<HTMLInputElement>('[data-testid="expense-memo"]')
+    await chooseCombo(payee, 4)
+    expect(memo.element.value).toBe('NW-4')
+    await memo.setValue('Explicit memo')
+    await chooseCombo(payee, 5)
+    expect(memo.element.value).toBe('Explicit memo')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="expense-payee-name"]').element.value).toBe('Cafe')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), 20)
+    await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
+    await wrapper.get('[data-testid="save-draft"]').trigger('click')
+    await flushPromises()
+    expect(fake.createExpense).toHaveBeenCalledWith('acme', expect.objectContaining({
+      payee_contact_id: 5, memo: 'Explicit memo',
     }), expect.any(String))
   })
 
@@ -241,6 +300,23 @@ describe('ExpensesView', () => {
     expect(callArg<string>(fake.createExpense, 0, 2)).toBe(callArg<string>(fake.updateExpense, 0, 3))
   })
 
+  it('dismisses a server warning without confirming the post', async () => {
+    const fake = makeApi()
+    fake.postExpense.mockRejectedValueOnce(new ExpensesApiError(409, 'Backdated', {
+      data: { confirmation_required: true },
+    }))
+    const wrapper = await mountAt('/acme/expenses/create', fake.api)
+    await wrapper.get('[data-testid="expense-payee-name"]').setValue('Cafe')
+    await chooseCombo(wrapper.get('[data-testid="line-account"]'), 20)
+    await wrapper.get('[data-testid="line-amount"]').setValue('10.00')
+    await wrapper.get('[data-testid="expense-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="confirm-warning"]').exists()).toBe(true)
+    await wrapper.get('dialog[aria-label="Confirm expense"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="confirm-warning"]').exists()).toBe(false)
+    expect(fake.postExpense).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a posted expense and voids it with a stable key', async () => {
     const fake = makeApi()
     fake.getExpense.mockResolvedValue(expense({
@@ -258,6 +334,10 @@ describe('ExpensesView', () => {
     expect(wrapper.find('[data-testid="edit-expense"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="void-expense"]').trigger('click')
+    await wrapper.get('dialog[aria-label="Void expense"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="confirm-void-accept"]').exists()).toBe(false)
+    expect(fake.voidExpense).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="void-expense"]').trigger('click')
     expect(wrapper.get('[data-testid="void-date"]').element).toHaveProperty('value', '2026-11-27')
     await wrapper.get('[data-testid="confirm-void-accept"]').trigger('click')
     await flushPromises()
@@ -270,6 +350,10 @@ describe('ExpensesView', () => {
   it('deletes a draft from the detail page', async () => {
     const fake = makeApi()
     const wrapper = await mountAt('/acme/expenses/9', fake.api)
+    await wrapper.get('[data-testid="delete-expense"]').trigger('click')
+    await wrapper.get('dialog[aria-label="Delete expense"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="confirm-delete-accept"]').exists()).toBe(false)
+    expect(fake.deleteExpense).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="delete-expense"]').trigger('click')
     await wrapper.get('[data-testid="confirm-delete-accept"]').trigger('click')
     await flushPromises()

@@ -176,6 +176,10 @@ describe('payroll time views', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="new-time-entry"]').trigger('click')
+    expect(wrapper.find('[data-testid="time-entry-save"]').exists()).toBe(true)
+    await wrapper.get(`dialog[aria-label="${en.timeEntriesNew}"]`).trigger('cancel')
+    expect(wrapper.find('[data-testid="time-entry-save"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="new-time-entry"]').trigger('click')
     await wrapper.get('[data-testid="time-entry-employee"]').setValue('22')
     await wrapper.get('[data-testid="time-entry-date"]').setValue('2025-06-02')
     await wrapper.get('[data-testid="time-entry-hours"]').setValue('7.5')

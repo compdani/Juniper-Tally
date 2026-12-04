@@ -15,6 +15,13 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+type billAppliedPaymentRow struct {
+	PaymentID   int64  `db:"payment_id" json:"payment_id"`
+	PaymentNo   string `db:"payment_no" json:"payment_no"`
+	PaymentDate string `db:"payment_date" json:"payment_date"`
+	AmountCents int64  `db:"amount_cents" json:"amount_cents"`
+}
+
 // RegisterSubledgerDocumentRoutes mounts Work Items 33, 34, and 39 AR/AP
 // document lifecycle endpoints (invoices, credit memos, customer receipts,
 // bills, bill payments) and the AR/AP aging report endpoint.
@@ -504,7 +511,22 @@ func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], polic
 		if err != nil {
 			return documentAPIError(e, err)
 		}
-		return e.JSON(http.StatusOK, result)
+		payments := make([]billAppliedPaymentRow, 0)
+		err = e.App.DB().NewQuery(`
+			SELECT p.public_id AS payment_id, p.payment_no, p.payment_date, a.amount_cents
+			FROM bill_payment_applications AS a
+			JOIN bill_payments AS p ON p.id = a.bill_payment AND p.company = a.company
+			WHERE a.company = {:company} AND a.bill = {:bill}
+			  AND p.payment_type = 'vendor' AND p.status != 'voided' AND p.deleted_at = ''
+			ORDER BY p.payment_date, a.public_id
+		`).Bind(dbx.Params{"company": tenant.Company.Id, "bill": record.Id}).All(&payments)
+		if err != nil {
+			return e.InternalServerError("Couldn't load applied payments.", err)
+		}
+		return e.JSON(http.StatusOK, struct {
+			ledger.BillResult
+			AppliedPayments []billAppliedPaymentRow `json:"applied_payments"`
+		}{result, payments})
 	})
 	r.POST(base+"/bills", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionVendors)

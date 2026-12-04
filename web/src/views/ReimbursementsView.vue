@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useLiveSearch } from '@/documents/liveSearch'
+import { tabToAddLine } from '@/documents/lineEditor'
+import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import { billStatusTone } from '@/format'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
@@ -114,6 +117,10 @@ async function loadReimbursementList(): Promise<void> {
   listMeta.value = page.meta ?? null
   void router.replace({ query: reimbursementQuery() })
 }
+
+const searchOnInput = useLiveSearch(() => {
+  if (listing.value) applyReimbursementFilters()
+})
 
 function applyReimbursementFilters(): void {
   listPage.value = 1
@@ -393,7 +400,7 @@ async function submitPay(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search reimbursements" placeholder="Search reimbursement # or employee…" :class="field" class="max-w-sm" @change="applyReimbursementFilters">
+        <input v-model="search" type="search" aria-label="Search reimbursements" placeholder="Search reimbursement # or employee…" :class="field" class="max-w-sm" @input="searchOnInput">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyReimbursementFilters">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
@@ -430,7 +437,7 @@ async function submitPay(): Promise<void> {
             <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
               <td class="p-3 whitespace-nowrap">{{ row.bill_date }}</td>
               <td class="p-3 font-mono">
-                <RouterLink class="text-primary hover:underline" :to="{ name: 'reimbursements-show', params: { ...params, id: row.id } }">
+                <RouterLink class="whitespace-nowrap text-primary hover:underline" :to="{ name: 'reimbursements-show', params: { ...params, id: row.id } }">
                   {{ row.bill_no }}
                 </RouterLink>
               </td>
@@ -479,21 +486,21 @@ async function submitPay(): Promise<void> {
         </div>
 
         <div class="ui-card">
-          <table class="ui-table table-fixed">
+          <table class="ui-table table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
             <caption class="sr-only">Reimbursement lines</caption>
             <thead class="hidden bg-muted lg:table-header-group">
               <tr>
                 <th scope="col">Description</th>
-                <th scope="col" class="w-[25%]">Expense account</th>
+                <th scope="col" class="w-[21%]">Expense account</th>
                 <th scope="col" class="w-17 text-right">Qty</th>
                 <th scope="col" class="w-24 text-right">Amount</th>
-                <th scope="col" class="w-[20%]">Tax</th>
+                <th scope="col" class="w-[18%]">Tax</th>
                 <th scope="col" class="w-24 text-right">Total</th>
                 <th scope="col" class="w-12"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(line, index) in lines" :key="line.key" class="block border-b border-border p-2 align-top lg:table-row lg:border-0 lg:p-0">
+              <tr data-line-editor-row v-for="(line, index) in lines" :key="line.key" class="block border-b border-border p-2 align-top lg:table-row lg:border-0 lg:p-0">
                 <td class="block lg:table-cell">
                   <label class="block text-sm">
                     <span class="mb-1 block text-xs text-muted-foreground lg:sr-only">Description</span>
@@ -561,11 +568,11 @@ async function submitPay(): Promise<void> {
                 </td>
               </tr>
             </tbody>
+            <PurchaseTotals :columns-before-total="5" v-bind="totals" test-id-prefix="reimbursement" />
           </table>
         </div>
         <div class="flex items-center justify-between gap-2">
           <button type="button" class="ui-button ui-button-ghost" @click="addLine"><UiIcon name="plus" /> Add line</button>
-          <p class="text-sm font-semibold tabular-nums">Total {{ formatCents(totals.total) }}</p>
         </div>
 
         <div class="flex flex-wrap gap-2">

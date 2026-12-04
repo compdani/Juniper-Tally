@@ -194,6 +194,7 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
     runBillAction,
     createBillPayment,
     runBillPaymentAction,
+    reconcileSettled: vi.fn(async () => ({ cents: 300 })),
     getAgingReport: vi.fn(),
   } as unknown as DocumentsApi
   return {
@@ -244,6 +245,25 @@ function dueInDays(days: number): string {
 }
 
 describe('BillsView', () => {
+  it('adds a row on forward Tab from the final editable field and focuses its Item picker', async () => {
+    const { wrapper } = await mountView(makeFake(), '/acme/purchases/bills/create')
+    document.body.append(wrapper.element)
+    const rows = () => wrapper.findAll('[data-testid="bill-line"]')
+    const first = wrapper.get('[data-testid="bill-line-item"]')
+    await first.trigger('keydown', { key: 'Tab' })
+    expect(rows()).toHaveLength(1)
+
+    const last = wrapper.get('[data-testid="bill-line-location"]')
+    await last.trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(rows()).toHaveLength(1)
+    await last.trigger('keydown', { key: 'Tab' })
+    expect(rows()).toHaveLength(2)
+    expect(document.activeElement).toBe(rows()[1]!.get('[data-testid="bill-line-item"]').element)
+    await last.trigger('keydown', { key: 'Tab' })
+    expect(rows()).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('uses a purchase account default only when the line is blank', async () => {
     const fake = makeFake()
     fake.accounts.listAllAccounts.mockResolvedValue([
@@ -304,6 +324,24 @@ describe('BillsView', () => {
     expect(submitted.lines?.[0]).not.toHaveProperty('secondary_tax_code_id')
   })
 
+  it('applies the latest list search without submitting the form', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    vi.useFakeTimers()
+    try {
+      const search = wrapper.get('[data-testid="bill-search"]')
+      await search.setValue('Acme')
+      await vi.advanceTimersByTimeAsync(150)
+      await search.setValue('BILL-000002')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(fake.listBills).toHaveBeenLastCalledWith('acme', expect.objectContaining({ q: 'BILL-000002' }))
+      expect(fake.listBills.mock.calls).not.toContainEqual(['acme', expect.objectContaining({ q: 'Acme' })])
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('lists bills with statuses, exact totals, paid, and balance due', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -351,7 +389,7 @@ describe('BillsView', () => {
     expect(choices).toContain('CAD Chequing')
     expect(choices).toContain('USD Chequing')
     expect(choices).not.toContain('EUR Chequing')
-    await chooseCombo(wrapper.get('[data-testid="payment-account"]'), '7')
+    await (await openCombo(wrapper.get('[data-testid="payment-account"]'))).get('[data-value="7"]').trigger('click')
     await wrapper.get('[data-testid="payment-form"]').trigger('submit')
     await flushPromises()
     expect(fake.createBillPayment).toHaveBeenCalledWith('acme', expect.objectContaining({
@@ -385,9 +423,9 @@ describe('BillsView', () => {
     const amount = wrapper.get('[data-testid="payment-amount"]').element as HTMLInputElement
     expect(amount.value).toBe('565.00')
     const vendor = wrapper.get('[data-testid="payment-vendor"]')
-    expect(comboValue(vendor)).toBe('4')
+    expect(vendor.attributes('data-value')).toBe('4')
     const paidFrom = wrapper.get('[data-testid="payment-account"]')
-    expect(comboValue(paidFrom)).toBe('1')
+    expect(paidFrom.attributes('data-value')).toBe('1')
     await wrapper.get('[data-testid="payment-method"]').setValue('2')
 
     await wrapper.get('[data-testid="payment-form"]').trigger('submit')
@@ -440,14 +478,21 @@ describe('BillsView', () => {
     }))
   })
 
-  it('creates a vendor typed in the new-vendor field in the same save', async () => {
+  it.each(['picker', 'manual field'])('creates a typed vendor through the %s in the same save', async (method) => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
     await wrapper.get('[data-testid="new-bill"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="bill-new-vendor-start"]').trigger('click')
-    await wrapper.get('[data-testid="bill-new-vendor"]').setValue('Fresh Vendor')
+    if (method === 'picker') {
+      const vendor = wrapper.get('[data-testid="bill-vendor"]')
+      await chooseCombo(vendor, 4)
+      await vendor.setValue('Fresh Vendor')
+      await vendor.trigger('keydown', { key: 'Enter' })
+    } else {
+      await wrapper.get('[data-testid="bill-new-vendor-start"]').trigger('click')
+      await wrapper.get('[data-testid="bill-new-vendor"]').setValue('Fresh Vendor')
+    }
     await chooseCombo(wrapper.get('[data-testid="bill-line-account"]'), '5')
     await wrapper.get('[data-testid="bill-line-description"]').setValue('Paper')
     await wrapper.get('[data-testid="bill-line-quantity"]').setValue('1')
@@ -462,6 +507,70 @@ describe('BillsView', () => {
       contact_id: 0,
       new_contact_name: 'Fresh Vendor',
     }))
+  })
+
+  it('dismisses the duplicate reference warning without saving', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.billReferenceExists).mockResolvedValue(true)
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/create')
+    await chooseCombo(wrapper.get('[data-testid="bill-vendor"]'), 4)
+    await wrapper.get('[data-testid="bill-reference"]').setValue('DUP')
+    await chooseCombo(wrapper.get('[data-testid="bill-line-account"]'), 5)
+    await wrapper.get('[data-testid="bill-line-unit-price"]').setValue('10')
+    await wrapper.get('[data-testid="save-bill-draft"]').trigger('click')
+    await flushPromises()
+    wrapper.get('[data-testid="bill-duplicate-warning"]')
+    await wrapper.get('dialog[aria-label="Possible duplicate bill"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="bill-duplicate-warning"]').exists()).toBe(false)
+    expect(fake.createBill).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['bill-line-tax-code', 'bill-line-tax-override'],
+    ['bill-line-secondary-tax-code', 'bill-line-secondary-tax-override'],
+  ])('clears a discarded override when reselecting %s', async (taxId, overrideId) => {
+    const { wrapper } = await mountView(makeFake(), '/acme/purchases/bills/create')
+    const tax = wrapper.get(`[data-testid="${taxId}"]`)
+    await chooseCombo(tax, 7)
+    await wrapper.get(`[data-testid="${overrideId}"]`).setValue('4.25')
+    await chooseCombo(tax, 8)
+    await chooseCombo(tax, 7)
+    expect(wrapper.get<HTMLInputElement>(`[data-testid="${overrideId}"]`).element.value).toBe('')
+  })
+
+  it('reconciles the selected bill through the row menu', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    const menu = wrapper.get('[data-testid="bill-actions-2"]')
+    await menu.get('button').trigger('click')
+    await menu.findAll('button').find((button) => button.text() === 'Close settled balance')!.trigger('click')
+    await flushPromises()
+    expect(fake.api.reconcileSettled).toHaveBeenCalledWith('acme', 'bills', 2)
+    expect(fake.listBills).toHaveBeenCalledTimes(2)
+  })
+
+  it('applies the payment vendor memo default and preserves an explicit memo', async () => {
+    const fake = makeFake()
+    fake.contacts.listContacts.mockResolvedValue({
+      items: [
+        { ...contact(4, 'Acme Supply'), account_no: 'ACME-4' },
+        { ...contact(5, 'Beta Supply'), account_no: 'BETA-5' },
+      ],
+      next_after: null,
+    })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="bill-actions-2"] > button').trigger('click')
+    await wrapper.get('[data-testid="pay-bill-2"]').trigger('click')
+    const vendor = wrapper.get('[data-testid="payment-vendor"]')
+    const memo = wrapper.get<HTMLInputElement>('[data-testid="payment-memo"]')
+    await (await openCombo(vendor)).get('[data-value="5"]').trigger('click')
+    expect(memo.element.value).toBe('BETA-5')
+    await memo.setValue('Keep this memo')
+    await (await openCombo(vendor)).get('[data-value="4"]').trigger('click')
+    expect(memo.element.value).toBe('Keep this memo')
+    await wrapper.get('dialog[aria-label="Pay bill"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="payment-form"]').exists()).toBe(false)
+    expect(fake.createBillPayment).not.toHaveBeenCalled()
   })
 
   it('creates a draft bill with exact integer-cent line totals', async () => {
@@ -516,6 +625,11 @@ describe('BillsView', () => {
     await wrapper.get('[data-testid="void-bill-2"]').trigger('click')
     expect(wrapper.get('[data-testid="bill-void-confirm"]').text()).toContain('BILL-000002')
     expect(fake.runBillAction).not.toHaveBeenCalled()
+    await wrapper.get('dialog[aria-label="Void bill"]').trigger('cancel')
+    expect(wrapper.find('[data-testid="bill-void-confirm"]').exists()).toBe(false)
+    expect(fake.runBillAction).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="bill-actions-2"] > button').trigger('click')
+    await wrapper.get('[data-testid="void-bill-2"]').trigger('click')
 
     await wrapper.get('[data-testid="bill-void-yes"]').trigger('click')
     await flushPromises()
@@ -523,9 +637,58 @@ describe('BillsView', () => {
     expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void', undefined)
     expect(fake.listBills).toHaveBeenCalledTimes(2)
   })
+  it('reconciles and requests void through the bill detail menu', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getBill).mockResolvedValue({ ...POSTED, contact_id: 4, lines: [] })
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    const trigger = wrapper.get('[data-testid="bill-detail-actions"] > button')
+    await trigger.trigger('click')
+    await wrapper.get('[data-testid="reconcile-bill-detail"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.reconcileSettled).toHaveBeenCalledWith('acme', 'bills', 2)
+    expect(fake.api.getBill).toHaveBeenCalledTimes(2)
+
+    await trigger.trigger('click')
+    await wrapper.get('[data-testid="void-bill-detail"]').trigger('click')
+    expect(wrapper.get('[data-testid="bill-void-confirm"]').text()).toContain('BILL-000002')
+    await wrapper.get('[data-testid="bill-void-yes"]').trigger('click')
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'void', undefined)
+  })
+
+  it('duplicates the open bill with its saved description from Actions', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    await wrapper.get('[data-testid="bill-detail-actions"] > button').trigger('click')
+    await wrapper.get('[data-testid="duplicate-bill"]').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bill-line-description"]').element.value).toBe('Supplies')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="bill-number"]').element.value).not.toBe('BILL-000002')
+  })
+
+  it('posts the viewed draft from Actions', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    await wrapper.get('[data-testid="bill-detail-actions"] > button').trigger('click')
+    await wrapper.get('[data-testid="post-bill-detail"]').trigger('click')
+    await flushPromises()
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'post', undefined)
+  })
+
+  it('links the exact amounts applied by each payment', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getBill).mockResolvedValueOnce({
+      ...POSTED, contact_id: 4, lines: [],
+      applied_payments: [{ payment_id: 21, payment_no: 'PAY-21', payment_date: '2026-08-10', amount_cents: 12345 }],
+    })
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    const row = wrapper.get('[data-testid="bill-payment-application-row"]')
+    expect(row.get('a').attributes('href')).toBe('/acme/purchases/bill-payments/21')
+    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['PAY-21', '2026-08-10', '123.45'])
+  })
+
   it('edits a draft bill through the Laravel edit path', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
+    await wrapper.get('[data-testid="bill-detail-actions"] > button').trigger('click')
     await wrapper.get('[data-testid="edit-bill"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="bill-form"]').exists()).toBe(true)

@@ -495,6 +495,11 @@ describe('PayRunsView', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('recalculated')
 
     await wrapper.get('[data-testid="post-run"]').trigger('click')
+    expect(wrapper.find('[data-testid="post-run-form"]').exists()).toBe(true)
+    await wrapper.get(`dialog[aria-label="${en.payrollPost}"]`).trigger('cancel')
+    expect(wrapper.find('[data-testid="post-run-form"]').exists()).toBe(false)
+    expect(fake.postPayRun).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="post-run"]').trigger('click')
     await wrapper.get('[data-testid="post-run-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
@@ -530,6 +535,11 @@ describe('PayRunsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake, '/acme/pay-runs/2')
 
+    await wrapper.get('[data-testid="write-cheques"]').trigger('click')
+    expect(wrapper.find('[data-testid="write-cheques-form"]').exists()).toBe(true)
+    await wrapper.get(`dialog[aria-label="${en.payrollWriteCheques}"]`).trigger('cancel')
+    expect(wrapper.find('[data-testid="write-cheques-form"]').exists()).toBe(false)
+    expect(fake.issuePayrollCheques).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="write-cheques"]').trigger('click')
     await wrapper.get('[data-testid="starting-cheque-number"]').setValue('9001')
     await wrapper.get('[data-testid="cheque-bank-account"]').setValue('10')

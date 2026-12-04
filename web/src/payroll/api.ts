@@ -754,7 +754,14 @@ export interface EditLockCredentials {
   version: string
 }
 
+export interface PayrollOverview {
+  employees: number
+  enrolled: number
+  active_schedules: number
+}
+
 export interface PayrollApi {
+  getPayrollOverview(slug: string): Promise<PayrollOverview>
   saveEmployeePayrollProfile(
     slug: string,
     payload: EmployeePayrollProfileWritePayload,
@@ -984,6 +991,10 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
   }
 
   return {
+    getPayrollOverview(slug) {
+      return request<PayrollOverview>(`${companyBase(slug)}/payroll/overview`)
+    },
+
     saveEmployeePayrollProfile(slug, payload) {
       return json<EmployeePayrollProfileResult>(
         `${companyBase(slug)}/payroll/profiles`,

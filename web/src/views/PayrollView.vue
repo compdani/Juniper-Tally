@@ -1,15 +1,31 @@
 <script setup lang="ts">
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { payrollApi, type PayrollApi, type PayrollOverview } from '@/payroll/api'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 
+const props = defineProps<{ api?: Pick<PayrollApi, 'getPayrollOverview'> }>()
 const { t } = useI18n()
 const route = useRoute()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
+
+const overview = ref<PayrollOverview>()
+watch(slug, async (company, _, onCleanup) => {
+  overview.value = undefined
+  if (!company) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const counts = await (props.api ?? payrollApi).getPayrollOverview(company)
+    if (current) overview.value = counts
+  } catch {
+    // The navigation cards remain usable while counts are unavailable.
+  }
+}, { immediate: true })
 
 const cards = [
   {
@@ -85,7 +101,16 @@ const cards = [
         class="ui-card p-5 transition hover:border-primary"
       >
         <h2 class="flex items-center gap-3 text-lg font-semibold"><UiIcon :name="card.icon" class="size-6 text-primary" /> {{ t(card.title) }}</h2>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t(card.body) }}</p>
+        <p class="mt-2 text-sm text-muted-foreground">
+          <template v-if="overview && card.name === 'payroll-employees'">
+            {{ overview.enrolled }} of {{ overview.employees }} employees enrolled in payroll.
+          </template>
+          <template v-else-if="overview && card.name === 'payroll-schedules'">
+            <template v-if="overview.active_schedules === 0">No schedules yet.</template>
+            <template v-else>{{ overview.active_schedules }} active {{ overview.active_schedules === 1 ? 'schedule' : 'schedules' }}.</template>
+          </template>
+          <template v-else>{{ t(card.body) }}</template>
+        </p>
       </RouterLink>
     </div>
     <section class="ui-card mt-8 bg-muted/40 p-5">

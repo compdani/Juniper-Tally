@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -33,9 +33,10 @@ async function mountView() {
   await router.isReady()
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
-  const wrapper = mount(PayrollView, { global: { plugins: [router, i18n] } })
+  const api = { getPayrollOverview: vi.fn(async () => ({ employees: 4, enrolled: 2, active_schedules: 1 })) }
+  const wrapper = mount(PayrollView, { props: { api }, global: { plugins: [router, i18n] } })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, api }
 }
 
 describe('PayrollView hub', () => {
@@ -62,6 +63,13 @@ describe('PayrollView hub', () => {
     expect(wrapper.get('[data-testid="payroll-hub-staff-calendar"]').attributes('href')).toBe(
       '/acme/payroll/staff-calendar',
     )
+  })
+
+  it('shows the company enrollment and active schedule counts', async () => {
+    const { wrapper, api } = await mountView()
+    expect(api.getPayrollOverview).toHaveBeenCalledWith('acme')
+    expect(wrapper.get('[data-testid="payroll-hub-employees"]').text()).toContain('2 of 4 employees enrolled in payroll.')
+    expect(wrapper.get('[data-testid="payroll-hub-schedules"]').text()).toContain('1 active schedule.')
   })
 
   it('moves to the pay-runs screen when its card is opened', async () => {

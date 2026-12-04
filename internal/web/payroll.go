@@ -56,6 +56,33 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		return e.JSON(http.StatusOK, map[string]any{"items": ledger.PayRunEarningTypes()})
 	})
 
+	r.GET(base+"/overview", func(e *core.RequestEvent) error {
+		tenant, err := authorizeSectionRoute(e, policy, auth.SectionPayroll)
+		if err != nil {
+			return err
+		}
+		var counts struct {
+			Employees       int64 `db:"employees" json:"employees"`
+			Enrolled        int64 `db:"enrolled" json:"enrolled"`
+			ActiveSchedules int64 `db:"active_schedules" json:"active_schedules"`
+		}
+		err = e.App.DB().NewQuery(`
+			SELECT
+				COUNT(CASE WHEN c.is_active THEN 1 END) AS employees,
+				COUNT(CASE WHEN EXISTS (
+					SELECT 1 FROM employee_payroll_profiles AS p
+					WHERE p.company = c.company AND p.contact = c.id
+				) THEN 1 END) AS enrolled,
+				(SELECT COUNT(*) FROM payroll_schedules
+				 WHERE company = {:company} AND is_active = true) AS active_schedules
+			FROM contacts AS c
+			WHERE c.company = {:company} AND c.is_employee = true AND c.deleted_at = ''
+		`).Bind(dbx.Params{"company": tenant.Company.Id}).One(&counts)
+		if err != nil {
+			return e.InternalServerError("Couldn't load payroll overview.", err)
+		}
+		return e.JSON(http.StatusOK, counts)
+	})
 	r.GET(base+"/pay-runs", func(e *core.RequestEvent) error {
 		return listPayRuns(e, policy)
 	})
