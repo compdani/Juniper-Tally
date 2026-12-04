@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { createPortalApi, type PortalApi, type PortalStatement } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
 
@@ -60,10 +61,11 @@ watch(() => props.slug, load)
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <RouterLink
-          class="ui-button ui-button-outline"
+          class="ui-button ui-button-outline ui-button-sm"
           :to="{ name: 'customer-home', params: { company: slug } }"
           data-testid="portal-statement-back"
         >
+          <UiIcon name="arrow-left" />
           {{ t('portalBackToDashboard') }}
         </RouterLink>
         <PortalPDFButton
@@ -77,28 +79,28 @@ watch(() => props.slug, load)
     </div>
 
     <div class="flex flex-wrap items-end gap-3">
-      <div>
-        <label class="text-sm font-medium" for="portal-statement-start">{{ t('portalStatementStart') }}</label>
+      <label class="grid gap-1 text-sm font-medium" for="portal-statement-start">
+        <span>{{ t('portalStatementStart') }}</span>
         <input
           id="portal-statement-start"
           v-model="start"
-          class="mt-1 rounded-md border border-border bg-card px-3 py-2 text-sm"
+          class="ui-field w-auto"
           type="date"
           data-testid="portal-statement-start"
           @change="load"
         />
-      </div>
-      <div>
-        <label class="text-sm font-medium" for="portal-statement-end">{{ t('portalStatementEnd') }}</label>
+      </label>
+      <label class="grid gap-1 text-sm font-medium" for="portal-statement-end">
+        <span>{{ t('portalStatementEnd') }}</span>
         <input
           id="portal-statement-end"
           v-model="end"
-          class="mt-1 rounded-md border border-border bg-card px-3 py-2 text-sm"
+          class="ui-field w-auto"
           type="date"
           data-testid="portal-statement-end"
           @change="load"
         />
-      </div>
+      </label>
     </div>
 
     <p v-if="loading" class="text-sm text-muted-foreground" data-testid="portal-statement-loading">

@@ -66,12 +66,14 @@ function callbackHost(value: string): string {
       </div>
       <p class="text-sm text-muted-foreground">You’ll return to <strong>{{ callbackHost(preview.redirect_uri) }}</strong> after choosing.</p>
       <form v-if="needsPassword" @submit.prevent="decide('allow')">
-        <label class="text-sm font-medium" for="consent-password">Confirm your password to authorize this app</label>
-        <input id="consent-password" v-model="password" class="mt-1 block w-full rounded-md border border-border px-3 py-2 text-sm" type="password" autocomplete="current-password" :disabled="pending" />
+        <label class="grid gap-1 text-sm font-medium" for="consent-password">
+          <span>Confirm your password to authorize this app</span>
+          <input id="consent-password" v-model="password" class="ui-field" type="password" autocomplete="current-password" :disabled="pending" />
+        </label>
       </form>
       <div class="flex justify-end gap-2">
-        <button class="rounded-md border border-border px-4 py-2 text-sm font-medium disabled:opacity-60" type="button" :disabled="pending" @click="decide('deny')">Deny</button>
-        <button class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" type="button" :disabled="pending" @click="decide('allow')">Authorize</button>
+        <button class="ui-button ui-button-outline" type="button" :disabled="pending" @click="decide('deny')">Deny</button>
+        <button class="ui-button ui-button-primary" type="button" :disabled="pending" @click="decide('allow')">Authorize</button>
       </div>
     </div>
   </AuthLayout>

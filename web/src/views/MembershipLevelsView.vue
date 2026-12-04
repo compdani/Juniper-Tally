@@ -6,6 +6,9 @@ import { centsToDecimalString, formatCents, parseDecimalToCents } from '@/accoun
 import AppShell from '@/components/AppShell.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -42,6 +45,18 @@ const form = ref({
   is_active: true,
 })
 
+const frequencyLabels: Record<string, string> = {
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  semi_annual: 'Semi-annual',
+  annual: 'Annual',
+}
+
+function formatFrequency(value: string): string {
+  return frequencyLabels[value] ?? value.replace(/_/g, ' ').replace(/^[a-z]/, (letter) => letter.toUpperCase())
+}
+
 function describe(err: unknown): string {
   if (err instanceof NonprofitApiError) {
     return err.status === 0 ? t('nonprofitNetworkError') : err.message || t('nonprofitUnexpectedError')
@@ -62,6 +77,7 @@ async function load(): Promise<void> {
 }
 
 function openCreate(): void {
+  void lock.release()
   editing.value = null
   form.value = {
     name: '',
@@ -90,6 +106,13 @@ async function openEdit(level: MembershipLevel): Promise<void> {
   editorOpen.value = true
   error.value = ''
   await lock.begin(slug.value, 'membership_levels', level.record_id)
+}
+
+function closeEditor(): void {
+  editorOpen.value = false
+  editing.value = null
+  error.value = ''
+  void lock.release()
 }
 
 function payload(): MembershipLevelPayload | null {
@@ -126,7 +149,7 @@ async function save(): Promise<void> {
       await api.levels.create(slug.value, body)
       status.value = t('membershipLevelsSaved')
     }
-    editorOpen.value = false
+    closeEditor()
     await load()
   } catch (err) {
     error.value = describe(err)
@@ -142,106 +165,110 @@ onBeforeUnmount(() => void lock.release())
 <template>
   <AppShell>
     <SettingsLayout>
-    <div class="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <p class="text-sm text-muted-foreground">{{ t('membershipLevelsSettings') }}</p>
-        <h2 class="text-base font-semibold">{{ t('membershipLevelsTitle') }}</h2>
-        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('membershipLevelsIntro') }}</p>
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 class="text-base font-semibold">{{ t('membershipLevelsTitle') }}</h2>
+          <p class="mt-1 max-w-2xl text-sm text-muted-foreground">{{ t('membershipLevelsIntro') }}</p>
+        </div>
+        <button type="button" class="ui-button ui-button-primary" data-testid="membership-level-new" @click="openCreate">
+          <UiIcon name="plus" /> {{ t('membershipLevelsNew') }}
+        </button>
       </div>
-      <button type="button" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" data-testid="membership-level-new" @click="openCreate">
-        {{ t('membershipLevelsNew') }}
-      </button>
-    </div>
 
-    <div class="mt-4 space-y-3">
-      <Notice v-if="error" kind="error" :message="error" />
-      <Notice v-if="status" kind="status" :message="status" />
-      <Notice v-if="lock.blocked.value || lock.state.value === 'lost'" kind="error" :message="lock.message.value || t('editLockExpired')" />
-    </div>
+      <div class="mt-4 space-y-3">
+        <Notice v-if="error && !editorOpen" kind="error" :message="error" />
+        <Notice v-if="status" kind="status" :message="status" />
+        <Notice v-if="lock.blocked.value || lock.state.value === 'lost'" kind="error" :message="lock.message.value || t('editLockExpired')" />
+      </div>
 
-    <div class="mt-6 overflow-x-auto rounded-lg border border-border">
-      <table class="w-full text-sm">
-        <thead class="bg-muted">
-          <tr>
-            <th class="px-4 py-2 text-left">{{ t('membershipLevelsName') }}</th>
-            <th class="px-4 py-2 text-right">{{ t('membershipLevelsDefaultDues') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('membershipLevelsBilling') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('membershipLevelsRevenueAccount') }}</th>
-            <th class="px-4 py-2 text-left">{{ t('nonprofitStatus') }}</th>
-            <th class="px-4 py-2"></th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-border">
-          <tr v-for="level in items" :key="level.id" :class="{ 'opacity-50': !level.is_active }" data-testid="membership-level-row">
-            <td class="px-4 py-2">{{ level.name }}</td>
-            <td class="px-4 py-2 text-right font-mono">{{ formatCents(level.default_dues_cents) }}</td>
-            <td class="px-4 py-2">{{ level.billing_frequency }}</td>
-            <td class="px-4 py-2 text-muted-foreground">{{ level.revenue_account_name || '—' }}</td>
-            <td class="px-4 py-2">{{ level.is_active ? t('nonprofitActive') : t('nonprofitInactive') }}</td>
-            <td class="px-4 py-2 text-right">
-              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" data-testid="membership-level-edit" @click="openEdit(level)">
-                {{ t('nonprofitEdit') }}
-              </button>
-            </td>
-          </tr>
-          <tr v-if="!loading && items.length === 0">
-            <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('membershipLevelsEmpty') }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+      <div class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="ui-table w-full text-sm">
+          <thead class="bg-muted">
+            <tr>
+              <th class="px-4 py-2 text-left font-medium">{{ t('membershipLevelsName') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('membershipLevelsDefaultDues') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('membershipLevelsBilling') }}</th>
+              <th class="px-4 py-2 text-left font-medium">{{ t('membershipLevelsRevenueAccount') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('nonprofitStatus') }}</th>
+              <th class="px-4 py-2"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="level in items" :key="level.id" :class="{ 'opacity-50': !level.is_active }" data-testid="membership-level-row">
+              <td class="px-4 py-2 font-medium">{{ level.name }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(level.default_dues_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2">{{ formatFrequency(level.billing_frequency) }}</td>
+              <td class="px-4 py-2 text-muted-foreground">{{ level.revenue_account_name || '—' }}</td>
+              <td class="whitespace-nowrap px-4 py-2">
+                <UiBadge :tone="level.is_active ? 'positive' : 'neutral'">{{ level.is_active ? t('nonprofitActive') : t('nonprofitInactive') }}</UiBadge>
+              </td>
+              <td class="whitespace-nowrap px-4 py-2 text-right">
+                <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-testid="membership-level-edit" @click="openEdit(level)">
+                  <UiIcon name="pencil" /> {{ t('nonprofitEdit') }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="!loading && items.length === 0">
+              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('membershipLevelsEmpty') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <form v-if="editorOpen" class="mt-6 max-w-xl space-y-4 rounded-lg border border-border p-5" data-testid="membership-level-form" @submit.prevent="save">
-      <h2 class="text-lg font-semibold">{{ editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle') }}</h2>
-      <label class="block text-sm">
-        <span class="font-medium">{{ t('membershipLevelsName') }}</span>
-        <input v-model="form.name" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="membership-level-name" />
-      </label>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="text-sm">
-          <span class="font-medium">{{ t('membershipLevelsDefaultDues') }}</span>
-          <input v-model="form.dues" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" placeholder="0.00" data-testid="membership-level-dues" />
-        </label>
-        <label class="text-sm">
-          <span class="font-medium">{{ t('membershipLevelsBilling') }}</span>
-          <select v-model="form.billing_frequency" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="membership-level-frequency">
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="quarterly">Quarterly</option>
-            <option value="semi_annual">Semi-annual</option>
-            <option value="annual">Annual</option>
-          </select>
-        </label>
-      </div>
-      <label class="block text-sm">
-        <span class="font-medium">{{ t('membershipLevelsRevenueAccount') }}</span>
-        <select v-model="form.revenue_account_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" data-testid="membership-level-revenue-account">
-          <option :value="null">{{ t('nonprofitSelectAccount') }}</option>
-          <option v-for="account in options?.income_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-        </select>
-      </label>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="text-sm">
-          <span class="font-medium">{{ t('membershipLevelsDefaultTerms') }}</span>
-          <select v-model="form.default_terms_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-            <option :value="null">{{ t('membershipLevelsNone') }}</option>
-            <option v-for="term in options?.payment_terms ?? []" :key="term.id" :value="term.id">{{ term.name }}</option>
-          </select>
-        </label>
-        <label class="text-sm">
-          <span class="font-medium">{{ t('membershipLevelsDefaultTaxCode') }}</span>
-          <select v-model="form.default_tax_code_id" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
-            <option :value="null">{{ t('membershipLevelsNone') }}</option>
-            <option v-for="code in options?.tax_codes ?? []" :key="code.id" :value="code.id">{{ code.code }} — {{ code.name }}</option>
-          </select>
-        </label>
-      </div>
-      <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" data-testid="membership-level-active" /><span>{{ t('membershipLevelsActive') }}</span></label>
-      <div class="flex justify-end gap-2">
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="editorOpen = false">{{ t('nonprofitCancel') }}</button>
-        <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="busy || lock.blocked.value" data-testid="membership-level-save">{{ t('membershipLevelsSave') }}</button>
-      </div>
-    </form>
+      <UiModal :open="editorOpen" :label="editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle')" class="max-w-lg" @close="closeEditor">
+        <form v-if="editorOpen" class="space-y-4 p-6" data-testid="membership-level-form" @submit.prevent="save">
+          <h2 class="text-lg font-semibold">{{ editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle') }}</h2>
+          <Notice v-if="error" kind="error" :message="error" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('membershipLevelsName') }}</span>
+            <input v-model="form.name" class="ui-field" autofocus data-testid="membership-level-name" />
+          </label>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('membershipLevelsDefaultDues') }}</span>
+              <input v-model="form.dues" class="ui-field font-mono" placeholder="0.00" data-testid="membership-level-dues" />
+            </label>
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('membershipLevelsBilling') }}</span>
+              <select v-model="form.billing_frequency" class="ui-field" data-testid="membership-level-frequency">
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="semi_annual">Semi-annual</option>
+                <option value="annual">Annual</option>
+              </select>
+            </label>
+          </div>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('membershipLevelsRevenueAccount') }}</span>
+            <select v-model="form.revenue_account_id" class="ui-field" data-testid="membership-level-revenue-account">
+              <option :value="null">{{ t('nonprofitSelectAccount') }}</option>
+              <option v-for="account in options?.income_accounts ?? []" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
+            </select>
+          </label>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('membershipLevelsDefaultTerms') }}</span>
+              <select v-model="form.default_terms_id" class="ui-field">
+                <option :value="null">{{ t('membershipLevelsNone') }}</option>
+                <option v-for="term in options?.payment_terms ?? []" :key="term.id" :value="term.id">{{ term.name }}</option>
+              </select>
+            </label>
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('membershipLevelsDefaultTaxCode') }}</span>
+              <select v-model="form.default_tax_code_id" class="ui-field">
+                <option :value="null">{{ t('membershipLevelsNone') }}</option>
+                <option v-for="code in options?.tax_codes ?? []" :key="code.id" :value="code.id">{{ code.code }} — {{ code.name }}</option>
+              </select>
+            </label>
+          </div>
+          <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" data-testid="membership-level-active" /><span>{{ t('membershipLevelsActive') }}</span></label>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" class="ui-button ui-button-ghost" data-testid="membership-level-cancel" @click="closeEditor">{{ t('nonprofitCancel') }}</button>
+            <button type="submit" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="membership-level-save">{{ t('membershipLevelsSave') }}</button>
+          </div>
+        </form>
+      </UiModal>
     </SettingsLayout>
   </AppShell>
 </template>

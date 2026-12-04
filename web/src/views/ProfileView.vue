@@ -9,6 +9,7 @@ import type { AuthFailure } from '@/auth/types'
 import AppShell from '@/components/AppShell.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { failureMessageKey } from '@/i18n/failure'
 import { SettingsApiError, settingsApi } from '@/settings/api'
 
@@ -94,6 +95,7 @@ async function onLogoutOthers(): Promise<void> {
 }
 
 function cancelDelete(): void {
+  if (deletePending.value) return
   confirmDelete.value = false
   deletePassword.value = ''
   deleteError.value = ''
@@ -120,106 +122,126 @@ async function onDeleteAccount(): Promise<void> {
 <template>
   <AppShell>
     <SettingsLayout>
-    <h2 class="text-base font-semibold">{{ t('profileTitle') }}</h2>
-    <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
-    <p class="mt-2 max-w-xl text-sm text-muted-foreground">{{ t('profileIntro') }}</p>
-    <form class="mt-6 flex max-w-md flex-col gap-4" data-testid="profile-name-form" @submit.prevent="onSaveProfile">
-      <Notice v-if="profileError" kind="error" :message="profileError" />
-      <Notice v-if="profileDone" kind="status" :message="t('profileSaved')" />
-      <div>
-        <label class="text-sm font-medium" for="profile-name">{{ t('profileName') }}</label>
-        <input id="profile-name" v-model="name" data-testid="profile-name" class="ui-field mt-1" type="text" autocomplete="name" required />
-      </div>
-      <div>
-        <label class="text-sm font-medium" for="profile-language">{{ t('profileLanguage') }}</label>
-        <select id="profile-language" data-testid="profile-language" class="ui-field mt-1" disabled>
-          <option value="en">{{ t('profileLanguageEnglish') }}</option>
-        </select>
-      </div>
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="profilePending">
-        {{ profilePending ? t('working') : t('save') }}
-      </button>
-    </form>
-    <form class="mt-8 flex max-w-md flex-col gap-4" @submit.prevent="onSubmit">
-      <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
-      <Notice v-if="done" kind="status" :message="t('profileSent')" />
-      <div>
-        <label class="text-sm font-medium" for="new-email">{{ t('newEmail') }}</label>
-        <input id="new-email" v-model="email" class="ui-field mt-1" type="email" autocomplete="email" required />
-      </div>
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
-        {{ pending ? t('working') : t('sendEmailChange') }}
-      </button>
-    </form>
-
-    <RouterLink :to="{ name: 'authorized-apps' }" class="mt-6 inline-block text-sm font-medium text-primary underline">Manage authorized apps</RouterLink>
-
-    <section class="mt-10 max-w-md border-t border-border pt-8">
-      <h2 class="text-lg font-semibold">{{ t('logoutOthersHeading') }}</h2>
-      <p class="mt-2 text-sm text-muted-foreground">{{ t('logoutOthersIntro') }}</p>
-      <form class="mt-4 flex flex-col gap-4" data-testid="logout-others-form" @submit.prevent="onLogoutOthers">
-        <Notice
-          v-if="logoutFailure"
-          kind="error"
-          :message="logoutFailure.status === 422 ? t('logoutOthersPasswordIncorrect') : t(failureMessageKey(logoutFailure.code))"
-        />
-        <Notice v-if="logoutDone" kind="status" :message="t('logoutOthersDone')" />
+      <div class="max-w-lg space-y-8">
         <div>
-          <label class="text-sm font-medium" for="logout-others-password">{{ t('logoutOthersPassword') }}</label>
-          <input
-            id="logout-others-password"
-            v-model="logoutPassword"
-            data-testid="logout-others-password"
-            class="ui-field mt-1"
-            type="password"
-            autocomplete="current-password"
-            required
-          />
+          <h2 class="text-base font-semibold">{{ t('profileTitle') }}</h2>
+          <p v-if="me" class="mt-1 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('profileIntro') }}</p>
         </div>
-        <button
-          class="inline-flex h-11 items-center justify-center rounded-md border border-border bg-card px-4 font-medium disabled:opacity-60"
-          type="submit"
-          data-testid="logout-others-submit"
-          :disabled="logoutPending"
-        >
-          {{ logoutPending ? t('working') : t('logoutOthersSubmit') }}
-        </button>
-      </form>
-    </section>
-    <section v-if="canDelete" class="mt-10 max-w-md border-t border-border pt-8">
-      <h2 class="text-lg font-semibold">{{ t('profileDeleteHeading') }}</h2>
-      <button
-        v-if="!confirmDelete"
-        class="mt-4 rounded-md border border-border px-4 py-2 font-medium text-destructive"
-        type="button"
-        @click="confirmDelete = true"
-      >
-        {{ t('profileDeleteHeading') }}
-      </button>
-      <form v-else class="mt-4 flex flex-col gap-4" @submit.prevent="onDeleteAccount">
-        <p class="text-sm text-muted-foreground">{{ t('profileDeleteIntro') }}</p>
-        <Notice v-if="deleteError" kind="error" :message="deleteError" />
-        <div>
-          <label class="text-sm font-medium" for="delete-account-password">{{ t('logoutOthersPassword') }}</label>
-          <input
-            id="delete-account-password"
-            v-model="deletePassword"
-            class="ui-field mt-1"
-            type="password"
-            autocomplete="current-password"
-            required
-          />
-        </div>
-        <div class="flex justify-end gap-2">
-          <button class="rounded-md border border-border px-4 py-2" type="button" :disabled="deletePending" @click="cancelDelete">
-            {{ t('cancel') }}
+
+        <form class="space-y-4" data-testid="profile-name-form" @submit.prevent="onSaveProfile">
+          <Notice v-if="profileError" kind="error" :message="profileError" />
+          <Notice v-if="profileDone" kind="status" :message="t('profileSaved')" />
+          <div>
+            <label class="text-sm font-medium" for="profile-name">{{ t('profileName') }}</label>
+            <input id="profile-name" v-model="name" data-testid="profile-name" class="ui-field mt-1" type="text" autocomplete="name" required />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="profile-language">{{ t('profileLanguage') }}</label>
+            <select id="profile-language" data-testid="profile-language" class="ui-field mt-1" disabled>
+              <option value="en">{{ t('profileLanguageEnglish') }}</option>
+            </select>
+          </div>
+          <button class="ui-button ui-button-primary" type="submit" :disabled="profilePending">
+            {{ profilePending ? t('working') : t('save') }}
           </button>
-          <button class="rounded-md bg-destructive px-4 py-2 font-medium text-white disabled:opacity-60" type="submit" :disabled="deletePending">
-            {{ deletePending ? t('working') : t('profileDeleteHeading') }}
+        </form>
+
+        <form class="space-y-4 border-t border-border pt-6" @submit.prevent="onSubmit">
+          <h3 class="text-base font-semibold">{{ t('newEmail') }}</h3>
+          <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
+          <Notice v-if="done" kind="status" :message="t('profileSent')" />
+          <div>
+            <label class="text-sm font-medium" for="new-email">{{ t('newEmail') }}</label>
+            <input id="new-email" v-model="email" class="ui-field mt-1" type="email" autocomplete="email" required />
+          </div>
+          <button class="ui-button ui-button-primary" type="submit" :disabled="pending">
+            {{ pending ? t('working') : t('sendEmailChange') }}
           </button>
-        </div>
-      </form>
-    </section>
+        </form>
+
+        <section class="border-t border-border pt-6">
+          <h3 class="text-base font-semibold">{{ t('settingsAuthorizedApps') }}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('settingsAuthorizedAppsHint') }}</p>
+          <RouterLink :to="{ name: 'authorized-apps' }" class="mt-3 inline-block text-sm font-medium text-accent-content hover:underline">Manage authorized apps</RouterLink>
+        </section>
+
+        <section class="border-t border-border pt-6">
+          <h3 class="text-base font-semibold">{{ t('logoutOthersHeading') }}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('logoutOthersIntro') }}</p>
+          <form class="mt-4 space-y-4" data-testid="logout-others-form" @submit.prevent="onLogoutOthers">
+            <Notice
+              v-if="logoutFailure"
+              kind="error"
+              :message="logoutFailure.status === 422 ? t('logoutOthersPasswordIncorrect') : t(failureMessageKey(logoutFailure.code))"
+            />
+            <Notice v-if="logoutDone" kind="status" :message="t('logoutOthersDone')" />
+            <div>
+              <label class="text-sm font-medium" for="logout-others-password">{{ t('logoutOthersPassword') }}</label>
+              <input
+                id="logout-others-password"
+                v-model="logoutPassword"
+                data-testid="logout-others-password"
+                class="ui-field mt-1"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+            <button
+              class="ui-button ui-button-outline"
+              type="submit"
+              data-testid="logout-others-submit"
+              :disabled="logoutPending"
+            >
+              {{ logoutPending ? t('working') : t('logoutOthersSubmit') }}
+            </button>
+          </form>
+        </section>
+
+        <section v-if="canDelete" class="border-t border-border pt-6">
+          <h3 class="text-base font-semibold">{{ t('profileDeleteHeading') }}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('profileDeleteIntro') }}</p>
+          <button
+            class="ui-button ui-button-danger mt-4"
+            type="button"
+            data-testid="profile-delete-trigger"
+            @click="confirmDelete = true"
+          >
+            {{ t('profileDeleteHeading') }}
+          </button>
+        </section>
+      </div>
+
+      <UiModal :open="confirmDelete" :label="t('profileDeleteHeading')" class="max-w-lg" @close="cancelDelete">
+        <form v-if="confirmDelete" class="space-y-4 p-6" data-testid="profile-delete-form" @submit.prevent="onDeleteAccount">
+          <div>
+            <h2 class="text-lg font-semibold">{{ t('profileDeleteHeading') }}</h2>
+            <p class="mt-1 text-sm text-muted-foreground">{{ t('profileDeleteIntro') }}</p>
+          </div>
+          <Notice v-if="deleteError" kind="error" :message="deleteError" />
+          <div>
+            <label class="text-sm font-medium" for="delete-account-password">{{ t('logoutOthersPassword') }}</label>
+            <input
+              id="delete-account-password"
+              v-model="deletePassword"
+              class="ui-field mt-1"
+              type="password"
+              autocomplete="current-password"
+              required
+              data-testid="profile-delete-password"
+            />
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button class="ui-button ui-button-ghost" type="button" :disabled="deletePending" data-testid="profile-delete-cancel" @click="cancelDelete">
+              {{ t('cancel') }}
+            </button>
+            <button class="ui-button ui-button-danger" type="submit" :disabled="deletePending" data-testid="profile-delete-confirm">
+              {{ deletePending ? t('working') : t('profileDeleteHeading') }}
+            </button>
+          </div>
+        </form>
+      </UiModal>
     </SettingsLayout>
   </AppShell>
 </template>

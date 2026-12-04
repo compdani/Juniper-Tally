@@ -35,6 +35,22 @@ export function formatShortUSDate(value?: string | null): string {
   return Number.isNaN(date.valueOf()) ? value : shortUSDate.format(date)
 }
 
+export function formatRelativeTime(value?: string | null, now = Date.now()): string {
+  if (!value) return '—'
+  const normalized = value.includes('T') ? value : value.replace(' ', 'T')
+  const parsed = Date.parse(normalized.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(normalized) ? normalized : `${normalized}Z`)
+  if (Number.isNaN(parsed)) return value
+  const diffSec = Math.round((now - parsed) / 1000)
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.round(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.round(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDays = Math.round(diffHr / 24)
+  if (diffDays < 30) return `${diffDays}d ago`
+  return formatShortUSDate(value)
+}
+
 export function billStatusTone(status: string) {
   switch (status) {
     case 'draft': return 'warning'

@@ -5,6 +5,9 @@ import { useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import {
   companyApi,
   CompanyApiError,
@@ -106,7 +109,8 @@ async function switchTo(company: MembershipRow): Promise<void> {
         <h2 class="text-base font-semibold">{{ t('companiesTitle') }}</h2>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('settingsCompaniesIntro') }}</p>
       </div>
-      <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="companies-new" @click="showCreate = !showCreate">
+      <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="companies-new" @click="showCreate = true">
+        <UiIcon name="plus" />
         {{ t('companiesNew') }}
       </button>
     </div>
@@ -115,53 +119,55 @@ async function switchTo(company: MembershipRow): Promise<void> {
     <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
-    <form v-if="showCreate && options" class="mt-6 max-w-2xl space-y-4 rounded-lg border border-border bg-card p-4" data-testid="create-company-form" @submit.prevent="createCompany">
-      <h2 class="text-lg font-medium">{{ t('settingsCreateCompany') }}</h2>
-      <label class="block text-sm">
-        {{ t('companySetupName') }}
-        <input v-model="form.name" required data-testid="create-company-name" class="ui-field mt-1 block" />
-      </label>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="block text-sm">
-          {{ t('companySetupState') }}
-          <select v-model="form.region" data-testid="create-company-region" class="ui-field mt-1 block">
-            <option value="">{{ t('companySetupSelectState') }}</option>
-            <option v-for="region in options.regions" :key="region.code" :value="region.code">{{ region.name }}</option>
-          </select>
+    <UiModal :open="showCreate && Boolean(options)" :label="t('settingsCreateCompany')" class="max-w-lg" @close="showCreate = false">
+      <form v-if="showCreate && options" class="space-y-4 p-6" data-testid="create-company-form" @submit.prevent="createCompany">
+        <h2 class="text-lg font-semibold">{{ t('settingsCreateCompany') }}</h2>
+        <label class="grid gap-1 text-sm font-medium">
+          <span>{{ t('companySetupName') }}</span>
+          <input v-model="form.name" required autofocus data-testid="create-company-name" class="ui-field" />
         </label>
-        <label class="block text-sm">
-          {{ t('companySetupCurrency') }}
-          <select v-model="form.currencyCode" data-testid="create-company-currency" class="ui-field mt-1 block">
-            <option v-for="currency in options.currencies" :key="currency.code" :value="currency.code">{{ currency.label }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          {{ t('companySetupFiscalMonth') }}
-          <select v-model.number="form.fiscalMonth" class="ui-field mt-1 block">
-            <option v-for="month in options.fiscal_year_start_months" :key="month.value" :value="Number(month.value)">{{ month.label }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          {{ t('companySetupTimezone') }}
-          <select v-model="form.timezone" class="ui-field mt-1 block">
-            <option v-for="zone in options.timezones" :key="zone.value" :value="zone.value">{{ zone.label }}</option>
-          </select>
-        </label>
-      </div>
-      <div class="flex gap-3">
-        <button type="submit" class="ui-button ui-button-primary" data-testid="create-company-submit" :disabled="busy || !canCreate">
-          {{ busy ? t('working') : t('settingsCreateCompany') }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" @click="showCreate = false">{{ t('cancel') }}</button>
-      </div>
-    </form>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupState') }}</span>
+            <select v-model="form.region" data-testid="create-company-region" class="ui-field">
+              <option value="">{{ t('companySetupSelectState') }}</option>
+              <option v-for="region in options.regions" :key="region.code" :value="region.code">{{ region.name }}</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupCurrency') }}</span>
+            <select v-model="form.currencyCode" data-testid="create-company-currency" class="ui-field">
+              <option v-for="currency in options.currencies" :key="currency.code" :value="currency.code">{{ currency.label }}</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupFiscalMonth') }}</span>
+            <select v-model.number="form.fiscalMonth" class="ui-field">
+              <option v-for="month in options.fiscal_year_start_months" :key="month.value" :value="Number(month.value)">{{ month.label }}</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupTimezone') }}</span>
+            <select v-model="form.timezone" class="ui-field">
+              <option v-for="zone in options.timezones" :key="zone.value" :value="zone.value">{{ zone.label }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="ui-button ui-button-ghost" data-testid="create-company-cancel" @click="showCreate = false">{{ t('cancel') }}</button>
+          <button type="submit" class="ui-button ui-button-primary" data-testid="create-company-submit" :disabled="busy || !canCreate">
+            {{ busy ? t('working') : t('settingsCreateCompany') }}
+          </button>
+        </div>
+      </form>
+    </UiModal>
 
     <ul v-if="!loading && companies.length" class="mt-6 max-w-2xl divide-y divide-border rounded-lg border border-border bg-card" data-testid="companies-list">
       <li v-for="company in companies" :key="company.id" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div>
           <div class="flex items-center gap-2">
             <span class="font-medium">{{ company.name }}</span>
-            <span v-if="company.is_current" class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('settingsCurrentCompany') }}</span>
+            <UiBadge v-if="company.is_current" tone="positive">{{ t('settingsCurrentCompany') }}</UiBadge>
           </div>
           <p class="text-sm text-muted-foreground">{{ company.role_label }}</p>
         </div>
@@ -169,7 +175,7 @@ async function switchTo(company: MembershipRow): Promise<void> {
           <button
             v-if="!company.is_current"
             type="button"
-            class="rounded-md border border-border px-3 py-1.5 text-sm"
+            class="ui-button ui-button-outline ui-button-sm"
             data-testid="company-switch"
             :disabled="busy"
             @click="switchTo(company)"
@@ -179,7 +185,7 @@ async function switchTo(company: MembershipRow): Promise<void> {
           <RouterLink
             v-if="company.can_edit"
             :to="{ name: 'settings-company', params: { company: company.slug } }"
-            class="rounded-md border border-border px-3 py-1.5 text-sm"
+            class="ui-button ui-button-outline ui-button-sm"
           >
             {{ t('edit') }}
           </RouterLink>

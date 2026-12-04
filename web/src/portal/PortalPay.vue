@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { stripeRequest } from '@/stripe/api'
 import { createPortalApi, type PortalApi, type PortalInvoiceListResponse } from './api'
 
@@ -43,29 +44,33 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="mt-6 space-y-4">
-    <div class="flex items-center justify-between gap-4">
-      <h2 class="text-xl font-semibold">Pay your balance</h2>
-      <RouterLink :to="{ name: 'customer-home', params: { company: slug } }" class="text-sm text-primary underline">Back</RouterLink>
+  <section class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <h1 class="text-2xl font-semibold">Pay your balance</h1>
+      <RouterLink :to="{ name: 'customer-home', params: { company: slug } }" class="ui-button ui-button-ghost ui-button-sm">
+        <UiIcon name="arrow-left" />
+        Back
+      </RouterLink>
     </div>
     <Notice v-if="error" kind="error" :message="error" />
-    <p v-if="loading" role="status">Loading your balance…</p>
+    <p v-if="loading" class="text-sm text-muted-foreground" role="status">Loading your balance…</p>
     <template v-else-if="state">
-      <div v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0" class="space-y-3 rounded-lg border border-border bg-card p-4">
-        <p>Paying {{ formatCents(state.payable_cents ?? 0) }} USD</p>
+      <div v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0" class="ui-card space-y-4 p-5">
+        <p class="text-sm">Paying <span class="font-mono text-base font-semibold tabular-nums">{{ formatCents(state.payable_cents ?? 0) }} USD</span></p>
         <button
           type="button"
-          class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           :disabled="busy"
           @click="pay"
         >
+          <UiIcon name="credit-card" />
           {{ busy ? 'Opening Stripe…' : 'Continue to Stripe' }}
         </button>
       </div>
-      <p v-else>Online payments unavailable</p>
-      <div v-if="state.payment_instructions" class="rounded-lg border border-border bg-card p-4">
-        <h3 class="font-medium">How to pay</h3>
-        <p class="mt-2 whitespace-pre-line text-sm">{{ state.payment_instructions }}</p>
+      <p v-else class="text-sm text-muted-foreground">Online payments unavailable</p>
+      <div v-if="state.payment_instructions" class="ui-card p-5">
+        <h2 class="text-sm font-semibold">How to pay</h2>
+        <p class="mt-2 whitespace-pre-line text-sm text-muted-foreground">{{ state.payment_instructions }}</p>
       </div>
     </template>
   </section>

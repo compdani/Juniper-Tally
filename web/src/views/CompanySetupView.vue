@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { cachedMe } from '@/auth/session'
 import OnboardingLayout from '@/components/OnboardingLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import {
   companyApi,
   CompanyApiError,
@@ -437,60 +438,60 @@ onMounted(async () => {
 
       <form class="ui-card min-w-0 space-y-5 bg-card p-4 sm:p-6" @submit.prevent="submit">
         <section v-if="step === 1" class="space-y-4" data-testid="setup-step-one">
-          <label class="block text-sm">
-            {{ t('companySetupName') }}
-            <input v-model="form.name" data-testid="company-name" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="text" maxlength="255" autocomplete="organization" />
-            <span v-if="errorFor('name')" class="mt-1 block text-sm text-destructive">{{ errorFor('name') }}</span>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupName') }}</span>
+            <input v-model="form.name" data-testid="company-name" class="ui-field" type="text" maxlength="255" autocomplete="organization" />
+            <span v-if="errorFor('name')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('name') }}</span>
           </label>
-          <label class="block text-sm">
-            {{ t('companySetupState') }}
-            <select v-model="form.region" data-testid="company-region" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupState') }}</span>
+            <select v-model="form.region" data-testid="company-region" class="ui-field">
               <option value="">{{ t('companySetupSelectState') }}</option>
               <option v-for="region in options.regions" :key="region.code" :value="region.code">{{ region.name }}</option>
             </select>
-            <span v-if="errorFor('region')" class="mt-1 block text-sm text-destructive">{{ errorFor('region') }}</span>
+            <span v-if="errorFor('region')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('region') }}</span>
           </label>
           <div class="grid gap-4 sm:grid-cols-2">
-            <label class="block text-sm">
-              {{ t('companySetupCurrency') }}
-              <select v-model="form.currencyCode" data-testid="company-currency" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('companySetupCurrency') }}</span>
+              <select v-model="form.currencyCode" data-testid="company-currency" class="ui-field">
                 <option v-for="currency in options.currencies" :key="currency.code" :value="currency.code">{{ currency.label }}</option>
               </select>
             </label>
-            <label class="block text-sm">
-              {{ t('companySetupFiscalMonth') }}
-              <select v-model.number="form.fiscalMonth" data-testid="company-fiscal-month" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('companySetupFiscalMonth') }}</span>
+              <select v-model.number="form.fiscalMonth" data-testid="company-fiscal-month" class="ui-field">
                 <option v-for="month in options.fiscal_year_start_months" :key="month.value" :value="Number(month.value)">{{ month.label }}</option>
               </select>
             </label>
           </div>
-          <label class="block text-sm">
-            {{ t('companySetupTimezone') }}
-            <select v-model="form.timezone" data-testid="company-timezone" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" @change="timezoneTouched = true">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupTimezone') }}</span>
+            <select v-model="form.timezone" data-testid="company-timezone" class="ui-field" @change="timezoneTouched = true">
               <option v-for="zone in options.timezones" :key="zone.value" :value="zone.value">{{ zone.label }}</option>
               <option v-if="!options.timezones.some((zone) => zone.value === form.timezone)" :value="form.timezone">{{ form.timezone }}</option>
             </select>
-            <span v-if="errorFor('timezone')" class="mt-1 block text-sm text-destructive">{{ errorFor('timezone') }}</span>
+            <span v-if="errorFor('timezone')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('timezone') }}</span>
           </label>
-          <label class="block text-sm">
-            {{ t('companySetupBasis') }}
-            <select v-model="form.basis" data-testid="company-basis" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupBasis') }}</span>
+            <select v-model="form.basis" data-testid="company-basis" class="ui-field">
               <option v-for="basis in options.accounting_bases" :key="basis.value" :value="basis.value">{{ basis.label }}</option>
             </select>
           </label>
         </section>
 
         <section v-if="step === 2" class="space-y-5" data-testid="setup-step-two">
-          <label class="block text-sm">
-            {{ t('companySetupOrganizationType') }}
-            <select v-model="form.organizationType" data-testid="wizard-organization-type" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" @change="onOrganizationTypeChange">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupOrganizationType') }}</span>
+            <select v-model="form.organizationType" data-testid="wizard-organization-type" class="ui-field" @change="onOrganizationTypeChange">
               <option v-for="option in options.organization_types" :key="option.value" :value="option.value">{{ option.label }} — {{ option.description }}</option>
             </select>
-            <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupOrganizationTypeHint') }}</span>
+            <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('companySetupOrganizationTypeHint') }}</span>
           </label>
-          <label v-if="nonprofit" class="block text-sm">
-            {{ t('companySetupContributionMethod') }}
-            <select v-model="form.contributionMethod" data-testid="wizard-contribution-method" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+          <label v-if="nonprofit" class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupContributionMethod') }}</span>
+            <select v-model="form.contributionMethod" data-testid="wizard-contribution-method" class="ui-field">
               <option value="deferral">{{ t('companySetupContributionDeferral') }}</option>
               <option value="restricted_fund">{{ t('companySetupContributionRestrictedFund') }}</option>
             </select>
@@ -525,14 +526,14 @@ onMounted(async () => {
             <p v-if="options.source_companies.length === 0" class="text-sm text-muted-foreground" data-testid="wizard-no-sources">
               {{ t('companySetupNoSourceCompanies') }}
             </p>
-            <label v-else class="block text-sm">
-              {{ t('companySetupCopyFrom') }}
-              <select v-model="form.sourceCompanyId" data-testid="wizard-source-company" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2">
+            <label v-else class="grid gap-1 text-sm font-medium">
+              <span>{{ t('companySetupCopyFrom') }}</span>
+              <select v-model="form.sourceCompanyId" data-testid="wizard-source-company" class="ui-field">
                 <option value="">{{ t('companySetupChooseCompany') }}</option>
                 <option v-for="company in options.source_companies" :key="company.id" :value="company.id">{{ company.name }}</option>
               </select>
-              <span v-if="errorFor('source_company_id')" class="mt-1 block text-sm text-destructive">{{ errorFor('source_company_id') }}</span>
-              <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupCopyHint') }}</span>
+              <span v-if="errorFor('source_company_id')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('source_company_id') }}</span>
+              <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('companySetupCopyHint') }}</span>
             </label>
           </div>
 
@@ -562,11 +563,11 @@ onMounted(async () => {
               <span class="block text-muted-foreground">{{ t('companySetupChargesTaxHint') }}</span>
             </span>
           </label>
-          <label v-if="form.chargesTax" class="block text-sm">
-            {{ t('companySetupTaxNumber') }}
-            <input v-model="form.taxNumber" data-testid="wizard-tax-number" maxlength="50" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" />
-            <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupTaxNumberHint') }}</span>
-            <span v-if="errorFor('tax_number')" class="mt-1 block text-sm text-destructive">{{ errorFor('tax_number') }}</span>
+          <label v-if="form.chargesTax" class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupTaxNumber') }}</span>
+            <input v-model="form.taxNumber" data-testid="wizard-tax-number" maxlength="50" class="ui-field" />
+            <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('companySetupTaxNumberHint') }}</span>
+            <span v-if="errorFor('tax_number')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('tax_number') }}</span>
           </label>
         </section>
 
@@ -592,11 +593,11 @@ onMounted(async () => {
               <span class="font-medium">{{ t('companiesRestoreTitle') }}</span>
             </label>
           </fieldset>
-          <label v-if="form.startMode === 'fresh'" class="block text-sm">
-            {{ t('companySetupStartDate') }}
-            <input v-model="form.startDate" data-testid="start-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
-            <span v-if="errorFor('start_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('start_date') }}</span>
-            <span class="mt-1 block text-xs text-muted-foreground">{{ t('companySetupStartDateHint') }}</span>
+          <label v-if="form.startMode === 'fresh'" class="grid gap-1 text-sm font-medium">
+            <span>{{ t('companySetupStartDate') }}</span>
+            <input v-model="form.startDate" data-testid="start-date" class="ui-field w-auto max-w-xs" type="date" />
+            <span v-if="errorFor('start_date')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('start_date') }}</span>
+            <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('companySetupStartDateHint') }}</span>
           </label>
           <fieldset v-else-if="form.startMode === 'import'" class="space-y-3">
             <legend class="text-sm font-medium">{{ t('companySetupImportWhat') }}</legend>
@@ -631,7 +632,7 @@ onMounted(async () => {
                     <span class="font-mono">{{ row.code }}</span>
                     <span>{{ row.name }}</span>
                   </span>
-                  <span v-if="row.is_system" class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('companySetupSystemAccount') }}</span>
+                  <UiBadge v-if="row.is_system" tone="neutral">{{ t('companySetupSystemAccount') }}</UiBadge>
                 </label>
               </div>
             </div>

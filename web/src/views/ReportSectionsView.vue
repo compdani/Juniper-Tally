@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { type AccountingApi } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   reportSectionsApi,
   sectionsMessage,
@@ -167,8 +168,6 @@ function removeSection(index: number): void {
   status.value = 'Section removed; its accounts are unassigned until you save.'
 }
 
-// Mirrors ManagesReportSections::openEditSection/saveSection: the name is
-// required, at most 255 characters, and the group is fixed once created.
 function startRename(section: StatementSection): void {
   renamingIndex.value = sections.value.indexOf(section)
   renameValue.value = section.name
@@ -204,8 +203,6 @@ function commitRename(section: StatementSection): void {
   status.value = 'Section renamed. Save to keep it.'
 }
 
-// Mirrors ManagesReportSections::moveSectionUp/moveSectionDown: swap with the
-// neighbouring section inside the same anchor group.
 function moveSection(section: StatementSection, direction: -1 | 1): void {
   const siblings = sectionsFor(section.group_key)
   const position = siblings.indexOf(section)
@@ -309,14 +306,14 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ statementLabel }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">Group accounts into custom sections with their own subtotal.</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex items-center gap-2">
         <RouterLink :to="`/${company}/reports/` + (statement === 'cash-flow' ? 'cash-flow' : statement)" class="ui-button ui-button-ghost">
-          Back to report
+          <UiIcon name="arrow-left" /> Back to report
         </RouterLink>
         <button type="button" :disabled="busy" class="ui-button ui-button-primary" data-testid="sections-save" @click="save">
           Save sections
@@ -328,108 +325,122 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
     <Notice v-else-if="status" class="mt-4" kind="status" :message="status" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading sections…</p>
 
-    <template v-else>
-      <section v-for="anchor in anchors" :key="anchor" class="mt-8" :data-testid="`anchor-${anchor}`">
-        <div class="flex flex-wrap items-end justify-between gap-3">
+    <div v-else class="mt-6 space-y-8">
+      <section v-for="anchor in anchors" :key="anchor" :data-testid="`anchor-${anchor}`">
+        <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 class="text-lg font-semibold">{{ anchorLabels[anchor] ?? anchor }}</h2>
           <form class="flex items-end gap-2" :data-testid="`section-form-${anchor}`" @submit.prevent="createSection(anchor)">
             <label class="grid gap-1 text-sm font-medium">
               New section
-              <input v-model="newNames[anchor]" maxlength="255" class="rounded-md border border-border bg-card px-3 py-1.5"
+              <input v-model="newNames[anchor]" maxlength="255" placeholder="Section name" class="ui-field py-1.5"
                 :data-testid="`new-section-${anchor}`" />
             </label>
-            <button type="submit" class="rounded-md border border-border bg-card px-3 py-1.5 text-sm" :data-testid="`add-section-${anchor}`">
-              Add
+            <button type="submit" class="ui-button ui-button-outline ui-button-sm" :data-testid="`add-section-${anchor}`">
+              <UiIcon name="plus" /> New section
             </button>
           </form>
         </div>
 
-        <div v-for="section in sectionsFor(anchor)" :key="sectionKey(section)" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`section-${anchor}-${section.name}`">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <form
-              v-if="renamingIndex === sections.indexOf(section)"
-              class="flex flex-1 flex-wrap items-end gap-2"
-              :data-testid="`rename-form-${section.name}`"
-              @submit.prevent="commitRename(section)"
-            >
-              <input
-                v-model="renameValue"
-                maxlength="255"
-                class="rounded-md border border-border bg-card px-3 py-1.5 text-sm"
-                :data-testid="`rename-input-${section.name}`"
-                aria-label="Section name"
-              />
-              <button type="submit" class="rounded-md border border-border bg-card px-3 py-1.5 text-sm" :data-testid="`rename-save-${section.name}`">
-                Save name
-              </button>
-              <button type="button" class="text-sm text-muted-foreground hover:underline" :data-testid="`rename-cancel-${section.name}`" @click="cancelRename">
-                Cancel
-              </button>
-            </form>
-            <span v-else class="font-medium">{{ section.name }}</span>
-            <div class="flex items-center gap-2">
-              <button type="button" class="rounded-md border border-border px-2 py-1 text-sm disabled:opacity-40" :disabled="!canMove(section, -1)" :data-testid="`move-section-up-${section.name}`" aria-label="Move section up" @click="moveSection(section, -1)">
-                ↑
-              </button>
-              <button type="button" class="rounded-md border border-border px-2 py-1 text-sm disabled:opacity-40" :disabled="!canMove(section, 1)" :data-testid="`move-section-down-${section.name}`" aria-label="Move section down" @click="moveSection(section, 1)">
-                ↓
-              </button>
-              <button v-if="renamingIndex !== sections.indexOf(section)" type="button" class="text-sm hover:underline" :data-testid="`edit-section-${section.name}`" @click="startRename(section)">
-                Edit
-              </button>
-              <button type="button" class="text-sm text-destructive hover:underline" :data-testid="`remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
-                Remove
-              </button>
+        <div class="space-y-3">
+          <div v-for="section in sectionsFor(anchor)" :key="sectionKey(section)" class="ui-card bg-card" :data-testid="`section-${anchor}-${section.name}`">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+              <form
+                v-if="renamingIndex === sections.indexOf(section)"
+                class="flex flex-1 flex-wrap items-center gap-2"
+                :data-testid="`rename-form-${section.name}`"
+                @submit.prevent="commitRename(section)"
+              >
+                <input
+                  v-model="renameValue"
+                  maxlength="255"
+                  class="ui-field w-auto py-1 text-sm"
+                  :data-testid="`rename-input-${section.name}`"
+                  aria-label="Section name"
+                />
+                <button type="submit" class="ui-button ui-button-primary ui-button-sm" :data-testid="`rename-save-${section.name}`">
+                  Save
+                </button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-sm" :data-testid="`rename-cancel-${section.name}`" @click="cancelRename">
+                  Cancel
+                </button>
+              </form>
+              <span v-else class="font-medium">{{ section.name }}</span>
+              <div class="flex items-center gap-1">
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon" :disabled="!canMove(section, -1)" :data-testid="`move-section-up-${section.name}`" aria-label="Move section up" @click="moveSection(section, -1)">
+                  ↑
+                </button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon" :disabled="!canMove(section, 1)" :data-testid="`move-section-down-${section.name}`" aria-label="Move section down" @click="moveSection(section, 1)">
+                  ↓
+                </button>
+                <button v-if="renamingIndex !== sections.indexOf(section)" type="button" class="ui-button ui-button-ghost ui-button-icon" :aria-label="`Edit ${section.name}`" :data-testid="`edit-section-${section.name}`" @click="startRename(section)">
+                  <UiIcon name="pencil" />
+                </button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon text-destructive" :aria-label="`Remove ${section.name}`" :data-testid="`remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
+                  <UiIcon name="trash" />
+                </button>
+              </div>
             </div>
+            <div v-if="accountOfSection(section).length === 0" class="px-4 py-2 text-sm text-muted-foreground">
+              No accounts. Assign some below.
+            </div>
+            <ul v-else class="divide-y divide-border">
+              <li v-for="account in accountOfSection(section)" :key="account.id" class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm" :data-testid="`assigned-${account.id}`">
+                <span class="min-w-40 font-medium">{{ account.code }} · {{ account.name }}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select class="ui-field w-auto py-1 text-xs" :value="targetValue(account, section)"
+                    :data-testid="`move-${account.id}`" @change="moveAccount(account, ($event.target as HTMLSelectElement).value)">
+                    <option :value="section.name">{{ section.name }}</option>
+                    <option value="">Unassigned</option>
+                    <option v-for="candidate in sectionsFor(anchor).filter((entry) => entry.name !== section.name)" :key="candidate.name" :value="candidate.name">
+                      {{ candidate.name }}
+                    </option>
+                  </select>
+                  <select v-if="statement === 'cash-flow'" class="ui-field w-auto py-1 text-xs"
+                    :value="account.cash_flow_activity ?? ''" :data-testid="`activity-${account.id}`"
+                    @change="moveActivity(account, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Default ({{ defaultActivity(account) }})</option>
+                    <option value="operating">Operating</option>
+                    <option value="investing">Investing</option>
+                    <option value="financing">Financing</option>
+                  </select>
+                </div>
+              </li>
+            </ul>
           </div>
-          <p v-if="accountOfSection(section).length === 0" class="mt-1 text-sm text-muted-foreground">No accounts yet; move one below.</p>
-          <ul v-else class="mt-2 divide-y divide-border">
-            <li v-for="account in accountOfSection(section)" :key="account.id" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`assigned-${account.id}`">
-              <span class="min-w-40">{{ account.code }} · {{ account.name }}</span>
-              <select class="rounded-md border border-border bg-background px-2 py-1" :value="targetValue(account, section)"
-                :data-testid="`move-${account.id}`" @change="moveAccount(account, ($event.target as HTMLSelectElement).value)">
-                <option :value="section.name">{{ section.name }}</option>
-                <option value="">Unassigned</option>
-                <option v-for="candidate in sectionsFor(anchor).filter((entry) => entry.name !== section.name)" :key="candidate.name" :value="candidate.name">
-                  {{ candidate.name }}
-                </option>
-              </select>
-              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1"
-                :value="account.cash_flow_activity ?? ''" :data-testid="`activity-${account.id}`"
-                @change="moveActivity(account, ($event.target as HTMLSelectElement).value)">
-                <option value="">Default ({{ defaultActivity(account) }})</option>
-                <option value="operating">Operating</option>
-                <option value="investing">Investing</option>
-                <option value="financing">Financing</option>
-              </select>
-            </li>
-          </ul>
-        </div>
 
-        <div class="mt-3 rounded-lg border border-dashed border-border p-3" :data-testid="`unassigned-${anchor}`">
-          <p class="text-sm font-medium">Unassigned</p>
-          <p v-if="unassignedFor(anchor).length === 0" class="mt-1 text-sm text-muted-foreground">Every account has a section.</p>
-          <ul v-else class="mt-2 divide-y divide-border">
-            <li v-for="account in unassignedFor(anchor)" :key="account.id" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`unassigned-account-${account.id}`">
-              <span class="min-w-40">{{ account.code }} · {{ account.name }}</span>
-              <select class="rounded-md border border-border bg-background px-2 py-1" value=""
-                :data-testid="`assign-${account.id}`" @change="moveAccount(account, ($event.target as HTMLSelectElement).value)">
-                <option value="">Unassigned</option>
-                <option v-for="section in sectionsFor(anchor)" :key="section.name" :value="section.name">{{ section.name }}</option>
-              </select>
-              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1"
-                :value="account.cash_flow_activity ?? ''" :data-testid="`unassigned-activity-${account.id}`"
-                @change="moveActivity(account, ($event.target as HTMLSelectElement).value)">
-                <option value="">Default ({{ defaultActivity(account) }})</option>
-                <option value="operating">Operating</option>
-                <option value="investing">Investing</option>
-                <option value="financing">Financing</option>
-              </select>
-            </li>
-          </ul>
+          <p v-if="sectionsFor(anchor).length === 0" class="text-sm text-muted-foreground">
+            No sections yet — create one to group these accounts.
+          </p>
+
+          <div class="rounded-lg border border-dashed border-border bg-card/50" :data-testid="`unassigned-${anchor}`">
+            <div class="border-b border-border px-4 py-2 text-sm font-medium text-muted-foreground">Unassigned</div>
+            <div v-if="unassignedFor(anchor).length === 0" class="px-4 py-2 text-sm text-muted-foreground">
+              All accounts are assigned to a section.
+            </div>
+            <ul v-else class="divide-y divide-border">
+              <li v-for="account in unassignedFor(anchor)" :key="account.id" class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm" :data-testid="`unassigned-account-${account.id}`">
+                <span class="min-w-40">{{ account.code }} · {{ account.name }}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select class="ui-field w-auto py-1 text-xs" value=""
+                    :data-testid="`assign-${account.id}`" @change="moveAccount(account, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Unassigned</option>
+                    <option v-for="section in sectionsFor(anchor)" :key="section.name" :value="section.name">{{ section.name }}</option>
+                  </select>
+                  <select v-if="statement === 'cash-flow'" class="ui-field w-auto py-1 text-xs"
+                    :value="account.cash_flow_activity ?? ''" :data-testid="`unassigned-activity-${account.id}`"
+                    @change="moveActivity(account, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Default ({{ defaultActivity(account) }})</option>
+                    <option value="operating">Operating</option>
+                    <option value="investing">Investing</option>
+                    <option value="financing">Financing</option>
+                  </select>
+                </div>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
       <p v-if="anchors.length === 0" class="mt-6 text-sm text-muted-foreground">This statement has no accounts to group yet.</p>
-    </template>
+    </div>
   </AppShell>
 </template>

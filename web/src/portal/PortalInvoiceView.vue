@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { createPortalApi, type PortalApi, type PortalInvoiceDetail } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
 
@@ -90,10 +92,11 @@ watch(() => [props.slug, invoiceID.value], load)
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <RouterLink
-            class="ui-button ui-button-outline"
+            class="ui-button ui-button-outline ui-button-sm"
             :to="{ name: 'customer-home', params: { company: slug } }"
             data-testid="portal-invoice-back"
           >
+            <UiIcon name="arrow-left" />
             {{ t('portalBackToDashboard') }}
           </RouterLink>
           <PortalPDFButton
@@ -105,9 +108,12 @@ watch(() => [props.slug, invoiceID.value], load)
           <RouterLink
             v-if="invoice.payments_enabled && invoice.open"
             :to="{ name: 'customer-pay', params: { company: slug } }"
-            class="ui-button ui-button-primary"
+            class="ui-button ui-button-primary ui-button-sm"
             data-testid="portal-invoice-pay"
-          >Pay now</RouterLink>
+          >
+            <UiIcon name="credit-card" />
+            Pay now
+          </RouterLink>
         </div>
       </div>
 
@@ -165,8 +171,12 @@ watch(() => [props.slug, invoiceID.value], load)
             <tr v-for="row in invoice.payment_schedule" :key="row.id" class="border-t border-border">
               <td class="px-4 py-2">{{ row.label }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ row.due_date ?? '' }}</td>
-              <td class="px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
-              <td class="px-4 py-2 text-right text-muted-foreground">{{ t(`portalPaymentStatus_${row.status}`) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right">
+                <UiBadge :tone="row.status === 'paid' ? 'positive' : row.status === 'cancelled' ? 'danger' : 'neutral'">
+                  {{ t(`portalPaymentStatus_${row.status}`) }}
+                </UiBadge>
+              </td>
             </tr>
           </tbody>
         </table>

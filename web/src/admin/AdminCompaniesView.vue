@@ -5,6 +5,8 @@ import { useRouter } from 'vue-router'
 import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminCompany } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import { formatShortUSDate } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -55,8 +57,8 @@ async function apply(): Promise<void> {
 
     <div class="mt-4 flex flex-wrap items-end gap-3">
       <input v-model="q" type="search" :placeholder="t('adminCompanySearch')" data-testid="company-search"
-        class="rounded-md border border-border bg-card px-3 py-2" @change="apply" />
-      <select v-model="status" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="company-status" @change="apply">
+        class="ui-field sm:max-w-sm" @change="apply" />
+      <select v-model="status" class="ui-field w-auto min-w-[140px]" data-testid="company-status" @change="apply">
         <option value="">{{ t('adminAll') }}</option>
         <option value="active">{{ t('adminActive') }}</option>
         <option value="deleted">{{ t('adminDeleted') }}</option>
@@ -64,42 +66,41 @@ async function apply(): Promise<void> {
     </div>
 
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
-    <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border">
-      <table class="ui-table">
+    <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+      <table class="ui-table w-full text-sm">
         <thead class="bg-muted">
           <tr>
-            <th class="px-3 py-2 text-left">{{ t('adminName') }}</th>
-            <th class="px-3 py-2 text-left">{{ t('adminSlug') }}</th>
-            <th class="px-3 py-2 text-left">{{ t('adminOwner') }}</th>
-            <th class="px-3 py-2 text-right">{{ t('adminMembers') }}</th>
-            <th class="px-3 py-2 text-left">{{ t('adminCreated') }}</th>
-            <th class="px-3 py-2 text-left">{{ t('adminStatus') }}</th>
-            <th class="px-3 py-2 text-right">{{ t('adminActions') }}</th>
+            <th class="px-4 py-2 text-left font-medium">{{ t('adminName') }}</th>
+            <th class="px-4 py-2 text-left font-medium">{{ t('adminSlug') }}</th>
+            <th class="px-4 py-2 text-left font-medium">{{ t('adminOwner') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('adminMembers') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('adminCreated') }}</th>
+            <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('adminStatus') }}</th>
+            <th class="px-4 py-2 text-right font-medium">{{ t('adminActions') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-border">
           <tr v-for="company in companies" :key="company.id" data-testid="company-row" :class="company.deleted_at ? 'opacity-60' : ''">
-            <td class="px-3 py-2 font-medium">{{ company.name }}</td>
-            <td class="px-3 py-2 font-mono text-muted-foreground">{{ company.slug }}</td>
-            <td class="px-3 py-2 text-muted-foreground">{{ company.owner || '—' }}</td>
-            <td class="px-3 py-2 text-right font-mono">{{ company.members }}</td>
-            <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">{{ company.created?.slice(0, 10) }}</td>
-            <td class="px-3 py-2">
-              <span v-if="company.deleted_at" class="text-red-600">{{ t('adminDeleted') }}</span>
-              <span v-else>{{ t('adminActive') }}</span>
+            <td class="px-4 py-2 font-medium">{{ company.name }}</td>
+            <td class="whitespace-nowrap px-4 py-2 font-mono text-muted-foreground">{{ company.slug }}</td>
+            <td class="px-4 py-2 text-muted-foreground">{{ company.owner || '—' }}</td>
+            <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ company.members }}</td>
+            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ formatShortUSDate(company.created) }}</td>
+            <td class="whitespace-nowrap px-4 py-2">
+              <UiBadge :tone="company.deleted_at ? 'danger' : 'positive'">{{ company.deleted_at ? t('adminDeleted') : t('adminActive') }}</UiBadge>
             </td>
-            <td class="px-3 py-2 text-right">
-              <RouterLink :to="{ name: 'admin-company', params: { id: company.id } }" class="text-primary underline" data-testid="company-manage">{{ t('adminManage') }}</RouterLink>
+            <td class="whitespace-nowrap px-4 py-2 text-right">
+              <RouterLink :to="{ name: 'admin-company', params: { id: company.id } }" class="ui-button ui-button-ghost ui-button-sm" data-testid="company-manage">{{ t('adminManage') }}</RouterLink>
             </td>
           </tr>
-          <tr v-if="!companies.length"><td colspan="7" class="px-3 py-8 text-center text-muted-foreground">{{ t('adminNoCompanies') }}</td></tr>
+          <tr v-if="!companies.length"><td colspan="7" class="px-4 py-8 text-center text-muted-foreground">{{ t('adminNoCompanies') }}</td></tr>
         </tbody>
       </table>
     </div>
-    <div class="mt-3 flex items-center gap-3 text-sm">
-      <button class="rounded border border-border px-3 py-1 disabled:opacity-50" :disabled="page <= 1" @click="page--; load()">{{ t('back') }}</button>
-      <span>{{ page }} / {{ Math.max(1, Math.ceil(total / perPage)) }}</span>
-      <button class="rounded border border-border px-3 py-1 disabled:opacity-50" :disabled="page * perPage >= total" @click="page++; load()">{{ t('adminNext') }}</button>
+    <div class="mt-4 flex items-center gap-3 text-sm">
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page <= 1" @click="page--; load()">{{ t('back') }}</button>
+      <span class="text-muted-foreground">{{ page }} / {{ Math.max(1, Math.ceil(total / perPage)) }}</span>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page * perPage >= total" @click="page++; load()">{{ t('adminNext') }}</button>
     </div>
   </AdminLayout>
 </template>

@@ -8,6 +8,8 @@ import { tokenAcceptable } from '@/auth/session-store'
 import AuthLayout from '@/components/AuthLayout.vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import { formatShortUSDate } from '@/format'
 import {
   invitationApi,
   InvitationApiError,
@@ -154,13 +156,16 @@ function invitationErrorText(err: unknown): string {
       <Notice v-if="actionError" kind="error" :message="actionError" />
       <Notice v-if="actionStatus" kind="status" :message="actionStatus" />
 
-      <div v-if="preview" class="rounded-md border border-border px-3 py-2 text-sm">
-        <p class="font-medium">{{ preview.company_name }}</p>
-        <p class="text-muted-foreground">{{ preview.email }} — {{ preview.role }}</p>
+      <div v-if="preview" class="ui-card space-y-1 px-4 py-3 text-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="font-medium">{{ preview.company_name }}</p>
+          <UiBadge tone="neutral" class="capitalize">{{ preview.role }}</UiBadge>
+        </div>
+        <p class="text-muted-foreground">{{ preview.email }}</p>
         <p v-if="preview.invited_by_name" class="text-xs text-muted-foreground">
           {{ t('invitationFrom', { name: preview.invited_by_name }) }}
         </p>
-        <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ preview.expires_at }}</p>
+        <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatShortUSDate(preview.expires_at) }}</p>
       </div>
 
       <template v-if="preview && preview.status === 'pending'">

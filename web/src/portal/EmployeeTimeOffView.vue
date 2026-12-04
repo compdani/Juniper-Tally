@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   createPortalApi,
   PortalApiError,
@@ -182,6 +184,31 @@ async function withdraw(request: EmployeeTimeOffRequest): Promise<void> {
   }
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'pending':
+      return 'Pending'
+    case 'manager_approved':
+      return 'Manager approved'
+    case 'approved':
+      return 'Approved'
+    case 'denied':
+      return 'Denied'
+    case 'cancelled':
+      return 'Cancelled'
+    default:
+      return status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+  }
+}
+
+function statusTone(status: string): 'positive' | 'danger' | 'warning' | 'info' | 'neutral' {
+  if (status === 'approved') return 'positive'
+  if (status === 'denied') return 'danger'
+  if (status === 'manager_approved') return 'info'
+  if (status === 'pending') return 'warning'
+  return 'neutral'
+}
+
 function money(cents: number): string {
   return formatCents(cents)
 }
@@ -197,51 +224,51 @@ watch(() => props.slug, () => load())
         <h1 class="text-2xl font-semibold">{{ t('employeeTimeOffHeading') }}</h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('employeeTimeOffIntro') }}</p>
       </div>
-      <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" :to="{ name: 'employee-home', params: { company: slug } }">{{ t('portalBackToDashboard') }}</RouterLink>
+      <RouterLink class="ui-button ui-button-ghost ui-button-sm" :to="{ name: 'employee-home', params: { company: slug } }"><UiIcon name="arrow-left" />{{ t('portalBackToDashboard') }}</RouterLink>
     </div>
 
     <p v-if="loading && !page" class="text-sm text-muted-foreground">{{ t('portalSelfServiceLoading') }}</p>
     <template v-else-if="page">
-      <p v-if="!policies.length" class="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground" data-testid="employee-time-off-no-policies">
+      <p v-if="!policies.length" class="ui-card px-4 py-6 text-sm text-muted-foreground" data-testid="employee-time-off-no-policies">
         {{ t('employeeTimeOffNoPolicies') }}
       </p>
       <template v-else>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="employee-time-off-balances">
-          <div v-for="policy in policies" :key="policy.id" class="rounded-lg border border-border bg-card p-4">
+          <div v-for="policy in policies" :key="policy.id" class="ui-card p-4">
             <p class="text-sm text-muted-foreground">{{ policy.name }}</p>
-            <p class="mt-1 font-mono text-lg font-semibold">
+            <p class="mt-1 font-mono text-lg font-semibold tabular-nums">
               {{ policy.unit === 'dollars' ? money(policy.balance_cents) : `${policy.balance_hours.toFixed(2)} h` }}
             </p>
           </div>
         </div>
 
-        <div class="rounded-lg border border-border bg-card p-4">
+        <div class="ui-card p-5">
           <h2 class="text-lg font-semibold">{{ t('employeeTimeOffRequestHeading') }}</h2>
-          <form class="mt-3 flex flex-col gap-3" @submit.prevent="submit">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffType') }}</span>
-                <select v-model.number="form.time_off_policy_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" data-testid="employee-time-off-policy">
+          <form class="mt-4 flex flex-col gap-4" @submit.prevent="submit">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffType') }}</span>
+                <select v-model.number="form.time_off_policy_id" class="ui-field" data-testid="employee-time-off-policy">
                   <option v-for="policy in policies" :key="policy.id" :value="policy.id">{{ policy.name }}</option>
                 </select>
               </label>
-              <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffHoursPerDay') }}</span>
-                <input v-model="form.hours_per_day" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="number" min="0.25" max="24" step="0.01" data-testid="employee-time-off-hours" />
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffHoursPerDay') }}</span>
+                <input v-model="form.hours_per_day" class="ui-field" type="number" min="0.25" max="24" step="0.01" data-testid="employee-time-off-hours" />
               </label>
-              <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffFirstDay') }}</span>
-                <input v-model="form.start_date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="date" required data-testid="employee-time-off-start" />
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffFirstDay') }}</span>
+                <input v-model="form.start_date" class="ui-field" type="date" required data-testid="employee-time-off-start" />
               </label>
-              <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffLastDay') }}</span>
-                <input v-model="form.end_date" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="date" required data-testid="employee-time-off-end" />
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffLastDay') }}</span>
+                <input v-model="form.end_date" class="ui-field" type="date" required data-testid="employee-time-off-end" />
               </label>
             </div>
             <p v-if="projection" class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="employee-time-off-projection">
               {{ t('employeeTimeOffProjection', { current: projection.current.toFixed(2), pending: projection.pending.toFixed(2), projected: projection.projected.toFixed(2) }) }}
             </p>
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimeOffNote') }}</span>
-              <textarea v-model="form.note" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" rows="2" maxlength="1000" data-testid="employee-time-off-note" />
+            <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffNote') }}</span>
+              <textarea v-model="form.note" class="ui-field" rows="2" maxlength="1000" data-testid="employee-time-off-note" />
             </label>
             <div class="flex justify-end">
-              <button type="submit" class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="saving" data-testid="employee-time-off-submit">
+              <button type="submit" class="ui-button ui-button-primary" :disabled="saving" data-testid="employee-time-off-submit">
                 {{ saving ? t('working') : t('employeeTimeOffSend') }}
               </button>
             </div>
@@ -254,9 +281,9 @@ watch(() => props.slug, () => load())
 
       <div v-if="page.team_calendar" class="rounded-lg border border-border bg-card" data-testid="employee-team-calendar">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
-          <div class="flex items-center gap-2">
-            <button type="button" class="h-8 w-8 rounded-md border border-border" data-testid="employee-team-prev" @click="moveMonth(-1)">‹</button>
-            <button type="button" class="h-8 w-8 rounded-md border border-border" data-testid="employee-team-next" @click="moveMonth(1)">›</button>
+          <div class="flex items-center gap-1">
+            <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" aria-label="Previous month" data-testid="employee-team-prev" @click="moveMonth(-1)"><UiIcon name="chevron-left" /></button>
+            <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" aria-label="Next month" data-testid="employee-team-next" @click="moveMonth(1)"><UiIcon name="chevron-right" /></button>
             <h2 class="ml-2 text-lg font-semibold" data-testid="employee-team-month">{{ monthLabel }}</h2>
           </div>
           <p class="text-sm text-muted-foreground">{{ t('employeeTimeOffApprovedOnly') }}</p>
@@ -273,40 +300,47 @@ watch(() => props.slug, () => load())
             :data-date="day.date"
             data-testid="employee-team-day"
           >
-            <span class="text-xs">{{ day.day }}</span>
-            <span v-for="(absence, index) in (absencesByDay[day.date] ?? []).slice(0, 3)" :key="`${absence.name}-${index}`" class="w-full truncate rounded bg-muted px-1 text-xs" data-testid="employee-team-chip">
+            <span
+              class="text-xs"
+              :class="day.date === page.today ? 'flex size-5 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground' : ''"
+            >{{ day.day }}</span>
+            <UiBadge v-for="(absence, index) in (absencesByDay[day.date] ?? []).slice(0, 3)" :key="`${absence.name}-${index}`" tone="neutral" class="max-w-full truncate" data-testid="employee-team-chip">
               {{ absence.name }}
-            </span>
+            </UiBadge>
+            <span v-if="(absencesByDay[day.date] ?? []).length > 3" class="text-xs text-muted-foreground">+{{ (absencesByDay[day.date] ?? []).length - 3 }} more</span>
           </div>
         </div>
       </div>
 
       <div class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="ui-table" data-testid="employee-time-off-table">
+        <table class="ui-table w-full text-sm" data-testid="employee-time-off-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('employeeTimeOffType') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('employeeTimeOffDates') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('portalColStatus') }}</th>
-              <th class="px-3 py-2" />
+              <th class="px-4 py-2 text-left font-medium">{{ t('employeeTimeOffType') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('employeeTimeOffDates') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColStatus') }}</th>
+              <th class="px-4 py-2" />
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="request in requests" :key="request.id" class="border-t border-border" data-testid="employee-time-off-row">
-              <td class="px-3 py-2">{{ request.policy_name }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">
+          <tbody class="divide-y divide-border">
+            <tr v-for="request in requests" :key="request.id" data-testid="employee-time-off-row">
+              <td class="px-4 py-2 font-medium">{{ request.policy_name }}</td>
+              <td class="whitespace-nowrap px-4 py-2">
                 {{ request.start_date }}<template v-if="request.start_date !== request.end_date"> → {{ request.end_date }}</template>
               </td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ Number(request.total_hours).toFixed(2) }}</td>
-              <td class="px-3 py-2">{{ request.status }}</td>
-              <td class="px-3 py-2 text-right">
-                <button v-if="canWithdraw(request)" type="button" class="text-sm text-primary underline-offset-2 hover:underline" data-testid="employee-time-off-withdraw" @click="withdraw(request)">
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ Number(request.total_hours).toFixed(2) }}</td>
+              <td class="px-4 py-2">
+                <UiBadge :tone="statusTone(request.status)">{{ statusLabel(request.status) }}</UiBadge>
+                <p v-if="request.decision_note" class="mt-1 text-xs text-muted-foreground">{{ request.decision_note }}</p>
+              </td>
+              <td class="whitespace-nowrap px-4 py-2 text-right">
+                <button v-if="canWithdraw(request)" type="button" class="ui-button ui-button-ghost ui-button-sm" data-testid="employee-time-off-withdraw" @click="withdraw(request)">
                   {{ t('employeeTimeOffWithdraw') }}
                 </button>
               </td>
             </tr>
-            <tr v-if="!requests.length"><td colspan="5" class="px-3 py-8 text-center text-muted-foreground">{{ t('employeeTimeOffEmpty') }}</td></tr>
+            <tr v-if="!requests.length"><td colspan="5" class="px-4 py-10 text-center text-muted-foreground">{{ t('employeeTimeOffEmpty') }}</td></tr>
           </tbody>
         </table>
       </div>

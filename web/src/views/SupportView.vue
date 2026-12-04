@@ -8,6 +8,7 @@ import Notice from '@/components/Notice.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
+import { formatRelativeTime } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -117,11 +118,11 @@ async function submit(): Promise<void> {
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ ticket.subject }}</span>
             <span class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <UiBadge :tone="ticket.type === 'bug' ? 'danger' : 'neutral'">{{ ticket.type_label }}</UiBadge>
-              <span class="whitespace-nowrap">Updated {{ (ticket.last_activity_at || ticket.created_at).slice(0, 10) }}</span>
+              <UiBadge :tone="ticket.type === 'bug' ? 'danger' : ticket.type === 'feature' ? 'info' : 'neutral'">{{ ticket.type_label }}</UiBadge>
+              <span class="whitespace-nowrap" :title="ticket.last_activity_at || ticket.created_at">Updated {{ formatRelativeTime(ticket.last_activity_at || ticket.created_at) }}</span>
             </span>
           </span>
-          <UiBadge :tone="ticket.status === 'open' ? 'warning' : 'neutral'">{{ ticket.status_label }}</UiBadge>
+          <UiBadge :tone="ticket.status === 'open' ? 'warning' : ticket.status === 'answered' ? 'info' : ticket.status === 'resolved' ? 'positive' : 'neutral'">{{ ticket.status_label }}</UiBadge>
         </RouterLink>
       </li>
     </ul>

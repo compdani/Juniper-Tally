@@ -8,6 +8,7 @@ import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import { formatRelativeTime } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -70,8 +71,8 @@ async function send(): Promise<void> {
           <p class="mt-1 text-sm text-muted-foreground">Ticket #{{ thread.ticket.id }}</p>
         </div>
         <div class="flex gap-2">
-          <UiBadge :tone="thread.ticket.type === 'bug' ? 'danger' : 'neutral'">{{ thread.ticket.type_label }}</UiBadge>
-          <UiBadge :tone="thread.ticket.status === 'open' ? 'warning' : 'neutral'">{{ thread.ticket.status_label }}</UiBadge>
+          <UiBadge :tone="thread.ticket.type === 'bug' ? 'danger' : thread.ticket.type === 'feature' ? 'info' : 'neutral'">{{ thread.ticket.type_label }}</UiBadge>
+          <UiBadge :tone="thread.ticket.status === 'open' ? 'warning' : thread.ticket.status === 'answered' ? 'info' : thread.ticket.status === 'resolved' ? 'positive' : 'neutral'">{{ thread.ticket.status_label }}</UiBadge>
         </div>
       </div>
 
@@ -80,7 +81,7 @@ async function send(): Promise<void> {
           <div class="max-w-[85%] rounded-lg border border-border px-4 py-3" :class="message.from_admin ? 'bg-muted' : 'bg-primary/5'">
             <p class="mb-1 text-xs text-muted-foreground">
               <span class="font-medium text-foreground">{{ message.from_admin ? t('adminSupportName') : message.author_name || t('adminYou') }}</span>
-              · {{ message.created_at?.slice(0, 16).replace('T', ' ') }}
+              · <span :title="message.created_at">{{ formatRelativeTime(message.created_at) }}</span>
             </p>
             <p class="whitespace-pre-wrap wrap-anywhere text-sm">{{ message.body }}</p>
           </div>

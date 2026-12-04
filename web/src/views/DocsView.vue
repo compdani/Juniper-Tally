@@ -98,7 +98,8 @@ const groups = [
             </figure>
             <aside
               v-else-if="block.type === 'callout'"
-              class="my-6 rounded-lg border border-border bg-muted/40 px-4 py-3"
+              class="my-6 rounded-lg border px-4 py-3"
+              :class="block.kind === 'warning' ? 'border-warning/40 bg-warning-bg/50' : block.kind === 'tip' ? 'border-positive/40 bg-positive-bg/40' : 'border-border bg-muted/40'"
               :data-testid="`docs-callout-${block.kind}`"
             >
               <p class="font-medium">{{ block.heading }}</p>

@@ -10,12 +10,30 @@ import type { ReportFile, ReportQuery, StaffReport } from './staff'
 const API_PREFIX = '/api/lineledger/settings/report-groups'
 const REPORT_PREFIX = '/api/lineledger/report-groups'
 
+export interface CombinedAccountRef {
+  company: string
+  account: number
+}
+
+export interface CombinedLineSetting {
+  name: string
+  type: string
+  subtype?: string
+  cash_flow_activity?: string
+  accounts: CombinedAccountRef[]
+}
+
 export interface ReportGroup {
   id: string
   name: string
   currency_code?: string
   companies: string[]
-  settings: Record<string, unknown>
+  settings: {
+    lines?: CombinedLineSetting[]
+    sections?: Record<string, CombinedSection[]>
+    [key: string]: unknown
+  }
+  account_labels?: Record<string, Record<string, string>>
   can_edit?: boolean
   updated?: string
 }

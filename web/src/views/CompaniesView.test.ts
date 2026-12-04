@@ -100,4 +100,32 @@ describe('CompaniesView', () => {
     await flushPromises()
     expect(fake.api.switchCompany).toHaveBeenCalledWith('alder-studio')
   })
+
+  it('opens the create organization modal, submits, and dismisses on Cancel or Escape', async () => {
+    const createCompany = vi.fn(async () => ({
+      id: 'co-3', name: 'Birch Labs', slug: 'birch-labs', country: 'US', region: 'WA',
+      currency_code: 'USD', fiscal_year_start_month: 1, timezone: 'America/Los_Angeles',
+      accounting_basis: 'accrual', start_mode: 'fresh', next: '/birch-labs/dashboard',
+    }) as unknown as Awaited<ReturnType<CompanyApi['createCompany']>>)
+    const fake = makeApi({ createCompany })
+    const wrapper = await mountView(fake.api)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="create-company-form"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="companies-new"]').trigger('click')
+    expect(wrapper.find('[data-testid="create-company-form"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="create-company-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="create-company-form"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="companies-new"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('[data-testid="create-company-form"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="companies-new"]').trigger('click')
+    await wrapper.get('[data-testid="create-company-name"]').setValue('Birch Labs')
+    await wrapper.get('[data-testid="create-company-form"]').trigger('submit')
+    await flushPromises()
+    expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ name: 'Birch Labs', currency_code: 'USD' }))
+  })
 })

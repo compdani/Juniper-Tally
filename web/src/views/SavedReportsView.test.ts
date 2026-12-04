@@ -100,7 +100,7 @@ describe('SavedReportsView', () => {
     const table = wrapper.get('[data-testid="saved-reports-table"]')
     expect(table.text()).toContain('Monthly trial balance')
     expect(table.text()).toContain('Board pack')
-    expect(table.text()).toContain('★ Favourite')
+    expect(table.text()).toContain('★ Favorite')
     expect(wrapper.text()).toContain('board@example.test')
     expect(wrapper.text()).toContain('2026-02-01')
     expect(fake.api.list).toHaveBeenCalledWith('acme', 'memorized')
@@ -190,5 +190,17 @@ describe('SavedReportsView', () => {
     expect(fake.api.history).toHaveBeenCalledWith('acme', 'e1')
     expect(wrapper.get('[data-testid="schedule-history"]').text()).toContain('delivered')
     expect(wrapper.get('[data-testid="schedule-history"]').text()).toContain('Yes')
+
+    // Run link navigates to report with saved parameters
+    expect(wrapper.get('[data-testid="saved-report-run-s1"]').attributes('href')).toBe('/acme/reports/trial-balance')
+
+    // Schedule modal closes on Cancel and Escape
+    await wrapper.get('[data-testid="schedule-create"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="schedule-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    await wrapper.get('[data-testid="schedule-create"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
   })
 })

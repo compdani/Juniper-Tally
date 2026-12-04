@@ -2,7 +2,10 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import Notice from '@/components/Notice.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { BackupError, backups, type BackupOperation } from '@/backups/api'
 
 const route = useRoute()
@@ -14,6 +17,13 @@ const busy = ref(false)
 const error = ref('')
 let poll: ReturnType<typeof setTimeout> | undefined
 let generation = 0
+
+function stateTone(state: string): 'positive' | 'info' | 'danger' | 'neutral' {
+  if (state === 'ready') return 'positive'
+  if (state === 'pending' || state === 'running') return 'info'
+  if (state === 'failed') return 'danger'
+  return 'neutral'
+}
 
 function showError(cause: unknown) {
   if (cause instanceof BackupError && cause.code === 'recent_auth_required') {
@@ -65,33 +75,40 @@ onUnmounted(() => { generation++; clearTimeout(poll) })
 <template>
   <AppShell>
     <SettingsLayout>
-
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-base font-semibold">Backup &amp; Export</h2>
-      <button v-if="ready" type="button" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
-        :disabled="busy" @click="run(() => backups.create(slug))">
-        Create backup
-      </button>
-    </div>
-    <p v-if="error" role="alert" class="mt-3 text-sm text-destructive">{{ error }}</p>
-    <p v-if="ready" class="mt-3 text-sm text-muted-foreground">Company backups expire after seven days. Keep downloaded backups in a secure location.</p>
-    <p v-if="ready && rows.length === 0" class="mt-6 text-sm">No backups yet.</p>
-    <ul v-else class="mt-6 divide-y divide-border rounded-md border border-border">
-      <li v-for="record in rows" :key="record.id" class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-        <div>
-          <p class="capitalize" role="status">{{ record.state }}</p>
-          <p class="text-muted-foreground">{{ new Date(record.created.replace(' ', 'T')).toLocaleString() }}</p>
-          <p v-if="record.error" class="text-destructive">{{ record.error }}</p>
-        </div>
-        <div class="flex gap-3">
-          <button v-if="record.state === 'ready'" type="button" class="underline" :disabled="busy"
-            @click="run(() => backups.download(slug, record), false)">Download</button>
-          <button type="button" class="underline" :disabled="busy" @click="run(() => backups.remove(slug, record.id))">
-            {{ record.state === 'pending' || record.state === 'running' ? 'Cancel' : 'Delete' }}
+      <div class="max-w-2xl">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold">Backup &amp; Export</h2>
+            <p class="mt-1 text-sm text-muted-foreground">Company backups expire after seven days. Keep downloaded backups in a secure location.</p>
+          </div>
+          <button v-if="ready" type="button" class="ui-button ui-button-primary" :disabled="busy" @click="run(() => backups.create(slug))">
+            <UiIcon name="archive-box" /> Create backup
           </button>
         </div>
-      </li>
-    </ul>
+
+        <Notice v-if="error" class="mt-4" kind="error" :message="error" />
+        <p v-if="ready && rows.length === 0" class="ui-card mt-6 bg-card px-4 py-6 text-sm text-muted-foreground">No backups yet.</p>
+        <ul v-else-if="rows.length" class="ui-card mt-6 divide-y divide-border bg-card">
+          <li v-for="record in rows" :key="record.id" class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <UiBadge :tone="stateTone(record.state)" role="status" class="capitalize">{{ record.state }}</UiBadge>
+                <span class="text-muted-foreground">{{ new Date(record.created.replace(' ', 'T')).toLocaleString() }}</span>
+              </div>
+              <p v-if="record.error" class="text-destructive">{{ record.error }}</p>
+            </div>
+            <div class="flex items-center gap-1">
+              <button v-if="record.state === 'ready'" type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="busy"
+                @click="run(() => backups.download(slug, record), false)">
+                <UiIcon name="arrow-down-tray" /> Download
+              </button>
+              <button type="button" class="ui-button ui-button-ghost ui-button-sm text-destructive" :disabled="busy" @click="run(() => backups.remove(slug, record.id))">
+                <UiIcon name="trash" /> {{ record.state === 'pending' || record.state === 'running' ? 'Cancel' : 'Delete' }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
     </SettingsLayout>
   </AppShell>
 </template>

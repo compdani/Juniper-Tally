@@ -17,13 +17,14 @@ import (
 )
 
 type reportGroup struct {
-	ID        string                     `json:"id,omitempty"`
-	Name      string                     `json:"name"`
-	Currency  string                     `json:"currency_code,omitempty"`
-	Companies []string                   `json:"companies"`
-	Settings  reporting.CombinedSettings `json:"settings"`
-	CanEdit   bool                       `json:"can_edit"`
-	Updated   string                     `json:"updated,omitempty"`
+	ID            string                      `json:"id,omitempty"`
+	Name          string                      `json:"name"`
+	Currency      string                      `json:"currency_code,omitempty"`
+	Companies     []string                    `json:"companies"`
+	Settings      reporting.CombinedSettings  `json:"settings"`
+	AccountLabels map[string]map[int64]string `json:"account_labels,omitempty"`
+	CanEdit       bool                        `json:"can_edit"`
+	Updated       string                      `json:"updated,omitempty"`
 }
 
 type combinedCurrencyMismatch struct {
@@ -196,6 +197,11 @@ func reportGroupHandler(policy *access.Access, key string, sections bool) func(*
 				return nil
 			}
 			if key == "" {
+				labels, err := reporting.CompanyAccountLabels(e.Request.Context(), tx, companies)
+				if err != nil {
+					return err
+				}
+				group.AccountLabels = labels
 				result = group
 				return nil
 			}

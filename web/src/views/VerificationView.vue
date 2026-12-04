@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   verificationApi,
   type VerificationApi,
@@ -43,9 +46,7 @@ onMounted(async () => {
     </header>
 
     <p v-if="loading" class="mt-10 text-center text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
-    <p v-else-if="error" class="mt-10 rounded-lg border border-red-300 bg-red-50 p-4 text-center text-sm text-red-800">
-      {{ error }}
-    </p>
+    <Notice v-else-if="error" class="mt-10" kind="error" :message="error" />
 
     <div v-else-if="!manifests.length" class="mt-10 rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
       {{ t('verificationEmpty') }}
@@ -55,19 +56,16 @@ onMounted(async () => {
     <article
       v-for="manifest in manifests"
       :key="manifest.key"
-      class="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm"
+      class="ui-card mt-6 p-6"
       data-testid="verification-manifest"
     >
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-3">
             <h2 class="text-lg font-semibold">{{ manifest.title }}</h2>
-            <span
-              class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
-              :class="manifest.passed ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'"
-            >
+            <UiBadge :tone="manifest.passed ? 'positive' : 'danger'">
               {{ manifest.passed ? t('verificationPassed') : t('verificationFailed') }}
-            </span>
+            </UiBadge>
           </div>
           <p class="mt-1 text-sm text-muted-foreground">
             {{ t('verificationLastRun') }}: <time>{{ generatedAt(manifest.generated_at) }}</time>
@@ -76,9 +74,10 @@ onMounted(async () => {
         </div>
         <a
           :href="`/verification/download/${manifest.key}`"
-          class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+          class="ui-button ui-button-primary ui-button-sm"
           data-testid="verification-download"
         >
+          <UiIcon name="arrow-down-tray" />
           {{ t('verificationDownload') }}
         </a>
       </div>

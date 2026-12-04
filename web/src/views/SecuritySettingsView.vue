@@ -7,6 +7,7 @@ import { logoutOtherDevices } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import {
   settingsApi,
   SettingsApiError,
@@ -166,11 +167,11 @@ async function signOutOthers(): Promise<void> {
                 <span v-if="session.last_seen"> · {{ t('settingsSessionsLastSeen', { when: session.last_seen }) }}</span>
               </p>
             </div>
-            <span v-if="session.current" class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ t('settingsSessionsCurrent') }}</span>
+            <UiBadge v-if="session.current" tone="positive">{{ t('settingsSessionsCurrent') }}</UiBadge>
             <button
               v-else
               type="button"
-              class="rounded-md border border-border px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              class="ui-button ui-button-outline ui-button-sm"
               data-testid="session-revoke"
               :disabled="revokingId === session.id"
               @click="revokeSession(session)"
@@ -187,7 +188,7 @@ async function signOutOthers(): Promise<void> {
             {{ t('logoutOthersPassword') }}
             <input v-model="logoutPassword" type="password" autocomplete="current-password" required data-testid="logout-others-password" class="ui-field mt-1 block" />
           </label>
-          <button type="submit" class="self-start rounded-md border border-border px-4 py-2 text-sm font-medium disabled:opacity-60" data-testid="logout-others-submit" :disabled="busy">
+          <button type="submit" class="self-start ui-button ui-button-outline" data-testid="logout-others-submit" :disabled="busy">
             {{ busy ? t('working') : t('logoutOthersSubmit') }}
           </button>
         </form>

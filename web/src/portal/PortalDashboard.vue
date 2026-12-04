@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { createPortalApi, type PortalApi, type PortalInvoice, type PortalInvoiceListResponse } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
 
@@ -68,10 +69,11 @@ watch(() => props.slug, load)
       </div>
       <RouterLink
         v-if="state"
-        class="ui-button ui-button-outline"
+        class="ui-button ui-button-outline ui-button-sm"
         :to="{ name: 'customer-statement', params: { company: slug } }"
         data-testid="portal-view-statement"
       >
+        <UiIcon name="document-text" />
         {{ t('portalViewStatement') }}
       </RouterLink>
     </div>
@@ -88,10 +90,10 @@ watch(() => props.slug, load)
       {{ error }}
     </p>
     <template v-else-if="state">
-      <div class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-4">
+      <div class="ui-card flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <p class="text-sm text-muted-foreground">{{ t('portalTotalDue') }}</p>
-          <p class="font-mono text-2xl font-semibold" data-testid="portal-total-due">
+          <p class="mt-1 font-mono text-2xl font-semibold tabular-nums" data-testid="portal-total-due">
             {{ formatCents(state.total_due_cents) }}
             <span class="text-base font-normal text-muted-foreground">{{ state.company.currency_code }}</span>
           </p>
@@ -101,16 +103,19 @@ watch(() => props.slug, load)
           :to="{ name: 'customer-pay', params: { company: slug } }"
           class="ui-button ui-button-primary"
           data-testid="portal-pay-now"
-        >Pay now</RouterLink>
+        >
+          <UiIcon name="credit-card" />
+          Pay now
+        </RouterLink>
       </div>
 
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-lg font-semibold">{{ t('portalInvoicesHeading') }}</h2>
-        <div class="flex gap-2 text-sm">
+        <div class="inline-flex rounded-lg border border-border bg-muted p-0.5 text-sm">
           <button
             type="button"
-            class="rounded-md border px-3 py-1"
-            :class="filter === 'open' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'"
+            class="rounded-md px-3 py-1 font-medium transition"
+            :class="filter === 'open' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             data-testid="portal-filter-open"
             @click="filter = 'open'"
           >
@@ -118,8 +123,8 @@ watch(() => props.slug, load)
           </button>
           <button
             type="button"
-            class="rounded-md border px-3 py-1"
-            :class="filter === 'all' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'"
+            class="rounded-md px-3 py-1 font-medium transition"
+            :class="filter === 'all' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             data-testid="portal-filter-all"
             @click="filter = 'all'"
           >
@@ -130,31 +135,30 @@ watch(() => props.slug, load)
 
       <p
         v-if="!invoices.length"
-        class="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+        class="rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground"
         data-testid="portal-invoices-empty"
       >
         {{ emptyText }}
       </p>
       <div v-else class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="ui-table" data-testid="portal-invoices-table">
+        <table class="ui-table w-full text-sm" data-testid="portal-invoices-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('portalColInvoiceNo') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('portalColInvoiceDate') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('portalColDueDate') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('portalColTotal') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('portalColBalanceDue') }}</th>
-              <th class="px-3 py-2" />
+              <th class="px-4 py-2 text-left font-medium">{{ t('portalColInvoiceNo') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColInvoiceDate') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColDueDate') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColTotal') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColBalanceDue') }}</th>
+              <th class="px-4 py-2" />
             </tr>
           </thead>
-          <tbody>
+          <tbody class="divide-y divide-border">
             <tr
               v-for="invoice in invoices"
               :key="invoice.id"
-              class="border-t border-border align-top"
               :data-testid="`portal-invoice-row-${invoice.id}`"
             >
-              <td class="px-3 py-2 font-medium">
+              <td class="whitespace-nowrap px-4 py-2 font-mono font-medium">
                 <RouterLink
                   class="text-primary underline-offset-2 hover:underline"
                   :to="{ name: 'customer-invoice', params: { company: slug, invoice: invoice.id } }"
@@ -162,15 +166,15 @@ watch(() => props.slug, load)
                   {{ invoice.invoice_no }}
                 </RouterLink>
               </td>
-              <td class="px-3 py-2">{{ invoice.invoice_date }}</td>
-              <td class="px-3 py-2">{{ invoice.due_date }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">
+              <td class="whitespace-nowrap px-4 py-2">{{ invoice.invoice_date }}</td>
+              <td class="whitespace-nowrap px-4 py-2">{{ invoice.due_date }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">
                 {{ formatCents(invoice.total_cents) }}
               </td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">
                 {{ formatCents(invoice.balance_cents) }}
               </td>
-              <td class="px-3 py-2 text-right">
+              <td class="whitespace-nowrap px-4 py-2 text-right">
                 <PortalPDFButton
                   :label="t('portalDownloadInvoicePDF')"
                   :load="invoicePDF(invoice)"

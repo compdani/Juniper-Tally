@@ -143,6 +143,10 @@ function rowLabel(table: ReportTable, value: ReportCell | undefined): string {
   return value
 }
 
+function isHighlightRow(table: ReportTable, value: ReportCell | undefined): boolean {
+  return table.key === 'summary' && typeof value === 'string' && ['gross_profit', 'net_income', 'total_le', 'net_change', 'cash_ending'].includes(value)
+}
+
 function totalsFor(table: ReportTable, key: string): ReportCell | undefined {
   return table.totals?.[key]
 }
@@ -156,9 +160,9 @@ async function run(): Promise<void> {
   try {
     const response = await api.report(groupId.value, props.report, periodQuery.value)
     result.value = response
-    if (response.parameters.start) start.value = response.parameters.start
-    if (response.parameters.end) end.value = response.parameters.end
-    if (response.parameters.as_of) asOf.value = response.parameters.as_of
+    if (!start.value && response.parameters.start) start.value = response.parameters.start
+    if (!end.value && response.parameters.end) end.value = response.parameters.end
+    if (!asOf.value && response.parameters.as_of) asOf.value = response.parameters.as_of
   } catch (err) {
     error.value = reportGroupMessage(err)
   } finally {
@@ -224,15 +228,15 @@ watch([company, groupId], ([, id], _, onCleanup) => {
       <div class="flex flex-wrap items-end gap-2">
         <label v-if="rangeReport" class="grid gap-1 text-sm font-medium">
           Start
-          <input v-model="start" type="date" class="rounded-md border border-border bg-card px-3 py-2" data-testid="combined-start" />
+          <input v-model="start" type="date" class="ui-field max-w-[180px]" data-testid="combined-start" @change="run" />
         </label>
         <label v-if="rangeReport" class="grid gap-1 text-sm font-medium">
           End
-          <input v-model="end" type="date" class="rounded-md border border-border bg-card px-3 py-2" data-testid="combined-end" />
+          <input v-model="end" type="date" class="ui-field max-w-[180px]" data-testid="combined-end" @change="run" />
         </label>
         <label v-if="props.report === 'balance-sheet' || props.report === 'trial-balance'" class="grid gap-1 text-sm font-medium">
           As of
-          <input v-model="asOf" type="date" class="rounded-md border border-border bg-card px-3 py-2" data-testid="combined-as-of" />
+          <input v-model="asOf" type="date" class="ui-field max-w-[180px]" data-testid="combined-as-of" @change="run" />
         </label>
         <label v-if="props.report !== 'trial-balance'" class="flex items-center gap-2 pb-2 text-sm font-medium">
           <input v-model="byCompany" type="checkbox" data-testid="combined-by-company" />
@@ -246,20 +250,22 @@ watch([company, groupId], ([, id], _, onCleanup) => {
           :to="`/${company}/report-groups/${groupId}/${props.report}/sections`"
           class="ui-button ui-button-ghost"
           data-testid="combined-sections-link"
-        ><UiIcon name="cog" class="size-4" /> Sections</RouterLink>
+        ><UiIcon name="cog" /> Sections</RouterLink>
         <ReportDownloadMenu id-prefix="combined" :busy="busy" include-pdf @download="download" />
       </div>
     </div>
 
-    <nav class="mt-4 flex flex-wrap gap-2 border-b border-border pb-3 text-sm" aria-label="Combined reports">
+    <nav class="mt-4 flex flex-wrap items-center gap-1 border-b border-border pb-3 text-sm" aria-label="Combined reports">
       <RouterLink v-for="entry in ['balance-sheet', 'income-statement', 'cash-flow', 'trial-balance']" :key="entry"
         :to="`/${company}/report-groups/${groupId}/${entry}`"
-        class="rounded-md px-3 py-1.5"
-        :class="entry === props.report ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'">
+        class="ui-tab"
+        :aria-current="entry === props.report ? 'page' : undefined">
         {{ entry === 'balance-sheet' ? 'Balance Sheet' : entry === 'income-statement' ? 'Income Statement' : entry === 'cash-flow' ? 'Cash Flow' : 'Trial Balance' }}
       </RouterLink>
       <RouterLink v-if="group?.can_edit" :to="{ name: 'report-groups-edit', params: { group: groupId } }"
-        class="ui-button ui-button-ghost ui-button-sm ml-auto">Edit mapping</RouterLink>
+        class="ui-button ui-button-ghost ui-button-sm ml-auto">
+        <UiIcon name="pencil" /> Edit mapping
+      </RouterLink>
     </nav>
 
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
@@ -269,9 +275,9 @@ watch([company, groupId], ([, id], _, onCleanup) => {
 
     <template v-else-if="result">
       <p v-if="result.currency_mismatches?.length" role="status"
-        class="mt-4 rounded-md border border-amber-500 px-3 py-2 text-sm" data-testid="combined-currency-warning">
+        class="mt-4 rounded-md border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground" data-testid="combined-currency-warning">
         These companies use a currency other than {{ result.currency }}:
-        {{ result.currency_mismatches.map((company) => `${company.company} (${company.currency})`).join(', ') }}.
+        {{ result.currency_mismatches.map((item) => `${item.company} (${item.currency})`).join(', ') }}.
       </p>
       <p v-if="result.tables.every((table) => table.rows.length === 0)" class="mt-6 text-sm text-muted-foreground" data-testid="combined-empty">
         No activity in this period.
@@ -279,31 +285,38 @@ watch([company, groupId], ([, id], _, onCleanup) => {
       <section v-for="table in result.tables" :key="table.key" class="mt-6" :data-testid="`combined-table-${table.key}`">
         <h2 v-if="result.tables.length > 1 && table.key !== 'summary'" class="mb-2 text-lg font-semibold">{{ tableTitle(table) }}</h2>
         <div v-if="table.rows.length || table.key === 'summary'" class="overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="min-w-full whitespace-nowrap text-sm">
+          <table class="ui-table min-w-full text-sm">
             <thead class="bg-muted text-left">
               <tr>
-                <th v-for="column in visibleColumns(table)" :key="column.key" scope="col" class="px-3 py-2 font-medium"
+                <th v-for="column in visibleColumns(table)" :key="column.key" scope="col" class="whitespace-nowrap px-4 py-2 font-medium"
                   :class="{ 'text-right': column.type === 'cents' }">
                   {{ columnLabel(column.key, column.label) }}
                 </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-border">
-              <tr v-for="(row, index) in table.rows" :key="index" :data-testid="`combined-row-${table.key}-${index}`">
-                <td v-for="(column, columnIndex) in visibleColumns(table)" :key="column.key" class="px-3 py-1.5"
-                  :class="{ 'text-right tabular-nums': column.type === 'cents', 'pl-8': columnIndex === 0 && table.key !== 'summary' }">
+              <tr v-for="(row, index) in table.rows" :key="index"
+                :class="{ 'bg-muted font-semibold': isHighlightRow(table, row.values[visibleColumns(table)[0]?.key]) }"
+                :data-testid="`combined-row-${table.key}-${index}`">
+                <td v-for="(column, columnIndex) in visibleColumns(table)" :key="column.key" class="px-4 py-1.5"
+                  :class="{
+                    'whitespace-nowrap text-right font-mono tabular-nums': column.type === 'cents',
+                    'text-muted-foreground': column.key.startsWith('company_'),
+                    'pl-8': columnIndex === 0 && table.key !== 'summary',
+                    'text-red-600': column.type === 'cents' && isHighlightRow(table, row.values[visibleColumns(table)[0]?.key]) && typeof row.values[column.key] === 'number' && Number(row.values[column.key]) < 0,
+                  }">
                   <template v-if="columnIndex === 0">{{ rowLabel(table, row.values[column.key]) }}</template>
                   <template v-else>{{ cellText(row.values[column.key], column.type) }}</template>
                 </td>
               </tr>
               <tr v-if="table.rows.length === 0 && table.key !== 'summary'">
-                <td :colspan="visibleColumns(table).length" class="px-3 py-4 text-muted-foreground">No lines in this section.</td>
+                <td :colspan="visibleColumns(table).length" class="px-4 py-4 text-muted-foreground">No lines in this section.</td>
               </tr>
             </tbody>
             <tfoot v-if="visibleColumns(table).some((column) => totalsFor(table, column.key) !== undefined)" class="border-t border-border bg-muted font-medium">
               <tr>
-                <td v-for="(column, index) in visibleColumns(table)" :key="column.key" class="px-3 py-2"
-                  :class="{ 'text-right tabular-nums': column.type === 'cents' }">
+                <td v-for="(column, index) in visibleColumns(table)" :key="column.key" class="whitespace-nowrap px-4 py-2"
+                  :class="{ 'text-right font-mono tabular-nums': column.type === 'cents' }">
                   {{ totalsFor(table, column.key) !== undefined ? cellText(totalsFor(table, column.key), column.type) : index === 0 ? 'Total' : '' }}
                 </td>
               </tr>
@@ -311,7 +324,7 @@ watch([company, groupId], ([, id], _, onCleanup) => {
           </table>
         </div>
       </section>
-      <p v-if="result.tables.some((table) => table.totals?.reconciles === false)" class="mt-4 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700" data-testid="combined-reconcile-warning">
+      <p v-if="result.tables.some((table) => table.totals?.reconciles === false)" class="mt-4 rounded-md border border-destructive/40 bg-danger-bg px-4 py-3 text-sm text-destructive" data-testid="combined-reconcile-warning">
         The cash flow statement does not reconcile across every member company.
       </p>
     </template>

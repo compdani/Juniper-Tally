@@ -139,8 +139,8 @@ async function forget(): Promise<void> {
         </label>
         <div class="flex flex-wrap gap-2">
           <button type="submit" class="ui-button ui-button-primary" :disabled="saving" data-testid="mail-save">{{ t('save') }}</button>
-          <button type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="mail-test" @click="test">{{ t('adminSendTest') }}</button>
-          <button v-if="mail.status !== 'unconfigured'" type="button" class="rounded-md border border-border px-4 py-2 text-sm" data-testid="mail-forget" @click="forget">{{ t('adminMailForget') }}</button>
+          <button type="button" class="ui-button ui-button-outline" data-testid="mail-test" @click="test">{{ t('adminSendTest') }}</button>
+          <button v-if="mail.status !== 'unconfigured'" type="button" class="ui-button ui-button-outline" data-testid="mail-forget" @click="forget">{{ t('adminMailForget') }}</button>
         </div>
       </form>
     </template>

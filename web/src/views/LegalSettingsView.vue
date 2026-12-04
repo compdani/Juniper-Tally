@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import { settingsApi, type LegalDocumentRow, type SettingsApi } from '@/settings/api'
 
 const props = defineProps<{ api?: SettingsApi }>()
@@ -53,9 +54,9 @@ function acceptedText(document: LegalDocumentRow): string {
           <p v-if="document.requires_acceptance" class="mt-1 text-sm text-muted-foreground">
             {{ acceptedText(document) }}
           </p>
-          <span v-if="document.stale" class="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+          <UiBadge v-if="document.stale" tone="warning" class="mt-1">
             {{ t('settingsLegalUpdated') }}
-          </span>
+          </UiBadge>
         </div>
       </li>
     </ul>

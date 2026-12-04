@@ -141,7 +141,7 @@ async function reset(): Promise<void> {
         </button>
         <button
           type="button"
-          class="rounded-md border border-border px-4 py-2 text-sm"
+          class="ui-button ui-button-outline"
           data-testid="navigation-reset"
           :disabled="saving"
           @click="reset"

@@ -44,10 +44,10 @@ async function onSubmit(): Promise<void> {
       <Notice v-if="done" kind="status" :message="t('emailChangeDone')" />
       <form v-else-if="hasToken" class="flex flex-col gap-4" @submit.prevent="onSubmit">
         <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
-        <div>
-          <label class="text-sm font-medium" for="email-change-password">{{ t('currentPassword') }}</label>
-          <input id="email-change-password" v-model="password" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="current-password" required autofocus />
-        </div>
+        <label class="grid gap-1 text-sm font-medium" for="email-change-password">
+          <span>{{ t('currentPassword') }}</span>
+          <input id="email-change-password" v-model="password" class="ui-field" type="password" autocomplete="current-password" required autofocus />
+        </label>
         <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
           {{ pending ? t('working') : t('confirmEmail') }}
         </button>

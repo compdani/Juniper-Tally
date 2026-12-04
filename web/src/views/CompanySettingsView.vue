@@ -7,6 +7,9 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiModal from '@/components/ui/UiModal.vue'
+import { formatShortUSDate } from '@/format'
 import StripeSettings from '@/stripe/StripeSettings.vue'
 import {
   companyApi,
@@ -131,6 +134,20 @@ const inviteForm = reactive({
   role: 'accountant' as CompanyRole,
   sections: [] as CompanySection[],
 })
+
+const editingMember = computed(() => members.value.find((member) => member.user_id === editingMemberId.value) ?? null)
+const removingMember = computed(() => members.value.find((member) => member.user_id === confirmingRemoval.value) ?? null)
+
+function invitationStatusLabel(status: string): string {
+  return status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function invitationStatusTone(status: string): 'warning' | 'positive' | 'danger' | 'neutral' {
+  if (status === 'pending') return 'warning'
+  if (status === 'accepted') return 'positive'
+  if (status === 'revoked' || status === 'expired') return 'danger'
+  return 'neutral'
+}
 
 const canWrite = computed(() => !lock.blocked.value && settings.value?.can_write !== false)
 const canManageMembers = computed(() => company.value?.role === 'owner')
@@ -265,6 +282,7 @@ function adminErrorFor(field: string): string {
 }
 
 function roleLabel(role: CompanyRole): string {
+  if (role === 'owner') return t('roleOwner')
   return companyRoles.find((item) => item.value === role)?.label ?? role
 }
 
@@ -819,7 +837,7 @@ onMounted(() => {
         </button>
       </p>
 
-      <nav class="mt-6 flex flex-wrap gap-2 border-b border-border pb-2" role="tablist">
+      <nav class="mt-6 flex flex-wrap gap-1 border-b border-border" role="tablist">
         <button
           v-for="name in TAB_NAMES"
           :key="name"
@@ -827,8 +845,8 @@ onMounted(() => {
           role="tab"
           :aria-selected="tab === name"
           :data-testid="'tab-' + name"
-          class="rounded-md px-3 py-2 text-sm font-medium"
-          :class="tab === name ? 'bg-primary text-primary-foreground' : 'border border-border bg-card'"
+          class="ui-tab"
+          :class="tab === name ? 'ui-tab-active' : ''"
           @click="selectTab(name)"
         >
           {{ t(name === 'general' ? 'companySettingsTabGeneral' : name === 'members' ? 'companySettingsTabMembers' : name === 'invitations' ? 'companySettingsTabInvitations' : 'companySettingsTabBranding') }}
@@ -979,7 +997,7 @@ onMounted(() => {
             <input v-model="form.estimates" data-testid="settings-features-estimates" type="checkbox" /> Estimates — Send customer estimates and convert them to invoices.
           </label>
           <label class="flex items-center gap-2">
-            <input v-model="form.salesOrders" data-testid="settings-features-sales-orders" type="checkbox" /> Sales orders — Track customer sales orders and fulfil them with invoices.
+            <input v-model="form.salesOrders" data-testid="settings-features-sales-orders" type="checkbox" /> Sales orders — Track customer sales orders and fulfill them with invoices.
           </label>
           <label class="flex items-center gap-2">
             <input v-model="form.purchaseOrders" data-testid="settings-features-purchase-orders" type="checkbox" /> Purchase orders — Track vendor purchase orders and receive them with bills.
@@ -1029,7 +1047,7 @@ onMounted(() => {
           </label>
           <label class="mt-2 flex items-center gap-2">
             <input v-model="form.warnDuplicateBillNo" data-testid="settings-warn-duplicate-bill-no" type="checkbox" />
-            Warn when a supplier reference number is already used by another bill
+            Warn when a vendor reference number is already used by another bill
           </label>
           <label class="mt-2 flex items-center gap-2">
             <input v-model="form.requireTwoFactor" data-testid="settings-require-two-factor" type="checkbox" />
@@ -1047,7 +1065,7 @@ onMounted(() => {
           </div>
           <button
             type="button"
-            class="shrink-0 rounded-md border border-border px-3 py-1.5 font-medium disabled:opacity-60"
+            class="ui-button ui-button-outline ui-button-sm shrink-0"
             data-testid="company-show-onboarding-tips"
             :disabled="busy || !canWrite"
             @click="restartOnboarding"
@@ -1090,17 +1108,17 @@ onMounted(() => {
 
       <StripeSettings v-if="tab === 'general' && company?.role === 'owner'" :slug="slug" />
 
-      <section v-if="tab === 'general' && company?.role === 'owner'" class="mt-8 max-w-2xl space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800" data-testid="delete-company-section">
-        <h2 class="text-lg font-semibold">{{ t('settingsDeleteCompany') }}</h2>
-        <p class="text-sm">{{ t('settingsDeleteCompanyWarning') }}</p>
+      <section v-if="tab === 'general' && company?.role === 'owner'" class="mt-8 max-w-2xl space-y-3 rounded-lg border border-destructive/40 bg-danger-bg/50 p-5" data-testid="delete-company-section">
+        <h2 class="text-base font-semibold text-destructive">{{ t('settingsDeleteCompany') }}</h2>
+        <p class="text-sm text-muted-foreground">{{ t('settingsDeleteCompanyWarning') }}</p>
         <Notice v-if="deleteError" kind="error" :message="deleteError" />
-        <label class="block text-sm">
-          {{ t('settingsDeleteCompanyConfirm', { name: settings?.name ?? '' }) }}
-          <input v-model="deleteName" class="mt-1 block w-full rounded-md border border-border bg-white px-3 py-2" data-testid="settings-delete-company-name" />
+        <label class="grid gap-1 text-sm font-medium">
+          <span>{{ t('settingsDeleteCompanyConfirm', { name: settings?.name ?? '' }) }}</span>
+          <input v-model="deleteName" class="ui-field" data-testid="settings-delete-company-name" />
         </label>
         <button
           type="button"
-          class="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          class="ui-button ui-button-danger"
           data-testid="settings-delete-company"
           :disabled="deleting || deleteName !== settings?.name"
           @click="deleteCompany"
@@ -1116,67 +1134,81 @@ onMounted(() => {
         <p class="text-sm text-muted-foreground">{{ t('membersIntro') }}</p>
         <p v-if="adminLoading" class="text-sm text-muted-foreground">{{ t('loading') }}</p>
 
-        <div v-for="member in members" :key="member.user_id" class="rounded-lg border border-border bg-card px-4 py-3" :data-testid="'member-' + member.user_id">
+        <div v-for="member in members" :key="member.user_id" class="ui-card px-4 py-3" :data-testid="'member-' + member.user_id">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p class="font-medium">{{ member.name }} <span class="text-xs text-muted-foreground">{{ member.email }}</span></p>
-              <p class="text-sm">{{ t('membersRole') }}: {{ roleLabel(member.role) }}</p>
-              <p class="text-xs text-muted-foreground">{{ t('membersSections') }}: {{ memberSections(member) || '—' }}</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="font-medium">{{ member.name }}</p>
+                <UiBadge :tone="member.is_owner ? 'purple' : 'neutral'">{{ roleLabel(member.role) }}</UiBadge>
+              </div>
+              <p class="text-xs text-muted-foreground">{{ member.email }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('membersSections') }}: {{ memberSections(member) || '—' }}</p>
             </div>
             <div v-if="!member.is_owner && canManageMembers" class="flex gap-2">
-              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" :data-testid="'edit-member-' + member.user_id" @click="startEditMember(member)">
+              <button type="button" class="ui-button ui-button-outline ui-button-sm" :data-testid="'edit-member-' + member.user_id" @click="startEditMember(member)">
                 {{ t('membersEdit') }}
               </button>
-              <button type="button" class="rounded-md border border-destructive px-3 py-1 text-sm text-destructive" :data-testid="'remove-member-' + member.user_id" @click="askRemoveMember(member)">
+              <button type="button" class="ui-button ui-button-outline ui-button-sm text-destructive" :data-testid="'remove-member-' + member.user_id" @click="askRemoveMember(member)">
                 {{ t('membersRemove') }}
               </button>
             </div>
             <span v-else-if="member.is_owner" class="text-xs text-muted-foreground">{{ t('membersOwnerLocked') }}</span>
           </div>
+        </div>
 
-          <form v-if="editingMemberId === member.user_id" class="mt-3 space-y-3 border-t border-border pt-3" :data-testid="'member-form-' + member.user_id" @submit.prevent="saveMember(member)">
-            <label class="block text-sm">
-              {{ t('membersRole') }}
-              <select v-model="editRole" :data-testid="'member-role-' + member.user_id" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
+        <UiModal :open="Boolean(editingMember)" :label="t('membersEdit')" class="max-w-lg" @close="cancelEditMember">
+          <form v-if="editingMember" class="space-y-4 p-6" :data-testid="'member-form-' + editingMember.user_id" @submit.prevent="saveMember(editingMember)">
+            <div>
+              <h3 class="text-lg font-semibold">{{ t('membersEdit') }}</h3>
+              <p class="mt-1 text-sm text-muted-foreground">{{ editingMember.name }} ({{ editingMember.email }})</p>
+            </div>
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('membersRole') }}</span>
+              <select v-model="editRole" :data-testid="'member-role-' + editingMember.user_id" class="ui-field">
                 <option v-for="role in companyRoles" :key="role.value" :value="role.value">{{ role.label }}</option>
               </select>
-              <span v-if="adminErrorFor('role')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('role') }}</span>
+              <span v-if="adminErrorFor('role')" class="mt-1 block text-sm font-normal text-destructive">{{ adminErrorFor('role') }}</span>
             </label>
             <fieldset v-if="editRole === 'custom'" class="space-y-2">
               <legend class="text-sm font-medium">{{ t('membersSections') }}</legend>
-              <label v-for="section in companySections" :key="section.value" class="mr-4 inline-flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  :checked="editSections.includes(section.value)"
-                  :data-testid="'member-section-' + member.user_id + '-' + section.value"
-                  @change="toggleEditSection(section.value)"
-                />
-                {{ section.label }}
-              </label>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <label v-for="section in companySections" :key="section.value" class="inline-flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    :checked="editSections.includes(section.value)"
+                    :data-testid="'member-section-' + editingMember.user_id + '-' + section.value"
+                    @change="toggleEditSection(section.value)"
+                  />
+                  {{ section.label }}
+                </label>
+              </div>
               <span v-if="adminErrorFor('sections')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('sections') }}</span>
             </fieldset>
-            <div class="flex gap-2">
-              <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground" :data-testid="'save-member-' + member.user_id">
-                {{ t('membersSave') }}
-              </button>
-              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" @click="cancelEditMember">
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" class="ui-button ui-button-ghost" data-testid="member-edit-cancel" @click="cancelEditMember">
                 {{ t('cancel') }}
+              </button>
+              <button type="submit" class="ui-button ui-button-primary" :data-testid="'save-member-' + editingMember.user_id">
+                {{ t('membersSave') }}
               </button>
             </div>
           </form>
+        </UiModal>
 
-          <div v-if="confirmingRemoval === member.user_id" class="mt-3 border-t border-border pt-3 text-sm" :data-testid="'remove-confirm-' + member.user_id">
-            <p>{{ t('membersRemoveConfirm', { name: member.name }) }}</p>
-            <div class="mt-2 flex gap-2">
-              <button type="button" class="rounded-md bg-destructive px-3 py-1 text-sm text-white" :data-testid="'confirm-remove-' + member.user_id" @click="removeMember(member)">
-                {{ t('membersRemove') }}
-              </button>
-              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" @click="confirmingRemoval = ''">
+        <UiModal :open="Boolean(removingMember)" :label="t('membersRemove')" class="max-w-md" @close="confirmingRemoval = ''">
+          <div v-if="removingMember" class="space-y-4 p-6 text-sm" :data-testid="'remove-confirm-' + removingMember.user_id">
+            <h3 class="text-lg font-semibold">{{ t('membersRemove') }}</h3>
+            <p class="text-muted-foreground">{{ t('membersRemoveConfirm', { name: removingMember.name }) }}</p>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" class="ui-button ui-button-ghost" data-testid="member-remove-cancel" @click="confirmingRemoval = ''">
                 {{ t('cancel') }}
+              </button>
+              <button type="button" class="ui-button ui-button-danger" :data-testid="'confirm-remove-' + removingMember.user_id" @click="removeMember(removingMember)">
+                {{ t('membersRemove') }}
               </button>
             </div>
           </div>
-        </div>
+        </UiModal>
       </section>
 
       <section v-if="tab === 'invitations'" class="mt-6 space-y-4" data-testid="invitations-tab">
@@ -1185,15 +1217,15 @@ onMounted(() => {
         <h2 class="text-lg font-semibold">{{ t('invitationsTitle') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('invitationsIntro') }}</p>
 
-        <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="invitation-form" @submit.prevent="createInvitation">
-          <label class="block text-sm">
-            {{ t('invitationsEmail') }}
-            <input v-model="inviteForm.email" type="email" required data-testid="invite-email" class="ui-field mt-1 block" />
-            <span v-if="adminErrorFor('email')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('email') }}</span>
+        <form class="ui-card space-y-3 p-4" data-testid="invitation-form" @submit.prevent="createInvitation">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('invitationsEmail') }}</span>
+            <input v-model="inviteForm.email" type="email" required data-testid="invite-email" class="ui-field" />
+            <span v-if="adminErrorFor('email')" class="mt-1 block text-sm font-normal text-destructive">{{ adminErrorFor('email') }}</span>
           </label>
-          <label class="block text-sm">
-            {{ t('membersRole') }}
-            <select v-model="inviteForm.role" data-testid="invite-role" class="ui-field mt-1 block">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('membersRole') }}</span>
+            <select v-model="inviteForm.role" data-testid="invite-role" class="ui-field">
               <option v-for="role in companyRoles" :key="role.value" :value="role.value">{{ role.label }}</option>
             </select>
           </label>
@@ -1210,24 +1242,27 @@ onMounted(() => {
             </label>
             <span v-if="adminErrorFor('sections')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('sections') }}</span>
           </fieldset>
-          <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground disabled:opacity-60" :disabled="!canWrite" data-testid="invite-submit">
+          <button type="submit" class="ui-button ui-button-primary ui-button-sm" :disabled="!canWrite" data-testid="invite-submit">
             {{ t('invitationsSend') }}
           </button>
         </form>
 
         <p v-if="adminLoading" class="text-sm text-muted-foreground">{{ t('loading') }}</p>
-        <div v-for="invitation in invitations" :key="invitation.id" class="rounded-lg border border-border bg-card px-4 py-3" :data-testid="'invitation-' + invitation.id">
+        <div v-for="invitation in invitations" :key="invitation.id" class="ui-card px-4 py-3" :data-testid="'invitation-' + invitation.id">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p class="font-medium">{{ invitation.email }}</p>
-              <p class="text-sm">{{ t('membersRole') }}: {{ roleLabel(invitation.role) }} — {{ invitation.status }}</p>
-              <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ invitation.expires_at }}</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="font-medium">{{ invitation.email }}</p>
+                <UiBadge :tone="invitationStatusTone(invitation.status)">{{ invitationStatusLabel(invitation.status) }}</UiBadge>
+              </div>
+              <p class="mt-0.5 text-sm text-muted-foreground">{{ t('membersRole') }}: {{ roleLabel(invitation.role) }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatShortUSDate(invitation.expires_at) }}</p>
             </div>
             <div v-if="canWrite" class="flex gap-2">
-              <button type="button" class="rounded-md border border-border px-3 py-1 text-sm" :data-testid="'resend-invitation-' + invitation.id" @click="resendInvitation(invitation)">
+              <button type="button" class="ui-button ui-button-outline ui-button-sm" :data-testid="'resend-invitation-' + invitation.id" @click="resendInvitation(invitation)">
                 {{ t('invitationsResend') }}
               </button>
-              <button type="button" class="rounded-md border border-destructive px-3 py-1 text-sm text-destructive" :data-testid="'revoke-invitation-' + invitation.id" @click="revokeInvitation(invitation)">
+              <button type="button" class="ui-button ui-button-outline ui-button-sm text-destructive" :data-testid="'revoke-invitation-' + invitation.id" @click="revokeInvitation(invitation)">
                 {{ t('invitationsRevoke') }}
               </button>
             </div>
@@ -1241,7 +1276,7 @@ onMounted(() => {
         <h2 class="text-lg font-semibold">{{ t('brandingTitle') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('brandingIntro') }}</p>
 
-        <div class="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
+        <div class="ui-card flex items-center gap-3 px-4 py-3">
           <span
             class="flex h-12 w-12 items-center justify-center rounded-md text-lg font-semibold"
             :style="{ backgroundColor: brandForm.brandBackgroundColor, color: brandForm.brandTextColor }"
@@ -1249,37 +1284,37 @@ onMounted(() => {
           >
             {{ brandForm.brandInitials || 'JT' }}
           </span>
-          <span class="text-sm">{{ brandForm.brandName || settings?.name }}</span>
+          <span class="text-sm font-medium">{{ brandForm.brandName || settings?.name }}</span>
         </div>
 
-        <form class="space-y-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="branding-form" @submit.prevent="saveBranding">
-          <label class="block text-sm">
-            {{ t('brandingName') }}
-            <input v-model="brandForm.brandName" data-testid="branding-name" class="ui-field mt-1 block" maxlength="255" />
-            <span v-if="adminErrorFor('brand_name')" class="mt-1 block text-sm text-destructive">{{ adminErrorFor('brand_name') }}</span>
+        <form class="ui-card space-y-3 p-4" data-testid="branding-form" @submit.prevent="saveBranding">
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('brandingName') }}</span>
+            <input v-model="brandForm.brandName" data-testid="branding-name" class="ui-field" maxlength="255" />
+            <span v-if="adminErrorFor('brand_name')" class="mt-1 block text-sm font-normal text-destructive">{{ adminErrorFor('brand_name') }}</span>
           </label>
           <div class="grid gap-3 sm:grid-cols-3">
-            <label class="block text-sm">
-              {{ t('brandingInitials') }}
-              <input v-model="brandForm.brandInitials" data-testid="branding-initials" class="ui-field mt-1 block" maxlength="4" />
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('brandingInitials') }}</span>
+              <input v-model="brandForm.brandInitials" data-testid="branding-initials" class="ui-field" maxlength="4" />
             </label>
-            <label class="block text-sm">
-              {{ t('brandingTextColor') }}
-              <input v-model="brandForm.brandTextColor" type="color" data-testid="branding-text-color" class="mt-1 block h-10 w-full rounded-md border border-border bg-card" />
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('brandingTextColor') }}</span>
+              <input v-model="brandForm.brandTextColor" type="color" data-testid="branding-text-color" class="block h-10 w-full rounded-md border border-border bg-card" />
             </label>
-            <label class="block text-sm">
-              {{ t('brandingBackgroundColor') }}
-              <input v-model="brandForm.brandBackgroundColor" type="color" data-testid="branding-background-color" class="mt-1 block h-10 w-full rounded-md border border-border bg-card" />
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('brandingBackgroundColor') }}</span>
+              <input v-model="brandForm.brandBackgroundColor" type="color" data-testid="branding-background-color" class="block h-10 w-full rounded-md border border-border bg-card" />
             </label>
           </div>
           <span v-if="adminErrorFor('brand_initials')" class="block text-sm text-destructive">{{ adminErrorFor('brand_initials') }}</span>
           <span v-if="adminErrorFor('brand_text_color')" class="block text-sm text-destructive">{{ adminErrorFor('brand_text_color') }}</span>
           <span v-if="adminErrorFor('brand_background_color')" class="block text-sm text-destructive">{{ adminErrorFor('brand_background_color') }}</span>
-          <label class="block text-sm">
-            {{ t('brandingDocumentHeight') }}
-            <input v-model.number="brandForm.documentLogoMaxHeight" type="number" min="24" max="160" data-testid="branding-document-height" class="mt-1 block w-32 rounded-md border border-border bg-card px-3 py-2" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('brandingDocumentHeight') }}</span>
+            <input v-model.number="brandForm.documentLogoMaxHeight" type="number" min="24" max="160" data-testid="branding-document-height" class="ui-field w-32" />
           </label>
-          <button type="submit" class="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground disabled:opacity-60" :disabled="!canWrite" data-testid="branding-save">
+          <button type="submit" class="ui-button ui-button-primary ui-button-sm" :disabled="!canWrite" data-testid="branding-save">
             {{ t('brandingSave') }}
           </button>
         </form>

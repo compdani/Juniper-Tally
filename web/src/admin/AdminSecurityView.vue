@@ -5,6 +5,18 @@ import { useRoute, useRouter } from 'vue-router'
 import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminSecurity } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+
+function formatEventLabel(value: string): string {
+  return value.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function eventTone(value: string): 'danger' | 'warning' | 'info' | 'neutral' {
+  if (value.includes('fail') || value.includes('lock') || value.includes('revoke') || value.includes('disable')) return 'danger'
+  if (value.includes('reset') || value.includes('change') || value.includes('role')) return 'warning'
+  if (value.includes('login') || value.includes('api')) return 'info'
+  return 'neutral'
+}
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -82,22 +94,22 @@ function search(): void {
           { key: 'lockouts_7d', label: t('adminLockouts7') },
           { key: 'api_key_events_7d', label: t('adminApiKeyEvents7') },
           { key: 'role_changes_7d', label: t('adminRoleChanges7') },
-        ]" :key="card.key" class="rounded-lg border border-border p-4">
+        ]" :key="card.key" class="ui-card p-4">
           <p class="text-xs text-muted-foreground">{{ card.label }}</p>
-          <p class="mt-1 text-2xl font-semibold" data-testid="security-tile">{{ data.tiles[card.key] ?? 0 }}</p>
+          <p class="mt-1 text-2xl font-semibold tabular-nums" data-testid="security-tile">{{ data.tiles[card.key] ?? 0 }}</p>
         </div>
       </div>
 
-      <section v-if="data.anomalies.length" class="mt-6 rounded-lg border border-red-300 bg-red-50 p-4" data-testid="security-anomalies">
-        <h2 class="text-sm font-semibold text-red-700">{{ t('adminAnomalies') }}</h2>
-        <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
+      <section v-if="data.anomalies.length" class="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-4" data-testid="security-anomalies">
+        <h2 class="text-sm font-semibold text-destructive">{{ t('adminAnomalies') }}</h2>
+        <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-destructive">
           <li v-for="anomaly in data.anomalies" :key="anomaly">{{ anomaly }}</li>
         </ul>
       </section>
 
-      <section class="mt-6">
+      <section class="ui-card mt-6 p-4">
         <h2 class="text-sm font-semibold">{{ t('adminFailedLoginTrend') }}</h2>
-        <div class="mt-2 flex h-12 items-end gap-1" data-testid="security-trend">
+        <div class="mt-3 flex h-12 items-end gap-1" data-testid="security-trend">
           <div v-for="(count, day) in data.trend" :key="day" class="flex-1 rounded-t bg-primary/60"
             :style="{ height: count === 0 ? '2%' : `${Math.max(4, Math.round((count / trendMax) * 100))}%` }"
             :title="`${day}: ${count}`" />
@@ -105,53 +117,53 @@ function search(): void {
       </section>
 
       <div class="mt-6 flex flex-wrap items-end gap-3">
-        <label class="grid gap-1 text-sm">
+        <label class="grid gap-1 text-sm font-medium">
           {{ t('adminEvent') }}
-          <select v-model="event" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-event" @change="apply">
+          <select v-model="event" class="ui-field w-auto min-w-[160px]" data-testid="security-event" @change="apply">
             <option value="">{{ t('adminAllEvents') }}</option>
-            <option v-for="item in data.events" :key="item" :value="item">{{ item }}</option>
+            <option v-for="item in data.events" :key="item" :value="item">{{ formatEventLabel(item) }}</option>
           </select>
         </label>
-        <label class="grid gap-1 text-sm">
+        <label class="grid gap-1 text-sm font-medium">
           {{ t('adminCompany') }}
-          <select v-model="company" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-company" @change="apply">
+          <select v-model="company" class="ui-field w-auto min-w-[160px]" data-testid="security-company" @change="apply">
             <option value="">{{ t('adminAllCompaniesFilter') }}</option>
             <option v-for="item in data.companies" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
         </label>
-        <label class="grid gap-1 text-sm">
+        <label class="grid gap-1 text-sm font-medium sm:min-w-[240px]">
           {{ t('adminIpOrEmail') }}
-          <input v-model="q" type="search" :placeholder="t('adminSecuritySearchPlaceholder')" class="rounded-md border border-border bg-card px-3 py-2" data-testid="security-search" @input="search" @keydown.enter.prevent="apply" />
+          <input v-model="q" type="search" :placeholder="t('adminSecuritySearchPlaceholder')" class="ui-field" data-testid="security-search" @input="search" @keydown.enter.prevent="apply" />
         </label>
       </div>
 
-      <div class="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table class="ui-table">
+      <div class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+        <table class="ui-table w-full text-sm">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 text-left">{{ t('adminWhen') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('adminEvent') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('adminUserEmail') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('adminCompany') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('adminIp') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('adminWhen') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('adminEvent') }}</th>
+              <th class="px-4 py-2 text-left font-medium">{{ t('adminUserEmail') }}</th>
+              <th class="px-4 py-2 text-left font-medium">{{ t('adminCompany') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('adminIp') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in data.logs" :key="row.id" data-testid="security-row">
-              <td class="whitespace-nowrap px-3 py-2">{{ row.recorded_at?.replace('T', ' ').slice(0, 19) }}</td>
-              <td class="px-3 py-2">{{ row.event }}</td>
-              <td class="px-3 py-2">{{ row.who || '—' }}</td>
-              <td class="px-3 py-2">{{ row.company || '—' }}</td>
-              <td class="px-3 py-2">{{ row.ip_address || '—' }}</td>
+              <td class="whitespace-nowrap px-4 py-2 font-mono text-xs tabular-nums text-muted-foreground">{{ row.recorded_at?.replace('T', ' ').slice(0, 19) }}</td>
+              <td class="whitespace-nowrap px-4 py-2"><UiBadge :tone="eventTone(row.event)">{{ formatEventLabel(row.event) }}</UiBadge></td>
+              <td class="px-4 py-2">{{ row.who || '—' }}</td>
+              <td class="px-4 py-2 text-muted-foreground">{{ row.company || '—' }}</td>
+              <td class="whitespace-nowrap px-4 py-2 font-mono text-xs text-muted-foreground">{{ row.ip_address || '—' }}</td>
             </tr>
-            <tr v-if="!data.logs.length"><td colspan="5" class="px-3 py-8 text-center text-muted-foreground">{{ t('adminNoSecurityEvents') }}</td></tr>
+            <tr v-if="!data.logs.length"><td colspan="5" class="px-4 py-8 text-center text-muted-foreground">{{ t('adminNoSecurityEvents') }}</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="mt-3 flex items-center gap-3 text-sm">
-        <button class="rounded border border-border px-3 py-1 disabled:opacity-50" :disabled="page <= 1" @click="page--; load()">{{ t('back') }}</button>
-        <span>{{ page }} / {{ Math.max(1, Math.ceil(data.total / data.per_page)) }}</span>
-        <button class="rounded border border-border px-3 py-1 disabled:opacity-50" :disabled="page * data.per_page >= data.total" @click="page++; load()">{{ t('adminNext') }}</button>
+      <div class="mt-4 flex items-center gap-3 text-sm">
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page <= 1" @click="page--; load()">{{ t('back') }}</button>
+        <span class="text-muted-foreground">{{ page }} / {{ Math.max(1, Math.ceil(data.total / data.per_page)) }}</span>
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page * data.per_page >= data.total" @click="page++; load()">{{ t('adminNext') }}</button>
       </div>
     </template>
   </AdminLayout>

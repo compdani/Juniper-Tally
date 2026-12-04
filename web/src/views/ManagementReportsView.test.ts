@@ -88,9 +88,13 @@ describe('ManagementReportsView', () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
 
+    await wrapper.get('[data-testid="new-package"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
     await wrapper.get('[data-testid="package-name"]').setValue('Quarter close')
     await wrapper.get('[data-testid="package-period"]').setValue('last_fiscal_quarter')
     await wrapper.get('[data-testid="package-comparison"]').setValue('prior_period')
+    // The General Ledger is not PDF-capable and is never offered.
+    expect(wrapper.get('[data-testid="package-new-item"]').text()).not.toContain('General Ledger')
     await wrapper.get('[data-testid="package-new-item"]').setValue('reports.income-statement')
     await wrapper.get('[data-testid="package-add-item"]').trigger('click')
     await wrapper.get('[data-testid="package-new-item"]').setValue('reports.balance-sheet')
@@ -106,9 +110,7 @@ describe('ManagementReportsView', () => {
         items: [{ report_key: 'reports.income-statement' }, { report_key: 'reports.balance-sheet' }],
       }),
     })
-    expect(wrapper.find('[data-testid="package-item"]').exists()).toBe(false)
-    // The General Ledger is not PDF-capable and is never offered.
-    expect(wrapper.get('[data-testid="package-new-item"]').text()).not.toContain('General Ledger')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
 
     await wrapper.get('[data-testid="edit-package-p1"]').trigger('click')
     expect((wrapper.get('[data-testid="package-name"]').element as HTMLInputElement).value).toBe('Board pack')
@@ -119,6 +121,25 @@ describe('ManagementReportsView', () => {
       name: 'Board pack',
       settings: expect.objectContaining({ title: 'Directors pack' }),
     }))
+  })
+
+  it('closes the package modal on Cancel and Escape without saving and deletes packages', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+
+    await wrapper.get('[data-testid="new-package"]').trigger('click')
+    await wrapper.get('[data-testid="package-name"]').setValue('Discard me')
+    await wrapper.get('[data-testid="package-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(fake.api.create).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="new-package"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+
+    await wrapper.get('[data-testid="delete-package-p1"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.remove).toHaveBeenCalledWith('acme', 'p1')
   })
 
   it('shows the empty state when no packages exist', async () => {

@@ -127,4 +127,43 @@ describe('ReportGroupsView', () => {
     expect(fake.remove).toHaveBeenCalledWith('g1')
     expect(wrapper.text()).toContain('Report group deleted.')
   })
+
+  it('adds, edits, moves accounts between, and removes combined lines', async () => {
+    const fake = makeFake()
+    fake.get.mockResolvedValue({
+      ...group,
+      account_labels: { c1: { '1': '1000 — Checking' }, c2: { '2': '1010 — Operating' } },
+      settings: {
+        lines: [
+          { name: 'Cash', type: 'asset', subtype: 'bank', accounts: [{ company: 'c1', account: 1 }] },
+          { name: 'Bank 2', type: 'asset', subtype: 'bank', accounts: [{ company: 'c2', account: 2 }] },
+        ],
+      },
+    })
+    const { wrapper } = await mountAt('/settings/report-groups/g1/edit', fake.api)
+
+    expect(wrapper.text()).toContain('1000 — Checking')
+    await wrapper.get('[data-testid="new-line-button"]').trigger('click')
+    await wrapper.get('[data-testid="line-name-input"]').setValue('Receivables')
+    await wrapper.get('[data-testid="line-type-select"]').setValue('asset')
+    await wrapper.get('[data-testid="line-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.update).toHaveBeenLastCalledWith('g1', expect.objectContaining({
+      settings: expect.objectContaining({
+        lines: expect.arrayContaining([expect.objectContaining({ name: 'Receivables', type: 'asset' })]),
+      }),
+    }))
+
+    await wrapper.get('[data-testid="move-account-0-0"]').setValue('1')
+    await flushPromises()
+    expect(fake.update).toHaveBeenLastCalledWith('g1', expect.objectContaining({
+      settings: expect.objectContaining({
+        lines: [expect.objectContaining({ name: 'Bank 2', accounts: [{ company: 'c2', account: 2 }, { company: 'c1', account: 1 }] })],
+      }),
+    }))
+
+    await wrapper.get('[data-testid="reseed-button"]').trigger('click')
+    await flushPromises()
+    expect(fake.update).toHaveBeenLastCalledWith('g1', expect.objectContaining({ settings: {} }))
+  })
 })

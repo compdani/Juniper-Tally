@@ -138,29 +138,29 @@ onMounted(load)
       <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('payrollLoading') }}</p>
 
       <form v-else class="mt-6 space-y-6" data-testid="payroll-settings-form" @submit.prevent="save">
-        <section class="rounded-lg border border-border bg-card p-5">
-          <h2 class="text-lg font-semibold">{{ t('payrollSettingsDefaults') }}</h2>
+        <section class="ui-card bg-card p-5">
+          <h3 class="text-base font-semibold">{{ t('payrollSettingsDefaults') }}</h3>
           <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollSettingsDefaultsHint') }}</p>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsStandardHours') }}
               <input
                 v-model="form.standardAnnualHours"
                 data-testid="payroll-standard-hours"
-                class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono"
+                class="ui-field mt-1 text-right font-mono"
                 inputmode="numeric"
               />
               <span v-if="errorFor('standard_annual_hours')" class="mt-1 block text-xs text-destructive">{{ errorFor('standard_annual_hours') }}</span>
             </label>
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsThreshold') }}
               <input
                 v-model="form.overtimeThreshold"
                 data-testid="payroll-overtime-threshold"
-                class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-right font-mono"
+                class="ui-field mt-1 text-right font-mono"
                 inputmode="decimal"
               />
-              <span class="mt-1 block text-xs text-muted-foreground">{{ t('payrollSettingsThresholdHint') }}</span>
+              <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('payrollSettingsThresholdHint') }}</span>
               <span v-if="errorFor('overtime_weekly_threshold_hours')" class="mt-1 block text-xs text-destructive">{{ errorFor('overtime_weekly_threshold_hours') }}</span>
             </label>
           </div>
@@ -176,28 +176,28 @@ onMounted(load)
           </div>
         </section>
 
-        <section class="rounded-lg border border-border bg-card p-5">
-          <h2 class="text-lg font-semibold">{{ t('payrollSettingsContact') }}</h2>
+        <section class="ui-card bg-card p-5">
+          <h3 class="text-base font-semibold">{{ t('payrollSettingsContact') }}</h3>
           <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollSettingsContactHint') }}</p>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsContactName') }}
-              <input v-model="form.contactName" data-testid="payroll-contact-name" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <input v-model="form.contactName" data-testid="payroll-contact-name" class="ui-field mt-1" />
               <span v-if="errorFor('payroll_contact_name')" class="mt-1 block text-xs text-destructive">{{ errorFor('payroll_contact_name') }}</span>
             </label>
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsContactEmail') }}
-              <input v-model="form.contactEmail" data-testid="payroll-contact-email" type="email" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <input v-model="form.contactEmail" data-testid="payroll-contact-email" type="email" class="ui-field mt-1" />
               <span v-if="errorFor('payroll_contact_email')" class="mt-1 block text-xs text-destructive">{{ errorFor('payroll_contact_email') }}</span>
             </label>
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsContactPhone') }}
-              <input v-model="form.contactPhone" data-testid="payroll-contact-phone" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <input v-model="form.contactPhone" data-testid="payroll-contact-phone" class="ui-field mt-1" />
               <span v-if="errorFor('payroll_contact_phone')" class="mt-1 block text-xs text-destructive">{{ errorFor('payroll_contact_phone') }}</span>
             </label>
-            <label class="text-sm">
+            <label class="text-sm font-medium">
               {{ t('payrollSettingsWorkLocation') }}
-              <input v-model="form.workLocation" data-testid="payroll-work-location" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <input v-model="form.workLocation" data-testid="payroll-work-location" class="ui-field mt-1" />
               <span v-if="errorFor('payroll_work_location')" class="mt-1 block text-xs text-destructive">{{ errorFor('payroll_work_location') }}</span>
             </label>
           </div>

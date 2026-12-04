@@ -461,9 +461,23 @@ describe('CompanySettingsView administration tabs', () => {
     expect(wrapper.text()).toContain('Member access updated.')
   })
 
-  it('removes a member after inline confirmation', async () => {
+  it('removes a member after modal confirmation and dismisses member modals on Cancel and Escape', async () => {
     const fake = makeAdmin()
     const { wrapper } = await mountView(makeApi().api, makeLocks().locks, '/acme/settings/company?tab=members', fake.api)
+
+    await wrapper.get('[data-testid="edit-member-user-2"]').trigger('click')
+    expect(wrapper.find('[data-testid="member-form-user-2"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="member-edit-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="member-form-user-2"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="remove-member-user-2"]').trigger('click')
+    expect(wrapper.find('[data-testid="remove-confirm-user-2"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="member-remove-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="remove-confirm-user-2"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="remove-member-user-2"]').trigger('click')
+    await wrapper.get('dialog[open]').trigger('cancel')
+    expect(wrapper.find('[data-testid="remove-confirm-user-2"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="remove-member-user-2"]').trigger('click')
     await wrapper.get('[data-testid="confirm-remove-user-2"]').trigger('click')

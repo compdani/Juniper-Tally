@@ -103,3 +103,98 @@ it('names the contact filter after the report and keeps a choice that is no long
     wrapper.unmount()
   }
 })
+
+it('applies select filters on change, edits custom title, and memorizes the report in a modal', async () => {
+  const api: StaffReportApi = {
+    ...staffReportApi,
+    definition: vi.fn(async () => ({
+      label: 'Income Statement',
+      parameters: ['class'],
+      printable: true,
+      filter_options: { class: [{ id: 10, label: 'East' }, { id: 20, label: 'West' }] },
+    })),
+    run: vi.fn(async () => ({
+      key: 'reports.income-statement',
+      currency: 'USD',
+      parameters: { start: '2026-01-01', end: '2026-03-31' },
+      tables: [
+        {
+          key: 'income',
+          label: 'Income',
+          columns: [{ key: 'code', label: 'Code', type: 'text' as const }, { key: 'name', label: 'Account', type: 'text' as const }, { key: 'current', label: 'Current', type: 'cents' as const }],
+          rows: [{ values: { code: '4000', name: 'Sales', current: 50000 } }],
+          totals: { current: 50000 },
+        },
+        {
+          key: 'expense',
+          label: 'Expenses',
+          columns: [{ key: 'code', label: 'Code', type: 'text' as const }, { key: 'name', label: 'Account', type: 'text' as const }, { key: 'current', label: 'Current', type: 'cents' as const }],
+          rows: [{ values: { code: '6000', name: 'Rent', current: 12000 } }],
+          totals: { current: 12000 },
+        },
+        {
+          key: 'summary',
+          columns: [{ key: 'label', label: 'Account', type: 'text' as const }, { key: 'current', label: 'Current', type: 'cents' as const }],
+          rows: [
+            { values: { metric: 'total_income', label: 'Total Income', current: 50000 } },
+            { values: { metric: 'total_expense', label: 'Total Expenses', current: 12000 } },
+            { values: { metric: 'net_income', label: 'Net Income', current: 38000 } },
+          ],
+        },
+      ],
+    })),
+  }
+  const savedApi = {
+    list: vi.fn(async () => ({ items: [{ id: 'g1', name: 'Board', report_key: '' }] })),
+    create: vi.fn(async (_company: string, kind: string) => ({ id: kind === 'memorized-groups' ? 'g2' : 'm1', name: 'Saved', report_key: 'reports.income-statement' })),
+  }
+  const blank = { template: '<div />' }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/:company/reports', component: blank },
+      { path: '/:company/reports/:report', component: blank },
+      { path: '/:company/reports/:report/sections', component: blank },
+      { path: '/:company/reports/print/:reportKey', name: 'report-print', component: blank },
+    ],
+  })
+  await router.push('/acme/reports/income-statement')
+  const wrapper = mount(ReportViewer, {
+    props: { api, savedApi },
+    global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+  })
+  await flushPromises()
+
+  // Unified financial statement layout renders income, expenses, and net income footer
+  const stmt = wrapper.get('[data-testid="statement-table"]')
+  expect(stmt.text()).toContain('4000 — Sales')
+  expect(stmt.text()).toContain('380.00')
+
+  // Changing select filter applies live without form submit
+  await wrapper.get('select[name="class"]').setValue('20')
+  await flushPromises()
+  expect(api.run).toHaveBeenLastCalledWith('acme', 'reports.income-statement', { class: '20' }, expect.any(AbortSignal))
+
+  // Custom title updates the report heading live
+  await wrapper.get('[data-testid="report-title-input"]').setValue('Q1 Executive P&L')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="report-title"]').text()).toBe('Q1 Executive P&L')
+
+  // Memorize modal saves report with current filters and new group
+  await wrapper.get('[data-testid="report-memorize"]').trigger('click')
+  await flushPromises()
+  expect(savedApi.list).toHaveBeenCalledWith('acme', 'memorized-groups')
+  await wrapper.get('[data-testid="memorize-name"]').setValue('Q1 Board P&L')
+  await wrapper.get('[data-testid="memorize-new-group"]').setValue('Executive')
+  await wrapper.get('[data-testid="memorize-form"]').trigger('submit')
+  await flushPromises()
+  expect(savedApi.create).toHaveBeenCalledWith('acme', 'memorized-groups', { name: 'Executive', report_key: '' })
+  expect(savedApi.create).toHaveBeenCalledWith('acme', 'memorized', {
+    name: 'Q1 Board P&L',
+    report_key: 'reports.income-statement',
+    group: 'g2',
+    settings: { class: ['20'], title: ['Q1 Executive P&L'] },
+  })
+  expect(wrapper.text()).toContain('Report memorized.')
+  wrapper.unmount()
+})

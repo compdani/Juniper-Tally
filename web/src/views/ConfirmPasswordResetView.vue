@@ -58,15 +58,15 @@ async function onSubmit(): Promise<void> {
       <form v-else-if="hasToken" class="flex flex-col gap-4" @submit.prevent="onSubmit">
         <Notice kind="error" :message="localMessage" />
         <Notice v-if="failure && !localMessage" kind="error" :message="t(failureMessageKey(failure.code))" />
-        <div>
-          <label class="text-sm font-medium" for="reset-password">{{ t('newPassword') }}</label>
-          <input id="reset-password" v-model="password" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="new-password" required />
-          <p class="mt-1 text-sm text-muted-foreground">{{ t('passwordPolicy') }}</p>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="reset-password-confirm">{{ t('confirmPassword') }}</label>
-          <input id="reset-password-confirm" v-model="passwordConfirm" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="new-password" required />
-        </div>
+        <label class="grid gap-1 text-sm font-medium" for="reset-password">
+          <span>{{ t('newPassword') }}</span>
+          <input id="reset-password" v-model="password" class="ui-field" type="password" autocomplete="new-password" required />
+          <span class="text-xs font-normal text-muted-foreground">{{ t('passwordPolicy') }}</span>
+        </label>
+        <label class="grid gap-1 text-sm font-medium" for="reset-password-confirm">
+          <span>{{ t('confirmPassword') }}</span>
+          <input id="reset-password-confirm" v-model="passwordConfirm" class="ui-field" type="password" autocomplete="new-password" required />
+        </label>
         <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
           {{ pending ? t('working') : t('savePassword') }}
         </button>

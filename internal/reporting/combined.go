@@ -49,6 +49,26 @@ func CompanyChart(ctx context.Context, app core.App, companies []*access.Authori
 	return charts, nil
 }
 
+func CompanyAccountLabels(ctx context.Context, app core.App, companies []*access.AuthorizedTenant) (map[string]map[int64]string, error) {
+	charts, err := CompanyChart(ctx, app, companies)
+	if err != nil {
+		return nil, err
+	}
+	labels := make(map[string]map[int64]string, len(charts))
+	for companyID, chart := range charts {
+		companyLabels := make(map[int64]string, len(chart))
+		for _, account := range chart {
+			if account.Code != "" {
+				companyLabels[account.ID] = account.Code + " — " + account.Name
+			} else {
+				companyLabels[account.ID] = account.Name
+			}
+		}
+		labels[companyID] = companyLabels
+	}
+	return labels, nil
+}
+
 func DefaultCombinedLines(ctx context.Context, app core.App, companies []*access.AuthorizedTenant) ([]CombinedLine, error) {
 	charts, err := CompanyChart(ctx, app, companies)
 	if err != nil {

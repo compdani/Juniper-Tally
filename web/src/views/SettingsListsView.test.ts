@@ -388,4 +388,27 @@ describe('SettingsListsView', () => {
     expect(wrapper.find('[data-testid="list-delete"]').exists()).toBe(false)
     expect(load.mock.calls.some(([url]) => /companies\/acme\/accounts/.test(String(url)))).toBe(false)
   })
+
+  it('opens the list editor in a modal dialog and closes it on Cancel or Escape while releasing its lock', async () => {
+    const fake = makeFake()
+    const locks = {
+      acquire: vi.fn(async () => ({ acquired: true, token: 'tok', version: '1' })),
+      heartbeat: vi.fn(async () => ({ status: 'held' })),
+      release: vi.fn(async () => undefined),
+    }
+    const { wrapper } = await mountView(fake, locks)
+    await wrapper.get('[data-testid="list-edit-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="list-cancel"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(locks.release).toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="list-new"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('dialog').trigger('cancel')
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+  })
 })

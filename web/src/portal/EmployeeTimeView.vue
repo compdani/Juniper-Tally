@@ -2,6 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import {
   createPortalApi,
   PortalApiError,
@@ -28,6 +31,7 @@ const notice = ref('')
 const view = ref<'calendar' | 'list'>('calendar')
 const month = ref('')
 const editingId = ref<number | null>(null)
+const dayDate = ref('')
 const history = ref<EmployeeTimeHistoryItem[]>([])
 const showForm = ref(false)
 const form = ref<EmployeeTimeEntryPayload>({
@@ -123,7 +127,52 @@ function today(): void {
   month.value = page.value?.today?.slice(0, 7) ?? ''
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'approved':
+      return 'Approved'
+    case 'rejected':
+      return 'Rejected'
+    case 'pending':
+      return 'Pending'
+    default:
+      return status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+  }
+}
+
+function statusTone(status: string): 'positive' | 'danger' | 'warning' | 'neutral' {
+  if (status === 'approved') return 'positive'
+  if (status === 'rejected') return 'danger'
+  if (status === 'pending') return 'warning'
+  return 'neutral'
+}
+
+const dayHeading = computed(() => {
+  if (!dayDate.value) return ''
+  const parsed = new Date(`${dayDate.value}T00:00:00`)
+  return Number.isNaN(parsed.getTime())
+    ? dayDate.value
+    : parsed.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+})
+
+function openDay(date: string): void {
+  dayDate.value = date
+}
+
+function closeDay(): void {
+  dayDate.value = ''
+}
+
+function clickDay(date: string): void {
+  if ((entriesByDay.value[date] ?? []).length > 0) {
+    openDay(date)
+  } else {
+    openCreate(date)
+  }
+}
+
 function openCreate(date?: string): void {
+  dayDate.value = ''
   editingId.value = null
   history.value = []
   form.value = {
@@ -141,6 +190,7 @@ function openCreate(date?: string): void {
 
 function openEdit(entry: EmployeeTimeEntry): void {
   if (!editable(entry)) return
+  dayDate.value = ''
   editingId.value = entry.id
   form.value = {
     date_worked: entry.date_worked,
@@ -258,8 +308,9 @@ watch(() => props.slug, load)
         <p class="mt-2 text-sm text-muted-foreground">{{ t('employeeTimeIntro') }}</p>
       </div>
       <div class="flex items-center gap-2 text-sm">
-        <RouterLink class="text-primary underline-offset-2 hover:underline" :to="{ name: 'employee-home', params: { company: slug } }">{{ t('portalBackToDashboard') }}</RouterLink>
-        <button class="inline-flex h-9 items-center rounded-md bg-primary px-3 font-medium text-primary-foreground" type="button" data-testid="employee-time-new" @click="openCreate()">
+        <RouterLink class="ui-button ui-button-ghost ui-button-sm" :to="{ name: 'employee-home', params: { company: slug } }"><UiIcon name="arrow-left" />{{ t('portalBackToDashboard') }}</RouterLink>
+        <button class="ui-button ui-button-primary ui-button-sm" type="button" data-testid="employee-time-new" @click="openCreate()">
+          <UiIcon name="plus" />
           {{ t('employeeTimeLog') }}
         </button>
       </div>
@@ -269,87 +320,23 @@ watch(() => props.slug, load)
     <p v-else-if="error && !page" class="rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm" role="alert">{{ error }}</p>
     <template v-else-if="page">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex gap-2 text-sm">
-          <button type="button" class="rounded-md border px-3 py-1" :class="view === 'calendar' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'" data-testid="employee-time-calendar-button" @click="view = 'calendar'">{{ t('employeeCalendar') }}</button>
-          <button type="button" class="rounded-md border px-3 py-1" :class="view === 'list' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'" data-testid="employee-time-list-button" @click="view = 'list'">{{ t('employeeList') }}</button>
+        <div class="inline-flex rounded-lg border border-border bg-muted p-0.5 text-sm">
+          <button type="button" class="rounded-md px-3 py-1 font-medium transition" :class="view === 'calendar' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'" data-testid="employee-time-calendar-button" @click="view = 'calendar'">{{ t('employeeCalendar') }}</button>
+          <button type="button" class="rounded-md px-3 py-1 font-medium transition" :class="view === 'list' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'" data-testid="employee-time-list-button" @click="view = 'list'">{{ t('employeeList') }}</button>
         </div>
-        <p class="text-sm" data-testid="employee-time-month-total">{{ t('employeeTimeMonthTotal', { hours: monthTotal.toFixed(2) }) }}</p>
+        <p class="font-mono text-sm tabular-nums text-muted-foreground" data-testid="employee-time-month-total">{{ t('employeeTimeMonthTotal', { hours: monthTotal.toFixed(2) }) }}</p>
       </div>
 
       <p v-if="notice" class="rounded-md border border-border bg-card px-3 py-2 text-sm" role="status" data-testid="employee-time-notice">{{ notice }}</p>
       <p v-if="error" class="rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm" role="alert" data-testid="employee-time-error">{{ error }}</p>
 
-      <div v-if="showForm" class="rounded-lg border border-border bg-card p-4" data-testid="employee-time-form">
-        <h2 class="text-lg font-semibold">{{ editingId ? t('employeeTimeEdit') : t('employeeTimeLog') }}</h2>
-        <form class="mt-3 flex flex-col gap-3" @submit.prevent="save">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimeDate') }}</span>
-              <input v-model="form.date_worked" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="date" required data-testid="employee-time-date" />
-            </label>
-            <label class="text-sm"><span class="font-medium">{{ t('portalColHours') }}</span>
-              <input v-model="form.hours" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="number" min="0" max="24" step="0.25" required data-testid="employee-time-hours" />
-            </label>
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimePayType') }}</span>
-              <select v-model="form.pay_code" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" data-testid="employee-time-pay-code">
-                <option v-for="code in payCodes" :key="code.code" :value="code.code">{{ code.label }}</option>
-              </select>
-            </label>
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimeClass') }}</span>
-              <select v-model.number="form.class_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-                <option :value="0">—</option>
-                <option v-for="option in page.classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-              </select>
-            </label>
-          </div>
-          <label class="text-sm"><span class="font-medium">{{ t('employeeTimeNotes') }}</span>
-            <textarea v-model="form.description" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" rows="2" maxlength="1000" />
-          </label>
-          <label class="flex items-center gap-2 text-sm">
-            <input type="checkbox" :checked="form.billable" data-testid="employee-time-billable" @change="changeEvent" />
-            <span>{{ t('employeeTimeBillable') }}</span>
-          </label>
-          <div v-if="form.billable" class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimeCustomer') }}</span>
-              <select v-model.number="form.customer_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-                <option :value="0">—</option>
-                <option v-for="option in page.customers" :key="option.id" :value="option.id">{{ option.name }}</option>
-              </select>
-            </label>
-            <label class="text-sm"><span class="font-medium">{{ t('employeeTimeService') }}</span>
-              <select v-model.number="form.item_id" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2">
-                <option :value="0">—</option>
-                <option v-for="option in page.items" :key="option.id" :value="option.id">{{ option.name }}</option>
-              </select>
-            </label>
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 text-sm" @click="closeForm">{{ t('cancel') }}</button>
-            <button type="submit" class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-60" :disabled="saving" data-testid="employee-time-save">
-              {{ saving ? t('working') : t('save') }}
-            </button>
-          </div>
-        </form>
-        <div v-if="editingId" class="mt-4 border-t border-border pt-3" data-testid="employee-time-history">
-          <h3 class="text-sm font-semibold">{{ t('employeeTimeHistory') }}</h3>
-          <p v-if="!history.length" class="mt-1 text-xs text-muted-foreground">{{ t('employeeTimeNoHistory') }}</p>
-          <ul v-else class="mt-1 space-y-1 text-xs">
-            <li v-for="item in history" :key="item.sequence" data-testid="employee-time-history-row">
-              <span class="text-muted-foreground">{{ item.recorded_at }}</span>
-              <span class="font-medium">{{ item.actor }}</span>
-              <span>{{ item.label }}</span>
-              <span v-if="item.payload.from || item.payload.to" class="text-muted-foreground"> {{ item.payload.from }} → {{ item.payload.to }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
       <template v-if="view === 'calendar'">
         <div class="rounded-lg border border-border bg-card">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
-            <div class="flex items-center gap-2">
-              <button type="button" class="h-8 w-8 rounded-md border border-border" data-testid="employee-cal-prev" @click="moveMonth(-1)">‹</button>
-              <button type="button" class="h-8 rounded-md border border-border px-2 text-sm" data-testid="employee-cal-today" @click="today">{{ t('employeeToday') }}</button>
-              <button type="button" class="h-8 w-8 rounded-md border border-border" data-testid="employee-cal-next" @click="moveMonth(1)">›</button>
+            <div class="flex items-center gap-1">
+              <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" aria-label="Previous month" data-testid="employee-cal-prev" @click="moveMonth(-1)"><UiIcon name="chevron-left" /></button>
+              <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-testid="employee-cal-today" @click="today">{{ t('employeeToday') }}</button>
+              <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" aria-label="Next month" data-testid="employee-cal-next" @click="moveMonth(1)"><UiIcon name="chevron-right" /></button>
               <h2 class="ml-2 text-lg font-semibold" data-testid="employee-cal-month">{{ monthLabel }}</h2>
             </div>
           </div>
@@ -361,21 +348,24 @@ watch(() => props.slug, load)
               v-for="day in gridDays"
               :key="day.date"
               type="button"
-              class="flex min-h-20 flex-col items-start gap-1 border-b border-r border-border p-1.5 text-left hover:bg-muted"
+              class="flex min-h-20 flex-col items-start gap-1 border-b border-r border-border p-1.5 text-left transition hover:bg-muted"
               :class="day.inMonth ? '' : 'bg-muted/40 text-muted-foreground'"
               :data-date="day.date"
               data-testid="employee-cal-day"
-              @click="openCreate(day.date)"
+              @click="clickDay(day.date)"
             >
-              <span class="text-xs">{{ day.day }}</span>
-              <span v-if="dayHours(day.date) > 0" class="font-mono text-xs font-medium">{{ dayHours(day.date).toFixed(2) }}h</span>
+              <span
+                class="text-xs"
+                :class="day.date === page.today ? 'flex size-5 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground' : ''"
+              >{{ day.day }}</span>
+              <span v-if="dayHours(day.date) > 0" class="font-mono text-xs font-medium tabular-nums">{{ dayHours(day.date).toFixed(2) }}h</span>
               <span v-if="(entriesByDay[day.date] ?? []).length" class="flex flex-wrap gap-0.5">
                 <span
                   v-for="entry in entriesByDay[day.date]"
                   :key="entry.id"
                   class="h-1.5 w-1.5 rounded-full"
                   :class="entry.status === 'approved' ? 'bg-green-500' : entry.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'"
-                  :title="entry.pay_code_label || entry.pay_code"
+                  :title="`${entry.pay_code_label || entry.pay_code} · ${statusLabel(entry.status)}`"
                 />
               </span>
             </button>
@@ -384,35 +374,142 @@ watch(() => props.slug, load)
       </template>
 
       <div v-else class="overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="ui-table" data-testid="employee-time-table">
+        <table class="ui-table w-full text-sm" data-testid="employee-time-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('employeeTimeDate') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('employeeTimePayType') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('employeeTimeNotes') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('portalColStatus') }}</th>
-              <th class="px-3 py-2" />
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('employeeTimeDate') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('employeeTimePayType') }}</th>
+              <th class="px-4 py-2 text-left font-medium">{{ t('employeeTimeNotes') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColStatus') }}</th>
+              <th class="px-4 py-2" />
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="entry in entries" :key="entry.id" class="border-t border-border" data-testid="employee-time-row">
-              <td class="px-3 py-2 whitespace-nowrap">{{ entry.date_worked }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ Number(entry.hours).toFixed(2) }}</td>
-              <td class="px-3 py-2">{{ entry.pay_code_label || entry.pay_code }}</td>
-              <td class="px-3 py-2 text-muted-foreground">{{ entry.description }}</td>
-              <td class="px-3 py-2">{{ entry.status }}</td>
-              <td class="px-3 py-2 text-right">
+          <tbody class="divide-y divide-border">
+            <tr v-for="entry in entries" :key="entry.id" data-testid="employee-time-row">
+              <td class="whitespace-nowrap px-4 py-2">{{ entry.date_worked }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ Number(entry.hours).toFixed(2) }}</td>
+              <td class="whitespace-nowrap px-4 py-2">
+                <span v-if="entry.pay_code === 'regular'" class="text-muted-foreground">{{ entry.pay_code_label || 'Regular' }}</span>
+                <UiBadge v-else tone="info">{{ entry.pay_code_label || entry.pay_code }}</UiBadge>
+              </td>
+              <td class="px-4 py-2 text-muted-foreground">{{ entry.description }}</td>
+              <td class="whitespace-nowrap px-4 py-2">
+                <UiBadge :tone="statusTone(entry.status)">{{ statusLabel(entry.status) }}</UiBadge>
+              </td>
+              <td class="whitespace-nowrap px-4 py-2 text-right">
                 <template v-if="editable(entry)">
-                  <button type="button" class="text-sm text-primary underline-offset-2 hover:underline" data-testid="employee-time-edit" @click="openEdit(entry)">{{ t('edit') }}</button>
-                  <button type="button" class="ml-2 text-sm text-destructive underline-offset-2 hover:underline" data-testid="employee-time-delete" @click="remove(entry)">{{ t('delete') }}</button>
+                  <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-testid="employee-time-edit" @click="openEdit(entry)">
+                    <UiIcon name="pencil" /> {{ t('edit') }}
+                  </button>
+                  <button type="button" class="ui-button ui-button-ghost ui-button-sm text-destructive" data-testid="employee-time-delete" @click="remove(entry)">
+                    <UiIcon name="trash" /> {{ t('delete') }}
+                  </button>
                 </template>
               </td>
             </tr>
-            <tr v-if="!entries.length"><td colspan="6" class="px-3 py-8 text-center text-muted-foreground">{{ t('employeeTimeEmpty') }}</td></tr>
+            <tr v-if="!entries.length"><td colspan="6" class="px-4 py-10 text-center text-muted-foreground">{{ t('employeeTimeEmpty') }}</td></tr>
           </tbody>
         </table>
       </div>
+
+      <UiModal :open="Boolean(dayDate)" :label="dayHeading || t('employeeTimeHeading')" class="max-w-md" @close="closeDay">
+        <div v-if="dayDate" class="space-y-4 p-6" data-testid="employee-day-panel">
+          <h2 class="text-lg font-semibold">{{ dayHeading }}</h2>
+          <ul class="divide-y divide-border">
+            <li v-for="entry in (entriesByDay[dayDate] ?? [])" :key="entry.id" class="flex items-center justify-between gap-3 py-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-mono text-sm font-medium tabular-nums">{{ Number(entry.hours).toFixed(2) }}h</span>
+                  <UiBadge :tone="statusTone(entry.status)">{{ statusLabel(entry.status) }}</UiBadge>
+                  <UiBadge v-if="entry.pay_code !== 'regular'" tone="info">{{ entry.pay_code_label || entry.pay_code }}</UiBadge>
+                </div>
+                <p v-if="entry.description" class="mt-0.5 truncate text-xs text-muted-foreground">{{ entry.description }}</p>
+              </div>
+              <div v-if="editable(entry)" class="flex shrink-0 items-center gap-1">
+                <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" :aria-label="t('edit')" data-testid="employee-day-edit" @click="openEdit(entry)">
+                  <UiIcon name="pencil" />
+                </button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon text-destructive" :aria-label="t('delete')" data-testid="employee-day-delete" @click="remove(entry)">
+                  <UiIcon name="trash" />
+                </button>
+              </div>
+            </li>
+          </ul>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-testid="employee-day-close" @click="closeDay">{{ t('close') }}</button>
+            <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="employee-day-log" @click="openCreate(dayDate)">
+              <UiIcon name="plus" /> {{ t('employeeTimeLog') }}
+            </button>
+          </div>
+        </div>
+      </UiModal>
+
+      <UiModal :open="showForm" :label="editingId ? t('employeeTimeEdit') : t('employeeTimeLog')" class="max-w-lg" @close="closeForm">
+        <div v-if="showForm" class="p-6" data-testid="employee-time-form">
+          <h2 class="text-lg font-semibold">{{ editingId ? t('employeeTimeEdit') : t('employeeTimeLog') }}</h2>
+          <form class="mt-4 flex flex-col gap-4" @submit.prevent="save">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeDate') }}</span>
+                <input v-model="form.date_worked" class="ui-field" type="date" required data-testid="employee-time-date" />
+              </label>
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('portalColHours') }}</span>
+                <input v-model="form.hours" class="ui-field" type="number" min="0" max="24" step="0.25" required data-testid="employee-time-hours" />
+              </label>
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimePayType') }}</span>
+                <select v-model="form.pay_code" class="ui-field" data-testid="employee-time-pay-code">
+                  <option v-for="code in payCodes" :key="code.code" :value="code.code">{{ code.label }}</option>
+                </select>
+              </label>
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeClass') }}</span>
+                <select v-model.number="form.class_id" class="ui-field">
+                  <option :value="0">—</option>
+                  <option v-for="option in page.classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+            </div>
+            <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeNotes') }}</span>
+              <textarea v-model="form.description" class="ui-field" rows="2" maxlength="1000" />
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" :checked="form.billable" data-testid="employee-time-billable" @change="changeEvent" />
+              <span>{{ t('employeeTimeBillable') }}</span>
+            </label>
+            <div v-if="form.billable" class="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeCustomer') }}</span>
+                <select v-model.number="form.customer_id" class="ui-field">
+                  <option :value="0">—</option>
+                  <option v-for="option in page.customers" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+              <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeService') }}</span>
+                <select v-model.number="form.item_id" class="ui-field">
+                  <option :value="0">—</option>
+                  <option v-for="option in page.items" :key="option.id" :value="option.id">{{ option.name }}</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" class="ui-button ui-button-ghost" data-testid="employee-time-cancel" @click="closeForm">{{ t('cancel') }}</button>
+              <button type="submit" class="ui-button ui-button-primary" :disabled="saving" data-testid="employee-time-save">
+                {{ saving ? t('working') : t('save') }}
+              </button>
+            </div>
+          </form>
+          <div v-if="editingId" class="mt-4 border-t border-border pt-3" data-testid="employee-time-history">
+            <h3 class="text-sm font-semibold">{{ t('employeeTimeHistory') }}</h3>
+            <p v-if="!history.length" class="mt-1 text-xs text-muted-foreground">{{ t('employeeTimeNoHistory') }}</p>
+            <ul v-else class="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">
+              <li v-for="item in history" :key="item.sequence" data-testid="employee-time-history-row">
+                <span class="text-muted-foreground">{{ item.recorded_at }}</span>
+                <span class="font-medium">{{ item.actor }}</span>
+                <span>{{ item.label }}</span>
+                <span v-if="item.payload.from || item.payload.to" class="text-muted-foreground"> {{ item.payload.from }} → {{ item.payload.to }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </UiModal>
 
     </template>
   </section>

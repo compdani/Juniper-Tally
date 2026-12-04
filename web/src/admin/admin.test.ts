@@ -187,14 +187,64 @@ describe('site admin console', () => {
     expect(wrapper.text()).toContain('Saved.')
   })
 
-  it('disables a user with the reason supplied on the page', async () => {
+  it('disables a user via the row actions menu with the reason supplied on the page', async () => {
     const api = fakeApi()
     const wrapper = await mountAt(AdminUsersView, '/admin/users', api)
     await flushPromises()
     await wrapper.get('[data-testid="disable-reason"]').setValue('Abuse report')
+    await wrapper.get('[data-testid="user-actions"]').trigger('click')
     await wrapper.get('[data-testid="disable-user"]').trigger('click')
     await flushPromises()
     expect(api.disableUser).toHaveBeenCalledWith('u1', 'Abuse report')
+  })
+
+  it('opens the edit user modal from the row actions menu, saves changes, and supports cancel/escape', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(AdminUsersView, '/admin/users', api)
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    await wrapper.get('[data-testid="user-actions"]').trigger('click')
+    await wrapper.get('[data-testid="user-edit"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="user-name"]').setValue('Terry Updated')
+    await wrapper.get('[data-testid="user-email"]').setValue('terry.new@example.test')
+    await wrapper.get('[data-testid="user-form"]').trigger('submit')
+    await flushPromises()
+    expect(api.updateUser).toHaveBeenCalledWith('u1', { name: 'Terry Updated', email: 'terry.new@example.test' })
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+
+    await wrapper.get('[data-testid="user-actions"]').trigger('click')
+    await wrapper.get('[data-testid="user-edit"]').trigger('click')
+    await wrapper.get('[data-testid="user-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+
+    await wrapper.get('[data-testid="user-actions"]').trigger('click')
+    await wrapper.get('[data-testid="user-edit"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+  })
+
+  it('toggles site admin status from the row actions menu', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(AdminUsersView, '/admin/users', api)
+    await flushPromises()
+    await wrapper.get('[data-testid="user-actions"]').trigger('click')
+    await wrapper.get('[data-testid="make-admin"]').trigger('click')
+    await flushPromises()
+    expect(api.toggleSiteAdmin).toHaveBeenCalledWith('u1', true)
+  })
+
+  it('replies to and resolves a support ticket from the admin view', async () => {
+    const api = fakeApi()
+    const wrapper = await mountAt(AdminSupportTicketView, '/admin/support/t1', api)
+    await flushPromises()
+    await wrapper.get('[data-testid="reply-body"]').setValue('Fixed in v2.')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.supportReply).toHaveBeenCalledWith('t1', 'Fixed in v2.')
+    await wrapper.get('[data-testid="resolve-ticket"]').trigger('click')
+    await flushPromises()
+    expect(api.resolveTicket).toHaveBeenCalledWith('t1')
   })
 
   it('renders security anomalies and cross-tenant rows', async () => {

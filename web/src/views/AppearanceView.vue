@@ -86,17 +86,17 @@ function onEscapeChange(value: boolean): void {
     <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
-    <div v-if="!loading" class="mt-6 max-w-2xl space-y-8">
+    <div v-if="!loading" class="mt-6 max-w-2xl space-y-6">
       <fieldset data-testid="theme-group">
         <legend class="text-sm font-medium">{{ t('settingsTheme') }}</legend>
         <p class="mt-1 text-sm text-muted-foreground">{{ t('settingsThemeHint') }}</p>
-        <div class="mt-3 flex flex-wrap gap-2">
+        <div class="mt-3 inline-flex rounded-lg border border-border bg-muted p-1">
           <button
             v-for="option in (['light', 'dark', 'system'] as const)"
             :key="option"
             type="button"
-            class="rounded-md border px-3 py-2 text-sm"
-            :class="theme === option ? 'border-primary text-primary' : 'border-border'"
+            class="rounded-md border px-3 py-1.5 text-sm font-medium transition-colors"
+            :class="theme === option ? 'border-primary bg-card text-foreground shadow-sm' : 'border-transparent text-muted-foreground hover:text-foreground'"
             :aria-pressed="theme === option"
             :data-testid="'theme-' + option"
             @click="chooseTheme(option)"
@@ -106,7 +106,7 @@ function onEscapeChange(value: boolean): void {
         </div>
       </fieldset>
 
-      <fieldset>
+      <fieldset class="border-t border-border pt-6">
         <legend class="text-sm font-medium">{{ t('settingsCalculatorMode') }}</legend>
         <p class="mt-1 text-sm text-muted-foreground">{{ t('settingsCalculatorModeHint') }}</p>
         <label class="mt-3 flex items-start gap-2 text-sm">
@@ -141,19 +141,21 @@ function onEscapeChange(value: boolean): void {
         </label>
       </fieldset>
 
-      <label class="flex items-start gap-3 text-sm">
-        <input
-          :checked="escapeGoesBack"
-          type="checkbox"
-          data-testid="escape-goes-back"
-          :disabled="saving"
-          @change="onEscapeChange(($event.target as HTMLInputElement).checked)"
-        />
-        <span>
-          <span class="font-medium">{{ t('settingsEscapeGoesBack') }}</span>
-          <span class="block text-muted-foreground">{{ t('settingsEscapeGoesBackHint') }}</span>
-        </span>
-      </label>
+      <div class="border-t border-border pt-6">
+        <label class="flex items-start gap-3 text-sm">
+          <input
+            :checked="escapeGoesBack"
+            type="checkbox"
+            data-testid="escape-goes-back"
+            :disabled="saving"
+            @change="onEscapeChange(($event.target as HTMLInputElement).checked)"
+          />
+          <span>
+            <span class="font-medium">{{ t('settingsEscapeGoesBack') }}</span>
+            <span class="block text-muted-foreground">{{ t('settingsEscapeGoesBackHint') }}</span>
+          </span>
+        </label>
+      </div>
     </div>
     </SettingsLayout>
   </AppShell>

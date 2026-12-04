@@ -37,11 +37,11 @@ async function submit(): Promise<void> {
       <h1 class="text-xl font-semibold">{{ t('confirmPassword') }}</h1>
       <p class="text-sm text-muted-foreground">{{ t('adminPasswordIntro') }}</p>
       <Notice v-if="error" kind="error" :message="error" />
-      <label class="block text-sm">
-        {{ t('password') }}
-        <input v-model="password" class="mt-1 block w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="current-password" required />
+      <label class="grid gap-1 text-sm font-medium">
+        <span>{{ t('password') }}</span>
+        <input v-model="password" class="ui-field" type="password" autocomplete="current-password" required />
       </label>
-      <button class="self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="busy">
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="busy">
         {{ t('confirmPassword') }}
       </button>
     </form>

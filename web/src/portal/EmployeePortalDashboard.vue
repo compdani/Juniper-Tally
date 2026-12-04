@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { formatCents } from '@/accounting/api'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   createPortalApi,
   type EmployeePortalDashboard,
@@ -64,22 +65,22 @@ watch(() => props.slug, load)
         </h1>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('employeePortalDashboardIntro') }}</p>
       </div>
-      <nav class="flex flex-wrap gap-2 text-sm">
+      <nav class="flex flex-wrap items-center gap-2 text-sm">
         <RouterLink
-          class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 font-medium"
-          :to="{ name: 'employee-info', params: { company: slug } }"
-          data-testid="employee-nav-info"
-        >{{ t('employeeInfoHeading') }}</RouterLink>
-        <RouterLink
-          class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 font-medium"
+          class="ui-button ui-button-ghost ui-button-sm"
           :to="{ name: 'employee-time', params: { company: slug } }"
           data-testid="employee-nav-time"
-        >{{ t('employeeTimeHeading') }}</RouterLink>
+        ><UiIcon name="clock" />{{ t('employeeTimeHeading') }}</RouterLink>
         <RouterLink
-          class="inline-flex h-9 items-center rounded-md border border-border bg-card px-3 font-medium"
+          class="ui-button ui-button-ghost ui-button-sm"
           :to="{ name: 'employee-time-off', params: { company: slug } }"
           data-testid="employee-nav-time-off"
-        >{{ t('employeeTimeOffHeading') }}</RouterLink>
+        ><UiIcon name="calendar-days" />{{ t('employeeTimeOffHeading') }}</RouterLink>
+        <RouterLink
+          class="ui-button ui-button-ghost ui-button-sm"
+          :to="{ name: 'employee-info', params: { company: slug } }"
+          data-testid="employee-nav-info"
+        ><UiIcon name="pencil" />{{ t('employeeInfoHeading') }}</RouterLink>
       </nav>
     </div>
 
@@ -96,8 +97,8 @@ watch(() => props.slug, load)
     </p>
     <template v-else-if="state">
       <div class="grid gap-4 sm:grid-cols-2">
-        <div class="rounded-lg border border-border bg-card p-4">
-          <h2 class="text-sm text-muted-foreground">{{ t('employeeYtdHeading') }}</h2>
+        <div class="ui-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">{{ t('employeeYtdHeading') }}</h2>
           <dl v-if="state.ytd" class="mt-2 space-y-1 text-sm">
             <div class="flex justify-between">
               <dt class="text-muted-foreground">{{ t('portalColGross') }}</dt>
@@ -115,8 +116,8 @@ watch(() => props.slug, load)
           <p v-else class="mt-2 text-sm text-muted-foreground">{{ t('employeeNoPostedPay') }}</p>
         </div>
 
-        <div class="rounded-lg border border-border bg-card p-4">
-          <h2 class="text-sm text-muted-foreground">{{ t('employeeBalancesHeading') }}</h2>
+        <div class="ui-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">{{ t('employeeBalancesHeading') }}</h2>
           <dl v-if="state.balances.length" class="mt-2 space-y-1 text-sm">
             <div v-for="balance in state.balances" :key="balance.code" class="flex justify-between">
               <dt class="text-muted-foreground">{{ balance.name }}</dt>
@@ -133,40 +134,39 @@ watch(() => props.slug, load)
         <h2 class="text-lg font-semibold">{{ t('portalPayStubsHeading') }}</h2>
         <p
           v-if="!state.pay_stubs.length"
-          class="mt-3 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+          class="mt-3 rounded-lg border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground"
           data-testid="portal-pay-stubs-empty"
         >
           {{ t('portalPayStubsEmpty') }}
         </p>
         <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
-          <table class="ui-table" data-testid="portal-pay-stubs-table">
+          <table class="ui-table w-full text-sm" data-testid="portal-pay-stubs-table">
             <thead class="bg-muted">
               <tr>
-                <th class="px-3 py-2 font-medium">{{ t('portalColPayRun') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('portalColPeriod') }}</th>
-                <th class="px-3 py-2 font-medium">{{ t('portalColPayDate') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('portalColGross') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('portalColNetPay') }}</th>
-                <th class="px-3 py-2" />
+                <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColPayRun') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColPeriod') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-left font-medium">{{ t('portalColPayDate') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColHours') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColGross') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('payrollColDeductions') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('portalColNetPay') }}</th>
+                <th class="px-4 py-2" />
               </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y divide-border">
               <tr
                 v-for="stub in state.pay_stubs"
                 :key="stub.id"
-                class="border-t border-border align-top"
                 :data-testid="`portal-pay-stub-row-${stub.id}`"
               >
-                <td class="px-3 py-2 font-medium">{{ stub.pay_run_no }}</td>
-                <td class="px-3 py-2">{{ stub.period_start }} – {{ stub.period_end }}</td>
-                <td class="px-3 py-2">{{ stub.pay_date }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ stub.hours }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ money(stub.gross_cents) }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ money(stub.employee_deductions_cents) }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">{{ money(stub.net_pay_cents) }}</td>
-                <td class="px-3 py-2 text-right">
+                <td class="whitespace-nowrap px-4 py-2 font-mono font-medium">{{ stub.pay_run_no }}</td>
+                <td class="whitespace-nowrap px-4 py-2">{{ stub.period_start }} – {{ stub.period_end }}</td>
+                <td class="whitespace-nowrap px-4 py-2">{{ stub.pay_date }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ stub.hours }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ money(stub.gross_cents) }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ money(stub.employee_deductions_cents) }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold tabular-nums">{{ money(stub.net_pay_cents) }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right">
                   <PortalPDFButton
                     :label="t('employeePortalDownloadPayStatement')"
                     :load="payStubPDF(stub)"

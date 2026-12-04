@@ -202,13 +202,17 @@ func TestParityRowsReportGroups(t *testing.T) {
 		}
 		e.json(http.MethodPost, base, fmt.Sprintf(`{"name":"Editable","companies":[%q,%q]}`, e.company.Id, e.other.Id), e.multiTok, http.StatusCreated, &created)
 		var detail struct {
-			ID      string `json:"id"`
-			Name    string `json:"name"`
-			Updated string `json:"updated"`
+			ID            string                      `json:"id"`
+			Name          string                      `json:"name"`
+			Updated       string                      `json:"updated"`
+			AccountLabels map[string]map[int64]string `json:"account_labels"`
 		}
 		e.json(http.MethodGet, base+"/"+created.ID+"/edit", "", e.multiTok, http.StatusOK, &detail)
 		if detail.Name != "Editable" {
 			t.Fatalf("group detail = %+v", detail)
+		}
+		if len(detail.AccountLabels[e.company.Id]) == 0 || len(detail.AccountLabels[e.other.Id]) == 0 {
+			t.Fatalf("expected account_labels for both companies, got %+v", detail.AccountLabels)
 		}
 		var updated struct {
 			Name string `json:"name"`

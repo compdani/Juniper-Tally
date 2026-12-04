@@ -103,7 +103,7 @@ async function save(): Promise<void> {
         </label>
       </section>
 
-      <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" data-testid="settings-save">{{ t('save') }}</button>
+      <button type="submit" class="ui-button ui-button-primary" data-testid="settings-save">{{ t('save') }}</button>
     </form>
   </AdminLayout>
 </template>

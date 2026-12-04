@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   reportGroupMessage,
   reportGroupsApi,
@@ -255,13 +256,15 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
 
 <template>
   <AppShell>
-    <div class="flex flex-wrap items-end justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ title }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">{{ group?.name }} · Group combined lines into custom sections with their own subtotal.</p>
       </div>
-      <div class="flex gap-2">
-        <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="ui-button ui-button-ghost">Back to report</RouterLink>
+      <div class="flex items-center gap-2">
+        <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="ui-button ui-button-ghost">
+          <UiIcon name="arrow-left" /> Back to report
+        </RouterLink>
         <button v-if="canEdit" type="button" :disabled="busy" class="ui-button ui-button-primary" data-testid="combined-sections-save" @click="saveSections">
           Save sections
         </button>
@@ -272,85 +275,93 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
     <Notice v-else-if="status" class="mt-4" kind="status" :message="status" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading combined sections…</p>
 
-    <template v-else>
-      <section v-for="anchor in anchors" :key="anchor" class="mt-8" :data-testid="`combined-anchor-${anchor}`">
-        <div class="flex flex-wrap items-end justify-between gap-3">
+    <div v-else class="mt-6 space-y-8">
+      <section v-for="anchor in anchors" :key="anchor" :data-testid="`combined-anchor-${anchor}`">
+        <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 class="text-lg font-semibold">{{ anchorLabels[anchor] ?? anchor.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) ?? anchor }}</h2>
           <form v-if="canEdit" class="flex items-end gap-2" :data-testid="`combined-section-form-${anchor}`" @submit.prevent="createSection(anchor)">
             <label class="grid gap-1 text-sm font-medium">
               New section
-              <input v-model="newNames[anchor]" maxlength="255" class="rounded-md border border-border bg-card px-3 py-1.5" :data-testid="`combined-new-section-${anchor}`" />
+              <input v-model="newNames[anchor]" maxlength="255" placeholder="Section name" class="ui-field py-1.5" :data-testid="`combined-new-section-${anchor}`" />
             </label>
-            <button type="submit" class="rounded-md border border-border bg-card px-3 py-1.5 text-sm" :data-testid="`combined-add-section-${anchor}`">Add</button>
+            <button type="submit" class="ui-button ui-button-outline ui-button-sm" :data-testid="`combined-add-section-${anchor}`">
+              <UiIcon name="plus" /> New section
+            </button>
           </form>
         </div>
 
-        <div v-for="(section, position) in sectionsFor(anchor)" :key="section.name" class="mt-3 rounded-lg border border-border bg-card p-3" :data-testid="`combined-section-${anchor}-${section.name}`">
-          <div class="flex items-center justify-between">
-            <input
-              v-if="canEdit"
-              :value="section.name"
-              aria-label="Section name"
-              maxlength="255"
-              class="rounded-md border border-border bg-background px-2 py-1 font-medium"
-              :data-testid="`combined-section-name-${section.name}`"
-              @change="renameSection(section, $event.target as HTMLInputElement)"
-            />
-            <span v-else class="font-medium">{{ section.name }}</span>
-            <div v-if="canEdit" class="flex gap-3 text-sm">
-              <button type="button" class="underline disabled:opacity-50" :disabled="position === 0"
-                :data-testid="`combined-move-up-${section.name}`" @click="moveSection(section, -1)">Move up</button>
-              <button type="button" class="underline disabled:opacity-50" :disabled="position === sectionsFor(anchor).length - 1"
-                @click="moveSection(section, 1)">Move down</button>
-              <button type="button" class="text-destructive hover:underline" :data-testid="`combined-remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
-                Remove
-              </button>
+        <div class="space-y-3">
+          <div v-for="(section, position) in sectionsFor(anchor)" :key="section.name" class="ui-card bg-card" :data-testid="`combined-section-${anchor}-${section.name}`">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+              <input
+                v-if="canEdit"
+                :value="section.name"
+                aria-label="Section name"
+                maxlength="255"
+                class="ui-field w-auto py-1 font-medium"
+                :data-testid="`combined-section-name-${section.name}`"
+                @change="renameSection(section, $event.target as HTMLInputElement)"
+              />
+              <span v-else class="font-medium">{{ section.name }}</span>
+              <div v-if="canEdit" class="flex items-center gap-1 text-sm">
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon" :disabled="position === 0"
+                  aria-label="Move section up" :data-testid="`combined-move-up-${section.name}`" @click="moveSection(section, -1)">↑</button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon" :disabled="position === sectionsFor(anchor).length - 1"
+                  aria-label="Move section down" @click="moveSection(section, 1)">↓</button>
+                <button type="button" class="ui-button ui-button-ghost ui-button-icon text-destructive" :aria-label="`Remove ${section.name}`" :data-testid="`combined-remove-section-${section.name}`" @click="removeSection(sections.indexOf(section))">
+                  <UiIcon name="trash" />
+                </button>
+              </div>
             </div>
+            <div v-if="sectionLines(section).length === 0" class="px-4 py-2 text-sm text-muted-foreground">No lines yet; move one below.</div>
+            <ul v-else class="divide-y divide-border">
+              <li v-for="entry in sectionLines(section)" :key="entry.index" class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm" :data-testid="`combined-assigned-${entry.index}`">
+                <span class="min-w-40 font-medium">{{ entry.line.name }}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select class="ui-field w-auto py-1 text-xs" :value="section.name" :disabled="!canEdit" :data-testid="`combined-move-${entry.index}`"
+                    @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
+                    <option :value="section.name">{{ section.name }}</option>
+                    <option value="">Unassigned</option>
+                    <option v-for="candidate in sectionsFor(anchor).filter((item) => item.name !== section.name)" :key="candidate.name" :value="candidate.name">{{ candidate.name }}</option>
+                  </select>
+                  <select v-if="statement === 'cash-flow'" class="ui-field w-auto py-1 text-xs" :value="entry.line.cash_flow_activity ?? ''"
+                    :disabled="!canEdit" :data-testid="`combined-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Default activity</option>
+                    <option value="operating">Operating</option>
+                    <option value="investing">Investing</option>
+                    <option value="financing">Financing</option>
+                  </select>
+                </div>
+              </li>
+            </ul>
           </div>
-          <p v-if="sectionLines(section).length === 0" class="mt-1 text-sm text-muted-foreground">No lines yet; move one below.</p>
-          <ul v-else class="mt-2 divide-y divide-border">
-            <li v-for="entry in sectionLines(section)" :key="entry.index" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`combined-assigned-${entry.index}`">
-              <span class="min-w-40">{{ entry.line.name }}</span>
-              <select class="rounded-md border border-border bg-background px-2 py-1" :value="section.name" :disabled="!canEdit" :data-testid="`combined-move-${entry.index}`"
-                @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
-                <option :value="section.name">{{ section.name }}</option>
-                <option value="">Unassigned</option>
-                <option v-for="candidate in sectionsFor(anchor).filter((item) => item.name !== section.name)" :key="candidate.name" :value="candidate.name">{{ candidate.name }}</option>
-              </select>
-              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1" :value="entry.line.cash_flow_activity ?? ''"
-                :disabled="!canEdit" :data-testid="`combined-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
-                <option value="">Default activity</option>
-                <option value="operating">Operating</option>
-                <option value="investing">Investing</option>
-                <option value="financing">Financing</option>
-              </select>
-            </li>
-          </ul>
-        </div>
 
-        <div class="mt-3 rounded-lg border border-dashed border-border p-3" :data-testid="`combined-unassigned-${anchor}`">
-          <p class="text-sm font-medium">Unassigned</p>
-          <p v-if="unassignedFor(anchor).length === 0" class="mt-1 text-sm text-muted-foreground">Every line has a section.</p>
-          <ul v-else class="mt-2 divide-y divide-border">
-            <li v-for="entry in unassignedFor(anchor)" :key="entry.index" class="flex flex-wrap items-center gap-3 py-1 text-sm" :data-testid="`combined-unassigned-line-${entry.index}`">
-              <span class="min-w-40">{{ entry.line.name }}</span>
-              <select class="rounded-md border border-border bg-background px-2 py-1" value="" :disabled="!canEdit" :data-testid="`combined-assign-${entry.index}`"
-                @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
-                <option value="">Unassigned</option>
-                <option v-for="section in sectionsFor(anchor)" :key="section.name" :value="section.name">{{ section.name }}</option>
-              </select>
-              <select v-if="statement === 'cash-flow'" class="rounded-md border border-border bg-background px-2 py-1" :value="entry.line.cash_flow_activity ?? ''"
-                :disabled="!canEdit" :data-testid="`combined-unassigned-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
-                <option value="">Default activity</option>
-                <option value="operating">Operating</option>
-                <option value="investing">Investing</option>
-                <option value="financing">Financing</option>
-              </select>
-            </li>
-          </ul>
+          <div class="rounded-lg border border-dashed border-border bg-card/50" :data-testid="`combined-unassigned-${anchor}`">
+            <div class="border-b border-border px-4 py-2 text-sm font-medium text-muted-foreground">Unassigned</div>
+            <div v-if="unassignedFor(anchor).length === 0" class="px-4 py-2 text-sm text-muted-foreground">Every line has a section.</div>
+            <ul v-else class="divide-y divide-border">
+              <li v-for="entry in unassignedFor(anchor)" :key="entry.index" class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm" :data-testid="`combined-unassigned-line-${entry.index}`">
+                <span class="min-w-40">{{ entry.line.name }}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select class="ui-field w-auto py-1 text-xs" value="" :disabled="!canEdit" :data-testid="`combined-assign-${entry.index}`"
+                    @change="moveLine(entry.index, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Unassigned</option>
+                    <option v-for="section in sectionsFor(anchor)" :key="section.name" :value="section.name">{{ section.name }}</option>
+                  </select>
+                  <select v-if="statement === 'cash-flow'" class="ui-field w-auto py-1 text-xs" :value="entry.line.cash_flow_activity ?? ''"
+                    :disabled="!canEdit" :data-testid="`combined-unassigned-activity-${entry.index}`" @change="moveActivity(entry.index, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Default activity</option>
+                    <option value="operating">Operating</option>
+                    <option value="investing">Investing</option>
+                    <option value="financing">Financing</option>
+                  </select>
+                </div>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
       <p v-if="anchors.length === 0" class="mt-6 text-sm text-muted-foreground">This group has no combined lines to group yet.</p>
-    </template>
+    </div>
   </AppShell>
 </template>

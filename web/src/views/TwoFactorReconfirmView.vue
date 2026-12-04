@@ -97,7 +97,7 @@ async function confirm(): Promise<void> {
 
       <button
         type="button"
-        class="self-start rounded-md border border-border px-4 py-2 text-sm font-medium disabled:opacity-60"
+        class="ui-button ui-button-outline w-full"
         data-testid="step-up-send"
         :disabled="sending || !email"
         @click="sendCode"
@@ -106,11 +106,11 @@ async function confirm(): Promise<void> {
       </button>
 
       <form v-if="sent" class="flex flex-col gap-3" data-testid="step-up-form" @submit.prevent="confirm">
-        <label class="block text-sm">
-          {{ t('settingsStepUpCode') }}
+        <label class="grid gap-1 text-sm font-medium">
+          <span>{{ t('settingsStepUpCode') }}</span>
           <input
             v-model="code"
-            class="mt-1 block w-full max-w-xs rounded-md border border-border bg-card px-3 py-2 tracking-widest"
+            class="ui-field font-mono tracking-widest"
             inputmode="numeric"
             autocomplete="one-time-code"
             :maxlength="OTP_LENGTH"
@@ -119,7 +119,7 @@ async function confirm(): Promise<void> {
         </label>
         <button
           type="submit"
-          class="self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary w-full"
           data-testid="step-up-confirm"
           :disabled="confirming || code.length === 0"
         >

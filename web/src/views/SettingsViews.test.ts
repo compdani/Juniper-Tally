@@ -7,6 +7,8 @@ import { clearRememberedMe } from '@/auth/session'
 import { en } from '@/i18n/en'
 import { SettingsApiError, type LegalDocumentRow, type SecurityInfo, type SettingsApi } from '@/settings/api'
 import LegalSettingsView from './LegalSettingsView.vue'
+import MembershipLevelsView from './MembershipLevelsView.vue'
+import ProfileView from './ProfileView.vue'
 import SecuritySettingsView from './SecuritySettingsView.vue'
 
 afterEach(() => {
@@ -115,5 +117,81 @@ describe('SecuritySettingsView', () => {
     await wrapper.get('[data-testid="logout-others-form"]').trigger('submit')
     await flushPromises()
     expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/lineledger/auth/logout-all'), expect.objectContaining({ method: 'POST' }))
+  })
+})
+
+describe('MembershipLevelsView modal and formatting', () => {
+  it('formats billing frequencies cleanly and opens/closes the editor modal', async () => {
+    const api = {
+      levels: {
+        list: vi.fn(async () => [
+          { id: 1, record_id: 'ml-1', name: 'Patron', default_dues_cents: 12000, billing_frequency: 'semi_annual', revenue_account_id: 10, revenue_account_name: 'Dues', is_active: true },
+        ]),
+        options: vi.fn(async () => ({ income_accounts: [], payment_terms: [], tax_codes: [] })),
+        create: vi.fn(async () => ({ id: 2 })),
+        update: vi.fn(async () => ({ id: 1 })),
+      },
+    }
+    const locks = {
+      acquire: vi.fn(async () => ({ acquired: true, token: 't', version: '1' })),
+      heartbeat: vi.fn(async () => ({ status: 'held' })),
+      release: vi.fn(async () => undefined),
+    }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:company/settings/lists/membership-levels', component: MembershipLevelsView }],
+    })
+    await router.push('/acme/settings/lists/membership-levels')
+    await router.isReady()
+    const wrapper = mount(MembershipLevelsView, {
+      props: { api: api as never, locks: locks as never },
+      global: {
+        plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { AppShell: { template: '<main><slot /></main>' }, SettingsNav: { template: '<nav />' } },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="membership-level-row"]').text()).toContain('Semi-annual')
+    expect(wrapper.get('[data-testid="membership-level-row"]').text()).not.toContain('semi_annual')
+
+    await wrapper.get('[data-testid="membership-level-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="membership-level-cancel"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(locks.release).toHaveBeenCalled()
+  })
+})
+
+describe('ProfileView delete modal', () => {
+  it('opens and cancels the account deletion modal', async () => {
+    globalThis.fetch = vi.fn(async (input: string) => {
+      if (String(input).includes('/profile')) return Response.json({ name: 'Owner', verified: true })
+      return new Response(null, { status: 204 })
+    }) as unknown as typeof fetch
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/settings/profile', name: 'profile', component: ProfileView },
+        { path: '/settings/security/authorized-apps', name: 'authorized-apps', component: { template: '<div />' } },
+        { path: '/', name: 'home', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/settings/profile')
+    await router.isReady()
+    const wrapper = mount(ProfileView, {
+      global: {
+        plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { AppShell: { template: '<main><slot /></main>' }, SettingsNav: { template: '<nav />' } },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="profile-delete-trigger"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    await wrapper.get('[data-testid="profile-delete-cancel"]').trigger('click')
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
   })
 })

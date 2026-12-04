@@ -444,11 +444,36 @@ describe('employee portal self-service', () => {
 
     await wrapper.get('[data-testid="employee-time-list-button"]').trigger('click')
     expect(wrapper.get('[data-testid="employee-time-row"]').text()).toContain('2026-03-09')
+    expect(wrapper.get('[data-testid="employee-time-row"]').text()).toContain('Pending')
+    expect(wrapper.get('[data-testid="employee-time-row"]').text()).not.toContain('pending')
     const remove = wrapper.get('[data-testid="employee-time-delete"]')
     window.confirm = vi.fn(() => true)
     await remove.trigger('click')
     await flushPromises()
     expect(fake.deleteEmployeeTime).toHaveBeenCalledWith('acme', 21)
+  })
+
+  it('opens the day modal for a populated calendar day and dismisses the time modal on Cancel and Escape', async () => {
+    const fake = makeFake()
+    const wrapper = await mountEmployeePortal(fake.api, 'time')
+
+    await wrapper.get('[data-testid="employee-cal-day"][data-date="2026-03-09"]').trigger('click')
+    expect(wrapper.find('[data-testid="employee-day-panel"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="employee-day-panel"]').text()).toContain('8.00h')
+    expect(wrapper.get('[data-testid="employee-day-panel"]').text()).toContain('Pending')
+
+    await wrapper.get('[data-testid="employee-day-log"]').trigger('click')
+    expect(wrapper.find('[data-testid="employee-day-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="employee-time-form"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="employee-time-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="employee-time-form"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="employee-time-new"]').trigger('click')
+    expect(wrapper.find('[data-testid="employee-time-form"]').exists()).toBe(true)
+    const dialogs = wrapper.findAll('dialog')
+    await dialogs[dialogs.length - 1].trigger('cancel')
+    expect(wrapper.find('[data-testid="employee-time-form"]').exists()).toBe(false)
   })
 
   it('shows balances, submits a request and withdraws a pending one', async () => {
@@ -458,6 +483,8 @@ describe('employee portal self-service', () => {
     expect(fake.employeeTimeOff).toHaveBeenCalled()
     expect(wrapper.get('[data-testid="employee-time-off-balances"]').text()).toContain('Vacation')
     expect(wrapper.get('[data-testid="employee-team-calendar"]').text()).toContain('Bob Employee')
+    expect(wrapper.get('[data-testid="employee-time-off-row"]').text()).toContain('Pending')
+    expect(wrapper.get('[data-testid="employee-time-off-row"]').text()).not.toContain('pending')
     await wrapper.get('[data-testid="employee-time-off-start"]').setValue('2026-03-23')
     await wrapper.get('[data-testid="employee-time-off-end"]').setValue('2026-03-24')
     await wrapper.get('[data-testid="employee-time-off-view"] form').trigger('submit')

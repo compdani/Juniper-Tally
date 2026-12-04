@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiBadge from '@/components/ui/UiBadge.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -169,11 +170,15 @@ watch(() => [props.slug, props.contact.id], load)
         <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-2">
           <div>
             <dt class="text-muted-foreground">{{ t('portalStaffStatus') }}</dt>
-            <dd class="font-medium" data-testid="portal-staff-status">{{ statusLabel }}</dd>
+            <dd class="mt-0.5" data-testid="portal-staff-status">
+              <UiBadge :tone="status.status === 'active' ? 'positive' : status.status === 'reconciliation' ? 'warning' : status.status === 'revoked' ? 'danger' : 'neutral'">
+                {{ statusLabel }}
+              </UiBadge>
+            </dd>
           </div>
           <div>
             <dt class="text-muted-foreground">{{ t('email') }}</dt>
-            <dd data-testid="portal-staff-email">{{ status.email || '—' }}</dd>
+            <dd class="mt-0.5" data-testid="portal-staff-email">{{ status.email || '—' }}</dd>
           </div>
         </dl>
         <p v-if="status.reconciliation_reason" class="mt-2 text-sm text-muted-foreground" data-testid="portal-staff-reason">
@@ -188,7 +193,7 @@ watch(() => [props.slug, props.contact.id], load)
         <div class="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            class="ui-button ui-button-primary ui-button-sm"
             :disabled="busy || !status.eligible"
             data-testid="portal-staff-invite"
             @click="invite"
@@ -198,8 +203,8 @@ watch(() => [props.slug, props.contact.id], load)
           <button
             v-if="status.status === 'active' || status.status === 'reconciliation'"
             type="button"
-            class="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium disabled:opacity-60"
-            :class="confirmingRevoke ? 'border-destructive text-destructive' : 'border-border'"
+            class="ui-button ui-button-sm"
+            :class="confirmingRevoke ? 'ui-button-danger' : 'ui-button-outline'"
             :disabled="busy"
             data-testid="portal-staff-revoke"
             @click="revoke"
@@ -214,35 +219,37 @@ watch(() => [props.slug, props.contact.id], load)
         <div class="mt-6 border-t border-border pt-4">
           <h3 class="text-sm font-semibold">{{ t('portalStaffEmailStatement') }}</h3>
           <div class="mt-2 grid gap-2 sm:grid-cols-2">
-            <div>
-              <label class="text-xs text-muted-foreground" for="portal-staff-start">{{ t('portalStatementStart') }}</label>
-              <input id="portal-staff-start" v-model="start" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="date" data-testid="portal-staff-start" />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="portal-staff-end">{{ t('portalStatementEnd') }}</label>
-              <input id="portal-staff-end" v-model="end" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="date" data-testid="portal-staff-end" />
-            </div>
+            <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-start">
+              <span>{{ t('portalStatementStart') }}</span>
+              <input id="portal-staff-start" v-model="start" class="ui-field text-sm" type="date" data-testid="portal-staff-start" />
+            </label>
+            <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-end">
+              <span>{{ t('portalStatementEnd') }}</span>
+              <input id="portal-staff-end" v-model="end" class="ui-field text-sm" type="date" data-testid="portal-staff-end" />
+            </label>
           </div>
           <div class="mt-2 grid gap-2 sm:grid-cols-2">
-            <div>
-              <label class="text-xs text-muted-foreground" for="portal-staff-to">To</label>
-              <input id="portal-staff-to" v-model="statementTo" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="text" data-testid="portal-staff-to" />
-            </div>
-            <div>
-              <label class="text-xs text-muted-foreground" for="portal-staff-cc">CC</label>
-              <input id="portal-staff-cc" v-model="statementCc" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" type="text" data-testid="portal-staff-cc" />
-            </div>
+            <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-to">
+              <span>To</span>
+              <input id="portal-staff-to" v-model="statementTo" class="ui-field text-sm" type="text" data-testid="portal-staff-to" />
+            </label>
+            <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-cc">
+              <span>CC</span>
+              <input id="portal-staff-cc" v-model="statementCc" class="ui-field text-sm" type="text" data-testid="portal-staff-cc" />
+            </label>
           </div>
           <label class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
             <input v-model="statementCcSelf" type="checkbox" data-testid="portal-staff-cc-self">
             CC my business email
           </label>
-          <label class="mt-2 block text-xs text-muted-foreground" for="portal-staff-message">{{ t('portalStaffMessage') }}</label>
-          <textarea id="portal-staff-message" v-model="message" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-sm" rows="2" data-testid="portal-staff-message" />
-          <div class="mt-2 flex items-center gap-3">
+          <label class="mt-2 grid gap-1 text-xs text-muted-foreground" for="portal-staff-message">
+            <span>{{ t('portalStaffMessage') }}</span>
+            <textarea id="portal-staff-message" v-model="message" class="ui-field text-sm" rows="2" data-testid="portal-staff-message" />
+          </label>
+          <div class="mt-3 flex items-center gap-3">
             <button
               type="button"
-              class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium disabled:opacity-60"
+              class="ui-button ui-button-outline ui-button-sm"
               :disabled="busy"
               data-testid="portal-staff-send-statement"
               @click="sendStatement"

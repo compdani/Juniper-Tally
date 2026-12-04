@@ -3,11 +3,12 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { accountingApi, type AccountingApi } from '@/accounting/api'
-import { companyBySlug } from '@/auth/me'
-import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import ListCsvImport from '@/reference/ListCsvImport.vue'
 import InventoryView from './InventoryView.vue'
 import { useCompanyFeatures } from '@/companies/features'
@@ -56,8 +57,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const me = computed(() => cachedMe('staff'))
-const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 const companyFeatures = useCompanyFeatures(slug)
 
 const tabs: { kind: ReferenceListKind; labelKey: string }[] = [
@@ -669,39 +668,43 @@ onMounted(async () => {
       </ul>
     </section>
     <template v-else>
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <RouterLink :to="`/${slug}/settings/lists`" class="inline-flex items-center gap-1 text-sm font-medium text-accent-content hover:underline">
+      <UiIcon name="chevron-left" /> All lists
+    </RouterLink>
+    <div class="mt-2 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h2 class="mt-1 text-base font-semibold">{{ t(tabs.find(tab => tab.kind === active)?.labelKey ?? 'listsTitle') }}</h2>
+        <h2 class="text-base font-semibold">{{ t(tabs.find(tab => tab.kind === active)?.labelKey ?? 'listsTitle') }}</h2>
         <p class="mt-1 max-w-2xl text-sm text-muted-foreground">{{ listDescriptions[active] }}</p>
       </div>
-      <button
-        v-if="active !== 'items'"
-        type="button"
-        class="ui-button ui-button-primary"
-        data-testid="list-new"
-        :disabled="loading || saving"
-        @click="openCreate"
-      >
-        {{ t('listsNew') }}
-      </button>
-      <a
-        v-if="companyFeatures.enabled('features_membership')"
-        :href="`/${slug}/settings/lists/membership-levels`"
-        class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium"
-        data-testid="membership-levels-link"
-      >
-        {{ t('membershipLevelsTitle') }}
-      </a>
+      <div class="flex flex-wrap items-center gap-2">
+        <a
+          v-if="companyFeatures.enabled('features_membership')"
+          :href="`/${slug}/settings/lists/membership-levels`"
+          class="ui-button ui-button-outline"
+          data-testid="membership-levels-link"
+        >
+          {{ t('membershipLevelsTitle') }}
+        </a>
+        <button
+          v-if="active !== 'items'"
+          type="button"
+          class="ui-button ui-button-primary"
+          data-testid="list-new"
+          :disabled="loading || saving"
+          @click="openCreate"
+        >
+          <UiIcon name="plus" /> {{ t('listsNew') }}
+        </button>
+      </div>
     </div>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="formError" kind="error" :message="formError" />
+      <Notice v-if="formError && !editorOpen" kind="error" :message="formError" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="list-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -709,7 +712,7 @@ onMounted(async () => {
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="ui-button ui-button-outline ui-button-sm mt-3"
           data-testid="list-take-over"
           @click="takeOver"
         >
@@ -718,15 +721,14 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="mt-6 flex flex-wrap gap-2" role="tablist" data-testid="list-tabs">
+    <div class="mt-5 flex flex-wrap gap-1 border-b border-border pb-3" role="tablist" data-testid="list-tabs">
       <button
         v-for="tab in visibleTabs"
         :key="tab.kind"
         type="button"
         role="tab"
         :aria-selected="active === tab.kind"
-        class="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium"
-        :class="active === tab.kind ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card'"
+        class="ui-tab"
         :data-testid="`list-tab-${tab.kind}`"
         @click="select(tab.kind)"
       >
@@ -734,13 +736,15 @@ onMounted(async () => {
       </button>
     </div>
 
+    <UiModal :open="editorOpen" :label="editorTitle" class="max-w-lg" @close="closeEditor">
     <form
       v-if="editorOpen"
-      class="mt-6 rounded-lg border border-border bg-card p-5"
+      class="space-y-5 p-6"
       data-testid="list-editor"
       @submit.prevent="submit"
     >
       <h2 class="text-lg font-semibold">{{ editorTitle }}</h2>
+      <Notice v-if="formError" kind="error" :message="formError" />
 
       <div class="mt-4 grid gap-4 sm:grid-cols-2">
         <div v-if="active !== 'tax-codes'">
@@ -988,20 +992,20 @@ onMounted(async () => {
         </label>
       </div>
 
-      <div class="mt-5 flex justify-end gap-2">
+      <div class="flex justify-end gap-2 pt-2">
         <button
           v-if="canDelete"
           type="button"
-          class="mr-auto inline-flex h-9 items-center rounded-md border border-destructive px-3 text-sm text-destructive disabled:opacity-60"
+          class="ui-button ui-button-danger ui-button-sm mr-auto"
           data-testid="list-delete"
           :disabled="saving || deleting"
           @click="deleteEditing"
         >
-          {{ deleting ? t('working') : t('listsDelete') }}
+          <UiIcon name="trash" /> {{ deleting ? t('working') : t('listsDelete') }}
         </button>
         <button
           type="button"
-          class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+          class="ui-button ui-button-ghost"
           data-testid="list-cancel"
           @click="closeEditor"
         >
@@ -1009,7 +1013,7 @@ onMounted(async () => {
         </button>
         <button
           type="submit"
-          class="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+          class="ui-button ui-button-primary"
           data-testid="list-save"
           :disabled="saving"
         >
@@ -1017,6 +1021,7 @@ onMounted(async () => {
         </button>
       </div>
     </form>
+    </UiModal>
 
     <ListCsvImport v-if="importableList" :key="`${slug}:${importableList}`" :slug="slug" :list="importableList" @imported="imported" />
     <InventoryView v-if="active === 'items'" :key="`${slug}:${itemImportVersion}`" catalog-only :locks="locks" />
@@ -1024,59 +1029,59 @@ onMounted(async () => {
     <p v-else-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('listsLoading') }}</p>
     <p
       v-else-if="!rows.length"
-      class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+      class="ui-card mt-6 bg-card px-4 py-6 text-sm text-muted-foreground"
       data-testid="list-empty"
     >
       {{ t('listsEmpty') }}
     </p>
     <div v-else class="mt-6 overflow-x-auto rounded-lg border border-border bg-card">
-      <table class="w-full text-left text-sm" data-testid="list-table">
-        <thead class="border-b border-border bg-muted/40">
+      <table class="ui-table w-full text-left text-sm" data-testid="list-table">
+        <thead class="bg-muted">
           <tr>
-            <th class="px-3 py-2 font-medium">{{ t('listsColumnName') }}</th>
-            <th v-if="active === 'payment-terms'" class="px-3 py-2 font-medium">
+            <th class="px-4 py-2 font-medium">{{ t('listsColumnName') }}</th>
+            <th v-if="active === 'payment-terms'" class="whitespace-nowrap px-4 py-2 font-medium">
               {{ t('listsColumnDays') }}
             </th>
-            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+            <th v-if="active === 'tax-codes'" class="whitespace-nowrap px-4 py-2 font-medium">
               {{ t('listsColumnRate') }}
             </th>
-            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+            <th v-if="active === 'tax-codes'" class="px-4 py-2 font-medium">
               {{ t('listsTaxAgency') }}
             </th>
-            <th v-if="active === 'tax-codes'" class="px-3 py-2 font-medium">
+            <th v-if="active === 'tax-codes'" class="whitespace-nowrap px-4 py-2 font-medium">
               {{ t('listsColumnRecoverable') }}
             </th>
-            <th v-if="active === 'funds'" class="px-3 py-2 font-medium">
+            <th v-if="active === 'funds'" class="px-4 py-2 font-medium">
               {{ t('listsColumnFundType') }}
             </th>
-            <th class="px-3 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
-            <th class="px-3 py-2"></th>
+            <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
+            <th class="px-4 py-2"></th>
           </tr>
         </thead>
-        <tbody>
-          <tr v-for="row in displayRows" :key="row.key" class="border-t border-border">
-            <td class="px-3 py-2 font-medium">
-              <span v-if="row.code">{{ row.code }} — </span>{{ row.name }}
+        <tbody class="divide-y divide-border">
+          <tr v-for="row in displayRows" :key="row.key">
+            <td class="px-4 py-2 font-medium">
+              <span v-if="row.code" class="font-mono">{{ row.code }} — </span>{{ row.name }}
             </td>
-            <td v-if="active === 'payment-terms'" class="px-3 py-2">{{ row.days }}</td>
-            <td v-if="active === 'tax-codes'" class="px-3 py-2 font-mono tabular-nums">
+            <td v-if="active === 'payment-terms'" class="whitespace-nowrap px-4 py-2 tabular-nums">{{ row.days }}</td>
+            <td v-if="active === 'tax-codes'" class="whitespace-nowrap px-4 py-2 font-mono tabular-nums">
               {{ row.rate }}
             </td>
-            <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.agency }}</td>
-            <td v-if="active === 'tax-codes'" class="px-3 py-2">{{ row.recoverable }}</td>
-            <td v-if="active === 'funds'" class="px-3 py-2">{{ row.fundType }}</td>
-            <td class="px-3 py-2">
-              <span class="rounded-full bg-muted px-2 py-0.5 text-xs">{{ row.status }}</span>
+            <td v-if="active === 'tax-codes'" class="px-4 py-2">{{ row.agency }}</td>
+            <td v-if="active === 'tax-codes'" class="whitespace-nowrap px-4 py-2">{{ row.recoverable }}</td>
+            <td v-if="active === 'funds'" class="px-4 py-2">{{ row.fundType }}</td>
+            <td class="whitespace-nowrap px-4 py-2">
+              <UiBadge :tone="row.status === t('listsActive') ? 'positive' : 'neutral'">{{ row.status }}</UiBadge>
             </td>
-            <td class="px-3 py-2 text-right">
+            <td class="whitespace-nowrap px-4 py-2 text-right">
               <button
                 v-if="canEdit"
                 type="button"
-                class="rounded-md border border-border px-2 py-1 text-xs"
+                class="ui-button ui-button-ghost ui-button-sm"
                 :data-testid="`list-edit-${row.row.id}`"
                 @click="openEdit(row.row)"
               >
-                {{ t('listsEdit') }}
+                <UiIcon name="pencil" /> {{ t('listsEdit') }}
               </button>
             </td>
           </tr>

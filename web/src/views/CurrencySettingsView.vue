@@ -7,6 +7,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import { todayDateString } from '@/accounting/api'
 import {
   currencySettingsApi,
@@ -221,47 +222,51 @@ watch(slug, () => {
         <p class="mt-1 text-xs text-muted-foreground">{{ t('currenciesHomeFixed') }}</p>
       </section>
 
-      <section>
-        <h2 class="text-lg font-semibold">{{ t('currenciesForeignHeading') }}</h2>
-        <p v-if="foreignCurrencies.length === 0" class="mt-1 text-sm text-muted-foreground" data-testid="no-foreign-currencies">
+      <section class="border-t border-border pt-6">
+        <h3 class="text-base font-semibold">{{ t('currenciesForeignHeading') }}</h3>
+        <p v-if="foreignCurrencies.length === 0" class="mt-2 text-sm text-muted-foreground" data-testid="no-foreign-currencies">
           {{ t('currenciesNone') }}
         </p>
-        <table v-else class="mt-3 w-full text-left text-sm" data-testid="currency-table">
-          <thead>
-            <tr class="border-b border-border text-muted-foreground">
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColCurrency') }}</th>
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColAR') }}</th>
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColAP') }}</th>
-              <th class="py-2 font-medium">{{ t('currenciesColStatus') }}</th>
-              <th class="py-2 font-medium"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in foreignCurrencies" :key="row.id" class="border-b border-border">
-              <td class="py-2 pr-3 font-medium">{{ row.currency_code }}</td>
-              <td class="py-2 pr-3" :data-testid="`ar-${row.currency_code}`">{{ row.ar_account?.code ?? '' }}</td>
-              <td class="py-2 pr-3" :data-testid="`ap-${row.currency_code}`">{{ row.ap_account?.code ?? '' }}</td>
-              <td class="py-2">{{ row.is_active ? t('currenciesActive') : t('currenciesInactive') }}</td>
-              <td class="py-2 text-right">
-                <button
-                  v-if="row.is_active"
-                  type="button"
-                  class="text-sm text-red-600 underline-offset-2 hover:underline disabled:opacity-60"
-                  :disabled="deactivating === row.id"
-                  :data-testid="`deactivate-${row.currency_code}`"
-                  @click="deactivate(row.id, row.currency_code)"
-                >
-                  {{ t('currenciesDeactivate') }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="ui-table w-full text-left text-sm" data-testid="currency-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColCurrency') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColAR') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColAP') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColStatus') }}</th>
+                <th class="px-4 py-2 font-medium"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              <tr v-for="row in foreignCurrencies" :key="row.id">
+                <td class="whitespace-nowrap px-4 py-2 font-medium">{{ row.currency_code }}</td>
+                <td class="whitespace-nowrap px-4 py-2 font-mono tabular-nums" :data-testid="`ar-${row.currency_code}`">{{ row.ar_account?.code ?? '' }}</td>
+                <td class="whitespace-nowrap px-4 py-2 font-mono tabular-nums" :data-testid="`ap-${row.currency_code}`">{{ row.ap_account?.code ?? '' }}</td>
+                <td class="whitespace-nowrap px-4 py-2">
+                  <UiBadge :tone="row.is_active ? 'positive' : 'neutral'">{{ row.is_active ? t('currenciesActive') : t('currenciesInactive') }}</UiBadge>
+                </td>
+                <td class="whitespace-nowrap px-4 py-2 text-right">
+                  <button
+                    v-if="row.is_active"
+                    type="button"
+                    class="ui-button ui-button-ghost ui-button-sm text-destructive"
+                    :disabled="deactivating === row.id"
+                    :data-testid="`deactivate-${row.currency_code}`"
+                    @click="deactivate(row.id, row.currency_code)"
+                  >
+                    {{ t('currenciesDeactivate') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
         <form v-if="available.length > 0" class="mt-4 flex flex-wrap items-end gap-3" data-testid="enable-form" @submit.prevent="enableCurrency">
-          <label class="block text-sm">
+          <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesAdd') }}
-            <select v-model="currencyToEnable" data-testid="enable-currency" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="currencyToEnable" data-testid="enable-currency" class="ui-field">
               <option value="">{{ t('currenciesSelect') }}</option>
               <option v-for="option in available" :key="option.code" :value="option.code">{{ option.label }}</option>
             </select>
@@ -272,82 +277,86 @@ watch(slug, () => {
         </form>
       </section>
 
-      <section v-if="foreignCurrencies.length > 0">
-        <h2 class="text-lg font-semibold">{{ t('currenciesRatesHeading') }}</h2>
+      <section v-if="foreignCurrencies.length > 0" class="border-t border-border pt-6">
+        <h3 class="text-base font-semibold">{{ t('currenciesRatesHeading') }}</h3>
         <p class="mt-1 text-xs text-muted-foreground">{{ t('currenciesRatesHint', { home: settings.home_currency.code }) }}</p>
         <form class="mt-3 flex flex-wrap items-end gap-3" data-testid="rate-form" @submit.prevent="saveRate">
-          <label class="block text-sm">
+          <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesColCurrency') }}
-            <select v-model="rateCurrency" data-testid="rate-currency" class="mt-1 block rounded-md border border-border bg-card px-3 py-2">
+            <select v-model="rateCurrency" data-testid="rate-currency" class="ui-field">
               <option v-for="row in foreignCurrencies" :key="row.id" :value="row.currency_code">{{ row.currency_code }}</option>
             </select>
           </label>
-          <label class="block text-sm">
+          <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesRate') }}
-            <input v-model="rateText" data-testid="rate-value" class="mt-1 block w-32 rounded-md border border-border bg-card px-3 py-2 font-mono" type="text" inputmode="decimal" autocomplete="off" />
+            <input v-model="rateText" data-testid="rate-value" class="ui-field w-32 font-mono" type="text" inputmode="decimal" autocomplete="off" />
           </label>
-          <label class="block text-sm">
+          <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesDate') }}
-            <input v-model="rateDate" data-testid="rate-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+            <input v-model="rateDate" data-testid="rate-date" class="ui-field" type="date" />
           </label>
           <button type="submit" class="ui-button ui-button-primary" data-testid="save-rate" :disabled="busy">
             {{ t('currenciesSaveRate') }}
           </button>
         </form>
 
-        <table v-if="settings.rates.length > 0" class="mt-4 w-full text-left text-sm" data-testid="rate-table">
-          <thead>
-            <tr class="border-b border-border text-muted-foreground">
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColDate') }}</th>
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColPair') }}</th>
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesColRate') }}</th>
-              <th class="py-2 font-medium">{{ t('currenciesColSource') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="rate in settings.rates" :key="rate.id" class="border-b border-border">
-              <td class="py-2 pr-3">{{ rate.rate_date }}</td>
-              <td class="py-2 pr-3">{{ rate.base_code }} → {{ rate.quote_code }}</td>
-              <td class="py-2 pr-3 font-mono" :data-testid="`rate-${rate.id}`">{{ rate.rate }}</td>
-              <td class="py-2">{{ sourceLabel(rate.source) }}<span v-if="rate.shared"> · {{ t('currenciesShared') }}</span></td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-if="settings.rates.length > 0" class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="ui-table w-full text-left text-sm" data-testid="rate-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColDate') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesColPair') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('currenciesColRate') }}</th>
+                <th class="px-4 py-2 font-medium">{{ t('currenciesColSource') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              <tr v-for="rate in settings.rates" :key="rate.id">
+                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ rate.rate_date }}</td>
+                <td class="whitespace-nowrap px-4 py-2">{{ rate.base_code }} → {{ rate.quote_code }}</td>
+                <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums" :data-testid="`rate-${rate.id}`">{{ rate.rate }}</td>
+                <td class="px-4 py-2">{{ sourceLabel(rate.source) }}<span v-if="rate.shared"> · {{ t('currenciesShared') }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      <section v-if="foreignCurrencies.length > 0">
-        <h2 class="text-lg font-semibold">{{ t('currenciesRevaluationHeading') }}</h2>
+      <section v-if="foreignCurrencies.length > 0" class="border-t border-border pt-6">
+        <h3 class="text-base font-semibold">{{ t('currenciesRevaluationHeading') }}</h3>
         <p class="mt-1 max-w-2xl text-xs text-muted-foreground">{{ t('currenciesRevaluationHelp') }}</p>
         <form class="mt-3 flex flex-wrap items-end gap-3" data-testid="revaluation-form" @submit.prevent="runRevaluation">
-          <label class="block text-sm">
+          <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesRevaluationAsOf') }}
-            <input v-model="revalDate" data-testid="revaluation-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+            <input v-model="revalDate" data-testid="revaluation-date" class="ui-field" type="date" />
           </label>
           <button type="submit" class="ui-button ui-button-primary" data-testid="run-revaluation" :disabled="revaluating">
             {{ t('currenciesRunRevaluation') }}
           </button>
         </form>
 
-        <table v-if="settings.revaluations.length > 0" class="mt-4 w-full text-left text-sm" data-testid="revaluation-table">
-          <thead>
-            <tr class="border-b border-border text-muted-foreground">
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesRevaluationAsOf') }}</th>
-              <th class="py-2 pr-3 font-medium">{{ t('currenciesRevaluationRates') }}</th>
-              <th class="py-2 font-medium">{{ t('currenciesRevaluationEntry') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="revaluation in settings.revaluations" :key="revaluation.id" class="border-b border-border">
-              <td class="py-2 pr-3">{{ revaluation.as_of_date }}</td>
-              <td class="py-2 pr-3">
-                <span v-for="(rate, code) in revaluation.rate_snapshot" :key="code" class="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">
-                  {{ code }} {{ rate }}
-                </span>
-              </td>
-              <td class="py-2 font-mono text-xs">{{ revaluation.journal_entry_no }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-if="settings.revaluations.length > 0" class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
+          <table class="ui-table w-full text-left text-sm" data-testid="revaluation-table">
+            <thead class="bg-muted">
+              <tr>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesRevaluationAsOf') }}</th>
+                <th class="px-4 py-2 font-medium">{{ t('currenciesRevaluationRates') }}</th>
+                <th class="whitespace-nowrap px-4 py-2 font-medium">{{ t('currenciesRevaluationEntry') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              <tr v-for="revaluation in settings.revaluations" :key="revaluation.id">
+                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ revaluation.as_of_date }}</td>
+                <td class="px-4 py-2">
+                  <span v-for="(rate, code) in revaluation.rate_snapshot" :key="code" class="mr-2 inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs tabular-nums">
+                    {{ code }} {{ rate }}
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-2 font-mono text-xs">{{ revaluation.journal_entry_no }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <p class="text-xs text-muted-foreground" data-testid="currency-gaps">{{ t('currenciesGaps') }}</p>

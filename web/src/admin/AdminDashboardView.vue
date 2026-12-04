@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminDashboard } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -53,29 +54,29 @@ async function load(): Promise<void> {
       </div>
 
       <section class="mt-8">
-        <h2 class="text-lg font-semibold">{{ t('adminSiteStatus') }}</h2>
+        <h3 class="text-base font-semibold">{{ t('adminSiteStatus') }}</h3>
         <div class="mt-3 flex flex-wrap gap-2 text-sm" data-testid="admin-status">
-          <span class="rounded-full border border-border px-3 py-1" :class="stats.maintenance_mode ? 'text-red-600' : 'text-green-700'">
+          <UiBadge :tone="stats.maintenance_mode ? 'danger' : 'positive'">
             {{ stats.maintenance_mode ? t('adminMaintenanceOn') : t('adminLive') }}
-          </span>
-          <span class="rounded-full border border-border px-3 py-1">
+          </UiBadge>
+          <UiBadge>
             {{ stats.registrations_enabled ? t('adminRegistrationsOpen') : t('adminRegistrationsClosed') }}
-          </span>
-          <span v-if="!stats.disabled_sections.length" class="rounded-full border border-border px-3 py-1">
+          </UiBadge>
+          <UiBadge v-if="!stats.disabled_sections.length">
             {{ t('adminAllSectionsEnabled') }}
-          </span>
-          <span v-for="section in stats.disabled_sections" :key="section" class="rounded-full border border-amber-300 px-3 py-1 text-amber-700">
+          </UiBadge>
+          <UiBadge v-for="section in stats.disabled_sections" :key="section" tone="warning">
             {{ t('adminSectionDisabled', { section }) }}
-          </span>
-          <span v-if="!stats.mail_configured" class="rounded-full border border-amber-300 px-3 py-1 text-amber-700" data-testid="mail-not-configured">
+          </UiBadge>
+          <UiBadge v-if="!stats.mail_configured" tone="warning" data-testid="mail-not-configured">
             {{ t('adminMailNotConfigured') }}
-          </span>
+          </UiBadge>
         </div>
         <div class="mt-4 flex flex-wrap gap-2">
-          <RouterLink :to="{ name: 'admin-settings' }" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+          <RouterLink :to="{ name: 'admin-settings' }" class="ui-button ui-button-primary">
             {{ t('adminManageToggles') }}
           </RouterLink>
-          <RouterLink v-if="!stats.mail_configured" :to="{ name: 'admin-mail' }" class="rounded-md border border-border px-4 py-2 text-sm font-medium">
+          <RouterLink v-if="!stats.mail_configured" :to="{ name: 'admin-mail' }" class="ui-button ui-button-outline">
             {{ t('adminSetUpMail') }}
           </RouterLink>
         </div>

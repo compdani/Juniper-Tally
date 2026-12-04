@@ -382,19 +382,19 @@ onBeforeUnmount(() => {
     <div v-else-if="mode === 'email' && audience === 'employee'" class="flex flex-col gap-4">
       <div>
         <h1 class="text-xl font-semibold">{{ t('employeeLoginHeading') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('employeeLoginIntro') }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('employeeLoginIntro') }}</p>
       </div>
       <form class="flex flex-col gap-4" data-test="employee-password-form" @submit.prevent="onPassword">
         <Notice kind="error" :message="passwordFailure || errorText" />
-        <div>
-          <label class="text-sm font-medium" for="portal-email">{{ t('email') }}</label>
-          <input id="portal-email" v-model="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="email" autocomplete="username" required autofocus data-test="employee-email" />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="employee-password">{{ t('password') }}</label>
-          <input id="employee-password" v-model="password" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="password" autocomplete="current-password" required data-test="employee-password" />
-        </div>
-        <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending || passwordPending" data-test="employee-password-submit">
+        <label class="grid gap-1 text-sm font-medium" for="portal-email">
+          <span>{{ t('email') }}</span>
+          <input id="portal-email" v-model="email" class="ui-field" type="email" autocomplete="username" required autofocus data-test="employee-email" />
+        </label>
+        <label class="grid gap-1 text-sm font-medium" for="employee-password">
+          <span>{{ t('password') }}</span>
+          <input id="employee-password" v-model="password" class="ui-field" type="password" autocomplete="current-password" required data-test="employee-password" />
+        </label>
+        <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending || passwordPending" data-test="employee-password-submit">
           {{ pending || passwordPending ? t('working') : t('signIn') }}
         </button>
       </form>
@@ -404,39 +404,39 @@ onBeforeUnmount(() => {
         <span class="h-px flex-1 bg-border" />
       </div>
       <p class="text-sm text-muted-foreground">{{ t('employeeLoginForgot') }}</p>
-      <button class="inline-flex h-11 items-center justify-center rounded-md border border-border bg-card px-4 font-medium disabled:opacity-60" type="button" :disabled="pending" data-test="employee-login-code" @click="onEmail">
+      <button class="ui-button ui-button-outline w-full" type="button" :disabled="pending" data-test="employee-login-code" @click="onEmail">
         {{ pending ? t('working') : t('employeeLoginCode') }}
       </button>
     </div>
     <form v-else-if="mode === 'email'" class="flex flex-col gap-4" @submit.prevent="onEmail">
       <div>
         <h1 class="text-xl font-semibold">{{ title }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('portalIntro', { company: slug }) }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('portalIntro', { company: slug }) }}</p>
       </div>
       <Notice kind="error" :message="errorText" />
-      <div>
-        <label class="text-sm font-medium" for="portal-email">{{ t('email') }}</label>
-        <input id="portal-email" v-model="email" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" type="email" autocomplete="username" required autofocus :data-test="`${audience}-email`" />
-      </div>
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending">
+      <label class="grid gap-1 text-sm font-medium" for="portal-email">
+        <span>{{ t('email') }}</span>
+        <input id="portal-email" v-model="email" class="ui-field" type="email" autocomplete="username" required autofocus :data-test="`${audience}-email`" />
+      </label>
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
         {{ pending ? t('working') : t('sendCode') }}
       </button>
     </form>
     <form v-else class="flex flex-col gap-4" @submit.prevent="onCode">
       <div>
         <h1 class="text-xl font-semibold">{{ t('otpTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('portalSent') }}</p>
-        <p class="mt-2 text-sm">{{ t('expiresIn', { time: remaining }) }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('portalSent') }}</p>
+        <p class="mt-1 text-sm">{{ t('expiresIn', { time: remaining }) }}</p>
       </div>
       <Notice kind="error" :message="errorText" />
       <Notice kind="status" :message="info" />
-      <div>
-        <label class="text-sm font-medium" for="portal-otp">{{ t('otpLabel') }}</label>
+      <label class="grid gap-1 text-sm font-medium" for="portal-otp">
+        <span>{{ t('otpLabel') }}</span>
         <input
           id="portal-otp"
           ref="codeInput"
           v-model="code"
-          class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 tracking-widest"
+          class="ui-field font-mono tracking-widest"
           type="text"
           inputmode="numeric"
           autocomplete="one-time-code"
@@ -445,12 +445,14 @@ onBeforeUnmount(() => {
           pattern="[0-9]*"
           required
         />
-      </div>
-      <button class="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="pending || code.trim().length !== OTP_LENGTH">
+      </label>
+      <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending || code.trim().length !== OTP_LENGTH">
         {{ pending ? t('working') : t('verify') }}
       </button>
-      <button class="text-sm text-primary underline-offset-2 hover:underline" type="button" :disabled="pending" @click="onResend">{{ t('resendCode') }}</button>
-      <button class="text-sm text-primary underline-offset-2 hover:underline" type="button" @click="useDifferentEmail">{{ t('useDifferentEmail') }}</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <button class="text-primary underline-offset-2 hover:underline" type="button" :disabled="pending" @click="onResend">{{ t('resendCode') }}</button>
+        <button class="text-primary underline-offset-2 hover:underline" type="button" @click="useDifferentEmail">{{ t('useDifferentEmail') }}</button>
+      </div>
     </form>
   </AuthLayout>
 
@@ -461,7 +463,7 @@ onBeforeUnmount(() => {
         <RouterLink :to="portalPath(audience, slug) ?? '/'" class="min-w-0 flex-1 truncate text-lg font-semibold">
           {{ requested?.name || title }}
         </RouterLink>
-        <span v-if="me?.name" class="hidden text-sm text-muted-foreground sm:inline">{{ me.name }}</span>
+        <span v-if="me?.name" class="hidden max-w-[16rem] truncate text-sm text-muted-foreground sm:inline">{{ me.name }}</span>
         <button type="button" class="ui-button ui-button-sm ui-button-ghost shrink-0" @click="onSignOut"><UiIcon name="arrow-right-start-on-rectangle" />{{ t('signOut') }}</button>
       </div>
     </header>
@@ -492,9 +494,7 @@ onBeforeUnmount(() => {
         <button class="text-sm text-primary underline-offset-2 hover:underline" type="button" @click="onSignOut">{{ t('signOut') }}</button>
       </div>
       <div v-else>
-        <h1 class="text-2xl font-semibold">{{ requested?.name ?? slug }}</h1>
-        <p class="mt-2 text-sm">{{ t('portalHome', { company: requested?.name ?? slug }) }}</p>
-        <p v-if="me" class="mt-2 text-sm text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
+        <p v-if="me" class="mb-4 text-xs text-muted-foreground">{{ t('signedInAs', { email: me.email }) }}</p>
 
         <PortalDashboard v-if="audience === 'customer' && (screen ?? 'dashboard') === 'dashboard'" :slug="slug" :api="props.api" />
         <PortalInvoiceView

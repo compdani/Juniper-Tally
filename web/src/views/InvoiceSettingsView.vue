@@ -185,9 +185,16 @@ onMounted(() => {
 <template>
   <AppShell>
     <SettingsLayout>
-    <div class="mx-auto max-w-2xl">
-      <h2 class="text-base font-semibold">{{ t('invoiceSettingsTitle') }}</h2>
-      <p class="mt-2 text-sm text-muted-foreground">{{ t('invoiceSettingsIntro') }}</p>
+    <div class="max-w-2xl">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold">{{ t('invoiceSettingsTitle') }}</h2>
+          <p class="mt-1 text-sm text-muted-foreground">{{ t('invoiceSettingsIntro') }}</p>
+        </div>
+        <RouterLink :to="`/${slug}/settings/lists/form-styles`" class="ui-button ui-button-outline ui-button-sm">
+          Form styles
+        </RouterLink>
+      </div>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />

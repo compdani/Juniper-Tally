@@ -82,25 +82,26 @@ onMounted(load)
     <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('agingIntro') }}</p>
 
     <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="load">
-      <div>
-        <label class="text-sm font-medium" for="aging-as-of">{{ t('agingAsOf') }}</label>
+      <label class="grid gap-1 text-sm font-medium" for="aging-as-of">
+        <span>{{ t('agingAsOf') }}</span>
         <input
           id="aging-as-of"
           v-model="asOf"
           data-testid="aging-date"
-          class="mt-1 rounded-md border border-border bg-card px-3 py-2"
+          class="ui-field w-auto"
           type="date"
           required
+          @change="load"
         />
-      </div>
+      </label>
       <div>
-        <span class="text-sm font-medium">{{ t('agingKind') }}</span>
-        <div class="mt-1 flex overflow-hidden rounded-md border border-border" role="group">
+        <span class="block text-sm font-medium">{{ t('agingKind') }}</span>
+        <div class="mt-1 inline-flex rounded-lg border border-border bg-muted p-0.5" role="group">
           <button
             type="button"
             data-testid="aging-receivable"
-            class="px-4 py-2 text-sm font-medium"
-            :class="kind === 'receivable' ? 'bg-primary text-primary-foreground' : 'bg-card'"
+            class="rounded-md px-3 py-1.5 text-sm font-medium transition"
+            :class="kind === 'receivable' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="setKind('receivable')"
           >
             {{ t('agingReceivable') }}
@@ -108,8 +109,8 @@ onMounted(load)
           <button
             type="button"
             data-testid="aging-payable"
-            class="px-4 py-2 text-sm font-medium"
-            :class="kind === 'payable' ? 'bg-primary text-primary-foreground' : 'bg-card'"
+            class="rounded-md px-3 py-1.5 text-sm font-medium transition"
+            :class="kind === 'payable' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="setKind('payable')"
           >
             {{ t('agingPayable') }}
@@ -119,7 +120,7 @@ onMounted(load)
       <button
         type="submit"
         data-testid="aging-refresh"
-        class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+        class="ui-button ui-button-outline"
         :disabled="loading"
       >
         {{ t('agingRefresh') }}
@@ -145,43 +146,42 @@ onMounted(load)
       </p>
 
       <div v-else class="mt-4 overflow-x-auto rounded-lg border border-border bg-card">
-        <table class="w-full text-left text-sm" data-testid="aging-table">
+        <table class="ui-table w-full text-left text-sm" data-testid="aging-table">
           <thead class="bg-muted">
             <tr>
-              <th class="px-3 py-2 font-medium">{{ t('agingColContact') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingColCurrent') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingCol1to30') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingCol31to60') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingCol61to90') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingCol90plus') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('agingColTotal') }}</th>
+              <th class="px-4 py-2 font-medium">{{ t('agingColContact') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingColCurrent') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingCol1to30') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingCol31to60') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingCol61to90') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingCol90plus') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-medium">{{ t('agingColTotal') }}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody class="divide-y divide-border">
             <tr
               v-for="row in report.rows"
               :key="row.contact_id"
-              class="border-t border-border"
               :data-testid="`aging-row-${row.contact_id}`"
             >
-              <td class="px-3 py-2">{{ row.name }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.current_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b1_30_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b31_60_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b61_90_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b90_plus_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(row.total_cents) }}</td>
+              <td class="px-4 py-2 font-medium">{{ row.name }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.current_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b1_30_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b31_60_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b61_90_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.b90_plus_cents) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 text-right font-mono font-medium tabular-nums">{{ formatCents(row.total_cents) }}</td>
             </tr>
           </tbody>
           <tfoot class="border-t-2 border-border bg-muted" data-testid="aging-totals">
             <tr>
-              <th class="px-3 py-2 text-left font-semibold">{{ t('agingTotals') }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.current) }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b1_30) }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b31_60) }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b61_90) }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b90_plus) }}</th>
-              <th class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.total) }}</th>
+              <th class="px-4 py-2 text-left font-semibold">{{ t('agingTotals') }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.current) }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b1_30) }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b31_60) }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b61_90) }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.b90_plus) }}</th>
+              <th class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(report.totals.total) }}</th>
             </tr>
           </tfoot>
         </table>

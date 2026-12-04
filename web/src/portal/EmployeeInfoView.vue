@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { clientFor } from '@/auth/clients'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   createPortalApi,
   PortalApiError,
@@ -150,9 +151,9 @@ watch(() => props.slug, load)
     <div class="flex flex-wrap items-end justify-between gap-4">
       <h1 class="text-2xl font-semibold">{{ t('employeeInfoHeading') }}</h1>
       <RouterLink
-        class="text-sm text-primary underline-offset-2 hover:underline"
+        class="ui-button ui-button-ghost ui-button-sm"
         :to="{ name: 'employee-home', params: { company: slug } }"
-      >{{ t('portalBackToDashboard') }}</RouterLink>
+      ><UiIcon name="arrow-left" />{{ t('portalBackToDashboard') }}</RouterLink>
     </div>
 
     <p v-if="loading" class="text-sm text-muted-foreground">{{ t('portalSelfServiceLoading') }}</p>
@@ -160,39 +161,39 @@ watch(() => props.slug, load)
       {{ error }}
     </p>
     <form v-else-if="info" class="flex max-w-2xl flex-col gap-5" @submit.prevent="save">
-      <div class="rounded-lg border border-border bg-card p-4 text-sm">
-        <div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t('name') }}</span><span>{{ info.name }}</span></div>
-        <div class="mt-1 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('email') }}</span><span>{{ info.email }}</span></div>
-        <div v-if="info.employee_no" class="mt-1 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('employeeNumber') }}</span><span>{{ info.employee_no }}</span></div>
-        <div v-if="info.job_title" class="mt-1 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('jobTitle') }}</span><span>{{ info.job_title }}</span></div>
+      <div class="ui-card p-5 text-sm">
+        <div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t('name') }}</span><span class="font-medium">{{ info.name }}</span></div>
+        <div class="mt-1.5 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('email') }}</span><span>{{ info.email }}</span></div>
+        <div v-if="info.employee_no" class="mt-1.5 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('employeeNumber') }}</span><span class="font-mono">{{ info.employee_no }}</span></div>
+        <div v-if="info.job_title" class="mt-1.5 flex justify-between gap-4"><span class="text-muted-foreground">{{ t('jobTitle') }}</span><span>{{ info.job_title }}</span></div>
       </div>
 
-      <div class="rounded-lg border border-border bg-card p-4">
+      <div class="ui-card p-5">
         <h2 class="text-lg font-semibold">{{ t('employeeMailingAddress') }}</h2>
         <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeeAddressLine1') }}</span>
-            <input v-model="form.billing_line1" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="255" data-testid="employee-info-line1" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeAddressLine1') }}</span>
+            <input v-model="form.billing_line1" class="ui-field" maxlength="255" data-testid="employee-info-line1" />
           </label>
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeeAddressLine2') }}</span>
-            <input v-model="form.billing_line2" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="255" data-testid="employee-info-line2" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeAddressLine2') }}</span>
+            <input v-model="form.billing_line2" class="ui-field" maxlength="255" data-testid="employee-info-line2" />
           </label>
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeeCity') }}</span>
-            <input v-model="form.billing_city" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="120" data-testid="employee-info-city" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeCity') }}</span>
+            <input v-model="form.billing_city" class="ui-field" maxlength="120" data-testid="employee-info-city" />
           </label>
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeeRegion') }}</span>
-            <input v-model="form.billing_region" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="120" data-testid="employee-info-region" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeRegion') }}</span>
+            <input v-model="form.billing_region" class="ui-field" maxlength="120" data-testid="employee-info-region" />
           </label>
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeePostalCode') }}</span>
-            <input v-model="form.billing_postal_code" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="20" data-testid="employee-info-postal" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeePostalCode') }}</span>
+            <input v-model="form.billing_postal_code" class="ui-field" maxlength="20" data-testid="employee-info-postal" />
           </label>
-          <label class="text-sm">
-            <span class="font-medium">{{ t('employeeCountry') }}</span>
-            <input v-model="form.billing_country" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" maxlength="2" data-testid="employee-info-country" />
+          <label class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeCountry') }}</span>
+            <input v-model="form.billing_country" class="ui-field" maxlength="2" data-testid="employee-info-country" />
           </label>
         </div>
       </div>
@@ -200,39 +201,39 @@ watch(() => props.slug, load)
       <p v-if="error" class="rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm" role="alert" data-testid="employee-info-error">{{ error }}</p>
       <p v-if="notice" class="rounded-md border border-border bg-card px-3 py-2 text-sm" role="status" data-testid="employee-info-saved">{{ notice }}</p>
       <div class="flex justify-end">
-        <button class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="saving" data-testid="employee-info-save">
+        <button class="ui-button ui-button-primary" type="submit" :disabled="saving" data-testid="employee-info-save">
           {{ saving ? t('working') : t('employeeSaveChanges') }}
         </button>
       </div>
     </form>
 
     <form v-if="info" class="flex max-w-2xl flex-col gap-5" data-testid="employee-password-form" @submit.prevent="savePassword">
-      <div class="rounded-lg border border-border bg-card p-4">
+      <div class="ui-card p-5">
         <h2 class="text-lg font-semibold">{{ t('employeeAccountSecurity') }}</h2>
         <p class="mt-1 text-sm text-muted-foreground">
           {{ info.has_password ? t('employeePasswordChangeIntro') : t('employeePasswordSetIntro') }}
         </p>
         <div class="mt-3 flex flex-col gap-3">
-          <label v-if="info.has_password" class="text-sm">
-            <span class="font-medium">{{ t('employeeCurrentPassword') }}</span>
-            <input v-model="currentPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="current-password" data-testid="employee-password-current" />
-            <span v-if="passwordFieldErrors.current_password" class="mt-1 block text-xs text-destructive" role="alert">{{ passwordFieldErrors.current_password }}</span>
+          <label v-if="info.has_password" class="grid gap-1 text-sm font-medium">
+            <span>{{ t('employeeCurrentPassword') }}</span>
+            <input v-model="currentPassword" class="ui-field" type="password" autocomplete="current-password" data-testid="employee-password-current" />
+            <span v-if="passwordFieldErrors.current_password" class="mt-1 block text-xs font-normal text-destructive" role="alert">{{ passwordFieldErrors.current_password }}</span>
           </label>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="text-sm">
-              <span class="font-medium">{{ t('employeeNewPassword') }}</span>
-              <input v-model="newPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="new-password" data-testid="employee-password-new" />
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('employeeNewPassword') }}</span>
+              <input v-model="newPassword" class="ui-field" type="password" autocomplete="new-password" data-testid="employee-password-new" />
             </label>
-            <label class="text-sm">
-              <span class="font-medium">{{ t('employeeConfirmNewPassword') }}</span>
-              <input v-model="confirmPassword" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" type="password" autocomplete="new-password" data-testid="employee-password-confirmation" />
+            <label class="grid gap-1 text-sm font-medium">
+              <span>{{ t('employeeConfirmNewPassword') }}</span>
+              <input v-model="confirmPassword" class="ui-field" type="password" autocomplete="new-password" data-testid="employee-password-confirmation" />
             </label>
           </div>
           <span v-if="passwordFieldErrors.password" class="text-xs text-destructive" role="alert">{{ passwordFieldErrors.password }}</span>
           <p v-if="passwordError" class="rounded-md border border-destructive bg-danger-bg px-3 py-2 text-sm" role="alert" data-testid="employee-password-error">{{ passwordError }}</p>
           <p v-if="passwordNotice" class="rounded-md border border-border bg-card px-3 py-2 text-sm" role="status" data-testid="employee-password-saved">{{ passwordNotice }}</p>
           <div class="flex justify-end">
-            <button class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60" type="submit" :disabled="savingPassword" data-testid="employee-password-save">
+            <button class="ui-button ui-button-primary" type="submit" :disabled="savingPassword" data-testid="employee-password-save">
               {{ savingPassword ? t('working') : (info.has_password ? t('employeeChangePassword') : t('employeeSetPassword')) }}
             </button>
           </div>

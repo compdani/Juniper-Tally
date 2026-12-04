@@ -111,20 +111,20 @@ onMounted(load)
               id="forwarding-address"
               readonly
               :value="settings.forwarding_address"
-              class="w-full rounded-md border border-border px-3 py-1.5 font-mono text-sm"
+              class="ui-field font-mono text-sm"
               data-testid="forwarding-address"
               @focus="($event.target as HTMLInputElement).select()"
             />
             <p class="mt-1 text-xs text-muted-foreground">{{ t('inboxEmailForwardingHint') }}</p>
           </div>
-          <p v-else-if="inboundEnabled && !settings.inbound_domain_configured" class="rounded-md border border-border px-3 py-2 text-sm">
+          <p v-else-if="inboundEnabled && !settings.inbound_domain_configured" class="rounded-md border border-border bg-muted px-3 py-2 text-sm">
             {{ t('inboxEmailNoDomain') }}
           </p>
 
           <div class="flex flex-wrap gap-2">
             <button
               type="button"
-              class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+              class="ui-button ui-button-primary"
               :disabled="busy"
               data-testid="save-inbound"
               @click="saveInbound"
@@ -134,7 +134,7 @@ onMounted(load)
             <button
               v-if="settings.forwarding_address"
               type="button"
-              class="rounded-md border border-border px-3 py-1.5 text-sm"
+              class="ui-button ui-button-outline"
               :disabled="busy"
               data-testid="rotate-token"
               @click="rotate"
@@ -156,7 +156,7 @@ onMounted(load)
           </label>
           <button
             type="button"
-            class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+            class="ui-button ui-button-primary"
             :disabled="busy"
             data-testid="save-ocr"
             @click="saveOcr"
